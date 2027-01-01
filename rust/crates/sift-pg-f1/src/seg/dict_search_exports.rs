@@ -34,8 +34,8 @@ pub unsafe fn sift_rs_look_str(
     len: *mut u32,
     out: &mut *const c_char,
 ) -> Result<(), SiftError> {
-    let mut record = unsafe { borrow_lookup(&*look.cast::<DictLookup>()) };
-    let bytes = unsafe { look_bytes(&mut record, code)? };
+    let mut record = unsafe { borrow_lookup(&*look.cast::<DictLookup<'_>>()) };
+    let bytes = look_bytes(&mut record, code)?;
     unsafe { *len = bytes.len() as u32 };
     *out = bytes.as_ptr().cast();
     Ok(())
@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_look_find(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = &mut *borrow_lookup(&*look.cast::<DictLookup>());
+        let l = &mut *borrow_lookup(&*look.cast::<DictLookup<'_>>());
         let key = opt_slice(s.cast::<u8>(), len as usize);
         *out = if l.hash_at != 0 { look_find_hash(l, key)? } else { Bisection::new(l).find(key)? };
         Ok(())
@@ -72,7 +72,7 @@ pub unsafe fn sift_rs_look_match(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = &mut *borrow_lookup(&*look.cast::<DictLookup>());
+        let l = &mut *borrow_lookup(&*look.cast::<DictLookup<'_>>());
         let lut_sl = opt_slice_mut(lut, (l.n as usize).div_ceil(64));
         if colop_scans(op) {
             *out = look_contains(l, op, opt_slice(c, nvals as usize), lut_sl)?.0;
@@ -84,7 +84,7 @@ pub unsafe fn sift_rs_look_match(
         let mut codes = [0u32; 1024];
         for pos in (from..to).step_by(codes.len()) {
             let k = (to - pos).min(codes.len() as u32);
-            dict_perm_read(Segment::from_raw(lr.seg), lr, pos, &mut codes[..k as usize])?;
+            dict_perm_read(Segment::for_lookup(lr), lr, pos, &mut codes[..k as usize])?;
             for &code in codes.iter().take(k as usize) {
                 if code >= lr.n {
                     return Err(seg_corrupt(format!(
@@ -114,13 +114,13 @@ pub unsafe fn sift_rs_look_match_blocks(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = &mut *borrow_lookup(&*look.cast::<DictLookup>());
+        let l = &mut *borrow_lookup(&*look.cast::<DictLookup<'_>>());
         let cnt = if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
             let words = opt_slice_mut(lut, (l.n as usize).div_ceil(64));
             look_contains(l, op, opt_slice(c, nvals as usize), words)?.0
         } else {
             let lr = &*l;
-            let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
+            let d = cseg_dict(Segment::for_lookup(lr), lr.col)?;
             sift_cdict_match(d, op, c, nvals, lut)
         };
         *out = cnt;
@@ -247,8 +247,8 @@ pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<*mu
                 let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
                 let under_cost = if lr.hash_at != 0 {
                     sift_cseg_dict_spent(seg.as_ptr().cast(), col, 0) < parse_cost
-                } else if !lr.bc.is_null() {
-                    (&*lr.bc).spent < parse_cost
+                } else if let Some(bc) = lr.bc {
+                    bc.spent.get() < parse_cost
                 } else {
                     sift_cseg_dict_asked(seg.as_ptr().cast(), col) <= DICT_PARSE_THRESHOLD
                 };
@@ -267,7 +267,7 @@ pub(crate) unsafe fn dict_tsig_check(
     seg: Segment<'_>,
     col: c_int,
     d: &SiftCDictC,
-    lr: &DictLookC,
+    lr: &DictLookC<'_>,
 ) -> Result<(), SiftError> {
     let fmt = seg.entry.format;
     if fmt < SIFT_COL_FORMAT_TSIG {

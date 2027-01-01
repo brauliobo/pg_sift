@@ -110,6 +110,12 @@ impl<'s, const OPEN: bool> SegmentReader<'s, OPEN> {
     }
 }
 impl<'s> Segment<'s> {
+    pub(super) const fn for_lookup(lookup: &crate::seg::DictLookC<'s>) -> Self {
+        Self { seg: lookup.seg, exact: PhantomData }
+    }
+    pub(super) const fn record(self) -> &'s SiftColSegmentC {
+        self.seg
+    }
     #[inline]
     pub(crate) const fn schema(self) -> &'s SiftColSchema {
         // SAFETY: an open segment has its schema.

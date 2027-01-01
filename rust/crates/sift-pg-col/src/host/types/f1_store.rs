@@ -84,12 +84,12 @@ pub struct BisectSlotC {
 }
 /// C-ABI mirror of `SiftCBisect` (120 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftCBisectC {
-    pub spent: u64,
-    pub have_head: bool,
+    pub spent: Cell<u64>,
+    pub have_head: Cell<bool>,
     pub _pad0: [u8; 7],
-    pub head: DictLookHeadC,
+    pub head: Cell<DictLookHeadC>,
 }
 /// C-ABI mirror of `SiftColSegment` (712 bytes).
 #[repr(C)]
@@ -353,7 +353,7 @@ pub struct SegLeaf<'cx> {
     pub dict: Option<&'cx Cell<SiftCDictC>>,
     pub stream: Option<&'cx StreamDict<'cx>>,
     /// Once inspected, a dictionary can support direct entry reads or require full parsing.
-    pub look: Option<Option<&'cx DictLookup>>,
+    pub look: Option<Option<&'cx DictLookup<'cx>>>,
     pub zones: Option<&'cx Zones<'cx>>,
     /// The records of an INT leaf over the groups of the superunit block.
     pub supers: Option<&'cx [SiftCSuperLeafC]>,
@@ -521,18 +521,18 @@ impl<'cx> PaggHeader<'cx> {
 /// The callback record stays at the start of the segment allocation.
 #[repr(C)]
 #[derive(Debug)]
-pub struct DictLookup {
-    pub record: UnsafeCell<DictLookC>,
+pub struct DictLookup<'cx> {
+    pub record: UnsafeCell<DictLookC<'cx>>,
     pub access: RefCell<()>,
 }
-const _: () = assert!(offset_of!(DictLookup, record) == 0);
-const _: () = assert!(offset_of!(DictLookC, look) == 0);
+const _: () = assert!(offset_of!(DictLookup<'_>, record) == 0);
+const _: () = assert!(offset_of!(DictLookC<'_>, look) == 0);
 /// C-ABI mirror of `DictLook` (33528 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct DictLookC {
+#[derive(Debug)]
+pub struct DictLookC<'cx> {
     pub look: SiftCDictLookC,
-    pub seg: *mut SiftColSegmentC,
+    pub seg: &'cx SiftColSegmentC,
     pub col: c_int,
     pub n: u32,
     pub fixed: u32,
@@ -557,14 +557,14 @@ pub struct DictLookC {
     pub loads: u32,
     pub _pad2: u32,
     pub stub: SiftCDictC,
-    pub bc: *mut SiftCBisectHeadC,
+    pub bc: Option<&'cx SiftCBisectC>,
     pub slots: *mut c_void,
     pub bc_tried: bool,
     pub _pad3: [u8; 7],
-    pub kept: *mut LookKeptC,
+    pub kept: Option<&'cx mut [Option<KeptBlock<'cx>>; LOOK_KEEP]>,
     pub kept_ring: u32,
     pub _pad4: u32,
-    pub boffw: *mut u32,
+    pub boffw: Option<&'cx mut [u32; BOFF_WIN]>,
     pub boffw_b0: u32,
     pub boffw_n: u32,
     pub boffw_last1: u32,
@@ -639,15 +639,13 @@ pub struct GOrdLeafC {
     pub head: *mut SegGOrdHeadC,
     pub pcache: *mut GOrdPlainCacheC,
 }
-/// C-ABI mirror of `LookKept` (152 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct LookKeptC {
-    pub b1: u32,
-    pub cap: u32,
+pub const LOOK_KEEP: usize = 32;
+pub const BOFF_WIN: usize = 256;
+#[derive(Debug)]
+pub struct KeptBlock<'cx> {
+    pub block: u32,
     pub off: [u16; DICT_BLOCK + 1],
-    pub _pad: [u8; 6],
-    pub raw: *mut u8,
+    pub bytes: ManuallyDrop<PgSlice<'cx, u8>>,
 }
 /// C-ABI mirror of `SegGOrdHead` (80 bytes).
 #[repr(C)]

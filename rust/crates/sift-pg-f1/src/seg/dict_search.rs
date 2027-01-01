@@ -11,7 +11,7 @@ use crate::seg::segment::Segment;
 use crate::seg::vers_live::look_load_impl;
 use crate::seg::{
     BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
-    SiftCBisectSlotsC, head_cached, seg_corrupt,
+    SiftCBisectC, SiftCBisectSlotsC, head_cached, seg_corrupt,
 };
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::dict_order::sift_cstrs_contains;
@@ -34,23 +34,23 @@ pub(super) fn tsig_bit(tri: &[u8], lg: u32) -> u32 {
     let x = u32::from(tri[0]) | (u32::from(tri[1]) << 8) | (u32::from(tri[2]) << 16);
     x.wrapping_mul(0x9E37_79B1u32) >> (32 - lg)
 }
-pub(super) struct Bisection<'a> {
-    dict: &'a mut DictLookC,
-    seg: Segment<'a>,
+pub(super) struct Bisection<'a, 's> {
+    dict: &'a mut DictLookC<'s>,
+    seg: Segment<'s>,
     slots: &'a [Cell<BisectSlotC>],
-    spent: Option<&'a Cell<u64>>,
 }
-impl<'a> Bisection<'a> {
-    pub(super) unsafe fn new(dict: &'a mut DictLookC) -> Self {
+impl<'a, 's> Bisection<'a, 's> {
+    pub(super) unsafe fn new(dict: &'a mut DictLookC<'s>) -> Self {
         // SAFETY: the lookup belongs to an open segment that pins both cache entries.
         unsafe {
+            let seg = Segment::for_lookup(dict);
             if !dict.bc_tried {
                 dict.bc_tried = true;
                 if dict.n >= BISECT_MIN && head_cached() {
-                    if dict.bc.is_null() {
-                        dict.bc = sift_cseg_bisect(dict.seg.cast(), dict.col).cast();
+                    if dict.bc.is_none() {
+                        dict.bc = sift_cseg_bisect(seg.as_ptr().cast(), dict.col).cast::<SiftCBisectC>().as_ref();
                     }
-                    dict.slots = sift_cseg_bisect_slots(dict.seg.cast(), dict.col, dict.n).cast();
+                    dict.slots = sift_cseg_bisect_slots(seg.as_ptr().cast(), dict.col, dict.n).cast();
                 }
             }
             let head = dict.slots.cast::<SiftCBisectSlotsC>();
@@ -58,8 +58,7 @@ impl<'a> Bisection<'a> {
                 Some(h) => opt_slice(head.add(1).cast(), h.mask as usize + 1),
                 None => &[],
             };
-            let spent = dict.bc.cast::<Cell<u64>>().as_ref();
-            Self { seg: Segment::from_raw(dict.seg), slots, spent, dict }
+            Self { seg, slots, dict }
         }
     }
     fn slot(&self, pos: u32) -> Option<&'a Cell<BisectSlotC>> {
@@ -67,8 +66,8 @@ impl<'a> Bisection<'a> {
         Some(&self.slots[(pos.wrapping_mul(0x9E37_79B1) >> 8) as usize & mask])
     }
     fn read_perm(&self, pos: u32) -> Result<u32, SiftError> {
-        if let Some(spent) = self.spent {
-            spent.set(spent.get() + DICT_READ_COST);
+        if let Some(bc) = self.dict.bc {
+            bc.spent.set(bc.spent.get() + DICT_READ_COST);
         }
         let mut code = [0u32; 1];
         dict_perm_read(self.seg, self.dict, pos, &mut code)?;
@@ -89,12 +88,10 @@ impl<'a> Bisection<'a> {
             if hit.len != BISECT_NOSTR {
                 return Ok(hit.str_buf[..usize::from(hit.len)].cmp(key));
             }
-            // SAFETY: the lookup borrow holds the decoder buffer through this comparison.
-            return Ok(unsafe { look_bytes(self.dict, hit.code)? }.cmp(key));
+            return Ok(look_bytes(self.dict, hit.code)?.cmp(key));
         }
         let code = self.read_perm(pos)?;
-        // SAFETY: the lookup borrow holds the decoder buffer through the slot update.
-        let bytes = unsafe { look_bytes(self.dict, code)? };
+        let bytes = look_bytes(self.dict, code)?;
         if let Some((slot, mut entry)) = cached {
             if entry.pos1 == 0 || entry.hits == 0 {
                 entry.pos1 = pos + 1;
@@ -161,7 +158,7 @@ impl<'a> Bisection<'a> {
         }
     }
 }
-pub(super) unsafe fn look_find_hash(lr: &mut DictLookC, needle: &[u8]) -> Result<i64, SiftError> {
+pub(super) unsafe fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Result<i64, SiftError> {
     unsafe {
         let h = hash_bytes_seeded(needle, 0);
         let ns = cdict_hash_slots(lr.n);
@@ -169,7 +166,7 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC, needle: &[u8]) -> Result
         let fp = (h as u32) & (u32::MAX >> cb);
         let mut i = cdict_hash_pos(h, ns);
         let mut win = [0u32; HASH_WINDOW as usize];
-        let seg = Segment::from_raw(lr.seg);
+        let seg = Segment::for_lookup(lr);
         let mut probed = 0u32;
         loop {
             if probed >= ns {
@@ -195,7 +192,7 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC, needle: &[u8]) -> Result
                 let loads = lr.loads;
                 let matched = look_bytes(lr, code)? == needle;
                 let cost = if lr.loads != loads { DICT_ZSTD_COST } else { DICT_READ_COST };
-                sift_cseg_dict_spent(lr.seg.cast(), lr.col, cost);
+                sift_cseg_dict_spent(seg.as_ptr().cast(), lr.col, cost);
                 if matched {
                     return Ok(i64::from(code));
                 }
@@ -206,7 +203,7 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC, needle: &[u8]) -> Result
     }
 }
 pub(super) unsafe fn look_contains(
-    lr: &mut DictLookC,
+    lr: &mut DictLookC<'_>,
     op: c_int,
     values: &[SiftColValueC],
     lut: &mut [u64],
@@ -214,7 +211,7 @@ pub(super) unsafe fn look_contains(
     let first_value = &values[0];
     // SAFETY: the caller holds the lookup and all search values through this scan.
     let (seg, needle) =
-        unsafe { (Segment::from_raw(lr.seg), opt_slice(first_value.as_str_ptr(), first_value.len as usize)) };
+        unsafe { (Segment::for_lookup(lr), opt_slice(first_value.as_str_ptr(), first_value.len as usize)) };
     let mut bits = Vec::new();
     let mut sig = Vec::new();
     let sigbytes = if lr.sig_at != 0 { (1usize << lr.sig_lg) / 8 } else { 0 };
@@ -241,8 +238,7 @@ pub(super) unsafe fn look_contains(
         passed += 1;
         let b = b as u32;
         if lr.blkno != b {
-            // SAFETY: the lookup is exclusively borrowed and b is in the dictionary.
-            unsafe { look_load_impl(lr, b)? };
+            look_load_impl(lr, b)?;
         }
         let cnt = (DICT_BLOCK as u32).min(lr.n - b * DICT_BLOCK as u32) as usize;
         let offsets = &lr.blkoff[..=cnt];
@@ -274,13 +270,13 @@ pub(super) unsafe fn look_contains(
     }
     if lr.sig_at != 0 && passed * 2 > nblks {
         // SAFETY: the lookup pins its segment through this scan.
-        unsafe { sift_cseg_dict_heavy(lr.seg.cast(), lr.col, u64::from(lr.n) * DICT_PARSE_COST) };
+        unsafe { sift_cseg_dict_heavy(seg.as_ptr().cast(), lr.col, u64::from(lr.n) * DICT_PARSE_COST) };
     }
     Ok((count, passed))
 }
 pub(super) fn count_block(
     seg: Segment<'_>,
-    l: &DictLookC,
+    l: &DictLookC<'_>,
     b: u32,
     base_out: &mut u32,
     vals: &mut [u32; DICT_BLOCK],
@@ -321,7 +317,7 @@ pub(super) fn count_block(
     }
     Ok(())
 }
-pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
+pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC<'_>, pos: u32) -> Result<u32, SiftError> {
     let b = pos / (DICT_BLOCK as u32);
     if pos.is_multiple_of(DICT_BLOCK as u32) {
         return seg.read_one(l.cum_at + u64::from(b) * 8);
@@ -334,7 +330,7 @@ pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC, pos: u32) -> Result<u32,
     }
     Ok(base)
 }
-pub(super) unsafe fn dict_places(l: &mut DictLookC, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
+pub(super) unsafe fn dict_places(l: &mut DictLookC<'_>, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
     // SAFETY: the caller holds the search key and the segment for the duration of the lookup.
     let (mut search, key) = unsafe { (Bisection::new(l), opt_slice(c.as_str_ptr(), c.len as usize)) };
     if op as u32 == SIFT_COL_CMP_EQ { search.equal(key) } else { search.range(op, key) }

@@ -27,7 +27,7 @@ pub(crate) fn dict_stored(seg: Segment<'_>, col: c_int) -> Result<u64, SiftError
 pub(super) enum DictPeekResult<'s> {
     NotStr,
     Cached(&'s Cell<SiftCDictC>),
-    Look(Option<&'s DictLookup>),
+    Look(Option<&'s DictLookup<'s>>),
 }
 pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeekResult<'_>, SiftError> {
     if !seg.is_str(col) {
@@ -86,18 +86,18 @@ pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool,
     Ok(true)
 }
 unsafe fn copy_entry(
-    l: &mut DictLookC,
+    l: &mut DictLookC<'_>,
     code: u32,
     len: &mut u32,
     buf: *mut c_char,
 ) -> Result<*const c_char, SiftError> {
-    let bytes = unsafe { look_bytes(l, code)? };
+    let bytes = look_bytes(l, code)?;
     *len = bytes.len() as u32;
     unsafe { sift_pg_base::guard::write_slice(buf.cast(), bytes) };
     Ok(buf)
 }
 pub unsafe fn sift_rs_lazy_get(
-    gctx: *const DictLookup,
+    gctx: *const DictLookup<'_>,
     code: u32,
     len: *mut u32,
     buf: *mut c_char,
@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_lazy_get(
     unsafe {
         let lr = &mut *borrow_lookup(&*gctx);
         let p = if !look_lazy_left(lr) {
-            let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
+            let d = cseg_dict(Segment::for_lookup(lr), lr.col)?;
             sift_cdict_str(d, code, len)
         } else {
             copy_entry(lr, code, &mut *len, buf)?
@@ -115,10 +115,13 @@ pub unsafe fn sift_rs_lazy_get(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_dict_full(gctx: *const DictLookup, self_view: *mut SiftColDictC) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_dict_full(
+    gctx: *const DictLookup<'_>,
+    self_view: *mut SiftColDictC,
+) -> Result<(), SiftError> {
     unsafe {
         let (l, id) = (borrow_lookup(&*gctx), (&*self_view).id);
-        let d = cseg_dict(Segment::from_raw(l.seg), l.col)?;
+        let d = cseg_dict(Segment::for_lookup(&l), l.col)?;
         sift_cdict_view(d, id, self_view);
         Ok(())
     }

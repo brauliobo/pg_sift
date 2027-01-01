@@ -49,8 +49,7 @@ pub const SIFT_SEG_NET: u16 = 0x2000;
 pub const SEGMENT_PAGE_PAYLOAD_BYTES: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 pub const SIFT_COL_ZONE_SAMPLE: u32 = sift_col_api::SIFT_COL_ZONE_SAMPLE as u32;
 pub use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
-pub(crate) use crate::table::col::dict_ser::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
-pub const LOOK_KEEP: usize = 32;
+pub(crate) use crate::table::col::dict_ser::{DICT_BLOCK, DICT_BLOCK_HEAD};
 pub const DICT_READ_COST: u64 = 1600;
 pub const DICT_ZSTD_COST: u64 = 24000;
 pub const DICT_LZ4_COST: u64 = 6000;
@@ -79,9 +78,9 @@ pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, S
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
-    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LeafBlobs, LookKeptC, PaggHeader,
-    PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
-    SiftStreamReaderC, SuperUnits, UnitBlobs, as_cells, u32_pair,
+    BISECT_STR, BOFF_WIN, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, KeptBlock, LOOK_KEEP,
+    LeafBlobs, PaggHeader, PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC,
+    SiftColSegmentC, SiftStreamReaderC, SuperUnits, UnitBlobs, as_cells, u32_pair,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
@@ -179,11 +178,11 @@ const _: () = assert!(size_of::<SiftCBisectC>() == 120);
 const _: () = assert!(offset_of!(SiftCBisectC, head) == 16);
 const _: () = assert!(size_of::<BisectSlotC>() == 36);
 const _: () = assert!(size_of::<SiftCBisectSlotsC>() == 4);
-const _: () = assert!(size_of::<LookKeptC>() == 152);
-const _: () = assert!(size_of::<DictLookC>() == 33528);
-const _: () = assert!(offset_of!(DictLookC, blkoff) == 364);
-const _: () = assert!(offset_of!(DictLookC, blkraw) == 494);
-const _: () = assert!(offset_of!(DictLookC, blkz) == 16878);
+const _: () = assert!(size_of::<Option<KeptBlock<'_>>>() == 152);
+const _: () = assert!(size_of::<DictLookC<'_>>() == 33528);
+const _: () = assert!(offset_of!(DictLookC<'_>, blkoff) == 364);
+const _: () = assert!(offset_of!(DictLookC<'_>, blkraw) == 494);
+const _: () = assert!(offset_of!(DictLookC<'_>, blkz) == 16878);
 const _: () = assert!(size_of::<SiftColLeafStatsC>() == 264);
 const _: () = assert!(size_of::<SiftCPresenceC>() == 40);
 const _: () = assert!(size_of::<SiftCGOrdBufC>() == 24936);

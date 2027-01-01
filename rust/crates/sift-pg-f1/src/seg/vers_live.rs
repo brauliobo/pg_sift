@@ -1,6 +1,7 @@
 use crate::abi::bm::{
     SIFT_COL_FORMAT_VERS, SIFT_SEC_DOCMAP, SIFT_SEG_VERS, VERS_MAGIC, VU_FROZEN, VU_VEC, VersHeaderC, VersUnitC,
 };
+use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
@@ -8,22 +9,19 @@ use crate::seg::dict::{borrow_lookup, plain_dict};
 use crate::seg::dict_exports::{DictPeekResult, dict_peek_or_look};
 use crate::seg::segment::Segment;
 use crate::seg::{
-    DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
-    LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_colz_decompress,
+    BOFF_WIN, DICT_BLOCK, DICT_BLOCK_HEAD, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC, KeptBlock,
+    LOOK_KEEP, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_colz_decompress,
     sift_r3_keystore_close, sift_r3_keystore_open_epoch, sift_r3_keystore_string, sift_r3_live_corrupt_report,
 };
 use crate::table::col::dict::SiftCDictC;
-use crate::table::host_helpers::{host_alloc, host_realloc};
 use core::ffi::c_int;
-use core::mem::size_of;
+use core::mem::{ManuallyDrop, size_of};
 use core::ptr;
 use sift_f1_store::live_audit::{CSiftLiveAudit, CSiftLiveUnit};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_table_f1::mvcc::VerSum;
-const BOFF_WIN: u32 = 256;
-use crate::abi::consts::MAX_ALLOC_SIZE;
 /* ---------- vers.c ---------- */
 #[inline]
 fn vers_tag(seg: Segment<'_>) -> bool {
@@ -225,153 +223,127 @@ pub(crate) fn dict_ref_load<'cx>(
         }
     })
 }
-/* ---------- dictkeep.c ---------- */
-unsafe fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
-    unsafe {
-        let seg = Segment::from_raw(l.seg);
-        if l.boffw.is_null() || b < l.boffw_b0 || b + 1 >= l.boffw_b0 + l.boffw_n {
-            let nblk = u64::from(l.n).div_ceil(DICT_BLOCK as u64);
-            let k = if b == l.boffw_last1 { BOFF_WIN.min((nblk as u32) + 1 - b) } else { 2 };
-            if l.boffw.is_null() {
-                l.boffw = host_alloc(seg.mcxt, (BOFF_WIN as usize) * size_of::<u32>(), 4, false).cast();
-            }
-            seg.read(l.boff_at + u64::from(b) * (size_of::<u32>() as u64), opt_slice_mut(l.boffw, k as usize))?;
-            l.boffw_b0 = b;
-            l.boffw_n = k;
-        }
-        l.boffw_last1 = b + 1;
-        let idx = (b - l.boffw_b0) as usize;
-        let boff = opt_slice(l.boffw, l.boffw_n as usize);
-        Ok([boff[idx], boff[idx + 1]])
+fn look_boff<'s>(seg: Segment<'s>, l: &mut DictLookC<'s>, b: u32) -> Result<[u32; 2], SiftError> {
+    let offsets = match &mut l.boffw {
+        Some(window) => window,
+        None => l.boffw.insert(seg.memory().alloc([0; BOFF_WIN])?),
+    };
+    if b < l.boffw_b0 || b + 1 >= l.boffw_b0 + l.boffw_n {
+        let nblk = l.n.div_ceil(DICT_BLOCK as u32);
+        let k = if b == l.boffw_last1 { (BOFF_WIN as u32).min(nblk + 1 - b) } else { 2 };
+        seg.read(l.boff_at + u64::from(b) * 4, &mut offsets[..k as usize])?;
+        l.boffw_b0 = b;
+        l.boffw_n = k;
     }
+    l.boffw_last1 = b + 1;
+    let idx = (b - l.boffw_b0) as usize;
+    Ok([offsets[idx], offsets[idx + 1]])
 }
-pub(crate) unsafe fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError> {
-    unsafe {
-        let seg = Segment::from_raw(l.seg);
-        let cnt = (DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32));
-        let o = look_boff(l, b)?;
-        if o[1] < o[0]
-            || (o[1] - o[0]) < (DICT_BLOCK_HEAD as u32)
-            || ((o[1] - o[0]) as usize) > l.blkz.len()
-            || u64::from(o[1]) > l.blk_len
-        {
-            return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-        }
-        let blen = (o[1] - o[0]) as usize;
-        seg.read(l.blk_at + u64::from(o[0]), &mut l.blkz[..blen])?;
-        let rawlen = u32::from(l.blkz[2]) | (u32::from(l.blkz[3]) << 8);
-        if (rawlen as usize) > DICT_BLOCK_RAW_MAX {
-            return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-        }
-        let alg = l.blkz[0];
-        if alg == 0 {
-            if blen - DICT_BLOCK_HEAD != (rawlen as usize) {
-                return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-            }
-            l.blkraw[..(rawlen as usize)]
-                .copy_from_slice(&l.blkz[DICT_BLOCK_HEAD..DICT_BLOCK_HEAD + (rawlen as usize)]);
-        } else if alg != SIFT_CC_ALG_ZSTD && alg != SIFT_CC_ALG_LZ4 {
-            return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-        } else {
-            let ok = host_out(false, |output, err| {
+pub(crate) fn look_load_impl(l: &mut DictLookC<'_>, b: u32) -> Result<(), SiftError> {
+    let seg = Segment::for_lookup(l);
+    let cnt = (DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32));
+    let [start, end] = look_boff(seg, l, b)?;
+    let malformed = || seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col));
+    let blen = end.checked_sub(start).ok_or_else(malformed)? as usize;
+    if !(DICT_BLOCK_HEAD..=l.blkz.len()).contains(&blen) || u64::from(end) > l.blk_len {
+        return Err(malformed());
+    }
+    let block = &mut l.blkz[..blen];
+    seg.read(l.blk_at + u64::from(start), block)?;
+    let (header, stored) = block.split_at(DICT_BLOCK_HEAD);
+    let rawlen = usize::from(u16::from_le_bytes([header[2], header[3]]));
+    let raw = l.blkraw.get_mut(..rawlen).ok_or_else(malformed)?;
+    let alg = header[0];
+    match alg {
+        0 if stored.len() == rawlen => raw.copy_from_slice(stored),
+        SIFT_CC_ALG_ZSTD | SIFT_CC_ALG_LZ4 => {
+            // SAFETY: the input and output slices are disjoint and bounded by the block header.
+            let ok = host_out(false, |output, err| unsafe {
                 sift_colz_decompress(
                     alg,
                     c"dictionary block".as_ptr(),
-                    l.blkz.as_ptr().add(DICT_BLOCK_HEAD),
-                    blen - DICT_BLOCK_HEAD,
-                    l.blkraw.as_mut_ptr(),
-                    rawlen as usize,
+                    stored.as_ptr(),
+                    stored.len(),
+                    raw.as_mut_ptr(),
+                    rawlen,
                     output,
                     err,
                 )
             })?;
             if !ok {
-                return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
+                return Err(malformed());
             }
         }
-        if l.fixed != 0 {
-            if rawlen != cnt * l.fixed {
-                return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-            }
-            for i in 0..=cnt {
-                l.blkoff[i as usize] = (i * l.fixed) as u16;
-            }
+        _ => return Err(malformed()),
+    }
+    let count = cnt as usize;
+    let offsets = &mut l.blkoff[..=count];
+    if l.fixed != 0 {
+        if rawlen != count * l.fixed as usize {
+            return Err(malformed());
+        }
+        for (i, off) in offsets.iter_mut().enumerate() {
+            *off = (i * l.fixed as usize) as u16;
+        }
+    } else {
+        let lengths = raw.get(..count).ok_or_else(malformed)?;
+        let mut pos = count;
+        for (off, &len) in offsets.iter_mut().zip(lengths) {
+            *off = pos as u16;
+            pos += usize::from(len);
+        }
+        if pos != rawlen {
+            return Err(malformed());
+        }
+        offsets[count] = pos as u16;
+    }
+    l.blkno = b;
+    l.loads += 1;
+    if let Some(bc) = l.bc {
+        let cost = if alg == 0 {
+            DICT_READ_COST
+        } else if alg == SIFT_CC_ALG_LZ4 {
+            DICT_LZ4_COST
         } else {
-            if rawlen < cnt {
-                return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-            }
-            let mut pos = 0u32;
-            for i in 0..cnt {
-                l.blkoff[i as usize] = (cnt + pos) as u16;
-                pos += u32::from(l.blkraw[i as usize]);
-            }
-            l.blkoff[cnt as usize] = (cnt + pos) as u16;
-            if cnt + pos != rawlen {
-                return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", l.col)));
-            }
-        }
-        l.blkno = b;
-        l.loads += 1;
-        if let Some(bcr) = l.bc.as_mut() {
-            let cost = if alg == 0 {
-                DICT_READ_COST
-            } else if alg == SIFT_CC_ALG_LZ4 {
-                DICT_LZ4_COST
-            } else {
-                DICT_ZSTD_COST
-            };
-            bcr.spent += cost;
-        }
-        Ok(())
+            DICT_ZSTD_COST
+        };
+        bc.spent.set(bc.spent.get() + cost);
     }
+    Ok(())
 }
-pub(crate) unsafe fn look_block(l: &mut DictLookC, b: u32) -> Result<(), SiftError> {
-    unsafe {
-        let cnt = ((DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32))) as usize;
-        if !l.kept.is_null() {
-            for k in sift_pg_base::guard::opt_slice(l.kept, LOOK_KEEP) {
-                if k.b1 == b + 1 {
-                    l.blkoff[..=cnt].copy_from_slice(&k.off[..=cnt]);
-                    let rlen = usize::from(k.off[cnt]);
-                    let src = crate::guard::opt_slice(k.raw, rlen);
-                    l.blkraw[..rlen].copy_from_slice(src);
-                    l.blkno = b;
-                    return Ok(());
-                }
-            }
-        }
-        look_load_impl(l, b)?;
-        if l.blkz[0] == 0 {
-            return Ok(());
-        }
-        #[cfg(feature = "testing")]
-        {
-            sift_pg_col::test::gucs::SIFT_CSEG_DICT_BLOCKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        }
-        let seg_mcxt = (&*l.seg).mcxt;
-        if l.kept.is_null() {
-            l.kept = host_alloc(seg_mcxt, LOOK_KEEP * size_of::<LookKeptC>(), align_of::<LookKeptC>(), true).cast();
-        }
-        let slot = (l.kept_ring as usize) % LOOK_KEEP;
-        l.kept_ring = l.kept_ring.wrapping_add(1);
-        let k = &mut opt_slice_mut(l.kept, LOOK_KEEP)[slot];
-        let need = usize::from(l.blkoff[cnt]);
-        if (k.cap as usize) < need {
-            k.raw = (if k.raw.is_null() {
-                host_alloc(seg_mcxt, need.max(1), 1, false)
-            } else {
-                host_realloc(k.raw.cast(), need.max(1))
-            })
-            .cast();
-            k.cap = need as u32;
-        }
-        k.off[..=cnt].copy_from_slice(&l.blkoff[..=cnt]);
-        if need > 0 {
-            sift_pg_base::guard::copy_opt(l.blkraw.as_ptr(), k.raw, need);
-        }
-        k.b1 = b + 1;
-        Ok(())
+pub(crate) fn look_block(l: &mut DictLookC<'_>, b: u32) -> Result<(), SiftError> {
+    let cnt = DICT_BLOCK.min(l.n as usize - b as usize * DICT_BLOCK);
+    if let Some(k) = l.kept.as_ref().and_then(|slots| slots.iter().flatten().find(|k| k.block == b)) {
+        l.blkoff[..=cnt].copy_from_slice(&k.off[..=cnt]);
+        let len = usize::from(k.off[cnt]);
+        l.blkraw[..len].copy_from_slice(&k.bytes[..len]);
+        l.blkno = b;
+        return Ok(());
     }
+    look_load_impl(l, b)?;
+    if l.blkz[0] == 0 {
+        return Ok(());
+    }
+    #[cfg(feature = "testing")]
+    sift_pg_col::test::gucs::SIFT_CSEG_DICT_BLOCKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let memory = Segment::for_lookup(l).memory();
+    let slots = match &mut l.kept {
+        Some(slots) => slots,
+        None => l.kept.insert(memory.alloc([const { None }; LOOK_KEEP])?),
+    };
+    let slot = &mut slots[l.kept_ring as usize % LOOK_KEEP];
+    let need = usize::from(l.blkoff[cnt]);
+    let bytes = match slot.take() {
+        Some(k) if k.bytes.len() >= need => k.bytes,
+        old => {
+            drop(old.map(|k| ManuallyDrop::into_inner(k.bytes)));
+            ManuallyDrop::new(memory.zeroed_slice(need)?)
+        }
+    };
+    let k = slot.insert(KeptBlock { block: b, off: l.blkoff, bytes });
+    k.bytes[..need].copy_from_slice(&l.blkraw[..need]);
+    l.kept_ring = l.kept_ring.wrapping_add(1);
+    Ok(())
 }
 pub(crate) fn dict_inplace(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
     Ok(matches!(dict_peek_or_look(seg, col)?, DictPeekResult::Look(Some(look)) if borrow_lookup(look).blocked))
