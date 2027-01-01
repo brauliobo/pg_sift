@@ -22,7 +22,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
-pub unsafe fn iter_filter_sb(it: &CSiftMatchIter) -> Option<&CSiftFilterSB> {
+pub unsafe fn iter_filter_sb<'c>(it: &'c CSiftMatchIter<'_>) -> Option<&'c CSiftFilterSB> {
     // SAFETY: caller guarantees `it` and its `plan` are valid.
     unsafe {
         let Some(fv) = FilterView::from_raw((&*it.plan).filter.as_ref()) else {
@@ -46,7 +46,7 @@ pub unsafe fn filter_page_mask(
     }
 }
 pub unsafe extern "C" fn sift_iter_ranges(
-    it: *mut CSiftMatchIter,
+    it: *mut CSiftMatchIter<'_>,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
     arg: *mut c_void,
 ) {
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_iter_ranges(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
+pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter<'_>) {
     // SAFETY: caller guarantees `it` and its `plan` and segment list are valid.
     unsafe {
         for segment in (&mut *(*it).plan).segments.iter_mut() {
@@ -90,7 +90,7 @@ struct BridgeMask {
     offsets: [OffsetMask; SIFT_BLK_PAGES],
 }
 unsafe fn iter_merge(
-    it: &mut CSiftMatchIter,
+    it: &mut CSiftMatchIter<'_>,
     s: usize,
     g: &SiftGrp,
     sure: bool,
@@ -215,7 +215,7 @@ unsafe fn iter_merge(
     }
     Ok(())
 }
-pub(crate) fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
+pub(crate) fn iter_start_at(it: &mut CSiftMatchIter<'_>, sb: u32) {
     it.next_sb = sb;
     unsafe {
         let p = &*it.plan;
@@ -225,7 +225,7 @@ pub(crate) fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
         }
     }
 }
-fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
+fn iter_filter_seek(it: &mut CSiftMatchIter<'_>, sb: u32) -> bool {
     unsafe {
         let f = &*(&*it.plan).filter;
         let sbs = opt_slice(f.sb, f.nsb.max(0) as usize);
@@ -242,7 +242,7 @@ fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
         lo < sbs.len()
     }
 }
-pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter, sbp: &mut u32) -> Result<bool, SiftError> {
+pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter<'_>, sbp: &mut u32) -> Result<bool, SiftError> {
     unsafe {
         loop {
             let mut sb = u32::MAX;
@@ -278,7 +278,7 @@ pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter, sbp: &mut u32) -> 
             let ns = p.segments.len();
             let grps = opt_slice_mut(it.grp, ns);
             for (slot, &r) in grps.iter_mut().zip(opt_slice(it.root, ns).iter()) {
-                let group = r.cast::<crate::SiftCur>().as_mut().and_then(|cur| cur_seek(cur, it.next_sb));
+                let group = r.cast::<crate::SiftCur<'_>>().as_mut().and_then(|cur| cur_seek(cur, it.next_sb));
                 *slot = group.map_or(ptr::null(), ptr::from_ref);
                 if let Some(g) = group {
                     sb = sb.min(g.gid);
@@ -319,7 +319,7 @@ pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter, sbp: &mut u32) -> 
         }
     }
 }
-fn iter_next_page(it: &CSiftMatchIter) -> usize {
+fn iter_next_page(it: &CSiftMatchIter<'_>) -> usize {
     let start_wd = (it.page as usize) / 64;
     for wd in start_wd..SIFT_PAGEMASK_WORDS {
         let mask = if wd == start_wd { !0u64 << ((it.page as usize) & 63) } else { !0u64 };
@@ -330,11 +330,14 @@ fn iter_next_page(it: &CSiftMatchIter) -> usize {
     }
     SIFT_SB_PAGES
 }
-pub(crate) unsafe fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result<&'cx mut CSiftMatchIter, SiftError> {
+pub(crate) unsafe fn iter_begin_rs<'cx>(
+    p: &mut CSiftPlan,
+    zero: bool,
+) -> Result<&'cx mut CSiftMatchIter<'cx>, SiftError> {
     unsafe {
         crate::tail::widen(p, f32::NEG_INFINITY)?;
         let cx = p.mcxt.as_ref();
-        let raw = alloc_typed::<CSiftMatchIter>(cx, 1, true, false)?.as_mut_ptr().cast::<CSiftMatchIter>();
+        let raw = alloc_typed::<CSiftMatchIter<'cx>>(cx, 1, true, false)?.as_mut_ptr().cast::<CSiftMatchIter<'cx>>();
         let it = &mut *raw;
         it.plan = p;
         it.zero = zero;
@@ -356,7 +359,7 @@ pub(crate) unsafe fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
             it.pos = crate::phrase_api::posctx_create(p);
-            it.curs = alloc_typed::<CIterCurs>(cx, ns, true, false)?.as_mut_ptr().cast::<CIterCurs>();
+            it.curs = alloc_typed::<CIterCurs<'_>>(cx, ns, true, false)?.as_mut_ptr().cast::<CIterCurs<'_>>();
         }
         if p.heap {
             it.som = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?
@@ -375,7 +378,7 @@ pub(crate) unsafe fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result
                     .as_mut_ptr()
                     .cast::<*mut *mut c_void>();
                 c_ref.pos = it.pos;
-                c_ref as *const CIterCurs
+                c_ref as *const CIterCurs<'_>
             } else {
                 ptr::null()
             };
@@ -401,7 +404,7 @@ pub(crate) unsafe fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result
         Ok(it)
     }
 }
-pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
+pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
     unsafe {
         let mut page = iter_next_page(it);
         if page == SIFT_SB_PAGES {
@@ -429,7 +432,7 @@ pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMa
                     if !g.is_null() && (&*g).gid == sb {
                         let sg = opt_slice(it.sure, nsegs)
                             .get(s)
-                            .and_then(|&su| su.cast::<crate::SiftCur>().as_mut())
+                            .and_then(|&su| su.cast::<crate::SiftCur<'_>>().as_mut())
                             .and_then(|cur| crate::bitmap_api::cur_seek_eq(cur, sb));
                         iter_merge(it, s, &*g, false, bmask.as_mut())?;
                         if let Some(group) = sg {

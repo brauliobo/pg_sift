@@ -25,11 +25,11 @@ pub(crate) enum QuerySource<'a> {
 use crate::dispatch::io::pg_dir_version;
 /* ---- Eval public C-ABI entrypoints ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatchIter {
-    unsafe { unwrap_or_raise(iter_begin_rs(&mut *plan, false)) as *mut CSiftMatchIter }
+pub unsafe extern "C" fn sift_iter_begin<'a>(plan: *mut CSiftPlan) -> *mut CSiftMatchIter<'a> {
+    unsafe { unwrap_or_raise(iter_begin_rs(&mut *plan, false)) as *mut CSiftMatchIter<'a> }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSiftPageMatch) -> bool {
+pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter<'_>, out: *mut CSiftPageMatch) -> bool {
     unsafe { unwrap_or_raise(iter_next_rs(&mut *it, &mut *out)) }
 }
 #[unsafe(no_mangle)]

@@ -9,17 +9,17 @@ pub(crate) unsafe fn gallop_tid(tids: &[u64], i: u32, gid: u32) -> u32 {
         }) as u32
     }
 }
-pub(crate) fn cur_found(c: &mut SiftCur, group: SiftGrp) -> bool {
+pub(crate) fn cur_found(c: &mut SiftCur<'_>, group: SiftGrp) -> bool {
     c.g = group;
     c.state = 1;
     true
 }
 #[inline]
-pub(crate) fn cur_ended(c: &mut SiftCur) -> bool {
+pub(crate) fn cur_ended(c: &mut SiftCur<'_>) -> bool {
     c.state = 2;
     false
 }
-impl SiftCurGr {
+impl SiftCurGr<'_> {
     pub(super) fn payload(&self) -> &[u8] {
         &self.blob[grouped_table_bytes(self.ng, self.wide)..][..self.plen as usize]
     }
@@ -52,7 +52,7 @@ impl SiftCurGr {
     }
 }
 impl GroupEntry {
-    pub(super) fn length(self, gr: &SiftCurGr) -> Result<u32, SiftError> {
+    pub(super) fn length(self, gr: &SiftCurGr<'_>) -> Result<u32, SiftError> {
         if self.lo >= self.hi
             || self.hi > gr.plen
             || self.hi - self.lo > u64::from(u32::MAX)

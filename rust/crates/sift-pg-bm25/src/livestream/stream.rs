@@ -204,7 +204,7 @@ fn flush_postings(
 }
 pub(super) unsafe fn stream_group_tf(
     sw: &mut StreamWork<'_>,
-    pc: &mut CSiftPostingCursor,
+    pc: &mut CSiftPostingCursor<'_>,
     g: &SiftGrp,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -217,7 +217,7 @@ pub(super) unsafe fn stream_group_tf(
     }
     Ok(())
 }
-pub(super) unsafe fn stream_live_count(s: &mut CStream, pc: &mut CSiftPostingCursor) -> Result<u64, SiftError> {
+pub(super) unsafe fn stream_live_count(s: &mut CStream, pc: &mut CSiftPostingCursor<'_>) -> Result<u64, SiftError> {
     let mut live = 0u64;
     unsafe {
         let cur = crate::posting_api::sift_post_cursor(pc);

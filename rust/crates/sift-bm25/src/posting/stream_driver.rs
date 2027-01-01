@@ -154,6 +154,7 @@ pub struct PostStreamState {
     pub list_span_lo: u32,
     pub list_span_hi: u32,
     pub list_span_prev: u64,
+    pub(crate) list_len: usize,
     pub payload: Vec<u8>,
     pub tf_buf: Vec<u8>,
 }
@@ -251,6 +252,7 @@ impl PostStreamState {
             list_span_lo: 0,
             list_span_hi: 0,
             list_span_prev: 0,
+            list_len: 0,
             payload: Vec::new(),
             tf_buf: Vec::new(),
         };
@@ -362,7 +364,13 @@ impl PostStreamState {
         copy.tf_buf.clear();
         copy.tf_buf.shrink_to_fit();
         copy.list_span_idx = 0;
+        copy.list_len = 0;
         copy
+    }
+
+    /// The LIST spans read last, until the next read into the payload buffer.
+    pub fn list_span(&self) -> &[u8] {
+        &self.payload[..self.list_len]
     }
 
     pub(crate) fn approx_mem_bytes(&self) -> usize {

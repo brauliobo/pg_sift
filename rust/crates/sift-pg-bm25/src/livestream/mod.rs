@@ -59,7 +59,7 @@ pub(super) struct CStream {
     pub(super) dirty: bool,
     pub(super) field: c_int,
     pub(super) nf: c_int,
-    pub(super) legacy: crate::posting::PostingSlice<u16>,
+    pub(super) legacy: crate::host::CxSlice<u16>,
     pub(super) n: u32,
     pub(super) poslen: usize,
 }
@@ -82,7 +82,7 @@ pub struct CSiftSegCursor<'a> {
     pub(super) fdl: [u16; SIFT_MAX_FIELDS],
     pub(super) dit: *mut crate::dict::DictIter,
     pub(super) found: SiftTermInfo,
-    pub(super) pc: *mut CSiftPostingCursor,
+    pub(super) pc: *mut CSiftPostingCursor<'a>,
     pub(super) pr: *mut CSiftPosReader,
     pub(super) group: SiftGrp,
     pub(super) w: c_int,

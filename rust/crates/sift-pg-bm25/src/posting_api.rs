@@ -35,10 +35,11 @@ pub(super) const SIFT_GS_ALL_TF1: u8 = 0x01;
 const SIFT_SEGCACHE_BLOB: c_int = 1;
 pub(super) const SIFT_SEGCACHE_BOUNDS: c_int = 3;
 #[derive(Debug)]
-pub struct CSiftPostingCursor {
+pub struct CSiftPostingCursor<'p> {
     pub info: SiftTermInfo,
-    pub cur: SiftCur,
-    pub(super) resident: Resident,
+    pub cur: SiftCur<'p>,
+    pub(super) resident: Resident<'p>,
+    pub(super) inline: crate::posting::PostingSlice<'p, u64>,
     pub ng: u32,
     pub nbmw: u32,
     pub sr: *mut CSiftStreamReader,
@@ -48,8 +49,8 @@ pub struct CSiftPostingCursor {
     pub nck: u32,
     pub pos_cache: *mut RsPosCache,
     pub next: CTfPos,
-    pub(super) bounds: crate::posting::PostingSlice<CGroupBounds>,
-    pub mcxt: *mut HostMemCtx,
+    pub(super) bounds: crate::posting::PostingSlice<'p, CGroupBounds>,
+    pub(super) mcxt: Option<&'p HostMemCtx>,
 }
 pub(super) use crate::dispatch::io::{pg_post_phase, pg_segcache_get_sr};
 use crate::dispatch::io::{pg_segcache_can_keep, seg_sr_read};
@@ -108,14 +109,17 @@ pub(crate) unsafe fn uncached_blob_range(sr: &CSiftStreamReader, info: &SiftTerm
     }
     Some((info.post_off, len as u64))
 }
-unsafe fn cursor_buf_alloc(mcxt: Option<&HostMemCtx>, info: &SiftTermInfo) -> crate::cursor_ops::CursorScratch {
+unsafe fn cursor_buf_alloc<'a>(
+    mcxt: Option<&'a HostMemCtx>,
+    info: &SiftTermInfo,
+) -> crate::cursor_ops::CursorScratch<'a> {
     unsafe {
         let size = sift_bm25::posting::tf::post_cursor_buf_size(info.flags, info.df);
         pg_post_stat(0, 1);
         pg_post_stat(1, size as u64);
         let mut raw = ptr::null_mut();
         checked_call(|eb| pg_alloc_aligned(crate::host::context_ptr(mcxt), size, SIFT_SIMD_ALIGN, false, &mut raw, eb));
-        crate::cursor_ops::CursorScratch::bind(opt_slice_mut(raw.cast(), size))
+        crate::cursor_ops::CursorScratch::new(opt_slice_mut(raw.cast(), size))
     }
 }
 pub(super) struct PostCursorHost<'a> {
@@ -196,16 +200,17 @@ impl PostStreamHost for PostCursorHost<'_> {
 unsafe fn post_attach<'a>(
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
-    blob: Option<&[u8]>,
+    blob: Option<&'a [u8]>,
     sr: Option<&mut CSiftStreamReader>,
     verify: bool,
-) -> &'a mut CSiftPostingCursor {
-    let c_ptr =
-        unsafe { host_alloc_zero_checked::<CSiftPostingCursor>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor>() };
+) -> &'a mut CSiftPostingCursor<'a> {
+    let c_ptr = unsafe {
+        host_alloc_zero_checked::<CSiftPostingCursor<'a>>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor<'a>>()
+    };
     unsafe {
         let c = &mut *c_ptr;
         c.info = *info;
-        c.mcxt = crate::host::context_ptr(mcxt);
+        c.mcxt = mcxt;
         c.cur.buf = cursor_buf_alloc(mcxt, info);
         let Some(blob) = blob else {
             if !post_validate_inline(
@@ -224,6 +229,9 @@ unsafe fn post_attach<'a>(
                 sift_pg_base::guard::copy_opt(info.inline_pos, praw.cast::<u8>(), info.pos_len as usize);
                 c.info.inline_pos = praw.cast::<u8>();
             }
+            let keys = &info.inline_keys[..(info.df as usize).min(info.inline_keys.len())];
+            let kept = crate::host::host_alloc_arr_checked::<u64>(mcxt, keys.len(), false, false);
+            c.inline = crate::posting::PostingSlice::new(kept[..keys.len()].write_copy_of_slice(keys));
             sift_post_rewind(c_ptr);
             return &mut *c_ptr;
         };
@@ -257,7 +265,7 @@ unsafe fn post_open_mode<'a>(
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
     mode: PostOpenMode,
-) -> &'a mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor<'a> {
     let mut bytes = None;
     let mut handle = None;
     unsafe {
@@ -307,11 +315,11 @@ unsafe fn post_open_mode<'a>(
         c
     }
 }
-pub unsafe extern "C" fn sift_post_open(
+pub unsafe extern "C" fn sift_post_open<'a>(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
-) -> *mut CSiftPostingCursor {
+) -> *mut CSiftPostingCursor<'a> {
     unsafe {
         let info_ref = &*info;
         if (info_ref.flags & SIFT_TERM_INLINE) == 0 && post_stream_preferred(info_ref, blob_len_checked(info_ref)) {
@@ -324,38 +332,38 @@ pub unsafe fn sift_post_open_uncached<'a>(
     sr: &mut CSiftStreamReader,
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
-) -> &'a mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor<'a> {
     unsafe { post_open_mode(sr, info, mcxt, PostOpenMode::Uncached) }
 }
 pub unsafe fn sift_post_open_blob<'a>(
     info: &SiftTermInfo,
-    blob: &[u8],
+    blob: &'a [u8],
     mcxt: Option<&'a HostMemCtx>,
-) -> &'a mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor<'a> {
     unsafe { post_attach(info, mcxt, Some(blob), None, false) }
 }
-pub unsafe extern "C" fn sift_post_open_verified(
+pub unsafe extern "C" fn sift_post_open_verified<'a>(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
-) -> *mut CSiftPostingCursor {
+) -> *mut CSiftPostingCursor<'a> {
     unsafe { post_open_mode(&mut *sr, &*info, mcxt.as_ref(), PostOpenMode::Verified) }
 }
-pub(super) unsafe fn sift_post_window_bound(c: &mut CSiftPostingCursor, i: u32) -> &CGroupBounds {
+pub(super) unsafe fn sift_post_window_bound<'c>(c: &'c mut CSiftPostingCursor<'_>, i: u32) -> &'c CGroupBounds {
     unwrap_or_raise(c.cur.stream.required().and_then(|s| s.bound(i)))
 }
-pub(crate) fn sift_post_window_count(c: &CSiftPostingCursor) -> u32 {
+pub(crate) fn sift_post_window_count(c: &CSiftPostingCursor<'_>) -> u32 {
     c.cur.stream.get().map_or(0, |stream| stream.state.nwin)
 }
-pub(crate) unsafe fn sift_post_window_max_bound(c: &CSiftPostingCursor, win: u32) -> c_int {
+pub(crate) unsafe fn sift_post_window_max_bound(c: &CSiftPostingCursor<'_>, win: u32) -> c_int {
     let Some(stream) = c.cur.stream.get() else { return -1 };
     unwrap_or_raise(stream.state.window_max_bound(&mut stream.host(), win))
 }
-pub(super) unsafe fn sift_post_window_seek(c: &mut CSiftPostingCursor, start: u32, gid: u32) -> u32 {
+pub(super) unsafe fn sift_post_window_seek(c: &mut CSiftPostingCursor<'_>, start: u32, gid: u32) -> u32 {
     let (st, mut host) = unwrap_or_raise(c.cur.stream.required()).parts();
     unwrap_or_raise(st.window_seek_gid(&mut host, start, gid))
 }
-impl CSiftPostingCursor {
+impl CSiftPostingCursor<'_> {
     unsafe fn allocation_bytes(&self) -> usize {
         unsafe {
             pg_mem_chunk_space(self) + self.cur.buf.allocation_bytes() + SIFT_POST_WINDOW as usize * SIFT_BLKS_PER_SB
@@ -364,8 +372,8 @@ impl CSiftPostingCursor {
     unsafe fn attach_stream(&mut self, state: PostStreamState) {
         unsafe {
             let stream = PostingStream::new(state, &mut *self.sr, self.allocation_bytes());
-            let raw = unwrap_or_raise(own_box(self.mcxt.as_ref(), stream));
-            self.cur.stream.attach(&mut *raw);
+            let raw = unwrap_or_raise(own_box(self.mcxt, stream));
+            self.cur.stream.attach(raw);
         }
     }
 }
@@ -373,7 +381,7 @@ pub unsafe fn sift_post_open_stream<'a>(
     sr: &mut CSiftStreamReader,
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
-) -> &'a mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor<'a> {
     unsafe {
         if (info.flags & SIFT_TERM_INLINE) != 0 {
             return sift_post_open_uncached(sr, info, mcxt);
@@ -386,11 +394,12 @@ pub unsafe fn sift_post_open_stream<'a>(
         if (info.flags & SIFT_TERM_SPARSE) != 0 && !((info.flags & SIFT_TERM_FMT11) != 0 && restart_cnt > 0) {
             return sift_post_open_uncached(sr, info, mcxt);
         }
-        let c_ptr = host_alloc_zero_checked::<CSiftPostingCursor>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor>();
+        let c_ptr =
+            host_alloc_zero_checked::<CSiftPostingCursor<'a>>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor<'a>>();
         {
             let c = &mut *c_ptr;
             c.info = *info;
-            c.mcxt = crate::host::context_ptr(mcxt);
+            c.mcxt = mcxt;
             c.sr = sr;
             c.cur.buf = cursor_buf_alloc(mcxt, info);
             c.posoff = info.post_off + (len as u64);
@@ -418,18 +427,21 @@ pub unsafe fn sift_post_open_stream<'a>(
 }
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
-pub(crate) struct RankPosting(core::ptr::NonNull<core::cell::Cell<CSiftPostingCursor>>);
-impl RankPosting {
+pub(crate) struct RankPosting<'p>(core::ptr::NonNull<core::cell::Cell<CSiftPostingCursor<'p>>>);
+impl<'p> RankPosting<'p> {
     /// The segment keeps the posting pinned until ranking ends. Its operator tree and
     /// scorer take turns accessing the cursor, including its current stream window.
-    pub(crate) unsafe fn bind(c: &mut CSiftPostingCursor) -> Self {
+    pub(crate) unsafe fn bind(c: &mut CSiftPostingCursor<'p>) -> Self {
         Self(core::ptr::NonNull::from(core::cell::Cell::from_mut(c)))
     }
-    pub(crate) unsafe fn read(&self) -> &CSiftPostingCursor {
+    pub(crate) unsafe fn read(&self) -> &CSiftPostingCursor<'p> {
         unsafe { &*self.0.as_ref().as_ptr() }
     }
-    pub(crate) unsafe fn write(&mut self) -> &mut CSiftPostingCursor {
+    pub(crate) unsafe fn write(&mut self) -> &mut CSiftPostingCursor<'p> {
         unsafe { &mut *self.0.as_ref().as_ptr() }
+    }
+    pub(crate) unsafe fn cursor(self) -> &'p core::cell::Cell<SiftCur<'p>> {
+        unsafe { core::cell::Cell::from_mut(&mut (*self.0.as_ref().as_ptr()).cur) }
     }
     pub(crate) unsafe fn window_bound(mut self, i: u32) -> CGroupBounds {
         unsafe { *sift_post_window_bound(self.write(), i) }
@@ -437,15 +449,15 @@ impl RankPosting {
     pub(crate) unsafe fn window_seek(mut self, start: u32, gid: u32) -> u32 {
         unsafe { sift_post_window_seek(self.write(), start, gid) }
     }
-    pub(crate) unsafe fn fork(&self, mcxt: Option<&HostMemCtx>) -> Self {
+    pub(crate) unsafe fn fork(&self, mcxt: Option<&'p HostMemCtx>) -> Self {
         unsafe {
             let src_ref = self.read();
-            let c_ptr = crate::host::host_alloc_arr_checked::<CSiftPostingCursor>(mcxt, 1, false, false)
+            let c_ptr = crate::host::host_alloc_arr_checked::<CSiftPostingCursor<'p>>(mcxt, 1, false, false)
                 .as_mut_ptr()
-                .cast::<CSiftPostingCursor>();
+                .cast::<CSiftPostingCursor<'p>>();
             sift_pg_base::guard::copy_opt(src_ref, c_ptr, 1);
             let c = &mut *c_ptr;
-            c.mcxt = crate::host::context_ptr(mcxt);
+            c.mcxt = mcxt;
             c.bounds = Default::default();
             c.pos_cache = ptr::null_mut();
             c.cur.buf = cursor_buf_alloc(mcxt, &src_ref.info);
@@ -457,16 +469,16 @@ impl RankPosting {
         }
     }
 }
-pub unsafe extern "C" fn sift_post_cursor(c: *mut CSiftPostingCursor) -> *mut SiftCur {
+pub unsafe extern "C" fn sift_post_cursor<'p>(c: *mut CSiftPostingCursor<'p>) -> *mut SiftCur<'p> {
     unsafe { &raw mut (&mut *c).cur }
 }
-pub(crate) fn sift_post_has_bmw128(c: &CSiftPostingCursor) -> bool {
+pub(crate) fn sift_post_has_bmw128(c: &CSiftPostingCursor<'_>) -> bool {
     (c).nbmw > 0
 }
-pub(crate) fn sift_post_max_bound(c: &CSiftPostingCursor) -> u8 {
+pub(crate) fn sift_post_max_bound(c: &CSiftPostingCursor<'_>) -> u8 {
     (c).info.max_bound
 }
-pub(crate) unsafe fn sift_post_group_stats(c: &CSiftPostingCursor) -> (u32, u32, bool) {
+pub(crate) unsafe fn sift_post_group_stats(c: &CSiftPostingCursor<'_>) -> (u32, u32, bool) {
     unsafe {
         if let Some(stream) = c.cur.stream.get() {
             return (c.ng, stream.state.nrows, stream.state.wide);
@@ -475,7 +487,7 @@ pub(crate) unsafe fn sift_post_group_stats(c: &CSiftPostingCursor) -> (u32, u32,
         (c.ng, nrows, c.ng != 0 && c.cur.u.gr.wide)
     }
 }
-pub(crate) fn sift_post_fmt11_bytes(c: &CSiftPostingCursor) -> u64 {
+pub(crate) fn sift_post_fmt11_bytes(c: &CSiftPostingCursor<'_>) -> u64 {
     if let Some(stream) = c.cur.stream.get() {
         stream.state.fmt11_bytes()
     } else {

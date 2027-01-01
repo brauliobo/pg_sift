@@ -19,7 +19,7 @@ use sift_bm25::posting::tf::{expand_bounds, fill_uniform_bounds, post_bounds_spa
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::bm25::TF_BLOCK;
 pub fn sift_post_bmw128_ub(
-    c_ref: &CSiftPostingCursor,
+    c_ref: &CSiftPostingCursor<'_>,
     rank_lo: u32,
     rank_hi: u32,
     k1: f32,
@@ -38,7 +38,7 @@ pub fn sift_post_bmw128_ub(
     let best = sift_post_bmw128_ub_scan(raw.as_chunks().0, k1_1mb, k1_b_inv, w_scale);
     if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
 }
-pub(super) fn post_rewind(c: &mut CSiftPostingCursor) {
+pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
     unsafe {
         let mut slot = core::mem::take(&mut c.cur.stream);
         if let Some(stream) = slot.get_mut().filter(|s| s.state.is_list) {
@@ -56,9 +56,10 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor) {
                 ..Default::default()
             };
         } else if !c.resident.blob.is_empty() {
-            if let Err(msg) =
-                crate::cursor_list::sift_rs_cur_blob_init(&mut c.cur, &c.resident.blob[..c.info.codec_len as usize])
-            {
+            if let Err(msg) = crate::cursor_list::sift_rs_cur_blob_init(
+                &mut c.cur,
+                &c.resident.blob.get()[..c.info.codec_len as usize],
+            ) {
                 sift_codec_corrupt(msg.as_ptr());
             }
             if !c.resident.restarts.is_empty() {
@@ -66,26 +67,25 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor) {
                 c.cur.u.ls.post_off = c.info.post_off;
             }
         } else {
-            crate::cursor_list::sift_rs_cur_tids_init(&mut c.cur, &c.info.inline_keys[..c.info.df as usize]);
+            crate::cursor_list::sift_rs_cur_tids_init(&mut c.cur, c.inline.get());
         }
         c.cur.stream = slot;
         c.next = CTfPos { rank: 0, nib: 0, esc: 0 };
     }
 }
-pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
+pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
     unsafe { post_rewind(&mut *c) }
 }
-unsafe fn uniform_bounds(c: &mut CSiftPostingCursor, gids: Option<&[u32]>, lo: u32, count: usize) {
+unsafe fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32, count: usize) {
     unsafe {
-        let raw = host_alloc_arr_checked::<CGroupBounds>(c.mcxt.as_ref(), count, false, true)
-            .as_mut_ptr()
-            .cast::<CGroupBounds>();
+        let raw =
+            host_alloc_arr_checked::<CGroupBounds>(c.mcxt, count, false, true).as_mut_ptr().cast::<CGroupBounds>();
         let bounds = opt_slice_mut(raw, count);
         fill_uniform_bounds(bounds, gids, lo, c.info.max_bound);
-        c.bounds = PostingSlice::bind(bounds);
+        c.bounds = PostingSlice::new(bounds);
     }
 }
-pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor, n: *mut c_int) -> *const CGroupBounds {
+pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mut c_int) -> *const CGroupBounds {
     unsafe {
         let c = &mut *c;
         match post_bounds(c) {
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor, n: *mut c_
         }
     }
 }
-pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSlice<CGroupBounds>> {
+pub(super) unsafe fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingSlice<'p, CGroupBounds>> {
     unsafe {
         pg_post_phase(6);
         if c.bounds.bound() {
@@ -127,17 +127,17 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
                     SIFT_SEGCACHE_BOUNDS,
                     c.info.post_off,
                     bytes,
-                    c.mcxt.as_ref(),
+                    c.mcxt,
                 ));
                 let bounds = obj.cast::<CGroupBounds>();
                 handle = pin;
                 if hit {
-                    c.bounds = PostingSlice::bind(opt_slice(bounds, c.ng as usize));
+                    c.bounds = PostingSlice::new(opt_slice(bounds, c.ng as usize));
                     return Some(c.bounds);
                 }
                 bounds
             } else {
-                host_alloc_arr_checked::<CGroupBounds>(c.mcxt.as_ref(), c.ng as usize, false, true)
+                host_alloc_arr_checked::<CGroupBounds>(c.mcxt, c.ng as usize, false, true)
                     .as_mut_ptr()
                     .cast::<CGroupBounds>()
             };
@@ -149,7 +149,7 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
             if let Some(pin) = handle {
                 pin.ready();
             }
-            c.bounds = PostingSlice::bind(bounds);
+            c.bounds = PostingSlice::new(bounds);
         } else {
             let (mut lo, mut hi) = (0u32, 0u32);
             post_rewind(c);
@@ -171,7 +171,7 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
         Some(c.bounds)
     }
 }
-pub unsafe fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor) -> bool {
+pub unsafe fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor<'_>) -> bool {
     unsafe {
         if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
             return false;
@@ -188,7 +188,7 @@ pub unsafe fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor) -> bool {
     }
 }
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
-fn list_tf_seek(c: &CSiftPostingCursor, r: u32) -> CTfPos {
+fn list_tf_seek(c: &CSiftPostingCursor<'_>, r: u32) -> CTfPos {
     unsafe {
         let data = &c.resident;
         let Ok(pos) =
@@ -199,7 +199,7 @@ fn list_tf_seek(c: &CSiftPostingCursor, r: u32) -> CTfPos {
         pos
     }
 }
-fn tf_check_bounds(c: &CSiftPostingCursor, pos: CTfPos, n: u32) {
+fn tf_check_bounds(c: &CSiftPostingCursor<'_>, pos: CTfPos, n: u32) {
     unsafe {
         let data = &c.resident;
         let rc = sift_bm25::posting::tf::tf_check_bounds(
@@ -222,7 +222,7 @@ fn tf_check_bounds(c: &CSiftPostingCursor, pos: CTfPos, n: u32) {
     }
 }
 unsafe fn decode_frequencies(
-    c: &mut CSiftPostingCursor,
+    c: &mut CSiftPostingCursor<'_>,
     n: u32,
     off: u32,
     cnt: u32,
@@ -298,14 +298,19 @@ unsafe fn decode_frequencies(
         }
     }
 }
-pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut u8) {
+pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor<'_>, tf: *mut u8) {
     unsafe {
         let n = sift_grp_count(&(*c).cur.g) as u32;
         let output = opt_slice_mut(tf.cast(), (n as usize).next_multiple_of(TF_BLOCK));
         decode_frequencies(&mut *c, n, 0, n, output, false);
     }
 }
-pub(crate) unsafe fn sift_post_block_tf(c: &mut CSiftPostingCursor, rank: u32, cnt: u32, tf: &mut [MaybeUninit<u8>]) {
+pub(crate) unsafe fn sift_post_block_tf(
+    c: &mut CSiftPostingCursor<'_>,
+    rank: u32,
+    cnt: u32,
+    tf: &mut [MaybeUninit<u8>],
+) {
     if cnt == 0 {
         return;
     }
@@ -317,7 +322,7 @@ pub(crate) unsafe fn sift_post_block_tf(c: &mut CSiftPostingCursor, rank: u32, c
         decode_frequencies(c, n, rank, cnt, &mut tf[..(cnt as usize).next_multiple_of(TF_BLOCK)], true);
     }
 }
-pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
+pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor<'_>) {
     unsafe {
         let c = &*c;
         if !c.resident.check(&c.info) {

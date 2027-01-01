@@ -1,8 +1,11 @@
 use super::{GroupEntry, SiftCur};
+use crate::cursor_list::sift_rs_ls_seek;
+use crate::cursor_ops::damage;
 use crate::posting_api::PostCursorHost;
 use crate::seg_abi::CSiftStreamReader;
 use crate::seg_abi::GroupPages;
 use core::cell::Cell;
+use core::marker::PhantomData;
 use core::ptr::NonNull;
 use sift_bm25::posting::stream_driver::{PostStreamHost, PostStreamState};
 use sift_bm25::posting::tf::CGroupBounds;
@@ -17,16 +20,18 @@ pub(super) struct PostingStream {
 
 #[repr(transparent)]
 #[derive(Default, Debug)]
-pub(super) struct StreamSlot(Option<NonNull<PostingStream>>);
+pub(super) struct StreamSlot<'p>(Option<NonNull<PostingStream>>, PhantomData<&'p mut PostingStream>);
 
-impl StreamSlot {
-    pub(super) unsafe fn attach(&mut self, stream: &mut PostingStream) {
+impl<'p> StreamSlot<'p> {
+    pub(super) fn attach(&mut self, stream: &'p mut PostingStream) {
         self.0 = Some(NonNull::from(stream));
     }
     pub(super) fn get(&self) -> Option<&PostingStream> {
+        // SAFETY: `attach` took the only borrow of the stream for `'p`.
         self.0.map(|p| unsafe { p.as_ref() })
     }
     pub(super) fn get_mut(&mut self) -> Option<&mut PostingStream> {
+        // SAFETY: as above, and `&mut self` makes this the only use of that borrow.
         self.0.map(|mut p| unsafe { p.as_mut() })
     }
     pub(super) fn required(&mut self) -> Result<&mut PostingStream, SiftError> {
@@ -70,7 +75,7 @@ impl PostingStream {
         self.host().read_bytes(self.state.groups + off, &mut bytes)?;
         Ok(core::array::from_fn(|i| sift_abi::bytes::u64_at(&bytes, i * 8)))
     }
-    pub(super) unsafe fn seek_list(&mut self, cur: &mut SiftCur, target: u32) -> Result<bool, SiftError> {
+    pub(super) unsafe fn seek_list(&mut self, cur: &mut SiftCur<'_>, target: u32) -> Result<bool, SiftError> {
         let (st, mut host) = self.parts();
         let host = &mut host;
         unsafe {
@@ -79,13 +84,13 @@ impl PostingStream {
                 let sp = st.list_seek_target_span(host, target)?;
                 if st.list_span_idx == 0 || sp > cur_sp {
                     let slice = st.load_list_spans(host, sp, sp)?;
-                    bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
+                    bind_list_span(cur, slice.prev, slice.n);
                 }
-                if !crate::cursor_list::sift_rs_ls_seek(cur, target).map_err(crate::cursor_ops::damage)? {
+                if !sift_rs_ls_seek(cur, st.list_span(), target).map_err(damage)? {
                     if st.list_span_hi < st.df {
                         let next_sp = st.list_span_idx;
                         let slice = st.load_list_spans(host, next_sp, next_sp)?;
-                        bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
+                        bind_list_span(cur, slice.prev, slice.n);
                         continue;
                     }
                     cur.state = 2;
@@ -97,8 +102,8 @@ impl PostingStream {
                     && st.list_span_hi < st.df
                     && let Some(slice) = st.list_extend_spans_for_gid(host, gid)?
                 {
-                    bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
-                    if !crate::cursor_list::sift_rs_ls_seek(cur, gid).map_err(crate::cursor_ops::damage)? {
+                    bind_list_span(cur, slice.prev, slice.n);
+                    if !sift_rs_ls_seek(cur, st.list_span(), gid).map_err(damage)? {
                         return Err(SiftError::corrupt_index(format!(
                             "sift: term blob at {} does not match its dictionary entry",
                             st.post_off
@@ -111,9 +116,8 @@ impl PostingStream {
         }
     }
 }
-fn bind_list_span(cur: &mut SiftCur, payload: &[u8], len: usize, prev: u64, n: u32) {
+fn bind_list_span(cur: &mut SiftCur<'_>, prev: u64, n: u32) {
     unsafe {
-        cur.u.ls.data = crate::posting::PostingSlice::bind(&payload[..len]);
         cur.u.ls.n = n;
         cur.u.ls.position(0, prev, 0);
         cur.state = 0;

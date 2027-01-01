@@ -193,6 +193,38 @@ pub(crate) fn guarded<T>(mut f: impl FnMut() -> Result<T, SiftError>) -> Result<
     // SAFETY: `f` runs once on this stack frame and its captures outlive the call.
     unsafe { crate::dispatch::host_try(&mut f) }?
 }
+/// An array of a memory context, kept by a record of the same context.
+#[repr(C)]
+#[derive(Debug)]
+pub(crate) struct CxSlice<T>(Option<core::ptr::NonNull<[T]>>);
+impl<T> Clone for CxSlice<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for CxSlice<T> {}
+impl<T> Default for CxSlice<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+impl<T> CxSlice<T> {
+    /// # Safety
+    /// The array stays allocated and unchanged while this handle or a copy of it is read.
+    pub(crate) unsafe fn bind(values: &[T]) -> Self {
+        Self(Some(core::ptr::NonNull::from(values)))
+    }
+    pub(crate) fn bound(&self) -> bool {
+        self.0.is_some()
+    }
+}
+impl<T> core::ops::Deref for CxSlice<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        // SAFETY: the caller of `bind` keeps the array while this is read.
+        self.0.map_or(&[], |p| unsafe { p.as_ref() })
+    }
+}
 /// Borrow a value allocated in `cx`. The value lives until that context is reset or deleted.
 #[inline]
 pub(crate) unsafe fn in_context<'a, T>(cx: &'a HostMemCtx, value: &mut T) -> &'a mut T {

@@ -19,10 +19,10 @@ use sift_pg_core::bm25::simd::SiftGrp;
 /// C-ABI mirror of `PosCtx` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CPosCtx {
+pub struct CPosCtx<'p> {
     pub plan: *const CSiftPlan,
     pub mcxt: *mut HostMemCtx,
-    pc: *mut Option<RankPosting>,
+    pc: *mut Option<RankPosting<'p>>,
     g: *mut *const SiftGrp,
     pub wpage: *mut c_int,
     pub widx: *mut u32,
@@ -36,17 +36,17 @@ pub struct CPosCtx {
     pub startcap: u32,
 }
 #[repr(C)]
-struct PhraseCur {
-    c: SiftCur,
-    kid: core::mem::MaybeUninit<crate::cursor_ops::CursorLink>,
-    ic: *const CIterCurs,
+struct PhraseCur<'p> {
+    c: SiftCur<'p>,
+    kid: core::mem::MaybeUninit<crate::cursor_ops::CursorLink<'p>>,
+    ic: *const CIterCurs<'p>,
     ph: c_int,
 }
 use crate::dispatch::pos_text_slice;
 use crate::posting_api::{CSiftPostingCursor, RankPosting};
 use crate::wbind::scoring::leaf_weighed;
 #[inline]
-pub(crate) unsafe fn posctx_group(c: &mut CPosCtx, leaf: c_int, pc: RankPosting, g: &SiftGrp) {
+pub(crate) unsafe fn posctx_group<'p>(c: &mut CPosCtx<'p>, leaf: c_int, pc: RankPosting<'p>, g: &SiftGrp) {
     let i = leaf as usize;
     unsafe {
         let n = (&*c.plan).nleaves.max(1) as usize;
@@ -57,16 +57,16 @@ pub(crate) unsafe fn posctx_group(c: &mut CPosCtx, leaf: c_int, pc: RankPosting,
         opt_slice_mut(c.wrank, n)[i] = 0;
     }
 }
-pub(crate) unsafe fn posctx_create(p_ref: &mut CSiftPlan) -> &mut CPosCtx {
+pub(crate) unsafe fn posctx_create<'cx>(p_ref: &mut CSiftPlan) -> &'cx mut CPosCtx<'cx> {
     unsafe {
         let (mcxt, n) = (p_ref.mcxt.as_ref(), p_ref.nleaves.max(1) as usize);
-        let c_ptr = host_alloc_arr_checked::<CPosCtx>(mcxt, 1, true, false).as_mut_ptr().cast::<CPosCtx>();
+        let c_ptr = host_alloc_arr_checked::<CPosCtx<'_>>(mcxt, 1, true, false).as_mut_ptr().cast::<CPosCtx<'_>>();
         let c = &mut *c_ptr;
         c.plan = p_ref;
         c.mcxt = p_ref.mcxt;
-        c.pc = host_alloc_arr_checked::<Option<RankPosting>>(mcxt, n, true, false)
+        c.pc = host_alloc_arr_checked::<Option<RankPosting<'_>>>(mcxt, n, true, false)
             .as_mut_ptr()
-            .cast::<Option<RankPosting>>();
+            .cast::<Option<RankPosting<'_>>>();
         c.g = host_alloc_arr_checked::<*const SiftGrp>(mcxt, n, true, false).as_mut_ptr().cast::<*const SiftGrp>();
         c.wpage = host_alloc_arr_checked::<c_int>(mcxt, n, true, false).as_mut_ptr().cast::<c_int>();
         c.widx = host_alloc_arr_checked::<u32>(mcxt, n, true, false).as_mut_ptr().cast::<u32>();
@@ -79,7 +79,7 @@ pub(crate) unsafe fn posctx_create(p_ref: &mut CSiftPlan) -> &mut CPosCtx {
         c
     }
 }
-unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, sift_host::SiftError> {
+unsafe fn phrase_match_rs(c: &mut CPosCtx<'_>, ph: &CPhraseCheck) -> Result<bool, sift_host::SiftError> {
     check_interrupts_err()?;
     // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
@@ -111,7 +111,7 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
         )
     }
 }
-pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {
+pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx<'_>, s: c_int, page: c_int, off: c_int) -> bool {
     unsafe {
         let c = &mut *c;
         let p = &*c.plan;
@@ -131,10 +131,10 @@ pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx, s: c_int, page: c_int, off: c
     }
     true
 }
-pub(crate) unsafe fn bind_leaf(
-    ctx: &mut CPosCtx,
+pub(crate) unsafe fn bind_leaf<'p>(
+    ctx: &mut CPosCtx<'p>,
     leaf: c_int,
-    pc: &mut CSiftPostingCursor,
+    pc: &mut CSiftPostingCursor<'p>,
     gid: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -149,7 +149,7 @@ pub(crate) unsafe fn bind_leaf(
         Ok(())
     }
 }
-unsafe fn phrase_group(pc: &mut PhraseCur, g: &SiftGrp) -> bool {
+unsafe fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
     unsafe {
         let ic = &*pc.ic;
         let ctx = &mut *ic.pos;
@@ -172,10 +172,10 @@ unsafe fn phrase_group(pc: &mut PhraseCur, g: &SiftGrp) -> bool {
         ))
     }
 }
-unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const SiftGrp {
+unsafe extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_keep!(core::ptr::null(), {
         unsafe {
-            let pc = &mut *c.cast::<PhraseCur>();
+            let pc = &mut *c.cast::<PhraseCur<'_>>();
             if pc.c.state == 2 {
                 return ptr::null();
             }
@@ -209,7 +209,7 @@ pub(crate) unsafe fn phrase_cursor<'a>(
     s: c_int,
     ph: c_int,
     kid: Option<crate::cursor_ops::PostingCursorRef<'a>>,
-    ic: Option<&CIterCurs>,
+    ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Option<crate::cursor_ops::PostingCursorRef<'a>> {
     unsafe {
@@ -218,7 +218,7 @@ pub(crate) unsafe fn phrase_cursor<'a>(
         let Some(ic) = ic.filter(|_| phok) else {
             return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude { None } else { Some(kid) };
         };
-        let pc_ptr = host_alloc_arr_checked::<PhraseCur>(cx, 1, true, false).as_mut_ptr().cast::<PhraseCur>();
+        let pc_ptr = host_alloc_arr_checked::<PhraseCur<'a>>(cx, 1, true, false).as_mut_ptr().cast::<PhraseCur<'a>>();
         let pc = &mut *pc_ptr;
         let mut buf = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -226,13 +226,13 @@ pub(crate) unsafe fn phrase_cursor<'a>(
             pg_alloc_aligned(crate::host::context_ptr(cx), SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
         pc.c.seek = Some(phrase_seek);
-        pc.c.buf = crate::cursor_ops::CursorScratch::bind(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
+        pc.c.buf = crate::cursor_ops::CursorScratch::new(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
         pc.c.ub1 = 255;
         pc.c.u.op.kids = crate::cursor_ops::CursorSlots::bind(core::slice::from_mut(&mut pc.kid));
         pc.c.u.op.kids.push(kid.0);
         pc.ic = ic;
         pc.ph = ph;
-        Some(crate::cursor_ops::PostingCursorRef(core::cell::Cell::from_mut(&mut pc.c)))
+        Some(crate::cursor_ops::CurRef(core::cell::Cell::from_mut(&mut pc.c)))
     }
 }
 #[inline]

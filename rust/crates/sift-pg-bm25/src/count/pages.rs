@@ -35,7 +35,7 @@ impl CountCtx {
         name: &'static core::ffi::CStr,
         plan: &mut CSiftPlan,
         vis: &mut sift_pg_base::abi::engine::CSiftVis,
-    ) -> Result<(Self, &'a mut crate::eval_abi::CSiftMatchIter), SiftError> {
+    ) -> Result<(Self, &'a mut crate::eval_abi::CSiftMatchIter<'a>), SiftError> {
         let tmpcx = unsafe { mcxt_create(pg_mcxt_current().as_ref(), name, false)? };
         let it = match unsafe { iter_begin_rs(plan, false) } {
             Ok(it) => it,
@@ -127,7 +127,7 @@ unsafe fn recheck_page(
 unsafe fn eval_pages_rs(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
-    start: impl FnOnce(&mut crate::eval_abi::CSiftMatchIter),
+    start: impl FnOnce(&mut crate::eval_abi::CSiftMatchIter<'_>),
     mut verify: impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
     mut emit: impl FnMut(u32, &OffsetMask) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {

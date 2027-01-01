@@ -16,7 +16,7 @@ pub struct SiftTermInfo {
     pub max_bound: u8,
     pub slot: i32,
 }
-sift_pg_base::from_zeros!(SiftTermInfo, SiftCurLs);
+sift_pg_base::from_zeros!(SiftTermInfo);
 impl SiftTermInfo {
     pub(crate) fn range_bytes(&self) -> [u8; size_of::<Self>()] {
         let mut data = [0u8; size_of::<Self>()];
@@ -74,8 +74,8 @@ pub(super) struct GroupEntry {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCurGr {
-    pub(super) blob: crate::posting::PostingSlice<u8>,
+pub struct SiftCurGr<'p> {
+    pub(super) blob: crate::posting::PostingSlice<'p, u8>,
     pub(super) current: GroupEntry,
     pub(super) peek: GroupEntry,
     pub plen: u64,
@@ -87,10 +87,10 @@ pub struct SiftCurGr {
 /// C-ABI mirror of `sift_cur.ls` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct SiftCurLs {
-    pub(super) tids: crate::posting::PostingSlice<u64>,
-    pub(super) data: crate::posting::PostingSlice<u8>,
-    pub(super) restarts: crate::posting::PostingSlice<[u8; 24]>,
+pub struct SiftCurLs<'p> {
+    pub(super) tids: crate::posting::PostingSlice<'p, u64>,
+    pub(super) data: crate::posting::PostingSlice<'p, u8>,
+    pub(super) restarts: crate::posting::PostingSlice<'p, [u8; 24]>,
     pub(super) post_off: u64,
     pub prev: u64,
     pub lim: u64,
@@ -110,40 +110,40 @@ pub struct SiftCurLs {
 /// C-ABI mirror of `sift_cur.op` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct SiftCurOp {
-    pub(super) kids: crate::cursor_ops::CursorSlots,
-    pub(super) heap: crate::cursor_ops::CursorSlots,
+pub struct SiftCurOp<'p> {
+    pub(super) kids: crate::cursor_ops::CursorSlots<'p>,
+    pub(super) heap: crate::cursor_ops::CursorSlots<'p>,
     pub hlen: c_int,
     pub heapified: u8,
     pub est: u64,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub union SiftCurPayload {
-    pub gr: SiftCurGr,
-    pub ls: SiftCurLs,
-    pub op: SiftCurOp,
+pub union SiftCurPayload<'p> {
+    pub gr: SiftCurGr<'p>,
+    pub ls: SiftCurLs<'p>,
+    pub op: SiftCurOp<'p>,
 }
-impl core::fmt::Debug for SiftCurPayload {
+impl core::fmt::Debug for SiftCurPayload<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("SiftCurPayload { .. }")
     }
 }
 /// C-ABI mirror of `struct sift_cur` in `src/bm25/query/query.h`.
 #[repr(C)]
-pub struct SiftCur {
-    pub seek: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+pub struct SiftCur<'p> {
+    pub seek: Option<unsafe extern "C" fn(*mut SiftCur<'p>, u32) -> *const SiftGrp>,
     pub g: SiftGrp,
     pub state: c_int,
     pub cur_kind: u8,
-    pub(super) buf: crate::cursor_ops::CursorScratch,
-    pub(super) tf: crate::posting::PostingSlice<u8>,
-    pub(super) ub: crate::posting::PostingSlice<u8>,
-    pub(super) stream: crate::post_stream::StreamSlot,
+    pub(super) buf: crate::cursor_ops::CursorScratch<'p>,
+    pub(super) tf: crate::posting::PostingSlice<'p, u8>,
+    pub(super) ub: crate::posting::PostingSlice<'p, u8>,
+    pub(super) stream: crate::post_stream::StreamSlot<'p>,
     pub ub1: u32,
-    pub u: SiftCurPayload,
+    pub u: SiftCurPayload<'p>,
 }
-impl core::fmt::Debug for SiftCur {
+impl core::fmt::Debug for SiftCur<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftCur")
             .field("state", &self.state)

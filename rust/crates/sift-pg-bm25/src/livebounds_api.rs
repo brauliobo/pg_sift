@@ -34,7 +34,7 @@ pub(crate) unsafe fn seg_post_open<'a>(
     info: &SiftTermInfo,
     mcxt: Option<&'a sift_abi::HostMemCtx>,
     stream: bool,
-) -> &'a mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor<'a> {
     unsafe {
         if stream {
             crate::posting_api::sift_post_open_stream(&mut seg.sr, info, mcxt)
@@ -47,7 +47,7 @@ pub(crate) unsafe fn seg_post_open_local<'a>(
     seg: &mut CSiftSegment,
     info: &SiftTermInfo,
     mcxt: Option<&'a sift_abi::HostMemCtx>,
-) -> &'a mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor<'a> {
     unsafe {
         if seg.uncached {
             sift_post_open_uncached(&mut seg.sr, info, mcxt)

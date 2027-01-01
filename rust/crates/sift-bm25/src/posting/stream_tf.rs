@@ -87,6 +87,7 @@ impl PostStreamState {
         self.list_span_lo = rank_lo;
         self.list_span_hi = rank_hi;
         self.list_span_prev = prev;
+        self.list_len = len;
         Ok(ListSpanSlice { len, prev, n: rank_hi - rank_lo, rank_lo, rank_hi })
     }
 

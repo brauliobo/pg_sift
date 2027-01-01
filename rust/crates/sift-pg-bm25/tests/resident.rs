@@ -5,7 +5,7 @@ use sift_pg_bm25::posting::Resident;
 use sift_pg_bm25::{SIFT_LIST, SiftTermInfo};
 
 fn valid(info: &SiftTermInfo, blob: &[u8]) -> bool {
-    unsafe { Resident::attach(info, blob, true) }.is_ok_and(|(data, _)| data.check(info))
+    Resident::attach(info, blob, true).is_ok_and(|(data, _)| data.check(info))
 }
 
 #[test]
@@ -52,11 +52,11 @@ fn resident_sidecars_match_writer_and_reject_truncation() {
             ..Default::default()
         };
         assert!(valid(&info, &blob), "{plan:?}");
-        let bounds = unsafe { Resident::attach(&info, &blob, true) }.unwrap().0.block_bounds();
+        let bounds = Resident::attach(&info, &blob, true).unwrap().0.block_bounds();
         let mut padded = vec![0u8; blob.len() + 8];
         for off in 0..8 {
             padded[off..off + blob.len()].copy_from_slice(&blob);
-            let attached = unsafe { Resident::attach(&info, &padded[off..off + blob.len()], true) };
+            let attached = Resident::attach(&info, &padded[off..off + blob.len()], true);
             assert!(attached.as_ref().is_ok_and(|(data, _)| data.check(&info)), "{plan:?} at {off}");
             assert_eq!(attached.unwrap().0.block_bounds(), bounds, "{plan:?} at {off}");
         }
@@ -70,7 +70,7 @@ fn resident_sidecars_match_writer_and_reject_truncation() {
 fn list_count_stops_at_the_codec_boundary() {
     let info = SiftTermInfo { df: 1, flags: SIFT_TERM_SPARSE, codec_len: 4, ..Default::default() };
     let blob = [SIFT_LIST as u8, 0, 129, 128, 0, 0, 0, 0];
-    assert!(matches!(unsafe { Resident::attach(&info, &blob, false) }, Err(sift_pg_bm25::posting::Damage::Codec(_))));
+    assert!(matches!(Resident::attach(&info, &blob, false), Err(sift_pg_bm25::posting::Damage::Codec(_))));
 }
 
 #[test]

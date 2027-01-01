@@ -363,7 +363,7 @@ fn search_listed(
 
 /// # Safety
 /// `rank` must be a search that has begun.
-unsafe fn put_ranked(rank: &mut Ranker, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
+unsafe fn put_ranked(rank: &mut Ranker<'_>, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
     let mut count = 0;
     while limit <= 0 || count < limit {
         // SAFETY: the caller's.

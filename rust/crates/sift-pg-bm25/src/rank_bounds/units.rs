@@ -125,7 +125,7 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter, plan: &CSiftPlan) -> u32 {
         u32::MAX
     }
 }
-pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm, gid: u32) -> Option<CSiftGroupBounds> {
+pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm<'_>, gid: u32) -> Option<CSiftGroupBounds> {
     let i = unsafe { crate::rank_stream::gb_lower(t, 0, gid) };
     (i < t.ngb).then(|| unsafe { rank_group_bound(t, i) }).filter(|g| g.gid == gid)
 }
@@ -144,7 +144,7 @@ pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS
 }
 pub(crate) unsafe fn leaf_bound_at_rs(
     p: &mut CSiftPlan,
-    rs: &RankSeg,
+    rs: &RankSeg<'_>,
     leaf: usize,
     gid: u32,
     ub: &mut [f32; SIFT_BLKS_PER_SB],
@@ -248,7 +248,7 @@ pub(crate) fn unit_make_rs(
 }
 unsafe fn leaf_bounds_list(
     p: &mut CSiftPlan,
-    rs: &RankSeg,
+    rs: &RankSeg<'_>,
     leaf: usize,
 ) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftError> {
     unsafe {
@@ -322,7 +322,7 @@ unsafe fn leaf_bounds_list(
     }
 }
 /// The units of all segments, the best first.
-pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftError> {
+pub(crate) unsafe fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftError> {
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves as usize;

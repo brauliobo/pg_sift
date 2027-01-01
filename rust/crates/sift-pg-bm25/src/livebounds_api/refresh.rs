@@ -47,8 +47,8 @@ struct DirtyScan<'a> {
 }
 struct BoundScan<'a> {
     seg: &'a mut CSiftSegment,
-    pc: &'a mut CSiftPostingCursor,
-    gb: Option<PostingSlice<CGroupBounds>>,
+    pc: &'a mut CSiftPostingCursor<'a>,
+    gb: Option<PostingSlice<'a, CGroupBounds>>,
     dc: CSiftDocChunk,
     bm: SiftBm25,
     blk_tf: &'a mut Vec<u8>,

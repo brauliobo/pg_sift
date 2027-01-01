@@ -1,7 +1,6 @@
 use super::DOCSET_MAX_RESERVE;
-use crate::host::{alloc_typed, pg_alloc_res, pg_pfree};
+use crate::host::{CxSlice, alloc_typed, pg_alloc_res, pg_pfree};
 use crate::liveness::seg_live_rows_rs;
-use crate::posting::PostingSlice;
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
     CDocMap, CSBDocSlots, CSiftDocChunk, CSiftSegment, SIFT_SB_PAGES, SIFT_SEG_DIRTY, dl_code_bits, dl_row_bytes,
@@ -22,8 +21,8 @@ pub(crate) struct CSBDocs {
     collision: *mut CSBDocs,
     sb: u32,
     code: i32,
-    dl: PostingSlice<u8>,
-    dead: PostingSlice<u8>,
+    dl: CxSlice<u8>,
+    dead: CxSlice<u8>,
     slots: CSBDocSlots,
 }
 #[derive(Debug)]
@@ -168,16 +167,16 @@ impl DocSet {
             sift_pg_base::zero::zero_slice(dead, deadlen);
             let dead = opt_slice_mut(dead, deadlen);
             let dead = if ch.dirty && sbdocs_mark_dead(seg, &mut *dm, sb, &slots, dead)? {
-                PostingSlice::bind(dead)
+                CxSlice::bind(dead)
             } else {
-                PostingSlice::default()
+                CxSlice::default()
             };
             raw.write(CSBDocs {
                 generation,
                 collision: *bucket,
                 sb,
                 code: (*dm).dlcode,
-                dl: PostingSlice::bind(opt_slice(dl, dllen)),
+                dl: CxSlice::bind(opt_slice(dl, dllen)),
                 dead,
                 slots,
             });

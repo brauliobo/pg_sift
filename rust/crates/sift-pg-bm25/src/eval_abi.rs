@@ -83,10 +83,10 @@ impl CLeafTerm {
     pub(crate) fn resident(&self) -> bool {
         self.blob.is_some()
     }
-    pub(crate) unsafe fn open_resident(
+    pub(crate) unsafe fn open_resident<'p>(
         &self,
-        cx: Option<&sift_abi::HostMemCtx>,
-    ) -> Option<crate::posting_api::RankPosting> {
+        cx: Option<&'p sift_abi::HostMemCtx>,
+    ) -> Option<crate::posting_api::RankPosting<'p>> {
         self.blob.map(|ptr| unsafe {
             let pc = crate::posting_api::sift_post_open_blob(
                 &self.info,
@@ -263,7 +263,7 @@ impl PlanSegments {
     /// Each directory entry has a separate segment. Plans bound to one state must run sequentially.
     pub(crate) unsafe fn bind(
         st: &mut CSiftIndexState,
-    ) -> Result<(Self, crate::posting::PostingSlice<i32>), sift_host::SiftError> {
+    ) -> Result<(Self, crate::host::CxSlice<i32>), sift_host::SiftError> {
         unsafe {
             let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
             let n = entries.len().max(1);
@@ -285,7 +285,7 @@ impl PlanSegments {
             }
             Ok((
                 Self(Some(NonNull::from(crate::guard::opt_slice_mut(slots, len)))),
-                crate::posting::PostingSlice::bind(crate::guard::opt_slice(buffers, nw)),
+                crate::host::CxSlice::bind(crate::guard::opt_slice(buffers, nw)),
             ))
         }
     }
@@ -296,7 +296,7 @@ pub struct CSiftPlan {
     pub st: *mut CSiftIndexState,
     pub mcxt: *mut sift_abi::HostMemCtx,
     pub(crate) segments: PlanSegments,
-    pub(crate) wbufno: crate::posting::PostingSlice<i32>,
+    pub(crate) wbufno: crate::host::CxSlice<i32>,
     pub mhit: *mut CWbufHit,
     pub nmhit: i64,
     pub seg_ndocs: u64,
@@ -364,19 +364,19 @@ sift_pg_base::from_zeros!(CSharedBind);
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CIterCurs {
+pub struct CIterCurs<'p> {
     pub leafpc: *mut *mut *mut c_void,
-    pub pos: *mut crate::phrase_api::CPosCtx,
+    pub pos: *mut crate::phrase_api::CPosCtx<'p>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct CSegCurs {
-    pub posting: Vec<crate::posting_api::RankPosting>,
-    pub ops: Vec<crate::cursor_ops::CursorLink>,
+pub(crate) struct CSegCurs<'p> {
+    pub posting: Vec<crate::posting_api::RankPosting<'p>>,
+    pub ops: Vec<crate::cursor_ops::CursorLink<'p>>,
     pub leafpc: *mut *mut *mut c_void,
     pub leafor: *mut *mut c_void,
 }
-impl CSegCurs {
+impl<'p> CSegCurs<'p> {
     pub(crate) fn take_cursors(&mut self) -> Self {
         Self { posting: core::mem::take(&mut self.posting), ops: core::mem::take(&mut self.ops), ..Self::default() }
     }
@@ -384,14 +384,14 @@ impl CSegCurs {
         self.ops = other.ops;
         self.posting = other.posting;
     }
-    pub(crate) unsafe fn track(&mut self, c: &mut crate::SiftCur) {
+    pub(crate) unsafe fn track(&mut self, c: &mut crate::SiftCur<'p>) {
         self.ops.push(unsafe { crate::cursor_ops::CursorLink::bind(Some(c)) });
     }
 }
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftMatchIter {
+pub struct CSiftMatchIter<'p> {
     pub zero: bool,
     pub plan: *mut CSiftPlan,
     pub root: *mut *mut c_void,
@@ -408,8 +408,8 @@ pub struct CSiftMatchIter {
     pub page: c_int,
     pub pages: PageMask,
     pub om: *mut OffsetMask,
-    pub pos: *mut crate::phrase_api::CPosCtx,
-    pub curs: *mut CIterCurs,
+    pub pos: *mut crate::phrase_api::CPosCtx<'p>,
+    pub curs: *mut CIterCurs<'p>,
     pub heap: PageMask,
     pub spages: PageMask,
     pub som: *mut OffsetMask,

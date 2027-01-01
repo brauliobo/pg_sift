@@ -18,13 +18,13 @@ use sift_pg_core::bm25::simd::{SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, SiftGrp};
 const BLK_TF_LAZY_MAX: c_int = 3;
 pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
 pub(super) const STAT_BMW_KID_SKIPS: c_int = 11;
-pub(crate) fn seg_rewind_rs(rs: &mut RankSeg) {
+pub(crate) fn seg_rewind_rs(rs: &mut RankSeg<'_>) {
     for pc in &mut rs.cs.posting {
         crate::posting_tf_api::post_rewind(unsafe { pc.write() });
     }
     rs.epoch = rs.epoch.wrapping_add(1);
 }
-pub(crate) unsafe fn term_locate_bound(seg: &mut CSiftSegment, has_live_bounds: bool, t: &mut RkTerm, gid: u32) {
+pub(crate) unsafe fn term_locate_bound(seg: &mut CSiftSegment, has_live_bounds: bool, t: &mut RkTerm<'_>, gid: u32) {
     unsafe {
         let bound = term_bound_find_rs(t, gid);
         t.located = true;
@@ -56,7 +56,7 @@ pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     true
 }
 pub(super) fn kids_skip(
-    rs: &mut RankSeg,
+    rs: &mut RankSeg<'_>,
     mut theta: f32,
     n: usize,
     ord: &[c_int],
@@ -102,7 +102,7 @@ pub(super) fn kids_skip(
         rs.ordpos[lf as usize] = -1;
     }
 }
-pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
+pub(super) fn kids_mask(rs: &RankSeg<'_>, b: usize, live: u32, wk: &mut RankWork) {
     wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
     unsafe {
         for i in 0..rs.ug.len() {
@@ -132,7 +132,7 @@ pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
         }
     }
 }
-fn term_bases(t: &mut RkTerm, g: &SiftGrp) {
+fn term_bases(t: &mut RkTerm<'_>, g: &SiftGrp) {
     unsafe {
         let mut n = 0u32;
         t.based = true;
@@ -156,7 +156,7 @@ fn term_bases(t: &mut RkTerm, g: &SiftGrp) {
     }
 }
 pub(super) unsafe fn term_block_tf<'a>(
-    t: &'a mut RkTerm,
+    t: &'a mut RkTerm<'_>,
     g: &SiftGrp,
     b: usize,
     blk_tf: &'a mut [u8; crate::rank_abi::BLK_SLOTS + SIFT_KERN_PAD],
@@ -188,12 +188,12 @@ pub(super) unsafe fn term_block_tf<'a>(
     }
 }
 #[inline]
-pub(super) fn term_group(t: &RkTerm, b: usize) -> Option<&SiftGrp> {
+pub(super) fn term_group<'c>(t: &'c RkTerm<'_>, b: usize) -> Option<&'c SiftGrp> {
     t.g.as_ref().filter(|g| block_pages(&g.pages, b) != 0)
 }
 pub(crate) unsafe fn block_terms_rs(
     p: &mut CSiftPlan,
-    rs: &mut RankSeg,
+    rs: &mut RankSeg<'_>,
     b: usize,
     theta: f32,
     ub: &mut [f32],
@@ -270,7 +270,7 @@ pub(crate) unsafe fn block_terms_rs(
         Ok(true)
     }
 }
-pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -> u32 {
+pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg<'_>, b: usize, theta: f32) -> u32 {
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
     unsafe {
         for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize).iter().enumerate() {
@@ -359,7 +359,7 @@ fn combine(dst: &mut BlockMask, a: Option<&BlockMask>, b: &BlockMask, op: c_int)
 
 pub(super) unsafe fn leaf_accum(
     p: &CSiftPlan,
-    rs: &mut RankSeg,
+    rs: &mut RankSeg<'_>,
     leaf: usize,
     b: usize,
     pass: ScorePass,

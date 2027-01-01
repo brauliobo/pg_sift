@@ -1,6 +1,6 @@
 use crate::analyze_api::field_term;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-use crate::cursor_ops::{CursorScratch, CursorSlots, Op, PostingCursorRef, init_op};
+use crate::cursor_ops::{CurRef, CursorScratch, CursorSlots, Op, PostingCursorRef, init_op};
 use crate::eval_abi::{CEvalLeaf, CLeafTerm, CSegCurs, CSiftIndexState, CSiftPlan};
 use crate::eval_api::sift_leaf_ub_weight;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
@@ -50,11 +50,11 @@ pub(crate) unsafe fn field_term_in<'a>(
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_post_open_blob_or_seg(
+pub(crate) unsafe fn eval_post_open_blob_or_seg<'a>(
     seg: &mut CSiftSegment,
     term: &CLeafTerm,
-    cx: Option<&HostMemCtx>,
-) -> RankPosting {
+    cx: Option<&'a HostMemCtx>,
+) -> RankPosting<'a> {
     unsafe {
         term.open_resident(cx).unwrap_or_else(|| {
             let pc = sift_post_open(&raw mut seg.sr, &term.info, crate::host::context_ptr(cx));
@@ -89,7 +89,7 @@ pub(crate) unsafe fn eval_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_
     unsafe { sift_leaf_ub_weight(p, l, s, w) }
 }
 pub(crate) unsafe fn eval_op_cursor<'a>(
-    cs: Option<&mut CSegCurs>,
+    cs: Option<&mut CSegCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
     op: Op,
     kids: &mut [PostingCursorRef<'a>],
@@ -98,9 +98,9 @@ pub(crate) unsafe fn eval_op_cursor<'a>(
         return Ok(*only);
     }
     unsafe {
-        let (raw, buf) = alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
+        let (raw, buf) = alloc_cur_pair::<SiftCur<'a>>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
         let cur = &mut *raw;
-        cur.buf = CursorScratch::bind(buf);
+        cur.buf = CursorScratch::new(buf);
         let heap = matches!(op, Op::Or) && kids.len() > SIFT_OR_HEAP_MIN as usize;
         init_op(cur, kids, op);
         if heap {
@@ -110,11 +110,11 @@ pub(crate) unsafe fn eval_op_cursor<'a>(
         if let Some(cs) = cs {
             cs.track(cur);
         }
-        Ok(PostingCursorRef(core::cell::Cell::from_mut(cur)))
+        Ok(CurRef(core::cell::Cell::from_mut(cur)))
     }
 }
 pub(crate) unsafe fn eval_andnot_cursor<'a>(
-    cs: Option<&mut CSegCurs>,
+    cs: Option<&mut CSegCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
     keep: PostingCursorRef<'a>,
     exclude: PostingCursorRef<'a>,

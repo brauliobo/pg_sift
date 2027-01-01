@@ -1,6 +1,7 @@
 use crate::consts::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_SPARSE};
 use crate::{SIFT_GROUPED, SIFT_LIST, SIFT_LIST_OB_MAX, SiftTermInfo};
 use core::ffi::CStr;
+use core::marker::PhantomData;
 use core::mem::size_of;
 use core::ptr::NonNull;
 use sift_abi::bytes::u32_at;
@@ -13,37 +14,53 @@ use sift_bm25::posting::tf::{post_check_mem, post_count_blkbound_rows, post_fmt1
 use sift_bm25::posting::{SIFT_POST_WINDOW, SiftBmw128, list_restart_count};
 use sift_bm25::varint::align4;
 
+/// A slice of pinned bytes in the layout of `{ ptr, len }` that C declares for a cursor.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct PostingSlice<T> {
+#[derive(Debug)]
+pub(super) struct PostingSlice<'p, T> {
     data: Option<NonNull<T>>,
     len: usize,
+    pin: PhantomData<&'p [T]>,
 }
-impl<T> PostingSlice<T> {
+impl<T> Clone for PostingSlice<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for PostingSlice<'_, T> {}
+impl<T> Default for PostingSlice<'_, T> {
+    fn default() -> Self {
+        Self { data: None, len: 0, pin: PhantomData }
+    }
+}
+impl<'p, T> PostingSlice<'p, T> {
     pub(super) fn bound(&self) -> bool {
         self.data.is_some()
     }
-    /// The backing storage remains pinned until the cursor is rebound or destroyed.
-    pub(super) unsafe fn bind(values: &[T]) -> Self {
-        Self { data: Some(NonNull::from(values).cast()), len: values.len() }
+    pub(super) fn new(values: &'p [T]) -> Self {
+        Self { data: Some(NonNull::from(values).cast()), len: values.len(), pin: PhantomData }
+    }
+    pub(super) fn get(self) -> &'p [T] {
+        // SAFETY: `new` took these parts from a slice that lives for `'p`.
+        self.data.map_or(&[], |p| unsafe { crate::guard::opt_slice(p.as_ptr(), self.len) })
     }
 }
-impl<T> core::ops::Deref for PostingSlice<T> {
+impl<T> core::ops::Deref for PostingSlice<'_, T> {
     type Target = [T];
     fn deref(&self) -> &[T] {
-        self.data.map_or(&[], |p| unsafe { crate::guard::opt_slice(p.as_ptr(), self.len) })
+        self.get()
     }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Resident {
-    pub(super) blob: PostingSlice<u8>,
-    pub(super) scores: PostingSlice<u8>,
-    pub(super) rows: PostingSlice<u8>,
-    windows: PostingSlice<u8>,
-    pub(super) checkpoints: PostingSlice<u8>,
-    pub(super) restarts: PostingSlice<[u8; 24]>,
-    pub(super) bmw: PostingSlice<u8>,
+pub struct Resident<'p> {
+    pub(super) blob: PostingSlice<'p, u8>,
+    pub(super) scores: PostingSlice<'p, u8>,
+    pub(super) rows: PostingSlice<'p, u8>,
+    windows: PostingSlice<'p, u8>,
+    pub(super) checkpoints: PostingSlice<'p, u8>,
+    pub(super) restarts: PostingSlice<'p, [u8; 24]>,
+    pub(super) bmw: PostingSlice<'p, u8>,
     l1: usize,
     nib: usize,
     esc: usize,
@@ -57,19 +74,13 @@ pub enum Damage {
 }
 use Damage::Dictionary;
 
-impl PostingSlice<u8> {
-    unsafe fn take(bytes: &mut &[u8], n: usize) -> Result<Self, Damage> {
-        let (head, tail) = bytes.split_at_checked(n).ok_or(Dictionary)?;
-        *bytes = tail;
-        Ok(unsafe { Self::bind(head) })
-    }
+fn take<'p>(bytes: &mut &'p [u8], n: usize) -> Result<PostingSlice<'p, u8>, Damage> {
+    let (head, tail) = bytes.split_at_checked(n).ok_or(Dictionary)?;
+    *bytes = tail;
+    Ok(PostingSlice::new(head))
 }
-impl PostingSlice<[u8; 24]> {
-    unsafe fn take(bytes: &mut &[u8], n: usize) -> Result<Self, Damage> {
-        let (head, tail) = bytes.split_at_checked(n * 24).ok_or(Dictionary)?;
-        *bytes = tail;
-        Ok(unsafe { Self::bind(head.as_chunks::<24>().0) })
-    }
+fn take_restarts<'p>(bytes: &mut &'p [u8], n: usize) -> Result<PostingSlice<'p, [u8; 24]>, Damage> {
+    Ok(PostingSlice::new(take(bytes, n * 24)?.get().as_chunks::<24>().0))
 }
 
 fn decode_score(raw: &[u8]) -> CGroupScore {
@@ -84,7 +95,7 @@ fn decode_score(raw: &[u8]) -> CGroupScore {
 fn decode_window(raw: &[u8]) -> CWinDirEnt {
     CWinDirEnt { last_gid: [raw[0], raw[1], raw[2]], max_bound: raw[3], row_prefix: u32_at(raw, 4) }
 }
-impl Resident {
+impl<'p> Resident<'p> {
     pub(super) fn fmt11_bytes(&self, flags: u8) -> u64 {
         post_fmt11_bytes(
             flags,
@@ -144,9 +155,7 @@ impl Resident {
         )
     }
 
-    /// # Safety
-    /// The blob stays immutable and pinned for the lifetime of this cursor and its clones.
-    pub unsafe fn attach(info: &SiftTermInfo, blob: &[u8], verify: bool) -> Result<(Self, u32), Damage> {
+    pub fn attach(info: &SiftTermInfo, blob: &'p [u8], verify: bool) -> Result<(Self, u32), Damage> {
         let codec = blob.get(..info.codec_len as usize).ok_or(Dictionary)?;
         let sparse = info.flags & SIFT_TERM_SPARSE != 0;
         let kind = if sparse { SIFT_LIST } else { SIFT_GROUPED };
@@ -172,7 +181,7 @@ impl Resident {
         if verify && let Some(detail) = check_blob_cstr(codec) {
             return Err(Damage::Malformed(detail));
         }
-        let mut data = Self { blob: unsafe { PostingSlice::bind(blob) }, ..Self::default() };
+        let mut data = Self { blob: PostingSlice::new(blob), ..Self::default() };
         let fmt11 = info.flags & SIFT_TERM_FMT11 != 0;
         let count = if fmt11 { list_restart_count(info.df) } else { 0 };
         let mut rest = if blob.len() == codec.len() {
@@ -183,44 +192,42 @@ impl Resident {
         } else {
             blob.get(align4(info.codec_len) as usize..).ok_or(Dictionary)?
         };
-        unsafe {
-            if sparse {
-                data.restarts = PostingSlice::<[u8; 24]>::take(&mut rest, count)?;
+        if sparse {
+            data.restarts = take_restarts(&mut rest, count)?;
+        } else {
+            let (rows, checkpoints) = if fmt11 {
+                let (header, tail) = rest.split_at_checked(8).ok_or(Dictionary)?;
+                rest = tail;
+                data.windows = take(&mut rest, ng.div_ceil(SIFT_POST_WINDOW) * 8)?;
+                (u32_at(header, 0) as usize, u32_at(header, 4) as usize)
             } else {
-                let (rows, checkpoints) = if fmt11 {
-                    let (header, tail) = rest.split_at_checked(8).ok_or(Dictionary)?;
-                    rest = tail;
-                    data.windows = PostingSlice::<u8>::take(&mut rest, ng.div_ceil(SIFT_POST_WINDOW) * 8)?;
-                    (u32_at(header, 0) as usize, u32_at(header, 4) as usize)
-                } else {
-                    (0, 0)
-                };
-                data.scores = PostingSlice::<u8>::take(&mut rest, ng * 12)?;
-                let nrows = post_count_blkbound_rows(&data.scores_decoded()) as usize;
-                if fmt11 && (rows != nrows || checkpoints > ng) {
-                    return Err(Dictionary);
-                }
-                data.rows = PostingSlice::<u8>::take(&mut rest, nrows * SIFT_BLKS_PER_SB)?;
-                data.checkpoints = PostingSlice::<u8>::take(&mut rest, checkpoints * 24)?;
+                (0, 0)
+            };
+            data.scores = take(&mut rest, ng * 12)?;
+            let nrows = post_count_blkbound_rows(&data.scores_decoded()) as usize;
+            if fmt11 && (rows != nrows || checkpoints > ng) {
+                return Err(Dictionary);
             }
-            let start = (blob.len() - rest.len()) as u64;
-            let (_, nbmw, l1, nib, esc, _, nck) =
-                stream_finish_layout(info.flags, info.df, info.nnib, info.pos_len, start, blob.len() as u64)
-                    .ok_or(Dictionary)?;
-            data.bmw = PostingSlice::<u8>::take(&mut rest, nbmw as usize * size_of::<SiftBmw128>())?;
-            data.l1 = l1 as usize;
-            if info.flags & SIFT_TERM_ALL_TF1 == 0 {
-                if info.nnib == 0 {
-                    return Err(Dictionary);
-                }
-                data.nib = nib as usize;
-                data.esc = esc as usize;
-            } else {
-                data.nib = data.l1;
-                data.esc = data.l1;
-            }
-            Ok((data, nck))
+            data.rows = take(&mut rest, nrows * SIFT_BLKS_PER_SB)?;
+            data.checkpoints = take(&mut rest, checkpoints * 24)?;
         }
+        let start = (blob.len() - rest.len()) as u64;
+        let (_, nbmw, l1, nib, esc, _, nck) =
+            stream_finish_layout(info.flags, info.df, info.nnib, info.pos_len, start, blob.len() as u64)
+                .ok_or(Dictionary)?;
+        data.bmw = take(&mut rest, nbmw as usize * size_of::<SiftBmw128>())?;
+        data.l1 = l1 as usize;
+        if info.flags & SIFT_TERM_ALL_TF1 == 0 {
+            if info.nnib == 0 {
+                return Err(Dictionary);
+            }
+            data.nib = nib as usize;
+            data.esc = esc as usize;
+        } else {
+            data.nib = data.l1;
+            data.esc = data.l1;
+        }
+        Ok((data, nck))
     }
 
     pub fn block_bounds(&self) -> Vec<SiftBmw128> {

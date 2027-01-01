@@ -20,7 +20,7 @@ use sift_pg_base::guard::opt_slice;
 use std::collections::HashMap;
 const RANK_SKEW: f32 = 2.5;
 const STAT_INVERTED_SEGS: c_int = 0;
-unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
+unsafe fn rank_open_seg(r: &mut Ranker<'_>, s: usize) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves.max(0) as usize;
@@ -35,7 +35,8 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         rs.cs.leafor =
             alloc_typed::<*mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?.as_mut_ptr().cast::<*mut c_void>();
         let ic = if p.nphr > 0 && !opt_slice(p.segheap, ns)[s] {
-            let ic_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<CIterCurs>();
+            let ic_p =
+                alloc_typed::<CIterCurs<'_>>(mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<CIterCurs<'_>>();
             *ic_p = CIterCurs { leafpc: rs.cs.leafpc, pos: r.phrpos };
             ic_p.cast_const()
         } else {
@@ -54,7 +55,8 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                     .cast::<*mut *mut c_void>(),
                 ..rs.cs.take_cursors()
             };
-            let ic2_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<CIterCurs>();
+            let ic2_p =
+                alloc_typed::<CIterCurs<'_>>(mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<CIterCurs<'_>>();
             *ic2_p = CIterCurs { leafpc: cs2.leafpc, pos: r.phrpos };
             rs.phrase_score = vec![Default::default(); p.nphr as usize];
             rs.phrase_group = vec![None; p.nphr as usize];
@@ -91,7 +93,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             let lts = opt_slice(opt_slice(l.terms, ns)[s], nt);
             let pcs = opt_slice(leafpc_sl[i], nt);
             for (lt, &pc_j) in lts.iter().zip(pcs) {
-                let cursor = &mut *pc_j.cast::<CSiftPostingCursor>();
+                let cursor = &mut *pc_j.cast::<CSiftPostingCursor<'_>>();
                 let gb = crate::posting_tf_api::post_bounds(cursor);
                 let ngb = gb.as_ref().map_or(cursor.ng as i32, |groups| groups.len() as i32);
                 if gb.is_none() {
@@ -200,7 +202,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                     ptr::null_mut()
                 };
                 if !lc.is_null() {
-                    lcs.push((lc.cast::<crate::SiftCur>(), i));
+                    lcs.push((lc.cast::<crate::SiftCur<'_>>(), i));
                 }
             }
             lcs.sort_unstable();
@@ -223,7 +225,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn choose_mode_fast(r: &Ranker) -> c_int {
+fn choose_mode_fast(r: &Ranker<'_>) -> c_int {
     unsafe {
         let forced = rank_test_mode();
         if forced >= 0 {
@@ -297,7 +299,7 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
         SIFT_RM_BATCH_BMW
     }
 }
-pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
+pub(crate) unsafe fn rank_open_rs(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         let ns = p.segments.len();
@@ -315,7 +317,7 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn rank_widen_rs(r: &mut Ranker, theta: f32) -> Result<(), SiftError> {
+pub(crate) unsafe fn rank_widen_rs(r: &mut Ranker<'_>, theta: f32) -> Result<(), SiftError> {
     unsafe {
         widen(&mut *r.plan, theta)?;
         r.deferred = !tail_settled(&mut *r.plan, f32::NEG_INFINITY)?;
@@ -326,11 +328,11 @@ pub(crate) unsafe fn rank_widen_rs(r: &mut Ranker, theta: f32) -> Result<(), Sif
 ///
 /// # Safety
 /// The plan and the verifier stay live through the search.
-pub(crate) unsafe fn rank_begin(
+pub(crate) unsafe fn rank_begin<'cx>(
     p: &mut CSiftPlan,
     k: i64,
     verify: crate::count::Verifier,
-) -> Result<ContextBox<Ranker>, SiftError> {
+) -> Result<ContextBox<Ranker<'cx>>, SiftError> {
     unsafe {
         let plan = core::ptr::from_mut(p);
         let tmpcx = mcxt_create(p.mcxt.as_ref(), c"sift candidate", false)?;
@@ -409,7 +411,7 @@ pub(crate) unsafe fn rank_begin(
 }
 /// # Safety
 /// The ranker is live, and the search of `par` outlives it.
-pub(crate) unsafe fn rank_parallel(r: &mut Ranker, par: &CSiftPar) -> Result<(), SiftError> {
+pub(crate) unsafe fn rank_parallel(r: &mut Ranker<'_>, par: &CSiftPar) -> Result<(), SiftError> {
     // SAFETY: the caller's.
     let Some(mut par) = (unsafe { par.participant() }) else { return Ok(()) };
     // SAFETY: a ranker keeps its plan.

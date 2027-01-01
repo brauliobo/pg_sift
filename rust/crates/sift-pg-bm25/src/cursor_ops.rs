@@ -17,24 +17,27 @@ pub(super) fn damage(msg: &'static CStr) -> SiftError {
     SiftError::corrupt_data(msg.to_string_lossy().into_owned())
 }
 use core::cell::Cell;
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 #[repr(C)]
 #[derive(Debug)]
-pub(super) struct CursorScratch {
+pub(super) struct CursorScratch<'p> {
     data: Option<ptr::NonNull<MaybeUninit<u8>>>,
     len: usize,
+    pin: PhantomData<&'p mut [MaybeUninit<u8>]>,
 }
 pub(super) enum Combine {
     And(GroupPages),
     Or,
     AndNot,
 }
-impl CursorScratch {
-    /// The caller reserves this buffer for the cursor through the last group read.
-    pub(super) unsafe fn bind(bytes: &mut [MaybeUninit<u8>]) -> Self {
-        Self { data: Some(ptr::NonNull::from(&mut *bytes).cast()), len: bytes.len() }
+impl<'p> CursorScratch<'p> {
+    pub(super) fn new(bytes: &'p mut [MaybeUninit<u8>]) -> Self {
+        let len = bytes.len();
+        Self { data: Some(ptr::NonNull::from(bytes).cast()), len, pin: PhantomData }
     }
     pub(super) fn bytes(&mut self) -> &mut [MaybeUninit<u8>] {
+        // SAFETY: `new` took the only borrow of these bytes for `'p`.
         self.data.map_or(&mut [], |p| unsafe { opt_slice_mut(p.as_ptr(), self.len) })
     }
     // In-place intersection still reads the old group, so keep the kernel output a raw write.
@@ -57,65 +60,67 @@ impl CursorScratch {
         self.data.map_or(0, |p| unsafe { crate::dispatch::pg_mem_chunk_space(p.as_ref()) })
     }
 }
+/// A cursor of the tree that pins `'p`, reached for `'r`.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub(super) struct PostingCursorRef<'a>(pub(super) &'a Cell<SiftCur>);
-impl PostingCursorRef<'_> {
-    pub(super) unsafe fn read(&self) -> &SiftCur {
+pub(super) struct CurRef<'r, 'p>(pub(super) &'r Cell<SiftCur<'p>>);
+pub(super) type PostingCursorRef<'p> = CurRef<'p, 'p>;
+impl<'p> CurRef<'_, 'p> {
+    pub(super) unsafe fn read(&self) -> &SiftCur<'p> {
         unsafe { &*self.0.as_ptr() }
     }
-    pub(super) unsafe fn write(&mut self) -> &mut SiftCur {
+    pub(super) unsafe fn write(&mut self) -> &mut SiftCur<'p> {
         unsafe { &mut *self.0.as_ptr() }
     }
 }
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct CursorLink(Option<ptr::NonNull<Cell<SiftCur>>>);
-impl CursorLink {
+pub(super) struct CursorLink<'p>(Option<ptr::NonNull<Cell<SiftCur<'p>>>>);
+impl<'p> CursorLink<'p> {
     /// The segment owns the cursor for the lifetime of the operator or ranking pass.
-    pub(super) unsafe fn bind(cursor: Option<&mut SiftCur>) -> Self {
+    pub(super) unsafe fn bind(cursor: Option<&mut SiftCur<'p>>) -> Self {
         Self(cursor.map(|c| ptr::NonNull::from(Cell::from_mut(c))))
     }
-    pub(super) fn get(&self) -> Option<PostingCursorRef<'_>> {
-        self.0.map(|p| PostingCursorRef(unsafe { p.as_ref() }))
+    pub(super) fn get(&self) -> Option<PostingCursorRef<'p>> {
+        self.0.map(|p| CurRef(unsafe { p.as_ref() }))
     }
 }
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct CursorSlots {
-    storage: Option<ptr::NonNull<core::mem::MaybeUninit<CursorLink>>>,
+pub(super) struct CursorSlots<'p> {
+    storage: Option<ptr::NonNull<core::mem::MaybeUninit<CursorLink<'p>>>>,
     capacity: usize,
     len: usize,
 }
-impl CursorSlots {
+impl<'p> CursorSlots<'p> {
     /// The operator owns the slots and all child cursors stay live through its final seek.
-    pub(super) unsafe fn bind(slots: &mut [core::mem::MaybeUninit<CursorLink>]) -> Self {
+    pub(super) unsafe fn bind(slots: &mut [core::mem::MaybeUninit<CursorLink<'p>>]) -> Self {
         Self { storage: Some(ptr::NonNull::from(&mut *slots).cast()), capacity: slots.len(), len: 0 }
     }
-    pub(super) unsafe fn initialized(kids: &mut [PostingCursorRef<'_>]) -> Self {
+    pub(super) unsafe fn initialized(kids: &mut [PostingCursorRef<'p>]) -> Self {
         Self { storage: Some(ptr::NonNull::from(&mut *kids).cast()), capacity: kids.len(), len: kids.len() }
     }
     pub(super) fn clear(&mut self) {
         self.len = 0;
     }
-    pub(super) unsafe fn push(&mut self, kid: &Cell<SiftCur>) {
+    pub(super) unsafe fn push(&mut self, kid: &'p Cell<SiftCur<'p>>) {
         let storage = self.storage.map_or(&mut [][..], |p| unsafe { opt_slice_mut(p.as_ptr(), self.capacity) });
         storage[self.len].write(CursorLink(Some(ptr::NonNull::from(kid))));
         self.len += 1;
     }
-    pub(super) fn entries(&self) -> &[PostingCursorRef<'_>] {
+    pub(super) fn entries(&self) -> &[PostingCursorRef<'p>] {
         self.storage.map_or(&[], |p| unsafe { opt_slice(p.as_ptr().cast(), self.len) })
     }
-    pub(super) fn entries_mut(&mut self) -> &mut [PostingCursorRef<'_>] {
+    pub(super) fn entries_mut(&mut self) -> &mut [PostingCursorRef<'p>] {
         self.storage.map_or(&mut [], |p| unsafe { opt_slice_mut(p.as_ptr().cast(), self.len) })
     }
 }
 #[derive(Default)]
-struct FfiCurHost<'a> {
-    tree: core::marker::PhantomData<PostingCursorRef<'a>>,
+struct FfiCurHost<'r, 'p> {
+    tree: PhantomData<CurRef<'r, 'p>>,
 }
-impl SiftCur {
+impl<'p> SiftCur<'p> {
     pub(super) fn reset(&mut self) {
         self.state = 0;
         self.g = SiftGrp::default();
@@ -125,7 +130,7 @@ impl SiftCur {
         self.stream = Default::default();
         self.ub1 = 255;
     }
-    pub(super) unsafe fn children(&self) -> &[PostingCursorRef<'_>] {
+    pub(super) unsafe fn children(&self) -> &[PostingCursorRef<'p>] {
         unsafe { self.u.op.kids.entries() }
     }
 
@@ -147,7 +152,7 @@ impl SiftCur {
         }
     }
 }
-impl SiftCur {
+impl SiftCur<'_> {
     unsafe fn locate_gr(&mut self, target: u32) -> Result<Option<(u32, super::GroupEntry)>, SiftError> {
         unsafe {
             let gr = &self.u.gr;
@@ -160,8 +165,8 @@ impl SiftCur {
         }
     }
 }
-impl<'a> CurHost for FfiCurHost<'a> {
-    type Id = PostingCursorRef<'a>;
+impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
+    type Id = CurRef<'r, 'p>;
     type Err = SiftError;
     fn kind(&self, id: Self::Id) -> CurKind {
         unsafe { id.read().kind() }
@@ -182,7 +187,7 @@ impl<'a> CurHost for FfiCurHost<'a> {
         unsafe { id.read().u.op.kids.len }
     }
     fn kid(&self, id: Self::Id, idx: usize) -> Self::Id {
-        unsafe { (&*id.0.as_ptr()).children()[idx] }
+        unsafe { CurRef((&*id.0.as_ptr()).children()[idx].0) }
     }
     fn gr_locate_and_decode(&mut self, mut id: Self::Id, target: u32) -> Result<bool, SiftError> {
         unsafe {
@@ -261,7 +266,7 @@ impl<'a> CurHost for FfiCurHost<'a> {
         unsafe { sift_rs_or_heap_build(&mut id.write().u.op) }
     }
     fn or_heap_top(&self, id: Self::Id) -> Self::Id {
-        unsafe { (&*id.0.as_ptr()).u.op.heap.entries()[0] }
+        unsafe { CurRef((&*id.0.as_ptr()).u.op.heap.entries()[0].0) }
     }
     fn or_heap_sift_down(&mut self, mut id: Self::Id, hlen: usize, i: usize) {
         unsafe { sift_rs_or_sift_down(&mut id.write().u.op.heap.entries_mut()[..hlen], i) };
@@ -351,10 +356,10 @@ pub(super) enum Op {
     AndNot,
 }
 
-pub(super) unsafe fn init_op(c: &mut SiftCur, kids: &mut [PostingCursorRef<'_>], op: Op) {
+pub(super) unsafe fn init_op<'p>(c: &mut SiftCur<'p>, kids: &mut [PostingCursorRef<'p>], op: Op) {
     c.reset();
     let host = FfiCurHost::default();
-    let estimate = |kid: &PostingCursorRef<'_>| cur_est(&host, *kid);
+    let estimate = |kid: &PostingCursorRef<'p>| cur_est(&host, *kid);
     let est = match op {
         Op::And => {
             c.seek = Some(and_seek);
@@ -380,8 +385,13 @@ pub(super) unsafe fn init_op(c: &mut SiftCur, kids: &mut [PostingCursorRef<'_>],
     };
 }
 
-pub(super) unsafe fn seek_group(c: &mut SiftCur, target: u32, kind: CurKind) -> Result<Option<&SiftGrp>, SiftError> {
-    let id = PostingCursorRef(Cell::from_mut(c));
+pub(super) unsafe fn seek_group<'c>(
+    c: &'c mut SiftCur<'_>,
+    target: u32,
+    kind: CurKind,
+) -> Result<Option<&'c SiftGrp>, SiftError> {
+    let c = Cell::from_mut(c);
+    let id = CurRef(&*c);
     let h = &mut FfiCurHost::default();
     let found = match kind {
         CurKind::Grouped => h.gr_locate_and_decode(id, target)?,
@@ -391,12 +401,13 @@ pub(super) unsafe fn seek_group(c: &mut SiftCur, target: u32, kind: CurKind) -> 
         CurKind::AndNot => andnot_seek_lim(h, id, target, u32::MAX)?,
         CurKind::Other => seek_eq(h, id, target)?,
     };
-    Ok(found.then_some(&c.g))
+    // SAFETY: the seek is over, so nothing else writes the cursor while `'c` lasts.
+    Ok(found.then_some(unsafe { &(*c.as_ptr()).g }))
 }
-pub(super) unsafe fn peek_gid(c: &mut SiftCur, target: u32) -> Result<u32, SiftError> {
-    peek_gid_lim(&mut FfiCurHost::default(), PostingCursorRef(Cell::from_mut(c)), target, u32::MAX)
+pub(super) unsafe fn peek_gid(c: &mut SiftCur<'_>, target: u32) -> Result<u32, SiftError> {
+    peek_gid_lim(&mut FfiCurHost::default(), CurRef(Cell::from_mut(c)), target, u32::MAX)
 }
-pub(super) unsafe fn peek_pages(c: &SiftCur) -> Result<Option<GroupPages>, SiftError> {
+pub(super) unsafe fn peek_pages(c: &SiftCur<'_>) -> Result<Option<GroupPages>, SiftError> {
     if c.kind() != CurKind::Grouped {
         return Ok(None);
     }
@@ -409,14 +420,12 @@ pub(super) unsafe fn peek_pages(c: &SiftCur) -> Result<Option<GroupPages>, SiftE
         Ok(Some(core::array::from_fn(|i| sift_abi::bytes::u64_at(payload, off as usize + i * 8))))
     }
 }
-pub(super) unsafe fn count(c: &mut SiftCur) -> Result<u64, SiftError> {
-    cur_count(&mut FfiCurHost::default(), PostingCursorRef(Cell::from_mut(c)))
+pub(super) unsafe fn count(c: &mut SiftCur<'_>) -> Result<u64, SiftError> {
+    cur_count(&mut FfiCurHost::default(), CurRef(Cell::from_mut(c)))
 }
 pub(super) unsafe fn tids(
-    c: &mut SiftCur,
+    c: &mut SiftCur<'_>,
     mut append: impl FnMut(&SiftGrp, usize) -> usize,
 ) -> Result<usize, SiftError> {
-    cur_tids(&mut FfiCurHost::default(), PostingCursorRef(Cell::from_mut(c)), |_, id, at| unsafe {
-        append(&id.read().g, at)
-    })
+    cur_tids(&mut FfiCurHost::default(), CurRef(Cell::from_mut(c)), |_, id, at| unsafe { append(&id.read().g, at) })
 }

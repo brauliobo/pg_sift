@@ -23,13 +23,13 @@ pub(crate) struct CandIter {
 }
 use crate::posting_api::RankPosting;
 #[derive(Debug)]
-pub(crate) struct RkTerm {
-    pub pc: RankPosting,
-    pub sc: Option<RankPosting>,
-    pub gc: RankPosting,
+pub(crate) struct RkTerm<'p> {
+    pub pc: RankPosting<'p>,
+    pub sc: Option<RankPosting<'p>>,
+    pub gc: RankPosting<'p>,
     pub post_off: u64,
     pub w: f32,
-    pub gb: Option<crate::posting::PostingSlice<CSiftGroupBounds>>,
+    pub gb: Option<crate::posting::PostingSlice<'p, CSiftGroupBounds>>,
     pub ngb: c_int,
     pub win_max: Vec<u8>,
     pub ubw: f32,
@@ -69,16 +69,16 @@ pub(crate) struct UnitStream {
     pub cand: CandIter,
 }
 #[derive(Debug, Default)]
-pub(crate) struct RankSeg {
+pub(crate) struct RankSeg<'p> {
     pub s: usize,
-    pub cs: CSegCurs,
-    pub phrase_score: Vec<crate::cursor_ops::CursorLink>,
+    pub cs: CSegCurs<'p>,
+    pub phrase_score: Vec<crate::cursor_ops::CursorLink<'p>>,
     pub phrase_group: Vec<Option<SiftGrp>>,
-    pub root: crate::cursor_ops::CursorLink,
+    pub root: crate::cursor_ops::CursorLink<'p>,
     pub last: i64,
     pub epoch: u32,
     pub lmax: Vec<f32>,
-    pub term: Vec<RkTerm>,
+    pub term: Vec<RkTerm<'p>>,
     pub first: Vec<usize>,
     pub ug: Vec<Option<SiftGrp>>,
     pub kidleaf: Vec<c_int>,
@@ -155,8 +155,8 @@ pub(crate) type VerifyFn = Option<
     ) -> bool,
 >;
 #[derive(Debug)]
-pub struct RankHandle {
-    pub(crate) search: Option<crate::host::ContextBox<Ranker>>,
+pub struct RankHandle<'p> {
+    pub(crate) search: Option<crate::host::ContextBox<Ranker<'p>>>,
     pub(crate) verification: std::rc::Rc<Verification>,
 }
 #[derive(Debug)]
@@ -169,7 +169,7 @@ pub enum Units {
     Own(Vec<CUnit>),
     Shared(&'static [CUnit]),
 }
-impl Ranker {
+impl Ranker<'_> {
     pub(crate) fn units(&self) -> &[CUnit] {
         match &self.units {
             Some(Units::Own(units)) => units,
@@ -179,11 +179,11 @@ impl Ranker {
     }
 }
 #[derive(Debug)]
-pub struct Ranker {
+pub struct Ranker<'p> {
     pub plan: *mut CSiftPlan,
     pub(crate) verify: crate::count::Verifier,
     pub tmpcx: *mut sift_abi::HostMemCtx,
-    pub(crate) seg: Vec<RankSeg>,
+    pub(crate) seg: Vec<RankSeg<'p>>,
     /// The units of the search, the best first, once something asked for them.
     pub units: Option<Units>,
     pub windowed: bool,
@@ -219,7 +219,7 @@ pub struct Ranker {
     pub par: Option<Searcher<'static>>,
     pub par_active: bool,
     pub par_seg: bool,
-    pub phrpos: *mut crate::phrase_api::CPosCtx,
+    pub phrpos: *mut crate::phrase_api::CPosCtx<'p>,
     pub(crate) verification: std::rc::Rc<Verification>,
     pub posok: bool,
 }
@@ -275,7 +275,7 @@ pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;
 pub(crate) use crate::rank_direct::*;
 #[inline]
-pub(crate) unsafe fn rank_group_bound(t: &RkTerm, i: c_int) -> CSiftGroupBounds {
+pub(crate) unsafe fn rank_group_bound(t: &RkTerm<'_>, i: c_int) -> CSiftGroupBounds {
     match &t.gb {
         Some(groups) => groups[i as usize],
         None => unsafe { t.pc.window_bound(i as u32) },
@@ -294,7 +294,7 @@ pub(crate) unsafe fn term_blk_bounds(
     }
     *disk
 }
-pub(crate) fn rank_theta_rs(r: &Ranker, tk: &SiftTopK) -> f32 {
+pub(crate) fn rank_theta_rs(r: &Ranker<'_>, tk: &SiftTopK) -> f32 {
     // SAFETY: `tk` is a live reference.
     let theta = unsafe { super::kernels::sift_kern_topk_theta(tk) };
     match r.par {

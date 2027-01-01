@@ -1,4 +1,4 @@
-52108
+52239
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
@@ -12,3 +12,4 @@
 +98	bug fix: tools/codec and the bm25 fuzzer still need the C chunk and group entry points
 +56	bug fix: read BM25 sidecar records from unaligned blob bytes
 +2	a set operation gives the upper paths hook no input relation
++131	bug fix: keep posting and stream buffers alive while their slices are in use

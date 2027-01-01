@@ -180,7 +180,7 @@ impl<'a> SearchState<'a> {
 /// The plan of the iterator is alive.
 unsafe fn add_pages(
     pg: Pg<'_>,
-    matches: &mut CSiftMatchIter,
+    matches: &mut CSiftMatchIter<'_>,
     recheck: bool,
     bitmap: &mut TidBitmap<'_>,
 ) -> Result<i64, SiftError> {

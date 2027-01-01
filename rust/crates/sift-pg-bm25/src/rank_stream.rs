@@ -16,7 +16,7 @@ const SEED_CONJ_SAMPLES: usize = 256;
 const RANK_STREAM_SEED_WINS: usize = 2;
 const STAT_BMW_WINDOW_SKIPS: c_int = 9;
 const PHASE_UNIT_STREAM_BATCH: c_int = 1;
-pub(crate) unsafe fn gb_lower(t: &RkTerm, pos: c_int, target: u32) -> c_int {
+pub(crate) unsafe fn gb_lower(t: &RkTerm<'_>, pos: c_int, target: u32) -> c_int {
     unsafe {
         let Some(groups) = &t.gb else {
             return t.pc.window_seek(pos as u32, target) as i32;
@@ -43,7 +43,7 @@ pub(crate) unsafe fn gb_lower(t: &RkTerm, pos: c_int, target: u32) -> c_int {
         hi
     }
 }
-unsafe fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm], start: u32) {
+unsafe fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
     let mut min_g = u32::MAX;
     unsafe {
         for i in 0..c.nterms {
@@ -60,7 +60,7 @@ unsafe fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm], start: u32) {
     }
     c.cur_gid = min_g;
 }
-unsafe fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm], target: u32) {
+unsafe fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32) {
     if c.cur_gid >= target {
         return;
     }
@@ -88,7 +88,7 @@ unsafe fn lbcur_ub(
     seg: &mut CSiftSegment,
     has_live_bounds: bool,
     c: &LeafBoundCur,
-    terms: &[RkTerm],
+    terms: &[RkTerm<'_>],
     gid: u32,
 ) -> [f32; SIFT_BLKS_PER_SB] {
     let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
@@ -117,7 +117,7 @@ unsafe fn lbcur_ub(
 unsafe fn gb_seed_entry(
     seg: &mut CSiftSegment,
     hlb: bool,
-    t: &RkTerm,
+    t: &RkTerm<'_>,
     s: usize,
     bound: u8,
     gid: u32,
@@ -154,7 +154,7 @@ fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
         false
     }
 }
-fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
+fn make_stream(p: &CSiftPlan, rs: &RankSeg<'_>, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
     let (mut seg_ub, mut seg_ub_d, mut dead) = (0.0f32, 0.0f64, false);
     unsafe {
@@ -213,7 +213,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
 }
 unsafe fn unit_at(
     p: &mut CSiftPlan,
-    rs: &RankSeg,
+    rs: &RankSeg<'_>,
     gid: u32,
     ubp: &mut Vec<Option<[f32; SIFT_BLKS_PER_SB]>>,
 ) -> Option<CUnit> {
@@ -232,13 +232,19 @@ unsafe fn unit_at(
         unit_make_rs(p, rs.s, gid, ubp)
     }
 }
-fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
+fn term_win_max_bound(t: &RkTerm<'_>, wi: u32) -> c_int {
     if t.gb.is_none() {
         return unsafe { crate::posting_api::sift_post_window_max_bound(t.pc.read(), wi) };
     }
     if (wi as usize) < t.win_max.len() { c_int::from(t.win_max[wi as usize]) } else { -1 }
 }
-unsafe fn lbcur_skip_windows(c: &mut LeafBoundCur, terms: &[RkTerm], other_max: f64, slack: f64, theta: f32) -> bool {
+unsafe fn lbcur_skip_windows(
+    c: &mut LeafBoundCur,
+    terms: &[RkTerm<'_>],
+    other_max: f64,
+    slack: f64,
+    theta: f32,
+) -> bool {
     if theta == f32::NEG_INFINITY || c.cur_gid == u32::MAX {
         return false;
     }
@@ -281,7 +287,7 @@ unsafe fn lbcur_skip_windows(c: &mut LeafBoundCur, terms: &[RkTerm], other_max: 
     }
     false
 }
-unsafe fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm], nleaves: c_int, theta: f32) -> u32 {
+unsafe fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm<'_>], nleaves: c_int, theta: f32) -> u32 {
     let slack = sum_ub_slack(nleaves);
     unsafe {
         loop {
@@ -310,7 +316,7 @@ unsafe fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm], nleaves: c_i
 }
 unsafe fn stream_union_gid(
     st: &mut UnitStream,
-    terms: &[RkTerm],
+    terms: &[RkTerm<'_>],
     nleaves: c_int,
     theta: f32,
 ) -> Result<u32, SiftError> {
@@ -343,7 +349,7 @@ unsafe fn stream_union_gid(
         }
     }
 }
-pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
+pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
     unsafe {
         let p = &mut *r.plan;
         let (nl, ns) = (p.nleaves as usize, p.segments.len());
@@ -542,7 +548,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
     }
 }
 pub(crate) unsafe fn unit_stream_open_range_rs(
-    r: &mut Ranker,
+    r: &mut Ranker<'_>,
     s: usize,
     sb_lo: u32,
     sb_hi: u32,
@@ -580,7 +586,7 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
     }
 }
 pub(crate) unsafe fn unit_stream_next_theta_rs(
-    r: &mut Ranker,
+    r: &mut Ranker<'_>,
     s: usize,
     theta: f32,
 ) -> Result<Option<CUnit>, SiftError> {
@@ -670,7 +676,7 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
     }
 }
 pub(crate) unsafe fn unit_stream_batch_rs(
-    r: &mut Ranker,
+    r: &mut Ranker<'_>,
     s: usize,
     tk: &SiftTopK,
     size: usize,
@@ -689,7 +695,7 @@ pub(crate) unsafe fn unit_stream_batch_rs(
         Ok(batch)
     }
 }
-pub(crate) fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
+pub(crate) fn rank_par_seg_plan_rs(r: &Ranker<'_>) -> (i64, c_int) {
     unsafe {
         let nsegs = (&*r.plan).segments.len() as i32;
         if nsegs <= 0 {

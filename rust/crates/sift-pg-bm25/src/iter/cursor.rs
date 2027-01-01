@@ -1,5 +1,5 @@
 use crate::SiftCur;
-use crate::cursor_ops::{Op, PostingCursorRef};
+use crate::cursor_ops::{CurRef, Op, PostingCursorRef};
 use crate::eval_abi::{
     CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_NOTHING, eval_andnot_cursor,
     eval_op_cursor, eval_post_open_blob_or_seg,
@@ -15,8 +15,8 @@ unsafe fn leaf_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
     leaf_idx: usize,
-    mut cs: Option<&mut CSegCurs>,
-    ic: Option<&CIterCurs>,
+    mut cs: Option<&mut CSegCurs<'a>>,
+    ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
     // SAFETY: caller guarantees `p`, `cs`, `ic`, and `cx` are valid.
@@ -26,7 +26,7 @@ unsafe fn leaf_cursor_rs<'a>(
         let terms_slice = lv.seg_terms(s);
         let nt = terms_slice.len();
         let alloc_n = nt.max(1);
-        let kid = alloc_typed::<*mut SiftCur>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut SiftCur>();
+        let kid = alloc_typed::<*mut SiftCur<'_>>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
         let pc = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut c_void>();
         let kid_sl = opt_slice_mut(kid, nt);
         let pc_sl = opt_slice_mut(pc, nt);
@@ -62,7 +62,7 @@ unsafe fn leaf_cursor_rs<'a>(
 unsafe fn all_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
-    cs: Option<&mut CSegCurs>,
+    cs: Option<&mut CSegCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<PostingCursorRef<'a>, SiftError> {
     unsafe {
@@ -71,7 +71,7 @@ unsafe fn all_cursor_rs<'a>(
         if let Some(cs) = cs {
             cs.track(c);
         }
-        Ok(PostingCursorRef(core::cell::Cell::from_mut(c)))
+        Ok(CurRef(core::cell::Cell::from_mut(c)))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -80,8 +80,8 @@ unsafe fn make_phrase_cursor_rs<'a>(
     s: c_int,
     ph: c_int,
     kid: Option<PostingCursorRef<'a>>,
-    cs: Option<&mut CSegCurs>,
-    ic: Option<&CIterCurs>,
+    cs: Option<&mut CSegCurs<'a>>,
+    ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
     unsafe {
@@ -98,8 +98,8 @@ pub(crate) unsafe fn seg_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
     n: Option<&CEvalNode>,
-    mut cs: Option<&mut CSegCurs>,
-    ic: Option<&CIterCurs>,
+    mut cs: Option<&mut CSegCurs<'a>>,
+    ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
     // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, and `cx` are valid.
@@ -128,8 +128,9 @@ pub(crate) unsafe fn seg_cursor_rs<'a>(
             return make_phrase_cursor_rs(p, s as i32, nv.phrase(), lc, cs, ic, cx);
         }
         let nch = nv.children.len();
-        let pos = alloc_typed::<*mut SiftCur>(cx, nch + 1, false, false)?.as_mut_ptr().cast::<*mut SiftCur>();
-        let neg = alloc_typed::<*mut SiftCur>(cx, nch.max(1), false, false)?.as_mut_ptr().cast::<*mut SiftCur>();
+        let pos = alloc_typed::<*mut SiftCur<'_>>(cx, nch + 1, false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
+        let neg =
+            alloc_typed::<*mut SiftCur<'_>>(cx, nch.max(1), false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
         let pos_sl = opt_slice_mut(pos, nch + 1);
         let neg_sl = opt_slice_mut(neg, nch.max(1));
         let (mut npos, mut nneg, mut dead, mut required) = (0usize, 0usize, false, false);
@@ -176,13 +177,13 @@ pub(crate) unsafe fn seg_cursor_rs<'a>(
         Ok(c)
     }
 }
-pub(crate) unsafe fn rank_cursor(
+pub(crate) unsafe fn rank_cursor<'a>(
     plan: &mut CSiftPlan,
     s: usize,
-    cs: &mut CSegCurs,
-    ic: Option<&CIterCurs>,
-    cx: Option<&HostMemCtx>,
-) -> Result<crate::cursor_ops::CursorLink, SiftError> {
+    cs: &mut CSegCurs<'a>,
+    ic: Option<&CIterCurs<'a>>,
+    cx: Option<&'a HostMemCtx>,
+) -> Result<crate::cursor_ops::CursorLink<'a>, SiftError> {
     unsafe {
         let Some(mut root) = seg_cursor_rs(plan, s, plan.root.as_ref(), Some(cs), ic, cx)? else {
             return Ok(Default::default());

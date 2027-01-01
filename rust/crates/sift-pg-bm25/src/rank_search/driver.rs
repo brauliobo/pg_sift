@@ -26,7 +26,7 @@ struct Cut {
     kth: f32,
 }
 impl Cut {
-    fn new(r: &Ranker) -> Self {
+    fn new(r: &Ranker<'_>) -> Self {
         Self { big_k: r.big_k, ties: r.ties, taken: 0, kth: 0.0 }
     }
     fn takes(&mut self, score: f32) -> bool {
@@ -57,7 +57,7 @@ fn next_spilled(
     }
     Ok(())
 }
-unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
+unsafe fn rank_search_once(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     unsafe {
         let shared = r.par.filter(|_| !r.searched);
         r.hot.clear();
@@ -263,7 +263,7 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn rank_search_rs(r: &mut Ranker) -> Result<(), SiftError> {
+unsafe fn rank_search_rs(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     unsafe {
         (*r.plan).stats.searches += 1;
         rank_search_once(r)?;
@@ -286,7 +286,7 @@ unsafe fn rank_search_rs(r: &mut Ranker) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn rank_ensure(r: &mut Ranker) -> Result<(), SiftError> {
+unsafe fn rank_ensure(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     if !r.searched {
         r.big_k = if r.k > 0 { r.k } else { i64::MAX };
     } else if r.pos >= r.nhit && !r.complete {
@@ -308,7 +308,7 @@ unsafe fn rank_ensure(r: &mut Ranker) -> Result<(), SiftError> {
 pub fn sift_rank_next_k(k: i64) -> i64 {
     k * if k < RANK_FAST_GROWTH_K { 16 } else { 4 }
 }
-pub fn rank_reopen(rk: &mut Ranker) {
+pub fn rank_reopen(rk: &mut Ranker<'_>) {
     if !rk.ties || rk.spill_all {
         return;
     }
@@ -316,7 +316,7 @@ pub fn rank_reopen(rk: &mut Ranker) {
     rk.complete = false;
     rk.big_k = rk.big_k.max(rk.nhit);
 }
-pub fn rank_feedback(rk: &mut Ranker, read: i64, kept: i64, want: i64) {
+pub fn rank_feedback(rk: &mut Ranker<'_>, read: i64, kept: i64, want: i64) {
     rk.dropping = true;
     rk.fb_read = read;
     rk.fb_kept = kept;
@@ -344,7 +344,7 @@ pub(crate) unsafe fn rank_dead_tid(
         Ok(())
     }
 }
-pub(crate) unsafe fn rank_next(rk: &mut Ranker) -> Result<Option<(CItemPointerData, f32)>, SiftError> {
+pub(crate) unsafe fn rank_next(rk: &mut Ranker<'_>) -> Result<Option<(CItemPointerData, f32)>, SiftError> {
     unsafe {
         rank_ensure(rk)?;
         if rk.pos >= rk.nhit {
@@ -357,7 +357,7 @@ pub(crate) unsafe fn rank_next(rk: &mut Ranker) -> Result<Option<(CItemPointerDa
         Ok(Some((sift_key_to_tid(key), hit.score)))
     }
 }
-pub(crate) unsafe fn rank_max_score(rk: &mut Ranker) -> Result<f32, SiftError> {
+pub(crate) unsafe fn rank_max_score(rk: &mut Ranker<'_>) -> Result<f32, SiftError> {
     unsafe {
         rank_ensure(rk)?;
         Ok(if rk.nhit == 0 {

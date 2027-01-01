@@ -12,9 +12,31 @@ use sift_abi::heap::{heapify, sift_down};
 use sift_abi::varint::get_varint_upto;
 use sift_bm25::bitmap::ffi_wrap::bitmap_err_cstr;
 use sift_pg_core::bm25::simd::SiftGrp;
-impl super::SiftCurLs {
-    fn block(&self, at: usize, prev: u64, i: u32) -> Result<EfBlock, &'static CStr> {
-        EfBlock::read(&self.data, at, prev, self.n - i, self.lim).map_err(|e| bitmap_err_cstr(&e))
+impl super::SiftCurLs<'_> {
+    fn new(n: u32, ob: u32, w: u32) -> Self {
+        Self {
+            tids: Default::default(),
+            data: Default::default(),
+            restarts: Default::default(),
+            post_off: 0,
+            prev: 0,
+            lim: 1u64 << (32 + ob),
+            n,
+            i: 0,
+            bi: 0,
+            bn: 0,
+            w,
+            ob,
+            cb: EfBlock::default(),
+            cstart: 0,
+            ck: 0,
+            cw: 0,
+            cpos: 0,
+            blk: [0; SIFT_LIST_BLOCK],
+        }
+    }
+    fn block(&self, data: &[u8], at: usize, prev: u64, i: u32) -> Result<EfBlock, &'static CStr> {
+        EfBlock::read(data, at, prev, self.n - i, self.lim).map_err(|e| bitmap_err_cstr(&e))
     }
     pub(super) fn position(&mut self, at: usize, prev: u64, rank: u32) {
         self.prev = prev;
@@ -51,10 +73,9 @@ unsafe fn ef_rank(b: EfBlock, bytes: &[u8], h: u64) -> (u32, u64) {
         (k, pos)
     }
 }
-fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), &'static CStr> {
+fn ls_slice(ls: &mut super::SiftCurLs<'_>, bytes: &[u8], target: u32) -> Result<(), &'static CStr> {
     unsafe {
         let (b, mut k, mut pos) = (ls.cb, ls.ck, ls.cpos);
-        let bytes = &ls.data;
         let tk = (u64::from(target) << SIFT_GROUP_SHIFT) << ls.ob;
         if tk > b.first_key + (1u64 << b.low_bits) && (k == 0 || tid_gid(ls.blk[(ls.bn - 1) as usize]) < target) {
             let (rk, rp) = ef_rank(b, bytes, (tk - b.first_key) >> b.low_bits);
@@ -81,14 +102,46 @@ fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), &'static CStr>
     }
     Ok(())
 }
+/// Where the bytes of a LIST are: pinned by the cursor itself, or the spans that a stream holds.
+pub(super) trait ListBytes<'s>: Copy {
+    fn of<'a>(self, pinned: &'a [u8]) -> &'a [u8]
+    where
+        's: 'a;
+}
+#[derive(Clone, Copy)]
+pub(super) struct CursorBytes;
+impl<'s> ListBytes<'s> for CursorBytes {
+    #[inline]
+    fn of<'a>(self, pinned: &'a [u8]) -> &'a [u8]
+    where
+        's: 'a,
+    {
+        pinned
+    }
+}
+impl<'s> ListBytes<'s> for &'s [u8] {
+    #[inline]
+    fn of<'a>(self, _: &'a [u8]) -> &'a [u8]
+    where
+        's: 'a,
+    {
+        self
+    }
+}
 /// The postings at hand from posting `i` on, none after the last one. Skips blocks that end before `target`.
-fn ls_window<'a>(ls: &'a mut super::SiftCurLs, i: &mut u32, target: u32) -> Result<&'a [u64], &'static CStr> {
+fn ls_window<'a, 's>(
+    ls: &'a mut super::SiftCurLs<'_>,
+    bytes: impl ListBytes<'s>,
+    i: &mut u32,
+    target: u32,
+) -> Result<&'a [u64], &'static CStr> {
     if *i >= ls.n {
         return Ok(&[]);
     }
     if !ls.tids.is_empty() {
         return Ok(&ls.tids[*i as usize..]);
     }
+    let data = bytes.of(ls.data.get());
     while *i >= ls.bi + ls.bn {
         let mut start = ls.bi + ls.bn;
         if ls.ck < ls.cb.count {
@@ -96,7 +149,7 @@ fn ls_window<'a>(ls: &'a mut super::SiftCurLs, i: &mut u32, target: u32) -> Resu
         } else if start >= ls.n {
             return Ok(&[]);
         } else {
-            ls.cb = ls.block(ls.cb.end, ls.prev, start)?;
+            ls.cb = ls.block(data, ls.cb.end, ls.prev, start)?;
             ls.prev = ls.cb.last_key();
             ls.cstart = start;
             ls.ck = 0;
@@ -114,19 +167,18 @@ fn ls_window<'a>(ls: &'a mut super::SiftCurLs, i: &mut u32, target: u32) -> Resu
             }
             continue;
         }
-        ls_slice(ls, target)?;
+        ls_slice(ls, data, target)?;
         if *i < ls.bi {
             *i = ls.bi;
         }
     }
     Ok(&ls.blk[(*i - ls.bi) as usize..ls.bn as usize])
 }
-impl SiftCur {
+impl SiftCur<'_> {
     pub(super) fn init_list(&mut self, n: u32, ob: u32, w: u32) {
         self.reset();
         self.seek = Some(ls_seek);
-        self.u.ls =
-            super::SiftCurLs { lim: 1u64 << (32 + ob), n, w, ob, ..sift_pg_base::zero::FromZeros::new_zeroed() };
+        self.u.ls = super::SiftCurLs::new(n, ob, w);
     }
     pub(super) unsafe fn seek_list(&mut self, target: u32) -> Result<bool, sift_host::SiftError> {
         if self.state == 2 {
@@ -145,11 +197,15 @@ impl SiftCur {
             if !self.u.ls.restarts.is_empty() {
                 self.u.ls.restart(target)?;
             }
-            sift_rs_ls_seek(self, target).map_err(super::cursor_ops::damage)
+            sift_rs_ls_seek(self, CursorBytes, target).map_err(super::cursor_ops::damage)
         }
     }
 }
-pub(super) unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32) -> Result<bool, &'static CStr> {
+pub(super) unsafe fn sift_rs_ls_seek<'s>(
+    c: &mut SiftCur<'_>,
+    bytes: impl ListBytes<'s>,
+    target: u32,
+) -> Result<bool, &'static CStr> {
     unsafe {
         let ls = &mut c.u.ls;
         let mut i = ls.i;
@@ -157,7 +213,7 @@ pub(super) unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32) -> Result<boo
             i = gallop_tid(&ls.tids[..], i, target);
         }
         let gid = loop {
-            let window = ls_window(ls, &mut i, target)?;
+            let window = ls_window(ls, bytes, &mut i, target)?;
             let Some(&last) = window.last() else { return Ok(cur_ended(c)) };
             if tid_gid(last) >= target {
                 let at = window.partition_point(|&tid| tid_gid(tid) < target);
@@ -171,7 +227,7 @@ pub(super) unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32) -> Result<boo
         let w = ls.w;
         let mut b = sift_bm25::bitmap::ffi_wrap::GroupBuilder::new(w as usize, super::chunk::mask_writer(dst))?;
         'group: loop {
-            let window = ls_window(ls, &mut i, target)?;
+            let window = ls_window(ls, bytes, &mut i, target)?;
             if window.is_empty() {
                 break;
             }
@@ -193,7 +249,7 @@ pub(super) unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32) -> Result<boo
         Ok(cur_found(c, SiftGrp { gid, w, base, n: i - base, pages, off: buf }))
     }
 }
-pub(super) unsafe fn sift_rs_cur_gids(c: &SiftCur, capacity: usize) -> Result<Vec<u32>, &'static CStr> {
+pub(super) unsafe fn sift_rs_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Result<Vec<u32>, &'static CStr> {
     unsafe {
         let ls = &c.u.ls;
         let mut groups = Vec::with_capacity(capacity);
@@ -208,7 +264,7 @@ pub(super) unsafe fn sift_rs_cur_gids(c: &SiftCur, capacity: usize) -> Result<Ve
         } else {
             let (mut at, mut prev) = (ls.cb.end, ls.prev);
             for i in (0..ls.n).step_by(SIFT_LIST_BLOCK) {
-                let b = ls.block(at, prev, i)?;
+                let b = ls.block(&ls.data, at, prev, i)?;
                 b.decode_slice(&ls.data, ls.ob, 0, 0, b.count, &mut push).map_err(|e| bitmap_err_cstr(&e))?;
                 at = b.end;
                 prev = b.last_key();
@@ -218,10 +274,10 @@ pub(super) unsafe fn sift_rs_cur_gids(c: &SiftCur, capacity: usize) -> Result<Ve
     }
 }
 
-fn list_extent(ls: &super::SiftCurLs) -> Result<(u64, u64, usize), &'static CStr> {
+fn list_extent(ls: &super::SiftCurLs<'_>) -> Result<(u64, u64, usize), &'static CStr> {
     let (mut first, mut prev, mut at) = (0, ls.prev, ls.cb.end);
     for i in (0..ls.n).step_by(SIFT_LIST_BLOCK) {
-        let block = ls.block(at, prev, i)?;
+        let block = ls.block(&ls.data, at, prev, i)?;
         if i == 0 {
             first = block.first_key;
         }
@@ -231,7 +287,7 @@ fn list_extent(ls: &super::SiftCurLs) -> Result<(u64, u64, usize), &'static CStr
     Ok((first, prev, at))
 }
 
-pub(super) unsafe fn sift_rs_cur_gid_span(c: &SiftCur) -> Result<(u32, u32), &'static CStr> {
+pub(super) unsafe fn sift_rs_cur_gid_span(c: &SiftCur<'_>) -> Result<(u32, u32), &'static CStr> {
     unsafe {
         let ls = &c.u.ls;
         if !ls.tids.is_empty() {
@@ -243,45 +299,46 @@ pub(super) unsafe fn sift_rs_cur_gid_span(c: &SiftCur) -> Result<(u32, u32), &'s
         Ok((gid(first), gid(last)))
     }
 }
-pub(super) unsafe fn sift_rs_cur_grouped_init(c: &mut SiftCur, blob_sl: &[u8]) -> Result<(), &'static CStr> {
-    unsafe {
-        let len = blob_sl.len();
-        let b0 = blob_sl[0];
-        let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
-        let p64 = ((b0 >> 4) & SIFT_F_POFF64) != 0;
-        let n = sift_abi::bytes::u32_at(blob_sl, 4);
-        let ng = sift_abi::bytes::u32_at(blob_sl, 8);
-        let tables = sift_bm25::bitmap::grouped_table_bytes(ng, p64);
-        if ng > n {
-            return Err(c"GROUPED group count is out of range");
-        }
-        if tables > len {
-            return Err(c"GROUPED tables overrun the blob");
-        }
-        let layout = sift_bm25::bitmap::GroupedTableLayout::new(ng, p64);
-        let plen = layout.read_poff(blob_sl, ng as usize);
-        if plen > (len - tables) as u64
-            || (wtf && len - tables - (plen as usize) < 9 * ng as usize + (n as usize).div_ceil(2))
-        {
-            return Err(c"GROUPED payload overruns the blob");
-        }
-        if layout.read_poff(blob_sl, 0) != 0 || layout.base(blob_sl, 0) != 0 || layout.base(blob_sl, ng as usize) != n {
-            return Err(c"GROUPED offsets do not start at zero and end at the count");
-        }
-        c.reset();
-        c.seek = Some(gr_seek);
-        c.cur_kind = 1;
-        c.u.gr =
-            super::SiftCurGr { blob: PostingSlice::bind(blob_sl), ng, total: n, plen, wide: p64, ..Default::default() };
-        if wtf {
-            let tail = &blob_sl[tables + plen as usize..];
-            c.ub = PostingSlice::bind(&tail[..ng as usize]);
-            c.tf = PostingSlice::bind(&tail[9 * ng as usize..][..(n as usize).div_ceil(2)]);
-        }
-        Ok(())
+/// # Safety
+/// `SIFT_KERN_PAD` bytes past `blob_sl` are readable: the kernels read group rows in place.
+pub(super) unsafe fn sift_rs_cur_grouped_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
+    let len = blob_sl.len();
+    let b0 = blob_sl[0];
+    let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
+    let p64 = ((b0 >> 4) & SIFT_F_POFF64) != 0;
+    let n = sift_abi::bytes::u32_at(blob_sl, 4);
+    let ng = sift_abi::bytes::u32_at(blob_sl, 8);
+    let tables = sift_bm25::bitmap::grouped_table_bytes(ng, p64);
+    if ng > n {
+        return Err(c"GROUPED group count is out of range");
     }
+    if tables > len {
+        return Err(c"GROUPED tables overrun the blob");
+    }
+    let layout = sift_bm25::bitmap::GroupedTableLayout::new(ng, p64);
+    let plen = layout.read_poff(blob_sl, ng as usize);
+    if plen > (len - tables) as u64
+        || (wtf && len - tables - (plen as usize) < 9 * ng as usize + (n as usize).div_ceil(2))
+    {
+        return Err(c"GROUPED payload overruns the blob");
+    }
+    if layout.read_poff(blob_sl, 0) != 0 || layout.base(blob_sl, 0) != 0 || layout.base(blob_sl, ng as usize) != n {
+        return Err(c"GROUPED offsets do not start at zero and end at the count");
+    }
+    c.reset();
+    c.seek = Some(gr_seek);
+    c.cur_kind = 1;
+    c.u.gr = super::SiftCurGr { blob: PostingSlice::new(blob_sl), ng, total: n, plen, wide: p64, ..Default::default() };
+    if wtf {
+        let tail = &blob_sl[tables + plen as usize..];
+        c.ub = PostingSlice::new(&tail[..ng as usize]);
+        c.tf = PostingSlice::new(&tail[9 * ng as usize..][..(n as usize).div_ceil(2)]);
+    }
+    Ok(())
 }
-pub(super) unsafe fn sift_rs_cur_blob_init(c: &mut SiftCur, blob_sl: &[u8]) -> Result<(), &'static CStr> {
+/// # Safety
+/// `SIFT_KERN_PAD` bytes past `blob_sl` are readable: the kernels read group rows in place.
+pub(super) unsafe fn sift_rs_cur_blob_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
     unsafe {
         let len = blob_sl.len();
         if len < 3 {
@@ -314,14 +371,14 @@ pub(super) unsafe fn sift_rs_cur_blob_init(c: &mut SiftCur, blob_sl: &[u8]) -> R
                 c.ub1 = u32::from(data[0]);
                 data = &data[1..];
             }
-            c.u.ls.data = PostingSlice::bind(blob_sl);
+            c.u.ls.data = PostingSlice::new(blob_sl);
             c.u.ls.cb.end = blob_sl.len() - data.len();
             if wtf {
                 let (_, _, at) = list_extent(&c.u.ls)?;
                 if blob_sl.len() - at < (n as usize).div_ceil(2) {
                     return Err(c"LIST tf stream overruns the blob");
                 }
-                c.tf = PostingSlice::bind(&blob_sl[at..][..(n as usize).div_ceil(2)]);
+                c.tf = PostingSlice::new(&blob_sl[at..][..(n as usize).div_ceil(2)]);
             }
             return Ok(());
         }
@@ -334,13 +391,13 @@ pub(super) unsafe fn sift_rs_cur_blob_init(c: &mut SiftCur, blob_sl: &[u8]) -> R
         sift_rs_cur_grouped_init(c, blob_sl)
     }
 }
-pub(super) unsafe fn sift_rs_cur_tids_init(c: &mut SiftCur, tids: &[u64]) {
+pub(super) fn sift_rs_cur_tids_init<'p>(c: &mut SiftCur<'p>, tids: &'p [u64]) {
     let maxoff = tids.iter().copied().map(tid_off).max().unwrap_or(1);
     c.init_list(tids.len() as u32, 0, sift_w_for(maxoff));
-    c.u.ls.tids = unsafe { PostingSlice::bind(tids) };
+    c.u.ls.tids = PostingSlice::new(tids);
 }
 #[inline]
-fn or_cur_gid(k: &SiftCur) -> i64 {
+fn or_cur_gid(k: &SiftCur<'_>) -> i64 {
     match k.state {
         1 => i64::from(k.g.gid),
         0 => -1,
@@ -353,7 +410,7 @@ fn or_cur_before(a: &PostingCursorRef<'_>, b: &PostingCursorRef<'_>) -> bool {
 pub(super) fn sift_rs_or_sift_down(heap: &mut [PostingCursorRef<'_>], i: usize) {
     sift_down(heap, i, or_cur_before);
 }
-pub(super) unsafe fn sift_rs_or_heap_build(op: &mut super::SiftCurOp) -> usize {
+pub(super) unsafe fn sift_rs_or_heap_build(op: &mut super::SiftCurOp<'_>) -> usize {
     op.heap.clear();
     for kid in op.kids.entries() {
         if unsafe { kid.read().state } != 2 {
@@ -364,7 +421,7 @@ pub(super) unsafe fn sift_rs_or_heap_build(op: &mut super::SiftCurOp) -> usize {
     heapify(heap, or_cur_before);
     heap.len()
 }
-pub unsafe fn sift_rs_or_merge_at(c: &mut SiftCur, mg: u32, hlen: c_int) {
+pub unsafe fn sift_rs_or_merge_at(c: &mut SiftCur<'_>, mg: u32, hlen: c_int) {
     unsafe {
         let c = &mut *c;
         let hlen_u = hlen.max(0) as usize;

@@ -3,6 +3,7 @@ use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
 use crate::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFIX_SEP};
 use crate::dispatch::live::Cached;
+use crate::host::CxSlice;
 use crate::host::{
     host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
     unwrap_or_raise,
@@ -14,7 +15,6 @@ use crate::livebounds_api::{
     segcache_get,
 };
 use crate::liveness::{live2_rs, seg_live_totals_rs, seg_page_live_rs};
-use crate::posting::PostingSlice;
 use crate::posting_api::sift_post_cursor;
 use crate::posting_tf_api::sift_post_group_tf;
 use crate::seg_abi::OffsetMask;
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: &mut CSiftSegment,
     nf: c_int,
     mcxt: Option<&sift_abi::HostMemCtx>,
-) -> PostingSlice<u16> {
+) -> CxSlice<u16> {
     unsafe {
         let seg_ref = &*seg;
         let ndocs = seg_ref.header().ndocs as usize;
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         pg_mcxt_delete(Some(cx));
         pg_pfree(tids_ptr);
         pg_pfree(tf_ptr);
-        PostingSlice::bind(lf.dl)
+        CxSlice::bind(lf.dl)
     }
 }
 pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {

@@ -17,7 +17,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 pub(crate) unsafe fn rank_post_block_tf(
-    pc: &mut CSiftPostingCursor,
+    pc: &mut CSiftPostingCursor<'_>,
     rank: u32,
     cnt: u32,
     total_n: u32,
@@ -48,7 +48,7 @@ pub(crate) unsafe fn rank_post_block_tf(
     }
     Ok(())
 }
-unsafe fn cur_pages_match(c: &mut SiftCur, gid: u32, mask: &PageMask) -> bool {
+unsafe fn cur_pages_match(c: &mut SiftCur<'_>, gid: u32, mask: &PageMask) -> bool {
     if c.cur_kind != 1 {
         return true;
     }
@@ -59,7 +59,7 @@ unsafe fn cur_pages_match(c: &mut SiftCur, gid: u32, mask: &PageMask) -> bool {
     pages.is_none_or(|p| p.iter().zip(mask).any(|(a, b)| a & b != 0))
 }
 pub(crate) unsafe fn rank_seek_eq_cand<'a>(
-    c: &'a mut SiftCur,
+    c: &'a mut SiftCur<'_>,
     gid: u32,
     mask: Option<&PageMask>,
 ) -> Option<&'a SiftGrp> {

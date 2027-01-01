@@ -73,10 +73,10 @@ const OPS: [Op; 3] = [Op::And, Op::Or, Op::Except];
 struct Scratch([u8; 2 * SIFT_GRP_BYTES]);
 
 struct Cursor<'a> {
-    raw: SiftCur,
+    raw: SiftCur<'a>,
     scratch: Box<Scratch>,
     children: Vec<Cursor<'a>>,
-    pointers: Vec<*mut SiftCur>,
+    pointers: Vec<*mut SiftCur<'a>>,
     input: std::marker::PhantomData<&'a [u8]>,
 }
 impl<'a> Cursor<'a> {
