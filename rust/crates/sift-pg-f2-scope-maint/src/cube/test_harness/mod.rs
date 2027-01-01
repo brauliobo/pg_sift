@@ -340,7 +340,24 @@ fn scenario_probed(t: &mut TCheck) {
         t.outl(&line);
     }
 }
+fn check_coalesced_members(t: &mut TCheck) {
+    let mut members = super::join_coal::Members::default();
+    let node = super::abi::SiftScopeL1NodeC { bloom_off: 1, bloom_len: 32 * 8, ..Default::default() };
+    for base in [64i64, 40, 16, 0] {
+        let mut bytes = vec![0u8];
+        for id in (base..base + 32).rev() {
+            bytes.extend_from_slice(&id.to_ne_bytes());
+        }
+        t.chk(members.fold(&node, &bytes).is_ok(), "merge unaligned exact member IDs");
+    }
+    let (ids, bloom) = members.encoded();
+    t.chk(
+        ids.iter().copied().eq(0..96) && bloom.is_empty(),
+        "coalesce and deduplicate exact member IDs across batches",
+    );
+}
 fn scenario_cube(t: &mut TCheck, rich: bool) {
+    check_coalesced_members(t);
     unsafe {
         let mut eb = SiftErrBuf::default();
         let mut shape =
