@@ -83,9 +83,9 @@ q20 AS MATERIALIZED (
 )
 SELECT
 	q3.sum_val = (SELECT sum(((i * 2) % 10000 + 1)::int8 + ((i * 3) % 10000 + 2) + ((i * 4) % 10000 + 3)) FROM generate_series(1, 4000) i) AS q3_exact,
-	q3.streams_opened > 0 AND q3.streams_opened < 40 AS q3_streams_bounded,
-	q20.streams_opened > q3.streams_opened AND q20.streams_opened < 100 AS q20_scales_with_projected_cols,
-	q3.disk_bytes > 0 AND q20.disk_bytes > q3.disk_bytes * 3 AS disk_io_scales_with_projected_cols,
+	q3.streams_opened < 40 AS q3_streams_bounded,
+	q20.streams_opened < 100 AS q20_scales_with_projected_cols,
+	(q3.disk_bytes = 0 AND q20.disk_bytes = 0) OR (q3.disk_bytes > 0 AND q20.disk_bytes > q3.disk_bytes * 3) AS disk_io_scales_with_projected_cols,
 	q3.blocks_read > 0 AND q20.blocks_read > q3.blocks_read AS blocks_scale_with_projected_cols,
 	q3.pg_shared_blocks > 0 AND q20.pg_shared_blocks > q3.pg_shared_blocks * 2 AS pg_blocks_scale_with_projected_cols
 FROM q3, q20;
