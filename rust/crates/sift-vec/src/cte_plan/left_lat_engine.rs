@@ -2,11 +2,13 @@
 
 use sift_plan_ir::query::records::Handle;
 
+use sift_plan_ir::query::reader::NodeReader;
+
 use crate::cte_plan::left_engine::LeftExt;
 use crate::cte_plan::left_spine::{lat_inner_subquery_ok, lat_outer_query_ok};
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RK_FUNCTION, RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_FUNC,
-    TAG_JOIN, TAG_LIST, TAG_REF,
+    PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RK_FUNCTION, RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_FUNC, TAG_JOIN,
+    TAG_LIST, TAG_REF,
 };
 use crate::cte_plan::{JOIN_KIND_INNER, JOIN_KIND_LEFT, QF_FROM_ONE_REF1_FN};
 

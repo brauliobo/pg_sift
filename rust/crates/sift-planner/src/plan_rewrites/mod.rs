@@ -109,7 +109,6 @@ pub(crate) const ENT_LATERAL_UNION: u32 = 2;
 pub(crate) const ENT_LATERAL_ARM_CASE: u32 = 3;
 pub(crate) const ENT_SHORT_MUTATOR: u32 = 4;
 pub(crate) const ENT_LEFT_PARTIALS: u32 = 5;
-pub(crate) const ENT_PK_STRIP: u32 = 6;
 pub(crate) const ENT_COLLAPSE_OFFSETS: u32 = 7;
 pub(crate) const ENT_COUNT_ROWS: u32 = 8;
 pub(crate) const ENT_DISTINCT_KEY_ROW: u32 = 9;
@@ -263,7 +262,6 @@ pub fn dispatch_entry<H: PlanHost>(entry: u32, host: &H, args: &[u64], out: &mut
         ENT_LATERAL_ARM_CASE => set0(u64::from(lateral_union::run_is_lateral_arm_case(host, g(0), g(1))?)),
         ENT_SHORT_MUTATOR => set0(lateral_union::run_short_mutator(host, g(0), g(1), g(2) as i32)?),
         ENT_LEFT_PARTIALS => set0(u64::from(left_partials::run_left_join_partials(host, g(0))?)),
-        ENT_PK_STRIP => set0(u64::from(pk_strip::run_pk_strip(host, g(0))?)),
         ENT_COLLAPSE_OFFSETS => set0(rewrite::run_collapse_offset_sums(host, g(0))?),
         ENT_COUNT_ROWS => set0(u64::from(rewrite::run_count_counts_rows(host, g(0), g(1))?)),
         ENT_DISTINCT_KEY_ROW => set0(u64::from(rewrite::run_distinct_key_of_row(host, g(0), g(1))?)),

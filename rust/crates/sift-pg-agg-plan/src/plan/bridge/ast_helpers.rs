@@ -486,6 +486,16 @@ pub fn stmt_walk_impl(stmt: *mut PgNode, visit_fn: *mut PgNode, arg: u64, is_pre
     Ok(false)
 }
 
+/// The queries directly under `q`, or only those outside its range table and CTEs.
+pub(crate) fn subqueries(q: NodeOpt<'_>, outside_range_table: bool) -> Result<NodeOpt<'_>, SiftError> {
+    let flags = if outside_range_table { QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES } else { 0 };
+    let mut list = core::ptr::null_mut::<PgNode>();
+    let q = crate::plan::bridge::pg_ast::NodePtr::node(q);
+    collect_node_tag(q, TAG_QUERY, Some(flags), &mut list)?;
+    // SAFETY: the collector returns a list of nodes of `q`.
+    Ok(unsafe { crate::pg::borrow_node(list) })
+}
+
 pub(super) fn collect_node_tag(
     n: *mut PgNode,
     target: u64,

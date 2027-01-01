@@ -5,13 +5,15 @@ use std::collections::BTreeSet;
 
 use sift_plan_ir::query::records::Handle;
 
+use sift_plan_ir::query::reader::NodeReader;
+
 use crate::cte_plan::lateral::{
     is_fromless_row, is_function_rows, is_joined_rows, is_one_row_shape, is_plain_rows, is_raising_lookup_shape,
     mapping_subquery_shape_ok,
 };
 use crate::cte_plan::left_engine::run_rte_subquery;
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_LATERAL, RF_SEC_BARRIER, RK_CTE, RK_FUNCTION, RK_RELATION, RK_SUBQUERY, TAG_CONST,
+    PgAstExt, PgAstHost, RF_LATERAL, RF_SEC_BARRIER, RK_CTE, RK_FUNCTION, RK_RELATION, RK_SUBQUERY, TAG_CONST,
     TAG_FROM, TAG_FUNC, TAG_JOIN, TAG_REF, TAG_VAR,
 };
 use crate::cte_plan::{

@@ -48,7 +48,7 @@ impl MockPgHost {
     }
 }
 
-impl sift_vec::cte_plan::pg::CteRead for MockPgHost {
+impl sift_plan_ir::query::reader::NodeReader for MockPgHost {
     type Error = ();
     type Node = u64;
     fn node_info(&self, node: u64, _strip: bool) -> Result<NodeInfo<u64>, ()> {
@@ -199,7 +199,7 @@ impl sift_vec::cte_plan::pg::CteRead for MockPgHost {
 impl PgAstHost for MockPgHost {
     type Error = ();
     type Node = u64;
-    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = (), Node = u64> {
+    fn ast(&self) -> &impl sift_plan_ir::query::reader::NodeReader<Error = (), Node = u64> {
         self
     }
 }

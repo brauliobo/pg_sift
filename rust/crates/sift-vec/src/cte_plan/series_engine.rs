@@ -3,10 +3,11 @@
 
 use sift_plan_ir::query::records::Handle;
 
+use sift_plan_ir::query::reader::NodeReader;
+
 use crate::cte_plan::left_engine::run_rte_subquery;
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SEC_BARRIER, RK_VALUES, TAG_CONST, TAG_FUNC, TAG_LIST,
-    TAG_VAR,
+    PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SEC_BARRIER, RK_VALUES, TAG_CONST, TAG_FUNC, TAG_LIST, TAG_VAR,
 };
 use crate::cte_plan::series::{
     ValuesInspectFinishArgs, eval_series_cmp_multi, eval_series_int, eval_series_numeric_p1, eval_series_ts_p1,

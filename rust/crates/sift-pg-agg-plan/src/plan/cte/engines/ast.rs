@@ -2,9 +2,8 @@ use super::*;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use sift_plan_ir::query::records::{CteHead, FromHead, JoinAlias, SetHead};
-use sift_vec::cte_plan::pg;
 
-impl<'pg> pg::CteRead for PgCteHost<'pg> {
+impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
     type Error = SiftError;
     type Node = NodeOpt<'pg>;
     fn query_head(&self, q: NodeOpt<'pg>) -> Result<QueryHead<NodeOpt<'pg>>, SiftError> {

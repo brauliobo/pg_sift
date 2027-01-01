@@ -237,7 +237,7 @@ struct SeriesHost<'pg> {
 impl<'pg> PgAstHost for SeriesHost<'pg> {
     type Error = SiftError;
     type Node = NodeOpt<'pg>;
-    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError, Node = NodeOpt<'pg>> {
+    fn ast(&self) -> &impl sift_plan_ir::query::reader::NodeReader<Error = SiftError, Node = NodeOpt<'pg>> {
         &self.cte
     }
 }

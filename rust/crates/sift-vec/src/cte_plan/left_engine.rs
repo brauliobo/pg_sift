@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use sift_plan_ir::query::reader::NodeReader;
+
 use crate::cte_plan::left_spine::{
     SPINE_ACT_CONTINUE, SPINE_ACT_SERIES, SPINE_ACT_TARGET_SERIES, SPINE_PROOF_DISTINCT, SPINE_PROOF_NONEMPTY,
     const_pair_matches, spine_hop_query_step,
@@ -10,8 +12,8 @@ use crate::cte_plan::left_spine::{
 use sift_plan_ir::query::records::Handle;
 
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RF_VALUES_NONEMPTY, RK_CTE, RK_GROUP,
-    RK_SUBQUERY, RK_VALUES, TAG_CONST, TAG_DISTINCT, TAG_NOT, TAG_OP, TAG_REF, TAG_SETOP, TAG_VAR,
+    PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RF_VALUES_NONEMPTY, RK_CTE, RK_GROUP, RK_SUBQUERY,
+    RK_VALUES, TAG_CONST, TAG_DISTINCT, TAG_NOT, TAG_OP, TAG_REF, TAG_SETOP, TAG_VAR,
 };
 use crate::cte_plan::{
     QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT,

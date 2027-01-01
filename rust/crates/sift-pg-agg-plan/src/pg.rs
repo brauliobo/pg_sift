@@ -37,6 +37,13 @@ pub(crate) fn opt_abi<'a, T>(r: Option<borrow::PgRef<'a, T>>) -> NodeOpt<'a> {
     r.and_then(|r| unsafe { borrow::PgRef::from_raw(r.as_ptr().cast()) })
 }
 
+/// The same node seen as a PostgreSQL `Node`, whose tag allows typed casts.
+#[cfg(feature = "host-pg")]
+pub(crate) fn tagged(r: NodeOpt<'_>) -> Option<borrow::PgRef<'_, sift_pg_sys::pg::Node>> {
+    // SAFETY: a `PgNode` handle is a live PostgreSQL node.
+    r.and_then(|r| unsafe { borrow::PgRef::from_raw(r.as_ptr().cast()) })
+}
+
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn borrow_node<'pg, T>(ptr: *mut T) -> NodeOpt<'pg> {

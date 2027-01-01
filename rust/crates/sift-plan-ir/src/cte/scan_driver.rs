@@ -12,7 +12,7 @@ use crate::pg_ast::{
     Predicate, find_cte_by_name, rte_at,
 };
 
-/// State read back from a `CteRead` entry in `ScanMemo`.
+/// State read back from a reader entry in `ScanMemo`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ScanCteReadSnap<N> {
     pub ptr: N,
