@@ -1,17 +1,10 @@
-use super::key_rels::Root;
+use super::key_rels::{Expr, Rel, Root, clauses, raw, raw_root};
 use super::native;
 use super::safety::{node_may_raise_impl, node_quiet_impl};
-use crate::hooks::{pg_children_iter, pg_fields};
-use crate::ile::pg::{
-    MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_SUBPLAN, list_append,
-    list_first, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr,
-};
+use crate::ile::pg::{MutAction, TAG_SUBPLAN, list_append, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr};
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::star_preserves_dim;
-use crate::plan::consts::{IS_TRUE_WORD as IS_TRUE, NOT_EXPR_WORD as NOT_EXPR};
-use crate::plan::join::pg::u64_p;
 use crate::plan::qual::filter::guarded_qual_impl;
-use core::ffi::c_void;
 use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -28,24 +21,33 @@ const SAGG_TEST_AGG_FILTER: u32 = 1;
 const SAGG_TEST_BOOL_EXPR: u32 = 2;
 use super::exists_plan::*;
 
+fn test_plan(mut node: PgRef<'_, Node>) -> Option<PgRef<'_, pg::SubPlan>> {
+    if let Some(test) = node.cast::<pg::BooleanTest>()
+        && test.booltesttype() == pg::BoolTestType::IS_TRUE
+    {
+        node = test.arg()?;
+    }
+    if let Some(neg) = node.cast::<pg::BoolExpr>()
+        && neg.boolop() == pg::BoolExprType::NOT_EXPR
+    {
+        node = neg.args().get(0)?;
+    }
+    exists_plan(node)
+}
 pub fn exists_test_subplan_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sh: &CSiftAggJoinShape,
     ri: *const sift_abi::PgNode,
 ) -> Result<*const sift_abi::PgNode, SiftError> {
-    let mut q = guarded_qual_impl(root.cast(), sh.fact.cast(), ri)?;
-    let outer_relids = crate::pg::node_ptr(native::restriction_raw(ri as *mut _)?[4]);
-    if !q.is_null() && native::expression_bool(outer_relids, 8, 0)? {
-        if node_tag(q) == TAG_BOOL_TEST
-            && native::make_raw(14, q, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0] == IS_TRUE
-        {
-            q = u64_ptr(native::make_raw(14, q, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[1]);
-        }
-        if node_tag(q) == TAG_BOOLEXPR && native_ast::bool_kind(q.cast()) == NOT_EXPR {
-            q = list_first(u64_ptr(native_ast::bool_args(q.cast())));
-        }
-    }
-    exists_subplan_impl(q)
+    let q = guarded_qual_impl(root.cast(), sh.fact.cast(), ri)?;
+    // SAFETY: the restriction and its guarded expression belong to the planner.
+    let (ri, expr) = unsafe { (PgRef::<pg::RestrictInfo>::from_raw(ri.cast()), PgRef::from_raw(q.cast())) };
+    let plan = if ri.is_some_and(|r| r.outer_relids().is_empty()) {
+        expr.and_then(test_plan)
+    } else {
+        expr.and_then(exists_plan)
+    };
+    Ok(raw(plan.map(|sp| sp.node())))
 }
 fn extend(
     root: *mut sift_abi::HostPlannerInfo,
@@ -114,109 +116,81 @@ pub(crate) fn test_dim_of_sp_impl(
     }
     Ok(ptr::null())
 }
-fn exists_subplan_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    if !exists_subplan_impl(n)?.is_null() {
-        return Ok(true);
-    }
-    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-        if exists_subplan_walk(u64_ptr(ch))? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+fn contains_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
+    tree::finds(expr, false, &mut |node| Ok(exists_plan(node).map(|_| true)))
+}
+fn target_exprs(rel: Option<Rel<'_>>) -> Expr<'_> {
+    rel?.reltarget()?.exprs().node()
 }
 pub unsafe fn sift_agg_exists_in_stmt(
     rel: *const sift_abi::PgNode,
     out: *const sift_abi::PgNode,
     extra: *const sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
-    let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
-        if !exists_subplan_impl(cl.cast_const().cast())?.is_null() {
-            return Ok(true);
-        }
+) -> Result<bool, SiftError> {
+    // SAFETY: both relation inputs belong to the planner invocation.
+    let (rel, out) = unsafe { (planner::live::<pg::RelOptInfo, _>(rel)?, PgRef::from_raw(out.cast())) };
+    if clauses(rel.baserestrictinfo()).any(|ri| ri.clause().and_then(exists_plan).is_some())
+        || contains_exists(target_exprs(out))?
+    {
+        return Ok(true);
     }
-    if !out.is_null() {
-        let exprs = u64_ptr::<c_void>(native::rel_paths_raw(out as *mut _)?[1]);
-        if exists_subplan_walk(exprs.cast_const().cast())? {
-            return Ok(true);
-        }
+    if extra.is_null() {
+        return Ok(false);
     }
-    if !extra.is_null() {
-        let hq = native::having_ptr(extra as *mut _)?;
-        if exists_subplan_walk(hq)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let having = native::having_ptr(extra.cast_mut())?;
+    // SAFETY: the HAVING clause belongs to the grouping planner.
+    contains_exists(unsafe { PgRef::from_raw(having.cast()) })
 }
 fn collect_clause_filter_dims(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: Root<'_>,
     sh: &mut CSiftAggJoinShape,
     mode: u32,
-    clause: *mut sift_abi::PgNode,
+    node: PgRef<'_, Node>,
 ) -> Result<(), SiftError> {
-    let conjs = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(clause.cast())?);
-    for mut c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((conjs).cast()) } {
-        if native::operand_bool(15, c, 0, 0, ptr::null_mut())? {
-            let args = u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(c.cast()));
-            for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
-                collect_clause_filter_dims(root, sh, mode, item)?;
-            }
-            continue;
+    if let Some(args) = sift_pg_base::pg::exprs::and_args(node) {
+        for item in args.iter().flatten() {
+            collect_disjunction(root, sh, mode, item)?;
         }
-        if node_tag(c) == TAG_BOOL_TEST
-            && native::make_raw(14, c, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0] == IS_TRUE
-        {
-            c = u64_ptr(native::make_raw(14, c, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[1]);
+        Ok(())
+    } else {
+        collect_disjunction(root, sh, mode, node)
+    }
+}
+fn collect_disjunction(
+    root: Root<'_>,
+    sh: &mut CSiftAggJoinShape,
+    mode: u32,
+    node: PgRef<'_, Node>,
+) -> Result<(), SiftError> {
+    if let Some(or) = node.cast::<pg::BoolExpr>().filter(|b| b.boolop() == pg::BoolExprType::OR_EXPR) {
+        for item in or.args().iter().flatten() {
+            collect_clause_filter_dims(root, sh, mode, item)?;
         }
-        if node_tag(c) == TAG_BOOLEXPR && native_ast::bool_kind(c.cast()) == NOT_EXPR {
-            c = list_first(u64_ptr(native_ast::bool_args(c.cast())));
-        }
-        if !exists_subplan_impl(c)?.is_null() {
-            if test_dim_of_sp_impl(sh.test_dims, c)?.is_null() {
-                let _ = run_test_dim(root, sh, ptr::null_mut(), c, mode)?;
-            }
-        }
+    } else if let Some(plan) = test_plan(node)
+        && test_dim_of_sp_impl(sh.test_dims, raw(Some(plan.node())))?.is_null()
+    {
+        run_test_dim(raw_root(root), sh, ptr::null_mut(), raw(Some(plan.node())), mode)?;
     }
     Ok(())
 }
-fn filter_dim_walk(
-    root: *mut sift_abi::HostPlannerInfo,
-    sh: &mut CSiftAggJoinShape,
-    n: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    if n.is_null() {
-        return Ok(());
-    }
-    match node_tag(n) {
-        TAG_AGGREF => {
-            let flt = pg_fields::agg_filter(n.cast());
-            if !flt.is_null() {
-                collect_clause_filter_dims(root, sh, SAGG_TEST_AGG_FILTER, flt)?;
+fn filter_dim_walk(root: Root<'_>, sh: &mut CSiftAggJoinShape, expr: Expr<'_>) -> Result<(), SiftError> {
+    tree::finds(expr, false, &mut |node| {
+        if let Some(agg) = node.cast::<pg::Aggref>() {
+            if let Some(filter) = agg.aggfilter() {
+                collect_clause_filter_dims(root, sh, SAGG_TEST_AGG_FILTER, filter)?;
             }
-            let args = pg_fields::agg_args(n.cast());
-            for ch in pg_children_iter(u64_p(args), 0, 0, false)? {
-                filter_dim_walk(root, sh, u64_ptr(ch))?;
-            }
-            return Ok(());
+            filter_dim_walk(root, sh, agg.args().node())?;
+            return Ok(Some(false));
         }
-        TAG_CASE_EXPR => {
-            let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
-            for w in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((whens).cast()) } {
-                let ex = u64_ptr::<sift_abi::PgNode>(native_ast::when_expr(w.cast()));
-                collect_clause_filter_dims(root, sh, SAGG_TEST_BOOL_EXPR, ex.cast())?;
+        if let Some(case) = node.cast::<pg::CaseExpr>() {
+            for arm in case.args().of::<pg::CaseWhen>() {
+                if let Some(cond) = arm.expr() {
+                    collect_clause_filter_dims(root, sh, SAGG_TEST_BOOL_EXPR, cond)?;
+                }
             }
         }
-        _ => {}
-    }
-    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-        filter_dim_walk(root, sh, u64_ptr(ch))?;
-    }
+        Ok(None)
+    })?;
     Ok(())
 }
 pub(crate) fn exists_collect_filter_dims_impl(
@@ -228,13 +202,13 @@ pub(crate) fn exists_collect_filter_dims_impl(
     if sh.semi || out.is_null() {
         return Ok(());
     }
-    let exprs = u64_ptr::<c_void>(native::rel_paths_raw(out as *mut _)?[1]);
-    filter_dim_walk(root, sh, exprs.cast())?;
+    // SAFETY: the output relation and root belong to this planner invocation.
+    let (root, out) = unsafe { (planner::live(root)?, PgRef::from_raw(out.cast())) };
+    filter_dim_walk(root, sh, target_exprs(out))?;
     if !extra.is_null() {
-        let hq = native::having_ptr(extra as *mut _)?;
-        if !hq.is_null() {
-            filter_dim_walk(root, sh, hq)?;
-        }
+        let having = native::having_ptr(extra.cast_mut())?;
+        // SAFETY: the HAVING clause belongs to the grouping planner.
+        filter_dim_walk(root, sh, unsafe { PgRef::from_raw(having.cast()) })?;
     }
     Ok(())
 }
@@ -349,90 +323,60 @@ pub unsafe fn sift_agg_exists_split_values(
         native::operand_ptr(8, out, el.cast_mut(), 0, ptr::null_mut())
     }
 }
-fn no_subplans(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if n.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    tree_mutate(n, false, 0, |cur| {
-        if node_tag(cur) == TAG_SUBPLAN {
-            return Ok(MutAction::Replace(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?));
+fn raises_beside_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
+    tree::finds(expr, false, &mut |node| {
+        if node.tag() != pg::NodeTag::T_Aggref && native::operand_bool(3, node.as_ptr(), 0, 0, ptr::null_mut())? {
+            return Ok(None);
         }
-        Ok(MutAction::Recurse)
+        let stripped = tree_mutate(raw(Some(node)), false, 0, |cur| {
+            if node_tag(cur) == TAG_SUBPLAN {
+                return Ok(MutAction::Replace(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?));
+            }
+            Ok(MutAction::Recurse)
+        })?;
+        node_may_raise_impl(stripped).map(Some)
     })
 }
-fn raises_beside_exists(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    if node_tag(n) == TAG_AGGREF || !native::operand_bool(3, n, 0, 0, ptr::null_mut())? {
-        return node_may_raise_impl(no_subplans(n)?);
-    }
-    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-        if raises_beside_exists(u64_ptr(ch))? {
+fn late_argument(expr: PgRef<'_, Node>) -> Result<bool, SiftError> {
+    if let Some(case) = expr.cast::<pg::CaseExpr>() {
+        if planner::has_subplans(case.arg())? || planner::has_subplans(case.defresult())? {
             return Ok(true);
         }
-    }
-    Ok(false)
-}
-fn case_subplans(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    if matches!(node_tag(n), TAG_CASE_EXPR | TAG_COALESCE) {
-        return Ok(native_ast::subplans(n.cast())? != 0);
-    }
-    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-        if case_subplans(u64_ptr(ch))? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-fn case_late(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    if node_tag(n) != TAG_AGGREF {
-        for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-            if case_late(u64_ptr(ch))? {
+        for (i, arm) in case.args().of::<pg::CaseWhen>().enumerate() {
+            if (i > 0 && planner::has_subplans(arm.expr())?) || planner::has_subplans(arm.result())? {
                 return Ok(true);
             }
         }
         return Ok(false);
     }
-    let args = pg_fields::agg_args(n.cast()).cast::<sift_abi::PgNode>();
-    if !pg_fields::agg_filter(n.cast()).is_null() {
-        return Ok(native_ast::subplans(args.cast_const())? != 0);
-    }
-    let mut late = false;
-    for item in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args.cast::<sift_abi::PgNode>()).cast()) }
-    {
-        let ex = pg_fields::target_expr((item) as *const _).cast::<sift_abi::PgNode>();
-        match node_tag(ex) {
-            TAG_CASE_EXPR => {
-                late |= native_ast::subplans((native_ast::case_arg(ex.cast())) as *const _)? != 0
-                    || native_ast::subplans((native_ast::case_default(ex.cast())) as *const _)? != 0;
-                let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(ex.cast()));
-                for (j, w) in
-                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(whens.cast()) }.enumerate()
-                {
-                    late |= (j > 0 && native_ast::subplans((native_ast::when_expr(w.cast())) as *const _)? != 0)
-                        || native_ast::subplans((native_ast::when_result(w.cast())) as *const _)? != 0;
-                }
-            }
-            TAG_COALESCE => {
-                let cargs = u64_ptr::<sift_abi::PgNode>(native_ast::coalesce_args(ex.cast()));
-                for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(cargs.cast()) }.skip(1) {
-                    late |= native_ast::subplans(arg.cast())? != 0;
-                }
-            }
-            _ => {
-                late |= case_subplans(ex)?;
+    if let Some(coalesce) = expr.cast::<pg::CoalesceExpr>() {
+        for arg in coalesce.args().iter().skip(1) {
+            if planner::has_subplans(arg)? {
+                return Ok(true);
             }
         }
+        return Ok(false);
     }
-    Ok(late)
+    tree::finds(Some(expr), false, &mut |node| match node.tag() {
+        pg::NodeTag::T_CaseExpr | pg::NodeTag::T_CoalesceExpr => planner::has_subplans(Some(node)).map(Some),
+        _ => Ok(None),
+    })
+}
+fn case_late(expr: Expr<'_>) -> Result<bool, SiftError> {
+    tree::finds(expr, false, &mut |node| {
+        let Some(agg) = node.cast::<pg::Aggref>() else { return Ok(None) };
+        if agg.aggfilter().is_some() {
+            return planner::has_subplans(agg.args().node()).map(Some);
+        }
+        for target in agg.args().of::<pg::TargetEntry>() {
+            if let Some(arg) = target.expr()
+                && late_argument(arg)?
+            {
+                return Ok(Some(true));
+            }
+        }
+        Ok(Some(false))
+    })
 }
 pub unsafe fn sift_agg_exists_join(
     root: *mut sift_abi::HostPlannerInfo,
@@ -482,5 +426,7 @@ pub unsafe fn sift_agg_exists_filters_late(
     filters: *const sift_abi::PgNode,
     exprs: *mut PgList,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(native_ast::subplans(filters.cast())? != 0 && (raises_beside_exists(exprs.cast())? || case_late(exprs.cast())?))
+    // SAFETY: both inputs are nullable planner expression trees.
+    let (filters, exprs) = unsafe { (PgRef::from_raw(filters.cast()), PgRef::from_raw(exprs.cast())) };
+    Ok(planner::has_subplans(filters)? && (raises_beside_exists(exprs)? || case_late(exprs)?))
 }

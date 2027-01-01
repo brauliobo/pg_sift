@@ -11,13 +11,12 @@ use crate::abi::consts::{
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_CONST, TAG_SUBPLAN, TAG_VAR, copy_object, list_append, list_copy, list_len, list_nth, node_tag,
-    pg_alloc_in, remap_var, reset_subquery, tree_mutate, u64_ptr,
+    MutAction, TAG_CONST, TAG_VAR, copy_object, list_append, list_copy, list_len, list_nth, node_tag, pg_alloc_in,
+    remap_var, reset_subquery, tree_mutate, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
-use crate::plan::consts::EXISTS_SUBLINK_ID as EXISTS_SUBLINK;
 use crate::plan::consts::{AGG_REFUSE_JOIN, AGG_REFUSE_WHERE};
 use crate::plan::expr::compile::pgexpr_plan_ok;
 use crate::plan::host::client::bitmap;
@@ -47,15 +46,13 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::{Node, pg as sys};
+pub(super) fn exists_plan(node: PgRef<'_, Node>) -> Option<PgRef<'_, sys::SubPlan>> {
+    node.cast::<sys::SubPlan>().filter(|sp| sp.sub_link_type() == sys::SubLinkType::EXISTS_SUBLINK)
+}
 pub fn exists_subplan_impl(clause: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
-    if !clause.is_null()
-        && node_tag(clause) == TAG_SUBPLAN
-        && fields::subplan((clause.cast_mut()).cast())[1] as u32 == EXISTS_SUBLINK
-    {
-        Ok(clause)
-    } else {
-        Ok(ptr::null())
-    }
+    // SAFETY: clause is the optional expression supplied by the join planner.
+    let expr = unsafe { PgRef::from_raw(clause.cast()) };
+    Ok(raw(expr.and_then(exists_plan).map(|sp| sp.node())))
 }
 pub(crate) fn subplan_arg<'a>(
     sp: PgRef<'a, sys::SubPlan>,
