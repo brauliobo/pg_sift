@@ -17,6 +17,7 @@ use std::{
     alloc::{Layout, alloc, alloc_zeroed, dealloc},
     panic::{AssertUnwindSafe, catch_unwind},
     rc::Rc,
+    sync::{Mutex, PoisonError},
 };
 
 type Release = unsafe extern "C" fn(*mut c_void);
@@ -35,6 +36,9 @@ thread_local! {
     static FAIL_REGISTER: Cell<bool> = const { Cell::new(false) };
     static DELETED: Cell<usize> = const { Cell::new(0) };
 }
+
+/// The current context is one symbol for the whole program, as in PostgreSQL: tests that have a context take turns.
+static ONE_CONTEXT: Mutex<()> = Mutex::new(());
 
 #[unsafe(no_mangle)]
 static mut CurrentMemoryContext: *mut HostMemCtx = ptr::null_mut();
@@ -183,6 +187,7 @@ unsafe extern "C" fn sift_pg_try_call(
 }
 
 fn with_context<R>(body: impl FnOnce(&mut PgMemCtx<'_>) -> R) -> R {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(PoisonError::into_inner);
     let mut slot = 0u8;
     // SAFETY: the host treats the live slot as an opaque context that only this owner uses.
     let mut context = unsafe { PgMemCtx::from_owned(ptr::from_mut(&mut slot).cast()) }.unwrap();
@@ -195,7 +200,7 @@ fn with_context<R>(body: impl FnOnce(&mut PgMemCtx<'_>) -> R) -> R {
 }
 
 fn current() -> *mut HostMemCtx {
-    // SAFETY: each test thread reads its context between complete scopes.
+    // SAFETY: only the test whose turn it is reads or sets the context.
     unsafe { mcxt_current() }
 }
 
@@ -408,8 +413,8 @@ fn an_array_counted_wrong_by_c_is_refused() {
 
 #[test]
 fn switch_restores_on_return_error_and_unwind() {
-    let entry = current();
     with_context(|context| {
+        let entry = current();
         let mut nested = 0u8;
         // SAFETY: the host treats the live slot as an opaque context.
         let nested = unsafe { McxtRef::from_raw(ptr::from_mut(&mut nested).cast()) };
