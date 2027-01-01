@@ -1,2 +1,2 @@
-6010
+6007
 +1	bug fix: keep the string view alive across the jsonb conversion
