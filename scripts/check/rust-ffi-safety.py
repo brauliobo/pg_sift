@@ -29,13 +29,14 @@ Hard ratchet gates (default mode exits 1 on any violation):
   (ax) Zero opaque types whose references the compiler takes for memory that never changes.
             Only the spelled-out constructors are seen: a value that a called function returns is not.
 
-Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest]
+Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--errors-since REV]
        python3 -I scripts/check/rust-ffi-safety.py --update-{cvoid,opt-slice,unsafe,lost-error}-baseline
 """
 
 import argparse
 import json
 import shutil
+import subprocess
 import os
 import sys
 import tempfile
@@ -191,6 +192,24 @@ def run_selftest():
                 os.environ.pop("SIFT_LINT_CACHE", None)
             else:
                 os.environ["SIFT_LINT_CACHE"] = old_cache
+
+
+def report_new_errors(root, audit, base):
+    """Lost errors and nulls made into references that the tree has and `base` does not, whatever the baseline says."""
+    with tempfile.TemporaryDirectory() as tree:
+        archive = subprocess.run(["git", "-C", str(root), "archive", base, "rust/crates", "postgres", "include"],
+                                 check=True, capture_output=True).stdout
+        subprocess.run(["tar", "-xf", "-", "-C", tree], check=True, input=archive)
+        _, before = scan_rust_safety(Path(tree))
+    new = []
+    for kind in ("lost_error", "null_ref"):
+        known = Counter((v["file"], v["fn"]) for v in before[kind])
+        for v in audit[kind]:
+            known[v["file"], v["fn"]] -= 1
+            if known[v["file"], v["fn"]] < 0:
+                new.append(f"{v['file']}:{v['line']}: [{kind}] {v['detail']}")
+    print("\n".join([*new, f"rust-ffi-safety: {len(new)} new lost error(s) or null reference(s) since {base[:11]}"]))
+    return int(bool(new))
 
 
 def _error_and_null_cases(root):
@@ -837,6 +856,7 @@ def main():
     ap.add_argument("--update-cvoid-baseline", action="store_true")
     ap.add_argument("--update-unsafe-baseline", action="store_true")
     ap.add_argument("--update-lost-error-baseline", action="store_true")
+    ap.add_argument("--errors-since", metavar="REV", help="report only the lost errors and null references REV has not")
     ap.add_argument("--root", default=None)
     args = ap.parse_args()
     if args.selftest:
@@ -869,6 +889,8 @@ def main():
             return 1
         print(f"Updated {UNSAFE_BASELINE_REL}: {audit['unsafe_blocks_total']} unsafe blocks, {audit['unsafe_fns_total']} unsafe fns across {len(set(columns[0]) | set(columns[1]))} crates ({len(audit['forbid_unsafe_crates'])} forbid crates)")
         return 0
+    if args.errors_since:
+        return report_new_errors(root, audit, args.errors_since)
     if args.update_lost_error_baseline:
         write_lost_error_baseline(root, audit["lost_error"] + audit["null_ref"])
         return 0
