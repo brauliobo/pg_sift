@@ -230,7 +230,8 @@ def _error_and_null_cases(root):
     assert found(temporary) == [("lost_error", ".rs", 1)], found(temporary)
     for read in ("fn a() -> R { let mut eb = SiftErrBuf::default(); let st = f(&mut eb); check(st, &eb) }",
                  "fn b() { let mut b = SiftErrBufUninit::new(); let e = b.as_mut_ptr(); run(e); report(&*e); }",
-                 "fn c() { let mut buf = SiftErrBufUninit::new(); let st = f(&mut buf); settle(st, &mut buf) }"):
+                 "fn c() { let mut buf = SiftErrBufUninit::new(); let st = f(&mut buf); settle(st, &mut buf) }",
+                 "fn d() { let mut buf = SiftErrBuf::default(); let st = f(&mut buf); settle(frame, st, &mut buf) }"):
         assert not found(read), (read, found(read))
     write_lost_error_baseline(root, [{"file": "rust/crates/sift-err/src/lib.rs", "fn": "alloc"}])
     assert not found(lost)

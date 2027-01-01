@@ -301,7 +301,7 @@ ERR_BUF_TEMP = re.compile(r"&mut\s+(?:\w+::)*SiftErrBuf(?:Uninit)?::\w+\(\)")
 ERR_BUF_OUT = re.compile(r"(?:&mut|&raw\s+mut|addr_of_mut!\s*\()\s*$")
 # A pointer kept for later, or a buffer handed over with the status it belongs to, is read there.
 ERR_BUF_KEPT = re.compile(r"\blet\s+\w+\s*=\s*$")
-ERR_BUF_SETTLED = re.compile(r"\(\s*(?:st|status)\w*\s*,\s*&mut\s*$")
+ERR_BUF_SETTLED = re.compile(r"[(,]\s*(?:st|status)\w*\s*,\s*&mut\s*$")
 LOST_ERROR_BASELINE = "scripts/check/rust-lost-error.baseline"  # lost errors, and known nulls as `null:callee`
 LOST_ERROR_DETAIL = ("the host call reports its error into `{}` and nothing reads it: return Result and pass the error up "
                      "with `?`")
