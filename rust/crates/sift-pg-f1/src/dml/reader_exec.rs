@@ -695,25 +695,22 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
         })
     }
 }
+/// # Safety
+/// `unit` is the unit that this reader handed out last.
+unsafe fn on_part(unit: &SiftSrcUnitC, run: impl FnOnce(&mut TblPartRs<'_>) -> Result<(), SiftError>) {
+    // SAFETY: the private pointer of the unit is its part, which the reader keeps.
+    unsafe { tbl_pg_void(ptr::null_mut(), || run(&mut *unit.priv_ptr.cast::<TblPartRs<'_>>())) };
+}
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_live(
     t: &mut Reader<'_>,
     unit: &SiftSrcUnitC,
     bits: Option<core::ptr::NonNull<core::mem::MaybeUninit<u64>>>,
 ) {
-    // SAFETY: caller passes a live `SiftF1TblRs` and `SiftSrcUnitC`.
+    // SAFETY: the caller passes room for one bit per row of the unit, or null.
     unsafe {
-        
-        let u = unit;
-        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), crate::seg::net::col_nwords(u.nrow as u32));
-        tbl_pg_void(ptr::null_mut(), || {
-            let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
-            crate::dml::stor_direct::srcsel_live(
-                &mut t.sel,
-                &mut p.unit,
-                bits,
-            )?;
-            Ok(())
-        });
+        let words = crate::seg::net::col_nwords(unit.nrow as u32);
+        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), words);
+        on_part(unit, |part| crate::dml::stor_direct::srcsel_live(&mut t.sel, &mut part.unit, bits));
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet(
@@ -721,20 +718,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet(
     unit: &SiftSrcUnitC,
     bits: Option<core::ptr::NonNull<u64>>,
 ) {
-    // SAFETY: caller passes a live `SiftF1TblRs` and `SiftSrcUnitC`.
+    // SAFETY: the caller passes room for one bit per row of the unit, or null.
     unsafe {
-        
-        let u = unit;
-        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), crate::seg::net::col_nwords(u.nrow as u32));
-        tbl_pg_void(ptr::null_mut(), || {
-            let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
-            crate::dml::stor_direct::srcsel_vet(
-                &mut t.sel,
-                &mut p.unit,
-                bits,
-            )?;
-            Ok(())
-        });
+        let words = crate::seg::net::col_nwords(unit.nrow as u32);
+        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), words);
+        on_part(unit, |part| crate::dml::stor_direct::srcsel_vet(&mut t.sel, &mut part.unit, bits));
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet_needed(

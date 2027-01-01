@@ -283,7 +283,7 @@ pub(crate) fn row_key_choice(
     index: &HostRel,
 ) -> Result<(*const c_char, bool, bool, bool, *const c_char), SiftError> {
     let index_p = index.as_ptr();
-    let rk = unsafe { pstrdup(core::ffi::CStr::from_ptr(opt_str(index, 0)))? };
+    let rk = unsafe { pstrdup(opt_cstr(index, 0).unwrap_or_default())? };
     let on = unsafe { sift_col_track_on(index_p) };
     let ctid = on && unsafe { sift_col_track_ctid(index_p) };
     let inc = if on { sift_rs_col_track_incomplete(index)? } else { false };

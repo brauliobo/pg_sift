@@ -13,7 +13,6 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_col_api::ident::ident_take;
-use sift_pg_base::guard::opt_cstr;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::zero::FromZeros;
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
@@ -705,8 +704,8 @@ pub(crate) fn sift_cpagg_spec_parse(
 ) -> *const c_char {
     res_to_c(parse_option(opt, s, names, spec))
 }
-pub unsafe extern "C" fn sift_cpagg_syntax(opt: *const c_char) -> *const c_char {
-    res_to_c(parse_option(unsafe { opt_cstr(opt) }, None, ColNames::EMPTY, None))
+pub fn sift_cpagg_syntax(opt: Option<&str>) -> *const c_char {
+    res_to_c(parse_option(opt, None, ColNames::EMPTY, None))
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_rollup_apply(
@@ -726,8 +725,8 @@ pub(crate) fn sift_cpagg_rollup_apply(
     }
     res_to_c(parse_rollup_dims(raw, s, names, spec))
 }
-pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const c_char {
-    let Some(raw) = (unsafe { opt_cstr(opt) }) else {
+pub fn sift_cpagg_rollup_syntax(opt: Option<&str>) -> *const c_char {
+    let Some(raw) = opt else {
         return ptr::null();
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
@@ -784,8 +783,8 @@ pub(crate) fn sift_cpagg_calendar_apply(
     let raw = opt.unwrap_or("");
     apply_spec_opt(raw, s, names, spec, parse_calendar)
 }
-pub unsafe extern "C" fn sift_cpagg_calendar_syntax(opt: *const c_char) -> *const c_char {
-    let Some(raw) = (unsafe { opt_cstr(opt) }) else {
+pub fn sift_cpagg_calendar_syntax(opt: Option<&str>) -> *const c_char {
+    let Some(raw) = opt else {
         return ptr::null();
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") {

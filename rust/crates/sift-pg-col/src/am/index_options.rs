@@ -145,15 +145,14 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
                 let mut off = false;
                 if !sift_preagg_decl_parse(v, ptr::null(), false, &mut decl, &mut off).is_null() {
-                    e = sift_cpagg_syntax(v);
+                    e = sift_cpagg_syntax(sift_pg_base::guard::opt_cstr(v));
                 }
             }
-            4 | 6 => e = sift_cpagg_rollup_syntax(v),
-            5 | 7 => e = sift_cpagg_rows_syntax(v),
-            8 => e = sift_cpagg_calendar_syntax(v),
+            4 | 6 => e = sift_cpagg_rollup_syntax(sift_pg_base::guard::opt_cstr(v)),
+            5 | 7 => e = sift_cpagg_rows_syntax(sift_pg_base::guard::opt_cstr(v)),
+            8 => e = sift_cpagg_calendar_syntax(sift_pg_base::guard::opt_cstr(v)),
             10 | 12 => {
-                let mut al = false;
-                e = sift_crun_syntax(sift_cpagg_auto_list(v, &mut al));
+                e = sift_crun_syntax(sift_cpagg_auto_list(text).0.as_ptr());
             }
             11 => e = sift_cgord_layout_parse(v, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()),
             13 => e = sift_cpagg_leaf_list(v, ptr::null(), ptr::null(), ptr::null_mut(), None, ptr::null()),

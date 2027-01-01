@@ -9,7 +9,7 @@ use crate::host::f1::{
 };
 use crate::host::sys::{sift_col_marks_paid, sift_cwbuf_decoded};
 use crate::host::types::agg::SiftSegEntry;
-use crate::host::types::{SiftConnGenC, SiftWbufSetStatsC};
+use crate::host::types::SiftConnGenC;
 use crate::pg_prim::{
     sift_cpg_arg_i64_array, sift_cpg_arg_tid, sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_dir_read,
     sift_cpg_ereport_msg, sift_cpg_f8_datum, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_lock_page,
@@ -28,6 +28,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::RelFields;
@@ -125,7 +126,8 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                         &mut cap,
                         &mut entries,
                     )?;
-                    sift_rs_test_scope_expand_emit(rsi.as_ptr(), row, kv, entries)
+                    let (rows, keys) = (opt_slice(row, entries as usize), opt_slice(kv, entries as usize));
+                    sift_rs_test_scope_expand_emit(&mut *rsi.as_ptr(), rows, keys)
                 })();
                 let er = sift_rs_scope_fill_end(f);
                 sift_cpg_table_close(rel, NO_LOCK);
@@ -157,7 +159,8 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                 let res = (|| -> Result<(), SiftError> {
                     let (legs, n) =
                         sift_rs_scope_legs_find(&*idx.cast::<sift_abi::HostRel>(), fcinfo.args().value::<i32>(1))?;
-                    sift_rs_test_scope_legs_emit(rsi.as_ptr(), legs.as_ptr(), n, sift_cpg_f1t_pred_text_cb)
+                    let legs = opt_slice(legs.as_ptr(), n.max(0) as usize);
+                    sift_rs_test_scope_legs_emit(&mut *rsi.as_ptr(), legs, sift_cpg_f1t_pred_text_cb)
                 })();
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
                 res?;
@@ -200,7 +203,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                         let nj =
                             if why == SIFT_CONN_OK { scope::scope_spec(&*idx.cast(), i64::from(ord))?.2 } else { 1 };
                         let rsi = crate::pg_prim::init_srf(fcinfo)?;
-                        sift_rs_test_scope_stamps_emit(rsi.as_ptr(), why, nj, st.as_ptr())?;
+                        sift_rs_test_scope_stamps_emit(&mut *rsi.as_ptr(), why, &st[..nj.max(0) as usize])?;
                         Ok(0)
                     }
                 })();
@@ -227,7 +230,8 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                         None,
                     )?;
                     keys = k;
-                    sift_rs_test_changed_emit(rsi.as_ptr().cast(), why, keys.keys, keys.n)
+                    let found = opt_slice(keys.keys, keys.n as usize);
+                    sift_rs_test_changed_emit(&mut *rsi.as_ptr().cast(), why, found)
                 })();
                 sift_conn_keys_free(&mut keys);
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
@@ -315,11 +319,9 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             }
             1 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
-                let mut rem = 0u64;
-                let r = sift_rs_col_fold_marks(idx.cast(), &mut rem);
+                let r = sift_rs_col_fold_marks(&*idx.cast());
                 sift_cpg_index_close(idx.cast(), ROW_EXCL_I);
-                r?;
-                Ok(rem as usize)
+                Ok(r? as usize)
             }
             2 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), i64::from(ACCESS_EXCL_I), 0)?;
@@ -330,8 +332,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             3 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
                 let r = (|| -> Result<usize, SiftError> {
-                    let mut log = ptr::null_mut();
-                    sift_rs_col_log(&*idx.cast(), true, &mut log)?;
+                    let log = sift_rs_col_log(&*idx.cast(), true)?;
                     let (_, _, _, _, meta) = dir_read_all(&*idx.cast::<sift_abi::HostRel>())?;
                     if log.is_null() {
                         return Ok(0);
@@ -344,17 +345,14 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             }
             4 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
-                let mut due = false;
-                let r = sift_rs_col_fold_due(idx.cast(), &mut due);
+                let r = sift_rs_col_fold_due(&*idx.cast());
                 sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I);
-                r?;
-                Ok(usize::from(due))
+                Ok(usize::from(r?))
             }
             5 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
                 let r = (|| -> Result<(), SiftError> {
-                    let mut log = ptr::null_mut();
-                    sift_rs_col_log(&*idx.cast(), true, &mut log)?;
+                    let log = sift_rs_col_log(&*idx.cast(), true)?;
                     if log.is_null() {
                         let name = (*idx.cast::<sift_abi::HostRel>()).name();
                         let msg = format!("index \"{name}\" has no tombstone log\0");
@@ -397,8 +395,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                 r
             }
             9 => {
-                let (mut ent, mut bytes) = (0i64, 0i64);
-                sift_rs_col_log_cache_stats(&mut ent, &mut bytes);
+                let (ent, bytes) = sift_rs_col_log_cache_stats();
                 result_row(fcinfo, &[ent as usize, bytes as usize], &[false, false])
             }
             12 => {
@@ -531,8 +528,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: &HostCallInfo) -> Result<u
                 Ok(c_res as usize)
             }
             2 => {
-                let mut st = SiftWbufSetStatsC::default();
-                sift_cwbuf_last_set(&mut st);
+                let st = sift_cwbuf_last_set();
                 result_row(
                     fcinfo,
                     &[
@@ -548,28 +544,24 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: &HostCallInfo) -> Result<u
             }
             5 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
-                let mut seg_gen = 0u64;
-                let r = sift_rs_cwbuf_seal(idx.cast(), fcinfo.args().value::<bool>(1), &mut seg_gen);
+                let r = sift_rs_cwbuf_seal(&*idx.cast(), fcinfo.args().value::<bool>(1));
                 sift_cpg_rel_close(idx.cast(), ROW_EXCL_I);
-                r?;
-                Ok(seg_gen as usize)
+                Ok(r? as usize)
             }
             8 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
                 let r = (|| -> Result<usize, SiftError> {
                     let (_, segs, nsegs, _, meta) = dir_read_all(&*idx.cast::<sift_abi::HostRel>())?;
                     let mut v = [0usize; 3];
-                    for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+                    for e in opt_slice(segs, nsegs.max(0) as usize) {
                         if e.kind == SIFT_SEG_WBUF_OPEN {
-                            let (mut nr, mut np) = (0u64, 0u64);
-                            sift_rs_cwbuf_summary(idx.cast(), (e as *const SiftSegEntry).cast(), &mut nr, &mut np)?;
+                            let entry = &*ptr::from_ref::<SiftSegEntry>(e).cast();
+                            let (nr, _) = sift_rs_cwbuf_summary(&*idx.cast(), entry)?;
                             v[0] = sift_cwbuf_decoded(idx.cast(), meta.cast(), e.seg_gen) as usize;
                             v[1] = nr as usize;
                         }
                     }
-                    let mut due = false;
-                    sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut due)?;
-                    v[2] = usize::from(due);
+                    v[2] = usize::from(sift_rs_maint_wbuf_read_due_idx(&*idx.cast())?);
                     result_row(fcinfo, &v, &[false; 3])
                 })();
                 sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I);
@@ -587,7 +579,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: &HostCallInfo) -> Result<u
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
                 let r = dir_read_all(&*idx.cast::<sift_abi::HostRel>()).map(|(_, segs, nsegs, _, _)| {
                     let mut fmt = 0usize;
-                    for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+                    for e in opt_slice(segs, nsegs.max(0) as usize) {
                         if e.kind == SIFT_SEG_WBUF_OPEN {
                             fmt = usize::from(e.format);
                         }

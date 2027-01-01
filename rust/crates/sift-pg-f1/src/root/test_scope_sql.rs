@@ -1,4 +1,5 @@
 use crate::abi::consts::SIFT_SEG_SCOPE;
+use crate::abi::bm::SIFT_SCOPE_JOURNALS;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_f64, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_f8_datum, sift_cpg_get_attname,
@@ -129,26 +130,18 @@ fn scope_entries(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    nscopes: c_int,
-    njournals: *const c_int,
-    floors: *const SiftConnStampC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            for s in 0..(nscopes.max(0) as usize) {
-                let nj = (*njournals.add(s)).max(0) as usize;
-                for j in 0..nj {
-                    let st = &*floors.add(s * 3 + j);
-                    put_row(rsi, [s, j, st.lineage as usize, st.xmin as usize], [false; 4])?;
-                }
-            }
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+pub fn sift_rs_test_scope_floor_emit(
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
+    njournals: &[c_int],
+    floors: &[SiftConnStampC],
+) -> Result<(), SiftError> {
+    for (s, &nj) in njournals.iter().enumerate() {
+        for j in 0..nj.max(0) as usize {
+            let st = &floors[s * SIFT_SCOPE_JOURNALS + j];
+            put_row(rsi, [s, j, st.lineage as usize, st.xmin as usize], [false; 4])?;
+        }
     }
+    Ok(())
 }
 pub fn sift_rs_test_scope_stamps_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, why: c_int, st: &[SiftConnStampC]) -> Result<(), SiftError> {
     // SAFETY: the name is a static C string.
@@ -224,10 +217,9 @@ pub fn sift_rs_test_scope_price_sql(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    legs: *const SiftScopeLegC,
-    n: c_int,
+pub fn sift_rs_test_scope_legs_emit(
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
+    legs: &[SiftScopeLegC],
     pred_text_cb: unsafe extern "C" fn(
         rel: u32,
         pred: *mut c_void,
@@ -235,46 +227,43 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
+    // SAFETY: the callback reads the predicate of a live leg and writes the two places it is given.
     unsafe {
-        let _f = || {
-            let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
-                let s: *mut c_char =
-                    host_out(ptr::null_mut(), |output, err| sift_cpg_get_attname(rel, att, output, err))?;
-                cstr_ptr_datum(s)
-            };
-            for (i, l) in sift_pg_base::guard::opt_slice(legs, n.max(0) as usize).iter().enumerate() {
-                let joined = l.via_rel != 0;
-                let mut vals = [0usize; 11];
-                let mut nulls = [false; 11];
-                vals[0] = i;
-                vals[1] = l.rel as usize;
-                vals[2] = att_datum(l.rel, l.member)?;
-                vals[3] = att_datum(l.rel, l.key)?;
-                vals[4] = l.btree as usize;
-                (host_result!(pred_text_cb(l.rel, l.pred.cast(), &mut nulls[5], &mut vals[5])))?;
-                if joined {
-                    vals[6] = l.via_rel as usize;
-                    vals[7] = att_datum(l.via_rel, l.via_join)?;
-                    vals[8] = att_datum(l.via_rel, l.via_member)?;
-                    vals[9] = l.via_btree as usize;
-                    (sift_pg_base::host_result!(pred_text_cb(
-                        l.via_rel,
-                        l.via_pred.cast(),
-                        &mut nulls[10],
-                        &mut vals[10]
-                    )))?;
-                } else {
-                    for k in 6..11 {
-                        nulls[k] = true;
-                    }
-                }
-                put_row(rsi, vals, nulls)?;
-            }
-            Ok(())
+        let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
+            let s: *mut c_char =
+                host_out(ptr::null_mut(), |output, err| sift_cpg_get_attname(rel, att, output, err))?;
+            cstr_ptr_datum(s)
         };
-        sift_pg_base::guard::run_ffi(err, _f)
+        for (i, l) in legs.iter().enumerate() {
+            let joined = l.via_rel != 0;
+            let mut vals = [0usize; 11];
+            let mut nulls = [false; 11];
+            vals[0] = i;
+            vals[1] = l.rel as usize;
+            vals[2] = att_datum(l.rel, l.member)?;
+            vals[3] = att_datum(l.rel, l.key)?;
+            vals[4] = l.btree as usize;
+            (host_result!(pred_text_cb(l.rel, l.pred.cast(), &mut nulls[5], &mut vals[5])))?;
+            if joined {
+                vals[6] = l.via_rel as usize;
+                vals[7] = att_datum(l.via_rel, l.via_join)?;
+                vals[8] = att_datum(l.via_rel, l.via_member)?;
+                vals[9] = l.via_btree as usize;
+                (sift_pg_base::host_result!(pred_text_cb(
+                    l.via_rel,
+                    l.via_pred.cast(),
+                    &mut nulls[10],
+                    &mut vals[10]
+                )))?;
+            } else {
+                for k in 6..11 {
+                    nulls[k] = true;
+                }
+            }
+            put_row(rsi, vals, nulls)?;
+        }
+        Ok(())
     }
 }
 pub fn sift_rs_test_i64_contains(members: &[i64], fk: i64) -> bool {

@@ -541,13 +541,15 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         .map(|()| (pc_i0, pc_p2, pc_p3, pc_p4))
                     }?;
                     let mcxt = sift_cpg_mcxt_current();
+                    let parts = sift_pg_base::guard::opt_slice(pc_p4.cast(), pc_i0.max(0) as usize);
+                    let parts: &[crate::host::types::SiftDirPartC] = parts;
+                    let nsegs = parts.iter().map(|p| (p.first + p.n) as usize).max().unwrap_or(0);
                     sift_rs_test_part_bounds(
-                        pc_p2.cast(),
+                        &mut *pc_p2.cast(),
                         &*index.cast(),
-                        mcxt,
-                        pc_p3.cast(),
-                        pc_p4.cast(),
-                        pc_i0 as c_int,
+                        &*mcxt,
+                        sift_pg_base::guard::opt_slice(pc_p3.cast(), nsegs),
+                        parts,
                         sift_cpg_f1t_rows_within,
                     )
                 })();

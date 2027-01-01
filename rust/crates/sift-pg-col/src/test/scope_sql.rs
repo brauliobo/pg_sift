@@ -19,7 +19,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
             80..=99 => {
                 if id == 91 || id == 96 {
                     let mut out = 0usize;
-                    host_result!(sift_rs_test_scope_price_sql(fcinfo.as_ptr(), id == 96, &mut out))?;
+                    sift_rs_test_scope_price_sql(&mut *fcinfo.as_ptr(), id == 96, &mut out)?;
                     return Ok(out);
                 }
                 dispatch_scope_test(id - 80, fcinfo, isnull)
@@ -35,7 +35,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                 let index = f1t_open_col(oid, lock, 0)?;
                 let cbs = crate::test::misc::sift_cm_wbuf_callbacks();
                 let schema = crate::test::misc::wbuf_test_schema()?;
-                let key_leaf = crate::host::f1::sift_cwbuf_key_leaf(index.cast());
+                let key_leaf = crate::host::f1::sift_cwbuf_key_leaf(&*index.cast());
                 let mut out = 0usize;
                 let work = (|| -> Result<(), SiftError> {
                     match id {
@@ -63,7 +63,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             let seed = if is_long { 1u64 } else { (fcinfo.args().value::<i64>(1)) as u64 };
                             let rid = if is_long { 1i64 } else { i64::from(fcinfo.args().value::<i32>(2)) };
                             let fa = if is_long { 0 } else { fcinfo.args().value::<i32>(3) };
-                            sift_rs_test_wbuf_special(index.cast(), schema, is_long, seed, rid, fa, cbs.cast())
+                            sift_rs_test_wbuf_special(&*index.cast(), &*schema, is_long, seed, rid, fa, &*cbs.cast())
                         }
                         125..=128 | 136 => {
                             let rsi = crate::pg_prim::init_srf(fcinfo)?;
@@ -132,15 +132,10 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             let mut stats = ptr::null_mut();
                             host_result!(sift_cpg_palloc(ptr::null_mut(), 128, true, &mut stats))?;
                             let (_snap, segs, nsegs, _) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
-                            let mut removed = 0i64;
-                            let dr = sift_rs_test_wbuf_delete(
-                                index.cast(),
-                                segs.cast(),
-                                nsegs,
-                                fcinfo.args().value::<i32>(1),
-                                stats,
-                                &mut removed,
-                            );
+                            let segs = sift_pg_base::guard::opt_slice(segs.cast(), nsegs.max(0) as usize);
+                            let (modulus, stats) = (fcinfo.args().value::<i32>(1), stats.cast::<sift_abi::handles::SiftAggScanStats>().as_ref());
+                            let dr = sift_rs_test_wbuf_delete(&*index.cast(), segs, modulus, stats);
+                            let removed = *dr.as_ref().unwrap_or(&0);
                             let ur = unlock_maint_after_wbuf_del(&*index.cast::<sift_abi::HostRel>(), removed);
                             dr.and(ur)?;
                             out = removed as usize;

@@ -20,7 +20,7 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::list_has_str;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_pair, opt_str, pstrdup};
+use crate::root::pg_callbacks::{list_pair, opt_cstr, pstrdup};
 use crate::root::rel_cache::leaf_cache_entry;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -456,9 +456,8 @@ unsafe fn point_lookup_only(
             return Ok(false);
         }
         let idx = OpenRel::<IndexRel>::open(ii_r.7, LockMode::ACCESS_SHARE)?.locked_to_commit();
-        let tid_cols = pstrdup(core::ffi::CStr::from_ptr(opt_str(&idx, 1)))?;
-        let ord_raw = opt_str(&idx, 11);
-        let ord_cols = pstrdup(if ord_raw.is_null() { c"" } else { core::ffi::CStr::from_ptr(ord_raw) })?;
+        let tid_cols = pstrdup(opt_cstr(&idx, 1).unwrap_or_default())?;
+        let ord_cols = pstrdup(opt_cstr(&idx, 11).unwrap_or_default())?;
         let _ = pg::invalidate(idx.as_ptr().cast());
         let qn = root_r.quals.map_or(core::ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
         let qni = node_inspect(root_r.quals);

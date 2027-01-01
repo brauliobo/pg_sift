@@ -122,7 +122,7 @@ pub(super) fn run_store_alloc_cache(
                     let val_p = cstr_arg(fcinfo, 1)?;
                     let n = fcinfo.args().value::<i32>(2);
                     let opt = opt_p.to_str().unwrap_or("");
-                    let f: unsafe extern "C" fn(*const c_char) -> *const c_char = match opt {
+                    let f: unsafe fn(Option<&str>) -> *const c_char = match opt {
                         "preagg" => crate::host::get().f1.sift_cpagg_syntax,
                         "rollup_leaves" => crate::host::get().f1.sift_cpagg_rollup_syntax,
                         "calendar_columns" => crate::host::get().f1.sift_cpagg_calendar_syntax,
@@ -132,7 +132,7 @@ pub(super) fn run_store_alloc_cache(
                         }
                     };
                     for _ in 0..n {
-                        let _ = unsafe { f(val_p.as_ptr()) };
+                        let _ = unsafe { f(val_p.to_str().ok()) };
                     }
                 }
                 let mc_res = unsafe {
@@ -348,7 +348,7 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
             let mut rec = false;
             let r = (|| -> Result<(), SiftError> {
                 unsafe { host_result!(crate::pg_prim::sift_cpg_maint_lock(idx.cast(), true, ptr::null_mut())) }?;
-                let ar = unsafe { sift_rs_col_adopt_partitions(idx.cast(), &mut rec) };
+                let ar = unsafe { sift_rs_col_adopt_partitions(&*idx.cast()) }.map(|adopted| rec = adopted);
                 let ur = unsafe { host_result!(crate::pg_prim::sift_cpg_maint_unlock(idx.cast())) };
                 ar.and(ur)
             })();

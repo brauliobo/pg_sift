@@ -163,15 +163,14 @@ fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usi
     } else {
         extra
     };
-    Ok(usize::from(unsafe { sift_rs_test_i64_contains((*st).members, (*st).n, fk) }))
+    Ok(usize::from(unsafe { sift_rs_test_i64_contains(sift_pg_base::guard::opt_slice((*st).members, (*st).n as usize), fk) }))
 }
 fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Result<(), SiftError> {
     if w == 6 || w == 7 {
         let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
-            let mut log = ptr::null_mut();
-            unsafe { sift_rs_col_log(&*idx.cast(), true, &mut log) }?;
+            let log = unsafe { sift_rs_col_log(&*idx.cast(), true) }?;
             if log.is_null() {
                 return Ok(());
             }
@@ -191,7 +190,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                 if nrec > 0 {
                     all.extend_from_slice(unsafe { sift_pg_base::guard::opt_slice(recent, nrec) });
                 }
-                unsafe { sift_rs_test_sort_tombs_by_seq(all.as_mut_ptr(), n as u32) };
+                unsafe { sift_rs_test_sort_tombs_by_seq(&mut all) };
                 let mut st: *mut c_void = ptr::null_mut();
                 let lr = (|| -> Result<(), SiftError> {
                     let mut at = 0;
@@ -328,10 +327,11 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
     } else if w == 11 {
         let idx = crate::test::misc::open_arg_relation(fcinfo, ROW_EXCL)?;
         let r = (|| -> Result<usize, SiftError> {
-            let mut log = ptr::null_mut();
-            if unsafe { crate::am::tramps::sift_col_is_index(idx) } {
-                unsafe { sift_rs_col_log(&*idx, true, &mut log) }?;
-            }
+            let log = if unsafe { crate::am::tramps::sift_col_is_index(idx) } {
+                unsafe { sift_rs_col_log(&*idx, true) }?
+            } else {
+                ptr::null_mut()
+            };
             if log.is_null() {
                 let rname = unsafe { (*idx).name() };
                 crate::common::raise_col_err(
@@ -379,8 +379,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         let mut heap = ptr::null_mut();
         unsafe { host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE, &mut heap)) }?;
         let r = (|| -> Result<(), SiftError> {
-            let mut log = ptr::null_mut();
-            unsafe { sift_rs_col_log(&*idx.cast(), true, &mut log) }?;
+            let log = unsafe { sift_rs_col_log(&*idx.cast(), true) }?;
             let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log.cast()) };
             let (ents, recent, nents, nrec) = (
                 test_tomb_info.entries.cast(),
@@ -429,8 +428,8 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                         let (mut any, mut own) = (0u32, 0u32);
                         if !log.is_null() {
                             unsafe {
-                                sift_rs_test_page_tombs(ents, nents, lo, offmask.as_ptr(), &mut any, &mut own);
-                                sift_rs_test_page_tombs(recent, nrec, lo, offmask.as_ptr(), &mut any, &mut own);
+                                sift_rs_test_page_tombs(sift_pg_base::guard::opt_slice(ents, nents as usize), lo, &offmask, &mut any, &mut own);
+                                sift_rs_test_page_tombs(sift_pg_base::guard::opt_slice(recent, nrec as usize), lo, &offmask, &mut any, &mut own);
                             }
                         }
                         pa += u32::from(any > 0);
@@ -596,12 +595,7 @@ pub(crate) fn sift_cm_scope_journals(
                     }?;
                 }
                 unsafe {
-                    host_result!(sift_rs_test_scope_floor_emit(
-                        rsi.as_ptr(),
-                        ns as i32,
-                        nj.as_ptr(),
-                        floors[0].as_ptr()
-                    ))
+                    sift_rs_test_scope_floor_emit(&mut *rsi.as_ptr(), &nj[..ns as usize], floors.as_flattened())
                 }?;
             }
             Ok(())

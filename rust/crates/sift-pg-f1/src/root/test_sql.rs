@@ -14,6 +14,7 @@ use crate::seg::gorder::core_exports::{gorder_chunk, gorder_info};
 use crate::seg::with_open_seg;
 use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::dict::SiftColValueC;
+use core::ptr;
 use core::ffi::{c_char, c_int};
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
@@ -262,7 +263,13 @@ pub fn sift_rs_test_part_bounds(
     mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
     parts: &[SiftDirPartC],
-    rows_within: impl Fn(&SiftColSegmentC, Option<&SiftBound>, Option<&SiftBound>) -> Result<bool, SiftError>,
+    rows_within: unsafe extern "C" fn(
+        seg: *mut SiftColSegmentC,
+        lo: *const SiftBound,
+        hi: *const SiftBound,
+        ok: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus,
 ) -> Result<(), SiftError> {
     unsafe {
         for (k, pk) in parts.iter().enumerate() {
@@ -277,8 +284,12 @@ pub fn sift_rs_test_part_bounds(
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
                 with_open_seg(index, &segs[e as usize], mcxt, |seg| {
-                    let ok1 = rows_within(seg.record(), Some(&lo), None)?;
-                    let ok2 = rows_within(seg.record(), None, has_next.then_some(&next))?;
+                    let record = ptr::from_ref(seg.record()).cast_mut();
+                    let within = |lo, hi| {
+                        host_out(false, |ok, err| rows_within(record, lo, hi, ok, err))
+                    };
+                    let ok1 = within(ptr::from_ref(&lo), ptr::null())?;
+                    let ok2 = within(ptr::null(), if has_next { &next } else { ptr::null() })?;
                     from_lo &= ok1;
                     below_next &= ok2;
                     Ok(())
