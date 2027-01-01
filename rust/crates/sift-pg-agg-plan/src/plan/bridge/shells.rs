@@ -232,12 +232,22 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
         sift_rs_star_probe(&*d, &*p, match_out)
     }
 }
-pub unsafe fn extract_xdim_meta(
+pub unsafe fn collect_xdim_meta(
     input: &CSiftStarIntersectIn,
-    meta: &mut [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS],
-    has_found: &mut [bool; SIFT_STAR_MAX_DIMS],
-) -> c_int {
-    unsafe {
+) -> (c_int, [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS], [bool; SIFT_STAR_MAX_DIMS]) {
+    let mut meta = [CSiftStarXDimMeta {
+        mode: 0,
+        nkeys: 0,
+        kx: [0; SIFT_STAR_MAX_KEYS],
+        fsrc: [0; SIFT_STAR_MAX_KEYS],
+        fatt: [0; SIFT_STAR_MAX_KEYS],
+        fdim: [0; SIFT_STAR_MAX_KEYS],
+        fslot: [0; SIFT_STAR_MAX_KEYS],
+        ftype: [0; SIFT_STAR_MAX_KEYS],
+        ktype: [0; SIFT_STAR_MAX_KEYS],
+    }; SIFT_STAR_MAX_DIMS];
+    let mut has_found = [false; SIFT_STAR_MAX_DIMS];
+    let ndims = unsafe {
         let x = &*input.x;
         let ndims = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
         for (d, found) in sift_pg_base::guard::opt_slice(input.found, ndims).iter().enumerate() {
@@ -257,24 +267,7 @@ pub unsafe fn extract_xdim_meta(
             }
         }
         ndims as c_int
-    }
-}
-pub unsafe fn collect_xdim_meta(
-    in_p: &CSiftStarIntersectIn,
-) -> (c_int, [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS], [bool; SIFT_STAR_MAX_DIMS]) {
-    let mut meta = [CSiftStarXDimMeta {
-        mode: 0,
-        nkeys: 0,
-        kx: [0; SIFT_STAR_MAX_KEYS],
-        fsrc: [0; SIFT_STAR_MAX_KEYS],
-        fatt: [0; SIFT_STAR_MAX_KEYS],
-        fdim: [0; SIFT_STAR_MAX_KEYS],
-        fslot: [0; SIFT_STAR_MAX_KEYS],
-        ftype: [0; SIFT_STAR_MAX_KEYS],
-        ktype: [0; SIFT_STAR_MAX_KEYS],
-    }; SIFT_STAR_MAX_DIMS];
-    let mut has_found = [false; SIFT_STAR_MAX_DIMS];
-    let ndims = unsafe { extract_xdim_meta(in_p, &mut meta, &mut has_found) };
+    };
     (ndims, meta, has_found)
 }
 pub unsafe fn sift_star_intersect_empty(inp: &CSiftStarIntersectIn) -> bool {

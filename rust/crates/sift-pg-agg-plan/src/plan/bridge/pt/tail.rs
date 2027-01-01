@@ -580,7 +580,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(throwing::make_not(crate::pg::node_ptr(a))?))
     }
     fn expr_or_clause(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(make_orclause(crate::pg::node_ptr(a))?))
+        Ok(u64_p(make_orclause(unsafe {
+            sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::node_ptr(a).cast())
+        })?))
     }
     fn expr_pull_varnos(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(throwing::varnos(crate::pg::node_ptr(a), crate::pg::node_ptr(b), c)?))

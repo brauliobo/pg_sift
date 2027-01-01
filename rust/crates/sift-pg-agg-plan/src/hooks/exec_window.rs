@@ -16,12 +16,15 @@ pub unsafe extern "C" fn sift_agg_rows_next(a0: *mut SiftAggRows, a1: *mut u32, 
 pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{sift_str_batch_upsert, sift_wide_batch_init};
 pub use sift_pg_agg_exec::compat::execution_kernels::c_bridges::sift_rs_win_validate_rolling_frame;
 pub unsafe fn sift_agg_first_new(
-    a0: *mut sift_abi::HostMemCtx,
+    a0: sift_pg_base::pg::McxtRef<'_>,
     a1: *mut sift_abi::PgNode,
-    a2: *const sift_pg_agg_abi::exec_first_exec::CSiftAggFirstKeys,
+    a2: &sift_pg_agg_abi::exec_first_exec::CSiftAggFirstKeys,
     a3: u64,
 ) -> *mut sift_abi::PgNode {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_new(a0, a1.cast(), a2, a3).cast() }
+    unsafe {
+        sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_new(a0.as_ptr().cast(), a1.cast(), a2, a3)
+            .cast()
+    }
 }
 pub unsafe fn sift_agg_first_next(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> bool {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_next(a0.cast(), a1.cast()) }

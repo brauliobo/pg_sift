@@ -9,7 +9,8 @@ use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
 use sift_abi::PgList;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_base::pg::borrow::{PgListRef, PgSet};
+use sift_pg_sys::pg as sys;
 #[inline]
 pub fn list_free(l: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let _ = pg::free_list(l)?;
@@ -295,11 +296,8 @@ pub fn list_nth_int(l: *mut sift_abi::PgNode, idx: i32) -> Result<i32, SiftError
 pub fn list_member(l: *mut sift_abi::PgNode, elem: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::list_member(l, elem)? != 0)
 }
-pub fn list_member_ptr(l: *mut PgList, elem: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_ptr(l, elem) != 0)
-}
-pub fn list_member_oid(l: *mut PgList, oid: u32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_oid(l, u64::from(oid)) != 0)
+pub fn list_member_oid(l: PgListRef<'_, sys::Node>, oid: u32) -> Result<bool, SiftError> {
+    Ok(crate::plan::host::client::contains_oid(l.as_ptr().cast(), u64::from(oid)) != 0)
 }
 pub fn lappend(l: *mut sift_abi::PgNode, elem: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::append(l, elem as *mut _)
@@ -324,9 +322,6 @@ pub fn list_copy(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
 }
 pub fn list_copy_head(l: *mut sift_abi::PgNode, n: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::copy_head(l, i64::from(n))
-}
-pub fn list_copy_tail(l: *mut sift_abi::PgNode, n: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::copy_tail(l, i64::from(n))
 }
 pub fn list_make1(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::list1(a)
@@ -377,11 +372,11 @@ pub fn make_ands_explicit(l: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 pub fn make_and_qual(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((throwing::and_qual(a, b)?) as usize as u64)
 }
-pub fn make_andclause(l: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok((throwing::make_and(l)?) as usize as u64)
+pub fn make_andclause(l: PgListRef<'_, sys::Node>) -> Result<u64, SiftError> {
+    Ok((throwing::make_and(l.as_ptr().cast())?) as usize as u64)
 }
-pub fn make_orclause(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(throwing::make_or(l)?)
+pub fn make_orclause(l: PgListRef<'_, sys::Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(throwing::make_or(l.as_ptr().cast())?)
 }
 pub fn query_kids(q: *mut sift_abi::PgNode, mutator: bool, flags: i32) -> Result<TreeChildren, SiftError> {
     tree_children(q, true, mutator, flags as u64)

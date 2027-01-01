@@ -5,7 +5,6 @@ use crate::plan::bridge::pg::planner_reads;
 pub use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
 };
-use crate::plan::cte::leaf;
 pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::granule_bounds;
@@ -64,7 +63,7 @@ use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as pg_sys;
 unsafe extern "C" {
     /* Non-throwing exported PG helpers and C runtime queries */
@@ -217,18 +216,8 @@ pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
 pub fn cur_mcxt() -> *mut HostMemCtx {
     crate::pg::u64_ptr::<HostMemCtx>(current_context())
 }
-pub fn list_len(l: *const sift_abi::PgNode) -> c_int {
-    leaf::p_list_len(l.cast_mut()) as i32
-}
-pub fn list_nth(l: *const sift_abi::PgNode, idx: c_int) -> *mut sift_abi::PgNode {
-    leaf::p_list_nth(l, idx.max(0) as usize)
-}
-#[inline]
-pub fn list_first(l: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    list_nth(l, 0)
-}
-pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
-    leaf::p_list_nth_oid((l.cast_mut()).cast(), idx.max(0) as usize)
+pub fn list_len(l: PgListRef<'_, pg_sys::Node>) -> c_int {
+    l.len() as c_int
 }
 pub fn bms_member(bms: PgSet<'_>, x: c_int) -> bool {
     x >= 0 && bms.contains(x as u32)
