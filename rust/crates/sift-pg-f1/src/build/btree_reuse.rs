@@ -1,6 +1,5 @@
 use crate::abi::bm::{SIFT_ESET_ROWS, SiftMemTrackerC};
 use crate::abi::consts::{SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR};
-use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
 use crate::build::open_orch::sift_rs_colb_spill_leaf_of;
@@ -16,7 +15,7 @@ use crate::build::pg::ops::{
 use crate::build::pg::spill::colb_spill_fits;
 use crate::build::ranges::sift_rs_colb_publish;
 use crate::build::sift_r3_bld_init_meta;
-use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
+use crate::build::spill_orch::rebuild_buffers;
 use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
@@ -28,7 +27,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgIndexInfo};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 const SIFT_COL_BTREE_WORKERS: i32 = 15;
@@ -163,33 +162,6 @@ unsafe fn colb_old_open(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> 
     o.blocks = pg_rel_nblocks(unsafe { &*view.cast() })?;
     Ok(Some(o))
 }
-unsafe fn rs_ob_fill_begin(
-    idx: *mut c_void,
-    cx: *mut HostMemCtx,
-    br: u64,
-    out: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r: *mut c_void = Default::default();
-    let res = {
-        unsafe { pg::conn_fill_begin(idx.cast(), cx.cast(), br) }.map(|value| {
-            r = value.cast();
-        })
-    };
-    if res.is_ok() {
-        unsafe { *out = r };
-    }
-    status_from_res(res, eb)
-}
-unsafe fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(unsafe { pg::conn_fill_end(fl.cast()) }, eb)
-}
-unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
-    unsafe {
-        let s = crate::store::eng::sift_xstamp_make(&mut *xw.cast::<crate::store::eng::CSiftXWait>().cast_mut());
-        crate::maint::merge::exec::seg_set_xstamp(&mut *e, s);
-    }
-}
 unsafe fn colb_old_close(o: *mut ColOld) {
     if let Some(b) = unsafe { sift_pg_base::guard::take_raw_box(o) } {
         let _ = unsafe { pg::col_rel_file_view_close(b.view.cast()) };
@@ -212,41 +184,18 @@ unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut ColOld) -> Res
                 o.buffers.clear();
             }
             let n_base = o.in_segs.len();
-            let n_bufs = o.buffers.len();
-            let mut in_arr: Vec<SiftSegEntry> = vec![SiftSegEntry::default(); (n_base + n_bufs).max(1)];
-            for i in 0..n_base {
-                in_arr[i] = o.in_segs[i];
-            }
-            let mut nin = n_base as c_int;
-            let mut wt: *mut c_void = ptr::null_mut();
-            let mut rel = ptr::null_mut();
-            let mut nrel = 0;
+            let mut in_arr = Vec::with_capacity((n_base + o.buffers.len()).max(1));
+            in_arr.extend_from_slice(&o.in_segs);
             sift_r3_bld_init_meta(index, false)?;
-            if n_bufs > 0 {
-                wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-                sift_rs_colb_old_build_bufs(
-                    index,
-                    o.view.cast(),
-                    wt,
-                    cx,
-                    cr.schema,
-                    cr.policy,
-                    cr.pagg,
-                    cr.cut,
-                    cr.ncut,
-                    cr.key_cut,
-                    cr.track,
-                    o.buffers.as_ptr(),
-                    n_bufs as c_int,
-                    in_arr.as_mut_ptr(),
-                    &mut nin,
-                    rs_ob_fill_begin,
-                    rs_ob_fill_end,
-                    rs_ob_set_xstamp,
-                    &mut rel,
-                    &mut nrel,
-                )?;
-            }
+            let pending = if o.buffers.is_empty() {
+                None
+            } else {
+                let wt = sift_pg_base::pg::borrow::PgRef::from_raw(pg_wt_begin(index, SIFT_WRITE_SHARED)?.cast())
+                    .ok_or_else(|| SiftError::invariant("missing write target for index rebuild"))?;
+                let extents = rebuild_buffers(index, &*o.view, wt, cx_r, &cr, &o.buffers, &mut in_arr)?;
+                Some((wt, extents))
+            };
+            let nin = in_arr.len() as c_int;
             let rmf = pg::col_merge_from(
                 index.as_ptr().cast(),
                 o.view.cast(),
@@ -255,14 +204,12 @@ unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut ColOld) -> Res
                 n_base as i32,
             )?;
             let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
-            if !wt.is_null() {
-                pg::wt_release(wt.cast(), rel.cast(), nrel)?;
-                pg_wt_finish(wt.cast())?;
+            if let Some((wt, mut extents)) = pending {
+                let rel = if extents.is_empty() { ptr::null_mut() } else { extents.as_mut_ptr().cast() };
+                pg::wt_release(wt.as_ptr(), rel, extents.len() as i32)?;
+                pg_wt_finish(wt.as_ptr())?;
             }
-            let mut rows = 0.0f64;
-            for i in 0..nin as usize {
-                rows += in_arr[i].ndocs as f64;
-            }
+            let rows = in_arr.iter().map(|e| e.ndocs as f64).sum::<f64>();
             sift_rs_colb_publish(index, out_segs, nout, false)?;
             let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
             let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };

@@ -20,8 +20,8 @@ use crate::core::batch::{SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_c
 use crate::core::batch_copy::{sift_cbatch_kinds_exact, sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::leaf::helpers::create_context;
+use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
-use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::am::sift_col_format_minor;
 use crate::root::chunk_spool::{
@@ -44,6 +44,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::CString;
@@ -198,40 +199,27 @@ pub(crate) fn scope_report_msg(
     emit_notice(&msg)?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colb_old_build_bufs(
+pub(super) unsafe fn rebuild_buffers(
     index: &HostRel,
-    view: *mut c_void,
-    wt: *mut c_void,
-    cx: *mut HostMemCtx,
-    sc: *const SiftColSchema,
-    pol: *const c_void,
-    pagg: *const SiftCPaggSpecC,
-    cut: *const c_int,
-    ncut: c_int,
-    key_cut: bool,
-    track: bool,
-    buffers: *const SiftSegEntry,
-    nbuffers: c_int,
-    in_segs: *mut SiftSegEntry,
-    nin_io: &mut c_int,
-    fill_begin_cb: unsafe fn(*mut c_void, *mut HostMemCtx, u64, *mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    fill_end_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    set_xstamp_cb: unsafe fn(*mut SiftSegEntry, *const c_void),
-    rel_out: &mut *mut SiftExtent,
-    nrel_out: &mut c_int,
-) -> Result<(), SiftError> {
+    view: &HostRel,
+    wt: PgRef<'_, sift_abi::HostWriteTarget>,
+    context: sift_pg_base::pg::McxtRef<'_>,
+    cr: &super::pg::ops::ColRelInfo,
+    buffers: &[SiftSegEntry],
+    inputs: &mut Vec<SiftSegEntry>,
+) -> Result<Vec<SiftExtent>, SiftError> {
     unsafe {
+        let cx = context.as_ptr();
+        let (sc, cut, ncut) = (cr.schema, cr.cut, cr.ncut);
         let mut rel: Vec<SiftExtent> = Vec::new();
         let b1 = sift_rs_colb_budget(1);
-        for i in 0..(nbuffers.max(0) as usize) {
+        for be in buffers {
             let run = create_context(cx, c"sift_col from-index buffer", false)?;
             let step = (|| -> Result<(), SiftError> {
                 let mut xw: crate::core::xstamp::SiftXWaitC = FromZeros::new_zeroed();
                 let mut nb: c_int = 0;
                 let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
-                let be = buffers.add(i);
-                sift_rs_cwbuf_batches(view.cast(), be.cast(), sc, run, &mut nb, &mut xw, &mut bs)?;
+                sift_rs_cwbuf_batches(view.as_ptr(), ptr::from_ref(be).cast(), sc, run, &mut nb, &mut xw, &mut bs)?;
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
                     let mut br = 0u64;
@@ -243,16 +231,14 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                     }
                     let seg_gen = host_out(0u64, |output, err| sift_cpg_store_new_gen(index.as_ptr(), output, err))?;
                     let mut w = ptr::null_mut();
-                    sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w)?;
-                    let fl = host_out(ptr::null_mut(), |output, err| {
-                        fill_begin_cb(index.as_ptr().cast(), run, br, output, err)
-                    })?;
+                    sift_rs_colw_begin(wt.as_ptr().cast(), seg_gen, sc, cr.policy.cast(), fmt, run, b1, &mut w)?;
+                    let fl = pg::conn_fill_begin(index.as_ptr(), run, br)?;
                     if !fl.is_null() {
                         sift_rs_colw_set_fill(w, fl.cast())?;
                     }
                     sift_colw_set_index_rows(w, br);
-                    sift_rs_colw_set_preagg(w, pagg)?;
-                    if key_cut {
+                    sift_rs_colw_set_preagg(w, cr.pagg)?;
+                    if cr.key_cut {
                         let aim = sift_colk_run_rows(index, br, nb as usize);
                         sift_rs_colw_set_keyed(w, aim, cut, ncut)?;
                         sift_pg_base::guard::result_out(0i32, |output| {
@@ -263,22 +249,25 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             sift_rs_colw_add(w, bj)?;
                         }
                     }
-                    let idx = *nin_io;
-                    let dst = in_segs.add(idx as usize);
-                    sift_rs_colw_finish(w, dst)?;
-                    (*dst).flags |= (*be).flags & SIFT_SEG_ROOTS;
-                    host_result!(fill_end_cb(fl))?;
-                    if track {
-                        set_xstamp_cb(dst, (&raw mut xw).cast());
+                    let mut dst = SiftSegEntry::default();
+                    sift_rs_colw_finish(w, &mut dst)?;
+                    dst.flags |= be.flags & SIFT_SEG_ROOTS;
+                    pg::conn_fill_end(fl)?;
+                    if cr.track {
+                        let mut wait = crate::store::eng::CSiftXWait { top: xw.top, n: xw.n, xid: xw.xid };
+                        crate::maint::merge::exec::seg_set_xstamp(
+                            &mut dst,
+                            crate::store::eng::sift_xstamp_make(&mut wait),
+                        );
                     }
                     let mut k: c_int = 0;
                     let exts = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_store_imm_extents(index.as_ptr(), dst, &mut k, output, err)
+                        sift_cpg_store_imm_extents(index.as_ptr(), &mut dst, &mut k, output, err)
                     })?;
                     if k > 0 {
                         rel.extend_from_slice(crate::guard::opt_slice(exts, k.max(0) as usize));
                     }
-                    *nin_io = idx + 1;
+                    inputs.push(dst);
                 }
                 Ok(())
             })();
@@ -286,17 +275,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
             step?;
             del?;
         }
-        if !rel.is_empty() {
-            let sz = rel.len() * size_of::<SiftExtent>();
-            let p = host_out(ptr::null_mut(), |p, eb| sift_cpg_palloc(cx, sz, false, p, eb))?;
-            sift_pg_base::guard::write_slice(p.cast(), rel.as_ref());
-            *rel_out = p.cast();
-            *nrel_out = rel.len() as i32;
-        } else {
-            *rel_out = ptr::null_mut();
-            *nrel_out = 0;
-        }
-        Ok(())
+        Ok(rel)
     }
 }
 #[allow(clippy::too_many_arguments)]
