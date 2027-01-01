@@ -30,7 +30,7 @@ pub(super) unsafe fn check_readable_notice(
         host_result!(ffi::sift_sc_column(arg_rel.as_ptr().cast(), 0, &mut column))?;
         let sv = read_spec(arg_spec, arg_hop);
         if column.rls {
-            let kn = cstr_lossy(sv.key_name);
+            let kn = sv.key_name.to_string_lossy();
             let rname = arg_rel.name();
             return raise_err(
                 17,
@@ -44,7 +44,7 @@ pub(super) unsafe fn check_readable_notice(
             );
         }
         if column.row_security {
-            let kn = cstr_lossy(sv.key_name);
+            let kn = sv.key_name.to_string_lossy();
             let rname = arg_rel.name();
             let msg = sift_pg_base::cstr::cstring_lossy(format!(
                 "scope \"{kn}\": \"{rname}\" has row-level security enabled"
@@ -87,49 +87,47 @@ pub(super) fn pair_btree_cands(
     key: i16,
 ) -> Result<(Vec<CPairBtreeCand>, bool), SiftError> {
     let sv = read_spec(spec, i64::from(path));
-    let name = (!sv.index_name.is_null()).then(|| unsafe { CStr::from_ptr(sv.index_name) });
+    let name = sv.index_name;
     let cands =
         index_oids(rel)?.into_iter().map(|oid| pair_candidate(oid, member, key, name)).collect::<Result<_, _>>()?;
     Ok((cands, name.is_some()))
 }
-pub(super) unsafe fn pair_btree_err(arg_spec: &SiftScopeSpec, arg_hop: i64, arg_reason: i64) -> Result<(), SiftError> {
-    unsafe {
-        let sv = read_spec(arg_spec, arg_hop);
-        let (kn, rn, ra, rb, iname) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sv.name),
-            cstr_lossy(sv.a),
-            cstr_lossy(sv.b),
-            cstr_lossy(sv.index_name),
-        );
-        match arg_reason {
-            1 => raise_err(
-                2,
-                &format!("scope \"{kn}\": index \"{iname}\" is not a valid immediate btree on exactly ({ra}, {rb})"),
+pub(super) fn pair_btree_err(arg_spec: &SiftScopeSpec, arg_hop: i64, arg_reason: i64) -> Result<(), SiftError> {
+    let sv = read_spec(arg_spec, arg_hop);
+    let (kn, rn, ra, rb, iname) = (
+        sv.key_name.to_string_lossy(),
+        sv.name.to_string_lossy(),
+        sv.a.to_string_lossy(),
+        sv.b.to_string_lossy(),
+        sv.index_name.unwrap_or(c"").to_string_lossy(),
+    );
+    match arg_reason {
+        1 => raise_err(
+            2,
+            &format!("scope \"{kn}\": index \"{iname}\" is not a valid immediate btree on exactly ({ra}, {rb})"),
+            None,
+            Some(&format!(
+                "Name a btree of {rn} on its member and scope key columns, in either order; it may be unique or not, and partial."
+            )),
+        ),
+        2 => raise_err(
+            6,
+            &format!("scope \"{kn}\": \"{rn}\" has no index \"{iname}\""),
+            None,
+            Some("USING names a btree of the scope relation."),
+        ),
+        3 | 4 => {
+            let u = if arg_reason == 4 { "" } else { "unique " };
+            raise_err(
+                18,
+                &format!("scope \"{kn}\": \"{rn}\" has two partial {u}btrees on ({ra}, {rb})"),
                 None,
-                Some(&format!(
-                    "Name a btree of {rn} on its member and scope key columns, in either order; it may be unique or not, and partial."
-                )),
-            ),
-            2 => raise_err(
-                6,
-                &format!("scope \"{kn}\": \"{rn}\" has no index \"{iname}\""),
-                None,
-                Some("USING names a btree of the scope relation."),
-            ),
-            3 | 4 => {
-                let u = if arg_reason == 4 { "" } else { "unique " };
-                raise_err(
-                    18,
-                    &format!("scope \"{kn}\": \"{rn}\" has two partial {u}btrees on ({ra}, {rb})"),
-                    None,
-                    Some(
-                        "The predicate of the btree says which rows are pairs: name the one that does with USING <index> after the columns.",
-                    ),
-                )
-            }
-            _ => Ok(()),
+                Some(
+                    "The predicate of the btree says which rows are pairs: name the one that does with USING <index> after the columns.",
+                ),
+            )
         }
+        _ => Ok(()),
     }
 }
 pub(super) unsafe fn find_recorded_btree(
@@ -171,8 +169,8 @@ pub(super) unsafe fn table_pairs_btree(
             return Ok((None, 0, 0, 0));
         }
         let rel = super::decl::open_scope_table(roid)?;
-        let a = sift_cpg_get_attnum(roid, sv.a);
-        let b = sift_cpg_get_attnum(roid, sv.b);
+        let a = sift_cpg_get_attnum(roid, sv.a.as_ptr());
+        let b = sift_cpg_get_attnum(roid, sv.b.as_ptr());
         let info = cm_rel_info(rel.as_ptr());
         if info.plain_heap
             && a > 0
@@ -181,7 +179,7 @@ pub(super) unsafe fn table_pairs_btree(
             && attribute_info(info.desc, a).not_null
             && attribute_info(info.desc, b).not_null
         {
-            let name = (!sv.index_name.is_null()).then(|| CStr::from_ptr(sv.index_name));
+            let name = sv.index_name;
             for oid in index_oids(&rel)? {
                 let c = pair_candidate(oid, a, b, name)?;
                 if c.ok && c.is_unique && !c.has_pred && (name.is_none() || c.named) {
@@ -200,8 +198,9 @@ pub(super) unsafe fn no_recorded_err(
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
         let index_ref = host_out(ptr::null(), |out, eb| ffi::sift_sc_index_ref(arg_index.as_ptr().cast(), out, eb))?;
-        let (kn, iname, ra, rb) = (cstr_lossy(sv.key_name), arg_index.name(), cstr_lossy(sv.a), cstr_lossy(sv.b));
-        let (rn, iref) = (cstr_lossy(sv.name), cstr_lossy(index_ref));
+        let (kn, iname, ra, rb) =
+            (sv.key_name.to_string_lossy(), arg_index.name(), sv.a.to_string_lossy(), sv.b.to_string_lossy());
+        let (rn, iref) = (sv.name.to_string_lossy(), cstr_lossy(index_ref));
         raise_err(
             6,
             &format!("scope \"{kn}\": index \"{iname}\" has no recorded btree on ({ra}, {rb}) of \"{rn}\""),
@@ -220,11 +219,11 @@ pub(super) unsafe fn choose_err_or_notice(
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
         let (kn, rn, ra, rb, iname) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sv.name),
-            cstr_lossy(sv.a),
-            cstr_lossy(sv.b),
-            cstr_lossy(sv.index_name),
+            sv.key_name.to_string_lossy(),
+            sv.name.to_string_lossy(),
+            sv.a.to_string_lossy(),
+            sv.b.to_string_lossy(),
+            sv.index_name.unwrap_or(c"").to_string_lossy(),
         );
         if arg_reason == 1 {
             let bn = sift_r3_lock_rel_name_try(arg_btree as u32)?;

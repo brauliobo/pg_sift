@@ -169,7 +169,7 @@ pub(super) unsafe fn journal_make_lock_check(
 ) -> Result<(), SiftError> {
     unsafe {
         let relid = rel.oid();
-        let (m, k) = sc_attnames2(relid, arg_member as i16, arg_key as i16)?;
+        let (m, k) = sc_attnames2(rel, arg_member as i16, arg_key as i16)?;
         let owner = host_out(false, |o, eb| ffi::sift_sc_owner(relid, o, eb))?;
         if !owner {
             let js = jstmt_str(rel, m, k, false)?;
@@ -195,14 +195,14 @@ pub(super) unsafe fn journal_make_build_and_finish(
     arg_empty: bool,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let relid = rel.oid();
-        let (m, k) = sc_attnames2(relid, arg_member as i16, arg_key as i16)?;
+        let (m, k) = sc_attnames2(rel, arg_member as i16, arg_key as i16)?;
         let js_plain = jstmt_str(rel, m, k, false)?;
         let js_conc = jstmt_str(rel, m, k, true)?;
         let js_plain_c = sift_pg_base::cstr::cstring_lossy(js_plain);
-        let journal_name =
-            host_out(ptr::null_mut(), |o, eb| ffi::sift_sc_journal_name(rel.as_ptr().cast(), m, k, o, eb))?;
-        let (rname, name, ms, ks) = (rel.name(), cstr_lossy(journal_name), cstr_lossy(m), cstr_lossy(k));
+        let journal_name = host_out(ptr::null_mut(), |o, eb| {
+            ffi::sift_sc_journal_name(rel.as_ptr().cast(), m.as_ptr(), k.as_ptr(), o, eb)
+        })?;
+        let (rname, name, ms, ks) = (rel.name(), cstr_lossy(journal_name), m.to_string_lossy(), k.to_string_lossy());
         let (msg, det, hint) = if arg_empty {
             (
                 format!(
@@ -231,7 +231,16 @@ pub(super) unsafe fn journal_make_build_and_finish(
         );
         host_result!(sift_cpg_ereport_msg(NOTICE_ELEVEL, mc.as_ptr(), dc.as_ptr(), hc.as_ptr(),))?;
         host_out(0u32, |o, eb| {
-            ffi::sift_sc_create_journal(rel.as_ptr().cast(), m, k, js_plain_c.as_ptr(), journal_name, arg_empty, o, eb)
+            ffi::sift_sc_create_journal(
+                rel.as_ptr().cast(),
+                m.as_ptr(),
+                k.as_ptr(),
+                js_plain_c.as_ptr(),
+                journal_name,
+                arg_empty,
+                o,
+                eb,
+            )
         })
     }
 }

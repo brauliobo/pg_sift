@@ -679,14 +679,6 @@ SiftStatus sift_sc_parent(Relation rel, Relation edge, Oid *out, SiftErrBuf *eb)
 	); }
 SiftStatus sift_sc_index_ref(Relation index, const char **out, SiftErrBuf *eb) { CF_TRY(eb, *out = sift_col_index_ref(index)); }
 void sift_sc_count_btree(void) { SIFT_PLAN_COUNT(btrees); }
-SiftStatus sift_sc_names(List *cols, const char ***names, int *n, SiftErrBuf *eb)
-{
-	SIFT_LEAF_TRY_ERR(eb,
-		int i = 0;
-		*n = list_length(cols);
-		*names = *n ? palloc_array(const char *, *n) : NULL;
-		foreach_ptr(char, name, cols)(*names)[i++] = name;
-	); }
 SiftStatus sift_sc_am(Oid *am, SiftErrBuf *eb) { CF_TRY(eb, *am = sift_catalog()->scope_am); }
 SiftStatus sift_sc_memo_begin(int ring, uint64 *generation, SiftErrBuf *eb) { CF_TRY(eb, *generation = sift_catmemo_begin(&scope_memos[ring])); }
 bool sift_sc_memo_valid(int ring, uint64 generation) { return sift_catmemo_valid(&scope_memos[ring], generation); }

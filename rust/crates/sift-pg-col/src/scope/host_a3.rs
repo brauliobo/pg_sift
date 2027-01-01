@@ -2,17 +2,15 @@ use super::decl::{spec_at, specs_count};
 use super::ffi;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, attribute_info, cm_peek_format, cm_rel_info, sift_cpg_get_attnum,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_table_close,
+    sift_cpg_table_open,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::sift_scope_word_type;
 use crate::host::f1::{sift_col_row_key_on, sift_conn_integer_type};
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
-use crate::scope::declaration::{
-    col_is_text, cstr_lossy, notice_err, raise_err, read_spec, sift_scope_max_multiplicity,
-};
+use crate::scope::declaration::{col_is_text, notice_err, raise_err, read_spec, sift_scope_max_multiplicity};
 use crate::scope::tramps::sift_scope_is_journal;
 use crate::track::swap::sift_rs_col_swap_origin;
 use core::ptr;
@@ -139,7 +137,7 @@ pub(super) unsafe fn record_limits(idx: &sift_abi::HostRel) -> Result<(), SiftEr
             if i > 0 {
                 txt.push_str("; ");
             }
-            txt.push_str(&cstr_lossy(sv.text));
+            txt.push_str(&sv.text.to_string_lossy());
             if sv.max_mult == 0.0 {
                 let mm = sift_scope_max_multiplicity;
                 txt.push_str(&format!(" max_multiplicity({mm})"));
@@ -182,7 +180,7 @@ pub(super) unsafe fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> 
         let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true)?;
         let mut ty = 0u32;
         if roid != 0 {
-            let att = sift_cpg_get_attnum(roid, sv.b);
+            let att = sift_cpg_get_attnum(roid, sv.b.as_ptr());
             if att != 0
                 && let Ok(rel) = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb))
             {
@@ -202,11 +200,11 @@ pub(super) unsafe fn init_scope_leaf(
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
         let hoid = cm_rel_info(idx.as_ptr()).heap_oid;
-        let mut ic_res: i64 = sift_cpg_get_attnum(hoid, sv.fk) as i64;
+        let mut ic_res: i64 = sift_cpg_get_attnum(hoid, sv.fk.as_ptr()) as i64;
         host_result!(access::sift_cm_index_column(idx.as_ptr().cast(), &mut ic_res))?;
         let fk = ic_res as i16;
         if fk == 0 {
-            let (kn, fks) = (cstr_lossy(sv.key_name), cstr_lossy(sv.fk));
+            let (kn, fks) = (sv.key_name.to_string_lossy(), sv.fk.to_string_lossy());
             raise_err(
                 5,
                 &format!("scope \"{kn}\": \"{fks}\" is not a column of this index"),
@@ -215,7 +213,7 @@ pub(super) unsafe fn init_scope_leaf(
             )?;
         }
         let coded = col_is_text(idx, spec, true)? || col_is_text(idx, spec, false)?;
-        let kn = cstr_lossy(sv.key_name);
+        let kn = sv.key_name.to_string_lossy();
         let pstr = format!("{kn}#scope");
         let pbuf = host_out(ptr::null_mut(), |o, eb| {
             sift_cpg_palloc(sift_cpg_mcxt_current().cast(), pstr.len() + 1, false, o, eb)
@@ -242,33 +240,24 @@ pub(super) unsafe fn scope_kept_data(
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
-        if !sv.has_cols {
+        let Some(names) = sv.columns() else {
             return Ok(None);
-        }
-        let (mut names, mut count) = (ptr::null_mut(), 0);
-        host_result!(ffi::sift_sc_names(sv.cols_list.cast(), &mut names, &mut count))?;
-        let nc = count as usize;
-        let res = (|| -> Result<_, SiftError> {
-            let iinfo = cm_rel_info(idx.as_ptr());
-            let mut ic_res: i64 = sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) as i64;
-            host_result!(access::sift_cm_index_column(idx.as_ptr().cast(), &mut ic_res))?;
-            let mut atts = HashSet::from([ic_res as i16]);
-            let natts = iinfo.natts as usize;
-            for &nm in sift_pg_base::guard::opt_slice(names, nc) {
-                for a in 1..=natts {
-                    let aq = attribute_info(iinfo.desc, a as i16);
-                    if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(nm) {
-                        atts.insert(a as i16);
-                        break;
-                    }
+        };
+        let iinfo = cm_rel_info(idx.as_ptr());
+        let mut ic_res: i64 = sift_cpg_get_attnum(iinfo.heap_oid, sv.fk.as_ptr()) as i64;
+        host_result!(access::sift_cm_index_column(idx.as_ptr().cast(), &mut ic_res))?;
+        let mut atts = HashSet::from([ic_res as i16]);
+        let natts = iinfo.natts as usize;
+        for nm in names {
+            for a in 1..=natts {
+                let aq = attribute_info(iinfo.desc, a as i16);
+                if sift_pg_base::cstr::cstr_bytes(aq.name) == nm.to_bytes() {
+                    atts.insert(a as i16);
+                    break;
                 }
             }
-            Ok(Some(atts))
-        })();
-        if !names.is_null() {
-            sift_cpg_pfree(names.cast());
         }
-        res
+        Ok(Some(atts))
     }
 }
 pub(super) unsafe fn pairs_multiset_index(
@@ -280,22 +269,19 @@ pub(super) unsafe fn pairs_multiset_index(
         let hoid = cm_rel_info(arg_index.as_ptr()).heap_oid;
         let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
         let rel = super::decl::open_scope_table(roid)?;
-        Ok((rel, sift_cpg_get_attnum(roid, sv.a), sift_cpg_get_attnum(roid, sv.b)))
+        Ok((rel, sift_cpg_get_attnum(roid, sv.a.as_ptr()), sift_cpg_get_attnum(roid, sv.b.as_ptr())))
     }
 }
-pub(super) unsafe fn check_dup_hop_err(arg_spec: &SiftScopeSpec, arg_hop: i64) -> Result<(), SiftError> {
-    unsafe {
-        let sv = read_spec(arg_spec, arg_hop);
-        let (kn, rn, ra, rb) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name), cstr_lossy(sv.a), cstr_lossy(sv.b));
-        raise_err(
-            2,
-            &format!("scope \"{kn}\": the declaration reads \"{rn}\" ({ra}, {rb}) twice"),
-            None,
-            Some(
-                "The direct pairs, the pairs by the via column and the via relation are three different sets of columns.",
-            ),
-        )
-    }
+pub(super) fn check_dup_hop_err(arg_spec: &SiftScopeSpec, arg_hop: i64) -> Result<(), SiftError> {
+    let sv = read_spec(arg_spec, arg_hop);
+    let (kn, rn, ra, rb) =
+        (sv.key_name.to_string_lossy(), sv.name.to_string_lossy(), sv.a.to_string_lossy(), sv.b.to_string_lossy());
+    raise_err(
+        2,
+        &format!("scope \"{kn}\": the declaration reads \"{rn}\" ({ra}, {rb}) twice"),
+        None,
+        Some("The direct pairs, the pairs by the via column and the via relation are three different sets of columns."),
+    )
 }
 pub(super) fn check_max_cols_err(arg_limit: i64) -> Result<(), SiftError> {
     raise_err(

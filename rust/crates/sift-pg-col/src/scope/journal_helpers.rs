@@ -5,7 +5,7 @@ use crate::pg_prim::sift_cpg_get_attname;
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::scope::declaration::read_spec;
 pub(super) use crate::track::hear::{ACCESS_EXCLUSIVE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK};
-use core::ffi::c_char;
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -14,24 +14,25 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::format;
-pub(super) fn sc_attnames2(relid: u32, a1: i16, a2: i16) -> Result<(*mut c_char, *mut c_char), SiftError> {
+pub(super) unsafe fn sc_attnames2(rel: &HostRel, a1: i16, a2: i16) -> Result<(&CStr, &CStr), SiftError> {
+    let relid = rel.oid();
     unsafe {
         let m = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a1, o, eb))?;
         let k = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a2, o, eb))?;
-        Ok((m, k))
+        Ok((CStr::from_ptr(m), CStr::from_ptr(k)))
     }
 }
 pub(super) use crate::common::cstr_lossy;
 pub(super) unsafe fn jstmt_str(
     rel: &HostRel,
-    m: *const c_char,
-    k: *const c_char,
+    m: &CStr,
+    k: &CStr,
     conc: bool,
 ) -> Result<std::string::String, SiftError> {
     unsafe {
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(rel.oid())?;
-        let qm = sift_r3_proj_quote_ident(m)?;
-        let qk = sift_r3_proj_quote_ident(k)?;
+        let qm = sift_r3_proj_quote_ident(m.as_ptr())?;
+        let qk = sift_r3_proj_quote_ident(k.as_ptr())?;
         let cstr = if conc { "CONCURRENTLY " } else { "" };
         Ok(format!(
             "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid', connect = 'off')",
@@ -69,26 +70,16 @@ unsafe fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<
             let nj = if sv0.has_joined { 3 } else { 1 };
             for j in 0..nj {
                 let sv = read_spec(spec, j);
-                if sv.schema.is_null() && fact == 0 {
+                if sv.schema.is_none() && fact == 0 {
                     continue;
                 }
-                let ok_rel = host_out(0u64, |o, eb| {
-                    access::sift_cm_relation_oid(
-                        fact as u64,
-                        (sv.schema as *mut u8).cast(),
-                        (sv.name as *mut u8).cast(),
-                        NO_LOCK as i64,
-                        true,
-                        o,
-                        eb,
-                    )
-                })
-                .is_ok_and(|oid| oid as u32 == hoid);
+                let ok_rel = crate::common::resolve_scope_rel(fact, sv.schema, sv.name, NO_LOCK, true)
+                    .is_ok_and(|oid| oid == hoid);
                 if !ok_rel {
                     continue;
                 }
-                let a = sift_cpg_get_attnum(hoid, sv.a);
-                let b = sift_cpg_get_attnum(hoid, sv.b);
+                let a = sift_cpg_get_attnum(hoid, sv.a.as_ptr());
+                let b = sift_cpg_get_attnum(hoid, sv.b.as_ptr());
                 if a <= 0 || b <= 0 {
                     continue;
                 }

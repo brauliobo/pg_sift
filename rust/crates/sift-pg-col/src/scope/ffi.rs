@@ -42,7 +42,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_sc_set_option(index: *mut HostRel, text: *const c_char);
     pub(super) fn sift_sc_parent(rel: *mut HostRel, edge: *mut HostRel, out: *mut u32);
     pub(super) fn sift_sc_index_ref(index: *mut HostRel, out: *mut *const c_char);
-    pub(super) fn sift_sc_names(cols: *mut sift_abi::PgList, names: *mut *mut *const c_char, n: *mut i32);
     pub(super) fn sift_sc_am(am: *mut u32);
     pub(super) fn sift_sc_memo_begin(ring: i32, generation: *mut u64);
     pub(super) fn sift_sc_take(heap: *mut HostRel, index: *mut HostRel, snap: *mut HostSnap, stamp: *mut super::journal::SiftConnStampC, why: *mut i32);

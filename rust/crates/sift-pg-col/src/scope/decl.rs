@@ -88,7 +88,7 @@ fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key
     if rc == 0 {
         return Ok(chosen);
     }
-    unsafe { super::host_a2::pair_btree_err(spec, i64::from(path), i64::from(rc)) }?;
+    super::host_a2::pair_btree_err(spec, i64::from(path), i64::from(rc))?;
     Ok(0)
 }
 pub(super) fn open_scope_table(oid: u32) -> Result<OpenRel, SiftError> {
@@ -112,8 +112,6 @@ fn open_path(
             super::declaration::open_table_and_cols(heap, spec, i64::from(path))?
         }
     };
-    // SAFETY: both paths return an open table and retain its lock until commit.
-    let rel = unsafe { OpenRel::from_open(rel) }.ok_or_else(|| SiftError::invariant("missing scope table"))?;
     Ok((rel, [a, b]))
 }
 pub unsafe fn sift_rs_scope_path_index(
@@ -210,7 +208,7 @@ pub unsafe fn sift_rs_scope_resolve(
                 for h in 0..npath {
                     let rec = recorded_btree(owner, &rels[h], atts[h][0], atts[h][1])?;
                     let mut bt = rec;
-                    let has_named = !super::declaration::read_spec(spec, h as i64).index_name.is_null();
+                    let has_named = super::declaration::read_spec(spec, h as i64).index_name.is_some();
                     if bt != 0 && has_named {
                         let named_bt = pair_index(&rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
                         if named_bt != bt {
@@ -249,7 +247,7 @@ pub unsafe fn sift_rs_scope_resolve(
                         push_unique(&mut keep, joid);
                     } else {
                         needs.push(JournalNeed {
-                            key_name: crate::common::cstr_lossy(direct.key_name).into_owned(),
+                            key_name: direct.key_name.to_string_lossy().into_owned(),
                             table: first + h,
                             hop: h as c_int,
                             member: atts[h][usize::from(h == 2)],

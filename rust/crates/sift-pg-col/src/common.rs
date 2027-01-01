@@ -83,18 +83,18 @@ pub fn try_open_rel_op(relid: u32, lockmode: c_int) -> Result<*mut c_void, SiftE
 /// Must be called on a PostgreSQL backend thread; pointers must be valid C strings or null.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn resolve_scope_rel(
+pub fn resolve_scope_rel(
     hoid: u32,
-    schema: *const c_char,
-    name: *const c_char,
+    schema: Option<&core::ffi::CStr>,
+    name: &core::ffi::CStr,
     lockmode: c_int,
     missing_ok: bool,
 ) -> Result<u32, SiftError> {
     let oid = host_out(0u64, |out, eb| unsafe {
         access::sift_cm_relation_oid(
             u64::from(hoid),
-            schema as *mut _,
-            name as *mut _,
+            schema.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+            name.as_ptr().cast_mut().cast(),
             i64::from(lockmode),
             missing_ok,
             out,

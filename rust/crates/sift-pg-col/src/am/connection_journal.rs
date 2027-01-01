@@ -256,8 +256,8 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
         let hoid = heap.oid();
         let poid = crate::common::resolve_scope_rel(
             hoid,
-            (*spec).parent_schema,
-            (*spec).parent_table,
+            (!(*spec).parent_schema.is_null()).then(|| core::ffi::CStr::from_ptr((*spec).parent_schema)),
+            core::ffi::CStr::from_ptr((*spec).parent_table),
             ACCESS_SHARE_LOCK,
             false,
         )?;

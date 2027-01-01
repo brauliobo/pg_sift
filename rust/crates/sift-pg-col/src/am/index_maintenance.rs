@@ -130,7 +130,13 @@ pub fn sift_r3_lock_collect_named_parents_try(child: u32, text: &CStr) -> Result
             let mut keys = Vec::with_capacity(parsed.n as usize);
             for &spec in &parsed.c[..parsed.n as usize] {
                 let s = &*spec;
-                let p = crate::common::resolve_scope_rel(child, s.parent_schema, s.parent_table, NO_LOCK, true)?;
+                let p = crate::common::resolve_scope_rel(
+                    child,
+                    (!s.parent_schema.is_null()).then(|| core::ffi::CStr::from_ptr(s.parent_schema)),
+                    core::ffi::CStr::from_ptr(s.parent_table),
+                    NO_LOCK,
+                    true,
+                )?;
                 if p == 0 || p == child {
                     continue;
                 }

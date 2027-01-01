@@ -39,7 +39,16 @@ pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char
 
 unsafe fn names_resolve_quiet(host: u32, schema: *const c_char, name: *const c_char) -> u32 {
     // SAFETY: caller guarantees `schema` and `name` are null or valid C strings.
-    unsafe { crate::common::resolve_scope_rel(host, schema, name, NO_LOCK, true) }.unwrap_or(0)
+    unsafe {
+        crate::common::resolve_scope_rel(
+            host,
+            (!schema.is_null()).then(|| core::ffi::CStr::from_ptr(schema)),
+            if name.is_null() { return 0 } else { CStr::from_ptr(name) },
+            NO_LOCK,
+            true,
+        )
+    }
+    .unwrap_or(0)
 }
 
 unsafe fn names_opt_quiet(
