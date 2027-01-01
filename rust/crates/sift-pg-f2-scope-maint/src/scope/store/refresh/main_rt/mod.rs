@@ -337,7 +337,7 @@ impl RefreshInput<'_> {
             });
             let parts_cx = parts.cx;
             parts.mr = *mr;
-            crate::pg_try_fn(parts.rel, || parts.bind_meta(old));
+            crate::pg_try_fn(parts.relation().as_ptr(), || parts.bind_meta(old));
             spec.nrows = sift_f2s_parts_rows(parts);
             let mut give_up = |why| {
                 note_fallback_reason(fallback_reason_out, why);
@@ -348,7 +348,7 @@ impl RefreshInput<'_> {
             if diff.nadded > 0 {
                 let mm_ptr = (&raw mut old.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>();
                 let had_maps = i32::from((*mm_ptr).n);
-                let appended = crate::pg_result_val(parts.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+                let appended = crate::pg_result_val(parts.base_relation(), || {
                     crate::scope::store::cfg::maps::sift_rs_f2b_maps_append(parts, &mut *mm_ptr)
                 });
                 if !appended {
@@ -359,7 +359,9 @@ impl RefreshInput<'_> {
                     parts.bind_cfg(&cfg);
                     crate::scope::store::build_rt::spec_copy_shape(&mut spec, &cfg);
                 }
-                if !crate::pg_result_val(parts.rel.as_ref(), || sift_f2s_dims_append(parts, &mut spec, &mut dim_plan)) {
+                if !crate::pg_result_val(parts.base_relation(), || {
+                    sift_f2s_dims_append(parts, &mut spec, &mut dim_plan)
+                }) {
                     return give_up(c"dims_append");
                 }
             }

@@ -110,7 +110,7 @@ unsafe fn obj_from_meta(
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let sc = p.cfg();
-        let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
+        let ow = p.owner().as_ptr();
         let ms = sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast());
         *exact = false;
         if nch == 0 {
@@ -159,8 +159,7 @@ unsafe fn obj_from_meta(
 unsafe fn read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let sc = p.cfg();
-        let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
-        let (heap, owner) = (&*p.heap, &*ow);
+        let (heap, owner) = (&*p.heap, p.owner());
         let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, &p.keys)?;
         *pr = !pairs.is_null();
         if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) }
@@ -171,7 +170,7 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
         let rdr = p.cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rdr);
         let sc = p.cfg();
-        let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
+        let ow = p.owner().as_ptr();
         let oid = sift_pg_rel_oid(ow);
         let hit = with_pairs_cache(|st| {
             let mut found: Option<usize> = None;

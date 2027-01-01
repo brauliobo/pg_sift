@@ -287,7 +287,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
             return Ok(());
         }
         let st = sift_pg_tid_hash_find_batch(
-            sift_pg_base::pg::held(p.rel),
+            p.relation(),
             part,
             s.d.nrows,
             miss.as_ptr(),

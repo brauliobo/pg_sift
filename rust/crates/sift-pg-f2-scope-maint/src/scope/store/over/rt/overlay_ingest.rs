@@ -59,7 +59,7 @@ pub(crate) unsafe fn added_part_granule(
     } else {
         None
     };
-    let gcx = unsafe { crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || p_ptr.granule_cx()) };
+    let gcx = unsafe { crate::pg_result_val(p_ptr.base_relation(), || p_ptr.granule_cx()) };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
     unsafe {
@@ -67,7 +67,7 @@ pub(crate) unsafe fn added_part_granule(
     }
     let only_keys = !a_ptr.only_keys.is_null();
     let (mut members, rows) = unsafe {
-        crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+        crate::pg_result_val(p_ptr.base_relation(), || {
             sift_f2_scope_store::over_exec::filter_added_granule_members(
                 opt_slice(r.member, r.n as usize),
                 opt_slice(r.member_null, r.n as usize),
@@ -83,11 +83,7 @@ pub(crate) unsafe fn added_part_granule(
     if n == 0 {
         return true;
     }
-    if !*checked
-        && !unsafe {
-            crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || slot_paths_exact(p_ptr, s))
-        }
-    {
+    if !*checked && !unsafe { crate::pg_result_val(p_ptr.base_relation(), || slot_paths_exact(p_ptr, s)) } {
         return false;
     }
     *checked = true;
@@ -98,7 +94,7 @@ pub(crate) unsafe fn added_part_granule(
     unsafe {
         decode_sel(p_ptr, s, g, Some(&rows), SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_MEMBER, 0, &mut selected);
         selected.member = members.as_mut_ptr();
-        selected.member_null = crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+        selected.member_null = crate::pg_result_val(p_ptr.base_relation(), || {
             crate::scope::store::pg::pg_alloc_raw::<u8>(n as usize, true)
         });
         drop(_mcxt2);
@@ -125,7 +121,9 @@ pub(crate) unsafe fn add_unnamed_slot(
         let p_ptr = &mut *p_ptr;
         let mut part = ptr::null_mut();
         let ng = if d_ref.ngranules == 0 {
-            crate::pg_result(p_ptr.rel, || sift_pg_w5a_part_open_desc(p_ptr.rel, &*d, part_id as u32, &mut part));
+            crate::pg_result(p_ptr.relation().as_ptr(), || {
+                sift_pg_w5a_part_open_desc(p_ptr.relation().as_ptr(), &*d, part_id as u32, &mut part)
+            });
             (*part).hdr().ngranules
         } else {
             d_ref.ngranules
@@ -136,7 +134,7 @@ pub(crate) unsafe fn add_unnamed_slot(
         let p = p_ptr;
         if p.n.get() + p.nadd == p.cap {
             let nc = (p.cap * 2).max(16);
-            pg_rs_call(p.rel, |eb| {
+            pg_rs_call(p.relation().as_ptr(), |eb| {
                 let ns = sift_host_realloc(p.s.cast(), ptr::null_mut(), (nc as usize) * size_of::<CScopeSlot>(), eb);
                 if ns.is_null() {
                     return SiftStatus::ErrOom;
@@ -173,9 +171,10 @@ unsafe fn overlay_open_inner(
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
         let bridge = crate::scope::store::open::BridgeRead::of(&*p_ptr);
+        let relation = p_ptr.relation().as_ptr();
         for (k, pe) in partitions.iter().enumerate() {
             let pid = pe.part_id;
-            let _ = plan_v.visit_parts(&*(*p_ptr).rel, k, |pd| {
+            let _ = plan_v.visit_parts(&*relation, k, |pd| {
                 if named.find(pd.part_gen).is_none() && !bridge.is_replacement(pd.part_gen) {
                     add_unnamed_slot(p_ptr, pd, pid, ptr::null());
                 }
@@ -284,7 +283,14 @@ unsafe fn overlay_open_inner(
             }
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
-            sift_pg_w5a_pending_dead_head(p.rel, e.part_id, tail.pd_head, p.snap, &mut dead, &mut ndead)?;
+            sift_pg_w5a_pending_dead_head(
+                p.relation().as_ptr(),
+                e.part_id,
+                tail.pd_head,
+                p.snap,
+                &mut dead,
+                &mut ndead,
+            )?;
             let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
             sift_pg_base::guard::free_opt(dead);
             rs?;
@@ -341,8 +347,7 @@ unsafe fn overlay_open_inner(
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
                     let gcx = (*p_ptr).granule_cx()?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                    let rs =
-                        sift_pg_w5a_part_read_vers(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, dir, g, &mut vers);
+                    let rs = sift_pg_w5a_part_read_vers(p.base_relation(), part, dir, g, &mut vers);
                     drop(_mcxt);
                     rs?;
                     let vers_s = sift_pg_base::guard::opt_slice(vers, usize::from((*dir.add(g as usize)).nrows));
@@ -495,7 +500,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
 ) -> bool {
     let mut aok = false;
     unsafe {
-        let rel = (*p_ptr).rel;
+        let rel = (*p_ptr).relation().as_ptr();
         crate::pg_result(rel, || {
             aok = overlay_open_inner(p_ptr, plan_ptr, m_ptr)?;
             Ok(())

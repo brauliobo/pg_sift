@@ -161,7 +161,7 @@ unsafe fn decode_one_list(
                     if gd_part {
                         let mut part = ptr::null_mut();
                         sift_pg_over_slot_part(p, s, &mut part)?;
-                        sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, ephys, &mut pd)?;
+                        sift_pg_part_dict_load(p.base_relation(), part, ephys, &mut pd)?;
                     }
                     el_ffi[k].is_code = true;
                     for j in 0..nenums {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2s_lists_decode(
 pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
-        crate::pg_result(p_ptr.rel, || {
+        crate::pg_result(p_ptr.relation().as_ptr(), || {
             let phys = phys_direct(p_ptr, s, leaf)?;
             if phys < 0 {
                 res = false;
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlo
                         gdir = gd_p.cast();
                     }
                     let mut ok = false;
-                    sift_pg_w4_path_granule_exact(sift_pg_base::pg::held(p_ptr.rel), part.cast(), gdir, ex_e, &mut ok)?;
+                    sift_pg_w4_path_granule_exact(p_ptr.relation(), part.cast(), gdir, ex_e, &mut ok)?;
                     if !ok {
                         res = false;
                         return Ok(());

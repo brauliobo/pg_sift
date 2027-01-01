@@ -118,7 +118,7 @@ unsafe fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, 
         let _mcxt = PgMcxtGuard::switch(p.scx.reset(p, c"sift scope strides")?);
         let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0);
         if time_col == sc.time_leaf + 1 {
-            n = sift_pg_w5a_part_read_tstride(sift_pg_base::pg::held(p.rel), slot_part_open(p, s), g, &mut st)?;
+            n = sift_pg_w5a_part_read_tstride(p.relation(), slot_part_open(p, s), g, &mut st)?;
         }
         if !st.is_null() {
             return Ok((st, n, sc.time_unit));
@@ -233,7 +233,7 @@ impl<'a> ScopeEntity<'a> {
     /// Runs a read whose errors name the relation.
     fn read<T>(self, read: impl FnOnce(&'a CScopeParts) -> Result<T, SiftError>) -> Result<T, SiftError> {
         // SAFETY: the relation stays open, and nothing is held when the error is raised.
-        self.call(|p| unsafe { crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || read(p)) })
+        self.call(|p| unsafe { crate::pg_result_val(p.base_relation(), || read(p)) })
     }
     /// Whether some part has rows the summary counts and the scope does not.
     pub fn any_dirty(self) -> bool {

@@ -91,7 +91,7 @@ pub(super) unsafe fn load_dim_maps(
                 if base_part.is_null() {
                     sift_pg_over_slot_part(p, s, base_part)?;
                 }
-                sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), *base_part, leaf, &mut dict)?;
+                sift_pg_part_dict_load(p.base_relation(), *base_part, leaf, &mut dict)?;
             }
             Ok(dict)
         };

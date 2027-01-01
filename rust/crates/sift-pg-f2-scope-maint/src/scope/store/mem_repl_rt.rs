@@ -155,13 +155,7 @@ unsafe fn replace_rows_inner(
             xmin,
         ) {
             let gdir = super::slot_meta_rt::sift_f2s_slot_gdir(p_ptr, s);
-            super::slot_abi::sift_pg_w5a_part_read_vers(
-                p.rel.cast::<sift_abi::HostRel>().as_ref(),
-                s.part.get(),
-                gdir,
-                g,
-                &mut vers,
-            )?;
+            super::slot_abi::sift_pg_w5a_part_read_vers(p.base_relation(), s.part.get(), gdir, g, &mut vers)?;
         }
         Phase::ReplaceRows.visit();
         let rb = sift_pg_replace_patch_rb(p_ptr, s, changed.as_ptr(), want.as_ptr(), rows.as_ptr(), n, rec, &gd)?;
@@ -239,7 +233,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             let wex = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
             let cd_flags = (*p.tails.add(k as usize)).col_delta.flags;
             let td = sc.time_leaf >= 0
-                && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.rel) {
+                && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.relation().as_ptr()) {
                     (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
                 } else {
                     let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
@@ -254,7 +248,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             };
             let tracker = &raw mut mt;
             let deltas = part_deltas(
-                &*p.rel,
+                p.relation(),
                 &*p.mr.entries.add(k as usize),
                 p.tails.add(k as usize).as_ref(),
                 p.mr.version,
@@ -315,7 +309,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                         if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {
                             let msg = std::ffi::CString::new(format!("Granule {} has {} rows.", g, gd.nrows))
                                 .unwrap_or_default();
-                            super::pg_leaf::sift_pg_seg_corrupt(p.rel, s.part_gen, msg.as_ptr())?;
+                            super::pg_leaf::sift_pg_seg_corrupt(p.relation().as_ptr(), s.part_gen, msg.as_ptr())?;
                         }
                         Phase::SelectedRows.visit();
                         let patches: Vec<(i16, u32)> =
@@ -335,7 +329,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                             Err(row) => {
                                 let msg = format!("Column delta row {row} is outside granule {g}.");
                                 let msg = std::ffi::CString::new(msg).unwrap_or_default();
-                                super::pg_leaf::sift_pg_corrupt(p.rel, msg.as_ptr())?;
+                                super::pg_leaf::sift_pg_corrupt(p.relation().as_ptr(), msg.as_ptr())?;
                                 Vec::new()
                             }
                         };
@@ -382,7 +376,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
 pub(crate) unsafe fn sift_f2s_replacements(p_ptr: &CScopeParts, cap: u64, eligible: u64) -> bool {
     let mut ok = false;
     unsafe {
-        let rel = p_ptr.rel;
+        let rel = p_ptr.relation().as_ptr();
         crate::pg_result(rel, || {
             ok = replacements_inner(p_ptr, cap, eligible)?;
             Ok(())

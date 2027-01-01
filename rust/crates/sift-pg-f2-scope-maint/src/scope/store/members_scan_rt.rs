@@ -86,7 +86,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
             let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
             status = unsafe {
                 sift_pg_mc_skip_open(
-                    p.rel.cast::<sift_abi::HostRel>().as_ref(),
+                    p.base_relation(),
                     part,
                     def,
                     true,
@@ -109,14 +109,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
                     } else {
                         let mut pruned = false;
                         status = unsafe {
-                            sift_pg_mc_skip_probe(
-                                p.rel.cast::<sift_abi::HostRel>().as_ref(),
-                                part,
-                                sk,
-                                q,
-                                local + g as u32,
-                                &mut pruned,
-                            )
+                            sift_pg_mc_skip_probe(p.base_relation(), part, sk, q, local + g as u32, &mut pruned)
                         };
                         if status.is_err() {
                             break;
@@ -190,7 +183,7 @@ unsafe fn members_cubes_scan_inner(
             )
         })?;
         sift_pg_mc_key_plan(
-            sift_pg_base::pg::held(p.rel),
+            p.relation(),
             p.store_ptr().cast(),
             sc.member_leaf,
             vals.as_ptr(),
@@ -222,7 +215,7 @@ unsafe fn members_cubes_scan_inner(
                     if s.map.get().is_null() {
                         used_spans = true;
                         ns = sift_pg_mc_gran_spans(
-                            &*p.rel,
+                            p.relation(),
                             part,
                             f_buf.as_ptr().cast(),
                             keys_buf.as_ptr().cast(),
@@ -234,7 +227,7 @@ unsafe fn members_cubes_scan_inner(
                     if ns > 0 {
                         let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
                         sift_pg_mc_skip_open(
-                            p.rel.cast::<sift_abi::HostRel>().as_ref(),
+                            p.base_relation(),
                             part,
                             def,
                             !mem.is_null(),
@@ -283,14 +276,7 @@ unsafe fn members_cubes_scan_inner(
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-                                        sift_pg_mc_skip_probe(
-                                            p.rel.cast::<sift_abi::HostRel>().as_ref(),
-                                            part,
-                                            sk,
-                                            q,
-                                            g,
-                                            &mut pruned,
-                                        )?;
+                                        sift_pg_mc_skip_probe(p.base_relation(), part, sk, q, g, &mut pruned)?;
                                         if pruned {
                                             continue;
                                         }

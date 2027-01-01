@@ -194,7 +194,7 @@ impl NamedPartsHost for Resolver<'_> {
         let (desc, dead) = (self.desc(source)?, &raw mut self.dead);
         // SAFETY: `desc` is a part of the plan or of a bridge record held by `self`.
         unsafe {
-            let (rel, snap) = (self.p.rel, self.p.snap);
+            let (rel, snap) = (self.p.relation().as_ptr(), self.p.snap);
             pg_try_copy(|| {
                 sift_f2s_bridge_deletes(
                     sift_pg_base::pg::held(rel),

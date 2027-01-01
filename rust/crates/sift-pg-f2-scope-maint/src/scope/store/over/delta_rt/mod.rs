@@ -78,8 +78,8 @@ pub(crate) unsafe fn slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChai
             let mut st = CChainStamp::default();
             unsafe {
                 let p_ptr = p_ptr;
-                crate::pg_result(p_ptr.rel, || {
-                    sift_pg_w5a_dv_stamp(sift_pg_base::pg::held(p_ptr.rel), s.d.dv_blk, &mut st)
+                crate::pg_result(p_ptr.relation().as_ptr(), || {
+                    sift_pg_w5a_dv_stamp(p_ptr.relation(), s.d.dv_blk, &mut st)
                 })
             };
             s.dv_stamp.set(st);
@@ -117,12 +117,12 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
         }
         let dv = slot_dv_stamp(p, s);
         let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(p.rel, &mut loc);
+        sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc);
         let sc = p.cfg();
         let key = CSiftSlabCacheKey {
             locator: loc,
             summary: CRelFileLocator::default(),
-            relhash: sift_pg_w5a_f2_rel_hash(p.rel),
+            relhash: sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()),
             has_relhash: true,
             pad0: [0; 3],
             part_id: s.part_id,
@@ -151,13 +151,13 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             pad4: 0,
         };
         *key_out = key;
-        let Some(c) = crate::pg_result_val(p.rel.as_ref(), || {
+        let Some(c) = crate::pg_result_val(p.base_relation(), || {
             sift_scope_slab_cache_get(&key, p.snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(p.snap))
         }) else {
             return false;
         };
         let a_sc = p.cfg();
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.relation().as_ptr(), || {
             sift_rs_f2b_rowset_copy_cached_part(
                 &mut *a_ptr,
                 &*ptr::from_ref(&*c).cast::<crate::scope::store::over::rowset::CSiftSlabCacheEntry>(),
@@ -309,7 +309,7 @@ pub(crate) unsafe fn cache_slab_entry(
         let mut n = 0usize;
         let mut has_t = false;
         if rb.n > 0 {
-            crate::pg_result(p.rel, || {
+            crate::pg_result(p.relation().as_ptr(), || {
                 sift_rs_f2b_slab_entry_alloc(
                     &mut *(&raw mut val).cast(),
                     rb.n as u32,
@@ -343,9 +343,7 @@ pub(crate) unsafe fn cache_slab_entry(
                 });
                 if !ok
                     || !p.predicate().is_none_or(|test| {
-                        crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
-                            test.keeps_buffered(p, rb_ptr.cast(), r)
-                        })
+                        crate::pg_result_val(p.base_relation(), || test.keeps_buffered(p, rb_ptr.cast(), r))
                     })
                 {
                     continue;
@@ -425,10 +423,10 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         let (mut settled, mut settled_after) = (false, 0u64);
         if can_cache {
             let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());
-            crate::pg_try_fn(p.rel, || {
-                sift_pg_w5a_l0_slab_stamp(sift_pg_base::pg::held(p.rel), e.part_id, tv.l0_head, &mut st)?;
+            crate::pg_try_fn(p.relation().as_ptr(), || {
+                sift_pg_w5a_l0_slab_stamp(p.relation(), e.part_id, tv.l0_head, &mut st)?;
                 if tv.pd_head != INVALID_BLOCK_NUMBER {
-                    return sift_pg_w5a_pend_del_stamp(&*p.rel, e.part_id, tv.pd_head, &mut pd);
+                    return sift_pg_w5a_pend_del_stamp(p.relation(), e.part_id, tv.pd_head, &mut pd);
                 }
                 Ok(())
             });
@@ -442,11 +440,11 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                     max_fxid(if st.count > 0 { st.max_xid } else { 0 }, if pd.count > 0 { pd.max_xid } else { 0 });
             }
             let mut loc = CRelFileLocator::default();
-            sift_pg_rel_locator_copy(p.rel, &mut loc);
+            sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc);
             key = CSiftSlabCacheKey {
                 locator: loc,
                 summary: sc.summary,
-                relhash: sift_pg_w5a_f2_rel_hash(p.rel),
+                relhash: sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()),
                 has_relhash: true,
                 pad0: [0; 3],
                 part_id: e.part_id,
@@ -474,7 +472,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 excl_leaf: p.excl_leaf,
                 pad4: 0,
             };
-            if let Some(c) = crate::pg_result_val(p.rel.as_ref(), || {
+            if let Some(c) = crate::pg_result_val(p.base_relation(), || {
                 sift_scope_slab_cache_get(&key, p.snap.cast::<sift_abi::HostSnap>().as_ref(), snap_xmin)
             }) {
                 let c_exact: CSlabExact = ptr::read(c.exact.as_ptr().cast());
@@ -508,12 +506,10 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 }
                                 let a = &mut **a_ptr;
                                 if a.cslabs.is_null() {
-                                    a.cslabs = crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
-                                        partition_array(p)
-                                    });
+                                    a.cslabs = crate::pg_result_val(p.base_relation(), || partition_array(p));
                                 }
                                 let (cidx, before) = (a.ncslabs, a.n);
-                                crate::pg_result(p.rel, || {
+                                crate::pg_result(p.relation().as_ptr(), || {
                                     sift_rs_f2b_rowset_append_cached_slab(
                                         &mut *((*a_ptr).cast()),
                                         ptr::from_ref(&*c).cast(),
@@ -549,10 +545,10 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             }
         }
         let (mut rb, mut href) = (ptr::null_mut(), false);
-        crate::pg_try_fn(p.rel, || {
+        crate::pg_try_fn(p.relation().as_ptr(), || {
             sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb)?;
             let spec = &p.store().spec;
-            href = show_slab(&*p.rel, e.part_id, tv.l0_head, spec, p.snap, None, false, rb.cast())?;
+            href = show_slab(p.relation(), e.part_id, tv.l0_head, spec, p.snap, None, false, rb.cast())?;
             Ok(())
         });
         if can_cache {
@@ -594,7 +590,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             }
             let a = &mut **a_ptr;
             if a.bufs.is_null() {
-                a.bufs = crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || partition_array(p));
+                a.bufs = crate::pg_result_val(p.base_relation(), || partition_array(p));
             }
             let before = a.n;
             sift_f2s_added_rows(a, p, &*rb, px.cast::<crate::shared::CSiftPendDelIndex>().as_ref(), a.nbufs, 0, None);

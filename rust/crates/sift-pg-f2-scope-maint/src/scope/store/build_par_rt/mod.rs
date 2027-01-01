@@ -477,7 +477,7 @@ pub(super) unsafe fn participate(
                     core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
                     s.part_gen
                 ));
-                crate::pg_try_fn((*p).rel, || {
+                crate::pg_try_fn((*p).relation().as_ptr(), || {
                     let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
                     sift_rs_f2b_maps_count(&*p, s, |m, count| {
                         let writer: &mut dyn ScopeOut = &mut *out;

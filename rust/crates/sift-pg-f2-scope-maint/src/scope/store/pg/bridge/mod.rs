@@ -235,7 +235,8 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
         if sl.part.get().is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             let mut pt = ptr::null_mut();
-            let st = sift_pg_part_open_desc(p.rel, (&raw const sl.d).cast(), sl.part_id as u32, &mut pt);
+            let st =
+                sift_pg_part_open_desc(p.relation().as_ptr(), (&raw const sl.d).cast(), sl.part_id as u32, &mut pt);
             drop(_mcxt);
             st?;
             sl.part.set(pt);

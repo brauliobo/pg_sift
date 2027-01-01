@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
 ) -> Result<*mut CRowBuf, sift_host::SiftError> {
     unsafe {
         let mut v: CGranuleView = FromZeros::new_zeroed();
-        sift_pg_w4_granule_open_part(p.rel, s.part.get(), rec, (*gd).data_len, gd, &mut v)?;
+        sift_pg_w4_granule_open_part(p.relation().as_ptr(), s.part.get(), rec, (*gd).data_len, gd, &mut v)?;
         let mut rb_ptr = ptr::null_mut();
         sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb_ptr)?;
         let rb = &mut *rb_ptr.cast::<RowBufWritable>();

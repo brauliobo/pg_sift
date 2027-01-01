@@ -273,7 +273,7 @@ impl ListInferHost for CursorListInferHost<'_> {
                     ec.exact = false;
                 }
                 let mut dict = ptr::null();
-                sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, ephys, &mut dict)?;
+                sift_pg_part_dict_load(p.base_relation(), part, ephys, &mut dict)?;
                 if !dict.is_null() {
                     let d = &*dict;
                     if d.n > SIFT_PAG_ENUM_SLOTS {
@@ -294,7 +294,7 @@ impl ListInferHost for CursorListInferHost<'_> {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                         let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
                         let res = sift_pg_w4_granule_elems(
-                            p.rel,
+                            p.relation().as_ptr(),
                             part,
                             pf + off,
                             want.as_ptr(),
@@ -362,7 +362,7 @@ pub(crate) unsafe fn for_each_matching_list(
     }
     let lists = unsafe { &*sc.list_meas.cast::<CSiftScopeListMeasures>() };
     unsafe {
-        crate::pg_result(p_ptr.rel, || {
+        crate::pg_result(p_ptr.relation().as_ptr(), || {
             for i in 0..usize::from(lists.n).min(lists.entry.len()) {
                 let m = &lists.entry[i];
                 if !list_mask.and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m))).any() {

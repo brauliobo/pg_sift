@@ -533,7 +533,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
     ks: &mut sift_pg_table::types::CF2KeySet,
     any: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rel = p_ptr.rel;
+    let rel = p_ptr.relation().as_ptr();
     if use_in {
         let nvals = vals.len() as u32;
         let mut cv = Vec::with_capacity(vals.len());

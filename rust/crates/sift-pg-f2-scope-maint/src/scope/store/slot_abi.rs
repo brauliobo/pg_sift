@@ -104,7 +104,7 @@ pub(crate) unsafe fn slot_part_open(p_ptr: &CScopeParts, s: &CScopeSlot) -> *mut
     if s.part.get().is_null() {
         let mut part = core::ptr::null_mut();
         unsafe {
-            let rel = p_ptr.rel;
+            let rel = p_ptr.relation().as_ptr();
             let mcxt = p_ptr.cx;
             crate::pg_result(rel, || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);

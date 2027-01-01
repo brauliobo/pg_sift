@@ -376,8 +376,7 @@ impl<'a> PairJournal<'a> {
 pub(crate) unsafe fn sift_f2s_all_pair_edits(p: &CScopeParts, ch: &mut SiftConnKeysC) -> bool {
     unsafe {
         let sc = p.cfg();
-        let rel = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
-        let journal = PairJournal::new(&*rel.cast(), sc.ord, &*p.meta, &*p.snap);
+        let journal = PairJournal::new(p.owner(), sc.ord, &*p.meta, &*p.snap);
         journal.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &[], None, ch) == SIFT_CONN_OK
             && crate::pg_result_val(None, || translate(sc, ch, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
     }
@@ -553,7 +552,7 @@ impl PairJournal<'_> {
                 p.npair_changed.set(ch.n);
             }
             p.bind_cfg(&cfg);
-            let edits = crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || probe_edited(&p));
+            let edits = crate::pg_result_val(None, || probe_edited(&p));
             if edits.is_null() {
                 sift_pg_base::guard::free_opt(codes);
                 return Err(c"no_probe_index");

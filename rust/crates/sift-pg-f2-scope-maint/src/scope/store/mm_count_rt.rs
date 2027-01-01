@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
         let mut part_ptr = ptr::null_mut();
         sift_pg_over_slot_part(p, s, &mut part_ptr)?;
         let mut pp_ptr = ptr::null();
-        sift_pg_preagg_part_open(sift_pg_base::pg::held(p.rel), part_ptr, &mut pp_ptr)?;
+        sift_pg_preagg_part_open(p.relation(), part_ptr, &mut pp_ptr)?;
         let cols = (*st.schema).cols;
         let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
         for v in 0..st.ncols {
@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             let mut d_ptr = ptr::null();
-            sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part_ptr, k, &mut d_ptr)?;
+            sift_pg_part_dict_load(p.base_relation(), part_ptr, k, &mut d_ptr)?;
             if d_ptr.is_null() {
                 let mut ok = !inex;
                 if ok {
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             let mut cov = if cb >= 0 {
-                sift_rs_f2b_map_accum_cells(&*p.rel, pp_ptr.cast(), cb, d.n, &mut cnts, &mut inex)?
+                sift_rs_f2b_map_accum_cells(p.relation(), pp_ptr.cast(), cb, d.n, &mut cnts, &mut inex)?
             } else {
                 false
             };
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     for_each_map_granule(s, &mut *part_ptr, ppp, k, c"sift map count granule".as_ptr(), |g, want| {
                         let mut gd = CSiftGranuleDesc::default();
                         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-                        sift_pg_granule_read_open(&*p.rel, part_ptr, g, want.as_ptr(), &mut gd, &mut gv)?;
+                        sift_pg_granule_read_open(p.relation(), part_ptr, g, want.as_ptr(), &mut gd, &mut gv)?;
                         let nr = usize::from(gd.nrows);
                         let mut ln = vec![0i64; nr.max(1)];
                         let mut lnl = vec![false; nr.max(1)];
@@ -414,7 +414,7 @@ unsafe fn map_leaf_complete(
         let (p, mut part) = (p_ptr, ptr::null_mut());
         sift_pg_over_slot_part(p_ptr, s, &mut part)?;
         let mut d_ptr = ptr::null();
-        sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, k, &mut d_ptr)?;
+        sift_pg_part_dict_load(p.base_relation(), part, k, &mut d_ptr)?;
         if !d_ptr.is_null() {
             let d = &*d_ptr;
             for c in 0..(d.n as usize) {

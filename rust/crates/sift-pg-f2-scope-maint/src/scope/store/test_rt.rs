@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     meta.hdr.nparts as i32,
                 );
                 (*p_raw).pair_gen = meta.hdr.meta_epoch;
-                crate::pg_try_fn((*p_raw).rel, || (*p_raw).bind_meta(&meta));
+                crate::pg_try_fn((*p_raw).relation().as_ptr(), || (*p_raw).bind_meta(&meta));
                 crate::pg_result(storage.base.cast(), || (*p_raw).read_keys(&[(*root).scope_key]));
                 let low = if cfg.shape.nmeas >= 64 { u64::MAX } else { (1u64 << cfg.shape.nmeas) - 1 };
                 let high = if cfg.shape.nmeas > 64 { (1u64 << (cfg.shape.nmeas - 64)) - 1 } else { 0 };

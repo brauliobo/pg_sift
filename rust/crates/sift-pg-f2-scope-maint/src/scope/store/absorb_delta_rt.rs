@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     let entries = opt_slice(p.mr.entries, p.mr.n.max(0) as usize);
                     let Some(entry) = entries.iter().find(|entry| entry.part_id == s.part_id) else {
                         return sift_pg_seg_corrupt(
-                            p.rel,
+                            p.relation().as_ptr(),
                             s.part_gen,
                             c"The scope summary counts column deltas of a part no partition holds.".as_ptr(),
                         );
@@ -224,14 +224,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     let mut part_ptr = ptr::null_mut();
                     sift_pg_over_slot_part(p, s, &mut part_ptr)?;
                     let ng = (*part_ptr).hdr().ngranules;
-                    let deltas = settled_deltas(
-                        sift_pg_base::pg::held(p.rel),
-                        entry,
-                        p.mr.version,
-                        s.part_gen,
-                        ng,
-                        horizon_u64,
-                    )?;
+                    let deltas = settled_deltas(p.relation(), entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
                     if let Some(deltas) = deltas {
                         cnt = true;
                         for changed in deltas.granules() {

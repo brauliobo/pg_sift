@@ -94,7 +94,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                     range as u32,
                 );
                 let slot = CScopeSlot::new(&*d.cast(), part_id, local_base, ngranules, 0);
-                crate::pg_result((*p_raw).rel, || (*p_raw).add_slot(slot).map(|slot| slot.part.set(part)));
+                crate::pg_result((*p_raw).relation().as_ptr(), || {
+                    (*p_raw).add_slot(slot).map(|slot| slot.part.set(part))
+                });
                 (*p_raw).excl_leaf = fs.excl_leaf;
                 (*p_raw).dim_plan.set(&wb.dim_plan);
                 (*p_raw).build = wb.b.cast();
@@ -316,9 +318,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             fs_dset_filter_meas: fs.spec.dset_filter_meas,
             spec_extra_leaf: spec.extra_leaf,
             fs_extra_leaf: fs.spec.extra_leaf,
-            dims_hold: crate::pg_result_val(((*p_ptr).rel).cast::<sift_abi::HostRel>().as_ref(), || {
-                dims_hold(&*p_ptr, &cfg, &fs.spec)
-            }),
+            dims_hold: crate::pg_result_val((*p_ptr).base_relation(), || dims_hold(&*p_ptr, &cfg, &fs.spec)),
             parts_rows: sift_f2s_parts_rows(&*p_ptr),
             fs_nrows: fs.spec.nrows,
         };

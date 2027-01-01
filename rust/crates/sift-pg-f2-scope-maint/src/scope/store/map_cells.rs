@@ -132,7 +132,7 @@ impl CellBatch<'_> {
         unsafe {
             let mut part = ptr::null_mut();
             sift_pg_over_slot_part(p, s, &mut part)?;
-            let (view, n) = sift_pg_granule_open_cols(sift_pg_base::pg::held(p.rel), part, g, leaves)?;
+            let (view, n) = sift_pg_granule_open_cols(p.relation(), part, g, leaves)?;
             let schema = &*p.f2_store().schema;
             let mut iv: Vec<i64> = Vec::new();
             let mut fv: Vec<f64> = Vec::new();

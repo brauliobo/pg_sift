@@ -47,7 +47,7 @@ pub(crate) unsafe fn cached_slab_cells(
         sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb)?;
         if sref.is_href {
             let tids: Vec<_> = batch.rows.iter().map(|&(_, r)| *a.tid.add(r as usize)).collect();
-            show_heap_rows(&*p.rel, spec, p.snap, &tids, rb.cast())?;
+            show_heap_rows(p.relation(), spec, p.snap, &tids, rb.cast())?;
             let Ok(indices) =
                 sift_f2_scope_store::over_exec::match_cached_slab_tids(&tids, opt_slice((&*rb).tid, (&*rb).n as usize))
             else {
@@ -57,7 +57,7 @@ pub(crate) unsafe fn cached_slab_cells(
                 batch.copy_row(&*rb, row, idx)?;
             }
         } else {
-            show_slab(&*p.rel, sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())?;
+            show_slab(p.relation(), sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())?;
             for &(idx, r) in batch.rows {
                 let raw = *a.row.add(r as usize);
                 if raw >= (&*rb).n as u32 {
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     let mut mask = SiftScopeReadMaskC::default();
     if !p.meta.is_null() {
         unsafe {
-            crate::pg_result(p.rel, || {
+            crate::pg_result(p.relation().as_ptr(), || {
                 sift_pg_w5a_read_mask(p_ptr, p.meta, &scope_key, 1, p.changed, p.nchanged, &span, &mut mask)
             });
         }
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     for s in p.base_slots() {
         if s.part_gen == 0
             || !unsafe { sift_rmask_want_span(&mask, s.base, s.ng) }
-            || !unsafe { crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || slot_dirty(p_ptr, s)) }
+            || !unsafe { crate::pg_result_val(p_ptr.base_relation(), || slot_dirty(p_ptr, s)) }
         {
             continue;
         }
@@ -153,10 +153,10 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     };
     let excl_key = if p.meta_excl_covered { p.excl_leaf } else { -1 };
     let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(p.rel, &mut loc) };
-    let relhash = unsafe { sift_pg_w5a_f2_rel_hash(p.rel) };
+    unsafe { sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc) };
+    let relhash = unsafe { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) };
     let ok = unsafe {
-        crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || -> Result<bool, sift_host::SiftError> {
+        crate::pg_result_val(p.base_relation(), || -> Result<bool, sift_host::SiftError> {
             let mut seen_gens = HashSet::new();
             for i in 0..p.n.get().max(0) as usize {
                 let s = &p.slots()[i];
@@ -288,7 +288,7 @@ pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
             return *dv_sig != 0;
         }
         let snap_xmin = sift_pg_vis_snap_xmin(p.snap);
-        crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+        crate::pg_result_val(p.base_relation(), || {
             let (mut all_settled, mut settled_after) = (snap_xmin != 0, 0u64);
             let mut stamps = Vec::with_capacity(p.n.get().max(1) as usize);
             let mut cd_sig = 0u64;
@@ -381,11 +381,11 @@ pub(crate) unsafe fn live_key(
     let p = p_ptr;
     let sc = p.cfg();
     let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(p.rel, &mut loc) };
+    unsafe { sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc) };
     CSiftLiveCubeKey {
         locator: loc,
         summary: sc.summary,
-        relhash: unsafe { sift_pg_w5a_f2_rel_hash(p.rel) },
+        relhash: unsafe { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) },
         has_relhash: true,
         pad0: [0; 3],
         meta_gen: p.pair_gen,
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
         }
         let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
         let snap = p_ptr.snap;
-        let hit = crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+        let hit = crate::pg_result_val(p_ptr.base_relation(), || {
             sift_scope_live_cube_get(&key, snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(snap), out)
         });
         let Some(has_cube) = hit else {

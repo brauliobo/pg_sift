@@ -37,7 +37,7 @@ unsafe fn for_each_selected_dim(
     let p = p_ptr;
     let sc = p.cfg();
     unsafe {
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.relation().as_ptr(), || {
             for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
                 if ((dim_mask >> d) & 1) == 0 {
                     continue;
@@ -83,7 +83,7 @@ unsafe fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut plan_ptr: *mut CScopeDimPlan = ptr::null_mut();
             {
-                crate::pg_try_fn(p.rel, || {
+                crate::pg_try_fn(p.relation().as_ptr(), || {
                     Phase::CanonPlanOf.visit();
                     let pl = crate::f2::scope::store::common::host_palloc(size_of::<CScopeDimPlan>(), true)?
                         .cast::<CScopeDimPlan>();

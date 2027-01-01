@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_rs_f2b_map_part_code(
     }
     let mut part = ptr::null_mut();
     unsafe { sift_pg_over_slot_part(p_ptr, s, &mut part)? };
-    let (rel, m) = (p_ptr.rel, &*m_ptr);
+    let (rel, m) = (p_ptr.relation().as_ptr(), &*m_ptr);
     let mut code = -1i32;
     unsafe { sift_pg_part_dict_code(sift_pg_base::pg::held(rel), part, key_leaf, m.key.as_ptr().cast(), &mut code)? };
     let slot_u = usize::from(m.slot);

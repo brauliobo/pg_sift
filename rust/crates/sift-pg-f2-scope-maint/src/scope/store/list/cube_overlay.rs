@@ -347,7 +347,8 @@ pub unsafe fn list_cube_overlay(
                                 false
                             } else {
                                 let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
-                                if show_heap_rows(&*p.rel, &p.store().spec, p.snap, &want_tids, rb.cast()).is_err() {
+                                if show_heap_rows(p.relation(), &p.store().spec, p.snap, &want_tids, rb.cast()).is_err()
+                                {
                                     false
                                 } else {
                                     let rb_tid = (&*rb).tid.cast_const();
@@ -373,7 +374,7 @@ pub unsafe fn list_cube_overlay(
                             }
                         } else {
                             let spec = &p.store().spec;
-                            show_slab(&*p.rel, sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())
+                            show_slab(p.relation(), sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())
                                 .is_ok()
                                 && items.iter().all(|&(idx, m, tb)| {
                                     extract_and_add_rowbuf(

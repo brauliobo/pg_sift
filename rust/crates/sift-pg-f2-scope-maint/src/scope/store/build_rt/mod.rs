@@ -480,7 +480,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
                 pad: 0,
             });
         }
-        let rel = p.rel;
+        let rel = p.relation().as_ptr();
         let extra = p.lazy_extra_rows;
         let rows = sift_rs_f2b_sum_part_runs_rows(
             &slots,

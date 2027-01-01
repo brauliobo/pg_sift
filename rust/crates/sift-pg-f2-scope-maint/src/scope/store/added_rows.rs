@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_keyset(
             }
             let mut ok = false;
             sift_pg_f2_key_set_bounds(
-                sift_pg_base::pg::held(p.rel),
+                p.relation(),
                 f.as_ptr().cast(),
                 time_leaf,
                 has_lo,

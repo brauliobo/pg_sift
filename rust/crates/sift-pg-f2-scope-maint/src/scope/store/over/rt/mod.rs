@@ -60,20 +60,14 @@ pub(crate) unsafe fn slot_tix(p_ptr: &CScopeParts, s: &CScopeSlot) -> *mut [u8; 
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx) };
         let (mut raw, mut len) = (ptr::null_mut(), 0u64);
         unsafe {
-            crate::pg_try_fn(p_ptr.rel, || {
-                let rs = sift_pg_w5a_part_read_section(
-                    sift_pg_base::pg::held(p_ptr.rel),
-                    &mut *part,
-                    SEC_TID_INDEX,
-                    &mut raw,
-                    &mut len,
-                );
+            crate::pg_try_fn(p_ptr.relation().as_ptr(), || {
+                let rs = sift_pg_w5a_part_read_section(p_ptr.relation(), &mut *part, SEC_TID_INDEX, &mut raw, &mut len);
                 drop(_mcxt);
                 rs?;
                 let phdr = &(*part).hdr();
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
                     return sift_pg_w5a_seg_corrupt(
-                        p_ptr.rel,
+                        p_ptr.relation().as_ptr(),
                         phdr.part_gen,
                         c"The part has no usable TID index.".as_ptr(),
                     );
@@ -101,9 +95,9 @@ pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_vo
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
             unsafe {
-                crate::pg_try_fn(p.rel, || {
+                crate::pg_try_fn(p.relation().as_ptr(), || {
                     sift_pg_w5a_pending_dead_head(
-                        p.rel,
+                        p.relation().as_ptr(),
                         s.part_id,
                         (*p.tails.add(k)).pd_head,
                         p.snap,
@@ -122,7 +116,7 @@ pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_vo
         }
         s.px.set(
             unsafe {
-                crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+                crate::pg_result_val(p_ptr.base_relation(), || {
                     sift_rs_f2b_slot_pending(p_ptr, s, (*px_part.add(k)).cast())
                 })
             }
@@ -151,18 +145,18 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
     let mut vers: *mut [u32; 2] = ptr::null_mut();
     let px = s.px.get();
     unsafe {
-        crate::pg_try_fn(p.rel, || {
+        crate::pg_try_fn(p.relation().as_ptr(), || {
             if !px.is_null() {
                 let gm = sift_f2s_slot_gran_map(p_ptr, s, g);
                 let hit = gm.is_some_and(GranuleDeltas::moves_rows)
                     || sift_rs_f2b_px_may_hit(p_ptr, s, g, slot_tix(p_ptr, s).add(g as usize).cast())?;
                 if hit {
                     let gm = gm.map_or(ptr::null(), GranuleDeltas::as_ptr);
-                    sift_pg_w5a_cdi_read_tids(p.rel, part, dir, g, gm, &mut tids)?;
+                    sift_pg_w5a_cdi_read_tids(p.relation().as_ptr(), part, dir, g, gm, &mut tids)?;
                 }
             }
             if !sift_pg_w5a_vis_granule_inserts_settled(&*(&raw const s.d).cast(), &*dir.add(g as usize).cast(), xmin) {
-                return sift_pg_w5a_part_read_vers(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, dir, g, &mut vers);
+                return sift_pg_w5a_part_read_vers(p.base_relation(), part, dir, g, &mut vers);
             }
             Ok(())
         });
@@ -210,7 +204,7 @@ pub(crate) unsafe fn sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *
         let sc = p.cfg();
         let mut a: *mut CScopeRowSet = ptr::null_mut();
         {
-            pg_rs_call(p.rel, |eb| {
+            pg_rs_call(p.relation().as_ptr(), |eb| {
                 a = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeRowSet>(), true, eb).cast();
                 if a.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             });
@@ -308,9 +302,7 @@ pub(crate) unsafe fn sift_f2s_added_rows(
                 continue;
             }
             let keeps = |test: &ScopePredicate| {
-                crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
-                    test.keeps_buffered(p, ptr::from_ref(rb).cast(), r)
-                })
+                crate::pg_result_val(p.base_relation(), || test.keeps_buffered(p, ptr::from_ref(rb).cast(), r))
             };
             if !p.predicate().is_none_or(keeps) {
                 continue;
@@ -381,7 +373,7 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: &CScopeParts, a_ptr: &mut CSc
         } else {
             0
         };
-        crate::pg_result(p_ptr.rel, || {
+        crate::pg_result(p_ptr.relation().as_ptr(), || {
             sift_rs_f2b_rowset_finish_cols(a, sc.nrings.max(0) as u32, sc.shape.ndims, sc.shape.nmeas, dset_p1)?;
             sift_rs_f2b_rowset_index(p_ptr, a)
         });
@@ -428,7 +420,7 @@ pub(crate) unsafe fn sift_f2s_added_cube(
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
     unsafe {
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.relation().as_ptr(), || {
             let mut k = CSiftF2sSink::single(out, p.cfg())?;
             sift_rs_f2b_rowset_sink(p, &*p.added.get().cast(), scope_key, span, &mut k)
         });
@@ -469,7 +461,9 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
             n += 1;
         }
         if n > 1 {
-            crate::pg_result(p.rel, || sift_pg_w5a_tier_host_prime(p.rel, parts.as_ptr(), n as i32));
+            crate::pg_result(p.relation().as_ptr(), || {
+                sift_pg_w5a_tier_host_prime(p.relation().as_ptr(), parts.as_ptr(), n as i32)
+            });
         }
     }
 }

@@ -142,7 +142,7 @@ pub(crate) unsafe fn load_partition(
         *p.lazy_loaded.add(mri as usize) = true;
         let (mut pts, mut np) = (ptr::null_mut(), 0i32);
         let entry = p.mr.entries.add(mri as usize);
-        sift_pg_manifest_read_parts(p.rel.cast::<sift_abi::HostRel>().as_ref(), entry, &mut pts, &mut np)?;
+        sift_pg_manifest_read_parts(p.base_relation(), entry, &mut pts, &mut np)?;
         let mut pdm = CGenMap::new(np.max(1) as u32)?;
         let pts_s = sift_pg_base::guard::opt_slice(pts, np.max(0) as usize);
         for j in 0..np.max(0) as usize {

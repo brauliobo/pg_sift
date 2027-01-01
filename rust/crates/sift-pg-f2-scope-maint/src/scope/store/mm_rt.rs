@@ -297,7 +297,7 @@ pub(crate) unsafe fn scan_map_granules(
     mut on_granule: impl FnMut(&[CSiftStrCell]) -> bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let rel = p_ptr.rel;
+        let rel = p_ptr.relation().as_ptr();
         for_each_map_granule(s, part_ptr, pr, k, c"sift map complete granule".as_ptr(), |g, want| {
             let (mut ne, mut ks) = (0u32, ptr::null_mut());
             sift_f2b_hook_mm_granule_elems(

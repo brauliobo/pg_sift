@@ -80,7 +80,7 @@ impl CScopeParts {
         p.need = crate::f2::cube::delta::need_all_mask();
         p.cap = nparts;
         p.cx = unsafe { sift_pg_mcxt_of(raw) };
-        p.rel = rel.as_ptr();
+        unsafe { p.bind_relation(rel) };
         p.heap = heap.as_ptr();
         unsafe { p.bind(store, sc) };
         p.snap = snap.as_ptr();
@@ -109,21 +109,18 @@ pub(crate) unsafe fn parts_new(
 pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
     unsafe {
         if p.pm.get().is_null() && p.pair_gen != 0 {
-            p.pm.set(
-                crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || super::pairs_rt::object_pairs(p))
-                    .cast(),
-            );
+            p.pm.set(crate::pg_result_val(p.base_relation(), || super::pairs_rt::object_pairs(p)).cast());
         }
         if p.pm.get().is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             let sc = p.cfg();
-            let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
+            let owner = p.owner();
             let mut out_pm = ptr::null_mut();
             {
-                crate::pg_try_fn(p.rel, || {
+                crate::pg_try_fn(p.relation().as_ptr(), || {
                     let latest = if p.snap.is_null() { Some(RegisteredSnap::latest()?) } else { None };
                     let snap = latest.as_ref().map_or(p.snap, |snap| snap.as_ptr());
-                    out_pm = load_pairs(&*p.heap, &*owner.cast(), sc, snap, p.km, false)?;
+                    out_pm = load_pairs(&*p.heap, owner, sc, snap, p.km, false)?;
                     Ok(())
                 });
                 drop(_mcxt);
@@ -237,7 +234,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
         }
         if (need & SIFT_F2S_NEED_MEAS) != 0 {
             let mm = CSiftMeasMask { w: mask.map_mask.w };
-            crate::pg_try_fn(p_ptr.rel, || sift_rs_f2b_maps_want(p_ptr, s, mm, want));
+            crate::pg_try_fn(p_ptr.relation().as_ptr(), || sift_rs_f2b_maps_want(p_ptr, s, mm, want));
             sift_f2s_lists_want(p_ptr, s, mm, want);
         }
     }
@@ -363,7 +360,7 @@ pub(crate) unsafe fn decode_sel(
             let mut enl = ptr::null();
             let _ = col_ints(&gv.v, excl_phys, sel, &mut enl);
             let mut ex: *mut u8 = ptr::null_mut();
-            pg_rs_call(p.rel, |eb| {
+            pg_rs_call(p.relation().as_ptr(), |eb| {
                 ex = crate::f2::scope::store::common::host_alloc_cur(sel.n.max(1) as usize, false, eb).cast();
                 if ex.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             });
@@ -373,12 +370,12 @@ pub(crate) unsafe fn decode_sel(
             let mut mn = false;
             sift_pg_w5a_col_map_info(s.map.get(), p.excl_leaf, ptr::null_mut(), ptr::null_mut(), &mut mn);
             if !mn {
-                mark_all_excluded(sift_pg_base::pg::held(p.rel), sel.n.max(1) as usize, r);
+                mark_all_excluded(p.relation(), sel.n.max(1) as usize, r);
             }
         }
-        crate::pg_try_fn(p.rel, || sift_rs_f2b_exclude_absorbed(p, s, g, rows, sel.n, r));
+        crate::pg_try_fn(p.relation().as_ptr(), || sift_rs_f2b_exclude_absorbed(p, s, g, rows, sel.n, r));
         let rows_left = p.predicate().is_none_or(|predicate| {
-            crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            crate::pg_result_val(p.base_relation(), || {
                 predicate.filter(p, s, &gv.v, rows, sel.n as usize, &mut r.excluded)
             })
         });
@@ -444,7 +441,7 @@ pub(crate) unsafe fn decode_sel(
                 };
                 if ((*chunks_hdr.add((phys + 1) as usize)).flags & SIFT_CHUNK_HAS_OVERFLOW) != 0 {
                     let mut un: *mut u8 = ptr::null_mut();
-                    crate::pg_try_fn(p.rel, || {
+                    crate::pg_try_fn(p.relation().as_ptr(), || {
                         let mut tag = vec![0u8; gv.gd.nrows.max(1) as usize];
                         un = crate::f2::scope::store::common::host_palloc(sel.n.max(1) as usize, false)?.cast();
                         if un.is_null() {
@@ -465,7 +462,7 @@ pub(crate) unsafe fn decode_sel(
             sift_f2s_patch_counted(p, s, g, rows, sel.n, meas_mm, r);
             let map_mm = CSiftMeasMask { w: mask.map_mask.w };
             if map_mm.any() {
-                crate::pg_try_fn(p.rel, || sift_rs_f2b_maps_decode(p, s, &gv.v, rows, map_mm, r));
+                crate::pg_try_fn(p.relation().as_ptr(), || sift_rs_f2b_maps_decode(p, s, &gv.v, rows, map_mm, r));
                 sift_f2s_lists_decode(p, s, &gv.v, rows, map_mm, r);
             }
         }
@@ -537,7 +534,7 @@ pub(crate) unsafe fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bo
     unsafe {
         let pm = parts_pairs(p);
         let mut owns = false;
-        crate::pg_result(p.rel, || sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns));
+        crate::pg_result(p.relation().as_ptr(), || sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns));
         owns
     }
 }
@@ -557,7 +554,7 @@ pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
                 keys,
             );
         }
-        crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+        crate::pg_result_val(p.base_relation(), || {
             let mut it: SiftScopeOwnersC = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_rs_f2a_spm_owners(&*pm_ptr, member, &mut it)?;
             if it.end - it.pos > keys.len() as u64 {

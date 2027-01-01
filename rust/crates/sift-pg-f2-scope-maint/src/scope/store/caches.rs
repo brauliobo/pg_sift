@@ -217,7 +217,7 @@ pub(crate) unsafe fn tid_granules(
 ) -> Result<Option<core::ptr::NonNull<[u32]>>, sift_host::SiftError> {
     unsafe {
         let mut locator = CRelFileLocator::default();
-        crate::scope::store::types::sift_pg_rel_locator_copy(p.rel, &mut locator);
+        crate::scope::store::types::sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut locator);
         let part_gen = s.part_gen;
         tids.sort_unstable();
         tids.dedup();

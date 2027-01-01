@@ -27,7 +27,7 @@ pub(super) use sift_abi::format::SIFT_ZONE_NONE;
 use sift_host::SiftError;
 pub(super) unsafe fn with_reset_gcx<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
     unsafe {
-        let gcx = crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || p.granule_cx());
+        let gcx = crate::pg_result_val(p.base_relation(), || p.granule_cx());
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         f()
     }

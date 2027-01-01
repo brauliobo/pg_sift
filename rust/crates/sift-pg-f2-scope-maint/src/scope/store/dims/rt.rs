@@ -132,7 +132,7 @@ impl<'a> DimReader<'a> {
             let (mut gd, mut rec) = (CSiftGranuleDesc::default(), ptr::null_mut());
             sift_pg_w4_slot_granule_cols(&*p_ptr, s, g, want.as_ptr(), &mut gd, &mut rec)?;
             let mut gv: CGranuleView = FromZeros::new_zeroed();
-            sift_pg_w4_granule_open_part((*p_ptr).rel, part, rec, gd.data_len, &gd, &mut gv)?;
+            sift_pg_w4_granule_open_part((*p_ptr).relation().as_ptr(), part, rec, gd.data_len, &gd, &mut gv)?;
             let nr = gd.nrows.max(1) as usize;
             let mut iv = vec![0i64; nr];
             let mut nl = vec![false; nr];
@@ -180,7 +180,7 @@ impl DimStrRows<Strings> for DimReader<'_> {
                 Phase::StrDimScan.visit();
             }
             let mut dict = ptr::null();
-            sift_pg_part_dict_load(p.rel.as_ref(), part, self.phys, &mut dict)?;
+            sift_pg_part_dict_load(p.base_relation(), part, self.phys, &mut dict)?;
             if !is_child && let Some(d) = dict.as_ref() {
                 self.dict = Some(core::ptr::NonNull::from(d));
                 return Ok(DimPart::Dictionary { len: d.n });
@@ -236,7 +236,7 @@ impl DimStrRows<Strings> for DimReader<'_> {
         unsafe { sift_pg_w4_slot_granule_cols(p, s, g, want.as_ptr(), &mut gd, &mut rec)? };
         let mut gv: CGranuleView = FromZeros::new_zeroed();
         unsafe {
-            sift_pg_w4_granule_open_part(p.rel, part, rec, gd.data_len, &gd, &mut gv)?;
+            sift_pg_w4_granule_open_part(p.relation().as_ptr(), part, rec, gd.data_len, &gd, &mut gv)?;
         }
         let mut nc = u32::from(gd.nrows);
         if self.pphys >= 0 {
@@ -268,7 +268,7 @@ impl DimStrRows<Strings> for DimReader<'_> {
 pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
-        crate::pg_try_fn(p.rel, || {
+        crate::pg_try_fn(p.relation().as_ptr(), || {
             for i in 0..p.n.get().max(0) as usize {
                 let s = &p.slots()[i];
                 let mut phys = -1i32;
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p: &CScopeParts, leaf: i3
             return false;
         }
         let (mut nr, mut zf) = (Vec::with_capacity(total as usize), Vec::with_capacity(total as usize));
-        crate::pg_try_fn(p.rel, || {
+        crate::pg_try_fn(p.relation().as_ptr(), || {
             for i in 0..p.n.get().max(0) as usize {
                 let s = &p.slots()[i];
                 let mut gd_arr = ptr::null();
