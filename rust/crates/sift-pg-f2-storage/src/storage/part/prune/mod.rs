@@ -330,7 +330,10 @@ pub fn sift_f2_key_partitions(entries: &[CSiftPartitionEntry], range: Option<&CF
     sift_f2_manifest::partdir::leaf_search(entries, &rr.lo) as c_int
 }
 pub fn sift_f2_key_range_meets(d: &CSiftPartDesc, k: &CF2KeyRange) -> bool {
-    !(k.has_lo && &d.key_hi[..] < &k.lo[..]) && !(k.has_hi && &d.key_lo[..] >= &k.hi[..])
+    range_meets(&d.key_lo, &d.key_hi, k)
+}
+fn range_meets(lo: &[u8], hi: &[u8], k: &CF2KeyRange) -> bool {
+    !(k.has_lo && hi < &k.lo[..]) && !(k.has_hi && lo >= &k.hi[..])
 }
 fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
     let mut hi = [0u8; SIFT_BOUND_BYTES];
@@ -402,24 +405,41 @@ pub fn sift_f2_entry_overlaps(e: &CSiftPartitionEntry, ks: &CF2KeySet) -> bool {
     overlaps && (ks.trusted_gen != 0 || key_bounds_overlap(&e.key_lo, &e.key_hi, ks))
 }
 pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const CSiftPartDesc, ks: *const CF2KeySet) -> bool {
-    unsafe {
-        let (ksr, dr) = (&*ks, &*d);
-        if dr.part_gen < ksr.trusted_gen {
-            return true;
-        }
-        if ksr.n_in_vals > 0 {
-            let vals = sift_pg_base::guard::opt_slice(ksr.extra.in_vals, ksr.n_in_vals as usize);
-            return part_meets_list(&dr.key_lo, &dr.key_hi, vals, ksr.flags)
-                && key_bounds_overlap(&dr.key_lo, &dr.key_hi, ksr);
-        }
-        for i in 0..(ksr.n.max(0) as usize) {
-            let kr = key_range_at(ksr, i);
-            if sift_f2_key_range_meets(dr, kr) {
-                return key_bounds_overlap(&dr.key_lo, &dr.key_hi, ksr);
-            }
-        }
-        false
+    let (d, ks) = unsafe { (&*d, &*ks) };
+    d.part_gen < ks.trusted_gen || bounds_meet_keys(&d.key_lo, &d.key_hi, ks)
+}
+fn bounds_meet_keys(lo: &[u8], hi: &[u8], ks: &CF2KeySet) -> bool {
+    let meets = if ks.n_in_vals > 0 {
+        let vals = unsafe { sift_pg_base::guard::opt_slice(ks.extra.in_vals, ks.n_in_vals as usize) };
+        part_meets_list(lo, hi, vals, ks.flags)
+    } else {
+        (0..ks.n.max(0) as usize).any(|i| range_meets(lo, hi, key_range_at(ks, i)))
+    };
+    meets && key_bounds_overlap(lo, hi, ks)
+}
+pub(crate) fn entry_meets_keys(entry: Option<&CSiftPartitionEntry>, keys: Option<&CF2KeySet>) -> bool {
+    let (Some(e), Some(ks)) = (entry, keys) else { return false };
+    if !sift_f2_entry_overlaps(e, ks) {
+        return false;
     }
+    if ks.n_in_vals == 0 && ks.n <= 1 {
+        return true;
+    }
+    if e.key_hi.iter().any(|&byte| byte != 0) {
+        return bounds_meet_keys(&e.key_lo, &e.key_hi, ks);
+    }
+    if ks.n_in_vals > 0 {
+        return bounds_meet_keys(&e.key_lo, &[0xff; SIFT_BOUND_BYTES], ks);
+    }
+    (0..ks.n.max(0) as usize).any(|i| {
+        let r = key_range_at(ks, i);
+        sift_f2_manifest::bounds::bound_overlaps(
+            &e.key_lo,
+            &e.key_hi,
+            r.has_lo.then_some(&r.lo),
+            r.has_hi.then_some(&r.hi),
+        )
+    })
 }
 pub mod time_bounds;
 pub use time_bounds as ext;

@@ -3,7 +3,6 @@ use super::{
     CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS, SIFT_EL_REJECTED_GRANULES_SKIPPED,
     ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl, fill_scan_tidvec, raise_at_impl,
 };
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{sift_pg_sf_quals_read, sift_pg_sf_stat_op};
 use crate::scan::fill::scan::filter::{cut_equi_filter_impl, pipe_raise_row_impl};
 use crate::views::ColumnViews;
@@ -17,27 +16,28 @@ use sift_f2_agg::scan::fill_engine::{
 use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_host::SiftError;
 use sift_pg_agg_exec::filter_eval::FilterBatch;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
 #[inline]
-unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: &mut CAggScan<'_>) -> Result<(), SiftError> {
-    sift_pg_base::pg::error::pg_try(|eb| unsafe { leaf::preaggregate::agg_bq_filter(bq, (&raw mut s.bs).cast(), eb) })
+unsafe fn bq_filter_batch(bq: &sift_abi::handles::SiftAggBoolQual, s: &mut CAggScan<'_>) -> Result<(), SiftError> {
+    sift_pg_base::pg::error::pg_try(|eb| unsafe {
+        leaf::preaggregate::agg_bq_filter(bq.as_ptr().cast(), (&raw mut s.bs).cast(), eb)
+    })
 }
 unsafe fn fill_stage_cols(
     sr: &mut CAggScan<'_>,
     stage: u8,
     views: ColumnViews<'_>,
-    tid: *const u64,
-    score: *const f32,
+    tid: &[u64],
+    score: &[f32],
     part_gen: u64,
     off: c_int,
     n: c_int,
-    mask: *const u64,
+    mask: &[u64],
     active: c_int,
-    raises: &mut *mut *mut u64,
+    raises: &mut Vec<super::RaiseMask>,
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = sr.cols.len();
@@ -62,21 +62,22 @@ unsafe fn fill_stage_cols(
         Ok(())
     }
 }
-unsafe fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: *const *mut u64) -> Result<(), SiftError> {
+unsafe fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: &mut [super::RaiseMask]) -> Result<(), SiftError> {
     unsafe {
         let all = sr.bs;
         let res = (|| -> Result<(), SiftError> {
-            let bq = opt_ptr(sr.bq).cast::<core::ffi::c_void>();
-            if !bq.is_null() {
+            let bq = sr.bq;
+            if let Some(bq) = bq {
                 bq_filter_batch(bq, sr)?;
             }
             derive_columns_impl(sr)?;
             let spec = &*sr.spec;
-            let fvecs = sr.filter_vectors(spec.filter_vec());
+            let fvecs = sr.argvec.get(spec.filter_vec()..).unwrap_or_default();
             let cols = &*sr.cols;
             let filters = FilterBatch::new(&sr.gate_clause, fvecs, &sr.bs);
-            for (&rk, c) in opt_slice(raises, cols.len()).iter().zip(cols) {
-                if rk.is_null() || !col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype) {
+            for (rk, c) in raises.iter_mut().zip(cols) {
+                let Some(rk) = rk else { continue };
+                if !col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype) {
                     continue;
                 }
                 let mut keep = filters.union_rows(c.gates, sr.batch_filter_all_true)?;
@@ -93,7 +94,7 @@ unsafe fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: *const *mut u64) -> Re
                         }
                     }
                 }
-                for (rw, kw) in opt_slice_mut(rk, VEC_WORDS).iter_mut().zip(keep) {
+                for (rw, kw) in rk.iter_mut().zip(keep) {
                     *rw &= kw;
                 }
             }
@@ -106,7 +107,7 @@ unsafe fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: *const *mut u64) -> Re
 pub(crate) unsafe fn pipe_raises_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     rr: &CAggRaises,
     off: c_int,
     n: c_int,
@@ -143,8 +144,8 @@ pub(crate) unsafe fn pipe_raises_impl(
 pub(crate) unsafe fn fold_prepare_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
-    score: *const f32,
-    tid: *const u64,
+    score: &[f32],
+    tid: &[u64],
     part_gen: u64,
     off: c_int,
     n: c_int,
@@ -154,33 +155,24 @@ pub(crate) unsafe fn fold_prepare_impl(
     }
     let nu = n as usize;
     unsafe {
-        let mut raises: *mut *mut u64 = ptr::null_mut();
+        let mut raises = Vec::new();
         if let Some(cx) = &mut sr.batch_cx {
             cx.reset()?;
         }
         sr.read_again.fill(0);
         sr.doc_cache = Default::default();
-        let (mut uncast_bs, mut join_filled, bq_uncast, bq, pipe, emit, rows, spec_ptr, has_gated_args, ncols) = (
-            sr.bs,
-            false,
-            opt_ptr(sr.bq_uncast).cast::<core::ffi::c_void>(),
-            opt_ptr(sr.bq).cast::<core::ffi::c_void>(),
-            sr.pipe_ptr().cast::<core::ffi::c_void>(),
-            sr.emit,
-            opt_ptr(sr.rows),
-            sr.spec,
-            sr.has_gated_args,
-            sr.cols.len(),
-        );
+        let (mut uncast_bs, mut join_filled, bq_uncast, bq, pipe, emit, rows, spec_ptr, has_gated_args, ncols) =
+            (sr.bs, false, sr.bq_uncast, sr.bq, sr.pipe, sr.emit, sr.rows, sr.spec, sr.has_gated_args, sr.cols.len());
         let finish_rereads = |sc: &CAggScan<'_>| {
             let cnt = popcount_mask_rows(&sc.read_again, nu);
-            (&mut *sc.stats_ptr()).heap_reread_rows += cnt;
+            (&mut *sc.stats.as_ptr()).heap_reread_rows += cnt;
         };
-        let run_stage = |s: &mut CAggScan<'_>, stage: u8, raises_ptr: &mut *mut *mut u64| -> Result<(), SiftError> {
-            let (bm, ba) = (s.bs.mask.as_ptr(), c_int::from(s.bs.n_active));
-            fill_stage_cols(s, stage, views, tid, score, part_gen, off, n, bm, ba, raises_ptr)
-        };
-        if !bq_uncast.is_null() {
+        let run_stage =
+            |s: &mut CAggScan<'_>, stage: u8, raises_ptr: &mut Vec<super::RaiseMask>| -> Result<(), SiftError> {
+                let (bm, ba) = (s.bs.mask, c_int::from(s.bs.n_active));
+                fill_stage_cols(s, stage, views, tid, score, part_gen, off, n, &bm, ba, raises_ptr)
+            };
+        if let Some(bq_uncast) = bq_uncast {
             run_stage(sr, SAGG_STAGE_UNCAST_WHERE, &mut raises)?;
             bq_filter_batch(bq_uncast, sr)?;
             uncast_bs = sr.bs;
@@ -190,9 +182,9 @@ pub(crate) unsafe fn fold_prepare_impl(
                 return Ok(false);
             }
         }
-        let cut_equi = !bq.is_null() && !pipe.is_null() && spec_ptr.ext.as_ref().is_some_and(|ex| ex.cut_equi_only);
+        let cut_equi = bq.is_some() && pipe.is_some() && spec_ptr.ext.as_ref().is_some_and(|ex| ex.cut_equi_only);
         if cut_equi {
-            if bq_uncast.is_null() {
+            if bq_uncast.is_none() {
                 run_stage(sr, SAGG_STAGE_UNCAST_WHERE, &mut raises)?;
             }
             run_stage(sr, SAGG_STAGE_JOIN, &mut raises)?;
@@ -204,29 +196,24 @@ pub(crate) unsafe fn fold_prepare_impl(
             }
             uncast_bs = sr.bs;
         }
-        if !bq.is_null() {
+        if let Some(bq) = bq {
             run_stage(sr, SAGG_STAGE_WHERE, &mut raises)?;
             bq_filter_batch(bq, sr)?;
             if sr.bs.n_active == 0 {
-                if !raises.is_null() {
+                if !raises.is_empty() {
                     let mut rr = CAggRaises {
                         cols: raises,
-                        _pad0: [0; 56],
                         kept: sr.bs,
                         uncast: uncast_bs,
                         rows: [0; VEC_WORDS],
                         r#where: [0; VEC_WORDS],
                     };
-                    let raises_s = opt_slice(raises, ncols);
+                    let raises_s = &rr.cols;
                     let cols = &*sr.cols;
                     aggregate_raise_masks(nu, ncols, true, &mut rr.rows, None, |k| {
-                        let rk = raises_s[k];
-                        if rk.is_null() {
-                            return None;
-                        }
+                        let rm = *raises_s[k].as_deref()?;
                         let is_w = sift_pg_sf_quals_read(sr, &cols[k]);
-                        let mut rm = [0u64; VEC_WORDS];
-                        rm.copy_from_slice(opt_slice(rk, VEC_WORDS));
+
                         Some((is_w, rm, uncast_bs.mask))
                     });
                     if let Some(row_i) = first_set_row(&rr.rows, nu) {
@@ -249,7 +236,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                 if drv > 0 {
                     sift_pg_base::pg::error::pg_try(|eb| {
                         leaf::preaggregate::agg_derived_eval(
-                            sr.derived.slot((drv - 1) as usize).cast(),
+                            sr.derived.as_ptr().cast_mut().add((drv - 1) as usize).cast(),
                             (&raw mut sr.bs).cast(),
                             eb,
                         )
@@ -265,17 +252,21 @@ pub(crate) unsafe fn fold_prepare_impl(
                     continue;
                 }
                 if gates != 0 && !ungated {
-                    let gated = FilterBatch::new(&sr.gate_clause, sr.filter_vectors(spec.filter_vec()), &sr.bs)
-                        .union_rows(gates, sr.batch_filter_all_true)?;
+                    let gated = FilterBatch::new(
+                        &sr.gate_clause,
+                        sr.argvec.get(spec.filter_vec()..).unwrap_or_default(),
+                        &sr.bs,
+                    )
+                    .union_rows(gates, sr.batch_filter_all_true)?;
                     let gcnt = popcount_mask_rows(&gated, nu) as u32;
                     if gcnt == 0 {
                         sift_pg_sf_stat_op(0, SIFT_EL_FILTER_GATED_SKIPS, 1, 0);
-                        let cx = sr.cx_ptr();
+                        let cx = sr.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr());
                         let cr = &mut sr.cols[i];
                         let buf = ensure_col_buf(McxtRef::from_raw(cx), cr)?;
                         cr.valid.fill(0);
                         cr.vec = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
-                            data: buf.cast(),
+                            data: buf.as_ptr().cast(),
                             valid: cr.valid.as_mut_ptr(),
                             nan: ptr::null(),
                             all_valid: false,
@@ -286,7 +277,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                         })?;
                         continue;
                     }
-                    ensure_col_leaves_impl(sr, i as i32, gated.as_ptr(), true)?;
+                    ensure_col_leaves_impl(sr, i as i32, &gated, true)?;
                     fill_one_col_impl(
                         sr,
                         i as i32,
@@ -296,47 +287,42 @@ pub(crate) unsafe fn fold_prepare_impl(
                         part_gen,
                         off,
                         n,
-                        gated.as_ptr(),
+                        &gated,
                         gcnt as i32,
                         &mut raises,
                     )?;
                 } else {
-                    let (bm, ba) = (sr.bs.mask.as_ptr(), c_int::from(sr.bs.n_active));
-                    ensure_col_leaves_impl(sr, i as i32, bm, true)?;
-                    fill_one_col_impl(sr, i as i32, views, tid, score, part_gen, off, n, bm, ba, &mut raises)?;
+                    let (bm, ba) = (sr.bs.mask, c_int::from(sr.bs.n_active));
+                    ensure_col_leaves_impl(sr, i as i32, &bm, true)?;
+                    fill_one_col_impl(sr, i as i32, views, tid, score, part_gen, off, n, &bm, ba, &mut raises)?;
                 }
             }
         } else {
             run_stage(sr, SAGG_STAGE_ARG, &mut raises)?;
         }
-        if !raises.is_null() {
-            if (pipe.is_null() || emit.is_some()) && !sr.gate_clause.is_empty() {
-                gate_raises_impl(sr, raises)?;
+        if !raises.is_empty() {
+            if (pipe.is_none() || emit.is_some()) && !sr.gate_clause.is_empty() {
+                gate_raises_impl(sr, &mut raises)?;
             }
             let mut rr = CAggRaises {
                 cols: raises,
-                _pad0: [0; 56],
                 kept: sr.bs,
                 uncast: uncast_bs,
                 rows: [0; VEC_WORDS],
                 r#where: [0; VEC_WORDS],
             };
             let (kept_mask, uncast_mask) = (rr.kept.mask, rr.uncast.mask);
-            let raises_s = opt_slice(raises, ncols);
+            let raises_s = &rr.cols;
             let cols = &*sr.cols;
             aggregate_raise_masks(nu, ncols, false, &mut rr.rows, Some(&mut rr.r#where), |k| {
-                let rk = raises_s[k];
-                if rk.is_null() {
-                    return None;
-                }
-                let is_w = !bq.is_null() && sift_pg_sf_quals_read(sr, &cols[k]);
-                let mut rm = [0u64; VEC_WORDS];
-                rm.copy_from_slice(opt_slice(rk, VEC_WORDS));
-                let cm = if bq.is_null() || is_w { uncast_mask } else { kept_mask };
+                let rm = *raises_s[k].as_deref()?;
+                let is_w = bq.is_some() && sift_pg_sf_quals_read(sr, &cols[k]);
+
+                let cm = if bq.is_none() || is_w { uncast_mask } else { kept_mask };
                 Some((is_w, rm, cm))
             });
-            if !pipe.is_null() && emit.is_none() {
-                if !rows.is_null() {
+            if pipe.is_some() && emit.is_none() {
+                if rows.is_some() {
                     fill_scan_tidvec(sr, tid, off as usize, nu)?;
                 }
                 pipe_raises_impl(sr, views, tid, &rr, off, n)?;

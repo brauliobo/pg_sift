@@ -1,9 +1,8 @@
 use crate::leaf::pg_context::{sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux};
 use crate::leaf::pg_req::{
     cbs_ext, cbs_main, expr, f2_rel_close, f2_rel_open, scan, sift_f2as_answered, sift_f2as_lookup, sift_f2as_prune,
-    sift_f2as_scan_span, sift_f2as_scan_stat, sift_f2as_unit,
+    sift_f2as_scan_span, sift_f2as_scan_stat,
 };
-use crate::scan::fill::opt_ptr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -12,7 +11,6 @@ use sift_pg_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_view;
 
@@ -62,31 +60,6 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
         }
         r_ptr2.cast()
     }
-}
-pub unsafe fn sift_f2as_pg_frontier_unit_call(
-    fn_cb: *const c_void,
-    s: *mut c_void,
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    d: *const CSiftPartDesc,
-    px: *const sift_abi::HostPendingIndex,
-    tv: *const CSiftPartTailView,
-    mver: u64,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut request = expr::F2AsUnit {
-        callback: crate::common::host_arg(fn_cb),
-        scan: s.cast(),
-        relation: rel.cast(),
-        entry: crate::common::host_arg(e),
-        descriptor: crate::common::host_arg(d),
-        pending: crate::common::host_arg(px),
-        tail: crate::common::host_arg(tv),
-        manifest_version: mver,
-        argument: arg,
-    };
-    unsafe { sift_f2as_unit(&mut request, err) }
 }
 pub unsafe fn sift_f2as_pg_frontier_scan_span(
     rel: *mut HostRel,
@@ -380,7 +353,8 @@ pub(crate) unsafe fn begin_index_morsel(
 ) {
     unsafe {
         let sr = &*s;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cx_ptr());
+        let _old_mcxt =
+            sift_pg_base::pg::PgMcxtGuard::switch(sr.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()));
         let mut index = ptr::null_mut();
         if lookup.is_null() {
             let _ = scan::sift_pg_f2scan_f2_staged_index(staged.cast_mut(), &mut index, nstaged as c_int, err);
@@ -389,10 +363,10 @@ pub(crate) unsafe fn begin_index_morsel(
         }
         if !err.as_ref().is_some_and(|e| e.status != 0) {
             let status = scan::sift_pg_f2scan_f2_scan_morsel_begin(
-                opt_ptr(sr.scan),
+                sr.scan.map_or(core::ptr::null_mut(), |h| h.as_ptr()),
                 cbs_main()[2].cast(),
                 s.cast(),
-                sr.leaves.slot(0),
+                sr.leaves.as_ptr().cast_mut(),
                 index,
                 sr.leaves.count(),
                 err,

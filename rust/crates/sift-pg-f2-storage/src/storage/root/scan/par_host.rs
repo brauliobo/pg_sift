@@ -580,10 +580,16 @@ pub(super) unsafe fn par_plan_stream_rs(
             min_bytes,
             emit,
             Some(|e: &SiftPartitionEntry| {
-                Ok((crate::host::bindings().agg.sift_f2_entry_meets_keys)(ptr::from_ref(e).cast(), keys.cast()))
+                Ok(crate::storage::part::prune::entry_meets_keys(
+                    ptr::from_ref(e).cast::<crate::storage::abi::structs::CSiftPartitionEntry>().as_ref(),
+                    keys.cast::<crate::storage::part::prune::CF2KeySet>().as_ref(),
+                ))
             }),
             |stream, e, tv, ver, d| {
-                if !(crate::host::bindings().agg.sift_f2_entry_meets_keys)(ptr::from_ref(e).cast(), keys.cast()) {
+                if !crate::storage::part::prune::entry_meets_keys(
+                    ptr::from_ref(e).cast::<crate::storage::abi::structs::CSiftPartitionEntry>().as_ref(),
+                    keys.cast::<crate::storage::part::prune::CF2KeySet>().as_ref(),
+                ) {
                     return Ok(());
                 }
                 let cd_fl = if tv.has_col_delta { tv.col_delta.flags } else { 0 };

@@ -60,7 +60,7 @@ unsafe fn f2as_range_col(
     n: *const c_void,
 ) -> Result<*const CColDef, SiftError> {
     unsafe {
-        let nr = crate::scan::zones_dyn::read_node(crate::common::host_arg(n))?;
+        let nr = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(n).as_ref())?;
         if nr.kind != 3 {
             return Ok(ptr::null());
         }
@@ -101,7 +101,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
     out_ref: &mut CSiftColPrune,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let qr = crate::scan::zones_dyn::read_node(crate::common::host_arg(q))?;
+        let qr = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(q).as_ref())?;
         if qr.kind == 1 {
             let args = qr.arguments;
             if sift_r3_pg_list_len(args.cast::<sift_abi::PgList>().as_ref()) != 2 {
@@ -110,7 +110,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             let mut opno = qr.identifier;
             let mut arg = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 0);
             let mut c = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 1);
-            let mut ar = crate::scan::zones_dyn::read_node(arg.cast())?;
+            let mut ar = crate::scan::zones_dyn::read_node(arg.cast::<sift_abi::PgNode>().as_ref())?;
             if ar.kind == 4 {
                 core::mem::swap(&mut arg, &mut c);
                 opno = call_eb(|eb| f2_type_oid(2, opno, ptr::null_mut(), eb))?;
@@ -118,11 +118,11 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             if opno == 0 {
                 return Ok(false);
             }
-            let cr = crate::scan::zones_dyn::read_node(c.cast())?;
+            let cr = crate::scan::zones_dyn::read_node(c.cast::<sift_abi::PgNode>().as_ref())?;
             if cr.kind != 4 || cr.is_null {
                 return Ok(false);
             }
-            let ar2 = crate::scan::zones_dyn::read_node(arg.cast())?;
+            let ar2 = crate::scan::zones_dyn::read_node(arg.cast::<sift_abi::PgNode>().as_ref())?;
             ar = ar2;
             let is_table = agg_input.is_table;
             if ar.kind == 2 {

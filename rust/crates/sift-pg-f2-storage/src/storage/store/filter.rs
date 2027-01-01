@@ -172,33 +172,23 @@ pub(super) unsafe fn zone_admits(
     rel: &HostRel,
     schema: &CSiftColSchema,
     pin: &mut CSiftF2PartPin,
-    zone: &[u8],
+    zone: &crate::storage::part::pull_prune::abi::CSiftColPrune,
     exc: &[SiftVariantExcSummary],
     phys: Option<&[i16]>,
     granule: u32,
     nrows: u32,
 ) -> Result<bool, SiftError> {
-    let (schema, pin, zone, exc_ptr, nexc, phys) = (
-        ptr::from_ref(schema).cast_mut().cast(),
-        ptr::from_mut(pin).cast(),
-        zone.as_ptr().cast_mut().cast(),
-        if exc.is_empty() { ptr::null_mut() } else { exc.as_ptr().cast_mut().cast() },
-        exc.len() as c_int,
-        phys.map_or(ptr::null_mut(), |p| p.as_ptr().cast_mut().cast()),
-    );
-    // SAFETY: `rel` is open and caller supplies live schema, pin, zone, and exception pointers.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             (crate::host::bindings().agg.sift_f2_zone_admits)(
-                rel.as_ptr(),
-                schema,
+                rel,
+                &*ptr::from_ref(schema).cast(),
                 pin,
                 zone,
                 granule,
                 nrows,
-                exc_ptr,
-                nexc,
-                phys,
+                sift_pg_base::guard::opt_slice(exc.as_ptr().cast(), exc.len()),
+                phys.unwrap_or_default(),
             )
         })?
     }

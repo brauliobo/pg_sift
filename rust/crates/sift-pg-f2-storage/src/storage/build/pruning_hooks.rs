@@ -1,67 +1,11 @@
-use crate::f2::storage::abi::base::{CColPred, CExtent};
-use crate::f2::storage::abi::granule::CZone;
-use crate::f2::storage::part::prune::CF2KeySet;
+use crate::f2::storage::abi::base::CExtent;
+pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
+pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_table::types::CSiftPartitionEntry;
-#[inline]
-pub unsafe fn sift_f2d_pred_sets_new(n: c_int) -> *mut c_void {
-    unsafe {
-        let cx = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
-        (crate::host::bindings().agg.sift_f2_pred_sets_new)(cx, n).cast()
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_key_plan_try(
-    f: *const c_void,
-    cols: *const c_void,
-    preds: *const CColPred,
-    npreds: c_int,
-    keys: *mut CF2KeySet,
-    plan: *mut sift_pg_sys::pg::Plan,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::part::marks::sift_f2_key_plan(f.cast(), cols.cast(), preds, npreds, keys, plan.cast());
-    }
-    Ok(())
-}
-#[inline]
-pub unsafe fn sift_f2d_router_part_ngranules(router: *const c_void, pgen: u64) -> u64 {
-    unsafe { u64::from(crate::f2::storage::cube::scope::sift_scope_router_part_ngranules(router.cast(), pgen)) }
-}
-#[inline]
-pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
-    unsafe { (crate::host::bindings().agg.sift_f2_prune_leaves)(tests.cast(), ntests, leaves) };
-}
-pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
-pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
-#[inline]
-pub unsafe fn sift_f2d_pin_zones_try(
-    index: &HostRel,
-    pin: *mut c_void,
-    leaf: c_int,
-    out_ptr: &mut *mut CZone,
-) -> Result<(), sift_host::SiftError> {
-    let zones = unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, &mut *pin.cast(), leaf) }?;
-    *out_ptr = zones.map_or(ptr::null_mut(), |z| z.as_ptr().cast_mut());
-    Ok(())
-}
-#[inline]
-pub unsafe fn sift_f2d_skip_open_try(
-    index: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    out_ptr: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let found = crate::f2::storage::part::skip_probe::sift_rs_skip_open(
-            sift_pg_col::host::types::PartReader::borrow(&*index, part)?,
-        )?;
-        *out_ptr = found.map_or(ptr::null_mut(), |r| r.into_raw().cast());
-    }
-    Ok(())
-}
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
     index: &HostRel,

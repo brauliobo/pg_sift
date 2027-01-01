@@ -169,7 +169,7 @@ unsafe fn scan_state_impl(
         if info.has_bound && info.bound_leaf >= 0 && (info.bound_leaf as usize) < nc {
             *pruned.add(info.bound_leaf as usize) = true;
         }
-        (crate::host::bindings().agg.sift_f2_zones_leaves)(s.as_ptr(), pruned);
+        (crate::host::bindings().agg.sift_f2_zones_leaves)(s, sift_pg_base::guard::opt_slice_mut(pruned, nc));
         sift_cd_pg_xid_cache_init(&mut (*cd).xc, snap);
         (*cd).own.cx = info.cx;
         sift_cd_pg_scan_set_cd(s.as_ptr(), cd.cast());

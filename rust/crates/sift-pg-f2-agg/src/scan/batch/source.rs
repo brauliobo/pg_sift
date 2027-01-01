@@ -242,8 +242,8 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
     unsafe {
         pg_global::call(|eb| {
             let res = (|| -> Result<(), SiftError> {
-                let (qcx, snap) = pg_estate_info(estate)?;
-                let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift agg source".as_ptr(), e))?;
+                let (qcx, snap) = pg_estate_info(&*estate)?;
+                let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx.as_ptr(), c"sift agg source".as_ptr(), e))?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let s = &mut *alloc_typed_in::<JoinSrc>(cx, 1, true)?;
                 let inp = &*in_p;
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 s.out.cx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source strings".as_ptr(), e))?;
                 s.in_r = *inp;
                 s.sorted = sorted;
-                s.snap = snap;
+                s.snap = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
                 let kind = if inp.is_table { ScanRelation::Table } else { ScanRelation::Index };
                 s.rel = s.open[1].insert(kind.open(inp.indexoid)?.locked_to_commit()).as_ptr();
                 let mut meta = sift_pg_scan_rel_meta(s.rel, true)?;
@@ -392,8 +392,13 @@ pub(crate) fn source_plan(
         if input.is_table {
             let rel = ScanRelation::Table.open(input.indexoid)?.locked_to_commit();
             let meta = sift_pg_scan_rel_meta(rel.as_ptr().cast(), true)?;
-            let (_qcx, snap) = pg_estate_info(estate)?;
-            let opts = CSiftStoreScanOpts { rel: rel.as_ptr().cast(), store: meta.store, snap, ..Default::default() };
+            let (_qcx, snap) = pg_estate_info(&*estate)?;
+            let opts = CSiftStoreScanOpts {
+                rel: rel.as_ptr().cast(),
+                store: meta.store,
+                snap: snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+                ..Default::default()
+            };
             let scan = sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&opts)
             })?;

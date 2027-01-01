@@ -149,7 +149,6 @@ request!(F2AsConsume, callback: *mut u8, context: *mut sift_abi::HostMemCtx, row
 request!(F2AsSink, accepted: bool, callback: *mut u8, context: *mut sift_abi::HostMemCtx, part: *mut u8, last: bool, result: *mut u8);
 request!(F2AsCompare, matched: bool, callback: *mut u8, context: *mut sift_abi::HostMemCtx, left: *mut sift_abi::PgNode, right: *mut sift_abi::PgNode);
 request!(F2AsLookup, result: *mut u8, callback: *mut u8, context: *mut sift_abi::HostMemCtx, key: u64, index: u32);
-request!(F2AsUnit, callback: *mut u8, scan: *mut u8, relation: *mut sift_abi::HostRel, entry: *mut u8, descriptor: *mut sift_abi::PgTupleDesc, pending: *mut u8, tail: *mut u8, manifest_version: u64, argument: *mut c_void);
 request!(F2AsRow, callback: *mut u8, context: *mut sift_abi::HostMemCtx, tid: u64, row: *mut c_void);
 pub(crate) unsafe fn matches_entry_time(entry: *mut u8, window: *mut u8, err: *mut SiftErrBuf) -> bool {
     let mut request = F2AsEntryTime { entry, window, ..Default::default() };

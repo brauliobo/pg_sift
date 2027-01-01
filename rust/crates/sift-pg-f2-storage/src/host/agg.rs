@@ -1,4 +1,9 @@
 use super::*;
+use crate::storage::abi::base::{CGranuleDesc, CSecDirEntry, CVariantExcSummary};
+use crate::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
+use crate::storage::build::scan::types::{CPartPreds, CSiftPointCands};
+use crate::storage::l0::zone_verdict::SiftZone;
+use core::ptr::NonNull;
 use sift_abi::handles::{SiftAggElemEval, SiftScopeOps};
 pub use sift_pg_base::abi::externs::sift_host_alloc_huge;
 #[cfg(feature = "host-pg")]
@@ -7,6 +12,7 @@ pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
 pub use sift_pg_base::pg::server::sift_rs_own;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
+use sift_pg_col::host::types::CSiftPart;
 #[derive(Debug)]
 pub struct AggHost {
     pub sift_f2_bridge_granule_excluded:
@@ -102,53 +108,10 @@ pub struct AggHost {
         bool
     ),
     pub sift_f2_prefetch_window: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut sift_abi::HostRel,
-            *mut sift_abi::HostF2Scan,
-            *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
-            *const c_void,
-            *const crate::f2::storage::abi::structs::CSiftColSchema,
-            *const crate::f2::storage::abi::base::CGranuleDesc,
-            *const *const crate::f2::storage::abi::SiftZone,
-            *const crate::f2::storage::abi::SiftZone,
-            u32,
-            *mut c_void,
-            *const c_void,
-            *mut sift_abi::HostSnap,
-            *mut *const crate::f2::storage::abi::SiftZone,
-            *mut bool,
-            *const sift_abi::HostPendingIndex
-        ),
-        ()
+        rs_unsafe, (crate::storage::build::scan::exec_gran::PrefetchWindow<'_>), Result<(), sift_host::SiftError>
     ),
-    pub sift_f2_scan_pinned_frontier: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut sift_abi::HostRel,
-            *mut sift_abi::HostF2Scan,
-            *const crate::f2::storage::abi::structs::CSiftColSchema,
-            *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
-            *const c_void,
-            *const c_void,
-            c_int,
-            *const sift_abi::HostPendingIndex,
-            *mut sift_abi::HostSnap
-        ),
-        ()
-    ),
-    pub sift_f2_scan_point: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut sift_abi::HostRel,
-            *const sift_abi::HostF2Scan,
-            *const crate::f2::storage::abi::structs::CSiftColSchema,
-            *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
-            bool,
-            *mut c_void
-        ),
-        *mut c_void
-    ),
+    pub sift_f2_scan_pinned_frontier: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &sift_abi::HostF2Scan, &CSiftColSchema, &mut CSiftF2PartPin, &CPartPreds, &[[u32;2]], Option<&sift_abi::HostPendingIndex>, Option<&sift_abi::HostSnap>), Result<(), sift_host::SiftError>),
+    pub sift_f2_scan_point: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &sift_abi::HostF2Scan, &CSiftColSchema, &mut CSiftF2PartPin, bool, &mut CSiftPointCands), Result<bool, sift_host::SiftError>),
     pub sift_f2_scan_sink: sift_pg_base::host_type!(
         c_unsafe,
         (*mut sift_abi::HostF2Scan, *const c_void, *mut c_void, *const c_int, c_int),
@@ -159,42 +122,13 @@ pub struct AggHost {
         (*mut sift_abi::HostF2Scan, *const c_void, *mut c_void, *const c_int, c_int),
         ()
     ),
-    pub sift_f2_scan_stride_begin: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut sift_abi::HostRel,
-            *const sift_abi::HostF2Scan,
-            *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
-            *mut c_void
-        ),
-        ()
-    ),
-    pub sift_f2_scan_stride_mask: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut sift_abi::HostRel,
-            *const crate::f2::storage::abi::structs::CSiftPart,
-            *const c_void,
-            u32,
-            c_int,
-            *mut u64
-        ),
-        ()
-    ),
-    pub sift_f2_walk_units_frontier: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut sift_abi::HostRel,
-            *mut c_void,
-            *const c_void,
-            *mut sift_abi::HostSnap,
-            *const u64,
-            c_int,
-            *const c_void,
-            *mut c_void
-        ),
-        ()
-    ),
+    pub sift_f2_scan_stride_begin: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &sift_abi::HostF2Scan, &mut CSiftF2PartPin, &mut CPartPreds), Result<(), sift_host::SiftError>),
+    pub sift_f2_scan_stride_mask: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &crate::storage::abi::structs::CSiftPart, &CPartPreds, u32, c_int, &mut [u64]), Result<(), sift_host::SiftError>),
+    pub sift_f2_walk_units_frontier: sift_pg_base::host_type!(rs_unsafe, (
+        &sift_abi::HostRel, &sift_abi::HostF2Scan, &sift_pg_table::types::CPlanSnapshot,
+        Option<&sift_abi::HostSnap>, &[u64],
+        &mut dyn FnMut(&crate::storage::build::scan::types::CF2Unit) -> Result<(), sift_host::SiftError>
+    ), Result<(), sift_host::SiftError>),
     pub sift_f2_zones_answer: sift_pg_base::host_type!(
         rs_unsafe,
         (
@@ -248,37 +182,23 @@ pub struct AggHost {
     pub sift_f2_agg_range_prune: sift_pg_base::host_type!(c_unsafe, (u32, *const sift_abi::PgList), f64),
     pub sift_f2_scan_bridge_granule_miss: sift_pg_base::host_type!(
         rs_unsafe,
-        (*mut sift_abi::HostF2Scan, *const c_void, u32, *const sift_abi::ffi::CSiftTidIndexEntry),
+        (&sift_abi::HostF2Scan, bool, &sift_pg_col::host::types::CTidIndexEntry),
         bool
     ),
-    pub sift_f2_scan_bridge_part_skip: sift_pg_base::host_type!(
+    pub sift_f2_scan_part_skip: sift_pg_base::host_type!(
         rs_unsafe,
-        (*mut sift_abi::HostF2Scan, bool, *const sift_pg_base::abi::sift_types::CSiftPartDesc),
+        (&sift_abi::HostF2Scan, bool, &sift_pg_base::abi::sift_types::CSiftPartDesc),
         bool
     ),
     pub sift_f2_scan_bridge_probe: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *mut sift_abi::HostF2Scan, *const c_void, u32, *mut c_void, *const c_void, *const c_void, *const sift_abi::HostPendingIndex, bool, *mut sift_abi::HostSnap, *mut u64, *mut *mut u64, *mut u64, *mut bool, *mut bool), Result<c_int, sift_host::SiftError>),
-    pub sift_f2_scan_slab_bridge:
-        sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostF2Scan, *const u64, c_int), *mut u64),
+    pub sift_f2_scan_slab_bridge: sift_pg_base::host_type!(
+        rs_unsafe,
+        (&sift_abi::HostF2Scan, &[u64]),
+        Result<Option<core::ptr::NonNull<u64>>, sift_host::SiftError>
+    ),
     pub sift_f2_scan_tid_granule_miss: sift_pg_base::host_type!(
         rs_unsafe,
-        (*const sift_abi::HostF2Scan, *const c_void, u32, *const sift_abi::ffi::CSiftTidIndexEntry),
-        bool
-    ),
-    pub sift_f2_scan_tid_part_skip: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const sift_abi::HostF2Scan, bool, *const sift_pg_base::abi::sift_types::CSiftPartDesc),
-        bool
-    ),
-    pub sift_f2_colview_decoded_bytes: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::abi::structs::CColView, c_int, *const u16, c_int),
-        u64
-    ),
-    pub sift_f2_scan_decode_payload_views: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, &SiftColSchema, *const c_void, c_int, *const u16, c_int, *mut crate::f2::storage::abi::structs::CColView), Result<(), sift_host::SiftError>),
-    pub sift_f2_scan_decode_pred_views: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, &SiftColSchema, *const c_void, *const bool, c_int, *const u16, c_int, *mut crate::f2::storage::abi::structs::CColView), Result<(), sift_host::SiftError>),
-    pub sift_f2_pending_granule: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const c_void, u32, *const sift_abi::HostPendingIndex, *const sift_abi::ffi::CSiftTidIndexEntry),
+        (&sift_abi::HostF2Scan, bool, &sift_pg_col::host::types::CTidIndexEntry),
         bool
     ),
     pub sift_f2_scan_lead_range: sift_pg_base::host_type!(
@@ -287,56 +207,50 @@ pub struct AggHost {
         CSiftF2KeyRange
     ),
     pub sift_f2_scan_set_plan: sift_pg_base::host_type!(c_unsafe, (*mut c_void, *const c_void), ()),
-    pub sift_f2_scan_set_bridge:
-        sift_pg_base::host_type!(rs_unsafe, (*mut c_void, *const c_void, *mut u64, *mut u64), ()),
-    pub sift_f2_scan_skip_parts: sift_pg_base::host_type!(rs_unsafe, (*mut c_void, *const u64, c_int), ()),
-    pub sift_f2_scan_used_cols:
-        sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, &SiftColSchema, *mut bool, *mut bool), c_int),
-    pub sift_f2_heap_verdict: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, *const bool), u32),
-    pub sift_f2_row_verdict: sift_pg_base::host_type!(rs_unsafe, (&SiftColSchema, *const sift_abi::HostF2Scan, *const crate::f2::storage::abi::structs::CColView, *const bool, c_int), Result<u32, sift_host::SiftError>),
-    pub sift_f2_scan_window: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostF2Scan, *mut u64, c_int), u32),
-    pub sift_f2_entry_meets_keys:
-        sift_pg_base::host_type!(rs_unsafe, (*const c_void, *const CSiftF2KeySetPrefix), bool),
-    pub sift_f2_prune_exclude_part: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, c_int, *const SiftColSchema, *const sift_abi::handles::SiftPart, *const c_void, *const *const crate::f2::storage::abi::SiftZone, u32, u32, *const c_void, c_int), Result<bool, sift_host::SiftError>),
+    pub sift_f2_scan_configure: sift_pg_base::host_type!(rs_unsafe, (&sift_pg_table::types::CSiftStoreScanOpts), ()),
+    pub sift_f2_scan_used_cols: sift_pg_base::host_type!(
+        rs_unsafe,
+        (&sift_abi::HostF2Scan, &sift_pg_table::col::api::SiftColSchema, &mut [bool]),
+        usize
+    ),
+    pub sift_f2_row_verdict: sift_pg_base::host_type!(rs_unsafe, (&SiftColSchema, &sift_abi::HostF2Scan, &[crate::f2::storage::abi::structs::CColView], &[bool], c_int), Result<u32, sift_host::SiftError>),
+    pub sift_f2_scan_window: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostF2Scan, &mut [u64]), u32),
+    pub sift_f2_prune_exclude_part: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &[crate::storage::part::pull_prune::abi::CSiftColPrune], &SiftColSchema, &CSiftPart, Option<&CSecDirEntry>, &[Option<NonNull<SiftZone>>], u32, u32, &[CVariantExcSummary]), Result<bool, sift_host::SiftError>),
     pub sift_f2_prune_preload_zones: sift_pg_base::host_type!(
         rs_unsafe,
         (
-            *mut sift_abi::HostRel,
-            *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune,
-            c_int,
-            *const sift_abi::handles::SiftPart,
-            *const c_void,
-            *mut *mut crate::f2::storage::abi::SiftZone
+            &sift_abi::HostRel,
+            &[crate::storage::part::pull_prune::abi::CSiftColPrune],
+            &CSiftPart,
+            Option<&CSecDirEntry>
         ),
-        Result<*mut *mut crate::f2::storage::abi::SiftZone, sift_host::SiftError>
+        Result<Option<Vec<Option<NonNull<SiftZone>>>>, sift_host::SiftError>
     ),
-    pub sift_f2_sparse_preload_zones: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *const sift_abi::handles::SiftPart, *const core::ffi::c_void, *const sift_pg_col::host::types::SiftColSchema, *const crate::storage::l0::zone_verdict::SiftColPred, core::ffi::c_int, *const u32, u32, *mut crate::storage::l0::zone_verdict::SiftZone, *mut bool), Result<(), sift_host::SiftError>),
-    pub sift_f2_zones_exclude_part: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &sift_abi::HostF2Scan, *const SiftColSchema, *const sift_abi::handles::SiftPart, *const c_void, *const *const crate::f2::storage::abi::SiftZone, u32, u32, *const c_void, c_int), Result<bool, sift_host::SiftError>),
+    pub sift_f2_sparse_preload_zones: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &CSiftPart, Option<&CSecDirEntry>, &SiftColSchema, &[crate::storage::l0::zone_verdict::SiftColPred], &[u32], &mut [SiftZone], &mut [bool]), Result<(), sift_host::SiftError>),
+    pub sift_f2_zones_exclude_part: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &sift_abi::HostF2Scan, &SiftColSchema, &CSiftPart, Option<&CSecDirEntry>, &[Option<NonNull<SiftZone>>], u32, u32, &[CVariantExcSummary]), Result<bool, sift_host::SiftError>),
     pub sift_f2_zones_filter_batch: sift_pg_base::host_type!(
         rs_unsafe,
         (
             &sift_abi::HostRel,
             &sift_abi::HostF2Scan,
-            *const SiftColSchema,
-            *const sift_abi::handles::SiftPart,
-            *const c_void,
-            *const *const crate::f2::storage::abi::SiftZone,
-            *const u32,
-            *const c_void,
-            u32,
-            *const c_void,
-            c_int
+            &SiftColSchema,
+            &CSiftPart,
+            Option<&CSecDirEntry>,
+            &[Option<NonNull<SiftZone>>],
+            &[u32],
+            &[CGranuleDesc],
+            &[CVariantExcSummary]
         ),
-        Result<*mut bool, sift_host::SiftError>
+        Result<Vec<bool>, sift_host::SiftError>
     ),
     pub sift_f2_prune_leaves: sift_pg_base::host_type!(
         rs_unsafe,
-        (*const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, c_int, *mut bool),
+        (&[crate::f2::storage::part::pull_prune::abi::CSiftColPrune], &mut [bool]),
         ()
     ),
-    pub sift_f2_zone_admits: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *const SiftColSchema, *mut sift_abi::handles::SiftF2PartPin, *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, u32, u32, *const c_void, c_int, *const i16), Result<bool, sift_host::SiftError>),
-    pub sift_f2_zones_exclude: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *const sift_abi::HostF2Scan, *const sift_pg_col::host::types::SiftColSchema, *mut sift_abi::handles::SiftF2PartPin, u32, u32, *const core::ffi::c_void, core::ffi::c_int), Result<bool, sift_host::SiftError>),
-    pub sift_f2_zones_leaves: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, *mut bool), ()),
+    pub sift_f2_zone_admits: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &SiftColSchema, &mut CSiftF2PartPin, &crate::storage::part::pull_prune::abi::CSiftColPrune, u32, u32, &[CVariantExcSummary], &[i16]), Result<bool, sift_host::SiftError>),
+    pub sift_f2_zones_exclude: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &sift_abi::HostF2Scan, &SiftColSchema, &mut CSiftF2PartPin, u32, u32, &[CVariantExcSummary]), Result<bool, sift_host::SiftError>),
+    pub sift_f2_zones_leaves: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostF2Scan, &mut [bool]), ()),
     pub sift_f2_pull_stats: sift_pg_base::host_type!(rs_unsafe, (*const c_void), *const c_void),
     pub sift_aux_check:
         sift_pg_base::host_type!(c_unsafe, (*const CSiftAuxPart, u16, *const c_void, u64), *const c_char),

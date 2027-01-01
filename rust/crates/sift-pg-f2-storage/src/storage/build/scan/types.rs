@@ -82,6 +82,9 @@ pub struct CScanPgInfo {
 }
 sift_pg_base::from_zeros!(CScanPgInfo);
 impl CScanPgInfo {
+    pub(crate) unsafe fn predicates(&self) -> &[CColPred] {
+        unsafe { sift_pg_base::guard::opt_slice(self.preds, self.npreds.max(0) as usize) }
+    }
     #[inline]
     pub(crate) fn load(s: &HostF2Scan) -> Self {
         let mut out: Self = FromZeros::new_zeroed();

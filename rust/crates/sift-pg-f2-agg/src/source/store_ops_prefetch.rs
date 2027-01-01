@@ -8,7 +8,6 @@ use crate::leaf::pg::{
 };
 use crate::leaf::scan_planning::begin_index_morsel;
 use crate::scan::fill::CAggScan;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::scan::morsel::{open_scan, read_unit, release};
 use crate::scan::layout::scan_state;
 use crate::scan::unit_zones::sift_agg_scan_zones;
@@ -362,7 +361,7 @@ impl UnitZones for CAggScan<'_> {
 
 impl CAggScan<'_> {
     fn prepare_index_plan(&mut self, router: Option<&SiftScopeRouter>) {
-        let raw = opt_ptr(router);
+        let raw = router.map_or(core::ptr::null_mut(), |h| h.as_ptr());
         unsafe {
             crate::scan::fill::scan::run::set_router_visibility(
                 self,
@@ -399,7 +398,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                 Ok(())
             } else {
                 crate::source::store_plan::sift_r3_pg_store_par_plan(
-                    &mut *opt_ptr(self.store_scan).cast(),
+                    &mut *self.store_scan.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
                     ptr::from_mut(out).cast(),
                 )
             }
@@ -417,14 +416,15 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                 self.prepare_index_plan(router);
             }
             let index = self.scan;
-            let store = opt_ptr(self.store_scan);
-            let empty = self.unsatisfiable;
+
             let (emit, arg) = page.parts();
             let emit = (emit as *const ()).cast();
             if let Some(index) = index {
                 pg_try_call(|| par::sift_f2_par_plan_stream(index.as_ptr(), window, emit, arg))?;
-            } else if !empty {
-                crate::source::store_plan::sift_r3_pg_store_par_stream(&mut *store.cast(), window, emit, arg)?;
+            } else if !self.unsatisfiable {
+                let store =
+                    self.store_scan.ok_or_else(|| SiftError::invariant("missing store for aggregate stream"))?;
+                crate::source::store_plan::sift_r3_pg_store_par_stream(&mut *store.as_ptr().cast(), window, emit, arg)?;
             }
             Ok(())
         }
@@ -441,7 +441,12 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                 if *count >= staged.len() as u64 {
                     return Err(SiftError::invariant("invalid staged row count"));
                 }
-                pg_try_call(|| table::sift_f2_store_scan_morsel_begin(opt_ptr(self.store_scan).cast(), staged.as_ptr()))
+                pg_try_call(|| {
+                    table::sift_f2_store_scan_morsel_begin(
+                        self.store_scan.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                        staged.as_ptr(),
+                    )
+                })
             }
         }
     }
@@ -455,9 +460,11 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
             if self.scan.is_some() {
                 call_eb(|eb| begin_index_morsel(self, ptr::null(), 0, lookup, arg, eb))
             } else {
+                let store =
+                    self.store_scan.ok_or_else(|| SiftError::invariant("missing store for aggregate stream"))?;
                 pg_try_call(|| {
                     table::sift_f2_store_morsel_stream(
-                        &mut *opt_ptr(self.store_scan).cast(),
+                        &mut *store.as_ptr().cast(),
                         sift_pg_f2_storage::storage::store::types_scan::PendingLookup::from_raw(lookup.cast_mut(), arg),
                     )
                 })
@@ -475,8 +482,10 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                     sift_pg_f2_storage::storage::root::HostCallback::from_raw(function, arg),
                 );
             } else {
+                let store =
+                    self.store_scan.ok_or_else(|| SiftError::invariant("missing store for aggregate stream"))?;
                 table::sift_f2_store_morsel_set_cdview(
-                    &mut *opt_ptr(self.store_scan).cast(),
+                    &mut *store.as_ptr().cast(),
                     sift_pg_f2_storage::storage::store::types_scan::DeltaReader::from_raw(function, arg),
                 );
             }
@@ -494,7 +503,13 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
     }
 
     fn unmatched(&mut self) -> Result<(), SiftError> {
-        unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::pipe::exec::sift_agg_pipe_finish(self.pipe_ptr())) }
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_exec::pipe::exec::sift_agg_pipe_finish(
+                    self.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
+                )
+            })
+        }
     }
 
     fn end(&'a mut self) -> Result<(), SiftError> {

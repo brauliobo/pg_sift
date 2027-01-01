@@ -1,7 +1,5 @@
 use super::op_dispatch::*;
-use super::types::{
-    CGranuleWindow, CPartPreds, CScanBatchView, CScanPgInfo, CSiftCfiltPred, CSiftLazyGranule, CSiftPointCands,
-};
+use super::types::{CPartPreds, CScanBatchView, CScanPgInfo, CSiftCfiltPred, CSiftLazyGranule};
 use crate::f2::storage::abi::ColSchemaRef;
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::{CColView, CSiftF2PartPin, CSiftPartitionEntry};
@@ -17,7 +15,7 @@ use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::f2::storage::root::trampolines;
 use crate::host;
 use crate::manifest::col_delta_overlay::CSiftColDeltaGranMap;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr::{self, from_mut, from_ref};
 use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::rows::Rows;
@@ -175,19 +173,9 @@ pub(super) fn scan_zones_exclude(
     nrows: u32,
     exc: &[CVariantExcSummary],
 ) -> Result<bool, SiftError> {
-    let pin_ptr = from_mut(pin);
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            (crate::host::bindings().agg.sift_f2_zones_exclude)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                from_ref(schema).cast(),
-                pin_ptr.cast(),
-                g,
-                nrows,
-                slice_ptr(exc),
-                exc.len() as c_int,
-            )
+            (crate::host::bindings().agg.sift_f2_zones_exclude)(rel, s, &*from_ref(schema).cast(), pin, g, nrows, exc)
         })?
     }
 }
@@ -225,28 +213,6 @@ pub(super) fn scan_call_part_sink(
             let r = (crate::host::bindings().agg.sift_f2_call_part_sink)(s, desc_ptr, clean, &mut tids_unneeded);
             sift_scan_pg_set(s.as_ptr(), 1, usize::from(tids_unneeded));
             r
-        })
-    }
-}
-pub(super) fn scan_point(
-    rel: &HostRel,
-    s: &HostF2Scan,
-    schema: &CSiftColSchema,
-    pin: &mut CSiftF2PartPin,
-    patched: bool,
-    pc: &mut CSiftPointCands,
-) -> Result<*mut c_void, SiftError> {
-    let (pin_ptr, pc_ptr) = (from_mut(pin), from_mut(pc));
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_scan_point)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                from_ref(schema).cast(),
-                pin_ptr.cast(),
-                patched,
-                pc_ptr.cast(),
-            )
         })
     }
 }
@@ -311,9 +277,31 @@ pub(super) fn scan_decode_view(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(super) fn scan_decode_views(
-    s: &HostF2Scan,
+pub unsafe fn decoded_bytes(view: &CColView, n: c_int, rows: Option<&[u16]>) -> u64 {
+    use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+    let count = rows.map_or(n.max(0) as u64, |r| r.len() as u64);
+    if view.kind == SIFT_CELL_INT || view.kind == SIFT_CELL_F8 {
+        return count * 9;
+    }
+    if !view.dcode.is_null() {
+        return count * 5;
+    }
+    if view.slen.is_null() {
+        return count;
+    }
+    let bytes: u64 = unsafe {
+        match rows {
+            Some(rs) => rs.iter().map(|&r| u64::from(*view.slen.add(usize::from(r)))).sum(),
+            None => {
+                sift_pg_base::guard::opt_slice(view.slen, n.max(0) as usize).iter().map(|&len| u64::from(len)).sum()
+            }
+        }
+    };
+    count * 5 + bytes
+}
+
+pub(super) unsafe fn scan_decode_views(
+    info: &CScanPgInfo,
     schema: &CSiftColSchema,
     gv: &CGranuleView,
     decided: Option<&[bool]>,
@@ -321,34 +309,57 @@ pub(super) fn scan_decode_views(
     rows: Option<&[u16]>,
     views: &mut [CColView],
 ) -> Result<(), SiftError> {
-    let (rp, nr) = rows.map_or((ptr::null(), 0), |r| (r.as_ptr(), r.len() as c_int));
-    let views_ptr = views.as_mut_ptr();
+    use super::types::{COL_CMP_KEY_EXISTS, FLG_HAS_SINK};
+    use crate::storage::store::op_dispatch::pred_nleaves;
+    use sift_pg_base::guard::opt_slice;
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            if let Some(dec) = decided {
-                (crate::host::bindings().agg.sift_f2_scan_decode_pred_views)(
-                    s.as_ptr(),
-                    &*from_ref(schema).cast(),
-                    from_ref(gv).cast(),
-                    dec.as_ptr(),
-                    n,
-                    rp,
-                    nr,
-                    views_ptr.cast(),
-                )
+        let cols = ColSchemaRef::from_ref(schema).cols();
+        let mut decode = |leaf: c_int, dict: bool, payload: bool, key: bool| -> Result<(), SiftError> {
+            let i = leaf as usize;
+            let bytes = if key {
+                if !views[i].keyp.is_null() {
+                    return Ok(());
+                }
+                views[i].keyp =
+                    sift_pg_base::pg::pg_try_call(|| crate::storage::root::view::sift_f2_decode_keyp(gv, leaf, n))?;
+                n.max(0) as u64
             } else {
-                (crate::host::bindings().agg.sift_f2_scan_decode_payload_views)(
-                    s.as_ptr(),
-                    &*from_ref(schema).cast(),
-                    from_ref(gv).cast(),
-                    n,
-                    rp,
-                    nr,
-                    views_ptr.cast(),
-                )
+                let load = views[i].isnull.is_null();
+                let extra = payload && views[i].xpay.is_null() && scan_col_flags(schema, leaf, None).2;
+                if !load && !extra {
+                    return Ok(());
+                }
+                scan_decode_view(schema, gv, views, leaf, n, dict, extra, rows)?;
+                if !load || info.grans.is_null() {
+                    return Ok(());
+                }
+                decoded_bytes(&views[i], n, rows)
+            };
+            if let Some(stats) = info.grans.cast::<sift_pg_table::types::CSiftF2GranCounts>().as_mut() {
+                stats.bytes_decoded += bytes;
             }
-        })?
+            Ok(())
+        };
+        if let Some(decided) = decided {
+            for (k, pred) in info.predicates().iter().enumerate() {
+                if !decided[k] {
+                    for leaf in pred.col..pred.col + pred_nleaves(cols, pred) {
+                        decode(leaf, false, false, pred.op == COL_CMP_KEY_EXISTS)?;
+                    }
+                }
+            }
+        } else {
+            if !info.flag(FLG_HAS_SINK) {
+                for &leaf in opt_slice(info.ret_leaf, info.nret.max(0) as usize) {
+                    decode(leaf, false, false, false)?;
+                }
+            }
+            for (j, &leaf) in opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize).iter().enumerate() {
+                decode(leaf, !info.sink_dict.is_null() && *info.sink_dict.add(j), true, false)?;
+            }
+        }
     }
+    Ok(())
 }
 pub(super) fn scan_granule_tids_head(gv: &CGranuleView, lim: c_int, out: &mut [u64]) -> Result<(), SiftError> {
     let dst = out.as_mut_ptr();
@@ -399,12 +410,13 @@ pub(super) fn scan_seed_filter(
     unsafe {
         pg_try(move || {
             let info = CScanPgInfo::load(s);
+            let order = info.order;
             crate::f2::storage::part::marks::sift_f2_seed_filter(
                 rel,
                 part,
                 &*from_ref(desc).cast(),
-                sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize),
-                &mut *info.order,
+                info.predicates(),
+                &mut *order,
             );
         })
     }
@@ -499,49 +511,6 @@ pub(super) fn scan_exc_blocks_pred(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(super) fn scan_prefetch_window(
-    rel: &HostRel,
-    s: &HostF2Scan,
-    pin: &mut CSiftF2PartPin,
-    pp: &CPartPreds,
-    schema: &CSiftColSchema,
-    g0: u32,
-    snap: Option<&HostSnap>,
-    px: Option<&HostPendingIndex>,
-    zones: &[*const SiftZone],
-    bound_zones: Option<&SiftZone>,
-    win: &mut CGranuleWindow,
-    tix: Option<&CTidIndexEntry>,
-    offer_zones: &mut [*const SiftZone],
-    offer_exc: &mut [bool],
-) -> Result<(), SiftError> {
-    let (pin_ptr, win_ptr, oz_ptr, oe_ptr) =
-        (from_mut(pin), from_mut(win), offer_zones.as_mut_ptr(), offer_exc.as_mut_ptr());
-    let (gdir_ptr, bz_ptr, tix_ptr, snap_ptr, px_ptr) =
-        (opt_ptr(pin.granules().first()), opt_ptr(bound_zones), opt_ptr(tix), opt_snap(snap), opt_px(px));
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_prefetch_window)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                pin_ptr.cast(),
-                from_ref(pp).cast(),
-                from_ref(schema).cast(),
-                gdir_ptr,
-                zones.as_ptr().cast(),
-                bz_ptr,
-                g0,
-                win_ptr.cast(),
-                tix_ptr,
-                snap_ptr,
-                oz_ptr.cast(),
-                oe_ptr,
-                px_ptr,
-            );
-        })
-    }
-}
 pub(super) fn scan_stride_begin_and_seed(
     rel: &HostRel,
     s: &HostF2Scan,
@@ -550,23 +519,18 @@ pub(super) fn scan_stride_begin_and_seed(
     desc: &CPartDesc,
     pp: &mut CPartPreds,
 ) -> Result<(), SiftError> {
-    let (pin_ptr, pp_ptr) = (from_mut(pin), from_mut(pp));
     unsafe {
+        (crate::host::bindings().agg.sift_f2_scan_stride_begin)(rel, s, pin, pp)?;
         pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_scan_stride_begin)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                pin_ptr.cast(),
-                pp_ptr.cast(),
-            );
             let info = CScanPgInfo::load(s);
             if !info.flag(super::types::FLG_AF_SEEN_ANY) {
+                let order = info.order;
                 crate::f2::storage::part::marks::sift_f2_seed_filter(
                     rel,
                     part,
                     &*from_ref(desc).cast(),
-                    sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize),
-                    &mut *info.order,
+                    info.predicates(),
+                    &mut *order,
                 );
             }
         })
@@ -643,34 +607,6 @@ pub(super) fn scan_granule_spans(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) fn scan_pinned_frontier(
-    rel: &HostRel,
-    s: &HostF2Scan,
-    schema: &CSiftColSchema,
-    pin: &mut CSiftF2PartPin,
-    pp: &CPartPreds,
-    spans: &CSiftF2Spans,
-    nspans: c_int,
-    px: Option<&HostPendingIndex>,
-    snap: Option<&HostSnap>,
-) -> Result<(), SiftError> {
-    let (pin_ptr, px_ptr, snap_ptr) = (from_mut(pin), opt_px(px), opt_snap(snap));
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_scan_pinned_frontier)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                from_ref(schema).cast(),
-                pin_ptr.cast(),
-                from_ref(pp).cast(),
-                from_ref(spans).cast(),
-                nspans,
-                px_ptr,
-                snap_ptr,
-            );
-        })
-    }
-}
 /// The rows of the slab of a partition with the columns of `cols`.
 pub(super) fn scan_slab_rows<'a>(
     rel: &HostRel,
@@ -688,14 +624,6 @@ pub(super) fn scan_slab_rows<'a>(
         read_slab(rel, e.part_id, head, &f.spec, snap_ptr, &Pick { tid: None, cols }, Some(&mut rows))?;
     }
     lend(rows, &f.spec)
-}
-pub(super) fn scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<*mut u64, SiftError> {
-    // SAFETY: the scan is open.
-    unsafe {
-        pg_try(|| {
-            (crate::host::bindings().agg.sift_f2_scan_slab_bridge)(s.as_ptr(), tids.as_ptr(), tids.len() as i32).cast()
-        })
-    }
 }
 pub(super) fn scan_hydrate_tails(
     rel: &HostRel,
@@ -786,28 +714,6 @@ pub(super) fn scan_emit_batch(
         })
     }
 }
-pub(super) fn scan_stride_mask(
-    rel: &HostRel,
-    part: &CSiftPart,
-    pp: &CPartPreds,
-    g: u32,
-    nrows: c_int,
-    active: &mut [u64],
-) -> Result<(), SiftError> {
-    let act_ptr = active.as_mut_ptr();
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_scan_stride_mask)(
-                rel.as_ptr(),
-                part,
-                from_ref(pp).cast(),
-                g,
-                nrows,
-                act_ptr,
-            )
-        })
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_bridge_probe_and_filter(
     rel: &HostRel,
@@ -858,5 +764,5 @@ pub(super) fn scan_bridge_probe_and_filter(
 }
 pub(super) use super::op_dispatch::{
     scan_call_gran_sink, scan_cdi_patch_granule, scan_prune_preload_zones, scan_read_part_dv,
-    scan_sparse_preload_zones, scan_zones_exclude_part, scan_zones_filter_batch,
+    scan_sparse_preload_zones, scan_zones_exclude_part,
 };

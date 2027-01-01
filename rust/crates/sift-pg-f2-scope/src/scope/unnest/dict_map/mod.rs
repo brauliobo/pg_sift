@@ -2,20 +2,20 @@ pub mod codes;
 pub mod emit;
 pub mod slot;
 use crate::f2::scope::unnest::run::abi::*;
-use crate::host::{sift_f2rs_unnest_dict_map_needs, sift_gather_width, sift_rs_star_probe};
+use crate::host::{sift_gather_width, sift_rs_star_probe};
 use crate::shared::CSiftAggBudget;
+pub use crate::shared::CUnDictPairSlot;
 use crate::shared::{CSiftAggExt, CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SVEC_STRVIEW;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::unnest::dict_pair::{UDM_PAIR_HT_CAP, compute_dict_map_needs};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) use slot::{dict_dim_1key, dict_dim_2key, dict_drv_active, dict_fill_slot_inner};
-pub const UDM_PAIR_HT_CAP: usize = 4096;
-pub use crate::shared::CUnDictPairSlot;
 const _: () = {
     assert!(size_of::<CUnDictPairSlot>() == 24);
 };
@@ -350,21 +350,19 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
                 other_kx |= x.dim[d].kx[k] != 0;
             }
         }
-        dm.need_elem0_sv = sift_f2rs_unnest_dict_map_needs(
-            u.ncols,
+        let ncols = u.ncols as usize;
+        let rslots = &p.rslot[..x.nrcol as usize];
+        dm.need_elem0_sv = compute_dict_map_needs(
+            ncols,
             u.eused[0],
             !x.resid.is_null() || !x.jexpr.is_null() || x.series.lo != 0 || !p.rows.is_null(),
             !x.resid.is_null() || !x.jexpr.is_null() || other_kx,
-            u.em.nan_refused,
-            direct.as_ptr(),
-            direct.len() as i32,
-            fslots.as_ptr(),
-            nfslots,
-            if has_on_dim { p.rslot.as_ptr() } else { ptr::null() },
-            if has_on_dim { x.nrcol } else { 0 },
-            p.rslot.as_ptr(),
-            x.nrcol,
-            dm.fact_need.as_mut_ptr(),
+            sift_pg_base::guard::opt_slice(u.em.nan_refused, ncols),
+            &direct,
+            &fslots[..nfslots as usize],
+            if has_on_dim { rslots } else { &[] },
+            rslots,
+            &mut dm.fact_need,
         );
         dm.direct_sink = p.ndims == 0
             && p.resid.is_null()

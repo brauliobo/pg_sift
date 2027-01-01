@@ -14,6 +14,15 @@ pub unsafe fn sift_agg_filter_pred_zone_leaf(
     pred: *const c_void,
     leaf_out: &mut c_int,
 ) -> bool {
+    unsafe { filter_pred_leaf(spec, |att| Some(*first.offset(att as isize)), defs, pred, leaf_out) }
+}
+pub(crate) unsafe fn filter_pred_leaf(
+    spec: *const sift_abi::handles::SiftAggSpec,
+    first: impl FnOnce(c_int) -> Option<c_int>,
+    defs: &[SiftColDef],
+    pred: *const c_void,
+    leaf_out: &mut c_int,
+) -> bool {
     unsafe {
         let mut pi = CFilterPredInfo::default();
         let plan = &*spec.cast::<CSiftAggSpec>();
@@ -25,7 +34,7 @@ pub unsafe fn sift_agg_filter_pred_zone_leaf(
         if fc.src != SAGG_SRC_ATTR || fc.jleaf != 0 || fc.derive != 0 || (fc.attno as i16) <= 0 {
             return false;
         }
-        let leaf = *first.offset(fc.attno as i16 as isize);
+        let Some(leaf) = first(c_int::from(fc.attno as i16)) else { return false };
         let Some(d) = usize::try_from(leaf).ok().and_then(|leaf| defs.get(leaf)) else {
             return false;
         };

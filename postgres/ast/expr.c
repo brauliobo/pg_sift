@@ -586,5 +586,4 @@ F2AS_CALL(sift_f2as_consume, F2AsConsume, ((void (*) (void *, const void *)) r->
 F2AS_CALL(sift_f2as_sink, F2AsSink, r->accepted = ((SiftF2PartSink) r->callback)(r->context, r->part, r->last, r->result);)
 F2AS_CALL(sift_f2as_compare, F2AsCompare, r->matched = ((bool (*) (void *, const void *, const void *)) r->callback)(r->context, r->left, r->right);)
 F2AS_CALL(sift_f2as_lookup, F2AsLookup, r->result = (void *) ((const uint64 *(*) (void *, uint64, uint32)) r->callback)(r->context, r->key, r->index);)
-F2AS_CALL(sift_f2as_unit, F2AsUnit, ((F2UnitFn) r->callback)(r->scan, r->relation, &(F2Unit) {r->entry, r->descriptor, r->pending, r->tail, r->manifest_version}, r->argument);)
 F2AS_CALL(sift_f2as_row, F2AsRow, ((SiftAggRowFn) r->callback)(r->context, r->tid, r->row);)

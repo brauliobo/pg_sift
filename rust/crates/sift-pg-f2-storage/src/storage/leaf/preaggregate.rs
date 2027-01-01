@@ -1,5 +1,4 @@
 use core::ffi::c_void;
-use sift_abi::handles::ColView;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::{Expr, ParamListInfoData};
 mod visibility;
@@ -82,9 +81,6 @@ leaf_request!(F24ExtWriteAllowed(arg0), ffi sift_pg_f2store_f24_ext_write_allowe
 leaf_request!(F2AggEvalConstOrRuntime(arg0, arg1), ffi sift_pg_f2store_f2_agg_eval_const_or_runtime, in arg0: *mut sift_abi::handles::SiftAggSpec, in arg1: *mut sift_abi::PgNode, out value0: u64, out flag0: bool, out flag1: bool);
 leaf_request!(F2CardBuildFull(oid0, flag0, arg0, arg1, arg2), ffi sift_pg_f2store_f2_card_build_full, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::handles::SiftPlanSnapshot, in arg2: *mut sift_abi::HostMemCtx, out oid0: u32, in flag0: bool);
 leaf_request!(F2CardViewAlloc(oid1, oid2, oid3, arg0, arg1), ffi sift_pg_f2store_f2_card_view_alloc, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::HostMemCtx, in oid1: u32, in oid2: u32, in oid3: u32);
-leaf_request!(F2DecodeKeyp(index1, index2, arg0), rust, out arg0: *mut c_void, in index1: i32, in index2: i32);
-leaf_request!(F2DecodePayloads(index1, arg0, arg1), rust, in arg0: *mut sift_abi::handles::SiftGranuleView, in arg1: *mut sift_abi::handles::ColView, in index1: i32);
-leaf_request!(F2DecodeView, rust, in arg0: *mut sift_abi::ffi::CSiftColDef, in arg1: *mut sift_abi::handles::SiftGranuleView, in arg2: *mut u16, out arg3: *mut ColView, in index1: i32, in index2: i32, in index3: i32, in flag0: bool);
 leaf_request!(F2OfferLeaf(index1, arg0), ffi sift_pg_f2store_f2_offer_leaf, in arg0: *mut sift_abi::handles::SiftF2GranOffer, out index1: i32);
 leaf_request!(F2PinHold(oid1, arg0, arg1), ffi sift_pg_f2store_f2_pin_hold, out arg0: *mut sift_abi::HostRel, out arg1: *mut c_void, out arg2: *mut sift_abi::ffi::CSiftGranuleDesc, out arg3: *mut sift_abi::handles::SiftVariantExcSummary, out oid1: u32, out index0: i32, out flag0: bool);
 leaf_request!(F2PinRangeZone(oid0, oid1, oid2, index0, arg0, arg1), ffi sift_pg_f2store_f2_pin_range_zone, out arg0: *mut sift_abi::HostRel, out arg1: *mut sift_abi::handles::SiftF2PartPin, out number0: i64, out number1: i64, out number2: i64, out number3: i64, out oid0: u32, out oid1: u32, out oid2: u32, out index0: i32, out flag0: bool);
@@ -271,7 +267,3 @@ pub use window::sift_pg_f2store_f2_store_scan_close as f2_store_scan_close;
 pub use window::sift_pg_f2store_part_has_col_delta as part_has_col_delta;
 pub use window::sift_pg_f2store_pin_win_json as pin_win_json;
 pub use window::sift_pg_f2store_struct_epoch_hold as struct_epoch_hold;
-pub use window::sift_pg_f2store_tourn_offer as tourn_offer;
-pub use window::sift_pg_f2store_tourn_page_frontier as tourn_page_frontier;
-pub use window::sift_pg_f2store_tourn_push as tourn_push;
-pub use window::sift_pg_f2store_tourn_run as tourn_run;

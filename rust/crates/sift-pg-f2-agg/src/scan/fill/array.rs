@@ -39,7 +39,7 @@ impl<T: FromZeros> ScanArray<T> {
         if self.count >= self.cap {
             return Err(SiftError::invariant("sift agg scan array slot overflow"));
         }
-        let slot = self.slot(self.len());
+        let slot = self.items.wrapping_add(self.len());
         self.count += 1;
         // SAFETY: the slot is inside the room of the array, which holds a value in each slot, and is borrowed with it.
         unsafe {
@@ -54,11 +54,6 @@ impl<T> ScanArray<T> {
 
     pub const fn count(&self) -> c_int {
         self.count
-    }
-
-    /// The address of item `index`, for the records that keep one.
-    pub const fn slot(&self, index: usize) -> *mut T {
-        self.items.wrapping_add(index)
     }
 }
 

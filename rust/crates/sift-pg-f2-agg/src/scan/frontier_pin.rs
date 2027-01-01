@@ -2,42 +2,40 @@ use super::layout::{PartPin, ScanState};
 use crate::common::call_eb;
 use crate::leaf::pg::{sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux};
 use crate::scan::frontier::{frontier_bound, frontier_note_pruned, zone_ordered_range};
-use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema as SiftColSchema;
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
+pub unsafe fn scan_pinned_frontier(
     rel: &HostRel,
-    state: &ScanState,
-    schema: Option<&SiftColSchema>,
-    pin: PartPin,
-    pp: *const c_void,
-    spans: *const c_void,
-    nspans: c_int,
+    scan: &sift_abi::HostF2Scan,
+    schema: &SiftColSchema,
+    pin: &mut sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin,
+    predicates: &CPartPreds,
+    spans: &[[u32; 2]],
     px: Option<&sift_abi::HostPendingIndex>,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (b_ptr, bleaf) = frontier_bound(state);
+        let state = ScanState::of(scan);
+        let pin = PartPin::from(pin);
+        let (Some(bound), bleaf) = frontier_bound(state) else {
+            return Ok(());
+        };
         let bound_zones =
             call_eb(|eb| sift_f2as_pg_pin_aux(rel.as_ptr(), pin.as_ptr(), 3, bleaf as u32, eb))?.cast::<SiftZone>();
-        if b_ptr.is_null() {
-            return Ok(());
-        }
-        let predicates = &*pp.cast::<CPartPreds>();
-        let sp_items: *const [u32; 2] = (*spans.cast::<sift_pg_f2_storage::storage::part::prune::CF2Spans>()).items;
         let survey = state.survey.get();
         let scan_span = |lo, hi| {
             call_eb(|eb| {
                 sift_f2as_pg_frontier_scan_span(
                     rel.as_ptr(),
-                    state.raw(),
-                    schema.map_or(core::ptr::null(), |s| core::ptr::from_ref(s).cast()),
+                    state.host().as_ptr().cast(),
+                    ptr::from_ref(schema).cast(),
                     pin.as_ptr().cast(),
-                    pp,
+                    ptr::from_ref(predicates).cast(),
                     lo,
                     hi,
                     px.map_or(core::ptr::null_mut(), |h| h.as_ptr()),
@@ -47,7 +45,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
             })
         };
         if bound_zones.is_null() {
-            for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
+            for &sp in spans {
                 if survey {
                     let sg = state.survey_granules.get();
                     state.survey_granules.set(sg + u64::from(sp[1] - sp[0]));
@@ -60,12 +58,12 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         let part = pin.as_ref().part_ptr();
         let ng = (*part).hdr().ngranules;
         let mut total = 0usize;
-        for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
+        for &sp in spans {
             total += sp[1].saturating_sub(sp[0]) as usize;
         }
-        let b0 = (*b_ptr).to_frontier();
+        let b0 = bound.as_ref().to_frontier();
         let mut grans = Vec::with_capacity(total);
-        for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
+        for &sp in spans {
             for g in sp[0]..sp[1] {
                 let has_exc = sift_f2_exc_has(predicates.exc, predicates.nexc, g, bleaf);
                 let range = if !has_exc && g < ng {
@@ -83,7 +81,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         }
         sort_frontier_grans(&mut grans);
         for fg in &grans {
-            let cur_b = (*b_ptr).to_frontier();
+            let cur_b = bound.as_ref().to_frontier();
             if fg.known && cur_b.excludes_val(fg.best_val) {
                 frontier_note_pruned(state, 1);
                 continue;

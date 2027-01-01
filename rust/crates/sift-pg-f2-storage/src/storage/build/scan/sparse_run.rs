@@ -192,7 +192,6 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 }
             }
             let rows_opt = (nrows > 0).then(|| &arows[..nrows as usize]);
-            let rows_ptr = if nrows > 0 { arows.as_ptr() } else { ptr::null() };
             let loaded = opt_slice(lg_ref.loaded, nc_sch + 1);
             let chunks = collect_unloaded_leaf_chunks(
                 &leaf_vec,
@@ -225,12 +224,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         schema_ref, gv_ref, views_sl, leaf, d.n, want_dict, has_path, rows_opt,
                     )?;
                     if !info.grans.is_null() {
-                        let bdec = (crate::host::bindings().agg.sift_f2_colview_decoded_bytes)(
-                            &views_sl[lu],
-                            d.n,
-                            rows_ptr,
-                            nrows,
-                        );
+                        let bdec = super::op_dispatch_ops::decoded_bytes(&views_sl[lu], d.n, rows_opt);
                         sift_scan_pg_gran_stat(s_ref, GSTAT_BYTES_DEC, bdec);
                     }
                     any_decoded = true;
@@ -315,8 +309,10 @@ pub(crate) unsafe fn load_decode_payload(
             super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[SIFT_COL_TID_IDX])?;
         }
     } else {
-        unsafe { load_payload_chunks_impl(rel, s, lg, payload_tids)? };
-        super::op_dispatch_ops::scan_decode_views(s, schema, v, None, n, rows_opt, views)?;
+        unsafe {
+            load_payload_chunks_impl(rel, s, lg, payload_tids)?;
+            super::op_dispatch_ops::scan_decode_views(&info, schema, v, None, n, rows_opt, views)?;
+        }
     }
     let mut tids_out = ptr::null_mut();
     if payload_tids {

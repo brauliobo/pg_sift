@@ -416,7 +416,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             if sift_r3_pg_list_len(pkr.members.cast::<sift_abi::PgList>().as_ref()) != 1 || pkr.expression.is_null() {
                 return Ok(());
             }
-            let vr = crate::scan::zones_dyn::read_node(pkr.expression.cast())?;
+            let vr = crate::scan::zones_dyn::read_node(pkr.expression.cast::<sift_abi::PgNode>().as_ref())?;
             if vr.kind != 3
                 || vr.identifier != relr.relid
                 || vr.attribute <= 0
@@ -451,7 +451,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                 if ocr.column.is_null() {
                     continue;
                 }
-                let vr = crate::scan::zones_dyn::read_node(ocr.column.cast())?;
+                let vr = crate::scan::zones_dyn::read_node(ocr.column.cast::<sift_abi::PgNode>().as_ref())?;
                 if vr.identifier != relr.relid
                     || vr.attribute <= 0
                     || !sift_derived_proj_orderable(vr.type_id, vr.collation)

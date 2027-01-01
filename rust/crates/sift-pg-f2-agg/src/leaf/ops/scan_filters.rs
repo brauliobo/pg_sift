@@ -1,6 +1,5 @@
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
 use crate::scan::fill::array::ScanArray;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use core::ffi::{c_char, c_int, c_void};
@@ -23,18 +22,24 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(rel: *mut HostRel, is_table: bool) ->
     pg_try(|eb| unsafe { rm.call(eb) })?;
     let mut sm = leaf::primitives::F2StoreOpen::new(rel.cast(), is_table);
     pg_try(|eb| unsafe { sm.call(eb) })?;
+    let natts = unsafe {
+        if is_table {
+            (*sm.arg3.cast::<sift_pg_table::types::CSiftF2Store>()).natts
+        } else {
+            (*sm.arg6.cast::<sift_pg_col::am::index_options::CSiftColRel>()).natts
+        }
+    };
     Ok(CF2ScanRelMeta {
+        natts: natts as usize,
         schema: sm.arg1.cast(),
         first: sm.arg2.cast(),
         store: if is_table { sm.arg3.cast() } else { ptr::null_mut() },
-        f2rel: if is_table { ptr::null() } else { sm.arg3 },
         desc: rm.arg1.cast(),
         relid: rm.oid0,
         indrelid: if is_table { 0 } else { rm.oid2 },
         locator: CRelFileLocator { spc_oid: rm.oid3, db_oid: rm.oid4, rel_number: rm.oid5 },
         schema_hash: sm.oid0,
         ncols: sm.index0,
-        is_table,
         timed: sm.flag1,
         headerless: is_table && sm.flag2,
     })
@@ -57,14 +62,14 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(sr: &mut CAggScan<'_>, any_only: bool
     pg_try(|eb| unsafe { a9.call(eb) })?;
     let nflt = a9.index1 as usize;
     let flt_list = a9.arg1;
-    let clauses = unsafe { ScanArray::<CSiftClause>::zeroed_in(McxtRef::from_raw(ptr::null_mut()), nflt) }?;
+    let mut clauses = unsafe { ScanArray::<CSiftClause>::zeroed_in(McxtRef::from_raw(ptr::null_mut()), nflt) }?;
     for (f, flt_expr) in
         unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(flt_list.cast()) }.take(nflt).enumerate()
     {
         let mut ba = leaf::preaggregate::AggClauseBind::new(
             flt_expr.cast(),
             crate::common::host_arg(sr.spec),
-            clauses.slot(f).cast(),
+            ptr::from_mut(&mut clauses[f]).cast(),
         );
         pg_try(|eb| unsafe { ba.call(eb) })?;
         if !ba.flag0 {
@@ -209,7 +214,10 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     mr.doc_att = if sr.is_table {
         cr.attno as i16
     } else {
-        let mut ik = leaf::primitives::RdIndex::new(i32::from(cr.attno), opt_ptr(sr.host).cast());
+        let mut ik = leaf::primitives::RdIndex::new(
+            i32::from(cr.attno),
+            sr.host.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+        );
         pg_try(|eb| unsafe { ik.call(eb) })?;
         ik.index1 as i16
     };

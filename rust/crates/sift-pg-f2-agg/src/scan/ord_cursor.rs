@@ -119,27 +119,23 @@ unsafe fn win_before(cursor: &OrderedCursor, fwd: bool) -> OrdReq {
         }
     }
 }
-pub(crate) unsafe fn ord_cur_init(
+pub(crate) fn ord_cur_init(
     ordered: &mut OrderedScan,
-    cursor: *mut OrderedCursor,
-    e: *const sift_pg_table::types::CSiftPartitionEntry,
-    d: *const sift_pg_agg_exec::f2_proj::CSiftPartDesc,
-    tv: *const sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView,
+    cursor: &mut OrderedCursor,
+    e: &sift_pg_table::types::CSiftPartitionEntry,
+    d: Option<&sift_pg_agg_exec::f2_proj::CSiftPartDesc>,
+    tv: &sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView,
     manifest_ver: u64,
     px: Option<&sift_abi::HostPendingIndex>,
 ) {
-    unsafe {
-        cursor.write_bytes(0, 1);
-        let cursor = &mut *cursor;
-        cursor.os = core::ptr::from_mut(ordered).cast();
-        cursor.e = e;
-        cursor.d = d;
-        cursor.tv = tv;
-        cursor.manifest_ver = manifest_ver;
-        cursor.px = px.map_or(core::ptr::null_mut(), |h| h.as_ptr());
-        cursor.cdmap_cx = ordered.pcx;
-        cursor.ngran = 1;
-    }
+    cursor.os = core::ptr::from_mut(ordered).cast();
+    cursor.e = e;
+    cursor.d = d.map_or(core::ptr::null(), core::ptr::from_ref);
+    cursor.tv = tv;
+    cursor.manifest_ver = manifest_ver;
+    cursor.px = px.map_or(core::ptr::null_mut(), |h| h.as_ptr());
+    cursor.cdmap_cx = ordered.pcx;
+    cursor.ngran = 1;
 }
 pub(crate) unsafe fn ord_cur_sort_impl(ordered: &mut OrderedScan, idx: usize) -> Result<(), SiftError> {
     unsafe {
@@ -266,5 +262,5 @@ pub(crate) unsafe fn ord_cur_restore_impl(
     }
 }
 pub unsafe extern "C" fn sift_r3_rs_ord_sink(arg: *mut c_void, b: *const CF2Batch, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { result_to_status(err, ord_sink_impl(arg, &*b)) }
+    unsafe { result_to_status(err, ord_sink_impl(&mut *arg.cast(), &*b)) }
 }

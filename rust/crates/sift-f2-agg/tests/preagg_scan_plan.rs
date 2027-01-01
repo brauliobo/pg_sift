@@ -306,9 +306,7 @@ fn scan_plan_topn_and_unnest_dict_pair() {
         5,
         false,
         &[],
-        true,
-        &[],
-        &[100, 200, 300],
+        |row| Some([100, 200][row]),
         &mut ht,
         &mut pair_used,
         &mut match_out,
@@ -336,15 +334,13 @@ fn scan_plan_topn_and_unnest_dict_pair() {
 
     // Second lookup hits cached entries directly with 0 misses.
     let res2 = dict_pair_lookup_batch(
-        &[0, 1],
-        &[1, 2],
-        2,
+        &[0, 1, 2, 0],
+        &[1, 2, 1, 1],
+        4,
         5,
         false,
         &[],
-        true,
-        &[],
-        &[100, 200],
+        |row| [Some(100), Some(200), None][row],
         &mut ht,
         &mut pair_used,
         &mut match_out,
@@ -356,7 +352,8 @@ fn scan_plan_topn_and_unnest_dict_pair() {
     );
     assert_eq!(res2.nuniq, 0);
     assert_eq!(res2.nmiss, 0);
-    assert_eq!(&match_out[..2], &[11, 22]);
+    assert_eq!(match_out, [11, 22, 0, 11]);
+    assert_eq!(pair_used, 2);
 
     let mut dst_u = [0u32; 3];
     gather_u32_indexed(&[10, 20, 30], &[2, 0, 1], &mut dst_u);

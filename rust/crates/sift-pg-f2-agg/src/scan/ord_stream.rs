@@ -11,9 +11,8 @@ use crate::scan::ord_cursor::{
 };
 use crate::scan::ord_exec::{
     ord_begin_init_impl, ord_emit_row_impl, ord_end_slabs_impl, ord_part_cursors_impl, ord_sorted_gettuple_impl,
-    scan_sort_put_impl,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostF2Scan;
@@ -37,16 +36,16 @@ const _: () = {
     assert!(size_of::<COrdMark>() == 24);
 };
 #[inline]
-unsafe fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> *const COrdRow {
-    unsafe { cursor.rows.add(idx as usize * stride).cast() }
+unsafe fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> ptr::NonNull<COrdRow> {
+    unsafe { ptr::NonNull::new_unchecked(cursor.rows.add(idx as usize * stride).cast()) }
 }
 #[inline]
 unsafe fn heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool {
     let cursors = ordered.cursors();
     let (ca, cb) = (&cursors[a as usize], &cursors[b as usize]);
     let mut c = unsafe {
-        let ra = &*ord_row_at(ca, ordered.stride, ca.head);
-        let rb = &*ord_row_at(cb, ordered.stride, cb.head);
+        let ra = ord_row_at(ca, ordered.stride, ca.head).as_ref();
+        let rb = ord_row_at(cb, ordered.stride, cb.head).as_ref();
         ord_row_cmp_ref(ordered, ra, rb)
     };
     if !ordered.fwd {
@@ -98,12 +97,9 @@ unsafe fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool,
         let heap_ptr = ordered.heap;
         let top = *heap_ptr;
         let top_u = top as usize;
-        let (header_ptr, tid, maybe) = {
-            let cursor = &ordered.cursors()[top_u];
-            let header = ord_row_at(cursor, ordered.stride, cursor.head);
-            (header, (*header).tid, (*header).maybe != 0)
-        };
-        ord_emit_row_impl(scan, ordered, top_u, &*header_ptr.cast(), tid, maybe)?;
+        let cursor = &ordered.cursors()[top_u];
+        let row = ord_row_at(cursor, ordered.stride, cursor.head).as_ref();
+        ord_emit_row_impl(scan, ordered, top_u, row, row.tid, row.maybe != 0)?;
         ordered.last = top;
         let fwd = ordered.fwd;
         {
@@ -157,7 +153,7 @@ unsafe fn order_inputs(ordered: &mut OrderedScan) -> Result<(), SiftError> {
             return Ok(());
         }
         let s = ordered.s;
-        let state = ScanState::of(s);
+        let state = ScanState::of(&*s.cast());
         ordered.sort_forward = ordered.fwd;
         ordered.window_rows = i32::from(u16::MAX);
         if !ordered.itup_ok {
@@ -197,9 +193,9 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), errctx.as_mut_ptr().cast(), true);
         let res = (|| -> Result<bool, SiftError> {
             if state.ord.get().is_null() {
-                let os = ord_begin_init_impl(scan, dir > 0)?;
-                state.ord.set(os);
-                let ordered = &mut *os.cast::<OrderedScan>();
+                let mut os = ord_begin_init_impl(scan, dir > 0)?;
+                state.ord.set(os.as_ptr().cast());
+                let ordered = os.as_mut();
                 if !ordered.ended {
                     order_inputs(ordered)?;
                 }
@@ -332,14 +328,4 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(scan: &HostF2Scan, state: &ScanS
         sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
         res
     }
-}
-pub(crate) unsafe fn sift_r3_rs_f2_scan_sort_put(
-    s: *mut c_void,
-    schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema,
-    tid: u64,
-    maybe: bool,
-    views: *const crate::source::pred::CColView,
-    r: c_int,
-) -> Result<(), SiftError> {
-    unsafe { scan_sort_put_impl(ScanState::of(s), schema, tid, maybe, views, r) }
 }

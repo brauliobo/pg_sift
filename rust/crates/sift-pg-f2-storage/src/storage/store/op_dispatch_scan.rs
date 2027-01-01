@@ -348,16 +348,8 @@ pub(super) unsafe fn run_scan(
     unsafe {
         pg_try(move || {
             let o = &*options;
-            if !o.bridge.is_null() {
-                (crate::host::bindings().agg.sift_f2_scan_set_bridge)(
-                    o.scan.cast(),
-                    o.bridge.cast(),
-                    o.bridge_seen,
-                    o.bridge_skipped,
-                );
-            }
-            if o.nskip_gens > 0 {
-                (crate::host::bindings().agg.sift_f2_scan_skip_parts)(o.scan.cast(), o.skip_gens, o.nskip_gens);
+            if !o.bridge.is_null() || o.nskip_gens > 0 {
+                (crate::host::bindings().agg.sift_f2_scan_configure)(o);
             }
             if o.emit_maybe {
                 (crate::host::bindings().agg.sift_f2_scan_sink_maybe)(o.scan.cast(), sink, arg, o.leaves, o.nleaves);

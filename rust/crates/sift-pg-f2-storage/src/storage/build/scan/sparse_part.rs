@@ -240,31 +240,27 @@ pub(crate) fn sparse_part_scan_impl(
             &mut pred_z,
             &mut has_pred_z,
         )?;
-        let zone_by_leaf = if info.nzones > 0 {
-            super::op_dispatch_ops::scan_prune_preload_zones(rel, s, part, zs)?
-        } else {
-            ptr::null_mut()
-        };
-        let zbl_opt = (!zone_by_leaf.is_null())
-            .then(|| sift_pg_base::guard::opt_slice(zone_by_leaf.cast_const(), usize::from(part.hdr().ncols)));
-        let zone_excl = if info.nzones > 0
-            && ng >= 8
+        let zone_by_leaf = super::op_dispatch_ops::scan_prune_preload_zones(rel, s, part, zs)?;
+        let zbl_opt = zone_by_leaf.as_deref();
+        let zone_excl = if ng >= 8
             && let Some(zbl) = zbl_opt
         {
             ensure_exc(rel, s, cd_map, schema, part, part_cx, &mut exc_loaded, &mut exc)?;
-            super::op_dispatch_ops::scan_zones_filter_batch(
-                rel,
-                s,
-                schema,
-                part,
-                zs,
-                zbl,
-                &gids[..ngu],
-                &gds[..ngu],
-                exc,
-            )?
+            Some(sift_pg_base::pg::pg_try_call(|| {
+                (crate::host::bindings().agg.sift_f2_zones_filter_batch)(
+                    rel,
+                    s,
+                    &*ptr::from_ref(schema).cast(),
+                    part,
+                    zs,
+                    zbl,
+                    &gids[..ngu],
+                    &gds[..ngu],
+                    exc,
+                )
+            })??)
         } else {
-            ptr::null()
+            None
         };
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
         let ord = sparse_pred_eval_order(info.npreds.max(0) as usize, |k| {
@@ -296,8 +292,8 @@ pub(crate) fn sparse_part_scan_impl(
                 }
             }
             if info.nzones > 0 {
-                let zex = if !zone_excl.is_null() {
-                    *zone_excl.add(i)
+                let zex = if let Some(excluded) = &zone_excl {
+                    excluded[i]
                 } else {
                     ensure_exc(rel, s, cd_map, schema, part, part_cx, &mut exc_loaded, &mut exc)?;
                     super::op_dispatch_ops::scan_zones_exclude_part(
@@ -419,8 +415,7 @@ pub(crate) fn sparse_part_scan_impl(
         if !exc.is_empty() {
             for &i in &surv {
                 let g = gids[i];
-                for (k, p) in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize).iter().enumerate()
-                {
+                for (k, p) in info.predicates().iter().enumerate() {
                     let he = if patched {
                         sift_f2_exc_has(exc.as_ptr(), exc.len() as c_int, g, p.col)
                     } else {
@@ -520,8 +515,7 @@ pub(crate) fn sparse_part_scan_impl(
             check_interrupts()?;
             let g = gids[i];
             let mask = row_mask_for_granule(s, has_rm, g, usize::from(gds[i].nrows));
-            let tix_ptr = if has_tix[i] { (&raw const tix[i]).cast() } else { ptr::null() };
-            let pend_hit = (crate::host::bindings().agg.sift_f2_pending_granule)(pp.cd_map, g, px_ptr, tix_ptr);
+            let pend_hit = pp.pending_granule(g, px, has_tix[i].then_some(&tix[i]));
             if !dv_loaded {
                 dv = super::op_dispatch_ops::scan_read_part_dv(rel, part, d, e.part_id as u32)?.cast();
                 dv_loaded = true;

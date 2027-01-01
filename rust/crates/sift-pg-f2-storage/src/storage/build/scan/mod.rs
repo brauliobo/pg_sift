@@ -3,6 +3,7 @@ pub mod exec_walk;
 mod filters;
 pub mod op_dispatch;
 mod op_dispatch_ops;
+pub use op_dispatch_ops::decoded_bytes;
 pub mod sparse_gran;
 pub mod sparse_part;
 pub mod sparse_run;
@@ -247,7 +248,7 @@ pub(crate) fn scan_part_preds_impl(
     pp.cf = cf_ptr;
     let (preds, cf_ok, cf_sl) = unsafe {
         (
-            sift_pg_base::guard::opt_slice(info.preds, np),
+            info.predicates(),
             sift_pg_base::guard::opt_slice(info.cf_ok, np),
             sift_pg_base::guard::opt_slice_mut(cf_ptr, np),
         )
@@ -278,7 +279,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
     let np = info.npreds.max(0) as usize;
     let mut pcols = Vec::with_capacity(np);
     let mut pnleaves = Vec::with_capacity(np);
-    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) } {
+    for p in unsafe { info.predicates() } {
         pcols.push(p.col);
         pnleaves.push(scan_col_flags(schema, p.col, Some(p)).0);
     }
@@ -370,8 +371,7 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
         (info.router.is_null() || sift_scope_router_wants_part(info.router.cast(), desc.part_gen))
             && sift_f2_part_overlaps(d.cast(), info.keys_ptr.cast())
             && !part_skipped_bsearch(skip_sl, desc.part_gen)
-            && !(crate::host::bindings().agg.sift_f2_scan_bridge_part_skip)(s, has_cd, d)
-            && !(crate::host::bindings().agg.sift_f2_scan_tid_part_skip)(s, has_cd, d)
+            && !(crate::host::bindings().agg.sift_f2_scan_part_skip)(&*s, has_cd, desc)
     }
 }
 pub unsafe extern "C" fn sift_f2_select_entry(
@@ -384,7 +384,10 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     unsafe {
         let flags = if (*tv).has_col_delta { crate::f2::storage::col_delta::cd_anchor_of(&*tv).flags } else { 0 };
         *win = sift_f2_time_window_clean_flags(flags, &*time);
-        (crate::host::bindings().agg.sift_f2_entry_meets_keys)(e.cast(), keys.cast())
+        crate::storage::part::prune::entry_meets_keys(
+            e.cast::<crate::storage::abi::structs::CSiftPartitionEntry>().as_ref(),
+            keys.cast::<crate::storage::part::prune::CF2KeySet>().as_ref(),
+        )
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut sift_abi::HostIndexScan) {

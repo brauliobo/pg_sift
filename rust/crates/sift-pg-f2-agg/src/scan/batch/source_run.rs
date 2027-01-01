@@ -14,6 +14,7 @@ use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::heap::{sift_down, sift_up};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, NUMERICOID};
+use sift_f2_agg::scan::source_batch::set_bit;
 use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
@@ -27,12 +28,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-unsafe fn set_bit(bm: *mut u64, bit: usize) {
-    if let Some(w) = unsafe { opt_slice_mut(bm, (bit >> 6) + 1) }.last_mut() {
-        *w |= 1u64 << (bit & 63);
-    }
-}
 #[inline]
 fn elem_or<T: Copy>(p: &[T], d: T) -> T {
     p.last().copied().unwrap_or(d)
@@ -114,12 +109,12 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
     }
 }
-unsafe fn cursor_start(s: &mut JoinSrc, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
+unsafe fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>) -> Result<(), SiftError> {
     unsafe {
         let c_ptr = alloc_typed_in::<Cursor>(s.run_cx, 1, true)?;
 
         let c = &mut *c_ptr;
-        c.part = part.cast();
+        c.part = part.as_ptr().cast();
         c.row = -1;
         c.vm_blk = INVALID_BLOCK_NUMBER;
         if let Some(vet) = s.vet.as_ref() {
@@ -154,7 +149,10 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
             let idx = s.next_part;
             s.next_part += 1;
             let part = pg_list_nth(s.run.cast::<sift_abi::PgList>().as_ref(), idx);
-            cursor_start(s, part.cast())?;
+            cursor_start(
+                s,
+                ptr::NonNull::new(part.cast()).ok_or_else(|| SiftError::invariant("missing part in scan run"))?,
+            )?;
             if !(s.sorted && s.next_part < rlen) {
                 break;
             }
@@ -162,14 +160,14 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn merge_top(s: &mut JoinSrc) -> Result<*mut Cursor, SiftError> {
+unsafe fn merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError> {
     unsafe {
         while s.nheap == 0 {
             if !run_refill(s)? {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
         }
-        Ok(*s.heap_of)
+        ptr::NonNull::new(*s.heap_of).map(Some).ok_or_else(|| SiftError::invariant("missing scan heap head"))
     }
 }
 unsafe fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
@@ -213,7 +211,7 @@ unsafe fn put_col(
             let ok = datum.is_some();
             let d = datum.unwrap_or(0);
             if ok {
-                set_bit(o.valid[i], n);
+                set_bit(opt_slice_mut(o.valid[i], VEC_WORDS), n, true);
             }
             ptr::write_unaligned(o.data[i].cast::<u64>().add(n), d as u64);
             return Ok(());
@@ -230,11 +228,11 @@ unsafe fn put_col(
                     leaf::primitives::Ereport { arg0: name.cast_mut(), ..Default::default() }.call(eb)
                 });
             }
-            set_bit(o.nan[i], n);
+            set_bit(opt_slice_mut(o.nan[i], VEC_WORDS), n, true);
             o.has_nan[i] = true;
         }
         if valid {
-            set_bit(o.valid[i], n);
+            set_bit(opt_slice_mut(o.valid[i], VEC_WORDS), n, true);
         }
         match ic.r#type {
             SVEC_I32 => {
@@ -275,9 +273,9 @@ unsafe fn put_col(
 unsafe fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
     unsafe {
         if !elem_or(sift_pg_base::guard::opt_slice(cv.isnull, r + 1), true) {
-            set_bit(o.mvalid[m], n);
+            set_bit(opt_slice_mut(o.mvalid[m], VEC_WORDS), n, true);
             if elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) != 0 {
-                set_bit(o.mbits[m], n);
+                set_bit(opt_slice_mut(o.mbits[m], VEC_WORDS), n, true);
             }
         }
     }
@@ -322,9 +320,12 @@ unsafe fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
 fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) -> Result<(), SiftError> {
     let parts = agg_in_vec_parts(
         &s.in_r.col[i],
-        s.out.data[i].cast(),
-        s.out.valid[i],
-        if s.out.has_nan[i] { s.out.nan[i] } else { ptr::null() },
+        sift_pg_agg_exec::CSiftVecParts {
+            data: s.out.data[i].cast(),
+            valid: s.out.valid[i],
+            nan: if s.out.has_nan[i] { s.out.nan[i] } else { ptr::null() },
+            ..Default::default()
+        },
         n as u16,
         s.typlen[i],
         s.typbyval[i],
@@ -341,11 +342,8 @@ pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
             if n >= VEC_LEN {
                 break;
             }
-            let c_ptr = merge_top(s)?;
-            if c_ptr.is_null() {
-                break;
-            }
-            let c = &mut *c_ptr;
+            let Some(mut cursor) = merge_top(s)? else { break };
+            let c = cursor.as_mut();
             let keep = match s.vet.as_mut() {
                 Some(v) => vet_row(v, c)?,
                 None => true,
@@ -415,11 +413,7 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
 pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
     unsafe {
         while s.par_pos >= s.par_nrows {
-            let mut g = 0u32;
-            let pref = morsel_next_impl(&mut s.par_cur, &*s.par, &mut g);
-            if pref.is_null() {
-                return Ok(0);
-            }
+            let Some((pref, g)) = morsel_next_impl(&mut s.par_cur, &*s.par) else { return Ok(0) };
             s.par_nrows = 0;
             s.par_pos = 0;
             host_mcxt_reset(s.gran.cx)?;
@@ -427,7 +421,7 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
                     &mut *s.scan.cast(),
-                    &*pref.cast(),
+                    &*ptr::from_ref(pref).cast(),
                     g,
                     1,
                     sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(

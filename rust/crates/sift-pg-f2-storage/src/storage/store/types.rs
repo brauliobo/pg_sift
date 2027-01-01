@@ -57,7 +57,6 @@ pub(crate) const SIFT_BIND_FSST_OP: u32 = 16;
 pub(crate) const SIFT_PRED_SET_BYTES: usize = 88;
 pub(crate) const SIFT_TID_INDEX_ENTRY_BYTES: usize = 24;
 pub(crate) const SIFT_ERRCTX_BYTES: usize = 200;
-pub(crate) const SIFT_COL_PRUNE_BYTES: usize = 104;
 pub(crate) const JOIN_INNER_EQUI: u8 = sift_pg_base::abi::consts::SAGG_J_INNER_EQUI as u8;
 pub const JOIN_SEMI_EQUI: u8 = sift_pg_base::abi::consts_shared::SAGG_J_SEMI_EQUI as u8;
 pub use crate::f2::consts::SAGG_J_RANGE_SMALL;

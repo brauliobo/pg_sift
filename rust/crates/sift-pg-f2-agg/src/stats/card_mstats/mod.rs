@@ -381,8 +381,8 @@ pub unsafe fn sift_agg_preagg_granule_cells(
         let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
         let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
         sift_f2e_pg_granule_cell_inputs(
-            crate::scan::fill::opt_ptr(view).cast(),
-            crate::scan::fill::opt_ptr(ix).cast(),
+            view.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+            ix.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
             core::ptr::from_ref(spec).cast(),
             &mut total_live,
             &mut spec_nkeys,

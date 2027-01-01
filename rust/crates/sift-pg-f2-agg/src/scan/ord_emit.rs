@@ -39,7 +39,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 false,
             );
         }
-        let state = ScanState::of(ordered.s);
+        let state = ScanState::of(&*ordered.s.cast());
         let nret = state.nret.get().max(0) as usize;
         let mut vals = [0u64; 32];
         let mut nulls = [true; 32];
@@ -180,21 +180,21 @@ pub(crate) unsafe fn scan_sort_put_impl(
     schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema,
     tid: u64,
     maybe: bool,
-    views: *const CColView,
+    views: Option<&[CColView]>,
     r: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let key = (tid << 1) | u64::from(maybe);
         if state.sort.get().is_null()
             && state.nret.get() == 0
-            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(state.raw(), key)
+            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(state.host().as_ptr().cast(), key)
         {
             return Ok(());
         }
         if state.sort.get().is_null() {
-            call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(state.raw(), eb))?;
+            call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(state.host().as_ptr().cast(), eb))?;
         }
-        sift_f2as_pg_scan_sort_put_row(state, schema, key, views, r)
+        sift_f2as_pg_scan_sort_put_row(state, schema, key, views.map_or(ptr::null(), <[_]>::as_ptr), r)
     }
 }
 pub(crate) unsafe fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
@@ -207,7 +207,7 @@ pub(crate) unsafe fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> 
         })? {
             return Ok(false);
         }
-        call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.raw(), t, eb))?;
+        call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
         Ok(true)
     }
 }

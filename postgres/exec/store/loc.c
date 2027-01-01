@@ -331,14 +331,7 @@ SiftStatus sift_pg_f2store_f2_tid_set(void *p_0, void *p_1, void *p_2, uint64 u_
 		ItemPointerData tid;
 		sift_f2_tid_set(&tid, u_0), (*b_0) = table_tuple_fetch_row_version((Relation) p_0, &tid, (Snapshot) p_1, (TupleTableSlot *) p_2);
 	); }
-SiftStatus sift_pg_f2store_tourn_run(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tourn_run((SiftTournament *) p_0, (const SiftTournOps *) p_1, p_2)); }
 SiftStatus sift_pg_f2store_part_has_col_delta(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_part_has_col_delta((Relation) p_0, (const SiftPartitionEntry *) p_1))); }
-SiftStatus sift_pg_f2store_tourn_page_frontier(void *p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tourn_page_frontier((SiftTournament *) p_0, w_1)); }
-SiftStatus sift_pg_f2store_tourn_push(void *p_0, void *p_1, void *p_2, uint32 w_1, uint32 w_2, uint32 w_3, int32 s_1, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((void) ((*b_0) = sift_tourn_push((SiftTournament *) p_0, (SiftTournKind) s_1, w_1, w_2, w_3,
-												   (const SiftTournBound *) p_1, (const SiftTournBound *) p_2)));
-}
-SiftStatus sift_pg_f2store_tourn_offer(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_tourn_offer((SiftTournament *) p_0, (const SiftTopNWinRow *) p_1))); }
 SiftStatus sift_pg_f2store_agg_input_bind(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_input_bind((SiftAggInput *) p_0, (EState *) p_1)); }
 SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(

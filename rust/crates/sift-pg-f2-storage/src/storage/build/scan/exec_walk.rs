@@ -143,16 +143,8 @@ unsafe fn scan_pinned(
                     })?;
                 }
                 if info.flag(FLG_FRONTIER_READY) && info.preloaded.is_null() {
-                    super::op_dispatch_ops::scan_pinned_frontier(
-                        rel,
-                        s,
-                        schema,
-                        pin,
-                        &cx.pp,
-                        spans.raw(),
-                        nspans,
-                        px,
-                        snap,
+                    (crate::host::bindings().agg.sift_f2_scan_pinned_frontier)(
+                        rel, s, schema, pin, &cx.pp, items, px, snap,
                     )?;
                 } else {
                     for &sp in items {
@@ -224,14 +216,9 @@ pub(crate) fn scan_slab_impl(
         let views_ptr = pg_alloc_in(slab_cx.as_ptr(), nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
         let views = sift_pg_base::guard::opt_slice_mut(views_ptr, nc.max(1));
         let used = pg_alloc_in(slab_cx.as_ptr(), nc.max(1), true)?.cast::<bool>();
-        let mut all_used = false;
-        (crate::host::bindings().agg.sift_f2_scan_used_cols)(
-            s.as_ptr(),
-            &*from_ref(schema).cast(),
-            used,
-            &mut all_used,
-        );
-        let cols = (!all_used).then(|| crate::guard::opt_slice(used, nc));
+        let used = crate::guard::opt_slice_mut(used, nc);
+        let nused = (crate::host::bindings().agg.sift_f2_scan_used_cols)(s, &*from_ref(schema).cast(), used);
+        let cols = (nused != nc).then_some(&*used);
         let rows = {
             let _mg = sift_pg_base::pg::PgMcxtGuard::switch(slab_cx.as_ptr());
             super::op_dispatch_ops::scan_slab_rows(rel, f, e, l0_head, snap, cols)?
@@ -241,10 +228,10 @@ pub(crate) fn scan_slab_impl(
         }
         let rbn = rows.nrows.max(0) as usize;
         let tids = crate::guard::opt_slice(rows.tid, rbn);
-        let bmask = super::op_dispatch_ops::scan_slab_bridge(s, tids)?;
+        let bmask = (crate::host::bindings().agg.sift_f2_scan_slab_bridge)(s, tids)?;
         let info = CScanPgInfo::load(s);
-        let decided = pg_alloc_in(slab_cx.as_ptr(), info.npreds.max(1) as usize, true)?.cast::<bool>();
-        for p in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) {
+        let decided = vec![false; info.npreds.max(0) as usize];
+        for p in info.predicates() {
             if p.op == COL_CMP_KEY_EXISTS {
                 let cv = &mut views[p.col as usize];
                 if cv.keyp.is_null() {
@@ -265,7 +252,7 @@ pub(crate) fn scan_slab_impl(
         } else {
             (ptr::null_mut(), ptr::null_mut())
         };
-        let bm_opt = (!bmask.is_null()).then(|| crate::guard::opt_slice(bmask, nwords));
+        let bm_opt = bmask.map(|mask| crate::guard::opt_slice(mask.as_ptr(), nwords));
         let mut live_rows = vec![0i32; rbn];
         let nlive = filter_slab_live_rows(
             tids,
@@ -274,13 +261,9 @@ pub(crate) fn scan_slab_impl(
             &mut live_rows,
         );
         for &r in &live_rows[..nlive] {
-            let verdict = (crate::host::bindings().agg.sift_f2_row_verdict)(
-                &*from_ref(schema).cast(),
-                s.as_ptr(),
-                views.as_ptr(),
-                decided,
-                r,
-            )? as c_int;
+            let verdict =
+                (crate::host::bindings().agg.sift_f2_row_verdict)(&*from_ref(schema).cast(), s, views, &decided, r)?
+                    as c_int;
             if has_sink {
                 super::op_dispatch_ops::scan_sink_verdict(
                     s,
@@ -342,22 +325,11 @@ pub(crate) unsafe fn walk_units_impl(
     unsafe {
         let info = CScanPgInfo::load(s);
         let mut plan_ptr: *const CPlanSnapshotPrefix = plan;
-        let snap_ptr = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
-        let (staged_ptr, nstaged) =
-            (if staged.is_empty() { ptr::null() } else { staged.as_ptr() }, staged.len() as c_int);
+        let cb: unsafe extern "C" fn(*mut HostF2Scan, *mut HostRel, *const CF2Unit, *mut c_void) =
+            *(&raw const fn_cb).cast();
+        let mut emit = |unit: &CF2Unit| pg_try(|| cb(s.as_ptr(), rel.as_ptr(), unit, arg));
         if want_px && info.flag(FLG_FRONTIER_READY) {
-            return pg_try(move || {
-                (crate::host::bindings().agg.sift_f2_walk_units_frontier)(
-                    rel.as_ptr(),
-                    s.as_ptr().cast(),
-                    plan_ptr.cast(),
-                    snap_ptr,
-                    staged_ptr,
-                    nstaged,
-                    fn_cb,
-                    arg,
-                );
-            });
+            return (crate::host::bindings().agg.sift_f2_walk_units_frontier)(rel, s, plan, snap, staged, &mut emit);
         }
         let staged_px = if want_px { sift_f2_staged_index(staged) } else { ptr::null_mut() };
         let tails = if plan.has_tails() {
@@ -415,9 +387,7 @@ pub(crate) unsafe fn walk_units_impl(
                     loaded = true;
                 }
                 let unit = CF2Unit { e, d, px, tv, manifest_ver: (*plan_ptr).manifest_version };
-                let cb: unsafe extern "C" fn(*mut HostF2Scan, *mut HostRel, *const CF2Unit, *mut c_void) =
-                    *(&raw const fn_cb).cast();
-                pg_try(|| cb(s.as_ptr(), rel.as_ptr(), &raw const unit, arg))
+                emit(&unit)
             };
             let _ = (*plan_ptr).try_visit_parts(rel, iu, |d| {
                 let dp: *const CSiftPartDesc = d;

@@ -4,9 +4,9 @@ use crate::scan::layout::ScanState;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostRel;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::{HostF2Scan, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_bridge_stream::{
     sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
@@ -14,6 +14,7 @@ use sift_pg_agg_exec::f2_bridge_stream::{
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
+use sift_pg_col::host::types::CTidIndexEntry;
 use sift_pg_col::host::types::part::CLazyGranule;
 use sift_pg_f2_storage::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_COL_TID_IDX;
@@ -25,48 +26,22 @@ const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
 };
 use crate::common::sift_f2e_pg_pdel_idx_has;
-#[inline]
-pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
+pub unsafe fn sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPartDesc) -> bool {
     unsafe {
-        sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_remaps(
-            cd_map.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPartMap>().as_ref(),
-            g,
-        )
-    }
-}
-pub unsafe fn sift_f2_scan_bridge_part_skip(
-    s: *mut sift_abi::HostF2Scan,
-    has_col_delta: bool,
-    d: *const CSiftPartDesc,
-) -> bool {
-    unsafe {
-        let (Some(state), Some(d)) = (s.cast::<ScanState>().as_ref(), d.as_ref()) else {
-            return false;
-        };
-        if state.bridge.get().is_null()
-            || !sift_f2_bridge_part_excluded(&*state.bridge.get().cast(), d.tid_min, d.tid_max, has_col_delta)
-        {
-            return false;
-        }
-        if let Some(skipped) = state.bridge_parts_skipped.get().as_mut() {
-            *skipped += 1;
-        }
-        true
-    }
-}
-pub unsafe fn sift_f2_scan_bridge_granule_miss(
-    s: *mut sift_abi::HostF2Scan,
-    cd_map: *const c_void,
-    g: u32,
-    tix: *const CSiftTidIndexEntry,
-) -> bool {
-    unsafe {
-        if s.is_null() || tix.is_null() {
-            return false;
-        }
         let state = ScanState::of(s);
-        let te = &*tix.add(g as usize);
-        let remapped = sift_cdi_map_remaps(cd_map, g);
+        let bridge = state.bridge.get();
+        if !bridge.is_null() && sift_f2_bridge_part_excluded(&*bridge.cast(), d.tid_min, d.tid_max, has_col_delta) {
+            if let Some(skipped) = state.bridge_parts_skipped.get().as_mut() {
+                *skipped += 1;
+            }
+            return true;
+        }
+        tid_range_excludes_bounds(state, has_col_delta, d.tid_min, d.tid_max)
+    }
+}
+pub unsafe fn sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
+    unsafe {
+        let state = ScanState::of(s);
         if !sift_f2_bridge_granule_excluded(state.bridge.get(), remapped, te.tid_min, te.tid_max, te.blk_bloom) {
             return false;
         }
@@ -83,27 +58,8 @@ fn tid_range_excludes_bounds(state: &ScanState, remapped: bool, tid_min: u64, ti
     state.tid_range.get()
         && sift_f2_tid_range_excludes(state.tid_lo.get(), state.tid_hi.get(), remapped, tid_min, tid_max)
 }
-pub unsafe fn sift_f2_scan_tid_part_skip(
-    s: *const sift_abi::HostF2Scan,
-    has_col_delta: bool,
-    d: *const CSiftPartDesc,
-) -> bool {
-    match unsafe { (s.cast::<ScanState>().as_ref(), d.as_ref()) } {
-        (Some(state), Some(d)) => tid_range_excludes_bounds(state, has_col_delta, d.tid_min, d.tid_max),
-        _ => false,
-    }
-}
-pub unsafe fn sift_f2_scan_tid_granule_miss(
-    s: *const sift_abi::HostF2Scan,
-    cd_map: *const c_void,
-    g: u32,
-    tix: *const CSiftTidIndexEntry,
-) -> bool {
-    if s.is_null() || tix.is_null() {
-        return false;
-    }
-    let (state, te, remapped) = unsafe { (ScanState::of(s), &*tix.add(g as usize), sift_cdi_map_remaps(cd_map, g)) };
-    tid_range_excludes_bounds(state, remapped, te.tid_min, te.tid_max)
+pub unsafe fn sift_f2_scan_tid_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
+    tid_range_excludes_bounds(unsafe { ScanState::of(s) }, remapped, te.tid_min, te.tid_max)
 }
 #[derive(Debug)]
 pub struct SiftF2ScanBridgeProbeArgs {
@@ -208,28 +164,26 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         Ok(kept)
     }
 }
-pub unsafe fn sift_f2_scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: *const u64, n: c_int) -> *mut u64 {
-    let result = (|| -> Result<*mut u64, SiftError> {
-        Ok(unsafe {
-            let Some(state) = s.cast::<ScanState>().as_ref().filter(|state| !state.bridge.get().is_null()) else {
-                return Ok(ptr::null_mut());
-            };
-            let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
-            let mask = alloc_typed_in::<u64>(state.cx.get(), mwords, false)?;
-            let bscores = alloc_typed_in::<f32>(state.cx.get(), n.max(1) as usize, false)?;
-            state.bscores.set(bscores);
-            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec(
-                state.bridge.get().cast(),
-                tids,
-                ptr::null(),
-                n,
-                mask,
-                bscores,
-            );
-            mask
-        })
-    })();
-    unsafe { sift_pg_base::pg::error::callback_result(result) }
+pub unsafe fn sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<ptr::NonNull<u64>>, SiftError> {
+    unsafe {
+        let state = ScanState::of(s);
+        let bridge = state.bridge.get();
+        if bridge.is_null() {
+            return Ok(None);
+        }
+        let mask = alloc_typed_in::<u64>(state.cx.get(), tids.len().div_ceil(64) + 1, false)?;
+        let bscores = alloc_typed_in::<f32>(state.cx.get(), tids.len().max(1), false)?;
+        state.bscores.set(bscores);
+        sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec(
+            bridge.cast(),
+            tids.as_ptr(),
+            ptr::null(),
+            tids.len() as c_int,
+            mask,
+            bscores,
+        );
+        Ok(ptr::NonNull::new(mask))
+    }
 }
 pub unsafe extern "C" fn sift_f2_scan_append_ext(s: *mut sift_abi::HostF2Scan, kept: c_int) -> c_int {
     let Some(state) = (unsafe { s.cast::<ScanState>().as_ref() }) else {

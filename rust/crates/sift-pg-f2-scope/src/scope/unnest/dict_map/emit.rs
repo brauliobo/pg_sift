@@ -4,16 +4,19 @@ use crate::f2::scope::unnest::dict_map::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
-    gather_rows, pipe_is_pure, pipe_run_host, sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
-    sift_f2rs_unnest_gather_1key, sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan,
-    sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather_nan,
+    gather_rows, pipe_is_pure, pipe_run_host, sift_gather_width, sift_rs_mask_has_nan, sift_rs_star_probe,
+    sift_un_emit_row_numbers, sift_vec_gather_nan,
 };
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec, CSiftVecParts};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_f2_agg::unnest::dict_pair::{
+    UDM_PAIR_HT_CAP, dict_pair_finish_batch, dict_pair_lookup_batch, gather_1key_dim_matches, gather_u32_indexed,
+};
 use sift_f2_agg::unnest::two_stream_exec::{dict_scatter_keep, fill_dense_mask};
+use sift_pg_agg_plan::plan::views::UnnestPipeView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -116,13 +119,14 @@ pub(crate) unsafe fn dict_elem_keep(
         Ok(())
     }
 }
-fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
+fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot0 = u.ncols as usize;
         let n = (&*dm.dict).n;
-        let dst_raw = opt_slice(u.em.out_data, slot0 + 1)[slot0];
+        let view = UnnestPipeView::new(&u.em);
+        let dst_raw = view.out_data(slot0 + 1)[slot0];
         let dst: *mut CSiftStrView = dst_raw.cast();
-        let valid = opt_slice(u.em.out_valid, slot0 + 1)[slot0];
+        let valid = view.out_valid(slot0 + 1)[slot0];
         let valid_s = opt_slice_mut(valid, VEC_WORDS);
         valid_s.fill(0);
         let dst_s = opt_slice_mut(dst, m as usize);
@@ -138,7 +142,7 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
                 all_valid = false;
             }
         }
-        let out0 = &mut *opt_slice(u.em.out, slot0 + 1)[slot0];
+        let out0 = &mut *view.out(slot0 + 1)[slot0];
         *out0 = CSiftVec::from_parts(CSiftVecParts {
             data: dst.cast(),
             valid,
@@ -147,25 +151,32 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
             dense: true,
             r#type: SVEC_STRVIEW,
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
+        })?;
+        Ok(())
     }
 }
-fn bind_elem0_dict(u: &mut CUnRun, dm: &mut UnDictMapState, elem0: &CSiftVec, m: u32, all_valid: bool) {
+fn bind_elem0_dict(
+    u: &mut CUnRun,
+    dm: &mut UnDictMapState,
+    elem0: &CSiftVec,
+    m: u32,
+    all_valid: bool,
+) -> Result<(), sift_host::SiftError> {
     let slot0 = u.ncols as usize;
+    let view = UnnestPipeView::new(&u.em);
     unsafe {
-        let out0 = &mut *opt_slice(u.em.out, slot0 + 1)[slot0];
+        let out0 = &mut *view.out(slot0 + 1)[slot0];
         *out0 = CSiftVec::from_parts(CSiftVecParts {
             data: dm.codes_out.as_mut_ptr().cast(),
-            valid: if all_valid { ptr::null_mut() } else { opt_slice(u.em.out_valid, slot0 + 1)[slot0] },
+            valid: if all_valid { ptr::null_mut() } else { view.out_valid(slot0 + 1)[slot0] },
             len: m as u16,
             all_valid,
             dense: true,
             r#type: SVEC_DICT32,
             dict: elem0.dict_ptr(),
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_DICT32));
+        })?;
+        Ok(())
     }
 }
 unsafe fn resolve_2key_matches(
@@ -174,7 +185,7 @@ unsafe fn resolve_2key_matches(
     fact: *const CSiftVec,
     d: usize,
     m: u32,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let dim_p = (&*u.pipe).dim[d];
         let (dim, dn) = (&*dim_p, (&*dm.dict).n);
@@ -185,30 +196,28 @@ unsafe fn resolve_2key_matches(
         let mut uniq_attr = [0i64; VEC_LEN];
         let mut uniq_code = [0u32; VEC_LEN];
         let mut uniq_slot = [0u32; VEC_LEN];
-        let (mut nuniq, mut nmiss) = (0u32, 0u32);
-        let mut has_multi = sift_f2rs_unnest_dict_pair_lookup(
-            u.pidx,
-            dm.codes_out.as_ptr(),
-            m,
+        let count = m as usize;
+        let pairs = opt_slice_mut(dd.pair_ht, UDM_PAIR_HT_CAP);
+        let kexpr = !dd.dim_kexpr.is_null();
+        let valid = if kexpr { opt_slice(dd.kexpr_valid, (dn as usize + 1).div_ceil(64) + 1) } else { &[] };
+        let result = dict_pair_lookup_batch(
+            opt_slice(u.pidx, count),
+            &dm.codes_out[..count],
+            count,
             dn,
-            !dd.dim_kexpr.is_null(),
-            dd.kexpr_valid,
-            av.ty(),
-            av.all_valid,
-            av.valid_mut_ptr(),
-            av.data_mut_ptr().cast_const().cast(),
-            av.len() as u32,
-            dd.pair_ht,
+            kexpr,
+            valid,
+            |row| (row < av.len() && av.valid_at(row)).then(|| av.int_at(row)),
+            pairs,
             &mut dd.pair_used,
-            dd.match_buf.as_mut_ptr(),
-            uniq_attr.as_mut_ptr(),
-            uniq_code.as_mut_ptr(),
-            uniq_slot.as_mut_ptr(),
-            miss_row.as_mut_ptr(),
-            miss_uid.as_mut_ptr(),
-            &mut nuniq,
-            &mut nmiss,
+            &mut dd.match_buf[..count],
+            &mut uniq_attr,
+            &mut uniq_code,
+            &mut uniq_slot,
+            &mut miss_row,
+            &mut miss_uid,
         );
+        let (nuniq, nmiss, mut has_multi) = (result.nuniq, result.nmiss as usize, result.has_multi);
         if nuniq > 0 {
             let mut ma = [0i64; VEC_LEN];
             let mut ms = [CSiftStrView::empty(); VEC_LEN];
@@ -237,15 +246,14 @@ unsafe fn resolve_2key_matches(
                 r#type: SVEC_I64,
                 dense: true,
                 ..Default::default()
-            })
-            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
+            })?;
             let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
                 (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
             } else {
                 0
             };
             let ve_parts = dim_key_parts(dd, &mut ms, &mut mk, None, nuniq as u16, true, typid);
-            let ve = CSiftVec::from_parts(ve_parts).unwrap_or_else(|_| CSiftVec::empty_typed(ve_parts.r#type));
+            let ve = CSiftVec::from_parts(ve_parts)?;
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = nuniq as u16;
             pr.active = active.as_ptr();
@@ -253,22 +261,18 @@ unsafe fn resolve_2key_matches(
             pr.key[dd.elem_key_idx as usize] = &raw const ve;
             (&mut *u.stats).dim_probes += u64::from(nuniq);
             sift_rs_star_probe(&*dim_p, &pr, &mut mmatch[..usize::from(pr.n)]);
-            has_multi |= sift_f2rs_unnest_dict_pair_finish(
-                mmatch.as_ptr().cast(),
-                nuniq,
+            has_multi |= dict_pair_finish_batch(
+                opt_slice(mmatch.as_ptr().cast(), nuniq as usize),
                 dim.unique_keys,
-                dim.next,
-                dim.nrows,
-                uniq_slot.as_ptr(),
-                miss_row.as_ptr(),
-                miss_uid.as_ptr(),
-                nmiss,
-                dd.pair_ht,
-                dd.match_buf.as_mut_ptr(),
-                m,
+                if dim.unique_keys { &[] } else { opt_slice(dim.next, dim.nrows as usize) },
+                &uniq_slot[..nuniq as usize],
+                &miss_row[..nmiss],
+                &miss_uid[..nmiss],
+                pairs,
+                &mut dd.match_buf[..count],
             );
         }
-        has_multi
+        Ok(has_multi)
     }
 }
 #[inline]
@@ -279,19 +283,21 @@ unsafe fn gather_fact_col(
     m: u32,
 ) -> Result<*mut CSiftVec, sift_host::SiftError> {
     unsafe {
-        let len = slot + 1;
-        let dst = opt_slice(u.em.out, len)[slot];
-        let src = &opt_slice(fact, len)[slot];
+        let view = UnnestPipeView::new(&u.em);
+        let nc = u.ncols as usize;
+        let dst = view.out(nc)[slot];
+        let src = &opt_slice(fact, nc)[slot];
+        let rows = view.pidx(sift_pg_agg_exec::gather::gather_len(m)?);
         gather_rows(
             dst.cast::<core::mem::MaybeUninit<_>>().as_mut(),
-            opt_slice(u.em.out_valid, len)[slot].cast::<[_; _]>().as_mut(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(opt_slice(u.em.out_data, len)[slot].cast()),
+            view.out_valid(nc)[slot].cast::<[_; _]>().as_mut(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(view.out_data(nc)[slot].cast()),
             Some(src),
-            opt_slice(u.em.pidx, sift_pg_agg_exec::gather::gather_len(m)?),
+            rows,
             m,
         )?;
-        let nan = opt_slice(u.em.out_nan, len)[slot].cast::<[u64; VEC_WORDS]>();
-        sift_vec_gather_nan(dst.as_mut(), nan.as_mut(), src, opt_slice(u.em.pidx, m as usize))?;
+        let nan = view.out_nan(nc)[slot].cast::<[u64; VEC_WORDS]>();
+        sift_vec_gather_nan(dst.as_mut(), nan.as_mut(), src, rows)?;
         Ok(dst)
     }
 }
@@ -314,7 +320,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         let dn = (&*dm.dict).n;
         let e0_valid = if u.eused[0] {
             let s0 = u.ncols as usize;
-            opt_slice(u.em.out_valid, s0 + 1)[s0]
+            UnnestPipeView::new(&u.em).out_valid(s0 + 1)[s0]
         } else {
             ptr::null_mut()
         };
@@ -337,7 +343,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         u.obs.has_sel = false;
         fill_dense_mask(&mut u.obs.mask, m as usize);
         let em_ncols = u.em.ncols as usize;
-        let nan_refused = opt_slice(u.em.nan_refused, em_ncols);
+        let nan_refused = UnnestPipeView::new(&u.em).nan_refused();
         for i in 0..em_ncols {
             if dm.fact_need[i] {
                 let out_i = gather_fact_col(u, fact, i, m)?;
@@ -358,39 +364,35 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         }
         if u.eused[0] && dm.need_elem0_sv {
             if !elem0.dict_ptr().is_null() {
-                bind_elem0_dict(u, dm, elem0, m, elem0_all_valid);
+                bind_elem0_dict(u, dm, elem0, m, elem0_all_valid)?;
             } else {
-                gather_elem0_sv(u, dm, m);
+                gather_elem0_sv(u, dm, m)?;
             }
         }
-        let nel = u.nel as usize;
-        let elems_s = opt_slice(elems, nel);
-        for c in 1..nel {
+        let view = UnnestPipeView::new(&u.em);
+        let slots = view.nslots();
+        let data = view.out_data(slots);
+        let valid = view.out_valid(slots);
+        let out = view.out(slots);
+        let count = sift_pg_agg_exec::gather::gather_len(m)?;
+        let gather = |slot: usize, src: &CSiftVec, rows: &[u32]| {
+            gather_rows(
+                out[slot].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                valid[slot].cast::<[_; _]>().as_mut(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(data[slot].cast()),
+                Some(src),
+                rows,
+                m,
+            )
+        };
+        for (c, elem) in opt_slice(elems, u.nel as usize).iter().enumerate().skip(1) {
             if u.eused[c] {
-                let slot = u.ncols as usize + c;
-                let len = slot + 1;
-                gather_rows(
-                    opt_slice(u.em.out, len)[slot].cast::<core::mem::MaybeUninit<_>>().as_mut(),
-                    opt_slice(u.em.out_valid, len)[slot].cast::<[_; _]>().as_mut(),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(opt_slice(u.em.out_data, len)[slot].cast()),
-                    Some(&elems_s[c]),
-                    opt_slice(u.eidx, sift_pg_agg_exec::gather::gather_len(m)?),
-                    m,
-                )?;
+                gather(u.ncols as usize + c, elem, view.eidx(count))?;
             }
         }
-        for k in 0..(u.ntests as usize) {
+        for k in 0..u.ntests as usize {
             if u.flag_used[k] {
-                let slot = flag_slot(u, k);
-                let len = slot + 1;
-                gather_rows(
-                    opt_slice(u.em.out, len)[slot].cast::<core::mem::MaybeUninit<_>>().as_mut(),
-                    opt_slice(u.em.out_valid, len)[slot].cast::<[_; _]>().as_mut(),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(opt_slice(u.em.out_data, len)[slot].cast()),
-                    Some(&u.flagv[k]),
-                    opt_slice(u.pidx, sift_pg_agg_exec::gather::gather_len(m)?),
-                    m,
-                )?;
+                gather(flag_slot(u, k), &u.flagv[k], view.pidx(count))?;
             }
         }
         let spec = &*u.spec;
@@ -400,8 +402,8 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 let dr = dm.drv[k];
                 let slot = dr.slot;
                 let len = slot + 1;
-                let odata = opt_slice(u.em.out_data, len)[slot];
-                let ovalid = opt_slice(u.em.out_valid, len)[slot];
+                let odata = data[slot];
+                let ovalid = valid[slot];
                 let av = gather_fixed(
                     dr.data.cast::<u8>(),
                     dr.valid,
@@ -479,7 +481,11 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             let d = pm.trailing_zeros() as usize;
             pm &= pm - 1;
             let dst = u.parent_match_out[d];
-            sift_f2rs_unnest_gather_u32(u.parent_match[d], VEC_LEN as u32, u.pidx, m, dst);
+            gather_u32_indexed(
+                opt_slice(u.parent_match[d], VEC_LEN),
+                opt_slice(u.pidx, m as usize),
+                opt_slice_mut(dst, m as usize),
+            );
             pre_match[d] = dst;
         }
         let (mut any_multi, mut bm) = (false, dm.dim_mask);
@@ -488,16 +494,15 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             bm &= bm - 1;
             let has_multi = if dm.dims[d].dim_1key {
                 let dd = &mut dm.dims[d];
-                sift_f2rs_unnest_gather_1key(
-                    dd.dim_row,
-                    dd.dim_multi,
-                    dn + 1,
-                    dm.codes_out.as_ptr(),
-                    m,
-                    dd.match_buf.as_mut_ptr(),
+                let cap = dn as usize + 1;
+                gather_1key_dim_matches(
+                    opt_slice(dd.dim_row, cap),
+                    opt_slice(dd.dim_multi, cap),
+                    &dm.codes_out[..m as usize],
+                    &mut dd.match_buf[..m as usize],
                 )
             } else {
-                resolve_2key_matches(u, dm, fact, d, m)
+                resolve_2key_matches(u, dm, fact, d, m)?
             };
             if has_multi {
                 if !dm.dims[d].dim_1key {
@@ -514,9 +519,9 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         }
         if any_multi && u.eused[0] && !dm.need_elem0_sv {
             if !elem0.dict_ptr().is_null() {
-                bind_elem0_dict(u, dm, elem0, m, elem0_all_valid);
+                bind_elem0_dict(u, dm, elem0, m, elem0_all_valid)?;
             } else {
-                gather_elem0_sv(u, dm, m);
+                gather_elem0_sv(u, dm, m)?;
             }
         }
         if pre_mask != 0 {

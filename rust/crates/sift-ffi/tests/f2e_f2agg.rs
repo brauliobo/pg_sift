@@ -20,11 +20,11 @@ use sift_pg_f2_agg::preagg::elem_month::{
     sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
     sift_agg_preagg_date_bounds_month_viable, sift_agg_preagg_find_date_span,
 };
-use sift_pg_f2_agg::scan::chunk_filter::sift_f2_colview_decoded_bytes;
 use sift_pg_f2_agg::source::pred::sift_f2_str_cmp;
 use sift_pg_f2_agg::source::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES};
 use sift_pg_f2_agg::source::store_prune::{CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold};
 use sift_pg_f2_storage::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
+use sift_pg_f2_storage::storage::build::scan::decoded_bytes;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
@@ -104,7 +104,7 @@ fn str_cmp_and_chunk_filter_masks() {
     assert_eq!(apply_chunk_answer(SIFT_CFILT_ALL_FALSE, &pass, None, 4, &mut active, 4), Some((0, true)));
     assert_eq!(active[0], 0);
 
-    let cv = sift_pg_f2_agg::source::pred::CColView {
+    let mut cv = sift_pg_f2_agg::source::pred::CColView {
         kind: 1,
         i: ptr::null(),
         f: ptr::null(),
@@ -119,8 +119,13 @@ fn str_cmp_and_chunk_filter_masks() {
         dict: ptr::null(),
     };
     // SAFETY: `cv` is valid.
-    let decoded_bytes = unsafe { sift_f2_colview_decoded_bytes(&cv, 10, ptr::null(), 0) };
-    assert_eq!(decoded_bytes, 90);
+    assert_eq!(unsafe { decoded_bytes(&cv, 10, None) }, 90);
+    cv.kind = 0;
+    let lengths = [2, 5, 7];
+    cv.slen = lengths.as_ptr();
+    assert_eq!(unsafe { decoded_bytes(&cv, 3, None) }, 29);
+    assert_eq!(unsafe { decoded_bytes(&cv, 3, Some(&[0, 2])) }, 19);
+    assert_eq!(unsafe { decoded_bytes(&cv, 3, Some(&[])) }, 0);
 }
 
 #[test]

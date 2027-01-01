@@ -7,11 +7,7 @@ sift_pg_base::pg_status! {
     #[link_name = "sift_pg_f2scan_f2_store_scan_close"]
     pub fn sift_pg_f2store_f2_store_scan_close(p_0: *mut c_void);
     pub fn sift_pg_f2store_struct_epoch_hold(p_0: *mut sift_abi::HostRel, p_2: *mut sift_pg_sys::pg::EState);
-    pub fn sift_pg_f2store_tourn_run(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void);
     pub fn sift_pg_f2store_part_has_col_delta(p_0: *mut sift_abi::HostRel, p_1: *mut c_void, b_0: *mut bool);
-    pub fn sift_pg_f2store_tourn_page_frontier(p_0: *mut c_void, w_1: u32);
-    pub fn sift_pg_f2store_tourn_push(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, w_1: u32, w_2: u32, w_3: u32, s_1: i32, b_0: *mut bool);
-    pub fn sift_pg_f2store_tourn_offer(p_0: *mut c_void, p_1: *mut c_void, b_0: *mut bool);
 }
 leaf_try!(PlanCardPut, |r| crate::storage::root::cache::views::sift_plan_card_put(
     &mut *r.arg0.cast(),

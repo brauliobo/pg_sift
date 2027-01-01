@@ -31,7 +31,7 @@ pub struct CMapAttrKey {
 
 /// C-ABI mirror of `UnDictPairSlot` (`src/col/f2/agg/unnest/dict_int.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CUnDictPairSlot {
     pub attr_val: u64,
     pub dict_code: u32,

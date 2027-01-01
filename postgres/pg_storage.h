@@ -700,18 +700,6 @@ typedef struct F2AsLookup
 	uint64 key;
 	uint32 index;
 } F2AsLookup;
-typedef struct F2AsUnit
-{
-	void * callback;
-	void * scan;
-	void * relation;
-	void * entry;
-	void * descriptor;
-	void * pending;
-	void * tail;
-	uint64 manifest_version;
-	void * argument;
-} F2AsUnit;
 typedef struct F2AsRow
 {
 	void * callback;

@@ -8,26 +8,23 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_zones_unpack_clause, src_fetch_tid_attrs, src_index_par_plan, zones_init_input,
 };
 use crate::stats::colstat::CRelFileLocator;
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::SiftF2Rel;
+use core::ffi::{c_int, c_void};
+
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_table::col::api::SiftColSchema;
-/// C-ABI mirror of `F2ScanRelMeta` (`src/host_pg/f2_agg_pg_scan.c`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CF2ScanRelMeta {
+    pub natts: usize,
     pub schema: *const SiftColSchema,
     pub first: *const c_int,
     pub store: *mut sift_pg_table::types::CSiftF2Store,
-    pub f2rel: *const c_void,
     pub desc: *mut sift_abi::PgTupleDesc,
     pub relid: u32,
     pub indrelid: u32,
     pub locator: CRelFileLocator,
     pub schema_hash: u32,
     pub ncols: c_int,
-    pub is_table: bool,
     pub timed: bool,
     pub headerless: bool,
 }
@@ -55,23 +52,18 @@ pub(crate) struct CF2ZoneClauseInfo {
     pub v_ty: [u32; 2],
 }
 pub(crate) use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
+pub(crate) use crate::preagg::core::host::mcxt_create_exact_rs;
 pub(crate) use crate::proj::ctx_key::sift_f2e_pg_collate_is_c;
+pub(crate) use leaf::pg_mcxt_current as mcxt_cur;
+pub(crate) use leaf::pg_mcxt_mem_allocated as mcxt_allocated;
+pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
 pub(crate) use sift_pg_base::pg::externs::{
     sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes,
     sift_r3_host_check_interrupts,
 };
 pub(crate) use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
-#[inline]
-pub(crate) unsafe fn sift_f2_key_leaf(f: &SiftF2Rel, attno: c_int, key: *const c_char, len: c_int) -> c_int {
-    unsafe {
-        sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf(&*core::ptr::from_ref(f).cast(), attno, key, len)
-    }
-}
-pub(crate) use crate::preagg::core::host::mcxt_create_exact_rs;
-pub(crate) use leaf::pg_mcxt_current as mcxt_cur;
-pub(crate) use leaf::pg_mcxt_mem_allocated as mcxt_allocated;
-pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
 use sift_pg_f2_storage::storage::leaf;
+pub(crate) use sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf;
 pub(crate) fn get_typlenbyval_pg(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     let mut query = leaf::primitives::GetTyplenbyval::new(typid);
     sift_pg_base::pg::error::pg_try(|eb| unsafe { query.invoke(Some(eb)) })?;
@@ -100,9 +92,11 @@ impl ScanRelation {
 }
 #[inline]
 pub(crate) unsafe fn pg_estate_info(
-    estate: *mut sift_abi::PgExecutorState,
-) -> Result<(*mut HostMemCtx, *mut HostSnap), sift_host::SiftError> {
-    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::EsQueryCxt::new(estate.cast());
+    estate: &sift_abi::PgExecutorState,
+) -> Result<(&HostMemCtx, Option<&HostSnap>), sift_host::SiftError> {
+    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::EsQueryCxt::new(estate.as_ptr().cast());
     sift_pg_base::pg::error::pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok((a.arg0.cast(), a.arg1.cast()))
+    let cx = unsafe { a.arg0.cast::<HostMemCtx>().as_ref() }
+        .ok_or_else(|| sift_host::SiftError::invariant("missing executor query context"))?;
+    Ok((cx, unsafe { a.arg1.cast::<HostSnap>().as_ref() }))
 }

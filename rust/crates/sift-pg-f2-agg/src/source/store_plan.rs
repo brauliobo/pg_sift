@@ -416,14 +416,14 @@ unsafe fn f2as_excl_key_of_op(
     out_sk: *mut ScanKeyData,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vr = crate::scan::zones_dyn::read_node(crate::common::host_arg(var_n))?;
+        let vr = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(var_n).as_ref())?;
         let attno = vr.attribute as i16;
         sift_pg_base::guard::opt_slice_mut(out_sk.cast::<u8>(), size_of::<ScanKeyData>()).fill(0);
         let sk = &mut *out_sk;
         sk.sk_flags = flags;
         sk.sk_attno = attno;
         sk.sk_collation = collid;
-        let or = crate::scan::zones_dyn::read_node(crate::common::host_arg(operand))?;
+        let or = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(operand).as_ref())?;
         if or.kind == 4 {
             sk.sk_argument = or.datum as usize;
             if or.is_null {
@@ -490,7 +490,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             let mut nr = expr::F2AsNodeInfo { node: cl.cast(), ..Default::default() };
             pg_try(|eb| sift_f2as_node_info(&mut nr, eb))?;
             let opnd = if nr.kind == 7 {
-                let vr = crate::scan::zones_dyn::read_node(nr.arguments.cast())?;
+                let vr = crate::scan::zones_dyn::read_node(nr.arguments.cast::<sift_abi::PgNode>().as_ref())?;
                 sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), size_of::<ScanKeyData>()).fill(0);
                 let skr = &mut *sk;
                 skr.sk_attno = vr.attribute as i16;
@@ -504,7 +504,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 a1
             };
             if !opnd.is_null() {
-                let or = crate::scan::zones_dyn::read_node(opnd.cast())?;
+                let or = crate::scan::zones_dyn::read_node(opnd.cast::<sift_abi::PgNode>().as_ref())?;
                 if or.kind != 4 {
                     rt_indices.push(i as c_int);
                 }
@@ -530,7 +530,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             (q.keys, q.nkeys, q.cx, q.nrt, q.rt) = (keys.cast(), nkeys, qcx.cast(), rt_indices.len() as c_int, rt_arr);
             for (i, &k) in rt_indices.iter().enumerate() {
                 let cl = sift_r3_pg_list_nth(quals.as_ref(), k);
-                let nr = crate::scan::zones_dyn::read_node(cl.cast())?;
+                let nr = crate::scan::zones_dyn::read_node(cl.cast::<sift_abi::PgNode>().as_ref())?;
                 let opnd = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
                 let mut ir = expr::F2AsInitExpr { expression: opnd.cast(), ..Default::default() };
                 let mut tr = expr::F2AsTypeOid { kind: 1, node: opnd.cast(), ..Default::default() };

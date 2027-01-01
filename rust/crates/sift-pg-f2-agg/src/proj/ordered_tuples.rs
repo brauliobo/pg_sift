@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_sort_slot_put(
     r_idx: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let state = ScanState::of(ordered.s);
+        let state = ScanState::of(&*ordered.s.cast());
         if to_slab && cursor.slab_sort.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.pcx);
             (cursor.slab_put, cursor.slab_get, cursor.slab_sort) =
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_slab_seek(
         if cur == want && cursor.slab_slot_valid {
             return Ok(());
         }
-        let state = ScanState::of(ordered.s);
+        let state = ScanState::of(&*ordered.s.cast());
         let slab_sort = cursor.slab_sort;
         let slab_get = cursor.slab_get;
         let step = |forward| {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
         if !index_scan.xs_want_itup {
             return Ok(());
         }
-        let state = ScanState::of(ordered.s);
+        let state = ScanState::of(&*ordered.s.cast());
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(state.cx.get());
         let mut vals = [0usize; 32];
         let mut nulls = [true; 32];
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_f2as_pg_scan_sort_put_row(
 /* ---- Call sink, col_keys, lead_range, amcanreturn, returned_tuple ---- */
 unsafe fn call_sink(s: &sift_abi::HostF2Scan, sink: impl FnOnce()) {
     unsafe {
-        let caller_cx = ScanState::of(s.as_ptr()).caller_cx.get();
+        let caller_cx = ScanState::of(s).caller_cx.get();
         let _mcxt = (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
 
         sink();
@@ -299,7 +299,7 @@ unsafe fn call_sink(s: &sift_abi::HostF2Scan, sink: impl FnOnce()) {
 }
 pub unsafe fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const CF2Batch) {
     unsafe {
-        let state = ScanState::of(s);
+        let state = ScanState::of(&*s.cast());
         let mut r = expr::F2AsConsume {
             callback: crate::common::host_arg(state.sink.get()),
             context: state.sink_arg.get().cast(),
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_f2_call_part_sink(
     tids_unneeded: *mut bool,
 ) -> bool {
     unsafe {
-        let state = ScanState::of(s.as_ptr());
+        let state = ScanState::of(s);
         let mut r = expr::F2AsSink {
             last: clean,
             callback: crate::common::host_arg(state.part_sink.get()),
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
     s: *mut F2Scan,
 ) -> *mut HeapTupleData {
     unsafe {
-        let state = ScanState::of(s);
+        let state = ScanState::of(&*s.cast());
         let nret = state.nret.get();
         let htup = state.htup.get();
         if nret == 0 && !htup.is_null() {

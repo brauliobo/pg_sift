@@ -77,7 +77,10 @@ unsafe fn f2as_row_bound_err(
             {
                 return Ok(false);
             }
-            let ar = crate::scan::zones_dyn::attribute(desc.cast(), i32::from(mr.sk_attno) - 1)?;
+            let ar = crate::scan::zones_dyn::attribute(
+                desc.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                i32::from(mr.sk_attno) - 1,
+            )?;
             let base_oid = call_eb(|eb| f2_type_oid(0, ar.type_id, ptr::null_mut(), eb))?;
             if xtime_pair(base_oid, t) {
                 return Ok(false);
@@ -135,8 +138,11 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: 
         let mut nrows = 0usize;
         let mut byval_ok = true;
         let itupdesc = state.itupdesc.get();
-        let natts_td =
-            if !itupdesc.is_null() { crate::scan::zones_dyn::attribute(itupdesc.cast(), 0)?.columns } else { 0 };
+        let natts_td = if !itupdesc.is_null() {
+            crate::scan::zones_dyn::attribute(itupdesc.cast::<sift_abi::PgTupleDesc>().as_ref(), 0)?.columns
+        } else {
+            0
+        };
         for (k, skr) in opt_slice(all.cast_const(), nall.max(0) as usize).iter().enumerate() {
             let sk = ptr::from_ref(skr);
             let flags = skr.sk_flags;
@@ -154,7 +160,10 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: 
                     if i32::from(attno) < 1 || i32::from(attno) > natts_td {
                         byval_ok = false;
                     } else {
-                        let ar = crate::scan::zones_dyn::attribute(itupdesc.cast(), i32::from(attno) - 1)?;
+                        let ar = crate::scan::zones_dyn::attribute(
+                            itupdesc.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                            i32::from(attno) - 1,
+                        )?;
                         if !ar.by_value || (sub != 0 && sub != ar.type_id) {
                             byval_ok = false;
                         }
@@ -193,7 +202,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: 
         if possible {
             let kept = sift_col_preds_keep(preds.cast(), state.npred.get());
             let nl = sift_f2_net_lane_preds(ck.defs, preds.cast(), kept);
-            let mut aer = expr::F2AsScanAppend { count: nl, scan: state.raw(), ..Default::default() };
+            let mut aer = expr::F2AsScanAppend { count: nl, scan: state.host().as_ptr().cast(), ..Default::default() };
             pg_try(|eb| sift_f2as_scan_append(&mut aer, eb))?;
             state.npred.set(aer.result);
         }
@@ -344,7 +353,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: 
 }
 pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostIndexScan, s: *mut F2Scan) {
     unsafe {
-        pg_global::result(|| f2_scan_prepare_err(&*scan, ScanState::of(s)));
+        pg_global::result(|| f2_scan_prepare_err(&*scan, ScanState::of(&*s.cast())));
     }
 }
 pub(crate) unsafe fn f2_view_datum_err(

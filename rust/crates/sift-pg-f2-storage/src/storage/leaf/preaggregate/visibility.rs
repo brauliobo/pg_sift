@@ -12,30 +12,6 @@ leaf_try!(ColDeltaPatchesOf, |r| crate::manifest::col_delta_overlay::iter::sift_
     r.arg1.cast(),
     r.index1 as i16
 ));
-leaf_try!(F2DecodeKeyp, |r| {
-    let p = r.arg0;
-    r.arg0 = crate::storage::root::view::sift_f2_decode_keyp(&*p.cast(), r.index1, r.index2).cast();
-});
-leaf_try!(F2DecodePayloads, |r| crate::storage::root::view::sift_f2_decode_payloads(
-    &*r.arg0.cast(),
-    r.index1,
-    &mut *r.arg1.cast()
-));
-leaf_try!(F2DecodeView, |r| {
-    let dst = r.arg3;
-    core::ptr::write(
-        dst.cast(),
-        crate::storage::root::view::sift_f2_decode_view(
-            r.arg0.cast(),
-            r.arg1.cast(),
-            r.index1,
-            r.index2,
-            r.flag0,
-            r.arg2,
-            r.index3,
-        ),
-    );
-});
 leaf_try!(F2PinZones, |r| r.arg0 =
     crate::storage::root::trampolines::sift_f2_pin_zones(&*r.arg0, &*r.arg1.cast(), r.index0)
         .cast::<sift_abi::HostRel>()

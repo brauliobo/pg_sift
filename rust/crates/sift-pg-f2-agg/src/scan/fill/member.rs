@@ -2,7 +2,6 @@ pub(crate) use super::member_map::{fill_member_impl, member_raise_expr_impl, mem
 use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::call_eb;
 use crate::scan::batch::dict_code_rust;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{
     mem_jb_not_array_payload, mem_jb_numeric_int, mem_jb_numeric_match_val, mem_jb_payload_member, mem_jb_test_key,
     sf_json_array_length, sf_json_exception_read, sf_json_float_int, sift_f2e_pg_varlena_bytes,
@@ -77,8 +76,8 @@ impl Cell {
         Self { kind: CellKind::Text, str_view, ..Self::NULL }
     }
     #[inline]
-    const fn jsonb(pay: *const c_char, plen: u32) -> Self {
-        Self { kind: CellKind::Jsonb, pay, plen, ..Self::NULL }
+    fn jsonb(bytes: &[c_char]) -> Self {
+        Self { kind: CellKind::Jsonb, pay: bytes.as_ptr(), plen: bytes.len() as u32, ..Self::NULL }
     }
 }
 #[inline]
@@ -101,9 +100,9 @@ fn str_view_eq(v: &CSiftStrView, name: &[u8]) -> bool {
 pub(super) fn tests_key(c: &CAggCol) -> bool {
     unsafe { (*c.member).group >= 0 && !(*c.member).key_datum.is_null() }
 }
-pub(crate) unsafe fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<*mut CAggMember, SiftError> {
+pub(crate) unsafe fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<NonNull<CAggMember>, SiftError> {
     unsafe {
-        let meta = sift_pg_scan_rel_meta(opt_ptr(s.host).cast(), s.is_table)?;
+        let meta = sift_pg_scan_rel_meta(s.host.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(), s.is_table)?;
         let m = alloc_typed::<CAggMember>(1, true)?;
 
         let mr = &mut *m;
@@ -131,7 +130,7 @@ pub(crate) unsafe fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Resul
                 }
             }
         }
-        Ok(m)
+        Ok(NonNull::from(mr))
     }
 }
 pub(crate) unsafe fn member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftError> {
@@ -145,24 +144,24 @@ pub(crate) unsafe fn member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftErr
 impl super::DocCache {
     unsafe fn get(
         &mut self,
-        vet: *mut SiftAggVet,
+        vet: NonNull<SiftAggVet>,
         stats: Option<NonNull<CSiftAggScanStats>>,
         batch_cx: &HostMemCtx,
         att: i16,
         tid: u64,
-    ) -> Result<*mut sift_pg_sys::pg::Jsonb, SiftError> {
+    ) -> Result<Option<NonNull<sift_pg_sys::pg::Jsonb>>, SiftError> {
         unsafe {
             if let Some(entries) = self.entries {
                 for i in 0..self.len as usize {
                     let ent = &*entries.as_ptr().add(i);
                     if ent.tid == tid && ent.att == att {
                         sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREAD_CACHE_HITS, 1, 0);
-                        return Ok(if ent.isnull { ptr::null_mut() } else { ent.jb });
+                        return Ok(NonNull::new(ent.jb));
                     }
                 }
             }
             let need_fetch = self.last_tid != Some(tid);
-            let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet.cast(), batch_cx.as_ptr(), att, tid, need_fetch)?;
+            let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet.as_ptr().cast(), batch_cx.as_ptr(), att, tid, need_fetch)?;
             if need_fetch {
                 self.last_tid = Some(tid);
                 if let Some(mut stats) = stats {
@@ -191,7 +190,7 @@ impl super::DocCache {
             let jb = if isnull { ptr::null_mut() } else { jb.cast() };
             entries.as_ptr().add(self.len as usize).write(CAggDocCacheEntry { tid, att, isnull, jb });
             self.len += 1;
-            Ok(jb)
+            Ok(NonNull::new(jb))
         }
     }
 }
@@ -215,7 +214,10 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
                 capacity: *cache_cap,
                 last_tid: (*has_tid).then(|| *last_tid),
             };
-            *out = docs.get(vet, NonNull::new(stats), McxtRef::from_raw(batch_cx), att, tid)?;
+            let vet = NonNull::new(vet).ok_or_else(|| SiftError::invariant("missing row verification state"))?;
+            *out = docs
+                .get(vet, NonNull::new(stats), McxtRef::from_raw(batch_cx), att, tid)?
+                .map_or(ptr::null_mut(), NonNull::as_ptr);
             *cache = docs.entries.map_or(ptr::null_mut(), NonNull::as_ptr);
             *cache_n = docs.len;
             *cache_cap = docs.capacity;
@@ -228,64 +230,55 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     }
 }
 pub unsafe fn sift_f2_agg_dict_resolve_cached(
-    cache_dict: *mut *const CSiftGranuleDict,
-    cache_gen: *mut u64,
-    cache_code: *mut u32,
-    dict: *const CSiftGranuleDict,
+    cache_dict: &mut usize,
+    cache_gen: &mut u64,
+    cache_code: &mut u32,
+    dict: &CSiftGranuleDict,
     gen_id: u64,
-    name: *const c_char,
-    len: u32,
+    name: &[u8],
 ) -> u32 {
     unsafe {
-        if *cache_dict == dict && *cache_gen == gen_id {
+        let addr = ptr::from_ref(dict).addr();
+        if *cache_dict == addr && *cache_gen == gen_id {
             return *cache_code;
         }
-        *cache_dict = dict;
+        *cache_dict = addr;
         *cache_gen = gen_id;
         sift_pg_sf_stat_op(0, SIFT_EL_MAP_DICT_RESOLUTIONS, 1, 0);
-        let code = dict_code_rust(&*dict, name.cast::<u8>(), len);
+        let code = dict_code_rust(dict, name);
         *cache_code = code;
         code
     }
 }
-unsafe fn row_doc(s: &mut CAggScan<'_>, doc_att: i16, tid: u64) -> Result<*mut c_void, SiftError> {
+unsafe fn row_doc(
+    s: &mut CAggScan<'_>,
+    doc_att: i16,
+    tid: u64,
+) -> Result<Option<NonNull<sift_pg_sys::pg::Jsonb>>, SiftError> {
     unsafe {
         if s.reread.heap.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx_ptr());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
+                s.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+            );
             call_eb(|eb| {
                 leaf::custom_scan::agg_vet_begin(
                     (&raw mut s.reread).cast(),
-                    opt_ptr(s.rows_rel).cast(),
-                    opt_ptr(s.rows_snap).cast(),
-                    s.stats_ptr().cast(),
+                    s.rows_rel.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                    s.rows_snap.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                    s.stats.as_ptr().cast(),
                     eb,
                 );
             })?;
         }
-        let cx = McxtRef::from_raw(s.batch_cx_ptr());
-        s.doc_cache.get((&raw mut s.reread).cast(), s.stats, cx, doc_att, tid).map(|doc| doc.cast())
+        let cx = McxtRef::from_raw(s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()));
+        s.doc_cache.get(NonNull::from(&mut s.reread).cast(), Some(s.stats), cx, doc_att, tid)
     }
-}
-unsafe fn jsonb_cell(
-    batch_cx: &HostMemCtx,
-    payload: *const c_char,
-    len: u32,
-    name: *const c_char,
-) -> Result<Cell, SiftError> {
-    let Some((pay_out, plen_out)) =
-        unsafe { mem_jb_payload_member(ptr::null(), name, payload, len, batch_cx.as_ptr()) }?
-    else {
-        return Ok(Cell::NULL);
-    };
-    Ok(Cell::jsonb(pay_out, plen_out))
 }
 pub(super) unsafe fn row_cell(s: &mut CAggScan<'_>, col_idx: usize, tid: u64) -> Result<Cell, SiftError> {
     unsafe {
         let doc_att = (*s.cols[col_idx].member).doc_att;
-        let jb = row_doc(s, doc_att, tid)?;
-        if jb.is_null() {
-            return Ok(Cell::NULL);
-        }
+        let Some(doc) = row_doc(s, doc_att, tid)? else { return Ok(Cell::NULL) };
+        let jb = doc.as_ptr().cast::<c_void>();
         let c = &s.cols[col_idx];
         if tests_key(c) {
             let hit = mem_jb_test_key(jb, c)?;
@@ -300,10 +293,14 @@ pub(super) unsafe fn row_cell(s: &mut CAggScan<'_>, col_idx: usize, tid: u64) ->
         let mut body_len = 0u32;
         let _ = sift_f2e_pg_varlena_bytes(jb.cast::<c_char>(), &mut body_len);
         let jb_size = body_len + 4;
-        if let Some((pay_out, plen_out)) =
-            mem_jb_payload_member(c, ptr::null(), jb.cast::<c_char>(), jb_size, s.batch_cx_ptr())?
-        {
-            Ok(Cell::jsonb(pay_out, plen_out))
+        if let Some((pay_out, plen_out)) = mem_jb_payload_member(
+            c,
+            ptr::null(),
+            jb.cast::<c_char>(),
+            jb_size,
+            s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+        )? {
+            Ok(Cell::jsonb(crate::guard::opt_slice(pay_out, plen_out as usize)))
         } else {
             Ok(Cell::NULL)
         }
@@ -325,7 +322,11 @@ pub(super) unsafe fn cut_cell(
             return row_cell(s, col_idx, tid);
         }
         let name = (*s.cols[col_idx].member).name;
-        let m = jsonb_cell(McxtRef::from_raw(s.batch_cx_ptr()), *g.xpay.add(r), *g.xplen.add(r), name)?;
+        let cx = s.batch_cx.as_ref().map_or(ptr::null_mut(), |c| c.mcxt().as_ptr());
+        let m = match mem_jb_payload_member(ptr::null(), name, *g.xpay.add(r), *g.xplen.add(r), cx)? {
+            Some((pay, len)) => Cell::jsonb(crate::guard::opt_slice(pay, len as usize)),
+            None => Cell::NULL,
+        };
         Ok(if tk { Cell::int(i64::from(m.kind != CellKind::Null)) } else { m })
     }
 }
@@ -338,7 +339,7 @@ pub(super) fn leaf_cell(s: &CAggScan<'_>, v: &CColView, i: usize) -> Cell {
             return if v.kind == SIFT_CELL_F8 { Cell::float(*v.f.add(i)) } else { Cell::int(*v.i.add(i)) };
         }
         if !v.xpay.is_null() && !(*v.xpay.add(i)).is_null() {
-            return Cell::jsonb(*v.xpay.add(i), *v.xplen.add(i));
+            return Cell::jsonb(crate::guard::opt_slice(*v.xpay.add(i), *v.xplen.add(i) as usize));
         }
         if !v.tag.is_null() && *v.tag.add(i) == SIFT_COLTAG_JNULL {
             Cell { kind: CellKind::JNull, ..Cell::NULL }
@@ -349,7 +350,7 @@ pub(super) fn leaf_cell(s: &CAggScan<'_>, v: &CColView, i: usize) -> Cell {
 }
 unsafe fn not_array_cell(batch_cx: &HostMemCtx, tag: u8) -> Result<Cell, SiftError> {
     let (pay_out, plen_out) = unsafe { mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, batch_cx.as_ptr()) }?;
-    Ok(Cell::jsonb(pay_out, plen_out))
+    Ok(Cell::jsonb(unsafe { crate::guard::opt_slice(pay_out, plen_out as usize) }))
 }
 unsafe fn length_cell(
     s: &mut CAggScan<'_>,
@@ -365,12 +366,15 @@ unsafe fn length_cell(
         }
         if tag == SIFT_COLTAG_ARRAY {
             if !g.xpay.is_null() && !(*g.xpay.add(r)).is_null() {
-                return Ok(Cell::jsonb(*g.xpay.add(r), *g.xplen.add(r)));
+                return Ok(Cell::jsonb(crate::guard::opt_slice(*g.xpay.add(r), *g.xplen.add(r) as usize)));
             }
             return row_cell(s, col_idx, tid);
         }
         if (SIFT_COLTAG_STRING..=SIFT_COLTAG_OBJECT).contains(&tag) || tag == SIFT_COLTAG_JNULL {
-            not_array_cell(McxtRef::from_raw(s.batch_cx_ptr()), tag)
+            not_array_cell(
+                McxtRef::from_raw(s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
+                tag,
+            )
         } else {
             Ok(Cell::NULL)
         }

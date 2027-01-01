@@ -3,7 +3,7 @@ use super::bridge::{
     eval_entry_meets_keys, eval_part_meets_keys, eval_slab_wanted, granule_skipped, load_run_zones, morsel_next_impl,
     par_part_entry,
 };
-use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
+use super::{source_cmp_rows_rust, source_fill_col_rust, source_fill_mask_rust};
 use crate::common::{call_eb, host_free_ptr, result_to_status};
 use crate::preagg::ord::f2_index_datum_err;
 use crate::scan::fill::pg_scan::{CF2ScanRelMeta, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta};
@@ -291,16 +291,15 @@ pub(super) unsafe fn fill_rows(
                 continue;
             }
             let scaled = source_fill_col_rust(
-                v,
+                &*v,
                 r0,
                 n,
                 k0,
-                ic.r#type,
+                sift_pg_agg_abi::svec_typed::SvecMut::from_raw(ic.r#type, s.data[i].cast(), (k0 + n) as usize)?,
                 ic.typid == NUMERICOID,
-                s.data[i].cast(),
-                s.valid[i],
-                s.nan[i],
-                &raw mut s.has_nan[i],
+                opt_slice_mut(s.valid[i], VEC_WORDS),
+                opt_slice_mut(s.nan[i], VEC_WORDS),
+                &mut s.has_nan[i],
             )?;
             if !scaled {
                 return Err(SiftError::invariant(
@@ -319,13 +318,13 @@ pub(super) unsafe fn fill_rows(
         }
         for m in 0..(s.in_r.nmasks.max(0) as usize) {
             source_fill_mask_rust(
-                g.views.add(s.mleaf[m] as usize),
+                &*g.views.add(s.mleaf[m] as usize),
                 r0,
                 n,
                 k0,
                 !s.in_r.mask[m].key.is_null(),
-                s.mbits[m],
-                s.mvalid[m],
+                opt_slice_mut(s.mbits[m], VEC_WORDS),
+                opt_slice_mut(s.mvalid[m], VEC_WORDS),
             );
         }
         if !g.tid.is_null() {
@@ -352,14 +351,17 @@ pub(super) unsafe fn batch_reset(s: &mut CF2Src) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(super) unsafe fn batch_finish(s: &mut CF2Src, n: c_int, out: *mut CSiftAggBatch) -> Result<bool, SiftError> {
+pub(super) unsafe fn batch_finish(s: &mut CF2Src, n: c_int, out: &mut CSiftAggBatch) -> Result<bool, SiftError> {
     unsafe {
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             let parts = agg_in_vec_parts(
                 &s.in_r.col[i],
-                s.data[i].cast(),
-                s.valid[i],
-                if s.has_nan[i] { s.nan[i] } else { ptr::null() },
+                sift_pg_agg_exec::CSiftVecParts {
+                    data: s.data[i].cast(),
+                    valid: s.valid[i],
+                    nan: if s.has_nan[i] { s.nan[i] } else { ptr::null() },
+                    ..Default::default()
+                },
                 n as u16,
                 s.typlen[i],
                 s.typbyval[i],
@@ -378,20 +380,24 @@ pub(super) unsafe fn batch_finish(s: &mut CF2Src, n: c_int, out: *mut CSiftAggBa
             raises: ptr::null(),
         };
         if !s.quals.zone.is_null() {
-            let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+            let mut range = None;
             for i in 0..(s.in_r.ncols.max(0) as usize) {
                 if s.in_r.col[i].typid == TIMESTAMPTZOID {
-                    source_cover_rust(s.data[i].cast(), s.valid[i], n, &mut lo, &mut hi);
+                    sift_f2_agg::scan::source_batch::cover_valid(
+                        opt_slice(s.data[i].cast(), n as usize),
+                        opt_slice(s.valid[i], VEC_WORDS),
+                        &mut range,
+                    );
                 }
             }
-            if lo <= hi {
+            if let Some((lo, hi)) = range {
                 (crate::host().zone_cover)(s.quals.zone.cast(), lo, hi);
             }
         }
         let mut vf = leaf::preaggregate::AggVexprFilter::new(
             s.vctx.cast(),
             if s.has_quals { (&raw mut s.quals).cast() } else { ptr::null_mut() },
-            out.cast(),
+            ptr::from_mut(out).cast(),
             s.mask.as_mut_ptr().cast(),
         );
         sift_pg_base::pg::error::pg_try(|eb| vf.call(eb))?;
@@ -399,8 +405,7 @@ pub(super) unsafe fn batch_finish(s: &mut CF2Src, n: c_int, out: *mut CSiftAggBa
         if left > 0 && s.batch_vet {
             left = sift_r3_rs_f2agg_vet(&mut *s.c, s.tag.as_ptr(), n, s.batch_why, s.mask.as_mut_ptr())?;
         }
-        let out_r = &mut *out;
-        out_r.mask = s.mask.as_ptr();
+        out.mask = s.mask.as_ptr();
         Ok(left > 0)
     }
 }
@@ -423,15 +428,15 @@ unsafe fn slice_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<c_int, SiftErro
 }
 unsafe fn ensure_run_gran_cx(
     s: &mut CF2Src,
-    run_name: *const c_char,
-    gran_name: *const c_char,
+    run_name: &core::ffi::CStr,
+    gran_name: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
     unsafe {
         if s.run_cx.is_null() {
-            s.run_cx = call_eb(|eb| sift_f2agg_mcxt_create(s.cx, run_name, eb))?;
+            s.run_cx = call_eb(|eb| sift_f2agg_mcxt_create(s.cx, run_name.as_ptr(), eb))?;
         }
         if s.gran_cx.is_null() {
-            s.gran_cx = call_eb(|eb| sift_f2agg_mcxt_create(s.cx, gran_name, eb))?;
+            s.gran_cx = call_eb(|eb| sift_f2agg_mcxt_create(s.cx, gran_name.as_ptr(), eb))?;
         }
         Ok(())
     }
@@ -447,7 +452,7 @@ unsafe fn slice_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
                 return Ok(0);
             };
             if !r.opened {
-                ensure_run_gran_cx(s, c"sift f2 agg run".as_ptr(), c"sift f2 agg granule".as_ptr())?;
+                ensure_run_gran_cx(s, c"sift f2 agg run", c"sift f2 agg granule")?;
                 host_mcxt_reset(s.gran_cx)?;
                 host_mcxt_reset(s.run_cx)?;
                 run_open(s, r, &*s.run_cx, &*s.gran_cx)?;
@@ -466,11 +471,9 @@ unsafe fn slice_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
 }
 unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
     unsafe {
-        ensure_run_gran_cx(s, c"sift f2 agg par run".as_ptr(), c"sift f2 agg par gran".as_ptr())?;
+        ensure_run_gran_cx(s, c"sift f2 agg par run", c"sift f2 agg par gran")?;
         loop {
-            let mut unit = 0u32;
-            let pref = morsel_next_impl(&mut s.par_cur, &*s.par, &mut unit);
-            let Some(pr) = pref.as_ref() else {
+            let Some((pr, unit)) = morsel_next_impl(&mut s.par_cur, &*s.par) else {
                 par_run_close(s)?;
                 return Ok(false);
             };
@@ -545,7 +548,13 @@ fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
             return a < b;
         };
         let f = &*(&*s.c).f;
-        let mut c = source_cmp_rows_rust(ra.cur.views, ra.pos, rb.cur.views, rb.pos, f.key_cols());
+        let mut c = source_cmp_rows_rust(
+            opt_slice(ra.cur.views, f.ncols() as usize),
+            ra.pos,
+            opt_slice(rb.cur.views, f.ncols() as usize),
+            rb.pos,
+            f.key_cols(),
+        );
         if c == 0 {
             let ta = opt_slice(ra.cur.tid, ra.cur.n.max(0) as usize).get(ra.pos as usize).copied().unwrap_or(0);
             let tb = opt_slice(rb.cur.tid, rb.cur.n.max(0) as usize).get(rb.pos as usize).copied().unwrap_or(0);

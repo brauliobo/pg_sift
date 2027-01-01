@@ -29,7 +29,7 @@ use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
-use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -231,35 +231,27 @@ pub(crate) struct CF2Src {
 #[inline]
 pub(crate) fn agg_in_vec_parts(
     ic: &CSiftAggInCol,
-    data: *mut u8,
-    valid: *mut u64,
-    nan: *const u64,
+    mut parts: CSiftVecParts,
     n: u16,
     typlen: i16,
     typbyval: bool,
 ) -> CSiftVecParts {
     let datum = ic.r#type == SVEC_DATUM;
-    CSiftVecParts {
-        data: data.cast(),
-        valid,
-        sel: ptr::null_mut(),
-        len: n,
-        all_valid: false,
-        dense: true,
-        r#type: ic.r#type,
-        scale: ic.scale,
-        nan,
-        dict: ptr::null(),
-        typid: if datum { ic.typid } else { 0 },
-        typlen: if datum { typlen } else { 0 },
-        typbyval: datum && typbyval,
+    parts.len = n;
+    parts.dense = true;
+    parts.r#type = ic.r#type;
+    parts.scale = ic.scale;
+    if datum {
+        parts.typid = ic.typid;
+        parts.typlen = typlen;
+        parts.typbyval = typbyval;
     }
+    parts
 }
-pub(crate) unsafe fn morsel_next_impl(
+pub(crate) unsafe fn morsel_next_impl<'a>(
     c: &mut CF2MorselCursor,
-    par: &CSiftSourceParState,
-    g: &mut u32,
-) -> *const CSiftParPartRef {
+    par: &'a CSiftSourceParState,
+) -> Option<(&'a CSiftParPartRef, u32)> {
     unsafe {
         let (cur, par) = (&mut *c, par);
         let atom = &*par.next_unit.cast::<AtomicU64>();
@@ -270,13 +262,12 @@ pub(crate) unsafe fn morsel_next_impl(
             let pr = &*pref;
             let ng = u64::from(pr.hdr.ngranules);
             if u < cur.base + ng {
-                *g = (u - cur.base) as u32;
-                return pref;
+                return Some((pr, (u - cur.base) as u32));
             }
             cur.base += ng;
             cur.r#ref += 1;
         }
-        ptr::null()
+        None
     }
 }
 #[inline]
@@ -301,8 +292,11 @@ const fn elem_size(t: u32) -> usize {
     }
 }
 #[inline]
-fn alloc_bm(cx: &HostMemCtx) -> Result<*mut u64, SiftError> {
-    Ok(palloc_aligned_in_checked(cx.as_ptr(), VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)?.cast())
+fn alloc_bm(cx: &HostMemCtx) -> Result<ptr::NonNull<u64>, SiftError> {
+    ptr::NonNull::new(
+        palloc_aligned_in_checked(cx.as_ptr(), VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)?.cast(),
+    )
+    .ok_or_else(|| SiftError::invariant("missing batch bitmap"))
 }
 pub(super) unsafe fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> Result<(), SiftError> {
     unsafe {
@@ -324,7 +318,11 @@ pub(super) unsafe fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
         let part = &*r.part;
         let gu = g as usize;
         let nrows = opt_slice(part.dir, gu + 1).last().map_or(0, |d| d.nrows as u32);
-        if eval_ruled_out(s, r.zones.cast(), g, nrows) {
+        if source_ruled_out_rust(
+            &s.quals.bound,
+            opt_slice(r.zones, s.quals.nbounds.max(0) as usize).iter().map(|&z| opt_slice(z, gu + 1).last()),
+            nrows,
+        ) {
             return true;
         }
         opt_slice(r.sip_zones, gu + 1).last().is_some_and(|sz| {
@@ -415,9 +413,7 @@ pub(crate) unsafe fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> boo
         sift_f2_l0_bounds_wanted(ptr::from_ref(tv).cast(), s.keys.as_ptr().cast(), ptr::from_ref(&s.win).cast(), sig)
     }
 }
-pub(crate) unsafe fn eval_ruled_out(s: &CF2Src, zones: *const *const SiftZone, g: u32, nrows: u32) -> bool {
-    unsafe { source_ruled_out_rust(&s.quals.bound, s.quals.nbounds, zones, g, nrows) }
-}
+
 unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
     unsafe {
         let schema = &*r.schema;
@@ -440,7 +436,7 @@ unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
                 first_at(im.attno)
             } else {
                 let klen = core::ffi::CStr::from_ptr(im.key).to_bytes().len();
-                sift_f2_key_leaf(&*core::ptr::from_ref(f).cast(), c_int::from(im.attno), im.key, klen as i32)
+                sift_f2_key_leaf(f, c_int::from(im.attno), im.key, klen as i32)
             };
             s.mleaf[m] = lf;
             s.leaves[s.nleaves as usize] = lf;
@@ -482,13 +478,13 @@ unsafe fn time_window_init(s: &mut CF2Src) {
         }
     }
 }
-pub(crate) unsafe fn eval_new_impl(
-    cx: &HostMemCtx,
-    c: *mut CF2AggCtx,
+pub(crate) unsafe fn eval_new_impl<'a>(
+    cx: &'a HostMemCtx,
+    c: &mut CF2AggCtx,
     in_p: &CSiftAggInput,
-    quals: *const F2ScanQuals,
+    quals: Option<&F2ScanQuals>,
     sorted: bool,
-) -> Result<*mut CF2Src, SiftError> {
+) -> Result<&'a mut CF2Src, SiftError> {
     unsafe {
         let _old_mcxt = PgMcxtGuard::switch(cx.as_ptr());
         let s_ptr = alloc_typed_in::<CF2Src>(cx.as_ptr(), 1, true)?;
@@ -499,8 +495,8 @@ pub(crate) unsafe fn eval_new_impl(
         s.part_cx = call_eb(|eb| sift_f2agg_mcxt_create(cx.as_ptr(), c"sift f2 agg partition".as_ptr(), eb))?;
         s.in_r = *in_r;
         s.sorted = sorted;
-        if !quals.is_null() {
-            copy_opt(quals, &raw mut s.quals, 1);
+        if let Some(quals) = quals {
+            sift_pg_base::guard::copy_opt(quals, &raw mut s.quals, 1);
             s.has_quals = true;
         }
         s.c = c;
@@ -520,14 +516,14 @@ pub(crate) unsafe fn eval_new_impl(
             }
             let sz = (VEC_LEN + SIFT_VEC_PAD) * elem_size(ic.r#type);
             s.data[i] = palloc_aligned_in_checked(cx.as_ptr(), sz, SIFT_VEC_ALIGN, true)?.cast();
-            s.valid[i] = alloc_bm(cx)?;
-            s.nan[i] = alloc_bm(cx)?;
+            s.valid[i] = alloc_bm(cx)?.as_ptr();
+            s.nan[i] = alloc_bm(cx)?.as_ptr();
         }
         for m in 0..(in_r.nmasks.max(0) as usize) {
-            s.mbits[m] = alloc_bm(cx)?;
-            s.mvalid[m] = alloc_bm(cx)?;
+            s.mbits[m] = alloc_bm(cx)?.as_ptr();
+            s.mvalid[m] = alloc_bm(cx)?.as_ptr();
         }
-        Ok(s_ptr)
+        Ok(s)
     }
 }
 pub(crate) unsafe fn eval_rows_impl(
@@ -586,27 +582,25 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
         pg_global::call(|eb| {
             let res = (|| -> Result<(), SiftError> {
                 let in_r = &*in_p;
-                let (qcx, snap) = pg_estate_info(estate)?;
-                let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), e))?;
-                let c = sift_r3_rs_f2agg_begin(cx.as_ref(), snap.as_ref(), in_r.indexoid)?;
+                let (qcx, snap) = pg_estate_info(&*estate)?;
+                let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx.as_ptr(), c"sift f2 agg source".as_ptr(), e))?;
+                let c = sift_r3_rs_f2agg_begin(cx.as_ref(), snap, in_r.indexoid)?;
                 if let Some(par) = in_r.par.cast::<CSiftSourceParState>().as_ref() {
                     let _old_mcxt = PgMcxtGuard::switch(cx);
                     (&mut *c).staged_px =
                         sift_f2_staged_index(sift_pg_base::guard::opt_slice(par.staged_dead, par.nstaged as usize))
                             .cast();
                 }
-                let s_ptr = eval_new_impl(&*cx, c, &*in_p, quals, sorted)?;
-                if let Some(s) = s_ptr.as_mut() {
-                    s.par = in_r.par.cast();
-                    s.base = CSiftAggSource {
-                        next: Some(bridge_next_cb),
-                        skip: None,
-                        fetch: Some(bridge_fetch_cb),
-                        close: Some(bridge_close_cb),
-                        _pad: [0; 2],
-                    };
-                    out = &raw mut s.base;
-                }
+                let s = eval_new_impl(&*cx, &mut *c, &*in_p, quals.as_ref(), sorted)?;
+                s.par = in_r.par.cast();
+                s.base = CSiftAggSource {
+                    next: Some(bridge_next_cb),
+                    skip: None,
+                    fetch: Some(bridge_fetch_cb),
+                    close: Some(bridge_close_cb),
+                    _pad: [0; 2],
+                };
+                out = &raw mut s.base;
                 Ok(())
             })();
             result_to_status(eb, res)

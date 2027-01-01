@@ -14,8 +14,7 @@ use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
 use sift_f2_agg::scan::source_batch::{
-    BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, cover_valid, fill_valid, mark_numeric_nans, set_bit,
-    zone_excludes,
+    BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, fill_valid, mark_numeric_nans, set_bit, zone_excludes,
 };
 use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
 use sift_host::SiftError;
@@ -33,39 +32,30 @@ const _: () = {
     assert!(size_of::<CSiftAggBound>() == 32);
     assert!(size_of::<CSiftGranuleDict>() == 40);
 };
-unsafe fn view<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if n == 0 { &[] } else { unsafe { sift_pg_base::guard::opt_slice(p, n) } }
-}
-unsafe fn view_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
-    if n == 0 { &mut [] } else { unsafe { sift_pg_base::guard::opt_slice_mut(p, n) } }
-}
+use sift_pg_base::guard::opt_slice as view;
 pub(crate) unsafe fn source_fill_col_rust(
-    v: *const CColView,
+    v: &CColView,
     r0: c_int,
     n: c_int,
     k0: c_int,
-    ty: u32,
+    dst: SvecMut<'_>,
     numeric: bool,
-    data: *mut u8,
-    valid: *mut u64,
-    nan: *mut u64,
-    has_nan: *mut bool,
+    valid: &mut [u64],
+    nan: &mut [u64],
+    has_nan: &mut bool,
 ) -> Result<bool, SiftError> {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
-    let words = (k0 + n).div_ceil(64);
     unsafe {
-        let v = &*v;
         let isnull = view(v.isnull.add(r0), n);
-        fill_valid(view_mut(valid, words), k0, isnull);
+        fill_valid(valid, k0, isnull);
         if numeric && !v.tag.is_null() {
             let tags = view(v.tag.add(r0), n);
-            let nan = view_mut(nan, words);
             match mark_numeric_nans(nan, k0, isnull, tags, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE) {
                 Ok(any) => *has_nan |= any,
                 Err(_) => return Ok(false),
             }
         }
-        match SvecMut::from_raw(ty, data, k0 + n)? {
+        match dst {
             SvecMut::StrView(xs) => {
                 let (ss, slens) = (view(v.s.add(r0), n), view(v.slen.add(r0), n));
                 for (out, ((&null, &s), &slen)) in xs[k0..].iter_mut().zip(isnull.iter().zip(ss).zip(slens)) {
@@ -87,20 +77,16 @@ pub(crate) unsafe fn source_fill_col_rust(
     Ok(true)
 }
 pub(crate) unsafe fn source_fill_mask_rust(
-    v: *const CColView,
+    v: &CColView,
     r0: c_int,
     n: c_int,
     k0: c_int,
     key: bool,
-    bits: *mut u64,
-    valid: *mut u64,
+    bits: &mut [u64],
+    valid: &mut [u64],
 ) {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
-    let words = (k0 + n).div_ceil(64);
     unsafe {
-        let v = &*v;
-        let bits = view_mut(bits, words);
-        let valid = view_mut(valid, words);
         for j in 0..n {
             set_bit(valid, k0 + j, key || !*v.isnull.add(r0 + j));
             let bit = if key { *v.keyp.add(r0 + j) } else { *v.i.add(r0 + j) != 0 };
@@ -108,41 +94,23 @@ pub(crate) unsafe fn source_fill_mask_rust(
         }
     }
 }
-pub(crate) unsafe fn source_ruled_out_rust(
+pub(crate) fn source_ruled_out_rust<'a>(
     bounds: &[CSiftAggBound],
-    nbounds: c_int,
-    zones: *const *const SiftZone,
-    g: u32,
+    zones: impl Iterator<Item = Option<&'a SiftZone>>,
     nrows: u32,
 ) -> bool {
-    let n = nbounds as usize;
-    unsafe {
-        bounds[..n].iter().zip(view(zones, n)).any(|(b, &z)| {
-            if z.is_null() {
-                return false;
-            }
-            let z = &*z.add(g as usize);
-            let zone = IntZone {
-                min: z.min_bits as i64,
-                max: z.max_bits as i64,
-                nnull: z.nnull,
-                unbounded: z.flags & SIFT_ZONE_NONE != 0,
-            };
-            zone_excludes(zone, b.has_lo.then_some(b.lo), b.has_hi.then_some(b.hi), nrows)
-        })
-    }
+    bounds.iter().zip(zones).any(|(b, z)| {
+        let Some(z) = z else { return false };
+        let zone = IntZone {
+            min: z.min_bits as i64,
+            max: z.max_bits as i64,
+            nnull: z.nnull,
+            unbounded: z.flags & SIFT_ZONE_NONE != 0,
+        };
+        zone_excludes(zone, b.has_lo.then_some(b.lo), b.has_hi.then_some(b.hi), nrows)
+    })
 }
-pub(crate) unsafe fn source_cover_rust(data: *const i64, valid: *const u64, n: c_int, lo: &mut i64, hi: &mut i64) {
-    let n = n as usize;
-    unsafe {
-        let mut range = (*lo <= *hi).then_some((*lo, *hi));
-        cover_valid(view(data, n), view(valid, n.div_ceil(64)), &mut range);
-        if let Some((a, b)) = range {
-            (*lo, *hi) = (a, b);
-        }
-    }
-}
-fn sort_cell<'a>(v: &CColView, r: usize) -> SortCell<'a> {
+fn sort_cell<'a>(v: &'a CColView, r: usize) -> SortCell<'a> {
     unsafe {
         if *v.isnull.add(r) {
             return SortCell::Null;
@@ -154,22 +122,12 @@ fn sort_cell<'a>(v: &CColView, r: usize) -> SortCell<'a> {
         }
     }
 }
-pub(crate) unsafe fn source_cmp_rows_rust(
-    a: *const CColView,
-    ra: c_int,
-    b: *const CColView,
-    rb: c_int,
-    key_cols: &[u16],
-) -> c_int {
-    unsafe {
-        key_cols
-            .iter()
-            .map(|&k| {
-                cmp_sort_cells(sort_cell(&*a.add(k as usize), ra as usize), sort_cell(&*b.add(k as usize), rb as usize))
-            })
-            .find(|o| o.is_ne())
-            .map_or(0, |o| o as c_int)
-    }
+pub(crate) fn source_cmp_rows_rust(a: &[CColView], ra: c_int, b: &[CColView], rb: c_int, key_cols: &[u16]) -> c_int {
+    key_cols
+        .iter()
+        .map(|&k| cmp_sort_cells(sort_cell(&a[k as usize], ra as usize), sort_cell(&b[k as usize], rb as usize)))
+        .find(|o| o.is_ne())
+        .map_or(0, |o| o as c_int)
 }
 pub(crate) fn bound_preds_rust(
     bounds: &[CSiftAggBound],
@@ -208,24 +166,22 @@ pub(crate) fn bound_preds_rust(
     }
     n
 }
-pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: *const u8, len: u32) -> u32 {
+pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: &[u8]) -> u32 {
     unsafe {
         let off = view(d.off, d.n as usize + 1);
         let bytes = view(d.bytes.cast::<u8>(), off[d.n as usize] as usize);
-        dict_code(off, bytes, view(name, len as usize)).unwrap_or(NO_ELEM)
+        dict_code(off, bytes, name).unwrap_or(NO_ELEM)
     }
 }
 pub(crate) unsafe fn member_match_rust(
-    parent_null: *const bool,
-    offsets: *const u32,
-    nparents: c_int,
-    keys: *const CColView,
+    parent_null: &[bool],
+    offsets: &[u32],
+    keys: &CColView,
     nelems: u32,
     off: c_int,
     n: c_int,
-    mask: *const u64,
-    name: *const u8,
-    len: u32,
+    mask: &[u64],
+    name: &[u8],
     code: u32,
     collect: bool,
     elem: &mut [u32],
@@ -233,22 +189,12 @@ pub(crate) unsafe fn member_match_rust(
     elems: &mut [u16],
     any: &mut bool,
 ) -> c_int {
-    let (nparents, n) = (nparents as usize, n as usize);
+    let n = n as usize;
     unsafe {
-        let keys = &*keys;
-        let rows = MapRows {
-            parent_null: view(parent_null, nparents),
-            offsets: view(offsets, nparents + 1),
-            key_null: view(keys.isnull, nelems as usize),
-        };
-        let mut out = MapSlice {
-            elem: view_mut(elem.as_mut_ptr(), n),
-            lost: view_mut(lost.as_mut_ptr(), n),
-            elems: view_mut(elems.as_mut_ptr(), n),
-        };
-        let name = view(name, len as usize);
+        let rows = MapRows { parent_null, offsets, key_null: view(keys.isnull, nelems as usize) };
+        let mut out = MapSlice { elem: &mut elem[..n], lost: &mut lost[..n], elems: &mut elems[..n] };
         let by_code = !keys.dcode.is_null() && !keys.dict.is_null();
-        let found = rows.match_keys(off as usize, view(mask, n.div_ceil(64)), collect, &mut out, |e| {
+        let found = rows.match_keys(off as usize, mask, collect, &mut out, |e| {
             if by_code {
                 *keys.dcode.add(e) == code
             } else {

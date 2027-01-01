@@ -1,12 +1,11 @@
 use super::layout::{PartPin, ScanState, scan_state};
 use crate::common::call_eb;
 use crate::leaf::pg::{
-    pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
+    sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
 };
 use crate::scan::am_exec::scan_whole_parts;
-use crate::scan::bridge::CSiftTidIndexEntry;
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
@@ -19,101 +18,87 @@ pub struct CSiftF2PartZone {
     pub min: i64,
     pub max: i64,
 }
-use crate::scan::bridge::sift_cdi_map_remaps;
-pub unsafe fn sift_f2_scan_set_bridge(scan: *mut c_void, bridge: *const c_void, seen: *mut u64, skipped: *mut u64) {
+pub unsafe fn sift_f2_scan_configure(o: &sift_pg_table::types::CSiftStoreScanOpts) {
     unsafe {
-        let s = scan_state(&*scan.cast());
-        s.bridge.set(bridge);
-        s.bridge_seen.set(seen);
-        s.bridge_skipped.set(skipped);
+        let state = scan_state(&*o.scan);
+        if !o.bridge.is_null() {
+            state.bridge.set(o.bridge.cast());
+            state.bridge_seen.set(o.bridge_seen);
+            state.bridge_skipped.set(o.bridge_skipped);
+        }
+        if o.nskip_gens > 0 {
+            state.skip_gens.set(o.skip_gens);
+            state.nskip_gens.set(o.nskip_gens);
+        }
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
     unsafe { scan_state(&*scan.cast()).router.set(router) };
 }
-pub unsafe fn sift_f2_scan_skip_parts(scan: *mut c_void, gens: *const u64, ngens: c_int) {
-    unsafe {
-        let s = scan_state(&*scan.cast());
-        s.skip_gens.set(gens);
-        s.nskip_gens.set(ngens);
-    }
-}
 pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c_void) {
     unsafe { scan_state(&*scan.cast()).pinned_plan.set(plan) };
 }
-/* ---- Direct exports from `part_answer.c` ---- */
-pub unsafe fn sift_f2_pending_granule(
-    cd_map: *const c_void,
-    g: u32,
-    px: *const HostPendingIndex,
-    tix: *const CSiftTidIndexEntry,
-) -> bool {
-    if px.is_null() {
-        return false;
-    }
-    if tix.is_null() {
-        return true;
-    }
-    unsafe { sift_cdi_map_remaps(cd_map, g) || pdel_may_hit(px, tix) }
+pub unsafe fn sift_f2_scan_used_cols(s: &HostF2Scan, schema: &SiftColSchema, used: &mut [bool]) -> usize {
+    unsafe { ScanState::of(s).used_cols(schema, used, false) }
 }
-pub unsafe fn sift_f2_scan_used_cols(
-    s: *const HostF2Scan,
-    schema: &SiftColSchema,
-    used: *mut bool,
-    all_used: *mut bool,
-) -> c_int {
-    unsafe {
-        if s.is_null() || used.is_null() || all_used.is_null() {
-            return 0;
-        }
-        let base = ScanState::of(s);
-        let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = (
-            base.preds.get(),
-            base.npred.get(),
-            base.sink.get(),
-            base.nret.get(),
-            base.sink_leaves.get(),
-            base.nsink_leaves.get(),
-        );
-        let ncols = schema.ncols();
-        let cols_sl = schema.cols();
-        let used_sl = opt_slice_mut(used, ncols);
-        let mut n = 0i32;
-        let mut mark = |idx: usize| {
-            if !used_sl[idx] {
-                used_sl[idx] = true;
-                n += 1;
+impl ScanState {
+    pub(crate) unsafe fn used_cols(
+        &self,
+        schema: &SiftColSchema,
+        used_sl: &mut [bool],
+        predicates_only: bool,
+    ) -> usize {
+        unsafe {
+            let base = self;
+            let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = (
+                base.preds.get(),
+                base.npred.get(),
+                base.sink.get(),
+                base.nret.get(),
+                base.sink_leaves.get(),
+                base.nsink_leaves.get(),
+            );
+            let ncols = schema.ncols();
+            let cols_sl = schema.cols();
+            let mut n = 0usize;
+            let mut mark = |idx: usize| {
+                if !used_sl[idx] {
+                    used_sl[idx] = true;
+                    n += 1;
+                }
+            };
+            for pred in opt_slice(preds, npreds.max(0) as usize) {
+                let col = pred.col;
+                let nl = sift_f2_pred_nleaves(schema.cols_ptr(), pred);
+                for c in col..(col + nl) {
+                    mark(c as usize);
+                }
             }
-        };
-        for pred in opt_slice(preds, npreds.max(0) as usize) {
-            let col = pred.col;
-            let nl = sift_f2_pred_nleaves(schema.cols_ptr(), pred);
-            for c in col..(col + nl) {
-                mark(c as usize);
+            if predicates_only {
+                return n;
             }
-        }
-        if sink.is_null() {
-            for rl in base.ret_leaf[..nret.max(0) as usize].iter().map(Cell::get) {
-                mark(rl as usize);
+            if sink.is_null() {
+                for rl in base.ret_leaf[..nret.max(0) as usize].iter().map(Cell::get) {
+                    mark(rl as usize);
+                }
             }
-        }
-        for &sl in opt_slice(sink_leaves, nsink_leaves.max(0) as usize) {
-            mark(sl as usize);
-        }
-        for c in 0..ncols {
-            if used_sl[c] {
-                let par = cols_sl[c].parent;
-                if par >= 0 {
-                    let pu = par as usize;
-                    if !used_sl[pu] {
-                        used_sl[pu] = true;
-                        n += 1;
+            for &sl in opt_slice(sink_leaves, nsink_leaves.max(0) as usize) {
+                mark(sl as usize);
+            }
+            for c in 0..ncols {
+                if used_sl[c] {
+                    let par = cols_sl[c].parent;
+                    if par >= 0 {
+                        let pu = par as usize;
+                        if !used_sl[pu] {
+                            used_sl[pu] = true;
+                            n += 1;
+                        }
                     }
                 }
             }
+            n
         }
-        *all_used = n == schema.ncols_raw();
-        n
     }
 }
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
@@ -167,6 +152,8 @@ pub(crate) unsafe fn pa_zones_answer_impl(
             }
             zbuf_sl[j] = CSiftF2PartZone { min: mn, max: mx };
         }
-        call_eb(|eb| sift_f2as_pg_pa_call_zone_sink(base.raw(), core::ptr::from_ref(d).cast(), zbuf.cast(), eb))
+        call_eb(|eb| {
+            sift_f2as_pg_pa_call_zone_sink(base.host().as_ptr().cast(), core::ptr::from_ref(d).cast(), zbuf.cast(), eb)
+        })
     }
 }

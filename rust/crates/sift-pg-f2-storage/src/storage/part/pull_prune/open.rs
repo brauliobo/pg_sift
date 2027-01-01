@@ -21,6 +21,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let elem = prr.elem;
         let nzt = prr.nzone_tests;
         let zt = prr.zone_tests;
+        let tests = sift_pg_base::guard::opt_slice(zt.cast::<super::abi::CSiftColPrune>(), nzt.max(0) as usize);
         let nleaf = npred + nelem;
         prr.part = part;
         prr.zs = if nzt > 0 { sift_f2d_part_section(part, SEC_ZONES) } else { ptr::null() };
@@ -84,7 +85,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             }
         }
         if nzt > 0 {
-            sift_f2d_prune_leaves(zt.cast(), nzt, pruned_leaf.as_mut_ptr());
+            (crate::host::bindings().agg.sift_f2_prune_leaves)(tests, &mut pruned_leaf);
         }
         if !prr.daymask.is_null() {
             let dm_col = usize::from((&*prr.daymask).col);
@@ -127,8 +128,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let zone_slots = sift_pg_base::guard::opt_slice_mut(zones, nleaf as usize);
         let by_leaf = sift_pg_base::guard::opt_slice_mut(zbl, part_ncols as usize);
         for (slot, leaf) in zone_slots.iter_mut().zip(leaves) {
-            let mut zp = ptr::null_mut();
-            sift_f2d_pin_zones_try(index, ptr::from_mut(pin).cast(), leaf, &mut zp)?;
+            let zp = crate::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf)?
+                .map_or(ptr::null_mut(), |zones| zones.as_ptr().cast_mut());
             *slot = zp;
             if !zbl.is_null() && leaf >= 0 && (leaf as u32) < part_ncols && by_leaf[leaf as usize].is_null() {
                 by_leaf[leaf as usize] = zp;
@@ -136,11 +137,11 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         if !zbl.is_null() {
             let mut leaves = vec![false; part_ncols.max(1) as usize];
-            sift_f2d_prune_leaves(zt.cast(), nzt, leaves.as_mut_ptr());
+            (crate::host::bindings().agg.sift_f2_prune_leaves)(tests, &mut leaves);
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && by_leaf[leaf].is_null() {
-                    let mut zp = ptr::null_mut();
-                    sift_f2d_pin_zones_try(index, ptr::from_mut(pin).cast(), leaf as c_int, &mut zp)?;
+                    let zp = crate::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf as c_int)?
+                        .map_or(ptr::null_mut(), |zones| zones.as_ptr().cast_mut());
                     by_leaf[leaf] = zp;
                 }
             }
@@ -216,9 +217,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 prr.nspans = 0;
                 return Ok(());
             }
-            let mut skip = ptr::null_mut();
-            sift_f2d_skip_open_try(index, part, &mut skip)?;
-            prr.skip = skip;
+            let skip = crate::storage::part::skip_probe::open_skip_reader(index, &*part)?;
+            prr.skip = skip.cast();
             if !skip.is_null() {
                 let sq = pg_alloc(None, (npred as usize) * core::mem::size_of::<usize>(), true).cast::<*mut c_void>();
                 prr.sq = sq;
@@ -309,11 +309,8 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
         let dm_lo = prr.dm_lo;
         let dm_hi = prr.dm_hi;
         let nzt = prr.nzone_tests;
-        let zt = prr.zone_tests;
         let zs = prr.zs;
         let zbl = prr.zone_by_leaf.cast::<*const CZone>();
-        let exc = prr.exc;
-        let nexc = prr.nexc;
         loop {
             let span = prr.span;
             if span >= nspans {
@@ -359,20 +356,19 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 zskip = true;
             }
             if !zskip && nzt > 0 {
-                let schema = schema_of(&*index)?;
+                let view = prr.view();
+                let schema = schema_of(view.index)?;
                 zskip = sift_pg_base::pg::pg_try_call(|| {
                     (crate::host::bindings().agg.sift_f2_prune_exclude_part)(
-                        index,
-                        zt.cast(),
-                        nzt,
-                        ptr::from_ref(schema).cast(),
-                        part.cast(),
-                        zs.cast(),
-                        zbl.cast(),
+                        view.index,
+                        view.zone_tests,
+                        &*ptr::from_ref(schema).cast(),
+                        &*part,
+                        zs.cast::<crate::storage::abi::base::CSecDirEntry>().as_ref(),
+                        sift_pg_base::guard::opt_slice(zbl.cast(), usize::from((&*part).hdr().ncols)),
                         at,
                         nrows,
-                        exc.cast(),
-                        nexc,
+                        view.exc,
                     )
                 })??;
             }

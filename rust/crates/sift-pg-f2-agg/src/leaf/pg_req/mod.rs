@@ -165,7 +165,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_sink(r: *mut expr::F2AsSink);
     pub(crate) fn sift_f2as_compare(r: *mut expr::F2AsCompare);
     pub(crate) fn sift_f2as_lookup(r: *mut expr::F2AsLookup);
-    pub(crate) fn sift_f2as_unit(r: *mut expr::F2AsUnit);
     pub(crate) fn sift_f2as_row(r: *mut expr::F2AsRow);
 }
 #[inline]
@@ -431,7 +430,7 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
             3 => crate::preagg::ord::f2as_ord_release_rs(&mut *a.cast::<OrderedScan>()),
             4 => crate::preagg::ord::f2as_pin_slot_release_rs(&mut *a.cast::<CF2AggPart>()),
             5 => crate::preagg::ord::f2as_table_par_done_rs(&mut *a.cast::<CAggScan<'_>>()),
-            6 => crate::preagg::ord::f2as_sort_put_key_rs(ScanState::of(a), u),
+            6 => crate::preagg::ord::f2as_sort_put_key_rs(ScanState::of(&*a.cast()), u),
             7 => crate::proj::qual_store::f2as_proj_pick_cb_rs(a.cast()),
             8 => crate::proj::qual_store::f2as_proj_src_cb_rs(a.cast()),
             _ => {}

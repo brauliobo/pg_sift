@@ -1,11 +1,12 @@
 use super::agg_zones::{col_def_is_wide, index_col};
-use crate::common::{call_eb, result_to_status};
+use crate::common::call_eb;
 use crate::consts::BT_EQUAL_STRATEGY;
 use crate::scan::fill::pg_scan::{
     CF2ZoneClauseInfo, sift_f2e_pg_collate_is_c, sift_f2e_pg_collation_ascii_lower,
     sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta, sift_pg_zones_unpack_clause,
     sift_r3_pred_key_value_try, zones_init_input,
 };
+use crate::scan::fill::{ScanSchema, pg_scan::CF2ScanRelMeta};
 use crate::scan::layout::scan_state;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -23,9 +24,7 @@ use sift_pg_base::abi::consts::{
     BT_GREATER_STRATEGY, BT_LESS_STRATEGY, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JHELD_VATT,
     SIFT_AGG_JINT_VATT, SIFT_AGG_JTEXT_VATT, TEXT_EQUAL_OPERATOR,
 };
-use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::gateway::palloc_aligned_in_checked;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
@@ -42,25 +41,41 @@ const fn is_int_type(t: u32) -> bool {
 }
 use crate::preagg::core::pred::{vatt_is_json, vatt_is_member, vatt_leaf};
 #[inline]
-unsafe fn eval_const_pg(spec: &CSiftAggSpec, node: *const sift_abi::PgNode) -> Result<Option<(u64, bool)>, SiftError> {
-    let mut a = leaf::preaggregate::F2AggEvalConstOrRuntime::new(crate::common::host_arg(spec), node.cast_mut());
+unsafe fn eval_const_pg(
+    spec: &CSiftAggSpec,
+    node: Option<&sift_abi::PgNode>,
+) -> Result<Option<(u64, bool)>, SiftError> {
+    let mut a = leaf::preaggregate::F2AggEvalConstOrRuntime::new(
+        crate::common::host_arg(spec),
+        node.map_or(ptr::null_mut(), |node| node.as_ptr()),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0.then_some((a.value0, a.flag1)))
 }
 #[inline]
-unsafe fn deconstruct_arr_pg(d: u64) -> Result<(u32, *mut u64, *mut bool, c_int), SiftError> {
-    let mut a = leaf::primitives::DatumGetArrayTypeP { value0: d, ..Default::default() };
+unsafe fn text_datum_pg(d: u64, check: bool) -> Result<(ptr::NonNull<c_char>, u32, bool), SiftError> {
+    let mut a = leaf::primitives::AggJsonTextUnambiguous::new(4, d, check);
     pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok((a.oid0, a.arg0.cast(), a.arg1.cast(), a.index0))
+    let text = ptr::NonNull::new(a.arg0.cast()).ok_or_else(|| SiftError::invariant("missing text datum"))?;
+    Ok((text, a.oid0, a.flag1))
 }
-#[inline]
-unsafe fn text_datum_pg(d: u64, unambig_out: *mut bool) -> Result<(*const c_char, u32), SiftError> {
-    let mut a = leaf::primitives::AggJsonTextUnambiguous::new(4, d, !unambig_out.is_null());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    if !unambig_out.is_null() {
-        unsafe { *unambig_out = a.flag1 };
+unsafe fn lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError> {
+    unsafe {
+        let (text, len, _) = text_datum_pg(d, false)?;
+        let bytes = crate::guard::opt_slice(text.as_ptr().cast::<u8>(), len as usize);
+        let (upper, high) = str_has_upper_or_high(bytes);
+        if high {
+            return Ok(None);
+        }
+        if upper {
+            return Ok(Some(false));
+        }
+        let copy = palloc_aligned_in_checked(ptr::null_mut(), bytes.len().max(1), 1, false)?.cast::<c_char>();
+        sift_pg_base::guard::copy_opt(text.as_ptr(), copy, bytes.len());
+        dst.v = SiftColValUnion { s: copy };
+        dst.len = len;
+        Ok(Some(true))
     }
-    Ok((a.arg0.cast(), a.oid0))
 }
 #[inline]
 unsafe fn collation_eq_ok(collid: u32) -> Result<bool, SiftError> {
@@ -86,18 +101,10 @@ fn rel_att(input: Option<&CSiftAggInput>, natts: c_int, varno: u32, varattno: i1
     if col < 0 { 0 } else { col + 1 }
 }
 #[inline]
-unsafe fn scalar_att_leaf(schema: &SiftColSchema, first: *const c_int, att: c_int) -> c_int {
-    if att <= 0 {
-        return -1;
-    }
-    unsafe {
-        let leaf = *first.add(att as usize);
-        if leaf < 0 || leaf >= schema.ncols_raw() {
-            return -1;
-        }
-        let d = &*schema.cols_ptr().add(leaf as usize);
-        if d.lane != 0 || d.parent >= 0 || (!d.path_bytes().is_empty()) || col_def_is_wide(d) { -1 } else { leaf }
-    }
+unsafe fn scalar_att_leaf(schema: &ScanSchema<'_>, att: c_int) -> c_int {
+    let Some(leaf) = schema.first_leaf(att) else { return -1 };
+    let Some(d) = schema.def(leaf) else { return -1 };
+    if d.lane != 0 || d.parent >= 0 || !unsafe { d.path_bytes() }.is_empty() || col_def_is_wide(d) { -1 } else { leaf }
 }
 #[inline]
 fn str_has_upper_or_high(bytes: &[u8]) -> (bool, bool) {
@@ -126,17 +133,21 @@ unsafe fn extract_arr_pred<F>(
     mut fill_one: F,
 ) -> Result<Option<SiftColPred>, SiftError>
 where
-    F: FnMut(u32, u64, *mut SiftColValue) -> Result<Option<bool>, SiftError>,
+    F: FnMut(u32, u64, &mut SiftColValue) -> Result<Option<bool>, SiftError>,
 {
     unsafe {
-        let (et, el, nulls, n) = deconstruct_arr_pg(d)?;
-        let vals = alloc_typed::<SiftColValue>(n.max(1) as usize, true)?;
+        let mut arr = leaf::primitives::DatumGetArrayTypeP { value0: d, ..Default::default() };
+        pg_try(|eb| arr.call(eb))?;
+        let n = arr.index0.max(0) as usize;
+        let el: &[u64] = crate::guard::opt_slice(arr.arg0.cast(), n);
+        let nulls = crate::guard::opt_slice(arr.arg1.cast::<bool>(), n);
+        let vals = alloc_typed::<SiftColValue>(n.max(1), true)?;
         let mut m: c_int = 0;
-        for i in 0..(n.max(0) as usize) {
-            if *nulls.add(i) {
+        for (i, &is_null) in nulls.iter().enumerate() {
+            if is_null {
                 continue;
             }
-            match fill_one(et, *el.add(i), vals.add(m as usize))? {
+            match fill_one(arr.oid0, el[i], &mut *vals.add(m as usize))? {
                 None => return Ok(None),
                 Some(true) => m += 1,
                 Some(false) => {}
@@ -147,8 +158,7 @@ where
 }
 unsafe fn extract_iin_pred(
     spec: &CSiftAggSpec,
-    schema: &SiftColSchema,
-    first: *const c_int,
+    schema: &ScanSchema<'_>,
     in_p: Option<&CSiftAggInput>,
     natts: c_int,
     ci: &CF2ZoneClauseInfo,
@@ -162,8 +172,8 @@ unsafe fn extract_iin_pred(
     }
     unsafe {
         let att = rel_att(in_p, natts, ci.v_no[0], ci.v_att[0], ci.v_sup[0]);
-        let leaf = scalar_att_leaf(schema, first, att);
-        if leaf < 0 || (*schema.cols_ptr().add(leaf as usize)).store != SIFT_COLS_STR {
+        let leaf = scalar_att_leaf(schema, att);
+        if leaf < 0 || schema.defs()[leaf as usize].store != SIFT_COLS_STR {
             return Ok(None);
         }
         let (r_node, r_ty) = if ci.lower_side == 1 {
@@ -182,7 +192,7 @@ unsafe fn extract_iin_pred(
         {
             return Ok(None);
         }
-        let Some((d, isnull)) = eval_const_pg(spec, r_node.cast())? else {
+        let Some((d, isnull)) = eval_const_pg(spec, r_node.cast::<sift_abi::PgNode>().as_ref())? else {
             return Ok(None);
         };
         if isnull {
@@ -195,63 +205,26 @@ unsafe fn extract_iin_pred(
                 exc_pass: false,
             }));
         }
-        if !is_arr {
-            let (sptr, slen) = text_datum_pg(d, ptr::null_mut())?;
-            let bytes = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
-            let (up, hi) = str_has_upper_or_high(bytes);
-            if hi {
-                return Ok(None);
-            }
-            if up {
-                return Ok(Some(SiftColPred {
-                    col: leaf,
-                    op: SIFT_COL_CMP_IIN,
-                    nvals: 0,
-                    vals: ptr::null(),
-                    collid,
-                    exc_pass: false,
-                }));
-            }
-            let v = alloc_typed::<SiftColValue>(1, true)?;
-            let copy = palloc_aligned_in_checked(ptr::null_mut(), (slen as usize).max(1), 1, false)?.cast::<c_char>();
-            sift_pg_base::guard::copy_opt(sptr, copy, slen as usize);
-            (*v).v = SiftColValUnion { s: copy };
-            (*v).len = slen;
-            return Ok(Some(SiftColPred {
-                col: leaf,
-                op: SIFT_COL_CMP_IIN,
-                nvals: 1,
-                vals: v,
-                collid,
-                exc_pass: false,
-            }));
+        if is_arr {
+            return extract_arr_pred(d, leaf, SIFT_COL_CMP_IIN, collid, false, |_, elem, dst| lower_value(elem, dst));
         }
-        extract_arr_pred(d, leaf, SIFT_COL_CMP_IIN, collid, false, |_et, elem, dst| {
-            let (sptr, slen) = text_datum_pg(elem, ptr::null_mut())?;
-            let bytes = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
-            let (up, hi) = str_has_upper_or_high(bytes);
-            if hi {
-                return Ok(None);
-            }
-            if !up {
-                let copy =
-                    palloc_aligned_in_checked(ptr::null_mut(), (slen as usize).max(1), 1, false)?.cast::<c_char>();
-                sift_pg_base::guard::copy_opt(sptr, copy, slen as usize);
-                (*dst).v = SiftColValUnion { s: copy };
-                (*dst).len = slen;
-                Ok(Some(true))
-            } else {
-                Ok(Some(false))
-            }
-        })
+        let vals = alloc_typed::<SiftColValue>(1, true)?;
+        let Some(keep) = lower_value(d, &mut *vals)? else { return Ok(None) };
+        Ok(Some(SiftColPred {
+            col: leaf,
+            op: SIFT_COL_CMP_IIN,
+            nvals: i32::from(keep),
+            vals: if keep { vals } else { ptr::null() },
+            collid,
+            exc_pass: false,
+        }))
     }
 }
 unsafe fn extract_column_pred(
     spec: &CSiftAggSpec,
-    schema: &SiftColSchema,
-    first: *const c_int,
+    schema: &ScanSchema<'_>,
     in_p: Option<&CSiftAggInput>,
-    desc: *mut sift_abi::PgTupleDesc,
+    meta: &CF2ScanRelMeta,
     natts: c_int,
     ci: &CF2ZoneClauseInfo,
 ) -> Result<Option<SiftColPred>, SiftError> {
@@ -279,7 +252,7 @@ unsafe fn extract_column_pred(
     }
     unsafe {
         let att = rel_att(in_p, natts, ci.v_no[v_idx], ci.v_att[v_idx], ci.v_sup[v_idx]);
-        let leaf = scalar_att_leaf(schema, first, att);
+        let leaf = scalar_att_leaf(schema, att);
         if leaf < 0 {
             return Ok(None);
         }
@@ -304,7 +277,7 @@ unsafe fn extract_column_pred(
                 return Ok(None);
             }
         }
-        let Some((d, isnull)) = eval_const_pg(spec, r_node.cast())? else {
+        let Some((d, isnull)) = eval_const_pg(spec, r_node.cast::<sift_abi::PgNode>().as_ref())? else {
             return Ok(None);
         };
         if isnull {
@@ -320,9 +293,9 @@ unsafe fn extract_column_pred(
             index2: i32::from(att as i16),
             index3: strategy,
             value0: d,
-            arg0: crate::common::host_arg(ptr::from_ref(schema)),
-            arg1: first.cast_mut(),
-            arg2: desc.cast(),
+            arg0: crate::common::host_arg(meta.schema),
+            arg1: meta.first.cast_mut(),
+            arg2: meta.desc.cast(),
             arg3: ptr::from_mut(&mut pred).cast(),
             ..Default::default()
         };
@@ -350,9 +323,8 @@ unsafe fn json_leaf_value(
             if ctype != TEXTOID || strategy != BT_EQUAL_STRATEGY || !collation_eq_ok(collid)? {
                 return Ok(false);
             }
-            let mut unambig = false;
-            let (copy, len) = text_datum_pg(c_datum, &mut unambig)?;
-            out.v = SiftColValUnion { s: copy };
+            let (copy, len, unambig) = text_datum_pg(c_datum, true)?;
+            out.v = SiftColValUnion { s: copy.as_ptr() };
             out.len = len;
             return Ok(unambig);
         }
@@ -463,7 +435,7 @@ unsafe fn extract_json_leaf_pred(
         if strategy <= 0 || (strategy as usize) >= OPS.len() || (arr && strategy != BT_EQUAL_STRATEGY) {
             return Ok(None);
         }
-        let Some((val, isnull)) = eval_const_pg(spec, r_node.cast())? else {
+        let Some((val, isnull)) = eval_const_pg(spec, r_node.cast::<sift_abi::PgNode>().as_ref())? else {
             return Ok(None);
         };
         if isnull {
@@ -484,27 +456,23 @@ unsafe fn extract_json_leaf_pred(
             }));
         }
         extract_arr_pred(val, leaf, SIFT_COL_CMP_IN, ci.collid, true, |et, elem, dst| {
-            Ok(json_leaf_value(d, base, vtype, et, strategy, true, ci.collid, elem, &mut *dst)?.then_some(true))
+            Ok(json_leaf_value(d, base, vtype, et, strategy, true, ci.collid, elem, dst)?.then_some(true))
         })
     }
 }
-unsafe fn agg_ext_preds(
-    spec: &CSiftAggSpec,
-    schema: &SiftColSchema,
-    first: *const c_int,
-    in_p: *const CSiftAggInput,
-    desc: *mut sift_abi::PgTupleDesc,
-    out: &mut *mut SiftColPred,
-    nout: &mut c_int,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn agg_ext_preds<'a>(
+    spec: &'a CSiftAggSpec,
+    rel: &HostRel,
+    in_p: Option<&CSiftAggInput>,
+) -> Result<&'a [SiftColPred], SiftError> {
     unsafe {
-        *out = ptr::null_mut();
-        *nout = 0;
         let prune_n = spec.vqual_prune_n;
         if prune_n <= 0 {
-            return Ok(());
+            return Ok(&[]);
         }
-        let natts = *desc.cast::<c_int>();
+        let meta = sift_pg_scan_rel_meta(rel.as_ptr(), in_p.is_none())?;
+        let schema = ScanSchema::from_meta(&meta);
+        let natts = meta.natts as c_int;
         let preds = alloc_typed::<SiftColPred>(prune_n as usize, false)?;
         let mut n: c_int = 0;
 
@@ -513,39 +481,18 @@ unsafe fn agg_ext_preds(
         {
             let ci = sift_pg_zones_unpack_clause(clause.cast())?;
             let extracted = if ci.lower_side != 0 {
-                extract_iin_pred(spec, schema, first, in_p.as_ref(), natts, &ci)?
-            } else if let Some(pred) = extract_column_pred(spec, schema, first, in_p.as_ref(), desc, natts, &ci)? {
+                extract_iin_pred(spec, &schema, in_p, natts, &ci)?
+            } else if let Some(pred) = extract_column_pred(spec, &schema, in_p, &meta, natts, &ci)? {
                 Some(pred)
             } else {
-                extract_json_leaf_pred(spec, schema, &ci)?
+                extract_json_leaf_pred(spec, &*meta.schema, &ci)?
             };
             if let Some(pred) = extracted {
                 preds.add(n as usize).write(pred);
                 n += 1;
             }
         }
-        *out = preds;
-        *nout = n;
-        Ok(())
-    }
-}
-pub unsafe fn sift_f2_agg_ext_preds(
-    spec: &CSiftAggSpec,
-    rel: &HostRel,
-    schema: &SiftColSchema,
-    first: *const c_int,
-    out: &mut *mut SiftColPred,
-    nout: &mut c_int,
-) {
-    unsafe {
-        pg_global::call(|eb| {
-            let res = (|| -> Result<(), SiftError> {
-                let meta = sift_pg_scan_rel_meta(rel.as_ptr(), !rel.is_index())?;
-                agg_ext_preds(spec, schema, first, ptr::null(), meta.desc, out, nout)?;
-                Ok(())
-            })();
-            result_to_status(eb, res)
-        });
+        Ok(crate::guard::opt_slice(preds, n as usize))
     }
 }
 pub(crate) unsafe fn scan_set_ext_impl(
@@ -556,14 +503,11 @@ pub(crate) unsafe fn scan_set_ext_impl(
     unsafe {
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let _ = zones_init_input(index.as_ptr().cast(), ptr::null(), ptr::from_mut(in_b.as_mut()).cast(), None, None)?;
-        let meta = sift_pg_scan_rel_meta(index.as_ptr(), false)?;
-        let mut ext = ptr::null_mut();
-        let mut next: c_int = 0;
-        agg_ext_preds(spec, &*meta.schema, meta.first, in_b.as_ref(), meta.desc, &mut ext, &mut next)?;
-        if next > 0 {
-            let state = scan_state(&*scan);
-            state.ext_preds.set(ext);
-            state.n_ext_preds.set(next);
+        let ext = agg_ext_preds(spec, index, Some(&in_b))?;
+        if !ext.is_empty() {
+            let state = scan_state(scan);
+            state.ext_preds.set(ext.as_ptr().cast_mut());
+            state.n_ext_preds.set(ext.len() as c_int);
             state.bridge_parts_skipped.set(ptr::null_mut());
             state.ext_recheck.set(true);
         }

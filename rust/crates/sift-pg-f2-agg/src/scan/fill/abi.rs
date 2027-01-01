@@ -96,7 +96,7 @@ pub struct CAggCol {
     pub stage: u8,
     pub jmember: c_int,
     pub member: *const CAggMember,
-    pub member_dict: *const c_void,
+    pub member_dict: usize,
     pub member_dict_gen: u64,
     pub member_code: u32,
     pub gates: u64,
@@ -106,11 +106,10 @@ pub struct CAggCol {
     pub non_filter_use: bool,
 }
 sift_pg_base::from_zeros!(CAggCol);
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug)]
+pub(crate) type RaiseMask = Option<Box<[u64; VEC_WORDS]>>;
+#[derive(Debug)]
 pub struct CAggRaises {
-    pub cols: *const *mut u64,
-    pub _pad0: [u8; 56],
+    pub(crate) cols: Vec<RaiseMask>,
     pub kept: CSiftBatchSel,
     pub uncast: CSiftBatchSel,
     pub rows: [u64; VEC_WORDS],
@@ -153,8 +152,8 @@ pub struct CAggDerived {
 pub(super) struct CAggSliceFill<'a, 'batch> {
     pub s: *mut CAggScan<'a>,
     pub views: ColumnViews<'batch>,
-    pub score: *const f32,
-    pub tid: *const u64,
+    pub score: &'batch [f32],
+    pub tid: &'batch [u64],
     pub part_gen: u64,
     pub off: c_int,
     pub n: c_int,
@@ -170,19 +169,31 @@ pub struct CFoldCol {
     pub scale: c_int,
 }
 sift_pg_base::from_zeros!(CFoldCol);
-/// The columns of the index or table a scan reads, by leaf.
-#[repr(transparent)]
-#[derive(Debug)]
-pub struct ScanSchema(*const SiftColSchema);
-impl ScanSchema {
-    /// # Safety
-    /// A schema that is not null stays valid and unchanged for as long as this is read.
-    pub const unsafe fn new(schema: *const SiftColSchema) -> Self {
-        Self(schema)
+#[derive(Debug, Default)]
+pub struct ScanSchema<'a> {
+    schema: Option<&'a SiftColSchema>,
+    first: Option<&'a [c_int]>,
+}
+impl<'a> ScanSchema<'a> {
+    pub fn new(schema: Option<&'a SiftColSchema>, first: &'a [c_int]) -> Self {
+        Self { schema, first: Some(first) }
+    }
+    pub(crate) unsafe fn from_store(store: &sift_pg_table::types::CSiftF2Store) -> Self {
+        unsafe {
+            Self::new(
+                store.schema.cast::<SiftColSchema>().as_ref(),
+                sift_pg_base::guard::opt_slice(store.att_first.add(1), store.natts as usize),
+            )
+        }
+    }
+    pub(crate) unsafe fn from_meta(meta: &super::pg_scan::CF2ScanRelMeta) -> Self {
+        unsafe { Self::new(meta.schema.as_ref(), sift_pg_base::guard::opt_slice(meta.first.add(1), meta.natts)) }
+    }
+    pub fn first_leaf(&self, attno: c_int) -> Option<c_int> {
+        self.first?.get(usize::try_from(attno).ok()?.checked_sub(1)?).copied()
     }
     pub fn defs(&self) -> &[SiftColDef] {
-        // SAFETY: as `new` requires.
-        unsafe { self.0.as_ref() }.map_or(&[], SiftColSchema::cols)
+        self.schema.map_or(&[], SiftColSchema::cols)
     }
     pub fn def(&self, leaf: c_int) -> Option<&SiftColDef> {
         self.defs().get(usize::try_from(leaf).ok()?)
@@ -207,7 +218,7 @@ pub struct CAggScan<'a> {
     pub emit: Option<sift_pg_agg_exec::abi::win_topn::ScanEmit>,
     pub emit_arg: *mut c_void,
     pub into: Option<&'a sift_abi::handles::SiftAggGroup>,
-    pub stats: Option<NonNull<CSiftAggScanStats>>,
+    pub(crate) stats: NonNull<CSiftAggScanStats>,
     pub vet: CSiftAggVet,
     pub rows_rel: Option<&'a sift_abi::HostRel>,
     pub rows_snap: Option<&'a sift_abi::HostSnap>,
@@ -233,10 +244,9 @@ pub struct CAggScan<'a> {
     pub visible_gen: u64,
     pub vis: crate::stats::vis::VisMap,
     pub(crate) stat: Option<&'a mut crate::stats::colstat::AggColStat>,
-    pub schema: ScanSchema,
+    pub schema: ScanSchema<'a>,
     pub star: Option<&'a sift_abi::handles::SiftAggStarRun>,
     pub pipe: Option<NonNull<CSiftAggPipe>>,
-    pub first: *const c_int,
     pub fact: ScanArray<*const CSiftVec>,
     pub tidvec: CSiftVec,
     pub gate: Option<&'a CSiftClause>,
@@ -270,25 +280,9 @@ pub struct CAggScan<'a> {
     pub batch_cx: Option<PgMemCtx<'a>>,
     pub cx: Option<PgMemCtx<'a>>,
 }
-fn context_ptr(cx: &Option<PgMemCtx<'_>>) -> *mut HostMemCtx {
-    cx.as_ref().map_or(core::ptr::null_mut(), |cx| cx.mcxt().as_ptr())
-}
-/// An opaque handle as PostgreSQL and C take it, null when there is none.
-pub fn opt_ptr<T>(handle: Option<&T>) -> *mut T {
-    handle.map_or(core::ptr::null_mut(), |handle| core::ptr::from_ref(handle).cast_mut())
-}
 impl<'a> CAggScan<'a> {
-    pub(crate) fn scope_member(&self) -> *const CSiftVec {
-        self.scope_member_col.map_or(core::ptr::null(), |i| &self.cols[i].vec)
-    }
-    pub(crate) fn group_ptr(&self) -> *mut CSiftAggGroup {
-        self.group.map_or(core::ptr::null_mut(), NonNull::as_ptr)
-    }
-    pub(crate) fn stats_ptr(&self) -> *mut CSiftAggScanStats {
-        self.stats.map_or(core::ptr::null_mut(), NonNull::as_ptr)
-    }
-    pub(crate) fn pipe_ptr(&self) -> *mut CSiftAggPipe {
-        self.pipe.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    pub(crate) fn scope_member(&self) -> Option<&CSiftVec> {
+        self.scope_member_col.map(|i| &self.cols[i].vec)
     }
     pub(crate) fn set_visible_part(&mut self, part: Option<&sift_pg_base::abi::CSiftPartDesc>) {
         self.visible_part = part.map_or(0, |d| core::ptr::from_ref(d).addr());
@@ -298,16 +292,21 @@ impl<'a> CAggScan<'a> {
         self.visible_part != 0 && self.visible_gen == generation
     }
 
-    /// A scan of `spec` that has read nothing, in memory that the caller owns.
-    ///
     /// # Safety
-    /// `at` is valid for one scan and aligned, and holds none.
-    pub unsafe fn init_at<'m>(at: *mut Self, spec: &'a CSiftAggSpec) -> &'m mut Self {
-        // SAFETY: besides `spec`, a field of a scan is a number, a flag, a raw pointer, an `Option` or a record of those.
+    /// The statistics belong to this scan and stay writable throughout its lifetime.
+    pub unsafe fn init_at<'m>(
+        slot: &'m mut core::mem::MaybeUninit<Self>,
+        spec: &'a CSiftAggSpec,
+        stats: Option<NonNull<CSiftAggScanStats>>,
+    ) -> Result<&'m mut Self, sift_host::SiftError> {
+        let stats = stats.ok_or_else(|| sift_host::SiftError::invariant("aggregate scan requires statistics"))?;
+        let at = slot.as_mut_ptr();
+        // SAFETY: all fields other than the spec and statistics admit zero.
         unsafe {
             at.write_bytes(0, 1);
             (&raw mut (*at).spec).write(spec);
-            &mut *at
+            (&raw mut (*at).stats).write(stats);
+            Ok(&mut *at)
         }
     }
     /// Reads the spec without its scope weights from here on, and returns the spec as it was.
@@ -331,26 +330,6 @@ impl<'a> CAggScan<'a> {
     pub(crate) fn host(&self) -> Result<&'a sift_abi::HostRel, sift_host::SiftError> {
         self.host.ok_or_else(|| sift_host::SiftError::invariant("this scan has no relation"))
     }
-    /// The context of the scan for PostgreSQL and C, which take null as the current one.
-    pub(crate) fn cx_ptr(&self) -> *mut HostMemCtx {
-        context_ptr(&self.cx)
-    }
-    pub(crate) fn batch_cx_ptr(&self) -> *mut HostMemCtx {
-        context_ptr(&self.batch_cx)
-    }
-    pub(crate) fn map_lay_cx_ptr(&self) -> *mut HostMemCtx {
-        context_ptr(&self.map_lay_cx)
-    }
-    pub(super) unsafe fn columns<'v>(&self, views: *const CColView) -> ColumnViews<'v> {
-        unsafe {
-            let n = self.schema.ncols();
-            sift_pg_base::guard::opt_slice(views.cast(), n)
-        }
-    }
-    /// The vectors of the columns that the FILTER clauses read, after `filter_vec` others.
-    pub fn filter_vectors(&self, filter_vec: usize) -> &[*mut CSiftVec] {
-        self.argvec.get(filter_vec..).unwrap_or_default()
-    }
 }
 sift_pg_base::from_zeros!(CAggBin, CAggDerived);
 const _: () = {
@@ -368,11 +347,6 @@ const _: () = {
     assert!(offset_of!(CAggCol, stage) == 687);
     assert!(offset_of!(CAggCol, gates) == 728);
     assert!(offset_of!(CAggCol, non_filter_use) == 752);
-    assert!(size_of::<CAggRaises>() == 9408);
-    assert!(offset_of!(CAggRaises, kept) == 64);
-    assert!(offset_of!(CAggRaises, uncast) == 4480);
-    assert!(offset_of!(CAggRaises, rows) == 8896);
-    assert!(offset_of!(CAggRaises, r#where) == 9152);
     assert!(size_of::<F2ScanBatch>() == 88);
     assert!(offset_of!(F2ScanBatch, n) == 48);
     assert!(offset_of!(F2ScanBatch, batch_flags) == 52);
@@ -390,7 +364,7 @@ pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
         && (c.dict_caps & AGG_DCAP_BLOCK) == 0
 }
 #[inline]
-pub(crate) fn ensure_col_buf(cx: &HostMemCtx, c: &mut CAggCol) -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) fn ensure_col_buf(cx: &HostMemCtx, c: &mut CAggCol) -> Result<NonNull<u8>, sift_host::SiftError> {
     if c.buf.is_null() {
         let elem_sz = if c.cls == SAGG_C_TEXT || c.cls == SAGG_C_DATUM || c.json {
             size_of::<CSiftStrView>()
@@ -400,31 +374,25 @@ pub(crate) fn ensure_col_buf(cx: &HostMemCtx, c: &mut CAggCol) -> Result<*mut c_
         let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
         c.buf = palloc_aligned_in_checked(cx.as_ptr(), bytes, SIFT_VEC_ALIGN, false)?.cast();
     }
-    Ok(c.buf.cast())
+    NonNull::new(c.buf.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing aggregate column buffer"))
 }
 #[inline]
-pub(crate) unsafe fn mark_raise_bit(
-    batch_cx: &HostMemCtx,
-    raises: &mut *mut u64,
-    i: usize,
-) -> Result<(), sift_host::SiftError> {
-    if raises.is_null() {
-        *raises = sift_pg_base::pg::mem::alloc_typed_in(batch_cx.as_ptr(), VEC_WORDS, true)?;
-    }
-    unsafe {
-        *(*raises).add(i >> 6) |= 1u64 << (i & 63);
-    }
-    Ok(())
+pub(crate) fn mark_raise_bit(raises: &mut RaiseMask, i: usize) {
+    let mask = raises.get_or_insert_with(|| Box::new([0; VEC_WORDS]));
+    mask[i >> 6] |= 1u64 << (i & 63);
 }
 #[inline]
 pub(crate) unsafe fn fill_scan_tidvec(
     s: &mut CAggScan<'_>,
-    tid: *const u64,
+    tid: &[u64],
     off: usize,
     n: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::copy_opt(tid.add(off), s.tidvec.data_mut_ptr().cast::<u64>(), n);
+        let slice = tid
+            .get(off..off + n)
+            .ok_or_else(|| sift_host::SiftError::invariant("missing aggregate row identifiers"))?;
+        sift_pg_base::guard::copy_opt(slice.as_ptr(), s.tidvec.data_mut_ptr().cast::<u64>(), n);
         s.tidvec = CSiftVec::from_parts(CSiftVecParts {
             len: n as u16,
             all_valid: true,

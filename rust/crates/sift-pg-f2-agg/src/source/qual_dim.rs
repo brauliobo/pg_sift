@@ -1,6 +1,5 @@
-use crate::common::call_eb;
 use crate::consts::{MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM};
-use crate::leaf::pg::{sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_pgexpr_eval, sift_f2as_pg_scan_set_dyn_preds};
+use crate::leaf::pg::{sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_pgexpr_eval};
 use crate::map::abi::CMapPreagg;
 use sift_abi::HostRel;
 use sift_pg_agg_exec::{CSiftVec, abi::vec::CSiftBatchSel, shared::sys::crt_expr_eval::CSiftAggPgExpr};
@@ -10,10 +9,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
     index: &HostRel,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ndyn = 0;
-        let dyn_p = sift_f2as_pg_agg_dyn_preds(spec, index.as_ptr().cast(), &mut ndyn)?;
-        if ndyn > 0 {
-            call_eb(|eb| sift_f2as_pg_scan_set_dyn_preds(scan.as_ptr(), dyn_p, ndyn, eb))?;
+        let preds = sift_f2as_pg_agg_dyn_preds(spec, index)?;
+        if !preds.is_empty() {
+            let state = crate::scan::layout::scan_state(scan);
+            state.dyn_preds.set(preds.as_ptr().cast());
+            state.ndyn_preds.set(preds.len() as i32);
         }
     }
     Ok(())

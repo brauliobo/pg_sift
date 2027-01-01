@@ -13,7 +13,7 @@ pub use sift_abi::agg::SVEC_DATUM;
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_f2_agg::unnest_run_consts::*;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+
 use sift_vec::VEC_WORDS;
 #[inline]
 pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
@@ -73,7 +73,7 @@ pub struct CUnCol {
     pub nan_refused: bool,
     pub _pad5: [u8; 3],
     pub key_dict_gen: u64,
-    pub key_dict: *const CSiftGranuleDict,
+    pub key_dict: usize,
     pub key_code: u32,
     pub _pad6: [u8; 4],
 }

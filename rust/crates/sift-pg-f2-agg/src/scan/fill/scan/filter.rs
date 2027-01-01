@@ -1,8 +1,8 @@
 use crate::common::host_free_ptr;
 use crate::consts::SAGG_J_SEMI_EQUI;
-use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
+use crate::preagg::filter::sift_agg_filter_pred_zone_match;
+use crate::preagg::filter::zone::filter_pred_leaf;
 use crate::scan::fill::member::member_raise_expr_impl;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates};
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
@@ -45,9 +45,9 @@ unsafe fn pred_zone_all_true(
     unsafe {
         let mut leaf: c_int = 0;
         let defs = s.schema.defs();
-        if !sift_agg_filter_pred_zone_leaf(
+        if !filter_pred_leaf(
             core::ptr::from_ref(s.spec).cast(),
-            s.first,
+            |att| s.schema.first_leaf(att),
             defs,
             ptr::from_ref(pred).cast(),
             &mut leaf,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<()
         let args = sr.argvec.iter().take(fvec).map(|v| v.cast_const());
         let bins = sr.bins.iter().map(|bn| bn.src);
         let derived = sr.derived.iter().map(|dv| &raw const dv.out_vec);
-        for v in keys.chain(args).chain(bins).chain(derived).chain([sr.scope_member()]) {
+        for v in keys.chain(args).chain(bins).chain(derived).chain(sr.scope_member().map(core::ptr::from_ref)) {
             visit_source_columns(&mut sr.cols, &sr.derived, v.addr(), &mut |c| c.non_filter_use = true);
         }
         if sr.gate_clause.is_empty() && !sift_pg_sf_bind_gates(sr, false)? {
@@ -125,9 +125,9 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<()
                 for p in 0..np {
                     let mut leaf: c_int = 0;
                     groups[p] = cl.pred[p].group;
-                    ok[p] = sift_agg_filter_pred_zone_leaf(
+                    ok[p] = filter_pred_leaf(
                         core::ptr::from_ref(sr.spec).cast(),
-                        sr.first,
+                        |att| sr.schema.first_leaf(att),
                         sr.schema.defs(),
                         ptr::addr_of!(cl.pred[p]).cast(),
                         &mut leaf,
@@ -207,7 +207,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
             let f = &*arg.cast::<CAggSliceFill<'_, '_>>();
             let sr = &mut *f.s;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.cx);
-            let mut raises: *mut *mut u64 = ptr::null_mut();
+            let mut raises = Vec::new();
             let all_true = sr.batch_filter_all_true;
             let ncols = sr.cols.len();
             for i in 0..ncols {
@@ -216,8 +216,8 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
                     !c.lane && col_is_elided(c.non_filter_use, c.fclause_reads, all_true)
                 };
                 if take {
-                    let (bm, ba) = (sr.bs.mask.as_ptr(), c_int::from(sr.bs.n_active));
-                    ensure_col_leaves_impl(sr, i as c_int, bm, false)?;
+                    let (bm, ba) = (sr.bs.mask, c_int::from(sr.bs.n_active));
+                    ensure_col_leaves_impl(sr, i as c_int, &bm, false)?;
                     fill_one_col_impl(
                         sr,
                         i as c_int,
@@ -227,7 +227,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
                         f.part_gen,
                         f.off,
                         f.n,
-                        bm,
+                        &bm,
                         ba,
                         &mut raises,
                     )?;
@@ -240,7 +240,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
 struct LateRow<'a, 's> {
     s: *mut CAggScan<'s>,
     views: ColumnViews<'a>,
-    tid: *const u64,
+    tid: &'a [u64],
     r: *const CAggRaises,
     off: c_int,
     i: c_int,
@@ -305,14 +305,18 @@ unsafe fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int
 unsafe fn conds_raising(
     sr: &CAggScan<'_>,
     rr: &CAggRaises,
-    conds: *const c_void,
-    conds2: *const c_void,
+    conds: Option<&sift_abi::PgNode>,
+    conds2: Option<&sift_abi::PgNode>,
     i: c_int,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut atts = [0i32; 64];
-        let n = sflt_pull_var_attnos(conds.cast_mut(), conds2.cast_mut(), &mut atts)?;
-        let p = &*sr.pipe_ptr();
+        let n = sflt_pull_var_attnos(
+            conds.map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
+            conds2.map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
+            &mut atts,
+        )?;
+        let p = &*sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
         for &att in &atts[..n.min(atts.len())] {
             let k = slot_raising(sr, rr, p.rslot[(att - 1) as usize], i);
             if k >= 0 {
@@ -343,7 +347,8 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
         }
         let mut out = ptr::null_mut();
         pg_global::result(|| {
-            out = member_raise_expr_impl(sr, k as usize, lr.views, lr.tid, lr.off + lr.i)?;
+            out = member_raise_expr_impl(sr, k as usize, lr.views, lr.tid, lr.off + lr.i)?
+                .map_or(ptr::null_mut(), |e| e.as_ptr().cast());
             Ok(())
         });
         out
@@ -352,7 +357,7 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
 unsafe extern "C" fn raise_late_jexpr_cb(arg: *const c_void, p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch) {
     unsafe {
         let lr = &*arg.cast::<LateRow<'_, '_>>();
-        let batch_cx = (&*lr.s).batch_cx_ptr();
+        let batch_cx = (*lr.s).batch_cx.as_ref().map_or(ptr::null_mut(), |cx| cx.mcxt().as_ptr());
         pg_global::result(|| {
             sflt_late_jexpr_raise(
                 p.cast(),
@@ -393,7 +398,7 @@ unsafe fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Res
         let (nd, mut none, joined) = {
             let spec = &*sr.spec;
             let x = &*spec.ext;
-            let p = &*sr.pipe_ptr();
+            let p = &*sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
             let mut none: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
             none.n_raw = sr.bs.n_raw;
             let nd = sr.derived.len();
@@ -417,7 +422,7 @@ unsafe fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Res
             (nd, none, joined)
         };
         for k in 0..nd {
-            let dv = sr.derived.slot(k);
+            let dv = sr.derived.as_mut_ptr().add(k);
             let use_bs = joined[k] && derived_raising(sr, rr, &*dv, i) < 0;
             let bs_ptr = if use_bs { &raw mut sr.bs } else { &raw mut none };
             pg_try(|eb| leaf::preaggregate::agg_derived_eval(dv.cast(), bs_ptr.cast(), eb))?;
@@ -428,7 +433,7 @@ unsafe fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Res
 pub(crate) unsafe fn pipe_raise_row_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     rr: &CAggRaises,
     off: c_int,
     n: c_int,
@@ -438,14 +443,25 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         if ((rr.r#where[(i as usize) >> 6] >> ((i as usize) & 63)) & 1) != 0 {
             raise_at_impl(sr, views, tid, rr, off, i)?;
         }
-        let (spec, pipe, rows_ptr, fact, ncols) =
-            (&*sr.spec, sr.pipe_ptr().cast::<core::ffi::c_void>(), opt_ptr(sr.rows), sr.fact.slot(0), sr.cols.len());
+        let (spec, pipe, rows_ptr, fact, ncols) = (
+            &*sr.spec,
+            sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast::<core::ffi::c_void>(),
+            sr.rows.map_or(core::ptr::null_mut(), |h| h.as_ptr()),
+            sr.fact.as_ptr().cast_mut(),
+            sr.cols.len(),
+        );
         let x = &*spec.ext;
         let p = &*pipe.cast::<CSiftAggPipe>();
         if x.series.lo > 0 {
             let lo_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.lo - 1) as i32);
             let hi_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.hi - 1) as i32);
-            let k = conds_raising(sr, rr, lo_e, hi_e, i)?;
+            let k = conds_raising(
+                sr,
+                rr,
+                lo_e.cast::<sift_abi::PgNode>().as_ref(),
+                hi_e.cast::<sift_abi::PgNode>().as_ref(),
+                i,
+            )?;
             if k >= 0 {
                 raise_row_impl(sr, k as usize, views, tid, off + i)?;
                 return Ok(false);
@@ -466,7 +482,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                     slot_raising(sr, rr, p.fslot[d][j], i)
                 } else {
                     let ke = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (xd.kx[j] - 1) as i32);
-                    conds_raising(sr, rr, ke, ptr::null(), i)?
+                    conds_raising(sr, rr, ke.cast::<sift_abi::PgNode>().as_ref(), None, i)?
                 };
             }
             g.key_col[d] = k + 1;
@@ -476,7 +492,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             let mut pos = 0u32;
             let mut fcol: c_int = -1;
             for (idx, e) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(conds.cast()).enumerate() {
-                let k = conds_raising(sr, rr, e, ptr::null(), i)?;
+                let k = conds_raising(sr, rr, e.cast::<sift_abi::PgNode>().as_ref(), None, i)?;
                 if k >= 0 {
                     fcol = k;
                     pos = (idx + 1) as u32;
@@ -575,7 +591,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
 }
 pub(crate) unsafe fn cut_equi_filter_impl(sr: &mut CAggScan<'_>, n: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let p = &mut *sr.pipe_ptr();
+        let p = &mut *sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
         let spec = &*sr.spec;
         let x = &*spec.ext;
         let nd = if x.elem.semi { p.ndims } else { x.td_after }.max(0) as usize;

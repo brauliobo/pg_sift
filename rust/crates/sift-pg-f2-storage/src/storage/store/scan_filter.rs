@@ -3,8 +3,8 @@ use super::types::{
     CSiftChunkRef, CSiftColDeltaGranMap, CSiftDictPredCache, CSiftDynPred, CSiftF2GranuleBuf, CSiftStorePart,
     CSiftStoreScan, PG_JSONBOID, PG_RELKIND_INDEX, SIFT_BIND_CF_STR, SIFT_BIND_EXT_OP, SIFT_BIND_FSST_OP,
     SIFT_BIND_UNDECIDED, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN,
-    SIFT_COL_CMP_PREFIX, SIFT_COL_PRUNE_BYTES, SIFT_COLS_INT, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR,
-    SIFT_PART_F21_DYN_JSONB, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0, pin_gdir,
+    SIFT_COL_CMP_PREFIX, SIFT_COLS_INT, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_PART_F21_DYN_JSONB,
+    SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0, pin_gdir,
 };
 use crate::f2::consts::{SIFT_DYNP_I64_EQ, SIFT_DYNP_STR_EQ};
 use crate::f2::storage::abi::base::CColPred;
@@ -541,14 +541,13 @@ impl GranuleFacts for StorePruneHost<'_> {
         unsafe {
             let pv = self.p.view();
             let nc = pv.sv.store.ncols.max(0) as usize;
-            let zone_b =
-                crate::guard::opt_slice(pv.sv.opts.zones.add(zone * SIFT_COL_PRUNE_BYTES), SIFT_COL_PRUNE_BYTES);
+            let test = &*pv.sv.opts.zones.cast::<crate::storage::part::pull_prune::abi::CSiftColPrune>().add(zone);
             let phys_s = pv.read.view(0, nc, 0).phys;
             crate::storage::store::filter::zone_admits(
                 pv.sv.rel,
                 &*pv.sv.store.schema,
                 self.p.pin_mut()?,
-                zone_b,
+                test,
                 self.exc,
                 phys_s,
                 self.g,

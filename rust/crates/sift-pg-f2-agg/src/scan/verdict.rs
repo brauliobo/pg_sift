@@ -16,32 +16,22 @@ pub struct CSiftF2RowWin {
 }
 pub unsafe fn sift_f2_row_verdict(
     schema: &SiftColSchema,
-    s: *const sift_abi::HostF2Scan,
-    views: *const CColView,
-    decided: *const bool,
+    s: &sift_abi::HostF2Scan,
+    views: &[CColView],
+    decided: &[bool],
     r: c_int,
 ) -> Result<u32, sift_host::SiftError> {
     Ok(unsafe {
-        if s.is_null() || views.is_null() || decided.is_null() {
-            return Ok(V_MAYBE);
-        }
         let state = ScanState::of(s);
-        let cols = schema.cols_ptr();
+        let cols = schema.cols();
         let mut all = V_YES;
-        for k in 0..state.npred.get().max(0) as usize {
-            if *decided.add(k) {
+        let preds = sift_pg_base::guard::opt_slice(state.preds.get(), state.npred.get().max(0) as usize);
+        for (k, pr) in preds.iter().enumerate() {
+            if decided[k] {
                 continue;
             }
-            let pred = state.preds.get().add(k);
-            let pr = &*pred;
             let col = pr.col as usize;
-            let v = sift_f2_pred_row(
-                cols.add(col),
-                pred,
-                state.psets.get().cast::<CSiftPredSet>().add(k),
-                views.add(col),
-                r,
-            )?;
+            let v = sift_f2_pred_row(&cols[col], pr, state.psets.get().cast::<CSiftPredSet>().add(k), &views[col], r)?;
             if v == V_NO {
                 return Ok(V_NO);
             }
@@ -52,26 +42,11 @@ pub unsafe fn sift_f2_row_verdict(
         all
     })
 }
-pub unsafe fn sift_f2_heap_verdict(s: *const sift_abi::HostF2Scan, decided: *const bool) -> u32 {
-    unsafe {
-        if s.is_null() {
-            return V_MAYBE;
-        }
-        let state = ScanState::of(s);
-        for k in 0..state.npred.get().max(0) as usize {
-            if !(*decided.add(k)) {
-                return V_MAYBE;
-            }
-        }
-        if state.sink_leaves.get().is_null() || state.nsink_leaves.get() == 0 { V_YES } else { V_MAYBE }
-    }
-}
-pub unsafe fn sift_f2_scan_window(s: *mut sift_abi::HostF2Scan, active: *mut u64, n: c_int) -> u32 {
-    if s.is_null() || active.is_null() || n <= 0 {
+pub unsafe fn sift_f2_scan_window(s: &sift_abi::HostF2Scan, rows: &mut [u64]) -> u32 {
+    if rows.is_empty() {
         return 0;
     }
-    let (window, rows) =
-        unsafe { (&ScanState::of(s).rowwin, sift_pg_base::guard::opt_slice_mut(active, (n as usize).div_ceil(64))) };
+    let window = unsafe { &ScanState::of(s).rowwin };
     let CSiftF2RowWin { lo, hi, keep, fwd, .. } = window.get();
     let cut = RowWindow { lo, hi, keep, forward: fwd }.narrow(rows);
     window.set(CSiftF2RowWin { end: cut.end, ..window.get() });

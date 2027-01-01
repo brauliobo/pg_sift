@@ -14,7 +14,6 @@ use crate::leaf::pg_req::{
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::scan::batch::bridge::CF2AggPart;
 use crate::scan::fill::CAggScan;
-use crate::scan::fill::opt_ptr;
 use crate::scan::layout::{OrderedScan, ScanState};
 use crate::two::core::abi::{
     CSiftDerivedListBindCtx, CSiftPreaggStored, CSiftTwoCellsPlan, CSiftTwoExtPlan, CTwoPreaggCtx, CTwoUnRun,
@@ -197,7 +196,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                     scan::sift_pg_f2scan_f2_view_part_open(
                         base.cast(),
                         crate::common::host_arg(desc),
-                        crate::scan::fill::opt_ptr(store).cast(),
+                        store.map_or(core::ptr::null_mut(), |h| core::ptr::from_ref(h).cast_mut()).cast(),
                         &raw mut por_ptr3,
                         true,
                         SIFT_PART_ID_ANY,
@@ -660,7 +659,7 @@ pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: &mut CF2AggPart) {
 pub(crate) unsafe fn f2as_table_par_done_rs(arg: &mut CAggScan<'_>) {
     unsafe {
         let scan = &mut *arg;
-        sift_agg_par_end(opt_ptr(scan.par).cast());
+        sift_agg_par_end(scan.par.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast());
         scan.par = None;
     }
 }

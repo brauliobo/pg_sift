@@ -552,10 +552,11 @@ pub(super) unsafe fn f2as_excl_scan_rest(
                                 state.pinned_plan.set(plan.cast());
                                 crate::scan::am_exec::scan_sink_run_impl(
                                     &*scan.cast(),
-                                    rest_cb.cast(),
-                                    (&raw mut s).cast(),
-                                    leaves.as_ptr(),
-                                    nleaves,
+                                    sift_pg_agg_exec::store_scan::ScanCallback::new(
+                                        ptr::NonNull::new(rest_cb.cast()),
+                                        (&raw mut s).cast(),
+                                    ),
+                                    Some(&leaves[..nleaves as usize]),
                                     true,
                                 )
                             });

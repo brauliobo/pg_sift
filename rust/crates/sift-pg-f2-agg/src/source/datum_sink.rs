@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_f2_agg_scan_leaves(
 impl CAggScan<'_> {
     pub(crate) fn flush_grans(&mut self) {
         let counts = core::mem::take(&mut self.grans);
-        let stats = unsafe { &mut *self.stats_ptr() };
+        let stats = unsafe { &mut *self.stats.as_ptr() };
         stats.grans = stats.grans.wrapping_add(counts.scanned);
         stats.grans_pruned_zone = stats.grans_pruned_zone.wrapping_add(counts.pruned_zone);
         stats.grans_pruned_bloom = stats.grans_pruned_bloom.wrapping_add(counts.pruned_bloom);
@@ -267,7 +267,7 @@ impl CAggScan<'_> {
         if visible && let Some(stat) = &mut self.stat {
             let noted = unsafe { sift_agg_colstat_note(stat, &*ptr::from_ref(batch.raw).cast()) };
             if noted != u64::MAX {
-                let stats = unsafe { &mut *self.stats_ptr() };
+                let stats = unsafe { &mut *self.stats.as_ptr() };
                 stats.batches += batch.n().div_ceil(VEC_LEN) as u64;
                 stats.rows += noted;
                 return Ok(());
@@ -276,7 +276,7 @@ impl CAggScan<'_> {
         let why = batch.vet_reason(visible);
         for off in (0..batch.raw.n).step_by(VEC_LEN) {
             let n = (VEC_LEN as i32).min(batch.raw.n - off);
-            unsafe { (*self.stats_ptr()).batches += 1 };
+            unsafe { (*self.stats.as_ptr()).batches += 1 };
             if self.vet_slice(batch, why, off, n)? > 0 {
                 self.fold_slice(batch, off, n)?;
             }

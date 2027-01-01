@@ -11,14 +11,14 @@ use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartDesc, CSiftPartTailView};
+use sift_pg_f2_storage::storage::build::scan::types::CF2Unit;
 use sift_pg_table::types::CPlanSnapshot;
 /* ---- Frontier walk_begin & partition_step ---- */
 pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     rel: &HostRel,
     state: &ScanState,
-    mut plan: *const sift_pg_sys::pg::Plan,
-    staged: *const u64,
-    nstaged: c_int,
+    held: &CPlanSnapshot,
+    staged: &[u64],
 ) -> Result<(CFrontierWalkView, usize), SiftError> {
     unsafe {
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         } else {
             ptr::null_mut()
         };
-        let held = &*plan.cast::<CPlanSnapshot>();
+        let mut plan = ptr::from_ref(held);
         let mut tails = if held.has_tails() { held.tails().as_ptr().cast::<u8>() } else { ptr::null() };
         if tails.is_null() {
             let mut hr_ptr3: *mut u8 = core::ptr::null_mut();
@@ -70,13 +70,20 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
             total += snapshot.partition_nparts(i as usize) as c_int;
         }
         let mut str_ptr1: *mut u8 = core::ptr::null_mut();
-        pg_try(|eb| scan::sift_pg_f2scan_f2_staged_index(staged.cast_mut(), (&raw mut str_ptr1).cast(), nstaged, eb))?;
+        pg_try(|eb| {
+            scan::sift_pg_f2scan_f2_staged_index(
+                staged.as_ptr().cast_mut(),
+                (&raw mut str_ptr1).cast(),
+                staged.len() as i32,
+                eb,
+            )
+        })?;
         let lead_key = f.nkey() > 0 && i32::from(f.key_cols()[0]) == bleaf;
         let sf0 = f.spec.sort_flags[0];
         let tslot = f.spec.time_cols.iter().position(|&col| col == bleaf + 1).map_or(-1, |i| i as c_int);
         Ok((
             CFrontierWalkView {
-                bound,
+                bound: bound.map_or(ptr::null(), |b| b.as_ptr()),
                 bleaf,
                 lead_key,
                 sort_flag0: u32::from(sf0),
@@ -95,13 +102,12 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
 pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
     rel: &HostRel,
     state: &ScanState,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: *const CPlanSnapshot,
     tails: *const CSiftPartTailView,
     snap: *mut sift_abi::HostSnap,
     staged_px: *const c_void,
     pi: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
+    emit: &mut dyn FnMut(&CF2Unit) -> Result<(), SiftError>,
     mut visit: impl FnMut(c_int, &CSiftPartDesc, &CSiftPartTailView),
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -158,7 +164,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         if slab_ok {
             let mut swr = expr::F2AsSlabWanted {
                 slab: rel.as_ptr().cast(),
-                keys: state.raw(),
+                keys: state.host().as_ptr().cast(),
                 window: sel.entry,
                 spec: sel.view,
                 ..Default::default()
@@ -179,20 +185,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                     )
                 })?;
                 let px = phr_ptr3;
-                let result = pg_try(|eb| {
-                    crate::leaf::scan_planning::sift_f2as_pg_frontier_unit_call(
-                        fn_cb,
-                        state.raw(),
-                        rel.as_ptr(),
-                        e,
-                        ptr::null(),
-                        px.cast(),
-                        tv,
-                        snapshot.manifest_version,
-                        arg,
-                        eb,
-                    )
-                });
+                let result =
+                    emit(&CF2Unit { e, d: ptr::null(), px: px.cast(), tv, manifest_ver: snapshot.manifest_version });
                 let released = if px.is_null() {
                     Ok(())
                 } else {
@@ -210,7 +204,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let _ = snapshot.try_visit_parts::<()>(rel, pi as usize, |desc| {
             let d = ptr::from_ref(desc);
             let mut pwr = expr::F2AsPartWanted {
-                part: state.raw(),
+                part: state.host().as_ptr().cast(),
                 keys: sel.view,
                 window: crate::common::host_arg(d),
                 ..Default::default()

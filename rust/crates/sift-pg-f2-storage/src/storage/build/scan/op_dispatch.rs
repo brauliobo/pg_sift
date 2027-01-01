@@ -165,7 +165,12 @@ pub(super) unsafe extern "C" fn scan_part_match_cb(
     arg: *mut HostF2Scan,
 ) -> bool {
     let info = CScanPgInfo::load(unsafe { &*arg });
-    unsafe { (crate::host::bindings().agg.sift_f2_entry_meets_keys)(e.cast(), info.keys_ptr.cast()) }
+    unsafe {
+        crate::storage::part::prune::entry_meets_keys(
+            e.cast::<crate::storage::abi::structs::CSiftPartitionEntry>().as_ref(),
+            info.keys_ptr.cast::<crate::storage::part::prune::CF2KeySet>().as_ref(),
+        )
+    }
 }
 #[inline]
 pub(crate) fn scan_pdel_has(px: &HostPendingIndex, tid: u64) -> bool {
@@ -382,16 +387,14 @@ pub(super) fn scan_sparse_preload_zones(
         sift_pg_base::pg::pg_try_call(|| {
             let info = CScanPgInfo::load(s);
             (crate::host::bindings().agg.sift_f2_sparse_preload_zones)(
-                rel.as_ptr(),
-                from_ref(part).cast(),
-                opt_ptr(zs),
-                from_ref(schema).cast(),
-                info.preds.cast(),
-                info.npreds,
-                gids.as_ptr(),
-                gids.len() as u32,
-                pred_z.as_mut_ptr().cast(),
-                has_pred_z.as_mut_ptr(),
+                rel,
+                part,
+                zs,
+                &*from_ref(schema).cast(),
+                sift_pg_base::guard::opt_slice(info.preds.cast(), info.npreds.max(0) as usize),
+                gids,
+                pred_z,
+                has_pred_z,
             )
         })?
     }
@@ -401,51 +404,13 @@ pub(super) fn scan_prune_preload_zones(
     s: &HostF2Scan,
     part: &CSiftPart,
     zs: Option<&CSecDirEntry>,
-) -> Result<*mut *const SiftZone, SiftError> {
+) -> Result<Option<Vec<Option<ptr::NonNull<SiftZone>>>>, SiftError> {
     unsafe {
+        let info = CScanPgInfo::load(s);
+        let zones = sift_pg_base::guard::opt_slice(info.zones.cast(), info.nzones.max(0) as usize);
         sift_pg_base::pg::pg_try_call(|| {
-            let info = CScanPgInfo::load(s);
-            (crate::host::bindings().agg.sift_f2_prune_preload_zones)(
-                rel.as_ptr(),
-                info.zones.cast(),
-                info.nzones,
-                from_ref(part).cast(),
-                opt_ptr(zs),
-                ptr::null_mut(),
-            )
+            (crate::host::bindings().agg.sift_f2_prune_preload_zones)(rel, zones, part, zs)
         })?
-        .map(|zones| zones.cast())
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(super) fn scan_zones_filter_batch(
-    rel: &HostRel,
-    s: &HostF2Scan,
-    schema: &CSiftColSchema,
-    part: &CSiftPart,
-    zs: Option<&CSecDirEntry>,
-    zone_by_leaf: &[*const SiftZone],
-    gids: &[u32],
-    gds: &[CGranuleDesc],
-    exc: &[CVariantExcSummary],
-) -> Result<*const bool, SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            (crate::host::bindings().agg.sift_f2_zones_filter_batch)(
-                rel,
-                s,
-                from_ref(schema).cast(),
-                from_ref(part).cast(),
-                opt_ptr(zs),
-                zone_by_leaf.as_ptr().cast(),
-                gids.as_ptr(),
-                gds.as_ptr().cast(),
-                gids.len() as u32,
-                slice_ptr(exc),
-                exc.len() as c_int,
-            )
-        })?
-        .map(|excluded| excluded.cast_const().cast())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -455,7 +420,7 @@ pub(super) fn scan_zones_exclude_part(
     schema: &CSiftColSchema,
     part: &CSiftPart,
     zs: Option<&CSecDirEntry>,
-    zone_by_leaf: Option<&[*const SiftZone]>,
+    zone_by_leaf: Option<&[Option<ptr::NonNull<SiftZone>>]>,
     g: u32,
     nrows: u32,
     exc: &[CVariantExcSummary],
@@ -465,14 +430,13 @@ pub(super) fn scan_zones_exclude_part(
             (crate::host::bindings().agg.sift_f2_zones_exclude_part)(
                 rel,
                 s,
-                from_ref(schema).cast(),
-                from_ref(part).cast(),
-                opt_ptr(zs),
-                zone_by_leaf.map_or(ptr::null(), |z| z.as_ptr().cast()),
+                &*from_ref(schema).cast(),
+                part,
+                zs,
+                zone_by_leaf.unwrap_or_default(),
                 g,
                 nrows,
-                slice_ptr(exc),
-                exc.len() as c_int,
+                exc,
             )
         })?
     }

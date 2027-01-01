@@ -254,21 +254,21 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
 pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
     ctx: &CF2AggCtx,
     st: &mut CF2AggGranState,
-    rows: *const u16,
-    nrows: c_int,
+    rows: &[u16],
 ) -> Result<(), SiftError> {
     unsafe {
         if !st.gran.tid.is_null() {
             return Ok(());
         }
-        if !rows.is_null() && nrows > 0 && st.gm.is_null() {
+        if let Some(&last) = rows.last()
+            && st.gm.is_null()
+        {
             let tc = SIFT_COL_TID_IDX;
             call_eb(|eb| sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, &tc, 1, eb))?;
             let n = st.gran.n.max(1) as usize;
             let tids = alloc_typed::<u64>(n, true)?;
             st.gran.tid = tids;
-            let last = (nrows - 1) as usize;
-            let head = c_int::from(opt_slice(rows, last + 1)[last]) + 1;
+            let head = c_int::from(last) + 1;
             call_eb(|eb| {
                 sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, 1, tids.cast(), ptr::null_mut(), head, eb);
             })?;
@@ -282,8 +282,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
     ctx: &CF2AggCtx,
     st: &mut CF2AggGranState,
     leaves_in: &[c_int],
-    rows: *const u16,
-    nrows: c_int,
+    rows: &[u16],
 ) -> Result<(), SiftError> {
     unsafe {
         if leaves_in.is_empty() {
@@ -316,7 +315,6 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             })?;
         }
         let cols = schema.cols();
-        let selected = (!rows.is_null()).then(|| opt_slice(rows, nrows.max(0) as usize));
         for &lf in &leaves_vec {
             let lfu = lf as usize;
             let pc = f.parent().get(lfu).copied().map_or(-1, c_int::from);
@@ -333,7 +331,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             }
             if f.key_leaf().get(lfu).copied().unwrap_or(false) {
                 lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n);
-            } else if rows.is_null() {
+            } else if rows.is_empty() {
                 *lv = read_view_of(&cols[lfu], st.v.as_ptr().cast(), lf)?;
             } else {
                 *lv = decode_column(
@@ -342,7 +340,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                     lf,
                     st.gran.n,
                     false,
-                    selected,
+                    Some(rows),
                 );
             }
         }
@@ -496,8 +494,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule(
     unsafe {
         let mut st: CF2AggGranState = FromZeros::new_zeroed();
         sift_r3_rs_f2agg_granule_begin(ctx, p, g, &mut st)?;
-        sift_r3_rs_f2agg_granule_tids_rows(ctx, &mut st, ptr::null(), 0)?;
-        sift_r3_rs_f2agg_granule_views_rows(ctx, &mut st, leaves, ptr::null(), 0)?;
+        sift_r3_rs_f2agg_granule_tids_rows(ctx, &mut st, &[])?;
+        sift_r3_rs_f2agg_granule_views_rows(ctx, &mut st, leaves, &[])?;
         Ok(st.gran)
     }
 }

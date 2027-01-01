@@ -13,7 +13,8 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_planner::tourn_sched::{SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats};
+use sift_planner::tourn_sched::{SiftTopNSchedTok, SiftTournSpec};
+pub use sift_planner::tourn_sched::{SiftTopNWinRow, SiftTournBound, SiftTournStats};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTournament {

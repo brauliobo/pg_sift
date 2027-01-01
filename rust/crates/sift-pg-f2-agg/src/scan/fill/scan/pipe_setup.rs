@@ -1,5 +1,4 @@
 use crate::scan::fill::array::ScanArray;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::scan::setup::{
     NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR, SVD_PG_EXPR, col_for,
     col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col,
@@ -24,15 +23,14 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
-pub(crate) unsafe fn setup_derived(
-    sr: &mut CAggScan<'_>,
-    first: *const c_int,
-    headerless: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn setup_derived(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let nd = spec.nderive.max(0) as usize;
-        sr.derived = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx_ptr()), nd)?;
+        sr.derived = ScanArray::with_capacity_in(
+            McxtRef::from_raw(sr.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
+            nd,
+        )?;
         for k in 0..nd {
             let dv: *mut CAggDerived = sr.derived.push(FromZeros::new_zeroed())?;
             let dv = &mut *dv;
@@ -43,7 +41,7 @@ pub(crate) unsafe fn setup_derived(
                     break;
                 }
                 if sift_vn_prefix_of(ptr::addr_of!(spec.derive[j]), d) {
-                    dv.prefix = sr.derived.slot(j);
+                    dv.prefix = sr.derived.as_mut_ptr().add(j);
                 }
             }
             let dr = &*d;
@@ -59,12 +57,11 @@ pub(crate) unsafe fn setup_derived(
             let carries_nan = dr.kind == SVD_NUM_EXPR;
             if !is_sl {
                 let dcap = if dr.kind == SVD_PG_EXPR && spec.ext.is_null() { AGG_DCAP_FILTER } else { AGG_DCAP_BLOCK };
-                let col_idx =
-                    col_for(sr, first, dr.src, false, dcap, dr.kind == SVD_PG_EXPR || carries_nan, 0, headerless)?;
+                let col_idx = col_for(sr, dr.src, false, dcap, dr.kind == SVD_PG_EXPR || carries_nan, 0, headerless)?;
                 dv.src = ptr::addr_of!(sr.cols[col_idx].vec);
             }
             for i in 0..(dr.ncond.max(0) as usize) {
-                let col_idx = col_for(sr, first, dr.cond[i], false, AGG_DCAP_BLOCK, carries_nan, 0, headerless)?;
+                let col_idx = col_for(sr, dr.cond[i], false, AGG_DCAP_BLOCK, carries_nan, 0, headerless)?;
                 dv.cond[i] = ptr::addr_of!(sr.cols[col_idx].vec);
             }
             let esz = if dr.kind == SVD_NUM_EXPR { SIZEOF_SIFT_I256 } else { size_of::<CSiftStrView>() };
@@ -83,12 +80,7 @@ pub(crate) unsafe fn setup_derived(
         Ok(())
     }
 }
-pub(crate) unsafe fn setup_pipe(
-    sr: &mut CAggScan<'_>,
-    first: *const c_int,
-    star: *mut c_void,
-    headerless: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn setup_pipe(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let x = &*spec.ext;
@@ -99,7 +91,7 @@ pub(crate) unsafe fn setup_pipe(
             *ty = ci.vec.ty();
         }
         for (ty, dv) in types[sr.cols.len()..].iter_mut().zip(&*sr.derived) {
-            *ty = sift_agg_derive_vec_type(spec, dv.d.cast());
+            *ty = sift_agg_derive_vec_type(ptr::from_ref(spec).cast(), dv.d.cast());
         }
         types[nbin as usize..][..sr.bins.len()].fill(SVEC_I64);
         if sr.rows.is_some() {
@@ -120,9 +112,9 @@ pub(crate) unsafe fn setup_pipe(
             leaf::preaggregate::agg_pipe_new(
                 &mut pipe,
                 crate::common::host_arg(types.as_ptr()),
-                sr.group_ptr().cast(),
-                opt_ptr(sr.rows).cast(),
-                star,
+                sr.group.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                sr.rows.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                sr.star.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
                 nfact,
                 eb,
             )
@@ -138,16 +130,16 @@ pub(crate) unsafe fn setup_pipe(
             for k in 0..(xd.nkeys.max(0) as usize) {
                 if xd.kx[k] == 0 {
                     let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as i32);
-                    pr.fslot[d][k] = slot_of(sr, first, &key, false, headerless)?;
+                    pr.fslot[d][k] = slot_of(sr, &key, false, headerless)?;
                 }
             }
         }
         for i in 0..(x.nrcol.max(0) as usize) {
-            pr.rslot[i] = slot_of(sr, first, &x.rcol[i], false, headerless)?;
+            pr.rslot[i] = slot_of(sr, &x.rcol[i], false, headerless)?;
         }
         for i in 0..spec.keys.len() {
             let takes = sift_agg_key_takes_nan(spec, i as i32);
-            *pr.key_slot.add(i) = slot_of(sr, first, &spec.keys[i], takes, headerless)?;
+            *pr.key_slot.add(i) = slot_of(sr, &spec.keys[i], takes, headerless)?;
         }
         for (slot, bn) in (nbin..).zip(&*sr.bins) {
             *pr.key_slot.add(bn.key as usize) = slot;
@@ -155,9 +147,12 @@ pub(crate) unsafe fn setup_pipe(
         for v in 0..spec.vectors() {
             let vc = sift_agg_vec_col(spec, v as i32);
             *pr.arg_slot.add(v) =
-                if vc.is_null() { -1 } else { slot_of(sr, first, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
+                if vc.is_null() { -1 } else { slot_of(sr, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
         }
-        sr.fact = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx_ptr()), nfact as usize)?;
+        sr.fact = ScanArray::with_capacity_in(
+            McxtRef::from_raw(sr.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
+            nfact as usize,
+        )?;
         let cols = sr.cols.iter().map(|c| if c.lane { &raw const NO_VEC.0 } else { &raw const c.vec });
         let derived = sr.derived.iter().map(|d| &raw const d.out_vec);
         let bins = sr.bins.iter().map(|b| &raw const b.vec);
@@ -168,23 +163,23 @@ pub(crate) unsafe fn setup_pipe(
         Ok(())
     }
 }
-pub(crate) unsafe fn planned_col_slots(s: &CAggScan<'_>, first: *const c_int) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn planned_col_slots(s: &CAggScan<'_>) -> Result<c_int, SiftError> {
     unsafe {
         let spec = &*s.spec;
         let x = spec.ext;
         let nvec = spec.vectors();
         let mut n: c_int = 0;
         for i in 0..spec.keys.len() {
-            n += col_slots(s, first, &spec.keys[i])?;
+            n += col_slots(s, &spec.keys[i])?;
         }
         for v in 0..nvec {
             let vc = sift_agg_vec_col(spec, v as i32);
             if !vc.is_null() {
-                n += col_slots(s, first, &*vc)?;
+                n += col_slots(s, &*vc)?;
             }
         }
         if let Some(sw) = spec.scope_weights.as_ref() {
-            n += col_slots(s, first, &sw.col)?;
+            n += col_slots(s, &sw.col)?;
         }
         for k in 0..(spec.nderive.max(0) as usize) {
             let d = &spec.derive[k];
@@ -198,10 +193,10 @@ pub(crate) unsafe fn planned_col_slots(s: &CAggScan<'_>, first: *const c_int) ->
                 )
             })?;
             if !is_sl {
-                n += col_slots(s, first, &d.src)?;
+                n += col_slots(s, &d.src)?;
             }
             for i in 0..(d.ncond.max(0) as usize) {
-                n += col_slots(s, first, &d.cond[i])?;
+                n += col_slots(s, &d.cond[i])?;
             }
         }
         n += sift_agg_spec_pg_inputs(spec) * SIFT_COL_MAX_LANES as i32;
@@ -212,13 +207,13 @@ pub(crate) unsafe fn planned_col_slots(s: &CAggScan<'_>, first: *const c_int) ->
                 for k in 0..(xd.nkeys.max(0) as usize) {
                     if xd.kx[k] == 0 && xd.fsrc[k] == SAGG_SRC_ATTR {
                         let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as i32);
-                        n += col_slots(s, first, &key)?;
+                        n += col_slots(s, &key)?;
                     }
                 }
             }
             for i in 0..(xr.nrcol.max(0) as usize) {
                 if xr.rcol[i].src == SAGG_SRC_ATTR && xr.rcol[i].derive == 0 {
-                    n += col_slots(s, first, &xr.rcol[i])?;
+                    n += col_slots(s, &xr.rcol[i])?;
                 }
             }
         }

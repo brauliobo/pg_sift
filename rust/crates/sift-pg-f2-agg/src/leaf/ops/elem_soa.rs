@@ -3,7 +3,6 @@ use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::CSoaFoldView;
 use crate::preagg::time::CSiftPreaggQual;
-use crate::source::pred::CColView;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 
@@ -22,7 +21,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::leaf;
 pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
     let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -90,43 +89,6 @@ pub(crate) unsafe fn sift_f2e_pg_group_merge_count(group: *mut c_void, count: u3
     let mut acc: Acc = Acc::default();
     acc.n = i64::from(count);
     let mut a = leaf::preaggregate::AggGroupMergeCells::new(group.cast(), (&raw mut acc).cast());
-    pg_try(|eb| unsafe { a.call(eb) })
-}
-pub(crate) unsafe fn sift_f2e_pg_decode_keyp(v: *const c_void, col: c_int, n: c_int) -> Result<*const bool, SiftError> {
-    let mut a = leaf::preaggregate::F2DecodeKeyp::new(col, n, v.cast_mut());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
-}
-pub(crate) unsafe fn sift_f2e_pg_decode_view(
-    def: *const SiftColDef,
-    v: *const c_void,
-    col: c_int,
-    n: c_int,
-    as_dict: bool,
-    rows: *const u16,
-    nrows: c_int,
-    out: *mut CColView,
-) -> Result<(), SiftError> {
-    let (def_m, v_m, rows_m) = (def.cast_mut(), v.cast_mut(), rows.cast_mut());
-    let mut a = leaf::preaggregate::F2DecodeView {
-        index1: col,
-        index2: n,
-        index3: nrows,
-        flag0: as_dict,
-        arg0: def_m.cast(),
-        arg1: v_m.cast(),
-        arg2: rows_m.cast(),
-        arg3: out.cast(),
-    };
-    pg_try(|eb| unsafe { a.call(eb) })
-}
-pub(crate) unsafe fn sift_f2e_pg_decode_payloads(
-    v: *const c_void,
-    leaf: c_int,
-    cv: *mut CColView,
-) -> Result<(), SiftError> {
-    let v_m = v.cast_mut();
-    let mut a = leaf::preaggregate::F2DecodePayloads::new(leaf, v_m.cast(), cv.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(

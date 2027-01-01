@@ -11,15 +11,7 @@ pub use sift_abi::agg::{SVEC_BOOL, SVEC_I32};
 
 pub(crate) use sift_abi::hash::splitmix64 as mix64;
 
-/// Safe mirror of `UnDictPairSlot` (`dict_int.h`).
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct DictPairSlot {
-    pub attr_val: u64,
-    pub dict_code: u32,
-    pub dim_row: u32,
-    pub multi: u8,
-    pub used: u8,
-}
+pub use crate::shared_f2_agg_abi_types::CUnDictPairSlot as DictPairSlot;
 
 /// Result of the cache-probe phase of `resolve_2key_matches`.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -38,9 +30,7 @@ pub fn dict_pair_lookup_batch(
     dict_n: u32,
     has_kexpr: bool,
     kexpr_valid: &[u64],
-    attr_all_valid: bool,
-    attr_valid: &[u64],
-    attr_vals: &[i64],
+    attribute: impl Fn(usize) -> Option<i64>,
     pair_ht: &mut [DictPairSlot],
     pair_used: &mut u32,
     match_dst: &mut [u32],
@@ -62,18 +52,16 @@ pub fn dict_pair_lookup_batch(
     for i in 0..limit {
         let pr = pidx[i] as usize;
         let code = codes_out[i];
-        let a_ok = attr_all_valid || attr_valid.get(pr >> 6).is_some_and(|&w| ((w >> (pr & 63)) & 1) != 0);
         let e_ok = if has_kexpr {
             let cu = code as usize;
             kexpr_valid.get(cu >> 6).is_some_and(|&w| ((w >> (cu & 63)) & 1) != 0)
         } else {
             code < dict_n
         };
-        if !a_ok || !e_ok {
+        let Some(aval) = e_ok.then(|| attribute(pr)).flatten() else {
             match_dst[i] = 0;
             continue;
-        }
-        let aval = attr_vals[pr];
+        };
         let hash = (mix64(aval as u64) ^ mix64(u64::from(code))) as u32;
         let mut slot = (hash as usize) & ht_mask;
         loop {

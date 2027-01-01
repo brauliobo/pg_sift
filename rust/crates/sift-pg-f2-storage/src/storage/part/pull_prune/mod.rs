@@ -33,9 +33,7 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_r3_granule_filter_compressed_live, sift_rs_cdi_exceptions,
 };
 use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try,
-    sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves, sift_f2d_router_part_ngranules,
-    sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
+    sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try, sift_f2d_skip_probe_kind_try,
 };
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::schema_of;
@@ -95,7 +93,11 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         prr.elem = sr.elem_pred;
         prr.possible = true;
         prr.router = sr.router;
-        prr.psets = sift_f2d_pred_sets_new(npred + sr.nelem_pred);
+        prr.psets = (crate::host::bindings().agg.sift_f2_pred_sets_new)(
+            crate::storage::abi::base::sift_f2d_current_mcxt(),
+            npred + sr.nelem_pred,
+        )
+        .cast();
         if npred == 0 {
             return Ok(());
         }
@@ -126,7 +128,7 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         let win_ptr = ptr::from_mut(&mut prr.win);
         let plan_ptr = ptr::from_mut(&mut prr.plan).cast();
         let tw_ok = ks_ok && sift_f2_time_window(f.cast(), pred, npred, win_ptr);
-        sift_f2d_key_plan_try(f.cast(), cols.cast(), pred, npred, keys_ptr, plan_ptr)?;
+        crate::storage::part::marks::sift_f2_key_plan(f.cast(), cols.cast(), pred, npred, keys_ptr, plan_ptr);
         prr.possible = tw_ok && prr.plan.state != 1;
         Ok(())
     }
@@ -200,7 +202,8 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
             let rptr = router.as_ptr();
             if !crate::f2::storage::cube::scope::sift_scope_router_wants_part(rptr.cast(), pgen) {
                 if let Some(stats) = st {
-                    stats.granules_router_skipped += sift_f2d_router_part_ngranules(rptr.cast(), pgen) as i64;
+                    stats.granules_router_skipped +=
+                        i64::from(crate::storage::cube::scope::sift_scope_router_part_ngranules(rptr.cast(), pgen));
                 }
                 return Ok(true);
             }

@@ -10,7 +10,7 @@ use crate::scan::fill::pg_scan::{
     sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create, sift_pg_sf_stat_op,
 };
 use crate::views::ColumnViews;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftArrayLayout;
@@ -30,7 +30,7 @@ unsafe fn map_layout_for(
     views: ColumnViews<'_>,
     group_leaf: c_int,
     gran_n: c_int,
-) -> Result<*const CSiftArrayLayout, SiftError> {
+) -> Result<CSiftArrayLayout, SiftError> {
     unsafe {
         let g = &views[group_leaf as usize].get();
         if s.map_lay_views != views.as_ptr().addr() {
@@ -43,11 +43,11 @@ unsafe fn map_layout_for(
         for i in 0..(s.map_lay_n.max(0) as usize) {
             let slot = &s.map_lay[i];
             if slot.group_leaf == group_leaf && slot.len_ptr == g.i && slot.lay.n_parents >= gran_n as u32 {
-                return Ok(&raw const slot.lay);
+                return Ok(slot.lay);
             }
         }
         if s.map_lay_cx.is_none() {
-            let parent = s.cx_ptr();
+            let parent = s.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr());
             let cx = call_eb(|eb| sift_f2agg_mcxt_create(parent, c"sift agg map layouts".as_ptr(), eb))?;
             s.map_lay_cx = PgMemCtx::from_owned(cx);
         }
@@ -59,17 +59,21 @@ unsafe fn map_layout_for(
             slot.len_ptr = g.i;
             &raw mut slot.lay
         } else {
-            alloc_typed_in::<CSiftArrayLayout>(s.map_lay_cx_ptr(), 1, false)?
+            alloc_typed_in::<CSiftArrayLayout>(
+                s.map_lay_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+                1,
+                false,
+            )?
         };
 
         mem_jb_array_layout_from_lengths(
             g.i.cast::<c_char>(),
             gran_n as u32,
-            s.map_lay_cx_ptr(),
+            s.map_lay_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
             g.isnull.cast::<c_char>(),
             lay_ptr.cast(),
         )?;
-        Ok(lay_ptr)
+        Ok(*lay_ptr)
     }
 }
 #[inline]
@@ -139,12 +143,12 @@ unsafe fn put_cell_or_raise(
     col_idx: usize,
     i: usize,
     m: &Cell,
-    raises: &mut *mut u64,
+    raises: &mut super::RaiseMask,
 ) -> Result<(), SiftError> {
     unsafe {
-        let batch_cx = McxtRef::from_raw(s.batch_cx_ptr());
+        let batch_cx = McxtRef::from_raw(s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()));
         if !put_cell(batch_cx, &mut s.cols[col_idx], i, m)? {
-            mark_raise_bit(batch_cx, raises, i)?;
+            mark_raise_bit(raises, i);
         }
         Ok(())
     }
@@ -153,27 +157,23 @@ unsafe fn fill_map_member(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     off: c_int,
     n: c_int,
-    mask: *const u64,
-) -> Result<*mut u64, SiftError> {
+    mask: &[u64],
+) -> Result<super::RaiseMask, SiftError> {
     unsafe {
         let (mem, b) = (&*s.cols[col_idx].member, s.cur_batch.map(|b| b.as_ref()));
         let gran_n = b.map_or(off + n, |batch| batch.n);
         let g = &views[mem.group as usize].get();
-        let lay_ptr = map_layout_for(s, views, mem.group, gran_n)?;
-        let Some(lay) = lay_ptr.as_ref() else {
-            return Ok(ptr::null_mut());
-        };
+        let lay = &map_layout_for(s, views, mem.group, gran_n)?;
         let mut runs = [[0u32; 2]; 64];
-        let nw = (n.max(0) as usize).div_ceil(64);
-        let mask_s = (!mask.is_null()).then(|| sift_pg_base::guard::opt_slice(mask, nw));
-        let nruns = sift_array_layout_runs(&*lay_ptr.cast(), mask_s, off, n, &mut runs);
+
+        let nruns = sift_array_layout_runs(&*ptr::from_ref(lay).cast(), Some(mask), off, n, &mut runs);
         let mut match_elem = [0u32; VEC_LEN];
         let mut lost_row = [false; VEC_LEN];
         let mut match_u16 = [0u16; VEC_LEN];
-        let mut raises: *mut u64 = ptr::null_mut();
+        let mut raises = None;
         if nruns > 0 {
             ensure_map_key_elems(s, b, views, lay, mem.key, &runs[..nruns as usize])?;
             let k = &views[mem.key as usize].get();
@@ -182,27 +182,24 @@ unsafe fn fill_map_member(
             let cr = &mut s.cols[col_idx];
             if !k.dcode.is_null() && !k.dict.is_null() {
                 target_code = sift_f2_agg_dict_resolve_cached(
-                    (&raw mut cr.member_dict).cast(),
-                    &raw mut cr.member_dict_gen,
-                    &raw mut cr.member_code,
-                    k.dict,
+                    &mut cr.member_dict,
+                    &mut cr.member_dict_gen,
+                    &mut cr.member_code,
+                    &*k.dict,
                     batch_gen,
-                    mem.name,
-                    mem.len,
+                    sift_pg_base::guard::opt_slice(mem.name.cast(), mem.len as usize),
                 );
             }
             let mut any_found = false;
             let nmatched = member_match_rust(
-                g.isnull,
-                lay.offsets,
-                gran_n,
+                sift_pg_base::guard::opt_slice(g.isnull, gran_n as usize),
+                sift_pg_base::guard::opt_slice(lay.offsets, gran_n as usize + 1),
                 k,
                 lay.n_elems,
                 off,
                 n,
                 mask,
-                mem.name.cast::<u8>(),
-                mem.len,
+                sift_pg_base::guard::opt_slice(mem.name.cast(), mem.len as usize),
                 target_code,
                 !tests_key(cr),
                 &mut match_elem,
@@ -231,7 +228,7 @@ unsafe fn fill_map_member(
         let nu = n.max(0) as usize;
         let nw = nu.div_ceil(64).min(VEC_WORDS);
         for w in 0..nw {
-            let mut bits = *mask.add(w);
+            let mut bits = mask[w];
             while bits != 0 {
                 let i = w * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
@@ -239,7 +236,7 @@ unsafe fn fill_map_member(
                     break;
                 }
                 let r = (off as usize) + i;
-                let row_tid = if tid.is_null() { 0 } else { *tid.add(r) };
+                let row_tid = tid.get(r).copied().unwrap_or(0);
                 let mut m = if *g.isnull.add(r) {
                     cut_cell(s, col_idx, g, r, row_tid)?
                 } else if nruns == 0 || *lay.lengths.add(r) == 0 {
@@ -288,11 +285,11 @@ pub(crate) unsafe fn fill_member_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     off: c_int,
     n: c_int,
-    mask: *const u64,
-) -> Result<*mut u64, SiftError> {
+    mask: &[u64],
+) -> Result<super::RaiseMask, SiftError> {
     unsafe {
         let (is_map, typid, cls) = {
             let cr = &mut s.cols[col_idx];
@@ -303,18 +300,18 @@ pub(crate) unsafe fn fill_member_impl(
         let raises = if is_map {
             fill_map_member(s, col_idx, views, tid, off, n, mask)?
         } else {
-            let mut r_mask = ptr::null_mut();
+            let mut r_mask = None;
             let nu = n.max(0) as usize;
             let nw = nu.div_ceil(64).min(VEC_WORDS);
             for w in 0..nw {
-                let mut bits = *mask.add(w);
+                let mut bits = mask[w];
                 while bits != 0 {
                     let i = w * 64 + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     if i >= nu {
                         break;
                     }
-                    let row_tid = if tid.is_null() { 0 } else { *tid.add((off as usize) + i) };
+                    let row_tid = tid.get((off as usize) + i).copied().unwrap_or(0);
                     let m = member_cell(s, col_idx, views, (off as usize) + i, 0, 0, row_tid)?;
                     put_cell_or_raise(s, col_idx, i, &m, &mut r_mask)?;
                 }
@@ -353,12 +350,12 @@ unsafe fn member_cell_at_row(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     r: c_int,
 ) -> Result<Cell, SiftError> {
     unsafe {
         let ru = r as usize;
-        let row_tid = if tid.is_null() { 0 } else { *tid.add(ru) };
+        let row_tid = tid.get(ru).copied().unwrap_or(0);
         let (first, n) = {
             let c = &s.cols[col_idx];
             (members_before(c, views, ru), row_members(c, views, ru))
@@ -370,18 +367,28 @@ pub(crate) unsafe fn member_raise_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     r: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let m = member_cell_at_row(s, col_idx, views, tid, r)?;
         let cr = &s.cols[col_idx];
         if (*cr.member).length {
-            sf_json_array_length_raise(m.pay, m.plen, s.batch_cx_ptr())
+            sf_json_array_length_raise(
+                m.pay,
+                m.plen,
+                s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+            )
         } else if m.kind == CellKind::Float {
             sf_json_float_int_raise(cr.typid, m.f)
         } else {
-            sf_json_exception_raise(cr.typid, cr.jsonb_cast, m.pay, m.plen, s.batch_cx_ptr())
+            sf_json_exception_raise(
+                cr.typid,
+                cr.jsonb_cast,
+                m.pay,
+                m.plen,
+                s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+            )
         }
     }
 }
@@ -389,15 +396,20 @@ pub(crate) unsafe fn member_raise_expr_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
-    tid: *const u64,
+    tid: &[u64],
     r: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<ptr::NonNull<sift_abi::PgNode>>, SiftError> {
     unsafe {
         let m = member_cell_at_row(s, col_idx, views, tid, r)?;
         let cr = &s.cols[col_idx];
         if (*cr.member).length && m.kind == CellKind::Jsonb {
-            return mem_jb_make_array_length_expr(m.pay, m.plen, s.batch_cx_ptr());
+            let expr = mem_jb_make_array_length_expr(
+                m.pay,
+                m.plen,
+                s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+            )?;
+            return Ok(ptr::NonNull::new(expr.cast()));
         }
-        Ok(ptr::null_mut())
+        Ok(None)
     }
 }

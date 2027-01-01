@@ -198,7 +198,8 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) 
                 continue;
             }
             let la = leaf_attno[c];
-            let ar = crate::scan::zones_dyn::attribute(desc.cast(), i32::from(la) - 1)?;
+            let ar =
+                crate::scan::zones_dyn::attribute(desc.cast::<sift_abi::PgTupleDesc>().as_ref(), i32::from(la) - 1)?;
             let mut typ = if hints[c] == SIFT_CHINT_NUM64 {
                 SIFT_COLT_NUMERIC
             } else {
@@ -339,11 +340,15 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) 
                     continue;
                 }
                 let needle = sift_pg_base::guard::opt_slice(ns, nl);
-                let td_n = if natts > 0 { crate::scan::zones_dyn::attribute(desc.cast(), 0)?.columns } else { 0 };
+                let td_n = if natts > 0 {
+                    crate::scan::zones_dyn::attribute(desc.cast::<sift_abi::PgTupleDesc>().as_ref(), 0)?.columns
+                } else {
+                    0
+                };
                 let att_sl = opt_slice(att_first, td_n.max(0) as usize + 1);
                 let decl_sl = opt_slice_mut(decl, ncu);
                 for a in 1..=td_n {
-                    let ar = crate::scan::zones_dyn::attribute(desc.cast(), a - 1)?;
+                    let ar = crate::scan::zones_dyn::attribute(desc.cast::<sift_abi::PgTupleDesc>().as_ref(), a - 1)?;
                     let af = att_sl[a as usize];
                     if !ar.dropped && af >= 0 {
                         let an = sift_pg_base::cstr::cstr_bytes(ar.name.cast::<c_char>());
@@ -382,7 +387,8 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) 
             if att_first[a] < 0 {
                 continue;
             }
-            let ar = crate::scan::zones_dyn::attribute(desc.cast(), (a - 1) as c_int)?;
+            let ar =
+                crate::scan::zones_dyn::attribute(desc.cast::<sift_abi::PgTupleDesc>().as_ref(), (a - 1) as c_int)?;
             let oc = call_eb(|eb| f2_type_oid(8, ar.type_id, ptr::null_mut(), eb))?;
             if oc != 0 {
                 let fam = call_eb(|eb| f2_type_oid(5, oc, ptr::null_mut(), eb))?;

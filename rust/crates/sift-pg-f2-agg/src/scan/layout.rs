@@ -192,14 +192,14 @@ impl ScanState {
     /// # Safety
     /// `s` is the state of an open scan.
     #[inline]
-    pub(crate) unsafe fn of<'a, T>(s: *const T) -> &'a Self {
-        unsafe { &*s.cast::<Self>() }
+    pub(crate) unsafe fn of(s: &sift_abi::HostF2Scan) -> &Self {
+        unsafe { &*s.as_ptr().cast::<Self>() }
     }
 
     /// The pointer C takes; it may write through it, because every field is a cell.
     #[inline]
-    pub(crate) const fn raw<T>(&self) -> *mut T {
-        core::ptr::from_ref(self).cast_mut().cast()
+    pub(crate) fn host(&self) -> &sift_abi::HostF2Scan {
+        unsafe { &*core::ptr::from_ref(self).cast() }
     }
 }
 /// The state of an open scan of an index of this access method.
@@ -208,7 +208,7 @@ impl ScanState {
 /// `scan` is such a scan.
 #[inline]
 pub(crate) unsafe fn scan_state(scan: &sift_abi::HostIndexScan) -> &ScanState {
-    unsafe { ScanState::of((*scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque) }
+    unsafe { &*(*scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque.cast::<ScanState>() }
 }
 #[repr(C)]
 pub(crate) struct OrderedScan {
@@ -219,7 +219,7 @@ pub(crate) struct OrderedScan {
     pub f: *const CSiftF2Rel,
     pub schema: *const CSiftColSchema,
     pub staged_px: *const c_void,
-    pub rc: *mut super::rescan::SiftRescanScan,
+    pub rc: Option<core::ptr::NonNull<super::rescan::SiftRescanScan>>,
     pub nkey: i32,
     pub key_leaf: [i32; 3],
     pub nulls_first: [bool; 3],

@@ -129,7 +129,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 crate::c::sift_host_free(strides_ptr);
             }
         } else {
-            super::op_dispatch_ops::scan_stride_mask(rel, part, pp, g, n, &mut active[..nwords])?;
+            (crate::host::bindings().agg.sift_f2_scan_stride_mask)(rel, part, pp, g, n, &mut active[..nwords])?;
         }
         let gm = sift_cdi_map_granule(pp.cd_map.cast(), g).cast::<CSiftColDeltaGranMap>().as_ref();
         let has_cdi = gm.is_some();
@@ -156,7 +156,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             return Ok(());
         }
         if info.rowwin_hi != 0 {
-            live = (crate::host::bindings().agg.sift_f2_scan_window)(s.as_ptr(), active.as_mut_ptr(), n);
+            live = (crate::host::bindings().agg.sift_f2_scan_window)(s, &mut active[..nwords]);
             if live == 0 {
                 return Ok(());
             }
@@ -166,7 +166,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         if sift_f2_scan_bitmap_answers(s, decided, pend_hit, few) {
             return scan_sink_bitmap_impl(s, schema, dg, snap, &active[..nwords], n);
         }
-        let all_decided = decided.iter().all(|&d| d);
+        let all_decided = decided[..info.npreds.max(0) as usize].iter().all(|&d| d);
         if !dv_done {
             any_dead = load_dead_mask(dg, snap, &mut dead)?;
         }
@@ -196,7 +196,11 @@ pub(crate) unsafe fn scan_run_granule_impl(
             )
         };
         if few {
-            let hv = (crate::host::bindings().agg.sift_f2_heap_verdict)(s.as_ptr(), decided.as_ptr()) as c_int;
+            let hv = if (info.sink_leaves.is_null() || info.nsink_leaves == 0) && all_decided {
+                V_YES as c_int
+            } else {
+                V_MAYBE as c_int
+            };
             let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx.as_ptr());
             if info.flag(FLG_HAS_SINK) {
                 if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
@@ -269,7 +273,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         load_pred_chunks_impl(rel, s, schema, lg, decided)?;
         let nrows = sift_f2_scan_active_rows(&active[..nwords], live, n, &mut arows[..SIFT_POINT_ROWS_MAX]);
         let rows_opt = (nrows > 0).then(|| &arows[..nrows as usize]);
-        super::op_dispatch_ops::scan_decode_views(s, schema, &v, Some(decided), n, rows_opt, views)?;
+        super::op_dispatch_ops::scan_decode_views(&info, schema, &v, Some(decided), n, rows_opt, views)?;
         if let Some(gm_ref) = gm {
             let mut gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v: &v, views: views.as_mut_ptr(), n };
             super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, None, n, Some(&mut gl))?;
@@ -281,9 +285,9 @@ pub(crate) unsafe fn scan_run_granule_impl(
         for i in 0..nact {
             verdicts[i] = (crate::host::bindings().agg.sift_f2_row_verdict)(
                 &*from_ref(schema).cast(),
-                s.as_ptr(),
-                views.as_ptr(),
-                decided.as_ptr(),
+                s,
+                views,
+                decided,
                 c_int::from(act_rows[i]),
             )? as u8;
         }

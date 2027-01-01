@@ -492,10 +492,9 @@ pub(crate) unsafe fn member_column(
                             &mut c_mut.key_dict,
                             &mut c_mut.key_dict_gen,
                             &mut c_mut.key_code,
-                            d0,
+                            &*d0,
                             d0_gen,
-                            c_mut.key,
-                            c_mut.keylen as u32,
+                            opt_slice(c_mut.key.cast(), c_mut.keylen as usize),
                         );
                         let (codes, valid) = (es.child_data[0].cast::<u32>(), es.child_valid[0]);
                         found_ok = !codes.is_null() && !valid.is_null() && lo <= hi;

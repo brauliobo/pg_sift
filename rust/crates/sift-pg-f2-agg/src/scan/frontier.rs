@@ -1,9 +1,9 @@
 use super::layout::{PartPin, ScanState};
 use crate::common::host_free_ptr;
 use crate::leaf::pg::{
-    sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call, sift_f2as_pg_part_key_marks, sift_f2as_pg_pending_head,
-    sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold,
-    sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride,
+    sift_f2as_pg_f2_rel, sift_f2as_pg_part_key_marks, sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux,
+    sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands,
+    sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride,
 };
 use crate::proj::ord_frontier::{sift_f2as_pg_frontier_partition_step, sift_f2as_pg_frontier_walk_begin};
 use core::ffi::{c_int, c_void};
@@ -18,24 +18,25 @@ use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
 use sift_pg_f2_storage::storage::abi::base::CVariantExcSummary;
 use sift_pg_f2_storage::storage::abi::consts::{SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView;
-use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
+use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
+use sift_pg_f2_storage::storage::build::scan::types::CSiftPointCands;
+use sift_pg_f2_storage::storage::build::scan::types::{CF2Unit, CPartPreds};
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_sparse;
 use sift_pg_f2_storage::storage::l0::del::pend::stamp::sift_pdel_idx_release;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::meta::daymask::SiftDaymaskC;
-use sift_pg_f2_storage::storage::meta::key_marks::{HeldKeyMarks, KeyMarks};
+use sift_pg_f2_storage::storage::meta::key_marks::HeldKeyMarks;
 use sift_pg_f2_storage::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
-use sift_pg_table::col::api::SiftColSchema;
-pub(crate) unsafe fn frontier_bound(state: &ScanState) -> (*const CSiftF2Bound, c_int) {
+pub(crate) unsafe fn frontier_bound(state: &ScanState) -> (Option<ptr::NonNull<CSiftF2Bound>>, c_int) {
     unsafe {
         let leaf = if state.sink_leaves.get().is_null() {
             -1
         } else {
             opt_slice(state.sink_leaves.get(), (state.bound_sink_leaf.get() as usize) + 1).last().copied().unwrap_or(-1)
         };
-        (state.bound.get(), leaf)
+        (ptr::NonNull::new(state.bound.get().cast_mut()), leaf)
     }
 }
 pub use sift_pg_table::types::CSiftF2F2Bound as CSiftF2Bound;
@@ -53,10 +54,6 @@ pub(crate) struct CFrontierWalkView {
     pub(crate) staged_px: *const c_void,
     pub(crate) tails: *const c_void,
     pub(crate) plan_hydrated: *const c_void,
-}
-/// The key marks of a part, which live as long as the part.
-unsafe fn held_marks<'p>(marks: *const HeldKeyMarks) -> Option<KeyMarks<'p>> {
-    unsafe { marks.as_ref() }.and_then(HeldKeyMarks::get)
 }
 #[derive(Copy, Clone, Debug)]
 struct CStrideMaskView {
@@ -135,20 +132,16 @@ pub fn note_pruned_parts(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_rs_scan_survey(scan: *mut sift_abi::HostF2Scan) -> Result<u64, SiftError> {
-    if scan.is_null() {
-        return Ok(0);
-    }
-    call_eb(|eb| unsafe { sift_f2as_pg_scan_survey(scan, eb) })
-}
-pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
+pub unsafe fn scan_stride_begin(
     rel: &HostRel,
-    state: &ScanState,
-    pin: PartPin,
+    scan: &sift_abi::HostF2Scan,
+    pin: &mut CSiftF2PartPin,
     pp: &mut CPartPreds,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let part_preds = &mut *pp;
+        let state = ScanState::of(scan);
+        let pin = PartPin::from(pin);
+        let part_preds = pp;
         part_preds.stride_zones = ptr::null::<SiftZone>();
         part_preds.daymask = ptr::null();
         part_preds.dm_use = false;
@@ -180,7 +173,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
         }
         let part = pin.as_ref().part_ptr();
         let km = crate::common::call_eb(|eb| sift_f2as_pg_part_key_marks(rel.as_ptr(), part, f, eb))?;
-        if let Some(kmr) = held_marks(km.cast())
+        if let Some(kmr) = km.cast::<HeldKeyMarks>().as_ref().and_then(HeldKeyMarks::get)
             && kmr.has_sub()
         {
             part_preds.sub_km = km;
@@ -213,9 +206,9 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
+pub unsafe fn scan_stride_mask(
     rel: &HostRel,
-    part: &sift_abi::handles::SiftPart,
+    part: &sift_pg_f2_storage::storage::abi::structs::CSiftPart,
     pp: &CPartPreds,
     g: u32,
     nrows: c_int,
@@ -224,7 +217,12 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
     unsafe {
         let part_preds = pp;
         let active = &mut *active;
-        let marks = held_marks(part_preds.sub_km.cast()).filter(|marks| marks.has_sub());
+        let marks = part_preds
+            .sub_km
+            .cast::<HeldKeyMarks>()
+            .as_ref()
+            .and_then(HeldKeyMarks::get)
+            .filter(|marks| marks.has_sub());
         let (sub_plan, exc, nexc, patch, npatch) = (
             part_preds.sub_plan,
             part_preds.exc.cast::<u8>(),
@@ -297,7 +295,9 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             return Ok(());
         }
         let mut n = 0i32;
-        let strides = call_eb(|eb| sift_f2as_pg_stride_read_tstride(rel.as_ptr(), part, g, nrows, &mut n, eb))?;
+        let strides = call_eb(|eb| {
+            sift_f2as_pg_stride_read_tstride(rel.as_ptr(), ptr::from_ref(part).cast(), g, nrows, &mut n, eb)
+        })?;
         if strides.is_null() {
             return Ok(());
         }
@@ -312,47 +312,43 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_scan_point(
+pub unsafe fn scan_point(
     rel: &HostRel,
-    state: &ScanState,
-    schema: Option<&SiftColSchema>,
-    pin: PartPin,
+    scan: &sift_abi::HostF2Scan,
+    schema: &CSiftColSchema,
+    pin: &mut CSiftF2PartPin,
     patched: bool,
-    cands: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    cands: &mut CSiftPointCands,
+) -> Result<bool, SiftError> {
     unsafe {
+        let state = ScanState::of(scan);
+        let pin = PartPin::from(pin);
         let npreds = state.npred.get();
         if npreds <= 0 || patched {
-            return Ok(ptr::null_mut());
+            return Ok(false);
         }
         let (router, part) = (state.router.get(), pin.as_ref().part_ptr());
         if !router.is_null()
             && sift_scope_router_sparse(router.cast(), pin.as_ref().desc.part_gen, (&*part).hdr().ngranules)
         {
-            return Ok(ptr::null_mut());
+            return Ok(false);
         }
         let pd = call_eb(|eb| sift_f2as_pg_pin_aux(rel.as_ptr(), pin.as_ptr(), 5, 0, eb))?;
         if pd.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(false);
         }
-        Ok(
-            if call_eb(|eb| {
-                sift_f2as_pg_point_dir_cands(
-                    rel.as_ptr(),
-                    part,
-                    pd,
-                    schema.map_or(core::ptr::null(), |s| core::ptr::from_ref(s).cast()),
-                    state.preds.get().cast(),
-                    npreds,
-                    cands,
-                    eb,
-                )
-            })? {
-                cands
-            } else {
-                ptr::null_mut()
-            },
-        )
+        call_eb(|eb| {
+            sift_f2as_pg_point_dir_cands(
+                rel.as_ptr(),
+                part,
+                pd,
+                ptr::from_ref(schema).cast(),
+                state.preds.get().cast(),
+                npreds,
+                ptr::from_mut(cands).cast(),
+                eb,
+            )
+        })
     }
 }
 fn part_desc_bound(
@@ -383,19 +379,18 @@ fn part_desc_bound(
     }
     None
 }
-pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
+pub unsafe fn walk_units_frontier(
     rel: &HostRel,
-    s: *mut c_void,
-    plan: *const sift_pg_sys::pg::Plan,
-    snap: *mut sift_abi::HostSnap,
-    staged: *const u64,
-    nstaged: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
+    scan: &sift_abi::HostF2Scan,
+    plan: &sift_pg_table::types::CPlanSnapshot,
+    snap: Option<&sift_abi::HostSnap>,
+    staged: &[u64],
+    emit: &mut dyn FnMut(&CF2Unit) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let state = ScanState::of(s);
-        let (wv, total_parts) = sift_f2as_pg_frontier_walk_begin(rel, state, plan, staged, nstaged)?;
+        let state = ScanState::of(scan);
+        let snap = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+        let (wv, total_parts) = sift_f2as_pg_frontier_walk_begin(rel, state, plan, staged)?;
         if wv.bound.is_null() {
             return Ok(());
         }
@@ -411,8 +406,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 snap,
                 wv.staged_px,
                 pi,
-                fn_cb,
-                arg,
+                emit,
                 |pj, desc, tv| {
                     let b = read_bound();
                     let bound_val = part_desc_bound(wv.lead_key, wv.sort_flag0, wv.time_slot, desc, tv, b);
@@ -550,8 +544,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             let px = call_eb(|eb| {
                 sift_f2as_pg_pending_head(rel.as_ptr(), e_ref.part_id, tv_ref.pd_head, snap, wv.staged_px, eb)
             })?;
-            let result =
-                pg_try(|eb| sift_f2as_pg_frontier_unit_call(fn_cb, s, rel.as_ptr(), e, d, px, tv, mver, arg, eb));
+            let result = emit(&CF2Unit { e, d: d.cast(), px: px.cast(), tv, manifest_ver: mver });
             if !px.is_null() {
                 sift_pdel_idx_release(px.cast(), wv.staged_px.cast());
             }
