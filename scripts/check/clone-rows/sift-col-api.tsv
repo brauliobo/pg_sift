@@ -53,7 +53,6 @@
 1	const	SRC_DIM
 2	fn	contains
 12	fn	cut_rels_of_path
-7	fn	direct_vec_child
 8	fn	equi_mode
 5	fn	from_u8
 28	fn	from_u8
