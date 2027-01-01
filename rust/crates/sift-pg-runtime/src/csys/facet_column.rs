@@ -2,14 +2,16 @@ use super::store::sift_store_ops_may_own;
 use crate::crt::host::store::sift_store_ops_for_oid;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_exec::abi::spec::{CSiftHybridBatch, CSiftHybridScan};
 use sift_pg_agg_exec::abi::win_topn::{CSiftStoreOps, CSiftStoreSchema};
 use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_quarantine_planned;
 use sift_pg_base::abi::engine::SiftTidBridge;
 use sift_pg_base::abi::shared_types::CColView;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{IndexRel, McxtRef};
 use sift_pg_bm25::bm25::{FacetBatch, FacetStore, FacetVisit};
 use sift_pg_col::am::index_api::sift_col_rel;
 use sift_pg_col::am::index_options::CSiftColRel;
@@ -35,13 +37,10 @@ unsafe fn holds_text(schema: *const SiftColSchema, leaf: c_int) -> bool {
 ///
 /// # Safety
 /// The table is open, `attribute` is one of its columns, and the call is one that may raise.
-pub unsafe fn sift_facet_column_of_table(
-    table: *mut HostRel,
-    attribute: i16,
-    cx: *mut HostMemCtx,
-) -> Option<FacetStore> {
+pub unsafe fn sift_facet_column_of_table(table: &HostRel, attribute: i16, cx: McxtRef<'_>) -> Option<FacetStore> {
     // SAFETY: as the caller promises, and a schema that is there has an entry for each column.
     unsafe {
+        let table = table.as_ptr();
         if sift_index_quarantined(table) {
             return None;
         }
@@ -56,7 +55,7 @@ pub unsafe fn sift_facet_column_of_table(
         if leaf < 0 || !holds_text(schema.leaves.cast(), leaf) {
             return None;
         }
-        let quals = compile(table.cast(), ptr::null_mut(), ptr::null_mut(), cx);
+        let quals = compile(table.cast(), ptr::null_mut(), ptr::null_mut(), cx.as_ptr());
         Some(FacetStore { ops: ptr::from_ref(ops).cast(), quals, leaf })
     }
 }
@@ -65,7 +64,8 @@ pub unsafe fn sift_facet_column_of_table(
 ///
 /// # Safety
 /// The index is open, and the call is one that may raise.
-pub unsafe fn sift_facet_column_of_index(index: *mut HostRel, attribute: i16) -> Option<FacetStore> {
+pub unsafe fn sift_facet_column_of_index(index: &IndexRel, attribute: i16) -> Option<FacetStore> {
+    let index = index.as_ptr();
     let relation = index.cast::<pg::RelationData>();
     // SAFETY: as the caller promises, and an index has a key and a first column for each attribute.
     unsafe {
@@ -101,7 +101,9 @@ unsafe extern "C" fn visit_batch(visit: *mut c_void, batch: *const CSiftHybridBa
     unsafe {
         let (visit, batch) = (&mut *visit.cast::<Visit<'_, '_>>(), &*batch);
         let column = &*batch.cols.cast::<CColView>().add(visit.leaf);
-        (visit.visit)(&FacetBatch { count: batch.n.max(0) as usize, rows: batch.tid, live: batch.live, column });
+        let rows = opt_slice(batch.tid, batch.n.max(0) as usize);
+        let live = (!batch.live.is_null()).then(|| opt_slice(batch.live, rows.len().div_ceil(64)));
+        (visit.visit)(&FacetBatch { rows, live, column });
     }
 }
 
@@ -110,18 +112,18 @@ unsafe extern "C" fn visit_batch(visit: *mut c_void, batch: *const CSiftHybridBa
 /// # Safety
 /// `store` is a column of the open index, or of the table without one, and the call is one that may raise.
 pub unsafe fn sift_facet_scan_column(
-    table: *mut HostRel,
-    index: *mut HostRel,
+    table: &HostRel,
+    index: Option<&IndexRel>,
     store: &FacetStore,
-    rows: *const SiftTidBridge,
+    rows: &SiftTidBridge,
     mut visit: FacetVisit<'_>,
 ) {
     let mut visit = Visit { leaf: store.leaf as usize, visit: &mut visit };
     // SAFETY: as the caller promises, and a store with such a column has a scan.
     unsafe {
         let scan = CSiftHybridScan {
-            heap: table,
-            index,
+            heap: table.as_ptr(),
+            index: index.map_or(ptr::null_mut(), |index| index.as_ptr()),
             snap: pg::GetActiveSnapshot().cast(),
             keys: ptr::null_mut(),
             nkeys: 0,
