@@ -73,7 +73,13 @@ SELECT q, (check_q(q)).* FROM (VALUES
 	-- the key of the index of the inheritance child of ri, which has none
 	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN ri d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 900) GROUP BY f.kind$$),
 	-- a column of no index: the scan tests it on the pairs, as PostgreSQL does
-	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$)
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
+	-- other legal node kinds on the join: a scalar array, a null test, a boolean expression, a CASE and a relabel
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind = ANY (ARRAY['k0', 'k1']) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind IS NOT NULL GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND (d.score > 1 OR d.score < 0) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND CASE WHEN d.score > 1 THEN true ELSE false END GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind::text < 'z' GROUP BY f.kind$$)
 ) v(q);
 
 -- an arm of an OR on the key of ro_score, beside one on the key of ro_id: the BitmapOr of PostgreSQL's plan without a sequential scan
