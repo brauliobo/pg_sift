@@ -2,12 +2,7 @@ use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, ParallelWorker, RootDescriptor, RootFormat, RootPage};
 use crate::abi::src::INDEX_MAX_KEYS;
 use crate::build::BtCostsC;
-#[cfg(feature = "testing")]
-use crate::build::choose::sift_rs_pick_sim_bytes;
-use crate::build::choose::{
-    PickSimResultC, sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered, sift_rs_bld_price_files,
-    sift_rs_pick_sim_entries, sift_rs_pick_sim_entry, sift_rs_pick_sim_finish, sift_rs_pick_sim_new,
-};
+use crate::build::choose::{sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered};
 use crate::build::open_orch::{sift_rs_colb_key_leaf, sift_rs_colb_key_of};
 use crate::build::pg::ops::{
     ColBuild, INVALID_BLOCK_NUMBER, build_env_info, col_rel_info, pg_cbatch_add, pg_make_row, pg_mem_assert_within,
@@ -31,6 +26,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_f1_col::build_choose::{PickSim, price_files};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
@@ -214,7 +210,7 @@ pub(crate) unsafe fn colb_btree_best(
                                 let ov = crate::build::sift_test_col_pick_cache_blocks.load(Ordering::Relaxed);
                                 if ov >= 0 { ov as u32 } else { cblks }
                             };
-                            let sim = sift_rs_pick_sim_new(cblks);
+                            let mut sim = PickSim::new(cblks);
                             let rproc = pg::index_getprocinfo(bt.cast())?;
                             let cmp = rproc;
                             let btm = rel_meta_info(bt)?;
@@ -233,7 +229,7 @@ pub(crate) unsafe fn colb_btree_best(
                             while valid {
                                 if is_leaf {
                                     for off in first_off..=max_off {
-                                        let ent = sift_rs_pick_sim_entries(&*sim);
+                                        let ent = sim.entries();
                                         let want_key = ent >= next_sample;
                                         let rit = pg::page_get_item_id(pg, off, want_key, bt.cast());
                                         if rit.0 {
@@ -261,10 +257,10 @@ pub(crate) unsafe fn colb_btree_best(
                                             let np = rit.3;
                                             for pi in 0..np {
                                                 let rp = pg::item_pointer_get_block_number(rit.1, pi);
-                                                sift_rs_pick_sim_entry(&mut *sim, rp);
+                                                sim.entry(rp);
                                             }
                                         } else {
-                                            sift_rs_pick_sim_entry(&mut *sim, rit.4);
+                                            sim.entry(rit.4);
                                         }
                                     }
                                 }
@@ -293,18 +289,11 @@ pub(crate) unsafe fn colb_btree_best(
                             pg::release_strategy(strat);
                             #[cfg(feature = "testing")]
                             {
-                                let wb = mcxt_allocated(cx, true) as usize + sift_rs_pick_sim_bytes(&*sim);
+                                let wb = mcxt_allocated(cx, true) as usize + sim.mem_bytes();
                                 crate::build::sift_test_col_pick_walk_bytes.store(wb as i32, Ordering::Relaxed);
                             }
-                            let mut sr = PickSimResultC {
-                                entries: 0,
-                                blocks: 0,
-                                random_reads: 0.0,
-                                reads: 0.0,
-                                seq_blocks: 0.0,
-                                btree_us: 0.0,
-                            };
-                            sift_rs_pick_sim_finish(sim, bt_blks, f64::from(participants), &price.cost, &mut sr);
+                            let sr =
+                                sim.finish(bt_blks, f64::from(participants), price.cost.seq_us, price.cost.random_us);
                             let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
                             let nm_copy = pstrdup(btm.name)?;
                             let mut out_bounds = Vec::with_capacity(bound.len());
@@ -358,7 +347,7 @@ pub(crate) unsafe fn colb_btree_best(
                 if !(price.old_us <= b.btree_us && price.old_us <= price.heap_floor_us) {
                     price.row_bytes = colb_spill_price(heap, index, info, b.entries)?;
                     price.files_priced = true;
-                    sift_rs_bld_price_files(
+                    (b.spool_mb, b.spool_us, b.break_even_us) = price_files(
                         b.entries,
                         price.row_bytes,
                         f64::from(b.heap_blocks),
@@ -366,9 +355,6 @@ pub(crate) unsafe fn colb_btree_best(
                         b.random_reads,
                         b.degree,
                         price.cost.seq_us,
-                        &mut b.spool_mb,
-                        &mut b.spool_us,
-                        &mut b.break_even_us,
                     );
                     #[cfg(feature = "testing")]
                     crate::build::sift_test_col_pick_spool_bytes
