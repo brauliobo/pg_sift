@@ -167,9 +167,9 @@ unsafe fn slab_view_impl<'a>(
     mcxt: McxtRef<'a>,
 ) -> Result<&'a CSiftPlanSnapshot, SiftError> {
     unsafe {
-        let snap = if snap_in.tails.is_null() { sift_f2s3_slab_hydrated_try(rel, mcxt, None, false)? } else { snap_in };
+        let snap = if !snap_in.has_tails() { sift_f2s3_slab_hydrated_try(rel, mcxt, None, false)? } else { snap_in };
         let sr = snap;
-        let npart = usize::try_from(sr.npartitions).unwrap_or(0);
+        let npart = sr.npartitions();
         let mut view: *mut CSiftPlanSnapshot = ptr::null_mut();
         for i in 0..npart {
             let l0_head = sift_f2s3_slab_tail_head(sr, i as i32);
@@ -177,7 +177,7 @@ unsafe fn slab_view_impl<'a>(
                 continue;
             }
             let mut d: CSiftPartDesc = FromZeros::new_zeroed();
-            let ent = &*sr.partitions.add(i);
+            let ent = &sr.partitions()[i];
             if !slab_desc_read_impl(rel, store, ent, l0_head, &mut d, mcxt)? {
                 continue;
             }
@@ -265,12 +265,12 @@ pub unsafe fn sift_f2_parallel_view(
             run_ffi(eb, || {
                 let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, None, true)?;
                 let sr = snap;
-                let npart = usize::try_from(sr.npartitions).unwrap_or(0);
+                let npart = sr.npartitions();
                 let (mut saw_slab, mut unflushed) = (false, false);
                 for i in 0..npart {
                     if sift_f2s3_slab_tail_head(sr, i as i32) != INVALID_BLOCK_NUMBER {
                         saw_slab = true;
-                        let ok = sift_f2s3_slab_flush_part_try(rel, store, &*sr.partitions.add(i))?;
+                        let ok = sift_f2s3_slab_flush_part_try(rel, store, &sr.partitions()[i])?;
                         if !ok {
                             unflushed = true;
                         }

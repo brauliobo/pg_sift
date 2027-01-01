@@ -184,9 +184,9 @@ impl<'a> UniquePlan<'a> {
         let mut next = *self.0;
         // SAFETY: the entries, their lists and their tails are of the plan that this one is cut from.
         unsafe {
-            next.set_partitions(partitions);
+            next.set_partitions(partitions.as_ptr().cast_mut(), lists.len() as i32);
             next.set_raw_partlists(lists.as_ptr().cast_mut().cast());
-            next.set_tails(tails);
+            next.set_tails(tails.map_or(ptr::null(), <[_]>::as_ptr));
         }
         next.part_id_ht = ptr::null_mut();
         next.part_id_mask = 0;
@@ -210,8 +210,8 @@ impl<'a> UniquePlan<'a> {
         let mut next = *self.0;
         // SAFETY: `memory` keeps both for as long as the plan.
         unsafe {
-            next.set_partitions(partitions);
-            next.set_tails(Some(tails));
+            next.set_partitions(partitions.as_mut_ptr(), partitions.len() as i32);
+            next.set_tails(tails.as_ptr());
         }
         Ok(Self(memory.alloc(next)?))
     }

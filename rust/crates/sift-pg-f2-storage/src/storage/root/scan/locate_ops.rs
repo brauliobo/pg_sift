@@ -309,7 +309,7 @@ unsafe fn visit_scan(
                         return true;
                     }
                 };
-                let (entry, tail) = (&*view.partitions.add(pi), sift_f2s3_loc_tail_at(view, slot.partition));
+                let (entry, tail) = (&view.partitions()[pi], sift_f2s3_loc_tail_at(view, slot.partition));
                 match visit_desc(
                     sc.rel,
                     sc.store,
@@ -387,7 +387,7 @@ pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64
                     let mut err_res = Ok(());
                     let _ = ix.visit(tid, tid, |slot| {
                         let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                        let entry = &*view.partitions.add(pi);
+                        let entry = &view.partitions()[pi];
                         let desc = match view.part_at(rel, pi, pj) {
                             Ok(Some(d)) => d,
                             Ok(None) => return false,
@@ -467,7 +467,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     && (desc.tid_max == 0 || (desc.tid_min <= tid && desc.tid_max >= tid))
                 {
                     hint = Some((hpi, hpj));
-                    let entry = &*view.partitions.add(pi);
+                    let entry = &view.partitions()[pi];
                     let tail = sift_f2s3_loc_tail_at(view, hpi);
                     found = visit_desc(
                         rel,
@@ -491,7 +491,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                         return false;
                     }
                     let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                    let entry = &*view.partitions.add(pi);
+                    let entry = &view.partitions()[pi];
                     let desc = match view.part_at(rel, pi, pj) {
                         Ok(Some(d)) => d,
                         Ok(None) => return false,
@@ -535,7 +535,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
             let np = view.npartitions();
             'cand: for i in 0..np {
                 sift_pg_base::pg::check_interrupts()?;
-                let entry = &*view.partitions.add(i);
+                let entry = &view.partitions()[i];
                 let hit = view.try_visit_parts(rel, i, |d| {
                     if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
                         if visit_desc(
@@ -564,7 +564,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
             }
         }
         if !found && try_slabs {
-            let np = usize::try_from(view.npartitions).unwrap_or(0);
+            let np = view.npartitions();
             let mut any = false;
             let use_cache = !stable;
             if use_cache && ix.slabs.len() != np {
@@ -576,7 +576,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                 }
                 for i in 0..np {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    let entry = &*view.partitions.add(i);
+                    let entry = &view.partitions()[i];
                     let has_head = if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
                         partentry_disk_tail_blk(entry) != INVALID_BLOCK_NUMBER
                     } else {
