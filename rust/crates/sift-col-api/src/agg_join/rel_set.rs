@@ -10,8 +10,8 @@ pub struct RelSet {
 }
 
 impl RelSet {
-    pub fn empty() -> Self {
-        Self::default()
+    pub const fn empty() -> Self {
+        Self { low: [0; 4], high: BTreeSet::new() }
     }
 
     pub fn singleton(id: u32) -> Self {

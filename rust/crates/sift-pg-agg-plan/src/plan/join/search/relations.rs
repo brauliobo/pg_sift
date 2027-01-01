@@ -2,11 +2,11 @@ use crate::plan::host::join as host;
 use crate::plan::rewrites::plan::index_owned_impl;
 use sift_col_api::agg_join::host::RelSet;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::planner;
 use sift_pg_sys::pg as sys;
-use std::cell::RefCell;
 
 type Root<'a> = PgRef<'a, sys::PlannerInfo>;
 type Rel<'a> = PgRef<'a, sys::RelOptInfo>;
@@ -14,6 +14,11 @@ type Rel<'a> = PgRef<'a, sys::RelOptInfo>;
 struct RelationChecks {
     checked: RelSet,
     volatile: RelSet,
+}
+impl RelationChecks {
+    const fn new() -> Self {
+        Self { checked: RelSet::empty(), volatile: RelSet::empty() }
+    }
 }
 #[derive(Default)]
 struct PlannerRelations {
@@ -25,32 +30,42 @@ struct PlannerRelations {
     quals: RelationChecks,
     raises: Option<bool>,
 }
+impl PlannerRelations {
+    const fn new() -> Self {
+        Self {
+            identity: core::ptr::null(),
+            decided: RelSet::empty(),
+            owned: RelSet::empty(),
+            touched: false,
+            entries: RelationChecks::new(),
+            quals: RelationChecks::new(),
+            raises: None,
+        }
+    }
+}
 sift_pg_base::pg_backend_local! {
-    static RELATIONS: RefCell<PlannerRelations> = RefCell::new(PlannerRelations::default());
+    static RELATIONS: StateCell<PlannerRelations> = const { StateCell::new(PlannerRelations::new()) };
 }
 extern "C" fn reset(root: *mut core::ffi::c_void) {
     let root = root.cast::<sys::PlannerInfo>();
-    RELATIONS.with(|cell| {
-        if root.is_null() || cell.borrow().identity == root {
-            cell.replace(PlannerRelations::default());
+    RELATIONS.with_data(|state| {
+        if root.is_null() || state.identity == root {
+            *state = PlannerRelations::new();
         }
     })
 }
 fn select(root: Root<'_>) -> Result<(), SiftError> {
-    if !RELATIONS.with(|cell| cell.borrow().identity == root.as_ptr()) {
+    if !RELATIONS.with_data(|state| state.identity == root.as_ptr()) {
         unsafe {
             sift_pg_base::pg::McxtRef::from_raw(root.planner_cxt().cast()).on_reset(reset, root.as_ptr().cast())?
         };
-        RELATIONS.with(|cell| cell.replace(PlannerRelations { identity: root.as_ptr(), ..Default::default() }));
+        RELATIONS.replace(PlannerRelations { identity: root.as_ptr(), ..PlannerRelations::new() });
     }
     Ok(())
 }
 fn decide(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
     let id = rel.relid();
-    if let Some(owned) = RELATIONS.with(|cell| {
-        let state = cell.borrow();
-        state.decided.contains(id).then(|| state.owned.contains(id))
-    }) {
+    if let Some(owned) = RELATIONS.with_data(|state| state.decided.contains(id).then(|| state.owned.contains(id))) {
         return Ok(owned);
     }
     let mut owned = match root.rte(id) {
@@ -75,8 +90,7 @@ fn decide(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
             }
         }
     }
-    RELATIONS.with(|cell| {
-        let mut state = cell.borrow_mut();
+    RELATIONS.with_data(|state| {
         if state.identity == root.as_ptr() {
             state.decided.insert(id);
             if owned {
@@ -99,8 +113,7 @@ pub(crate) fn indexed(root: Root<'_>, ids: PgSet<'_>) -> Result<bool, SiftError>
         return Ok(false);
     }
     select(root)?;
-    if let Some(hit) = RELATIONS.with(|cell| {
-        let state = cell.borrow();
+    if let Some(hit) = RELATIONS.with_data(|state| {
         ids.iter().all(|id| state.decided.contains(id)).then(|| ids.iter().any(|id| state.owned.contains(id)))
     }) {
         return Ok(hit);
@@ -119,7 +132,7 @@ pub(super) fn touches(root: Root<'_>) -> Result<bool, SiftError> {
     for id in 1..root.simple_rel_array_size() {
         check(root, id as u32)?;
     }
-    Ok(RELATIONS.with(|cell| cell.borrow().touched))
+    Ok(RELATIONS.with_data(|state| state.touched))
 }
 fn volatile_entry(root: Root<'_>, id: u32) -> Result<bool, SiftError> {
     let Some(entry) = root.rte(id) else { return Ok(false) };
@@ -135,8 +148,7 @@ pub(super) fn volatile(root: Root<'_>, ids: PgSet<'_>) -> Result<bool, SiftError
     select(root)?;
     for entries in [true, false] {
         for id in ids.iter() {
-            let cached = RELATIONS.with(|cell| {
-                let state = cell.borrow();
+            let cached = RELATIONS.with_data(|state| {
                 let checks = if entries { &state.entries } else { &state.quals };
                 checks.checked.contains(id).then(|| checks.volatile.contains(id))
             });
@@ -151,8 +163,7 @@ pub(super) fn volatile(root: Root<'_>, ids: PgSet<'_>) -> Result<bool, SiftError
             } else {
                 planner::is_volatile(root.rel(id).and_then(|rel| rel.baserestrictinfo().node()))?
             };
-            RELATIONS.with(|cell| {
-                let mut state = cell.borrow_mut();
+            RELATIONS.with_data(|state| {
                 if state.identity == root.as_ptr() {
                     let checks = if entries { &mut state.entries } else { &mut state.quals };
                     checks.checked.insert(id);
@@ -170,12 +181,11 @@ pub(super) fn volatile(root: Root<'_>, ids: PgSet<'_>) -> Result<bool, SiftError
 }
 pub(super) fn quals_raise(root: Root<'_>) -> Result<bool, SiftError> {
     select(root)?;
-    if let Some(raises) = RELATIONS.with(|cell| cell.borrow().raises) {
+    if let Some(raises) = RELATIONS.with_data(|state| state.raises) {
         return Ok(raises);
     }
     let raises = crate::plan::pb::join_star::join_dim_quals_raise_rs(root, root.all_baserels())?;
-    RELATIONS.with(|cell| {
-        let mut state = cell.borrow_mut();
+    RELATIONS.with_data(|state| {
         if state.identity == root.as_ptr() {
             state.raises = Some(raises)
         }
