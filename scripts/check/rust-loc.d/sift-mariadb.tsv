@@ -1,4 +1,4 @@
-3541
+3543
 +3209	the MariaDB plugin, moved from 3,853 lines of C; bridge.rs goes when sift-bm25 reads and writes segments
 +249	one segment writer for three hosts; the old writers go when PostgreSQL and SQLite use it
 +23	merges of three hosts on one reader and writer; the old merge goes when PostgreSQL and SQLite use it

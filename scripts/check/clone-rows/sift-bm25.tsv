@@ -62,7 +62,6 @@
 1	const	SIFT_OR_HEAP_MIN
 1	const	SIFT_POSTW_BYTES
 1	const	SIFT_POS_EVERY
-1	const	SIFT_SB_SHIFT
 1	const	SIFT_SEC_DOCMAP
 1	const	SIFT_SEGFMT_F21
 1	const	SIFT_SEGFMT_POSBLK
@@ -88,7 +87,6 @@
 7	fn	bound_u8
 10	fn	build_phase_name
 3	fn	fmt
-3	fn	from_le_bytes
 5	fn	inline_bounds
 12	fn	list_tf_seek
 4	fn	load_tail
@@ -112,7 +110,7 @@
 3	fn	slice_put_byte
 8	fn	step_3
 7	fn	step_4
-3	fn	to_le_bytes
+5	fn	to_le_bytes
 2	fn	unexpected_tok_err
 8	fn	wbuf_accum_recs_fields
 19	fn	wbuf_open_totals_with

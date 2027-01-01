@@ -139,7 +139,6 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
-1	const	WIRE_SIZE
 16	fn	assemble_raw_cube_section
 11	fn	civil_from_days
 9	fn	compress_bound
