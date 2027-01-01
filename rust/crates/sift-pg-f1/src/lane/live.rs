@@ -95,7 +95,7 @@ fn live_read_byte_at(l: &LivePages<'_>, b: u64, blk: u32, buf: i32) -> Result<u8
         let msg = format!("Liveness byte {b} lies past the written bytes of block {blk}.");
         try_raise_seg_corrupt(l.index, l.generation, &msg)?;
     }
-    Ok(unsafe { *info.page.add(SIFT_PAGE_DATA_OFFSET + off) })
+    Ok(unsafe { info.pinned_bytes()[SIFT_PAGE_DATA_OFFSET + off] })
 }
 fn live_ensure_buf(l: &LivePages<'_>, b: u64, slot: &mut i32, lock_share: bool) -> Result<u32, SiftError> {
     let blk = live_blk_for_byte(l, b)?;
@@ -115,7 +115,7 @@ fn live_ensure_buf(l: &LivePages<'_>, b: u64, slot: &mut i32, lock_share: bool) 
         } else {
             try_read_buf(l.index, blk, 0, 0)?
         };
-        *slot = nb.into_raw().0;
+        *slot = nb.into_buffer();
     }
     Ok(blk)
 }
@@ -182,7 +182,7 @@ impl LiveRun for LivePages<'_> {
 fn live_page_read(l: &LivePages<'_>, b: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     let mut buf = INVALID_BUFFER;
     let res = live_byte_rs(l, b, &mut buf);
-    let guard = LockedBuf::new(buf, ptr::null_mut());
+    let guard = LockedBuf::new(buf);
     res?;
     let info = buf_page_info(buf);
     let (off, end) = (payload_off(b), b + dst.len() as u64);
@@ -193,7 +193,7 @@ fn live_page_read(l: &LivePages<'_>, b: u64, dst: &mut [u8]) -> Result<(), SiftE
         return try_raise_seg_corrupt(l.index, l.generation, &msg);
     }
     unsafe {
-        sift_pg_base::guard::copy_opt(info.page.add(SIFT_PAGE_DATA_OFFSET + off), dst.as_mut_ptr(), dst.len());
+        dst.copy_from_slice(&info.pinned_bytes()[SIFT_PAGE_DATA_OFFSET + off..][..dst.len()]);
     }
     Ok(())
 }
@@ -236,8 +236,8 @@ impl LiveEdit {
             }
         };
         for &pno in &pg[..n] {
-            let (buf, _) = match try_read_checked_buf(l.index, l.first + pno, PG_BUF_EXCL, SIFT_PT_LIVE, l.generation) {
-                Ok(v) => v.into_raw(),
+            let buf = match try_read_checked_buf(l.index, l.first + pno, PG_BUF_EXCL, SIFT_PT_LIVE, l.generation) {
+                Ok(v) => v.into_buffer(),
                 Err(e) => {
                     abort_all(&mut x);
                     return Err(e);

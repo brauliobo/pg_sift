@@ -1,8 +1,8 @@
+use super::maintenance_hooks::PromoteState;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::col::pg_prim::text_datum_bytes;
-use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::maint::inspect_orch::{SiftIndexStatsC, sift_rs_maint_stats_scan};
 use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
@@ -12,25 +12,20 @@ use crate::maint::{
     sift_rs_maint_unit_floor_applies,
 };
 use crate::order::sift_rs_colk_write;
-use crate::pagg::types::SiftCPaggSpecC;
-use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::am::sift_col_format_minor;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{sift_colw_rows, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
-use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SIFT_SEG_WBUF_SEALED;
 use crate::wbuf::stream::{
-    SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact, sift_cwbuf_stream_rows,
-    sift_rs_cwbuf_stream_collect, sift_rs_cwbuf_stream_next,
+    sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact, sift_cwbuf_stream_rows, sift_rs_cwbuf_stream_collect,
+    sift_rs_cwbuf_stream_next,
 };
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
+use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
 use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
@@ -40,7 +35,6 @@ fn text(value: &[u8]) -> Result<usize, SiftError> {
     text_datum_bytes(value)
 }
 use super::worker_dispatch as worker;
-use crate::col::pg_prim::sift_cpg_dir_free;
 use worker::{IndexCall, InspectedIndex};
 fn dir_read(index: &HostRel, col_dir: bool) -> Result<worker::WorkerDirectory, SiftError> {
     worker::read_directory(index, col_dir)
@@ -64,7 +58,7 @@ fn maintenance_blockers(status: &worker::IndexStatus<'_>) -> Result<usize, SiftE
         blockers.push(text(format!("REINDEX recommended ({why}): the server does not rewrite an index by itself, REINDEX INDEX CONCURRENTLY {name} does").as_bytes())?);
     }
     let (first, count) = (blockers.as_ptr(), blockers.len() as i64);
-    let array = crate::leaf::pg::run(|eb| unsafe { crate::leaf::pg::raw::construct_array(first.cast(), count, eb) })?;
+    let array = unsafe { crate::leaf::pg::construct_array(first.cast(), count) }?;
     Ok(array as usize)
 }
 pub(crate) fn maint_sql_impl(which: c_int, fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
@@ -139,7 +133,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: &HostCallInfo) -> Result<usiz
             let index = InspectedIndex::open(relid, None)?;
             let dir = index.directory(false)?;
             let (space, shrink_to, shrink_by) = index.space()?;
-            let tail = if space.tail_what.is_null() { c"none" } else { unsafe { CStr::from_ptr(space.tail_what) } };
+            let tail = space.tail_what.as_deref().unwrap_or(c"none");
             let mut nulls = [false; 12];
             nulls[8] = space.tail_gen == 0;
             call.record(
@@ -187,60 +181,30 @@ pub(crate) fn col_stats_impl(index: &HostRel, st: &mut SiftIndexStatsC) -> Resul
     unsafe { sift_rs_maint_stats_scan(index, &*mcxt, dc.segments(), st) }
 }
 pub(crate) fn roots_verify_impl(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let dc = dir_read(&*index, false)?;
-        if dc.recovery {
-            sift_cpg_dir_free(dc.snapshot);
-            return Ok(());
-        }
-        let mut gens: Vec<u64> = Vec::new();
-        let mut nd = 0u64;
-        for e in dc.segments() {
-            if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
-                gens.push(e.seg_gen);
-                nd += e.ndocs;
-            }
-        }
-        sift_cpg_dir_free(dc.snapshot);
-        if gens.is_empty() {
-            return Ok(());
-        }
-        crate::maint::maintenance_dispatch::roots_check_commit(&*index, &*heap, &mut gens, nd)
+    let dc = dir_read(index, false)?;
+    if dc.recovery {
+        return Ok(());
     }
+    let mut gens: Vec<u64> = Vec::new();
+    let mut nd = 0u64;
+    for e in dc.segments() {
+        if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
+            gens.push(e.seg_gen);
+            nd += e.ndocs;
+        }
+    }
+    if gens.is_empty() {
+        return Ok(());
+    }
+    crate::maint::maintenance_dispatch::roots_check_commit(index, heap, &mut gens, nd)
 }
-#[repr(C)]
-pub(crate) struct PromotePrepC {
-    pub cx: *mut HostMemCtx,
-    pub old_cx: *mut HostMemCtx,
-    pub wt: *mut c_void,
-    pub st: *mut SiftCWbufStreamC,
-    pub schema: *const SiftColSchema,
-    pub policy: *const c_void,
-    pub pagg: *mut SiftCPaggSpecC,
-    pub fill: *mut c_void,
-    pub s_flags: u16,
-    pub is_index: bool,
-    pub key_cut: bool,
-    pub cut: *const c_int,
-    pub ncut: c_int,
-    pub unit_floor: u32,
-    pub aim: u32,
-    pub budget: usize,
-    pub ba: *mut SiftColBatchC,
-    pub neu0: *mut SiftSegEntry,
-    pub nb: c_int,
-    pub fmt: c_int,
-    pub ctx_state: *mut c_void,
-}
-sift_pg_base::from_zeros!(PromotePrepC);
 pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
     unsafe {
-        let dc = dir_read(index, true)?;
-        let snap = dc.snapshot;
+        let dc = crate::seg::core_exports::column_directory(index, false, false)?;
         let mut sealed_idx: Option<usize> = None;
         let mut imm: Vec<SiftSegEntry> = Vec::new();
         let mut xpend: Vec<usize> = Vec::new();
-        for (i, &e) in dc.segments().iter().enumerate() {
+        for (i, &e) in dc.columns().iter().enumerate() {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 imm.push(e);
                 if (e.flags & SIFT_SEG_XPENDING) != 0 {
@@ -250,40 +214,31 @@ pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
                 sealed_idx = Some(i);
             }
         }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let mut p = <PromotePrepC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let prep_res = worker::prepare_promotion(index, &*snap.cast(), &xpend, sealed_idx, &mut p);
-        if prep_res.is_err() || sealed_idx.is_none() {
-            sift_cpg_dir_free(snap);
-            prep_res?;
-            return Ok(SIFT_STEP_IDLE);
-        }
-        let mut rows = 0u64;
-        let mut fmt = p.fmt;
-        let mut idx_rows = 0u64;
+        worker::settle_pending(index, dc.columns(), &xpend)?;
+        let Some(idx) = sealed_idx else { return Ok(SIFT_STEP_IDLE) };
+        let cx = PgMemCtx::small(sift_pg_base::pg::context(sift_cpg_mcxt_current()), c"sift_col promote")?;
+        let _current = PgMcxtGuard::switch(cx.mcxt().as_ptr());
+        let mut p = worker::prepare_promotion(index, &dc.columns()[idx], cx.mcxt())?;
+        let mut rows = 0;
         let write_res = (|| -> Result<(), SiftError> {
             if p.nb > 0 {
-                let (r_out, f_out, ir_out) = promote_write_impl(index, &p, &imm)?;
-                rows = r_out;
-                fmt = f_out;
-                idx_rows = ir_out;
-                worker::finish_write(&mut *p.ctx_state.cast(), fmt, idx_rows)?;
+                let (count, fmt, idx_rows) = promote_write_impl(index, &mut p, &imm)?;
+                rows = count;
+                worker::finish_write(&mut p, fmt, idx_rows)?;
             }
             Ok(())
         })();
-        let commit_res = match sift_pg_base::guard::take_raw_box(p.ctx_state.cast()) {
-            Some(ps) => worker::commit_promotion(ps, rows, write_res.is_ok()),
-            None => Ok(()),
-        };
-        drop(_mcxt);
-        sift_cpg_dir_free(snap);
-        let _ = host_mcxt_delete(p.cx);
+        let commit_res = worker::commit_promotion(p, rows, write_res.is_ok());
         write_res?;
         commit_res?;
         Ok(SIFT_STEP_DONE)
     }
 }
-fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -> Result<(u64, c_int, u64), SiftError> {
+fn promote_write_impl(
+    index: &HostRel,
+    p: &mut PromoteState<'_>,
+    imm: &[SiftSegEntry],
+) -> Result<(u64, c_int, u64), SiftError> {
     unsafe {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
         let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
@@ -292,16 +247,7 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
-        let w = begin_colw_with_fill(
-            &*index,
-            sift_pg_base::pg::borrow::PgRef::from_raw(p.wt),
-            &*p.schema,
-            sift_pg_base::pg::borrow::PgRef::from_raw(p.policy.cast_mut()),
-            fmt,
-            &*p.cx,
-            p.budget,
-            sift_pg_base::pg::borrow::PgRef::from_raw(p.fill),
-        )?;
+        let w = begin_colw_with_fill(&*index, p.wt, &*p.schema, p.policy, fmt, &*p.cx, p.budget, p.fill)?;
         let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;
@@ -309,26 +255,19 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         }
         sift_colw_set_index_rows(w, idx_rows);
         if p.is_index {
-            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(&*index, imm, &mut *p.pagg))?;
+            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(&*index, imm, &mut p.rw))?;
         }
-        (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
-        let ovr = sift_rs_maint_overlay_rows(
-            opt_slice(imm.as_ptr(), (imm.len() as c_int).max(0) as usize),
-            imm.len() as c_int,
-            &[],
-            0,
-        );
-        sift_rs_maint_set_unordered(&mut *p.pagg, &*p.schema, nbr + ovr, idx_rows);
-        sift_rs_colw_set_preagg(w, &*p.pagg)?;
-        let use_floor = !p.key_cut && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
-        if p.key_cut || use_floor {
-            let (c_ptr, c_n, u_rows) =
-                if p.key_cut { (p.cut, p.ncut, sift_colk_unit_rows(p.aim)) } else { (ptr::null(), 0, p.unit_floor) };
-            sift_rs_colw_set_keyed(w, p.aim, sift_pg_base::guard::opt_slice(c_ptr, c_n.max(0) as usize))?;
+        p.rw.lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
+        let ovr = sift_rs_maint_overlay_rows(imm, imm.len() as c_int, &[], 0);
+        sift_rs_maint_set_unordered(&mut p.rw, &*p.schema, nbr + ovr, idx_rows);
+        sift_rs_colw_set_preagg(w, &p.rw)?;
+        let use_floor = p.cut.is_none() && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
+        if p.cut.is_some() || use_floor {
+            let cut = p.cut.unwrap_or_default();
+            let u_rows = if p.cut.is_some() { sift_colk_unit_rows(p.aim) } else { p.unit_floor };
+            sift_rs_colw_set_keyed(w, p.aim, cut)?;
             let bs = sift_rs_cwbuf_stream_collect(&mut *p.st, &*p.cx)?;
-            sift_pg_base::guard::result_out(0i32, |output| {
-                sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, McxtRef::from_raw(p.cx), 0, output)
-            })?;
+            sift_rs_colk_write(&mut *w, bs.into_iter(), &*p.schema, cut, u_rows, p.cx, 0)?;
         } else {
             loop {
                 if !sift_rs_cwbuf_stream_next(&mut *p.st, &mut *p.ba)? {
@@ -338,8 +277,8 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
             }
         }
         let rows = sift_colw_rows(&*w);
-        sift_rs_colw_finish(w, &mut *p.neu0)?;
-        (*p.neu0).flags |= p.s_flags & SIFT_SEG_ROOTS;
+        sift_rs_colw_finish(w, &mut p.neu[0])?;
+        p.neu[0].flags |= p.s.flags & SIFT_SEG_ROOTS;
         Ok((rows, fmt, idx_rows))
     }
 }

@@ -12,13 +12,6 @@ pub struct RsWbufHint {
 }
 
 #[derive(Debug)]
-pub struct OpenLane {
-    pub generation: u64,
-    pub header: u64,
-    pub format: u64,
-}
-
-#[derive(Debug)]
 pub struct LockTail {
     pub buffer: i64,
     pub lane: i64,

@@ -24,7 +24,7 @@ use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_col::host::types::DictLookup;
 
 pub(crate) fn look_find(owner: &DictLookup<'_>, key: &[u8]) -> Result<i64, SiftError> {
-    let l = &mut *borrow_lookup(owner);
+    let l = &mut *borrow_lookup(owner)?;
     unsafe { if l.hash_at != 0 { look_find_hash(l, key) } else { Bisection::new(l).find(key) } }
 }
 
@@ -179,7 +179,7 @@ pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<Opt
         DictPeekResult::Look(l) => l,
     };
     if let Some(owner) = l {
-        let lr = borrow_lookup(owner);
+        let lr = borrow_lookup(owner)?;
         unsafe {
             let nokeep = sift_cseg_dict_nokeep(seg.record(), col);
             let can_in_place =

@@ -19,8 +19,6 @@ extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
 extern void (*const sift_vtbl_col_host_pg[])(void);
 extern void (*const sift_vtbl_core_host_pg[])(void);
 extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
-extern void (*const sift_vtbl_f1_host_pg_testing[])(void);
 extern void (*const sift_vtbl_f2_agg_host[])(void);
 extern void (*const sift_vtbl_f2_agg_host_testing[])(void);
 extern void (*const sift_vtbl_f2_scope_host_pg[])(void);

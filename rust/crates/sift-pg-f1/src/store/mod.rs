@@ -33,13 +33,13 @@ pub mod store;
 pub use directory_exports as store_abi2;
 pub mod types;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_store: sift_pg_base::FnTable<37> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_store: sift_pg_base::FnTable<34> = sift_pg_base::FnTable([
     directory_exports::sift_dir_free as *const (),
     directory_exports::sift_dir_pin as *const (),
     directory_exports::sift_dir_version_peek as *const (),
     directory_exports::sift_freelist_walk as *const (),
     directory_exports::sift_store_free_stats as *const (),
-    eng::sift_colk_rows_within as *const (),
+    entry::sift_store_meta_peek as *const (),
     eng::sift_colk_segment_bound as *const (),
     eng::sift_dir_parts_read as *const (),
     eng::sift_f1_rel_close as *const (),
@@ -47,11 +47,11 @@ pub static sift_vtbl_f1_store: sift_pg_base::FnTable<37> = sift_pg_base::FnTable
     eng::sift_f1_tbl_owns as *const (),
     eng::sift_scope_paid as *const (),
     eng_tbl::sift_col_key_range as *const (),
-    eng_tbl::sift_col_key_range_by as *const (),
+    entry::sift_store_new_gen as *const (),
     eng_tbl::sift_col_maint_tick as *const (),
     eng_tbl::sift_col_track_made as *const (),
     eng_tbl::sift_col_track_made_before as *const (),
-    eng_tbl::sift_tbl_load_vblock_in as *const (),
+    entry::sift_store_rekey_layout as *const (),
     eng_tbl::sift_tbl_net_refresh as *const (),
     space_ops::sift_maint_file_is_new as *const (),
     space_ops::sift_maint_online_fallback as *const (),
@@ -68,7 +68,4 @@ pub static sift_vtbl_f1_store: sift_pg_base::FnTable<37> = sift_pg_base::FnTable
     entry::sift_maint_shrink as *const (),
     entry::sift_maint_space_budget as *const (),
     entry::sift_maint_space_rounds as *const (),
-    entry::sift_store_meta_peek as *const (),
-    entry::sift_store_new_gen as *const (),
-    entry::sift_store_rekey_layout as *const (),
 ]);

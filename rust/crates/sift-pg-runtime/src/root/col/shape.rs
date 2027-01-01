@@ -34,16 +34,16 @@ struct SiftColShape<'a> {
     parity: c_int,
 }
 use crate::col::types::{
-    SiftFlip7ShapeRangeDeserArgs, sift_flip7_col_unit_def_shape, sift_flip7_shape_decide, sift_flip7_shape_elem_key,
-    sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info, sift_flip7_shape_range_deser,
-    sift_flip7_shape_range_elem_oid,
+    SiftFlip7ShapeRangeDeserArgs, sift_flip7_shape_decide, sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init,
+    sift_flip7_shape_inet_info, sift_flip7_shape_range_deser, sift_flip7_shape_range_elem_oid,
 };
 /// The rows of one granule that a shape test reads.
 #[derive(Clone, Copy)]
 struct Unit<'a>(&'a SiftColUnit);
 impl<'a> Unit<'a> {
     fn shape(self, col: c_int) -> c_int {
-        unsafe { sift_flip7_col_unit_def_shape(self.0, col) }
+        let unit = ptr::from_ref(self.0).cast::<sift_pg_col::host::types::SiftColUnitC>();
+        unsafe { (*crate::f1::scan::source::ops::sift_col_def((*unit).src.cast(), col)).shape() }
     }
     fn filter(self, preds: &[SiftColPred], rows: &mut SiftColSel) -> bool {
         let unit = ptr::from_ref(self.0).cast();

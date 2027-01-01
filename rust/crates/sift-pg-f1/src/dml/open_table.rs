@@ -14,9 +14,9 @@ use crate::table::f2::pg as host;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::tomb::CSiftTomb;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::FROZEN_XID;
-use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CErrCtx;
 use sift_pg_base::pg::RelFields;
@@ -53,17 +53,11 @@ impl<'r> F1Table<'r> {
     pub(crate) const fn with_state(rel: &'r HostRel, st: &'r F1TblRel) -> Self {
         Self { rel, st }
     }
-    pub(crate) const fn rel(&self) -> *mut HostRel {
-        ptr::from_ref(self.rel).cast_mut()
-    }
     pub(crate) const fn host(&self) -> &'r HostRel {
         self.rel
     }
     pub(crate) const fn f1_rel(&self) -> &'r F1TblRel {
         self.st
-    }
-    pub(crate) fn state(&self) -> *mut HostTableState {
-        self.st.as_host()
     }
     /// The identity of the file, and the generation of its tombstones.
     pub(crate) fn version(&self) -> (u32, u32, u64) {
@@ -78,7 +72,7 @@ impl<'r> F1Table<'r> {
     }
     pub(crate) fn log(&mut self) -> &mut CSiftTombLog {
         // SAFETY: the state owns its log, and only this value uses it while the borrow lives.
-        unsafe { &mut *self.st.tomb_ptr() }
+        unsafe { &mut *self.st.tomb.get() }
     }
     /// Reads the directory and the tombstones that others published.
     pub(crate) fn sync(&mut self) -> Result<(), SiftError> {
@@ -95,7 +89,16 @@ impl<'r> F1Table<'r> {
         f1_opt_bool_rs(self.st.options(), option)
     }
     pub(crate) fn add_tomb(&mut self, key: u64, stamp: TombStamp, succ: u64) -> Result<(), SiftError> {
-        host::tomb_append(self.rel(), self.st.tomb_ptr().cast(), key, stamp.xid, stamp.cid, 0, succ, stamp.kind)
+        host::tomb_append(
+            self.host().as_ptr(),
+            self.st.tomb.get().cast(),
+            key,
+            stamp.xid,
+            stamp.cid,
+            0,
+            succ,
+            stamp.kind,
+        )
     }
     /// The row without its tuple; `None` when it does not exist.
     pub(crate) fn find(&mut self, tid: CItemPointerData) -> Result<Option<CSiftTblRowVer>, SiftError> {
@@ -124,10 +127,10 @@ impl<'r> F1Table<'r> {
         rec_flag(self.host(), self.st, tid, set, clear)
     }
     pub(crate) fn lock_row(&mut self, mut tid: CItemPointerData) -> Result<(), SiftError> {
-        host::lock_tuple(self.rel(), &raw mut tid, EXCLUSIVE_LOCK)
+        host::lock_tuple(self.host().as_ptr(), &raw mut tid, EXCLUSIVE_LOCK)
     }
     pub(crate) fn unlock_row(&mut self, mut tid: CItemPointerData) -> Result<(), SiftError> {
-        host::unlock_tuple(self.rel(), &raw mut tid, EXCLUSIVE_LOCK)
+        host::unlock_tuple(self.host().as_ptr(), &raw mut tid, EXCLUSIVE_LOCK)
     }
     /// The insert version of the first row of a chain of updates, and what ended its last row.
     pub(crate) fn chain_end(&mut self, first: u64) -> Result<Option<ChainEnds>, SiftError> {

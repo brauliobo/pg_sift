@@ -173,6 +173,7 @@ use core::{
 /// Drop runs the destructor of `T` and frees the chunk. When PostgreSQL jumps over the owner the
 /// chunk stays valid until its context is reset, so nothing dangles. For memory that should live as
 /// long as the context, use `McxtOps::alloc` and its slice forms.
+#[repr(transparent)]
 #[derive(Debug)]
 pub struct PgBox<'a, T: ?Sized> {
     pub(super) ptr: NonNull<T>,

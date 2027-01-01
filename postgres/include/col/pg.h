@@ -5,7 +5,6 @@ extern void (*const sift_vtbl_col_am[])(void);
 extern void (*const sift_vtbl_col_host_pg[])(void);
 extern void (*const sift_vtbl_col_scope[])(void);
 extern void (*const sift_vtbl_core_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 extern void (*const sift_vtbl_table_host_pg[])(void);
@@ -109,8 +108,6 @@ extern char *sift_col_leaf_type(TupleDesc desc, const SiftColDef *def);
 #define sift_col_is_index ((bool (*)(Relation index)) sift_vtbl_col_am[23])
 extern bool sift_col_is_index_oid(Oid indexoid);
 extern Oid	sift_col_am_oid(void);
-extern Relation sift_col_open_index(Oid indexoid, LOCKMODE lock);
-extern Relation sift_col_open_inspect(Oid relid, const char *bm25_use);
 extern PGDLLIMPORT int sift_col_format_minor;	/* the minor of the segments written: 4, or 3 to stay readable by 3.0 */
 typedef struct SiftColShredAdapter SiftColShredAdapter;
 extern SiftColShredAdapter *sift_col_shred_create_for(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths);
@@ -304,7 +301,6 @@ typedef struct SiftConnSpecs
 	SiftConnSpec *c[SIFT_CONN_MAX_CONNECTIONS];
 } SiftConnSpecs;
 extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
-extern AttrNumber sift_conn_journal_tagatt(Relation index);
 extern bool sift_conn_integer_type(Oid typid);
 extern Oid	sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok);
 typedef enum SiftJournalIdentityStatus
@@ -328,13 +324,11 @@ extern SiftJournalIdentity sift_f2_journal_bind_lock(Relation heap, Relation ind
 extern SiftConnSpecs *sift_conn_specs(Relation child_index);
 extern void sift_conn_specs_free(SiftConnSpecs *all);
 extern AttrNumber sift_conn_parent_key(Relation child_index, Oid parent);
-extern char *sift_conn_text(const SiftConnSpec *s);
 struct SiftDependEdge;
 extern bool sift_conn_is_consumer_edge(const struct SiftDependEdge *e, Oid parent_heap);
 extern List *sift_conn_children(Oid parent_index);
 extern List *sift_conn_build_children(Relation heap, Relation index, Oid *origin_out);
 extern void sift_conn_depend(Relation child_index, Relation parent_index);
-extern void sift_conn_resolve(Relation child_heap, Relation child_index);
 extern void sift_conn_auto(Relation child_heap, Relation child_index);
 extern PGDLLIMPORT bool sift_col_auto_connect;
 typedef struct SiftConnProbe SiftConnProbe;

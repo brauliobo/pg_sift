@@ -7,10 +7,10 @@ use crate::wbuf::core_wbuf::{
     wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl,
 };
 use crate::wbuf::{
-    PendingBatch, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftSegEntryC,
-    WbufKeyC, lane_flag_sealed_try, lane_page_head, lane_rotate_try, lane_seal_try, pend_check_slots_try,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftSegEntryC,
+    core_wbuf::WritePiece, lane_flag_sealed_try, lane_page_head, lane_rotate_try, lane_seal_try, pend_check_slots_try,
     pend_page_room, recsize, rel_schema_and_hint, rel_set_hint, rel_tablespace, relid_by_filenumber_try,
-    reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room, wbuf_write_row_impl,
+    reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room, wbuf_write_row_impl, write_pieces,
 };
 use core::cell::RefCell;
 use core::ptr;
@@ -169,7 +169,7 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
         wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
         let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
         let mut next_rec: Option<(u64, PendRec)> = None;
-        let mut batch = PendingBatch::default();
+        let mut batch = Vec::new();
         loop {
             if cur >= total {
                 break;
@@ -207,12 +207,14 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
                 cur += PEND_HEAD + first.stored;
             } else {
                 let mut push_rec = |rec: &PendRec| {
-                    let key = if has_keys {
-                        wbuf_payload_key(schema, keyleaf, rec.flags, &rows[rec.off..rec.off + rec.stored])
-                    } else {
-                        WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 }
-                    };
-                    batch.push(rec.tid, rec.flags, &rows[rec.off..rec.off + rec.len], key);
+                    let key = has_keys
+                        .then(|| wbuf_payload_key(schema, keyleaf, rec.flags, &rows[rec.off..rec.off + rec.stored]));
+                    batch.push(WritePiece {
+                        tid: rec.tid,
+                        flags: rec.flags,
+                        payload: &rows[rec.off..rec.off + rec.len],
+                        key,
+                    });
                 };
                 push_rec(&first);
                 room -= recsize(first.len);
@@ -230,7 +232,8 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
                     room -= recsize(r.len);
                     end += PEND_HEAD + r.stored;
                 }
-                let tail = batch.write(index, tailbuf, wbuf_hs(h.format), has_keys)?;
+                let tail = write_pieces(index, tailbuf, wbuf_hs(h.format), &batch)?;
+                batch.clear();
                 h.tail[lane as usize] = tail;
                 cur = end;
             }

@@ -1,14 +1,13 @@
 use crate::abi::ws::{
     SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SIFT_SRC_CAL, SIFT_SRC_PAD, SIFT_SRCZONE_MAX,
-    SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftF1IdxC, SiftRsColBeginZonesArgs, SiftRsColOpenArgs,
-    SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC,
-    SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, col_maint_tick_try, col_scan_note_try, def_value_lanes,
-    sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict, sift_col_unit_stored, sift_col_view_size,
-    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n, sift_rs_col_next, sift_rs_col_open,
-    sift_rs_col_row_tids, sift_rs_col_unit_except, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_keeps_except,
-    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_zone, srczone_preds_try,
+    SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftF1IdxC, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC,
+    SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC,
+    SiftSrcZoneC, col_maint_tick_try, col_scan_note_try, def_value_lanes, sift_col_heap_sbs, sift_col_super,
+    sift_col_unit_lazy_dict, sift_col_unit_stored, sift_col_view_size, sift_rs_col_begin_zones, sift_rs_col_close,
+    sift_rs_col_lane_n, sift_rs_col_next, sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_except,
+    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_keeps_except, sift_rs_col_unit_seg_count,
+    sift_rs_col_unit_seg_elems, sift_rs_col_zone, srczone_preds_try,
 };
-use crate::common::host_out;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
@@ -34,6 +33,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, RelFields};
 use sift_pg_base::zero::FromZeros;
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut crate::abi::src::SiftColSourceC {
     unsafe { ptr::from_mut((*(impl_ptr as *mut SiftF1IdxC<'_>)).cs_mut()) }
 }
@@ -92,21 +92,15 @@ pub(crate) fn f1_idx_open_keys_impl<'cx>(
     unsafe {
         let mcxt = cx.as_ptr();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-        let mut cs_ptr: *mut crate::abi::src::SiftColSourceC = ptr::null_mut();
-        sift_pg_base::guard::call_host(|err| {
-            sift_rs_col_open(SiftRsColOpenArgs {
-                heap,
-                index,
-                snapshot: snapshot.map_or(ptr::null_mut(), |s| s.as_ptr()),
-                mcxt,
-                flags: SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS,
-                view: view.map_or(ptr::null(), |v| v.as_ptr().cast()),
-                keys: keys.map_or(ptr::null(), ptr::from_ref),
-                out: (&raw mut cs_ptr).cast(),
-                err,
-            })
-        })?;
-        let cs = cs_ptr.as_mut().ok_or_else(|| SiftError::invariant("missing F1 column source"))?;
+        let cs = sift_rs_col_open(
+            heap,
+            index,
+            snapshot.ok_or_else(|| SiftError::invariant("column scan requires a snapshot"))?,
+            &*mcxt,
+            SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS,
+            view,
+            keys,
+        )?;
         col_scan_note_try(index, cs)?;
         let lay = &*f1_idx_layout_impl(index)?.as_ptr();
         let leaves = opt_slice(lay.leaf, lay.nleaves as usize);
@@ -131,43 +125,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
         let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = FromZeros::new_zeroed();
         let cxt = r.cxt();
         let n = srczone_preds_try(&mut r.zones, cxt, prune, &mut preds)?;
-        let Some(elems) = r.elems() else {
-            let zones = r.zones.zone;
-            let nzones = r.zones.nzone;
-            return sift_pg_base::guard::call_host(|__err| {
-                sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                    src: r.cs_mut(),
-                    preds: preds.as_ptr(),
-                    npreds: n,
-                    zones,
-                    nzones,
-                    sb_lo,
-                    sb_hi,
-                    err: __err,
-                })
-            });
-        };
         let nz = r.zones.nzone as usize;
-        let src_zones = opt_slice(r.zones.zone, nz);
+        let zones = opt_slice(r.zones.zone, nz);
+        let preds = &preds[..n as usize];
+        let Some(elems) = r.elems() else {
+            return sift_rs_col_begin_zones(r.cs_mut(), preds, zones, sb_lo, sb_hi);
+        };
         let zbuf = r.ensure_zbuf(nz + 1)?;
-        if nz > 0 {
-            zbuf[..nz].copy_from_slice(src_zones);
-        }
+        zbuf[..nz].copy_from_slice(zones);
         zbuf[nz] = *elems;
-        let zbuf_ptr = zbuf.as_ptr();
-        sift_pg_base::guard::call_host(|__err| {
-            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src: r.cs_mut(),
-                preds: preds.as_ptr(),
-                npreds: n,
-                zones: zbuf_ptr,
-                nzones: (nz + 1) as c_int,
-                sb_lo,
-                sb_hi,
-                err: __err,
-            })
-        })?;
-        Ok(())
+        let zones = opt_slice(zbuf.as_ptr(), nz + 1);
+        sift_rs_col_begin_zones(r.cs_mut(), preds, zones, sb_lo, sb_hi)
     }
 }
 pub(crate) fn sift_rs_f1_idx_next(
@@ -175,12 +143,11 @@ pub(crate) fn sift_rs_f1_idx_next(
     unit: &mut core::mem::MaybeUninit<SiftSrcUnitC>,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let r_ptr = ptr::from_mut(r);
     unsafe {
         r.sel.compact = false;
         let nrow: u32 = loop {
-            let cs_ptr = ptr::from_mut(r.cs_mut()).cast();
-            let got = host_out(false, |output, err| sift_rs_col_next(cs_ptr, &mut r.unit, output, err))?;
+            let cs_ptr = ptr::from_mut(r.cs_mut());
+            let got = sift_rs_col_next(&mut *cs_ptr, &mut r.unit)?;
             if !got {
                 *out = false;
                 return Ok(());
@@ -190,7 +157,7 @@ pub(crate) fn sift_rs_f1_idx_next(
                 break nr;
             }
         };
-        unit.write(SiftSrcUnitC { sb: r.unit.sb, nrow: nrow as i32, nsu: r.unit.nsu, priv_ptr: r_ptr.cast() });
+        unit.write(SiftSrcUnitC { sb: r.unit.sb, nrow: nrow as i32, nsu: r.unit.nsu });
         *out = true;
         Ok(())
     }

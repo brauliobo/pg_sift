@@ -14,9 +14,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 fn order_context<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<PgMemCtx<'a>, SiftError> {
-    // SAFETY: the fresh child belongs to this owner and borrows its live parent.
-    unsafe { PgMemCtx::from_owned(crate::common::allocset_create(parent.as_ptr().as_ref(), name)?) }
-        .ok_or_else(|| SiftError::invariant("null order context"))
+    crate::common::allocset_create(Some(parent), name)
 }
 pub const SIFT_COLK_SECOND_ROWS: u64 = 4096;
 pub const SIFT_COLK_SCOPE_FLOOR: u64 = 2048;
@@ -310,7 +308,7 @@ enum CutInput<'a, 'c> {
 unsafe fn cut_rows(
     mut sink: UnitSink<'_>,
     mut input: CutInput<'_, '_>,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     ctx: &OrderCtxC,
     unit_rows: u32,
     cx: McxtRef<'_>,
@@ -406,51 +404,40 @@ unsafe fn cut_rows(
         Ok((seq - seq0) as i32)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colk_write(
-    w: *mut SiftColSegWriterC,
-    in_batches: *const *mut SiftColBatchC,
-    nin: c_int,
-    schema: *const SiftColSchema,
-    leaf: *const c_int,
-    nleaf: c_int,
+pub unsafe fn sift_rs_colk_write<'a>(
+    w: &mut SiftColSegWriterC,
+    batches: impl Iterator<Item = &'a SiftColBatchC> + Clone,
+    schema: &SiftColSchema,
+    leaf: &[c_int],
     unit_rows: u32,
     cx: McxtRef<'_>,
     unit_base: u32,
-    out: *mut c_int,
-) -> Result<(), SiftError> {
+) -> Result<c_int, SiftError> {
     unsafe {
-        let ctx = OrderCtxC { schema, leaf, nleaf };
-        let batches = opt_slice(in_batches, nin.max(0) as usize);
-        let total: usize = batches.iter().map(|&b| (*b).nrows as usize).sum();
+        let ctx = OrderCtxC { schema, leaf: leaf.as_ptr(), nleaf: leaf.len() as i32 };
+        let total: usize = batches.clone().map(|b| b.nrows as usize).sum();
         if total == 0 {
-            *out = 0;
-            return Ok(());
+            return Ok(0);
         }
         let mut refs = Vec::with_capacity(total);
-        for &b in batches {
-            let nr = (*b).nrows;
-            for r in 0..nr {
+        for b in batches {
+            for r in 0..b.nrows {
                 refs.push(RowRefC { b, r, chunk: 0 });
             }
         }
         sort_refs(&mut refs, &ctx);
-        let units =
-            cut_rows(UnitSink::One(&mut *w), CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, unit_base)?;
-        *out = units;
-        Ok(())
+        cut_rows(UnitSink::One(w), CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, unit_base)
     }
 }
-pub unsafe fn sift_colk_row_cmp(
-    schema: *const SiftColSchema,
-    leaf: *const c_int,
-    nleaf: c_int,
-    a: *const SiftColBatchC,
+unsafe fn sift_colk_row_cmp(
+    schema: &SiftColSchema,
+    leaf: &[c_int],
+    a: &SiftColBatchC,
     ra: u32,
-    b: *const SiftColBatchC,
+    b: &SiftColBatchC,
     rb: u32,
 ) -> c_int {
-    let ctx = OrderCtxC { schema, leaf, nleaf };
+    let ctx = OrderCtxC { schema, leaf: leaf.as_ptr(), nleaf: leaf.len() as i32 };
     let x = RowRefC { b: a, r: ra, chunk: 0 };
     let y = RowRefC { b, r: rb, chunk: 0 };
     match unsafe { ref_cmp(&x, &y, &ctx) } {

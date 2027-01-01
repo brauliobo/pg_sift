@@ -1,5 +1,5 @@
 use crate::abi::src::SiftF1SrcC;
-use crate::abi::ws::{SiftF1RelC, SiftF1ScanC};
+use crate::abi::ws::SiftF1ScanC;
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -26,16 +26,10 @@ pub(crate) fn att_opfamily_try(typid: u32) -> Result<u32, sift_host::SiftError> 
     Ok(c as u32)
 }
 pub(crate) fn f1_owns_rel_try(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    Ok(pg::run(|err| unsafe { pg::raw::get_rel_relkind(u64::from(relid), is_table, err) })? != 0)
-}
-pub(crate) fn f1_rel_open_try(relid: u32, is_table: bool) -> Result<SiftF1RelC, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::eng::sift_f1_rel_open(relid, is_table)) }
-}
-pub(crate) unsafe fn f1_rel_close_try(r: &SiftF1RelC) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::eng::sift_f1_rel_close(r)) }
+    Ok(unsafe { pg::get_rel_relkind(u64::from(relid), is_table) }? != 0)
 }
 pub(crate) fn table_relation_size_try(heap: &HostRel) -> Result<u64, sift_host::SiftError> {
-    let c = unsafe { pg::table_relation_size(heap.as_ptr()) }?;
+    let c = unsafe { pg::table_relation_size(heap) }?;
     Ok(c)
 }
 pub(crate) unsafe fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
@@ -43,9 +37,6 @@ pub(crate) unsafe fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift
     Ok(c != 0)
 }
 pub(crate) use pg::delta_close as delta_close_try;
-pub(crate) unsafe fn src_bridge_unit_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::eng_tbl::sift_f1_src_bridge_unit(s)) }
-}
 pub(crate) unsafe fn src_text_pass_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_text_pass(s)) }
 }

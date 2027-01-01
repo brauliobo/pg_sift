@@ -224,6 +224,7 @@ pub(crate) unsafe fn array_sample(
     }
     Ok(columns.into_iter().map(|column| column.found).collect())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn keycols_col_stats(
     heap: *mut HostRel,
     hatt: i16,
@@ -243,6 +244,7 @@ pub unsafe extern "C" fn keycols_col_stats(
         })
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_auto_paths(
     heap: *mut HostRel,
     index: *mut HostRel,

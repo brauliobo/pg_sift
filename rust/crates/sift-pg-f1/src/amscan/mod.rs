@@ -1,6 +1,5 @@
 use crate::abi::ws::SiftColVecC;
 use crate::core::ctest::SiftColPredC;
-use crate::core::misc_state::SiftKeyRangeC;
 use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::table::col::api::SiftColDef;
 use ::core::ffi::c_char;
@@ -8,6 +7,7 @@ use ::core::ffi::c_int;
 use ::core::ffi::c_void;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::{McxtRef, PgVec};
 pub mod core;
 pub mod cost_ranges;
 pub(crate) mod ord_merge;
@@ -26,7 +26,6 @@ pub use crate::consts::SIFT_GORD_EXACT;
 pub const SIFT_GORD_CHECK: c_int = 0;
 pub const SIFT_GORD_DEAD: c_int = -1;
 pub const SIFT_GORD_UNKNOWN: c_int = -2;
-pub const GBUF_SIZE: usize = ::core::mem::size_of::<crate::seg::SiftCGOrdBufC>();
 /// C-ABI mirror of `SiftOrdBound` (264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -48,56 +47,99 @@ pub struct SiftOrdBoundC {
     pub in_arr: *const i64,
 }
 sift_pg_base::from_zeros!(SiftOrdBoundC);
-/// C-ABI mirror of `ColScanOpaque` (3,376 bytes).
 #[repr(C)]
 #[derive(Debug)]
-pub struct ColScanOpaqueC {
-    pub hdr_ops: *const c_void,
-    pub cxt: *mut HostMemCtx,
-    pub batch: *mut HostMemCtx,
-    pub scx: *mut HostMemCtx,
-    heap: *mut HostRel,
-    pub dirty_rows: i64,
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub ssnap: *mut sift_abi::HostSnap,
-    pub sflags: u32,
-    pub preds: *mut SiftColPredC,
-    pub keys: SiftKeyRangeC,
-    pub npreds: c_int,
-    pub started: bool,
-    pub unsat: bool,
-    pub recheck: bool,
-    pub first: *mut c_int,
-    pub natts: c_int,
-    pub defs: *mut SiftColDef,
-    pub n: u32,
-    pub pos: u32,
-    pub cap: u32,
-    pub tids: *mut CItemPointerData,
-    pub dtids: *mut CItemPointerData,
-    pub ndtids: u32,
-    pub ltids: *mut CItemPointerData,
-    pub nlazy: u32,
-    pub vals: *mut usize,
-    pub nulls: *mut bool,
-    pub itup: *mut c_void,
-    pub project: bool,
-    pub want: *mut c_void,
-    pub ordered: bool,
-    pub ordpair: bool,
-    pub fetch: *mut c_void,
-    pub slot: *mut sift_abi::HostSlot,
-    pub fast: c_int,
-    pub ftup: *mut c_void,
-    pub nfast: c_int,
-    pub fatt: [c_int; INDEX_MAX_KEYS],
-    pub foff: [u16; INDEX_MAX_KEYS],
-    pub fvec: [SiftColVecC; INDEX_MAX_KEYS],
-    pub funit: bool,
-    pub(crate) ord: Option<::core::ptr::NonNull<ordered::OrdScan>>,
-    pub log: *mut sift_abi::HostF1Log,
+struct ColScanOpaqueC {
+    hdr_ops: *const c_void,
+    cxt: *mut HostMemCtx,
+    batch: *mut HostMemCtx,
+    scx: *mut HostMemCtx,
+    want: *mut c_void,
+    project: bool,
+    ordered: bool,
+    ordpair: bool,
+    state: *mut c_void,
 }
-impl ColScanOpaqueC {
+
+#[derive(Debug)]
+pub(crate) struct AmScan {
+    cxt: *mut HostMemCtx,
+    batch: *mut HostMemCtx,
+    scx: *mut HostMemCtx,
+    heap: *mut HostRel,
+    dirty_rows: i64,
+    source: ColumnScanSource,
+    preds: Vec<SiftColPredC>,
+    started: bool,
+    unsat: bool,
+    recheck: bool,
+    first: Vec<c_int>,
+    natts: c_int,
+    defs: Vec<SiftColDef>,
+    pos: usize,
+    tids: PgVec<'static, CItemPointerData>,
+    lazy: Option<u32>,
+    vals: PgVec<'static, usize>,
+    nulls: PgVec<'static, bool>,
+    itup: *mut u8,
+    project: bool,
+    want: *mut c_void,
+    ordered: bool,
+    ordpair: bool,
+    fetch: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+    fast: Option<bool>,
+    ftup: Option<::core::ptr::NonNull<[u8]>>,
+    columns: Vec<FastColumn>,
+    funit: bool,
+    ord: Option<::core::ptr::NonNull<ordered::OrdScan>>,
+    log: *mut sift_abi::HostF1Log,
+}
+#[derive(Debug, Default)]
+struct FastColumn {
+    attno: c_int,
+    col: usize,
+    offset: usize,
+    vector: SiftColVecC,
+}
+use crate::scan::source::ColumnScanSource;
+impl AmScan {
+    fn new(header: &ColScanOpaqueC, cx: McxtRef<'static>) -> Self {
+        use ::core::ptr::null_mut;
+        Self {
+            cxt: header.cxt,
+            batch: header.batch,
+            scx: header.scx,
+            want: header.want,
+            project: header.project,
+            ordered: header.ordered,
+            ordpair: header.ordpair,
+            heap: null_mut(),
+            dirty_rows: 0,
+            source: ColumnScanSource::default(),
+            preds: Vec::new(),
+            started: false,
+            unsat: false,
+            recheck: false,
+            first: Vec::new(),
+            natts: 0,
+            defs: Vec::new(),
+            pos: 0,
+            tids: PgVec::new_in(cx),
+            lazy: None,
+            vals: PgVec::new_in(cx),
+            nulls: PgVec::new_in(cx),
+            itup: null_mut(),
+            fetch: null_mut(),
+            slot: null_mut(),
+            fast: None,
+            ftup: None,
+            columns: Vec::new(),
+            funit: false,
+            ord: None,
+            log: null_mut(),
+        }
+    }
     fn open_heap(&mut self, oid: u32) -> Result<(), sift_host::SiftError> {
         use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
         if self.heap.is_null() {
@@ -118,21 +160,12 @@ impl ColScanOpaqueC {
     }
 }
 
-#[inline]
-pub fn key_to_tid_d(k: u64) -> CItemPointerData {
-    let blk = (k >> 16) as u32;
-    CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: (k & 0xFFFF) as u16 }
-}
-#[inline]
-pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
-    let blk = ((tid.bi_hi as u64) << 16) | (tid.bi_lo as u64);
-    (blk << 16) | (tid.ip_posid as u64)
-}
 pub(crate) use crate::amscan::pg::{
     amendscan_finish_pg_try, amrescan_copy_keys, fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled,
     ord_check_open_pg_try, ord_index_rel, ord_open_heap_first_pg_try, ord_snapshot, ord_spill_visit, ord_want_itup,
     ord_work_mem_kb,
 };
+pub use crate::common::{key_to_tid as key_to_tid_d, tid_to_key as tid_to_key_d};
 pub(crate) use pg_ord_hooks::scan_init_pg;
 pub(crate) use pg_scan_itup::{
     amcanreturn_pg_try, emit_tuple_pg_try, fill_batch_itup_pg_try, returns_str_pg, scan_begin_pg_try,

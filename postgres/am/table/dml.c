@@ -430,15 +430,15 @@ uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0) {
 		SIFT_INVARIANT(false, "%s", (const char *) p0);
 	return 0;
 }
-#define sift_table_verify_rs ((int64 (*)(Oid relid)) sift_vtbl_f1_host_pg[90])
-#define sift_table_segments_rs ((void (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[88])
-#define sift_table_space_rs ((Datum (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[89])
-#define sift_table_layouts_rs ((void (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[85])
-#define sift_table_maintain_rs ((Datum (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[86])
-#define sift_table_paths_check_rs ((void (*)(FunctionCallInfo fc)) sift_vtbl_f1_host_pg[87])
-#define sift_table_ddl_check_rs ((void (*)(FunctionCallInfo fc)) sift_vtbl_f1_host_pg[84])
-#define sift_tbl_load_worker_rs ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[94])
-#define sift_tbl_load_ring_worker_rs ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[93])
+extern int64 sift_table_verify_rs(Oid relid);
+extern void sift_table_segments_rs(FunctionCallInfo fc, Oid relid);
+extern Datum sift_table_space_rs(FunctionCallInfo fc, Oid relid);
+extern void sift_table_layouts_rs(FunctionCallInfo fc, Oid relid);
+extern Datum sift_table_maintain_rs(FunctionCallInfo fc, Oid relid);
+extern void sift_table_paths_check_rs(FunctionCallInfo fc);
+extern void sift_table_ddl_check_rs(FunctionCallInfo fc);
+extern void sift_tbl_load_worker_rs(dsm_segment *seg, shm_toc *toc);
+extern void sift_tbl_load_ring_worker_rs(dsm_segment *seg, shm_toc *toc);
 PG_FUNCTION_INFO_V1(sift_table_verify);
 PG_FUNCTION_INFO_V1(sift_table_segments);
 PG_FUNCTION_INFO_V1(sift_table_space);
@@ -472,7 +472,7 @@ PGDLLEXPORT void sift_tbl_load_ring_worker(dsm_segment *seg, shm_toc *toc) { sif
 #ifdef SIFT_TESTING
 bool		sift_test_bitmap_no_visible = false;
 int			sift_test_bitmap_bulk_rows = 50;
-#define sift_test_tbl_sql_dispatch ((void (*)(int w, FunctionCallInfo fc, Oid o, int a0, int a1, int64 *oi, void **op)) sift_vtbl_f1_host_pg_testing[5])
+extern void sift_test_tbl_sql_dispatch(int w, FunctionCallInfo fc, Oid o, int a0, int a1, int64 *oi, void **op);
 PG_FUNCTION_INFO_V1(sift_test_tbl_bulk_refusal);
 PG_FUNCTION_INFO_V1(sift_test_tbl_hold_maint);
 PG_FUNCTION_INFO_V1(sift_test_tbl_promote_held);
@@ -737,7 +737,6 @@ SiftStatus sift_pg_f1_segment_error(void *ptr, int64 fmt, SiftErrBuf *err) {
 									   : "REINDEX; segments of a pre-release column format are not read."))));
 }
 SiftStatus sift_pg_f1_dir_copy(void *dir, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_dir_copy(dir)); }
-SiftStatus sift_pg_f1_call_freeze_cb(void *fn_ptr, void *arg, uint64 xmin, uint64 cmin, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = ((SiftColFreezeFn) fn_ptr)(arg, (uint32) xmin, (uint32) cmin)); }
 SiftStatus sift_pg_f1_key_to_tid(uint64 key, void *fn_ptr, void *arg, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, ItemPointerData tid;
 	*out_result = (sift_key_to_tid(key, &tid), ((SiftCsegDead) fn_ptr)(&tid, arg)));
@@ -775,9 +774,3 @@ void sift_pg_f1_meta_floor_set(void *meta, int64 scope, void *stamp) {
 	memcpy(&m->scope_floor[scope * SIFT_SCOPE_JOURNALS], stamp, SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp));
 }
 void sift_pg_f1_rd_locator(void *seg, uint64 *out_result, uint64 *out_value) { *out_result = (*out_value = ((const SiftColSegment *) seg)->index->rd_locator.relNumber, ((const SiftColSegment *) seg)->index->rd_locator.dbOid); }
-void sift_pg_f1_unit(void *ptr, uint64 value, void **out_result) {
-	const SiftColSegment *seg = ptr;
-	const SiftColDvUnit *dv = seg->dv ? seg->dv->unit(seg->dv, seg, (uint32) value) : NULL;
-	*out_result = (void *) (dv ? dv->bits : NULL);
-}
-void sift_pg_f1_pg_prng_seed(void *state, uint64 seed) { pg_prng_seed((pg_prng_state *) state, seed); }

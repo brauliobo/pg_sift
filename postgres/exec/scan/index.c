@@ -67,8 +67,8 @@ typedef struct F1A1Publish {
 	SiftSegEntry *segs;
 	int			nsegs;
 } F1A1Publish;
-#define sift_rs_f1a1_cb ((uint64 (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u)) sift_vtbl_f1_host_pg[70])
-#define sift_rs_f1a1_cb_try ((SiftStatus (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[71])
+extern uint64 sift_rs_f1a1_cb(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
+extern SiftStatus sift_rs_f1a1_cb_try(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err);
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 static ColScanAcc *f1a1_scan_acc;
 static uint64 f1a1_cb_call(uint32 id, void *a, void *b, void *c, void *d, uint64 u) {

@@ -29,10 +29,17 @@ pub(crate) fn active_unlock(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 #[inline]
-pub(crate) fn host_alloc_in(context: Option<&HostMemCtx>, bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn host_alloc_in(
+    context: Option<&HostMemCtx>,
+    bytes: usize,
+    zero: bool,
+) -> Option<sift_pg_base::pg::PgSlice<'_, core::mem::MaybeUninit<u8>>> {
     let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     let cx = context.map_or(core::ptr::null_mut(), HostMemCtx::as_ptr);
     // SAFETY: the context is borrowed or defaults to the current one.
-    unsafe { sift_host_alloc(cx, core::ptr::null_mut(), req, 8, zero, &mut eb) }
+    unsafe {
+        let p = sift_host_alloc(cx, core::ptr::null_mut(), req, 8, zero, &mut eb);
+        sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p.cast(), req))
+    }
 }

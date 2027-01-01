@@ -2,13 +2,14 @@ use crate::bm25::SiftSegEntry;
 use crate::core::wide::SiftW128C;
 use crate::guard::opt_slice;
 use crate::guard::opt_slice_mut;
-use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
+use crate::pagg::types::{DecodedRollup, SiftCHistDimC};
 use core::ffi::c_int;
 use core::ptr;
 use sift_f1_col::f1_c_logic::{
     HistView, HistViewMut, MeasColsMut, MeasColsRef, RollupDimRef, RollupView, RollupViewMut, hist_subtract_groups,
     merge_slice_room, par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
 };
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_par_participants(rows: f64, cols: c_int, point_dir: bool, maxp: c_int) -> c_int {
     par_participants(rows, cols, point_dir, maxp)
 }
@@ -158,68 +159,75 @@ pub(crate) unsafe fn sift_rs_col_hist_subtract(hr: &mut SiftCHistDimC, xr: &Sift
         true
     }
 }
-unsafe fn rollup_dims_from_c(rr: &SiftCRollupC) -> Vec<RollupDimRef<'_>> {
-    unsafe {
-        let nd = rr.ndims.max(0) as usize;
-        let len = rr.ntuples as usize;
-        let mut dims = Vec::with_capacity(nd);
-        for k in 0..nd {
-            dims.push(RollupDimRef {
-                keys: opt_slice(rr.key[k], len),
-                isnull: if rr.isnull[k].is_null() { None } else { Some(crate::guard::opt_slice(rr.isnull[k], len)) },
-            });
-        }
-        dims
-    }
+fn rollup_dims<'a>(rr: &'a DecodedRollup<'_>) -> Option<Vec<RollupDimRef<'a>>> {
+    (0..rr.ndims as usize)
+        .map(|k| Some(RollupDimRef { keys: rr.key[k].as_deref()?, isnull: rr.isnull[k].as_deref() }))
+        .collect()
 }
-pub(crate) unsafe fn sift_rs_col_rollup_subtract(rr: &mut SiftCRollupC, xr: &SiftCRollupC) -> bool {
-    unsafe {
-        let r_nd = rr.ndims.max(0) as usize;
-        let x_nd = xr.ndims.max(0) as usize;
-        let (r_len, x_len) = (rr.ntuples as usize, xr.ntuples as usize);
-        let r_nm = rr.nmeas.max(0) as usize;
-        let x_nm = xr.nmeas.max(0) as usize;
-        let (r_dims, x_dims, r_count, x_count, mut r_owned, x_owned) = (
-            rollup_dims_from_c(rr),
-            rollup_dims_from_c(xr),
-            opt_slice_mut(rr.count, r_len),
-            opt_slice(xr.count, x_len),
-            copy_meas_from_c(MeasColsSrc { nmeas: r_nm, len: r_len, nn: &rr.nn, sum: &rr.sum, sumf: &rr.sumf }),
-            copy_meas_from_c(MeasColsSrc { nmeas: x_nm, len: x_len, nn: &xr.nn, sum: &xr.sum, sumf: &xr.sumf }),
-        );
-        let mut r_views = meas_views_mut(&mut r_owned);
-        let x_views = meas_views_ref(&x_owned);
-        let mut r_view = RollupViewMut {
-            dim_ids: &rr.dim[..r_nd],
-            dims: &r_dims,
-            count: r_count,
-            meas_ids: &rr.meas[..r_nm],
-            meas: &mut r_views,
-        };
-        let x_view = RollupView {
-            dim_ids: &xr.dim[..x_nd],
-            dims: &x_dims,
-            count: x_count,
-            meas_ids: &xr.meas[..x_nm],
-            meas: &x_views,
-        };
-        let Some(bad) = rollup_subtract_tuples(&mut r_view, &x_view) else {
-            return false;
-        };
-        let targets = MeasTargets {
-            nmeas: &mut rr.nmeas,
-            meas: &mut rr.meas,
-            nn: &mut rr.nn,
-            sum: &mut rr.sum,
-            sumf: &mut rr.sumf,
-            min: &mut rr.min,
-            max: &mut rr.max,
-            minf: Some(&mut rr.minf),
-            maxf: Some(&mut rr.maxf),
-        };
-        write_back_and_drop(targets, &bad, &r_owned, r_len);
-        true
+fn rollup_measures(rr: &DecodedRollup<'_>) -> Option<Vec<OwnedMergeMeas>> {
+    (0..rr.nmeas as usize)
+        .map(|m| {
+            Some(OwnedMergeMeas {
+                nn: rr.nn[m].as_deref()?.to_vec(),
+                sum: rr.sum[m].as_ref().map(|s| s.iter().map(|w| w.to_i128()).collect()),
+                sumf: rr.sumf[m].as_ref().map(|s| s.to_vec()),
+            })
+        })
+        .collect()
+}
+pub(crate) fn sift_rs_col_rollup_subtract(rr: &mut DecodedRollup<'_>, xr: &DecodedRollup<'_>) -> bool {
+    let (Some(mut r_owned), Some(x_owned)) = (rollup_measures(rr), rollup_measures(xr)) else { return false };
+    let r_count = core::mem::take(&mut rr.count);
+    let (Some(dims), Some(xdims)) = (rollup_dims(rr), rollup_dims(xr)) else {
+        rr.count = r_count;
+        return false;
+    };
+    let mut r_view = RollupViewMut {
+        dim_ids: &rr.dim[..rr.ndims as usize],
+        dims: &dims,
+        count: r_count,
+        meas_ids: &rr.meas[..rr.nmeas as usize],
+        meas: &mut meas_views_mut(&mut r_owned),
+    };
+    let x_view = RollupView {
+        dim_ids: &xr.dim[..xr.ndims as usize],
+        dims: &xdims,
+        count: xr.count,
+        meas_ids: &xr.meas[..xr.nmeas as usize],
+        meas: &meas_views_ref(&x_owned),
+    };
+    let result = rollup_subtract_tuples(&mut r_view, &x_view);
+    rr.count = r_count;
+    let Some(bad) = result else {
+        return false;
+    };
+    let mut to = 0;
+    for (m, values) in r_owned.iter().enumerate() {
+        if bad[m] {
+            continue;
+        }
+        let Some(nn) = &mut rr.nn[m] else { return false };
+        nn.copy_from_slice(&values.nn);
+        if let (Some(dst), Some(src)) = (&mut rr.sum[m], &values.sum) {
+            for (d, &v) in dst.iter_mut().zip(src) {
+                *d = SiftW128C::from_i128(v);
+            }
+        }
+        if let (Some(dst), Some(src)) = (&mut rr.sumf[m], &values.sumf) {
+            dst.copy_from_slice(src);
+        }
+        rr.meas[to] = rr.meas[m];
+        rr.nn.swap(to, m);
+        rr.sum.swap(to, m);
+        rr.sumf.swap(to, m);
+        rr.min[to] = None;
+        rr.max[to] = None;
+        rr.minf[to] = None;
+        rr.maxf[to] = None;
+        to += 1;
     }
+    rr.nmeas = to as c_int;
+    true
 }
 pub use sift_f1_store::root_c_logic_exports_wire_types::{RollupDoneC, RollupReqC};
 pub(crate) fn sift_rs_col_rollup_is_done(done: &[RollupDoneC], index: u32, seg_gen: u64, hash: u32) -> bool {

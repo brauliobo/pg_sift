@@ -18,12 +18,13 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::list_has_str;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_pair, opt_cstr, pstrdup};
+use crate::root::pg_callbacks::{list_pair, opt_cstr};
 use crate::root::rel_cache::leaf_cache_entry;
 use core::ffi::c_char;
 use core::ptr::{self, NonNull};
 use sift_abi::{HostPlannerInfo, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
@@ -71,12 +72,18 @@ unsafe fn group_equality<'a>(
         }
         let (a0, a1) = list_pair(ci.args());
         unsafe {
-            if !sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::equal(a0.cast(), gvar.as_ptr().cast()))? {
+            if !sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::server::equal(a0.as_ptr().cast(), gvar.as_ptr().cast())
+            })? {
                 continue;
             }
-            if sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(a1.cast()))? == gvtype
-                && !sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::contain_vars_of_level(a1.cast(), 0))?
-                && !sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::contain_volatile_functions(a1.cast()))?
+            if sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(a1.as_ptr().cast()))? == gvtype
+                && !sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_base::pg::externs::contain_vars_of_level(a1.as_ptr().cast(), 0)
+                })?
+                && !sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_base::pg::server::contain_volatile_functions(a1.as_ptr().cast())
+                })?
             {
                 return Ok(Some(ri));
             }
@@ -100,7 +107,7 @@ impl Paths<'_> {
         keys: PgListRef<'_, Node>,
         dir: i32,
     ) -> Result<(), SiftError> {
-        let root = ptr::from_ref(self.root).cast_mut();
+        let root = self.root.as_ptr();
         let clauses = clauses.map_or(ptr::null_mut(), |n| n.as_ptr()).cast();
         let (index, keys) = (index.as_ptr().cast(), keys.as_ptr().cast());
         let (none, outer) = (ptr::null_mut(), ptr::null_mut());
@@ -138,7 +145,7 @@ impl Paths<'_> {
                 Some(eq) => PgRef::from_raw(pg::create_path(eq.as_ptr().cast())?.cast::<Node>()),
                 None => None,
             };
-            let root = ptr::from_ref(self.root).cast_mut();
+            let root = self.root.as_ptr();
             let relids = self.plan.relids.as_ptr().cast();
             let mut pair_index = None;
             for (dir, strategy) in [(1, BT_LESS), (-1, BT_GREATER)] {
@@ -204,7 +211,7 @@ impl Paths<'_> {
             let name = c"sift_ordered_scan".as_ptr().cast();
             let ordered = PgRef::from_raw(pg::copy_index(index.node.as_ptr().cast(), name)?.cast::<Node>());
             let ordered = ordered.ok_or_else(|| SiftError::invariant("an index was not copied"))?;
-            let root = ptr::from_ref(self.root).cast_mut();
+            let root = self.root.as_ptr();
             for (dir, strategy) in [(1, BT_LESS), (-1, BT_GREATER)] {
                 let opno = pg::get_opfamily_member(opfamily, vtype, strategy)?;
                 if opno == 0 {
@@ -232,7 +239,7 @@ unsafe fn ordered_var<'a>(index: &PlanIndex<'a>, at: usize) -> Option<(PgRef<'a,
 unsafe fn add_ordered_paths_pg_try(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let plan = hook_rel(rel);
-        let root_ptr = ptr::from_ref(root).cast_mut();
+        let root_ptr = root.as_ptr();
         if pg::planner_rt_fetch(plan.relid, root_ptr).1 || !pg::has_useful_pathkeys(root_ptr, rel.as_ptr().cast())? {
             return Ok(());
         }
@@ -263,7 +270,7 @@ unsafe fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
 unsafe fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     let env = cost_env();
     let plan = unsafe { hook_rel(rel) };
-    let root_ptr = ptr::from_ref(root).cast_mut();
+    let root_ptr = root.as_ptr();
     let mut added = Vec::new();
     for p in plan.paths.iter().flatten() {
         if node_inspect(Some(p)).0 != TAG_INDEX_PATH {
@@ -341,14 +348,13 @@ unsafe fn point_lookup_qual(
         return Ok(false);
     }
     let (mut l, mut r) = list_pair(qi.args());
-    let node = |n: *mut sift_abi::PgNode| unsafe { PgRef::<Node>::from_raw(n.cast()) };
-    let kind = |n| node_inspect(node(n)).0;
+    let kind = |n| node_inspect(n).0;
     if tag == TAG_OPER_EXPR && kind(r) == TAG_VAR && kind(l) == TAG_CONST {
         core::mem::swap(&mut l, &mut r);
     }
-    l = unsafe { sift_pg_base::pg::ast::strip_relabel(l.cast()).cast() };
-    let li = node_inspect(node(l));
-    let ri = node_inspect(node(r));
+    l = unsafe { PgRef::from_raw(sift_pg_base::pg::ast::strip_relabel(l.as_ptr().cast()).cast()) };
+    let li = node_inspect(l);
+    let ri = node_inspect(r);
     if li.0 != TAG_VAR || ri.0 != TAG_CONST {
         return Ok(false);
     }
@@ -392,8 +398,14 @@ unsafe fn point_lookup_only(
             return Ok(false);
         }
         let idx = OpenRel::<IndexRel>::open(index.oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-        let tid_cols = pstrdup(opt_cstr(&idx, 1).unwrap_or_default())?;
-        let ord_cols = pstrdup(opt_cstr(&idx, 11).unwrap_or_default())?;
+        let tid_cols = sift_pg_base::pg::pstrdup_bytes_in_checked(
+            core::ptr::null_mut(),
+            (opt_cstr(&idx, 1).unwrap_or_default()).to_bytes(),
+        )?;
+        let ord_cols = sift_pg_base::pg::pstrdup_bytes_in_checked(
+            core::ptr::null_mut(),
+            (opt_cstr(&idx, 11).unwrap_or_default()).to_bytes(),
+        )?;
         let _ = pg::invalidate(idx.as_ptr().cast());
         let columns = [tid_cols, ord_cols].map(|p| sift_pg_base::guard::cstr_or_empty(p));
         let whole = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr());
@@ -407,7 +419,7 @@ unsafe fn point_lookup_only(
                 sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(ptr::null_mut(), whole.cast()))?;
             PgListRef::from_raw(list.cast())
         };
-        let heapid = pg::planner_rt_fetch(rel.relid, ptr::from_ref(root).cast_mut()).0;
+        let heapid = pg::planner_rt_fetch(rel.relid, root.as_ptr()).0;
         for qual in quals.iter().flatten() {
             if !point_lookup_qual(qual, index, rel, heapid, columns)? {
                 return Ok(false);
@@ -443,7 +455,7 @@ unsafe fn plain_index_for_rows_only(
     if engine != SIFT_FORMAT2_MAJOR as u32 || !env.enable_agg || !agg_query || query.subquery_or_rls {
         return Ok(());
     }
-    let root_ptr = ptr::from_ref(root).cast_mut();
+    let root_ptr = root.as_ptr();
     let quals = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
     let join = query.join.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
     let raises = |node| unsafe { pg::agg_unplanned_node_may_raise(node) };

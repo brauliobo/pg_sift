@@ -18,7 +18,7 @@ use crate::seg::segment::Segment;
 use crate::seg::{SEGMENT_PAGE_PAYLOAD_BYTES, SIFT_COL_PAD, SIFT_SEG_NET, payload_bytes, seg_corrupt};
 use crate::table::col::api::SIFT_COLS_VAR;
 use crate::table::col::gorder::StringInfoDataC;
-use crate::table::col::runs::SiftCPaggColC;
+use crate::table::col::runs::PaggColumn;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -190,29 +190,17 @@ pub(crate) unsafe fn net_unit(
         let mut dead = Vec::with_capacity((ndead as usize) + 1);
         dead.extend(crate::seg::dead::dead_ordinals(live, r.nrows as usize).take(ndead as usize));
         dead.push(r.nrows);
-        let mut pcol = vec![
-            SiftCPaggColC {
-                key: ptr::null(),
-                nulls: ptr::null(),
-                ovf: ptr::null(),
-                n: 0,
-                ready: false,
-                ranged: false,
-                lo: 0,
-                hi: 0,
-            };
-            ncols
-        ];
-        let mut val_vecs: Vec<Vec<i64>> = Vec::with_capacity(ncols);
-        let mut null_vecs: Vec<Vec<u64>> = Vec::with_capacity(ncols);
-        for (c, def) in seg.columns().iter().enumerate() {
+        let mut pcol = vec![PaggColumn::default(); ncols];
+        let mut val_vecs = vec![Vec::new(); ncols];
+        let mut null_vecs = vec![Vec::new(); ncols];
+        for (c, ((def, vals), nulls_vec)) in seg.columns().iter().zip(&mut val_vecs).zip(&mut null_vecs).enumerate() {
             let chunk = unit_chunk(&v, c)?;
             if chunk.is_some_and(|chunk| !chunk.ovf.is_empty() || chunk.n != r.nrows) {
                 return Ok(false);
             }
-            let mut vals = vec![0i64; r.nrows as usize + SIFT_COL_PAD / 8];
+            vals.resize(r.nrows as usize + SIFT_COL_PAD / 8, 0i64);
             if let Some(chunk) = chunk {
-                chunk.keys_into(&CAbiHost, &mut vals)?;
+                chunk.keys_into(&CAbiHost, vals)?;
             }
             let is_null = |row: u32| chunk.is_none_or(|chunk| chunk.nulls.get(row));
             let (mut k, mut prev) = (0usize, 0usize);
@@ -225,8 +213,7 @@ pub(crate) unsafe fn net_unit(
                 k += span;
                 prev = du + 1;
             }
-            let mut nulls_vec = Vec::new();
-            let nulls_ptr = if chunk.is_none_or(|chunk| !chunk.nulls.is_empty()) {
+            let nulls = if chunk.is_none_or(|chunk| !chunk.nulls.is_empty()) {
                 let nw = mask_words(nl as usize);
                 nulls_vec.resize(nw + 1, 0u64);
                 let live_sl = &live[..mask_words(r.nrows as usize)];
@@ -240,32 +227,18 @@ pub(crate) unsafe fn net_unit(
                         kk += 1;
                     }
                 }
-                if nulls_vec[..nw].iter().any(|&word| word != 0) { nulls_vec.as_ptr() } else { ptr::null() }
+                nulls_vec[..nw].iter().any(|&word| word != 0).then_some(nulls_vec.as_slice())
             } else {
-                ptr::null()
+                None
             };
             let ready = def.store != SIFT_COLS_VAR && chunk.is_none_or(|chunk| chunk.enc != SIFT_COLENC_ISTR);
-            let mut pc = SiftCPaggColC {
-                key: vals.as_ptr(),
-                nulls: nulls_ptr,
-                ovf: ptr::null(),
-                n: nl,
-                ready,
-                ranged: false,
-                lo: 0,
-                hi: 0,
-            };
+            let mut pc =
+                PaggColumn { keys: &vals[..nl as usize], nulls, ovf: None, n: nl, ready, ranged: false, lo: 0, hi: 0 };
             let orig = unit_agg(seg, c as i32, u)?;
             if !ready {
                 agg[c] = SiftCAggC { nvals: u32::MAX, ..Default::default() };
             } else {
-                let z = zone_keys_inner(
-                    &vals[..nl as usize],
-                    (!nulls_ptr.is_null()).then_some(nulls_vec.as_slice()),
-                    None,
-                    nl,
-                    def.store,
-                );
+                let z = zone_keys_inner(&vals[..nl as usize], nulls, None, nl, def.store);
                 pc.ranged = z.nvals > z.nnull;
                 pc.lo = z.min;
                 pc.hi = z.max;
@@ -288,8 +261,6 @@ pub(crate) unsafe fn net_unit(
                 }
             }
             pcol[c] = pc;
-            val_vecs.push(vals);
-            null_vecs.push(nulls_vec);
         }
         let built = sift_cpagg_cube_like(
             seg.schema.as_ref().map(F1SchemaView::from_ref),
@@ -301,8 +272,6 @@ pub(crate) unsafe fn net_unit(
             &mut *ptr::from_mut(cube).cast(),
             Some(&mut *ptr::from_mut(ecube).cast()),
         );
-        drop(val_vecs);
-        drop(null_vecs);
         built
     }
 }

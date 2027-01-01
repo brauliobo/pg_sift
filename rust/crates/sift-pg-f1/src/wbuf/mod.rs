@@ -146,7 +146,6 @@ const _: () = assert!(size_of::<SiftColRecHeadC>() == 12);
 const _: () = assert!(size_of::<SiftLanePageHeadC>() == 8);
 const _: () = assert!(size_of::<SiftColPageHeadC>() == 24);
 const _: () = assert!(core::mem::offset_of!(SiftColPageHeadC, kmin) == 8);
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WbufKeyC {
     pub leaf: c_int,
@@ -164,7 +163,6 @@ pub struct RefRowC {
     pub len: usize,
     pub live: bool,
     pub gone: bool,
-    pub got: bool,
 }
 pub use crate::table::col::gorder::StringInfoDataC;
 pub use crate::table::col::live::SiftSegEntryC;
@@ -215,7 +213,7 @@ pub struct SiftCWbufReaderC {
     pub(crate) index: NonNull<HostRel>,
     pub(crate) entry: SiftSegEntryC,
     schema: NonNull<SiftColSchema>,
-    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) mcxt: Option<NonNull<HostMemCtx>>,
     pub(crate) hs: usize,
     pub(crate) keys: Option<SiftCWbufKeysC>,
     pub(crate) prev_spans: bool,
@@ -234,7 +232,7 @@ pub struct SiftCWbufReaderC {
     pub(crate) refpay: StringInfoDataC,
     pub(crate) joined: Vec<u8>,
     pub(crate) val: Vec<SiftColValueC>,
-    pub(crate) elem: Vec<*mut SiftColValueC>,
+    pub(crate) elem: Vec<Option<NonNull<SiftColValueC>>>,
     pub(crate) evals: Vec<SiftColValueC>,
 }
 impl Drop for SiftCWbufReaderC {
@@ -266,7 +264,7 @@ impl SiftCWbufReaderC {
             index: NonNull::from(index),
             entry,
             schema: NonNull::from(schema),
-            mcxt: mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
+            mcxt: mcxt.map(NonNull::from),
             hs: wbuf_hs(u16::from(entry.format)),
             keys: None,
             prev_spans: false,
@@ -285,7 +283,7 @@ impl SiftCWbufReaderC {
             refpay: StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 },
             joined: Vec::new(),
             val: vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols],
-            elem: vec![ptr::null_mut(); ncols],
+            elem: vec![None; ncols],
             evals: Vec::new(),
         })
     }
@@ -326,16 +324,14 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
     (h.lane.flags & SIFT_WBUFPAGE_KEYS) == 0 || h.kmax < k.lo || h.kmin > k.hi
 }
 pub(crate) use crate::leaf::write_buffer_hooks::{
-    OwnedSortRec, OwnedTuplesort, PendingBatch, allocset_cache_try, arena_cv_broadcast, arena_cv_prepare,
-    arena_cv_sleep_try, arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap,
-    arena_slot_alive_try, arena_spin_acquire, arena_spin_release, cache_commit_try, cache_create_context_try,
-    cache_register_lookup, cache_register_sets, cbatch_add_try, cbatch_create_try, cbatch_mark_dead_try,
-    cbatch_reset_try, col_tag_valid, db_exists_try, def_has_kinds, flag_overflow_try, flag_ref_try,
-    gen_context_create_try, invalidate_plans_try, lane_bulkdelete_try, lane_extents_try, lane_flag_sealed_try,
-    lane_lock_tail_try, lane_npages_try, lane_refresh_try, lane_rotate_try, lane_seal_try, lane_verify_try,
-    mcxt_mem_allocated, my_database_id, my_proc_number, page_lsn, pend_check_slots_try, pend_page_room,
-    read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try, rel_needs_wal, rel_schema_and_hint, rel_set_hint,
-    rel_tablespace, rel_uses_local_bufs, relid_by_filenumber_try, reloid_exists_try, seal_limit_try,
-    shm_log_grow_refused, ts_diff_exceeds, wbuf_key_leaf_pg, wbuf_write_row_impl,
+    OwnedSortRec, OwnedTuplesort, allocset_cache_try, arena_gc_seal_try, arena_register_exit, arena_seg_map_try,
+    arena_seg_unmap, arena_slot_alive_try, cache_commit_try, cache_create_context_try, cache_register_lookup,
+    cache_register_sets, cbatch_add_try, cbatch_create_try, cbatch_mark_dead_try, cbatch_reset_try, col_tag_valid,
+    db_exists_try, def_has_kinds, flag_overflow_try, flag_ref_try, gen_context_create_try, invalidate_plans_try,
+    lane_bulkdelete_try, lane_extents_try, lane_flag_sealed_try, lane_lock_tail_try, lane_npages_try, lane_refresh_try,
+    lane_rotate_try, lane_seal_try, lane_verify_try, mcxt_mem_allocated, my_database_id, my_proc_number, page_lsn,
+    pend_check_slots_try, pend_page_room, read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try, rel_needs_wal,
+    rel_schema_and_hint, rel_set_hint, rel_tablespace, rel_uses_local_bufs, relid_by_filenumber_try, reloid_exists_try,
+    seal_limit_try, shm_log_grow_refused, ts_diff_exceeds, wbuf_key_leaf_pg, wbuf_write_row_impl, write_pieces,
 };
 pub use crate::store::eng_tbl::wbuf_xst_of;

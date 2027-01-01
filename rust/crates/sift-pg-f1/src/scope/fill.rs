@@ -4,13 +4,16 @@ use crate::conn::pg::dispatch::{SiftConnProbeC, SiftConnProbeScanC};
 use crate::core::SiftColBatchC;
 use crate::scope::{SiftColFillC, SiftScopePairC, SiftScopeStampsC};
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{ManuallyDrop, size_of};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
+#[cfg(feature = "testing")]
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::frame::global as pg_global;
 use std::collections::HashMap;
 const PROBE_CACHE_DIVISOR: usize = 4;
 const SCOPE_SEEN_ENTRY_BYTES: usize = 48;
@@ -220,14 +223,14 @@ unsafe fn map_begin(
         Ok(ScopeMap { njournals: nj, stamp, fk_leaf, kma: srcs[0].kma, ids: Vec::new(), pairs, hops, d, v, g })
     }
 }
-fn alloc_fill(mcxt: &HostMemCtx, state: ScopeFillState) -> Result<*mut SiftScopeFillHeadC, SiftError> {
+fn alloc_fill(mcxt: &HostMemCtx, state: ScopeFillState) -> Result<&mut SiftScopeFillHeadC, SiftError> {
     unsafe {
         let head: *mut SiftScopeFillHeadC =
             (host_alloc(mcxt.as_ptr(), size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
         let (st_ptr, _) = crate::pg::mcxt::pg_own_box(mcxt.as_ptr(), state)?;
         sift_r3_scope_fill_init_hook(&mut *head);
         (*head).state = st_ptr.cast();
-        Ok(head)
+        Ok(&mut *head)
     }
 }
 pub(super) fn run_trim(p: &mut ScopeProbe) {
@@ -259,19 +262,15 @@ pub(super) unsafe fn run_answer(
     Ok((start, cnt))
 }
 /* ---------- FFI entrypoints ---------- */
-pub unsafe fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mut c_int) -> c_int {
+pub unsafe fn sift_scope_cut(r: &sift_abi::handles::SiftColRel, scope: c_int, cut: &mut [c_int]) -> c_int {
     let (mut s_leaf, mut t_leaf) = (0, -1);
-    // SAFETY: caller passes a live scope router and a 2-element `cut` buffer.
-    unsafe {
-        sift_r3_scope_cut_info(&*r.cast(), scope, &mut s_leaf, &mut t_leaf);
-        let out = crate::guard::opt_slice_mut(cut, 2);
-        out[0] = s_leaf;
-        if t_leaf >= 0 {
-            out[1] = t_leaf;
-            2
-        } else {
-            1
-        }
+    unsafe { sift_r3_scope_cut_info(r, scope, &mut s_leaf, &mut t_leaf) };
+    cut[0] = s_leaf;
+    if t_leaf >= 0 {
+        cut[1] = t_leaf;
+        2
+    } else {
+        1
     }
 }
 pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnStampC {
@@ -280,11 +279,11 @@ pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnS
     }
     if sift_abi::xid::xid_precedes(a.xmin, b.xmin) { a } else { b }
 }
-pub fn sift_rs_scope_fill_begin(
+pub fn sift_rs_scope_fill_begin<'a>(
     index: Option<&HostRel>,
-    mcxt: &HostMemCtx,
+    mcxt: &'a HostMemCtx,
     rows: u64,
-) -> Result<*mut SiftScopeFillHeadC, SiftError> {
+) -> Result<Option<&'a mut SiftScopeFillHeadC>, SiftError> {
     unsafe {
         let snap = sift_r3_scope_snap_begin()?;
         let mut n: c_int = 0;
@@ -295,7 +294,7 @@ pub fn sift_rs_scope_fill_begin(
 
         sift_r3_scope_open_all(index, mcxt, &snap, &mut n, &mut nsrc, &mut srcs, &mut stamps, &mut fk_leaves)?;
         if n == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut maps = Vec::with_capacity(n as usize);
         let mut probing = false;
@@ -311,7 +310,7 @@ pub fn sift_rs_scope_fill_begin(
             maps.push(m);
         }
         let kept_snap = if probing { Some(ManuallyDrop::new(snap)) } else { None };
-        alloc_fill(mcxt, ScopeFillState { snap: kept_snap, maps })
+        alloc_fill(mcxt, ScopeFillState { snap: kept_snap, maps }).map(Some)
     }
 }
 #[cfg(feature = "testing")]
@@ -345,44 +344,40 @@ pub unsafe fn sift_rs_scope_fill_begin_rel(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_scope_fill_carry(
+pub(crate) type ScopeCarry = [[SiftConnStampC; SIFT_SCOPE_JOURNALS]; SIFT_SCOPE_MAX];
+pub(crate) fn sift_rs_scope_fill_carry<'a>(
     index: &HostRel,
-    mcxt: &HostMemCtx,
-    stamps: *const [SiftConnStampC; SIFT_SCOPE_JOURNALS],
-    out: *mut *mut SiftScopeFillHeadC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let mut nj = [0; SIFT_SCOPE_MAX];
-            let n = sift_r3_scope_carry_info(index, &mut nj)?;
-            let mut maps = Vec::with_capacity(n as usize);
-            for (i, &nj_i) in nj.iter().enumerate().take(n as usize) {
-                let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                let c = nj_i as usize;
-                let src = &*stamps.add(i);
-                st[..c].copy_from_slice(&src[..c]);
-                maps.push(ScopeMap {
-                    njournals: c,
-                    stamp: st,
-                    fk_leaf: 0,
-                    kma: ptr::null_mut(),
-                    ids: Vec::new(),
-                    pairs: None,
-                    hops: false,
-                    d: None,
-                    v: None,
-                    g: None,
-                });
-            }
-            let head = alloc_fill(mcxt, ScopeFillState { snap: None, maps })?;
-            *out = head;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+    mcxt: &'a HostMemCtx,
+    stamps: &ScopeCarry,
+) -> Result<&'a mut SiftScopeFillHeadC, SiftError> {
+    let mut nj = [0; SIFT_SCOPE_MAX];
+    let n = sift_r3_scope_carry_info(index, &mut nj)?;
+    let mut maps = Vec::with_capacity(n as usize);
+    for (i, &nj_i) in nj.iter().enumerate().take(n as usize) {
+        let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+        let c = nj_i as usize;
+        let src = &stamps[i];
+        st[..c].copy_from_slice(&src[..c]);
+        maps.push(ScopeMap {
+            njournals: c,
+            stamp: st,
+            fk_leaf: 0,
+            kma: ptr::null_mut(),
+            ids: Vec::new(),
+            pairs: None,
+            hops: false,
+            d: None,
+            v: None,
+            g: None,
+        });
     }
+    alloc_fill(mcxt, ScopeFillState { snap: None, maps })
 }
 impl ScopeFillState {
+    fn scope_map(&self, scope: c_int) -> Result<&ScopeMap, SiftError> {
+        self.maps.get(scope as usize).ok_or_else(|| SiftError::invariant("unknown fill scope"))
+    }
+
     pub unsafe fn borrow(head: &SiftScopeFillHeadC) -> &Self {
         unsafe { &*head.state.cast::<Self>() }
     }
@@ -397,35 +392,49 @@ pub fn sift_scope_fill_stamps(st: &ScopeFillState, o: &mut SiftScopeStampsC) {
         o.stamp[s][..m.njournals].copy_from_slice(&m.stamp[..m.njournals]);
     }
 }
-pub unsafe fn sift_rs_scope_fill_end(f: *mut SiftScopeFillHeadC) -> Result<(), SiftError> {
-    // SAFETY: caller passes null or a live `SiftScopeFillHeadC`.
-    unsafe {
-        if let Some(head) = f.as_mut() {
-            let st = ScopeFillState::borrow_mut(head);
-            drop(st.snap.take().map(ManuallyDrop::into_inner));
-        }
+pub unsafe fn sift_rs_scope_fill_end(f: Option<&mut SiftScopeFillHeadC>) {
+    if let Some(head) = f {
+        let st = unsafe { ScopeFillState::borrow_mut(head) };
+        drop(st.snap.take().map(ManuallyDrop::into_inner));
     }
-    Ok(())
 }
 pub fn sift_scope_fill_fk_leaf(st: &ScopeFillState, scope: c_int) -> c_int {
     st.maps[scope as usize].fk_leaf
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_hook_journals(f: *const SiftScopeFillHeadC, scope: c_int) -> c_int {
     // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope` index.
-    unsafe { ScopeFillState::borrow(&*f) }.maps[scope as usize].njournals as i32
+    unsafe {
+        pg_global::result_out(0, |count| {
+            *count = ScopeFillState::borrow(&*f).scope_map(scope)?.njournals as i32;
+            Ok(())
+        })
+    }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_hook_stamp(
     f: *const SiftScopeFillHeadC,
     scope: c_int,
     journal: c_int,
 ) -> SiftConnStampC {
     // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope`/`journal` indexes.
-    unsafe { ScopeFillState::borrow(&*f) }.maps[scope as usize].stamp[journal as usize]
+    unsafe {
+        pg_global::result_out(SiftConnStampC::default(), |stamp| {
+            let map = ScopeFillState::borrow(&*f).scope_map(scope)?;
+            *stamp = *map.stamp.get(journal as usize).ok_or_else(|| SiftError::invariant("unknown fill journal"))?;
+            Ok(())
+        })
+    }
 }
-pub fn sift_scope_fill_hook(f: &mut SiftScopeFillHeadC, conn: *mut c_void, nconn: c_int) -> *mut SiftColFillC {
-    f.conn = conn;
+pub fn sift_scope_fill_hook<'a>(
+    f: &'a mut SiftScopeFillHeadC,
+    conn: Option<&mut SiftColFillC>,
+    nconn: c_int,
+) -> &'a mut SiftColFillC {
+    const { assert!(core::mem::offset_of!(SiftScopeFillHeadC, hook) == 0) };
+    f.conn = conn.map_or(ptr::null_mut(), |c| ptr::from_mut(c).cast());
     f.nconn = nconn;
-    &raw mut f.hook
+    &mut f.hook
 }
 pub unsafe fn sift_rs_scope_fill_member(
     st: &ScopeFillState,
@@ -437,36 +446,22 @@ pub unsafe fn sift_rs_scope_fill_member(
     // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope` index.
     unsafe { sift_r3_scope_fill_member_pg(PgRef::from_raw(st.maps[scope as usize].kma), ty, datum, out) }
 }
-pub unsafe fn sift_rs_scope_fill_members(
-    st: &mut ScopeFillState,
+pub unsafe fn sift_rs_scope_fill_members<'a>(
+    st: &'a mut ScopeFillState,
     scope: c_int,
-    b: &SiftColBatchC,
-    out: &mut *const i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller passes a live `SiftScopeFillHeadC`, `SiftColBatchC`, and output pointer.
+    b: &'a SiftColBatchC,
+) -> Result<&'a [i64], SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let m = &mut st.maps[scope as usize];
-            let leaf = m.fk_leaf as usize;
-            let col = &*b.col.add(leaf);
-            let Some(kma) = m.kma.as_mut() else {
-                *out = col.key;
-                return Ok(());
-            };
-            let nrows = b.nrows as usize;
-            if m.ids.len() < nrows {
-                m.ids.resize(nrows, 0);
-            }
-            crate::host::sift_keymap_batch_codes(
-                kma,
-                &**b.dict.add(leaf),
-                crate::guard::opt_slice(col.key, nrows),
-                col.nulls.words(b.nrows),
-                &mut m.ids[..nrows],
-            )?;
-            *out = m.ids.as_ptr();
-            Ok(())
-        })
+        let m = &mut st.maps[scope as usize];
+        let leaf = m.fk_leaf as usize;
+        let col = &*b.col.add(leaf);
+        let nrows = b.nrows as usize;
+        let keys = crate::guard::opt_slice(col.key, nrows);
+        let Some(kma) = m.kma.as_mut() else {
+            return Ok(keys);
+        };
+        m.ids.resize(nrows, 0);
+        crate::host::sift_keymap_batch_codes(kma, &**b.dict.add(leaf), keys, col.nulls.words(b.nrows), &mut m.ids)?;
+        Ok(&m.ids)
     }
 }

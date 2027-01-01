@@ -289,13 +289,6 @@ SiftStatus sift_vis_host_heap_filter_page(SiftVis *v, uint32 blk, int32 buf_in, 
 	SIFT_HOST_CATCH();
 	return st;
 }
-SiftStatus sift_vis_host_tid_test(uint32 blk, uint16 off, SiftTidTest test, void *arg, bool *out_vis, SiftErrBuf *err) {
-	CORE_TRY(err, {
-		ItemPointerData tid;
-		ItemPointerSet(&tid, blk, off);
-		*out_vis = test(arg, &tid);
-	});
-}
 SiftStatus sift_vis_host_fetch_tuple(void *fetch, void *tid, void *snapshot, void *slot, bool *out_ok, SiftErrBuf *err) {
 	CORE_TRY(err, {
 		bool again = false, dead;

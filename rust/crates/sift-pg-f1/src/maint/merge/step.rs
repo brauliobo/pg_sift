@@ -2,8 +2,8 @@ use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::maint::merge::dispatch as merge;
 use crate::maint::merge::driver::{
-    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free, dir_read,
-    merge_switch_impl, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl, read_env, scope_merge_step_impl,
+    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, merge_switch_impl, par_bytes,
+    pass_limit, pick_merge_impl, pick_rewrite_impl, read_env, scope_merge_step_impl,
 };
 use crate::maint::merge::exec::merge_segments_simple;
 use crate::maint::merge::orch::maint_roll_merge;
@@ -16,45 +16,26 @@ use crate::maint::{
 };
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::PgMemCtx;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
     loop {
-        let sc = merge::begin_step()?;
-        let _step_cx = unsafe { PgMemCtx::from_owned(sc.context.cast::<HostMemCtx>()) };
-        let _step_guard = sc.guard;
-        let (again, res) = unsafe {
+        let step = merge::allocate_context(c"sift col maint step")?;
+        let _step_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(step.mcxt().as_ptr()) };
+        let (again, res) = {
             sift_rs_col_adopt_partitions(index)?;
             let env = read_env(index)?;
-            let (snap, segs, mut nsegs, _) = dir_read(index, false)?;
-            let mut sel = vec![SiftSegEntry::default(); nsegs.max(1) as usize];
+            let mut dir = crate::store::ops::Directory::read(index)?;
+            let mut sel = vec![SiftSegEntry::default(); dir.columns().len().max(1)];
             let (mut cut, mut paced) = (false, false);
-            let mut rs: RollStepC = FromZeros::new_zeroed();
-            let (nimm, kept) =
-                sift_rs_maint_merge_filter_snap(sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize), force);
-            nsegs = kept;
-            (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs = nsegs;
+            let mut rs = RollStepC::default();
+            let (nimm, kept) = sift_rs_maint_merge_filter_snap(merge::columns_mut(&mut dir), force);
+            dir.header_mut().nsegs = kept;
             let mut n = if goal == MERGE_GOAL_REWRITE {
-                let snap_ref = sift_pg_base::pg::borrow::PgRef::from_raw(snap.cast())
-                    .ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
-                pick_rewrite_impl(
-                    index,
-                    snap_ref,
-                    opt_slice(segs, nsegs.max(0) as usize),
-                    &env,
-                    &mut sel,
-                    &mut cut,
-                    &mut paced,
-                    &mut rs,
-                )?
+                pick_rewrite_impl(index, &dir, dir.columns(), &env, &mut sel, &mut cut, &mut paced, &mut rs)?
             } else {
-                let snap_ref = sift_pg_base::pg::borrow::PgRef::from_raw(snap.cast())
-                    .ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
-                pick_merge_impl(index, snap_ref, opt_slice(segs, nsegs.max(0) as usize), force, &env, &mut sel)?
+                pick_merge_impl(index, &mut dir, force, &env, &mut sel)?
             };
             let bounded = goal != MERGE_GOAL_REWRITE && MAINT_FORCE_BOUNDED.load(Ordering::Relaxed);
             if paced && n > 0 {
@@ -69,11 +50,8 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
             if goal != MERGE_GOAL_REWRITE {
                 cut = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
             }
-            let all: Vec<SiftSegEntry> = opt_slice(segs, nsegs.max(0) as usize)
-                .iter()
-                .copied()
-                .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
-                .collect();
+            let all: Vec<SiftSegEntry> =
+                dir.columns().iter().copied().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).collect();
             let mut skip_busy = false;
             if n > 0
                 && goal == MERGE_GOAL_REWRITE
@@ -87,7 +65,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                     merge::redecide(index, false)?;
                 }
             }
-            dir_free(sift_pg_base::pg::borrow::PgRef::from_raw(snap.cast()));
+            drop(dir);
             let (mut again, mut res) = (false, SIFT_STEP_IDLE);
             if !skip_busy {
                 if n > 0 {

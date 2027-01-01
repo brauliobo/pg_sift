@@ -226,17 +226,6 @@ impl Default for CSiftAggKey {
         Self { expr: core::ptr::null(), opno: 0, collid: 0, null_safe: false }
     }
 }
-/// C-ABI mirror of `SiftTblScanState` (`src/table/f1/ffi.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTblScanState {
-    pub st: *mut c_void,
-    pub wbuf: *mut c_void,
-    pub nwbuf: c_int,
-    pub _pad: u32,
-    pub vers: *mut c_void,
-    pub snapshot: *mut sift_abi::HostSnap,
-}
 /// C-ABI mirror of `SiftStrCell` (`src/core/scan_types.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

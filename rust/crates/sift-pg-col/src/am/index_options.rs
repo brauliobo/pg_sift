@@ -13,8 +13,8 @@ pub use crate::am::relation_schema::{
     sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
 };
 use crate::host::f1::{
-    sift_col_returns_str, sift_conn_parse, sift_cpagg_auto_list, sift_cpagg_calendar_syntax, sift_cpagg_leaf_list,
-    sift_cpagg_rollup_syntax, sift_cpagg_rows_syntax, sift_cpagg_syntax,
+    sift_col_returns_str, sift_conn_parse, sift_cpagg_auto_list, sift_cpagg_calendar_syntax, sift_cpagg_rollup_syntax,
+    sift_cpagg_rows_syntax, sift_cpagg_syntax,
 };
 use crate::host::f2::{sift_preagg_buckets_parse, sift_preagg_decl_parse};
 use crate::host::f2_store::{sift_epoch_parse, sift_rs_shred_spec_parse};
@@ -138,6 +138,12 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
     unsafe {
         let v = text.map_or(ptr::null(), CStr::as_ptr);
         let mut e: *const c_char = ptr::null();
+        let syntax = |result: Result<(), String>| -> Result<*const c_char, SiftError> {
+            match result {
+                Ok(()) => Ok(ptr::null()),
+                Err(msg) => Ok(sift_pg_base::pg::gateway::pstrdup_checked(&msg)?),
+            }
+        };
         match validator_id {
             1 => e = sift_cc_policy_validate_list(v),
             2 => e = sift_cset_keys_syntax(v),
@@ -145,17 +151,17 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
                 let mut off = false;
                 if !sift_preagg_decl_parse(v, ptr::null(), false, &mut decl, &mut off).is_null() {
-                    e = sift_cpagg_syntax(sift_pg_base::guard::opt_cstr(v));
+                    e = syntax(sift_cpagg_syntax(sift_pg_base::guard::opt_cstr(v)))?;
                 }
             }
-            4 | 6 => e = sift_cpagg_rollup_syntax(sift_pg_base::guard::opt_cstr(v)),
-            5 | 7 => e = sift_cpagg_rows_syntax(sift_pg_base::guard::opt_cstr(v)),
-            8 => e = sift_cpagg_calendar_syntax(sift_pg_base::guard::opt_cstr(v)),
+            4 | 6 => e = syntax(sift_cpagg_rollup_syntax(sift_pg_base::guard::opt_cstr(v)))?,
+            5 | 7 => e = syntax(sift_cpagg_rows_syntax(sift_pg_base::guard::opt_cstr(v)))?,
+            8 => e = syntax(sift_cpagg_calendar_syntax(sift_pg_base::guard::opt_cstr(v)))?,
             10 | 12 => {
                 e = sift_crun_syntax(sift_cpagg_auto_list(text).0.as_ptr());
             }
             11 => e = sift_cgord_layout_parse(v, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()),
-            13 => e = sift_cpagg_leaf_list(v, ptr::null(), ptr::null(), ptr::null_mut(), None, ptr::null()),
+            13 => e = sift_crun_syntax(v),
             14 => {
                 let mut cols = [<CSiftKllSpecCol as FromZeros>::new_zeroed(); 2 * SIFT_KLL_COLUMNS_PER_PART];
                 let mut n = 0u32;

@@ -1,11 +1,9 @@
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
 use crate::abi::ws::SiftSrcRollupNeedC;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcVecC};
-use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_reset;
 use crate::core::store_card::SiftSrcLeafC;
-use crate::dml::c_prims::CSiftColVisibility;
 use crate::dml::reader_exec::TblPartRs;
 use crate::guard::call_host;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major};
@@ -15,14 +13,14 @@ use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_src_leaf_stats, src_def_leaf_impl};
 use crate::reader::unit::{f1_unit_head_impl, f1_unit_hist_impl, f1_unit_rollup_impl, f1_unit_rows_impl};
 use crate::root::cluster::sift_rs_col_zone_point;
+use crate::scan::SiftColVisibilityC;
 use crate::scan::read::SiftColUnitIndexC;
 use crate::scan::read::ops::{
     sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows, sift_rs_col_row_tids,
     sift_rs_col_tids, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index,
 };
 use crate::scan::source::ops::{
-    SiftRsColBeginZonesArgs, add_batch, sift_col_drop_batches, sift_rs_col_begin_zones, sift_rs_col_close,
-    sift_rs_col_next, sift_rs_col_sel_all,
+    add_batch, sift_col_drop_batches, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next, sift_rs_col_sel_all,
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_live as seg_live, cseg_open_impl};
@@ -59,13 +57,8 @@ use sift_pg_col::host::types::SiftColSegmentC;
 
 /// The reader or group scan owns the source in its context. Closing parks its scan state.
 pub(super) struct F1Source<'a> {
-    raw: ptr::NonNull<SiftColSourceC>,
+    pub(super) raw: ptr::NonNull<SiftColSourceC>,
     scope: core::marker::PhantomData<(&'a HostRel, &'a HostMemCtx)>,
-}
-impl F1Source<'_> {
-    pub(super) fn as_ptr(&self) -> *mut SiftColSourceC {
-        self.raw.as_ptr()
-    }
 }
 fn checked_words<T>(bits: &mut [T], rows: u32) -> Result<&mut [T], SiftError> {
     bits.get_mut(..mask_words(rows as usize)).ok_or_else(|| SiftError::invariant("short bitmap"))
@@ -136,31 +129,27 @@ stor_fns! {
         format: i64, wt: &sift_abi::HostWriteTarget => ptr::from_ref(wt).cast_mut(), schema: &SiftColSchema,
         pol: &[crate::table::col::dict_ser::SiftCcPolicyC], parent: &HostMemCtx, seg_gen: u64,
         budget: usize,
-    ) -> *mut ColSegWriter => {
-        if pol.len() != schema.ncols() {
-            return Err(SiftError::invariant("one policy per column required"));
-        }
-        sift_rs_colw_begin(wt.cast(), seg_gen, schema, pol.as_ptr(), format as c_int, parent, budget).map(ptr::from_mut)
+    ) -> ptr::NonNull<ColSegWriter> => {
+        sift_rs_colw_begin(wt.as_ref(), seg_gen, schema, Some(pol), format as c_int, parent, budget).map(ptr::NonNull::from)
     };
     pub(super) colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> () => sift_rs_colw_add(w, b);
     pub(super) colw_finish(w: &mut ColSegWriter, entry: &mut CSiftSegEntry) -> () =>
         sift_rs_colw_finish(w, &mut *ptr::from_mut(entry).cast());
     pub(super) cseg_open(
         relation: &HostRel, entry: &CSiftSegEntry, context: Option<&HostMemCtx>,
-    ) -> *mut SiftColSegmentC => {
-        cseg_open_impl(relation, &*ptr::from_ref(entry).cast(), context.unwrap_or_else(|| sift_pg_base::pg::context(mcxt_current()))).map(|seg| core::ptr::from_ref(seg.record()).cast_mut())
+    ) -> ptr::NonNull<SiftColSegmentC> => {
+        cseg_open_impl(relation, &*ptr::from_ref(entry).cast(), context.unwrap_or_else(|| sift_pg_base::pg::context(mcxt_current()))).map(|seg| ptr::NonNull::from(seg.record()))
     };
     pub(super) col_open_table<'a>(
         rel: &'a HostRel, schema: &'a SiftColSchema,
         dir: &'a SiftDirSnapshotC,
-        layouts: &[Option<&SiftColSchema>], vis: &CSiftColVisibility,
+        layouts: &[Option<&SiftColSchema>], vis: &SiftColVisibilityC,
         mcxt: &'a HostMemCtx, heap_sbs: u64,
     ) -> F1Source<'a> => {
         let mut opened = None;
         call_host(|err| {
             let schema = &*ptr::from_ref(schema).cast();
             let layouts = &*(ptr::from_ref(layouts) as *const [_]);
-            let vis = &*ptr::from_ref(vis).cast();
             let dir = &*ptr::from_ref(dir).cast();
             open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs as u32, mcxt, &mut opened, err)
         })?;
@@ -168,24 +157,20 @@ stor_fns! {
             .map(|raw| F1Source { raw: raw.cast(), scope: core::marker::PhantomData })
             .ok_or_else(|| SiftError::invariant("missing column source"))
     };
-    pub(super) col_close(src: &F1Source<'_> => src.as_ptr()) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
-    pub(super) col_next(src: &F1Source<'_> => src.as_ptr(), unit: &mut SiftColUnitC) -> bool =>
-        host_out(false, |output, err| sift_rs_col_next(src.cast(), unit, output, err));
+    pub(super) col_close(src: &F1Source<'_> => src.raw.as_ptr()) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
+    pub(super) col_next(src: &F1Source<'_> => src.raw.as_ptr(), unit: &mut SiftColUnitC) -> bool =>
+        sift_rs_col_next(&mut *src.cast(), unit);
     pub(super) col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> () =>
-        call_host(|eb| sift_rs_col_sel_all(unit, sel, eb));
-    pub(super) col_tids(unit: &SiftColUnitC, sel: &SiftColSelC, tids: &mut [CItemPointerData]) -> () => {
-        if tids.len() < sel.count as usize {
-            return Err(SiftError::invariant("short TID buffer"));
-        }
-        call_host(|eb| sift_rs_col_tids(unit, sel, tids.as_mut_ptr(), eb))
-    };
+        sift_rs_col_sel_all(unit, sel);
+    pub(super) col_tids(unit: &SiftColUnitC, sel: &SiftColSelC, tids: &mut [CItemPointerData]) -> () =>
+        sift_rs_col_tids(unit, sel, tids);
     pub(super) col_unit_index<'a>(unit: &SiftColUnitC, context: &'a HostMemCtx) -> Option<&'a SiftColUnitIndexC> => {
         sift_rs_col_unit_index(unit,context)
     };
     pub(super) col_leaf_windowed(col: i64, unit: &SiftColUnitC) -> bool =>
         sift_rs_col_leaf_windowed(unit,col as c_int);
     pub(super) col_read(col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC) -> () =>
-        sift_pg_base::host_result!(sift_rs_col_read(unit, col as c_int, ptr::null(), vec));
+        sift_rs_col_read(unit, col as c_int, None, vec);
     pub(super) col_read_rows(
         col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC, cx: &HostMemCtx, lo: u64, m: u64,
     ) -> () => sift_rs_col_read_rows(unit,col as c_int,lo as u32,m as u32,vec,cx);
@@ -196,22 +181,12 @@ stor_fns! {
         sift_rs_col_unit_filter_inline_text(unit,col as c_int,op as c_int,c,negate!=0,bits)
     };
     pub(super) begin_filtered_zones(
-        src: &F1Source<'_> => src.as_ptr(), preds: &[crate::core::ctest::SiftColPredC],
+        src: &F1Source<'_> => src.raw.as_ptr(), preds: &[crate::core::ctest::SiftColPredC],
         zones: &[crate::core::src_zone::SiftColPruneC], sb_lo: u32, sb_hi: u32,
     ) -> () => {
-        call_host(|eb| {
-            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src: &mut *src.cast(),
-                preds: preds.as_ptr(),
-                npreds: preds.len() as c_int,
-                zones: zones.as_ptr(),
-                nzones: zones.len() as c_int,
-                sb_lo, sb_hi,
-                err: eb,
-            })
-        })
+        sift_rs_col_begin_zones(&mut *src.cast(), preds, zones, sb_lo, sb_hi)
     };
-    pub(super) col_add_batches(src: &F1Source<'_> => src.as_ptr(), batch: &SiftColBatchC) -> () =>
+    pub(super) col_add_batches(src: &F1Source<'_> => src.raw.as_ptr(), batch: &SiftColBatchC) -> () =>
         add_batch(&mut *src,batch);
     pub(super) col_row_tids(
         unit: &SiftColUnitC, a: &SiftSrcSelC<'_>, rows: &[u32], tids: &mut [CItemPointerData],
@@ -288,7 +263,7 @@ stor_fns! {
         sift_cbatch_reset(b, sb as u32);
         Ok(())
     };
-    pub(super) col_drop_batches(src: &F1Source<'_> => src.as_ptr(), sb_lo: u64, sb_hi: u64) -> () => {
+    pub(super) col_drop_batches(src: &F1Source<'_> => src.raw.as_ptr(), sb_lo: u64, sb_hi: u64) -> () => {
         sift_col_drop_batches(&mut *src, sb_lo as u32, sb_hi as u32);
         Ok(())
     };

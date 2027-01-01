@@ -2,8 +2,6 @@
 #define SIFT_TABLE_F1_FFI_H
 extern void (*const sift_vtbl_core_host_pg[])(void);
 extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
-extern void (*const sift_vtbl_f1_host_pg_testing[])(void);
 extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 extern void (*const sift_vtbl_runtime_host_pg[])(void);
 extern void (*const sift_vtbl_table_host_pg[])(void);
@@ -94,10 +92,8 @@ typedef struct SiftTblRel
 StaticAssertDecl(offsetof(SiftTblRel, tomb) == 56 && offsetof(SiftTblRel, opts) == 424, "rel_off of the Rust table code");
 extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
-extern BlockNumber sift_tbl_wbuf_page(Relation rel, SiftTblSeg *seg, uint32 idx);
-extern bool sift_tbl_load_vblock_in(Relation rel, SiftTblSeg *segs, int nsegs, BlockNumber vblock, Page copy, uint64 *gen, bool *held);
-#define sift_tbl_chains ((const SiftTombLog *(*)(Relation rel)) sift_vtbl_f1_host_pg[91])
-#define sift_tbl_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask)) sift_vtbl_f1_host_pg[92])
+extern const SiftTombLog *sift_tbl_chains(Relation rel);
+extern int sift_tbl_filter_page(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask);
 extern TableScanDesc sift_tbl_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key,
 										 ParallelTableScanDesc pscan, uint32 flags);
 extern void sift_tbl_scan_end(TableScanDesc scan);
@@ -136,7 +132,6 @@ typedef struct SiftTblLayout SiftTblLayout;
 typedef struct SiftTblGroupScan SiftTblGroupScan;
 extern void sift_tbl_slot_init(void);
 extern const TupleTableSlotOps *sift_tbl_slot_ops(void);
-extern const size_t *sift_f1_pg_off(void);
 extern void sift_tbl_net_refresh(Relation rel, SiftTblRel *st);
 extern PGDLLIMPORT int sift_tbl_max_segments;
 extern PGDLLIMPORT int sift_tbl_vblock_floor;
@@ -168,13 +163,13 @@ typedef struct SiftTblMaintain
 	BlockNumber blocks_before;
 	BlockNumber blocks_after;
 } SiftTblMaintain;
-#define sift_tbl_maintain ((void (*)(Relation rel, bool background, bool clear, SiftTblMaintain *r)) sift_vtbl_f1_host_pg[95])
+extern void sift_tbl_maintain(Relation rel, bool background, bool clear, SiftTblMaintain *r);
 extern void sift_tbl_f1_cost_init(void);
 extern bool sift_f1_tbl_owns(Oid relid);
 extern SiftF1Rel sift_f1_rel_open(Oid relid, bool is_table);
 extern void sift_f1_rel_close(const SiftF1Rel *r);
-#define sift_f1_tbl_layout ((SiftSrcLayout *(*)(Relation rel)) sift_vtbl_f1_host_pg[26])
-#define sift_f1_tbl_stats ((void (*)(Relation rel, SiftSrcStats *st)) sift_vtbl_f1_host_pg[27])
+extern SiftSrcLayout *sift_f1_tbl_layout(Relation rel);
+extern void sift_f1_tbl_stats(Relation rel, SiftSrcStats *st);
 typedef struct SiftTblScanSeg {
 	uint64 gen;
 	uint64 vbase;
@@ -306,11 +301,11 @@ extern SiftStatus sift_rs_col_hear_swap_xact(bool is_pre_commit, bool is_abort, 
 extern SiftStatus sift_rs_col_like_handed_pattern(const char *pat, int len, bool infix, char **out_pat, int *out_kind, SiftErrBuf *err);
 extern SiftStatus sift_rs_col_maint_sql(int which, void *fcinfo, Datum *out_d, SiftErrBuf *eb);
 extern SiftStatus sift_rs_col_offers_order(bool creating_ext, bool *out, SiftErrBuf *err);
-#define sift_rs_col_par_participants ((int (*)(double rows, int cols, bool point_dir, int maxp)) sift_vtbl_f1_host_pg[45])
+extern int sift_rs_col_par_participants(double rows, int cols, bool point_dir, int maxp);
 extern void sift_rs_col_plan_memo_reset(void *arg);
 extern void sift_rs_col_ric_clear(void);
-#define sift_rs_col_rollup_refresh ((SiftStatus (*)(Oid index_oid, int *out_n, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[46])
-#define sift_rs_col_rows_memo_inval ((void (*)(bool is_indexrelid, uint32 hashvalue)) sift_vtbl_f1_host_pg[47])
+extern SiftStatus sift_rs_col_rollup_refresh(Oid index_oid, int *out_n, SiftErrBuf *eb);
+extern void sift_rs_col_rows_memo_inval(bool is_indexrelid, uint32 hashvalue);
 extern int sift_rs_col_sqlstate_for_tag(int tag);
 extern bool sift_rs_col_track_concurrent_valid(void);
 extern SiftStatus sift_rs_col_track_convert(int *out_n, SiftErrBuf *eb);
@@ -329,7 +324,7 @@ extern uint64 sift_rs_gkept_oldest(void);
 #define sift_rs_ioss_take_for_ps ((void *(*)(void *ps, void *(*get_ps)(const void *))) sift_vtbl_core_host_pg[7])
 extern bool sift_rs_ks_cache_evict(void);
 extern uint64 sift_rs_ks_cache_oldest(void);
-#define sift_rs_ks_dir_edit_apply ((void (*)(SiftSegEntry *segs, int *nsegs_io, uint64 *next_gen_io, const void *ed_ptr)) sift_vtbl_f1_host_pg[77])
+extern void sift_rs_ks_dir_edit_apply(SiftSegEntry *segs, int *nsegs_io, uint64 *next_gen_io, const void *ed_ptr);
 extern void sift_rs_ks_drop_subxact(int event, SubTransactionId sub, SubTransactionId parent);
 extern SiftStatus sift_rs_ks_drop_unused(SiftErrBuf *err);
 extern bool sift_rs_ks_is_store_rel(char relkind, Oid relam, Oid ks_am);
@@ -351,7 +346,7 @@ extern bool sift_rs_sj_groups_evict_one(void);
 extern SiftStatus sift_rs_sj_groups_fill(void *tags, void *arg, SiftErrBuf *eb);
 extern uint64 sift_rs_sj_groups_oldest(void);
 #define sift_rs_srcfold_add_col ((SiftStatus (*)(void *st, int attno, int jmember, int cls, bool takes_nan, int gate, int vatt, bool jsonb_cast, bool jint, bool vatt_raises, bool reads_vqual, int next_slot, int *slot_out, bool *is_new_out, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[71])
-#define sift_rs_test_scope_entries ((SiftStatus (*)(void *rsi, void *index, MemoryContext mcxt, const SiftSegEntry *segs, int nsegs, SiftColBatch *batch, bool visible_only, SiftStatus (*vis_fetch)(void *, ItemPointerData *, bool *, SiftErrBuf *), void *vis_ctx, SiftErrBuf *err)) sift_vtbl_f1_host_pg_testing[0])
+extern SiftStatus sift_rs_test_scope_entries(void *rsi, void *index, MemoryContext mcxt, const SiftSegEntry *segs, int nsegs, SiftColBatch *batch, bool visible_only, SiftStatus (*vis_fetch)(void *, ItemPointerData *, bool *, SiftErrBuf *), void *vis_ctx, SiftErrBuf *err);
 extern bool sift_rs_unit_spare_evict_one(void);
 extern uint64 sift_rs_unit_spare_oldest(void);
 #include "storage/itemptr.h"
@@ -362,45 +357,10 @@ typedef struct ColScanOpaque
 	MemoryContext cxt;
 	MemoryContext batch;		/* the values of the unit being returned */
 	MemoryContext scx;			/* the source, which a rescan keeps for the next probe while the snapshot and the segments are the same (col_scan_source) */
-	Relation	heap;
-	int64		dirty_rows;		/* the rows of units with a dead row that the ordered sources read (the other source keeps its own count): counted in sift.stats */
-	SiftColSource *src;
-	Snapshot	ssnap;			/* the snapshot the source was opened with, and the flags */
-	uint32		sflags;
-	SiftColPred *preds;
-	SiftKeyRange keys;			/* the keys the predicates confine the scan to, when they do (col_scan_begin) */
-	int			npreds;
-	bool		started;
-	bool		unsat;			/* a key no row can satisfy */
-	bool		recheck;
-	int		   *first;			/* first[attno]: the leaf of attribute attno */
-	int			natts;
-	SiftColDef *defs;
-	uint32		n,				/* the rows of the unit */
-				pos,
-				cap;
-	ItemPointerData *tids;
-	ItemPointerData *dtids;		/* the rows a point directory of heap addresses lists, returned before the units' (no unit read for them) */
-	uint32		ndtids;
-	ItemPointerData *ltids;		/* the addresses of the lookup handed over as the scan asks (SIFT_COLO_POINT_LAZY), nlazy of them in the last chunk; NULL once all are */
-	uint32		nlazy;
-	Datum	   *vals;			/* n * natts, only when the executor wants index tuples */
-	bool	   *nulls;
-	IndexTuple	itup;
-	bool		project;		/* an index-only scan forms its tuples from the columns of want (the attribute numbers of the index the plan reads) only (sift_col_ioss_want) */
 	Bitmapset  *want;
-	bool		ordered;		/* the plan wants the rows in the order of the first column, in the direction of the scan (ordered.c) */
-	bool		ordpair;		/* ... in the order of the first and the second column (ordered: set as well) */
-	IndexFetchTableData *fetch;	/* the heap, for a string the index could not keep (an overflow value) */
-	TupleTableSlot *slot;
-	int			fast;
-	IndexTuple	ftup;
-	int			nfast;			/* the returned columns: attribute, offset in the tuple, vector of the unit being returned */
-	int			fatt[INDEX_MAX_KEYS];
-	uint16		foff[INDEX_MAX_KEYS];
-	SiftColVec	fvec[INDEX_MAX_KEYS];
-	bool		funit;			/* the unit being returned is in fvec (no NULL-valued overflow in it) */
-	struct ColOrd *ord;			/* an index-only scan in the order of the first column (ordered.c) */
-	struct SiftTombLog *log;	/* the tombstone log of an index with track_changes, as of the start of the scan, when the snapshot is an MVCC one and the log has entries (amscan.c, col_tomb_hides) */
+	bool		project;
+	bool		ordered;
+	bool		ordpair;
+	void	   *state;
 } ColScanOpaque;
 #endif /* SIFT_TABLE_F1_FFI_H */

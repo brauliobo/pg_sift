@@ -22,3 +22,19 @@ pub const fn perm_bytes(n: u32, bits: u32) -> usize {
         align4(raw)
     }
 }
+
+#[derive(Debug)]
+pub struct Dictionary<'a> {
+    pub offsets: &'a [u32],
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Dictionary<'a> {
+    pub fn entry(&self, code: u32) -> Result<&'a [u8], sift_host::SiftError> {
+        self.offsets
+            .get(code as usize..)
+            .and_then(|tail| tail.get(..2))
+            .and_then(|pair| self.bytes.get(pair[0] as usize..pair[1] as usize))
+            .ok_or_else(|| sift_host::SiftError::corrupt_index(format!("Invalid dictionary entry {code}.")))
+    }
+}

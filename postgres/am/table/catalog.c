@@ -253,7 +253,6 @@ SiftStatus sift_table_pg_bitmap_next(TableScanDesc in_scan, OffsetNumber *offset
 		(void)0;
 	); }
 typedef void (*TableLinkFn)(Page, Page, Page, void *);
-typedef bool (*TableFinalFn)(void *, TransactionId, CommandId);
 SiftStatus sift_table_pg_dir_copy(const SiftDirSnapshot *siftdirsnapshot, SiftDirSnapshot **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_dir_copy(siftdirsnapshot)); }
 SiftStatus sift_table_pg_dir_update(Relation in_relation, const SiftDirChange *siftdirchange, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_dir_update(in_relation, siftdirchange)); }
 SiftStatus sift_table_pg_lane_grow(Relation in_relation, TableLinkFn tablelinkfn, void *in_arg, BlockNumber in_block, uint64 in_amount, int in_number, Buffer in_buffer, Buffer *out_buffer, bool *out_created, SiftErrBuf *err) {
@@ -275,6 +274,8 @@ SiftStatus sift_table_pg_read_locked(Relation in_relation, BlockNumber in_block,
 SiftStatus sift_table_pg_tomb_append(Relation in_relation, SiftTombLog *tomblog, uint64 in_amount, TransactionId in_xid, CommandId commandid, uint16 in_uint16, uint64 in_amount2, SiftTombKind tombkind, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(sift_tomb_append(in_relation, tomblog, in_amount, in_xid, commandid, tombkind, in_uint16, in_amount2));
 }
+StaticAssertDecl(sizeof(SiftTombAppend) == 12 && offsetof(SiftTombAppend, count) == 8, "SiftTombAppend layout");
+StaticAssertDecl(sizeof(SiftXlog) == 80 && offsetof(SiftXlog, page) == 40, "SiftXlog layout");
 SiftStatus sift_table_pg_tomb_edit(const SiftTombAppend *sifttombappend, const SiftTomb *sifttomb, SiftPageEdit *pageedit, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tomb_edit(sifttombappend, sifttomb, pageedit)); }
 SiftStatus sift_table_pg_tomb_init(SiftTombLog *tomblog, MemoryContext in_parent, SiftDirSnapshot **dirsnapshot, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tomb_init(tomblog, in_parent, dirsnapshot)); }
 SiftStatus sift_table_pg_tomb_segment(Relation in_relation, SiftSegEntry *segentry, uint8 in_flags, SiftSegKind segkind, SiftErrBuf *err) { SIFT_LEAF_TRY(*segentry = sift_tomb_new_segment(in_relation, segkind, in_flags)); }
@@ -327,16 +328,6 @@ SiftStatus sift_table_pg_recycle(Relation in_relation, bool in_bool, uint64 in_a
 		if (in_bool)
 			sift_maint_space_budget(in_relation, in_number, in_amount);
 	); }
-SiftStatus sift_table_pg_filter_mask(uint64 *in_uint64, SiftTidTest tidtest, void *in_arg, BlockNumber in_block, int *out_value, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*out_value = sift_vis_filter_mask(in_block, in_uint64, tidtest, in_arg));
-}
-SiftStatus sift_table_pg_load_vblock(Relation in_relation, SiftTblSeg *tblseg, Page in_page, BlockNumber in_block, int in_number, bool *out_ok, uint64 *out_generation, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		uint64 gen = 0;
-		bool held = false,
-		     ok = sift_tbl_load_vblock_in(in_relation, tblseg, in_number, in_block, in_page, &gen, &held);
-		*out_generation = gen;
-		*out_ok = ok;
-	); }
 SiftStatus sift_table_pg_schema_create(MemoryContext in_parent, const SiftColDef *siftcoldef, int in_number, SiftColSchema **out_value, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(*out_value = sift_cschema_create(in_parent, siftcoldef, in_number));
 }
@@ -349,24 +340,9 @@ void sift_table_pg_write_expect(SiftWriteTarget *writetarget, uint64 in_amount) 
 SiftStatus sift_table_pg_write_finish(SiftWriteTarget *writetarget, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_wt_finish(writetarget)); }
 SiftStatus sift_table_pg_segment_dirty(SiftColSegment *colsegment, uint32 in_number, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_cseg_dirty(colsegment, in_number)); }
 void sift_table_pg_unit_sb(SiftColSegment *colsegment, uint32 in_number, uint32 *out_value) { *out_value = sift_cseg_unit_sb(colsegment, in_number); }
-SiftStatus sift_table_pg_merge_segments(Relation in_relation, const SiftColSchema *siftcolschema,
-                             const SiftCcPolicy *siftccpolicy, const SiftCPaggSpec *siftcpaggspec,
-                             const SiftSegEntry *siftsegentry, TableFinalFn tablefinalfn, void *in_arg,
-                             int in_number, int in_number2, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		sift_col_merge_segments(in_relation, siftcolschema, siftccpolicy, siftcpaggspec, siftsegentry,
-		                        in_number, in_number2, tablefinalfn, in_arg);
-	); }
 SiftStatus sift_table_pg_shred_create(MemoryContext in_parent, TupleDesc in_descriptor, const char *in_str, int in_number, SiftColShredAdapter **out_value, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(*out_value = sift_col_shred_create_for(in_parent, in_descriptor, in_number, in_str));
 }
-SiftStatus sift_table_pg_cube_damage(const SiftColSchema *siftcolschema, const uint8 *in_uint8, MemoryContext in_parent, void *testdamage, uint32 in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(
-#ifdef SIFT_TESTING
-		sift_test_cube_damage(siftcolschema, NULL, in_uint8, in_number, NULL, 0, in_parent,
-							  (SiftTestDamage *) testdamage);
-#endif
-	); }
 SiftStatus sift_table_pg_batch_create(MemoryContext in_parent, const SiftColSchema *siftcolschema, SiftColBatch **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_cbatch_create(in_parent, siftcolschema)); }
 SiftStatus sift_table_pg_zone_preds(SiftSrcZoneTests *srczonetests, MemoryContext in_parent, const int *in_int,
                          const SiftSrcConst *siftsrcconst, const SiftSrcPrune *siftsrcprune,
@@ -453,11 +429,8 @@ SiftStatus sift_table_pg_tuple_stats(Relation in_relation, Oid in_oid, double *o
 	); }
 SiftStatus sift_table_pg_vacuum_deferred(uint64 in_amount, int in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_vacuum_say_deferred(in_number, in_amount)); }
 SiftStatus sift_table_pg_tomb_entries(Relation in_relation, const SiftDirSnapshot *siftdirsnapshot, uint64 *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_tomb_entries(in_relation, siftdirsnapshot)); }
-static inline const char * sift_hll_spec_parse(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf) {
-	return sift_cpagg_leaf_list(opt, s, names, leaf, sift_hll_leaf_ok, "not an int2, int4, int8, date, timestamp, timestamptz, text, varchar or uuid column");
-}
 SIFT_PG_LEAF(sift_root_pg_column, (int32 arg_i320, void **arg_p1, int32 *arg_i322, void **arg_p0, void **arg_p2,
-								   int32 arg_i323, int32 arg_i324, void **arg_p4, void *arg_p3, uint32 *arg_u320,
+								   int32 arg_i323, int32 arg_i324, uint32 *arg_u320,
 								   uint64 *arg_u640, uint64 *arg_u641, SiftErrBuf *err))
 {
 	int32 k = arg_i320;
@@ -470,9 +443,7 @@ SIFT_PG_LEAF(sift_root_pg_column, (int32 arg_i320, void **arg_p1, int32 *arg_i32
 			rel->f1->policy = palloc_array(SiftCcPolicy, rel->schema->ncols);
 			sift_col_parse_compression((*arg_p0), (*arg_p2), rel->schema->ncols, rel->f1->policy);
 		}
-	} else if (k == 2)
-		(*arg_p4) = (void *) sift_hll_spec_parse((*arg_p0), (*arg_p1), (*arg_p2), arg_p3);
-	else if (k == 3) {
+	} else if (k == 3) {
 		const char *p = (*arg_p0);
 		(*arg_p1) = sift_ident_take(&p, ",");
 		(*arg_p0) = (void *) p;

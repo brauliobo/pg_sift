@@ -439,65 +439,57 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
             if dst.is_null() || src.is_null() || nsrc <= 0 {
                 return Ok(());
             }
-            let dr = &mut *dst;
-            let ns = nsrc as usize;
-            let (srcs, sr) = (crate::guard::opt_slice(src, ns), &*dr.schema);
-            let cols = sr.cols();
-            let runs = cols.iter().all(|c| {
-                c.parent < 0
-                    && c.kind != SIFT_COLK_GROUP
-                    && matches!(c.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8)
-            });
-            let mut pos = vec![0u32; ns];
-            loop {
-                let mut first: Option<usize> = None;
-                let mut min = 0u64;
-                let mut next = u64::MAX;
-                for i in 0..ns {
-                    let sb = &*srcs[i];
-                    if pos[i] < sb.nrows {
-                        let k = opt_slice(sb.keys, sb.nrows as usize)[pos[i] as usize];
-                        if first.is_none() || k < min {
-                            first = Some(i);
-                            min = k;
-                        }
-                    }
-                }
-                let Some(fi) = first else {
-                    break;
-                };
-                let fb = &*srcs[fi];
-                if runs {
-                    let mut len = 1u32;
-                    for i in 0..ns {
-                        if i != fi {
-                            let sb = &*srcs[i];
-                            if pos[i] < sb.nrows {
-                                next = next.min(opt_slice(sb.keys, sb.nrows as usize)[pos[i] as usize]);
-                            }
-                        }
-                    }
-                    let fb_keys = opt_slice(fb.keys, fb.nrows as usize);
-                    while pos[fi] + len < fb.nrows && fb_keys[(pos[fi] + len) as usize] < next {
-                        len += 1;
-                    }
-                    if len > 1 && min < next {
-                        batch_copy_run(dr, fb, pos[fi], len)?;
-                        pos[fi] += len;
-                        continue;
-                    }
-                }
-                let rref = SiftColRowRefC { b: srcs[fi], row: pos[fi] };
-                batch_copy_rows_inner(dr, core::iter::once(rref), -1, 0, None)?;
-                for i in 0..ns {
-                    let sb = &*srcs[i];
-                    if pos[i] < sb.nrows && opt_slice(sb.keys, sb.nrows as usize)[pos[i] as usize] == min {
-                        pos[i] += 1;
-                    }
-                }
-            }
-            Ok(())
+            let inputs = opt_slice(src, nsrc as usize);
+            merge_batches(&mut *dst, inputs.iter().map(|&input| &*input))
         };
         crate::guard::run_ffi(err, _f)
+    }
+}
+
+pub(crate) fn merge_batches<'a>(
+    dst: &mut SiftColBatchC,
+    inputs: impl Iterator<Item = &'a SiftColBatchC>,
+) -> Result<(), SiftError> {
+    let cols = unsafe { &*dst.schema }.cols();
+    let runs = cols.iter().all(|c| {
+        c.parent < 0 && c.kind != SIFT_COLK_GROUP && matches!(c.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8)
+    });
+    let mut sources: Vec<_> = inputs
+        .map(|batch| {
+            let keys = unsafe { opt_slice(batch.keys, batch.nrows as usize) };
+            (batch, keys, 0usize)
+        })
+        .collect();
+    loop {
+        let mut first = None;
+        let mut next = u64::MAX;
+        for (i, &(_, keys, pos)) in sources.iter().enumerate() {
+            let Some(&key) = keys.get(pos) else { continue };
+            match first {
+                None => first = Some((i, key)),
+                Some((_, min)) if key < min => {
+                    next = min;
+                    first = Some((i, key));
+                }
+                _ => next = next.min(key),
+            }
+        }
+        let Some((i, min)) = first else { return Ok(()) };
+        let (batch, keys, pos) = sources[i];
+        if runs && min < next {
+            let len = keys[pos..].iter().take_while(|&&key| key < next).count();
+            if len > 1 {
+                batch_copy_run(dst, batch, pos as u32, len as u32)?;
+                sources[i].2 += len;
+                continue;
+            }
+        }
+        let row = SiftColRowRefC { b: batch, row: pos as u32 };
+        batch_copy_rows_inner(dst, core::iter::once(row), -1, 0, None)?;
+        for (_, keys, pos) in &mut sources {
+            if keys.get(*pos) == Some(&min) {
+                *pos += 1;
+            }
+        }
     }
 }

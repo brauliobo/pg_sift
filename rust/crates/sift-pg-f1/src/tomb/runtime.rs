@@ -1,7 +1,9 @@
+use crate::abi::bm::SiftMemTrackerC;
 use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
 use crate::common::corrupt_other_err;
 use crate::common::pg_alloc_aligned;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::store::host::{InspectRuntime, StoreTomb, hash_destroy};
 use crate::store::ops::CSiftDirSnapshot;
 use crate::store::types::CSiftSegEntry;
@@ -9,7 +11,6 @@ pub use crate::tomb::abi::*;
 use crate::tomb::ops::{f1lt_read_tomb_hdr_rs, f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs};
 use crate::tomb::tomb::{CSiftTomb, TombEntry, as_tomb_slice, as_tomb_slice_mut, sift_tomb_is_seg};
 use crate::tomb::write::CSiftTombChan;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -27,7 +28,7 @@ use sift_maint::tomb_alg::{
 };
 use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::write_slice;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgVec, context, mcxt_current};
 use sift_pg_base::pg_leaf;
 pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
     if let Err(e) = crate::tomb::ops::tomb_corrupt_rs(rel, detail) {
@@ -65,9 +66,8 @@ pub(crate) fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32)
         runs.entries.clear();
         runs.links.clear();
     }
-    if !t.hotm.is_null() {
-        unsafe { hash_destroy(t.hotm) };
-        t.hotm = ptr::null_mut();
+    if let Some(table) = t.hotm.take() {
+        unsafe { hash_destroy(table.as_ptr()) };
     }
 }
 pub(crate) fn tomb_reset(log: &mut CSiftTombLog, entry: Option<&CSiftSegEntry>) {
@@ -88,10 +88,24 @@ pub(crate) fn sift_tomb_xact_end(log: &mut CSiftTombLog) {
         tomb_unread_inner(log, log.generation, log.hdr);
     }
 }
+#[repr(C)]
+#[derive(Debug, Default)]
+pub(super) struct TombArray {
+    ptr: Option<ptr::NonNull<CSiftTomb>>,
+    len: u32,
+    cap: u32,
+}
+const _: () = assert!(size_of::<TombArray>() == 16);
 impl TombArray {
+    fn release(&mut self) {
+        if let Some(buf) = core::mem::take(self).ptr {
+            unsafe { free_opt(buf.as_ptr()) };
+        }
+    }
+
     pub(super) fn entries(&self) -> &[CSiftTomb] {
         // SAFETY: only the initialized prefix is counted.
-        unsafe { opt_slice(self.ptr, self.len as usize) }
+        self.ptr.map_or(&[], |buf| unsafe { opt_slice(buf.as_ptr(), self.len as usize) })
     }
 
     fn merge(&mut self, cx: McxtRef<'_>, batch: &[CSiftTomb]) -> Result<(), SiftError> {
@@ -101,13 +115,14 @@ impl TombArray {
             if total > self.cap {
                 let cap = grow_cap(self.cap, total, 64);
                 let bytes = cap as usize * size_of::<CSiftTomb>();
-                let grown = pg_leaf!(StoreTomb; n0: 2, p0: cx.as_ptr(), p1: self.ptr, u0: bytes as u64).try_run()?;
-                self.ptr = grown.p1.cast();
+                let grown = pg_leaf!(StoreTomb; n0: 2, p0: cx.as_ptr(), p1: self.ptr.map_or(ptr::null_mut(), ptr::NonNull::as_ptr), u0: bytes as u64).try_run()?;
+                self.ptr = ptr::NonNull::new(grown.p1.cast());
                 self.cap = cap;
             }
             if !batch.is_empty() {
-                write_slice(self.ptr.add(self.len as usize), batch);
-                let dst = opt_slice_mut(self.ptr, total as usize);
+                let buf = self.ptr.ok_or_else(|| SiftError::invariant("missing tombstone array"))?.as_ptr();
+                write_slice(buf.add(self.len as usize), batch);
+                let dst = opt_slice_mut(buf, total as usize);
                 merge_tombs_in_place(as_tomb_slice_mut(dst), self.len as usize, as_tomb_slice(batch));
                 self.len = total;
             }
@@ -117,7 +132,7 @@ impl TombArray {
 }
 pub(crate) fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     if t.recent.len != 0 {
-        t.ents.merge(unsafe { McxtRef::from_raw(t.cxt) }, t.recent.entries())?;
+        t.ents.merge(unsafe { McxtRef::from_raw(t.context()?.as_ptr()) }, t.recent.entries())?;
         t.recent.len = 0;
     }
     Ok(())
@@ -125,12 +140,11 @@ pub(crate) fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> 
 fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     tomb_flatten_inner(t)?;
     // SAFETY: the runs stay in the context of the log.
-    let cx = unsafe { McxtRef::from_raw(t.cxt) };
+    let cx = unsafe { McxtRef::from_raw(t.context()?.as_ptr()) };
     let runs = unsafe { t.runs.make(cx) }?;
     runs.entries.add(t.ents.entries())?;
-    unsafe { free_opt(t.ents.ptr) };
-    t.ents = TombArray::default();
-    if !t.hotm.is_null() {
+    t.ents.release();
+    if t.hotm.is_some() {
         // SAFETY: the table of the log is live.
         let links = t.take_hot_links()?;
         unsafe { t.runs.make(cx) }?.links.add(&links)?;
@@ -156,8 +170,9 @@ fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> 
         let n = drop_spent_locks(as_tomb_slice_mut(batch));
         let kept = &batch[..n];
         let plan = plan_tomb_merge(t.ents.len, t.recent.len, n as u32, t.spill, limit);
+        let cx = McxtRef::from_raw(t.context()?.as_ptr());
         let target = if plan.into_main { &mut t.ents } else { &mut t.recent };
-        target.merge(McxtRef::from_raw(t.cxt), kept)?;
+        target.merge(cx, kept)?;
         if plan.flatten_after {
             tomb_flatten_inner(t)?;
         }
@@ -208,41 +223,20 @@ pub(crate) unsafe fn tomb_sync_hdr_inner<'a>(
         Ok(Some((e, info.nentries, start_blk, false)))
     }
 }
-struct SyncBatch {
-    scope: *mut c_void,
-    entries: TombArray,
+struct SyncBatch<'a> {
+    tracker: SiftMemTrackerC,
+    entries: PgVec<'a, CSiftTomb>,
 }
-impl Drop for SyncBatch {
-    fn drop(&mut self) {
-        unsafe { pg_leaf!(InspectRuntime; n0: 10, p0: self.scope).read() };
-    }
-}
-impl SyncBatch {
-    fn new(budget: u64, cap: u32) -> Result<Self, SiftError> {
-        let a = unsafe { pg_leaf!(StoreTomb; n0: 4, u0: budget, n1: cap).try_run()? };
-        Ok(Self { scope: a.p0, entries: TombArray { ptr: a.p1.cast(), len: 0, cap } })
-    }
-    fn reserve_page(&mut self, count: u32, nent: u32) -> Result<(), SiftError> {
-        let e = &mut self.entries;
-        if e.len.saturating_add(count) > e.cap {
-            let cap = e.cap.saturating_mul(2).max(e.len.saturating_add(nent)).max(64);
-            let a = unsafe { pg_leaf!(StoreTomb; n0: 5, p0: self.scope, p1: e.ptr, n1: cap).try_run()? };
-            e.ptr = a.p1.cast();
-            e.cap = cap;
-        }
-        Ok(())
-    }
-    fn push(&mut self, entry: CSiftTomb) {
-        let e = &mut self.entries;
-        assert!(e.len < e.cap);
-        unsafe { e.ptr.add(e.len as usize).write(entry) };
-        e.len += 1;
+impl<'a> SyncBatch<'a> {
+    fn new(cx: McxtRef<'a>, budget: u64, cap: u32) -> Result<Self, SiftError> {
+        let mut tracker = SiftMemTrackerC::default();
+        pg_mem_init_sub(&mut tracker, c"tomb_sync_batch", cx, budget as usize + 16 * 1024)?;
+        Ok(Self { tracker, entries: PgVec::with_capacity_in(cx, cap as usize)? })
     }
     fn flush(&mut self, log: &mut CSiftTombLog, limit: u64) -> Result<(), SiftError> {
-        unsafe { pg_leaf!(StoreTomb; n0: 6, p0: self.scope).try_call()? };
-        let e = &mut self.entries;
-        tomb_add_inner(log, unsafe { opt_slice_mut(e.ptr, e.len as usize) }, limit)?;
-        e.len = 0;
+        pg_mem_assert_within(&mut self.tracker)?;
+        tomb_add_inner(log, &mut self.entries, limit)?;
+        self.entries.clear();
         Ok(())
     }
 }
@@ -271,54 +265,62 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
             return Ok(());
         }
         let cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
-        let mut batch = SyncBatch::new(budget.batch_budget, cap)?;
-        let (mut synced, mut last, mut lc) = (log.synced, log.last, log.lastcnt);
-        let mut vis = 0u32;
-        let mut rd =
-            CSiftTombPageRead { next: INVALID_BLOCK_NUMBER, nent: 0, entries: [CSiftTomb::default(); SIFT_TOMB_CAP] };
-        while blk != INVALID_BLOCK_NUMBER && synced < n {
-            let from = if blk == last { lc } else { 0 };
-            f1lt_read_tomb_page_rs(rel, seg.generation, blk, from, pub_mode && !maint, n - synced, &mut rd)?;
-            vis = vis.saturating_add(1);
-            if vis > 4096 {
-                let nblks = crate::store::host::try_rel_nblocks(rel)?;
-                if chain_step_is_cycle(vis, nblks, 4096) {
-                    return Err(tomb_corrupt(rel, "The tombstone pages form a loop."));
-                }
-            }
-            let count = rd.nent.saturating_sub(from);
-            batch.reserve_page(count, rd.nent)?;
-            for mut ent in rd.entries[..count as usize].iter().copied() {
-                ent.seq = log.seqbase.wrapping_add(synced as u32);
-                synced += 1;
-                if log.followed {
-                    let existing = log.find(ent.key)?;
-                    if tomb_followed_dup(as_tomb_slice(existing), &TombEntry(ent)) {
-                        continue;
+        let cx = PgMemCtx::small(context(mcxt_current()), c"sift tomb sync batch")?;
+        let result = (|| {
+            let mut batch = SyncBatch::new(cx.mcxt(), budget.batch_budget, cap)?;
+            let (mut synced, mut last, mut lc) = (log.synced, log.last, log.lastcnt);
+            let mut vis = 0u32;
+            let mut rd = CSiftTombPageRead {
+                next: INVALID_BLOCK_NUMBER,
+                nent: 0,
+                entries: [CSiftTomb::default(); SIFT_TOMB_CAP],
+            };
+            while blk != INVALID_BLOCK_NUMBER && synced < n {
+                let from = if blk == last { lc } else { 0 };
+                f1lt_read_tomb_page_rs(rel, seg.generation, blk, from, pub_mode && !maint, n - synced, &mut rd)?;
+                vis = vis.saturating_add(1);
+                if vis > 4096 {
+                    let nblks = crate::store::host::try_rel_nblocks(rel)?;
+                    if chain_step_is_cycle(vis, nblks, 4096) {
+                        return Err(tomb_corrupt(rel, "The tombstone pages form a loop."));
                     }
                 }
-                batch.push(ent);
+                let count = rd.nent.saturating_sub(from);
+                batch.entries.reserve(count as usize)?;
+                for mut ent in rd.entries[..count as usize].iter().copied() {
+                    ent.seq = log.seqbase.wrapping_add(synced as u32);
+                    synced += 1;
+                    if log.followed {
+                        let existing = log.find(ent.key)?;
+                        if tomb_followed_dup(as_tomb_slice(existing), &TombEntry(ent)) {
+                            continue;
+                        }
+                    }
+                    batch.entries.push(ent)?;
+                }
+                last = blk;
+                lc = rd.nent;
+                blk = rd.next;
+                if batch.entries.len() as u64 >= budget.chunk {
+                    batch.flush(log, budget.limit)?;
+                    log.synced = synced;
+                    log.last = last;
+                    log.lastcnt = lc;
+                }
             }
-            last = blk;
-            lc = rd.nent;
-            blk = rd.next;
-            if u64::from(batch.entries.len) >= budget.chunk {
+            if !batch.entries.is_empty() {
                 batch.flush(log, budget.limit)?;
-                log.synced = synced;
-                log.last = last;
-                log.lastcnt = lc;
             }
-        }
-        if batch.entries.len > 0 {
-            batch.flush(log, budget.limit)?;
-        }
-        log.synced = synced;
-        log.last = last;
-        log.lastcnt = lc;
-        if seg.kind == SIFT_SEG_WBUF_OPEN && log.append_gen == seg.generation {
-            log.append_tail = last;
-        }
-        Ok(())
+            log.synced = synced;
+            log.last = last;
+            log.lastcnt = lc;
+            if seg.kind == SIFT_SEG_WBUF_OPEN && log.append_gen == seg.generation {
+                log.append_tail = last;
+            }
+            Ok(())
+        })();
+        pg_leaf!(InspectRuntime; n0: 10, p0: cx.into_raw()).read();
+        result
     }
 }
 impl super::runs::TombRuns {
@@ -361,14 +363,20 @@ impl CSiftTombLog {
             if total > self.caprun as usize {
                 let count = u32::try_from(total).map_err(|_| SiftError::invariant("too many tombstones"))?;
                 let cap = grow_cap(0, count.saturating_mul(2), 8);
-                let buf = pg_alloc_aligned(self.cxt.as_ref(), cap as usize * size_of::<CSiftTomb>(), 8, false)?;
-                free_opt(self.run);
-                self.run = buf.cast();
+                let buf =
+                    pg_alloc_aligned(self.cxt.map(|cx| cx.as_ref()), cap as usize * size_of::<CSiftTomb>(), 8, false)?
+                        .into_raw()
+                        .cast::<u8>();
+                if let Some(old) = self.run {
+                    free_opt(old.as_ptr());
+                }
+                self.run = ptr::NonNull::new(buf.cast());
                 self.caprun = cap;
             }
-            write_slice(self.run, main);
-            write_slice(self.run.add(main.len()), recent);
-            Ok(opt_slice(self.run, total))
+            let run = self.run.ok_or_else(|| SiftError::invariant("missing tombstone scratch"))?.as_ptr();
+            write_slice(run, main);
+            write_slice(run.add(main.len()), recent);
+            Ok(opt_slice(run, total))
         }
     }
     /// The entries in memory: the main array and the recent one, each sorted.
@@ -384,12 +392,12 @@ impl CSiftTombLog {
     }
     /// Whether some rows were replaced by a version that the indexes do not name.
     pub(crate) fn has_hot(&self) -> bool {
-        !self.hotm.is_null() || self.has_spilled_links()
+        self.hotm.is_some() || self.has_spilled_links()
     }
     /// The row that `key` replaced without index entries of its own.
     pub(crate) fn hot_pred(&self, key: u64) -> Result<Option<u64>, SiftError> {
-        if !self.hotm.is_null() {
-            let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: self.hotm, u0: key);
+        if let Some(table) = self.hotm {
+            let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: table.as_ptr(), u0: key);
             unsafe { a.read() };
             if a.b0 {
                 return Ok(Some(a.u1));

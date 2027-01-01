@@ -6,18 +6,17 @@ use crate::abi::pg_req::{
 };
 use crate::col::track::swap::sift_rs_col_swap_origin;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
-use crate::conn::decl::{sift_conn_parse, sift_conn_specs_free};
+use crate::conn::decl::Specs;
 use crate::conn::{
     SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG, SIFT_TOMB_TAG_SHIFT, SiftConnSpecC, SiftConnSpecsC, conn_key_tag,
 };
 use crate::dml::open_table::in_context;
 use crate::host::{sift_catalog, sift_col_int_datum, sift_keymap_column_refusal, sift_keymap_type, sift_member_hash};
 use crate::root::am::sift_col_stmt_cid;
-use crate::root::pg_callbacks::{NO_LOCK, dir_read_snap, pg_error, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{NO_LOCK, pg_error, rel_meta_info, xid_op};
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_impl, sift_rs_col_log_create};
-use crate::store::ops::CSiftDirSnapshot;
 use crate::tomb::abi::{CSiftTombKeys, CSiftTombLog};
 use crate::tomb::page_access::{tomb_peek_keys_rs, tomb_set_format_rs};
 use crate::track::{SiftTombC, sift_col_track_ctid};
@@ -26,6 +25,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
@@ -40,10 +40,9 @@ pub struct SiftDependEdgeC {
     pub deptype: c_char,
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
 pub(crate) struct SiftDependScanC {
-    pub catalog: *mut sift_abi::HostRel,
-    pub scan: *mut c_void,
+    catalog: Option<ptr::NonNull<sift_abi::HostRel>>,
+    scan: Option<ptr::NonNull<c_void>>,
     pub dependents: bool,
 }
 #[inline]
@@ -123,7 +122,7 @@ fn journal_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
-        let att = (*im.indkey) as i32;
+        let att = (im.indkey[0]) as i32;
         let r = conn_rel_info(Some(index))?;
         let tagatt = r.i32s_3;
         if tagatt != 0 && !tagnull {
@@ -146,23 +145,25 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
     unsafe {
         let index_p = index.as_ptr();
         let mut log_p = col_log_impl(index, true)?;
-        if log_p.is_null() {
+        if log_p.is_none() {
             sift_rs_col_log_create(index)?;
             log_p = col_log_impl(index, true)?;
         }
-        let log = &*log_p.cast::<CSiftTombLog>();
+        let mut log_p = log_p.ok_or_else(|| SiftError::invariant("missing journal after creation"))?;
+        let log = &*log_p.as_ptr().cast::<CSiftTombLog>();
         if log.keys_cover && log.keys.lineage != 0 {
             if tag_att != 0 && ((log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16) == 0 {
                 let mut k = log.keys;
                 k.flags |= (tag_att as u16 as u32) << SIFT_TOMB_KEYS_TAGATT_SHIFT;
-                let _rsk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 6, p0: index_p, p1: log_p, u64s_0: k.lineage, u32s_0: k.trim, u32s_1: k.flags).try_run()?;
+                let _rsk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 6, p0: index_p, p1: log_p.as_ptr(), u64s_0: k.lineage, u32s_0: k.trim, u32s_1: k.flags).try_run()?;
                 let _rinv = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 3, p0: index_p).try_run()?;
             }
             return Ok(log.keys.lineage);
         }
         if !log.keys_cover {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 2, p0: index_p, p1: log_p).try_run()?;
-            log_p = col_log_impl(index, true)?;
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 2, p0: index_p, p1: log_p.as_ptr()).try_run()?;
+            log_p = col_log_impl(index, true)?
+                .ok_or_else(|| SiftError::invariant("missing journal after key initialization"))?;
         }
         let mut lineage = 0u64;
         while lineage == 0 {
@@ -174,7 +175,7 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
         }
         let eff_trim = if trim != 0 { trim } else { xid_op(3)? };
         let flags = (tag_att as u16 as u32) << SIFT_TOMB_KEYS_TAGATT_SHIFT;
-        let _rsk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 6, p0: index_p, p1: log_p, u64s_0: lineage, u32s_0: eff_trim, u32s_1: flags).try_run()?;
+        let _rsk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 6, p0: index_p, p1: log_p.as_ptr(), u64s_0: lineage, u32s_0: eff_trim, u32s_1: flags).try_run()?;
         let fmt = if sift_col_track_ctid(index_p) { SIFT_COL_FORMAT_SCOPE } else { SIFT_COL_FORMAT_V43 };
         tomb_set_format_rs(index, fmt)?;
         let _rinv = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 3, p0: index_p).try_run()?;
@@ -185,9 +186,9 @@ pub(crate) fn check_key(heap: &HostRel, index: &HostRel) -> Result<(), SiftError
     unsafe {
         let index_p = index.as_ptr();
         let im = rel_meta_info(&*index_p)?;
-        let inm = sift_pg_base::guard::cstr_or_empty(im.name);
+        let inm = im.name.to_str().unwrap_or("");
         let ctid = sift_col_track_ctid(index_p);
-        let att0 = *im.indkey;
+        let att0 = im.indkey[0];
         if !sift_col_track_on(index_p) || (ctid && att0 == 0) {
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
@@ -200,7 +201,7 @@ pub(crate) fn check_key(heap: &HostRel, index: &HostRel) -> Result<(), SiftError
             att0
         } else {
             let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index_p).try_run()?;
-            *im.indkey.add((rcr.i32s_2 - 1) as usize)
+            im.indkey[(rcr.i32s_2 - 1) as usize]
         };
         let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.as_ptr()).try_run()?;
         let (typid, coll) = (rtd.u32s_0, rtd.u32s_1);
@@ -219,12 +220,12 @@ pub(crate) fn check_key(heap: &HostRel, index: &HostRel) -> Result<(), SiftError
         Ok(())
     }
 }
-pub(crate) fn conn_specs(child_index: &HostRel) -> Result<Option<&mut SiftConnSpecsC>, SiftError> {
+pub(crate) fn conn_specs(child_index: &HostRel) -> Result<Option<Specs<'_>>, SiftError> {
     let text = opt_connect(child_index)?;
     if matches!(text.to_bytes(), b"" | b"off" | b"auto" | b"auto:") {
         return Ok(None);
     }
-    match unsafe { sift_conn_parse(text) } {
+    match Specs::parse(text) {
         Ok(specs) => Ok(Some(specs)),
         Err(why) => {
             let ts = text.to_str().unwrap_or("");
@@ -237,7 +238,7 @@ pub(crate) fn conn_specs(child_index: &HostRel) -> Result<Option<&mut SiftConnSp
 pub(crate) fn conn_index_column_impl(index: &HostRel, heap_att: i16) -> Result<i16, SiftError> {
     let im = rel_meta_info(index)?;
     for i in 0..im.nkeyatts as usize {
-        if unsafe { *im.indkey.add(i) } == heap_att {
+        if im.indkey[i] == heap_att {
             return Ok((i + 1) as i16);
         }
     }
@@ -275,22 +276,13 @@ pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError
     if parent_heap == 0 {
         return Ok(Vec::new());
     }
-    let mut scan = SiftDependScanC { catalog: ptr::null_mut(), scan: ptr::null_mut(), dependents: true };
-    let _rb = unsafe {
-        pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan), u32s_0: parent_index, b0: true).try_run()?
-    };
     let mut out = Vec::new();
-    let loop_res = (|| -> Result<(), SiftError> {
-        while let Some(e) = unsafe { scan.next_edge()? } {
-            if is_consumer_edge_impl(&e, parent_heap) {
-                out.push(e.rel);
-            }
+    SiftDependScanC::each(parent_index, true, |e| {
+        if is_consumer_edge_impl(&e, parent_heap) {
+            out.push(e.rel);
         }
         Ok(())
-    })();
-    let mut re = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan));
-    let _ = unsafe { re.try_call() };
-    loop_res?;
+    })?;
     Ok(out)
 }
 fn vec_to_oid_list(oids: &[u32]) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
@@ -337,7 +329,7 @@ pub unsafe extern "C" fn sift_conn_build_children(
     }
     out.cast()
 }
-pub(crate) fn conn_depend_impl(child_oid: u32, parent_oid: u32) -> Result<(), SiftError> {
+pub fn conn_depend_impl(child_oid: u32, parent_oid: u32) -> Result<(), SiftError> {
     let children = conn_children_vec(parent_oid)?;
     if children.contains(&child_oid) {
         return Ok(());
@@ -385,7 +377,7 @@ pub(crate) fn conn_relation_oid_impl(
     unsafe { crate::pg::ast::list_free(ranc.p1.cast()) };
     result
 }
-pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<String, SiftError> {
+pub fn conn_text_impl(s: &SiftConnSpecC) -> Result<String, SiftError> {
     let q = |p: *const c_char| -> Result<&str, SiftError> {
         let cs = if p.is_null() { c"" } else { unsafe { CStr::from_ptr(p) } };
         quote_ident(cs)
@@ -434,7 +426,7 @@ pub unsafe extern "C" fn sift_conn_ended_row(
         pg_global::result(|| {
             let (index_r, heap_r) = (&*index, &*heap);
             let im = rel_meta_info(&*index)?;
-            let att0 = i32::from(*im.indkey);
+            let att0 = i32::from(im.indkey[0]);
             let rk =
                 pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old, p1: heap, i32s_3: att0).try_run()?;
             let (key, isnull) = (rk.u64s_0 as usize, rk.b0);
@@ -472,11 +464,10 @@ pub unsafe extern "C" fn sift_conn_added_row(
             let _ = journal_lineage(index_r)?;
             let cr = conn_rel_info(Some(index_r))?;
             let tagatt = cr.i32s_3 as i16;
-            let im = rel_meta_info(&*index)?;
             let (mut tag, mut tagnull) = (0usize, true);
             if tagatt != 0 {
-                for i in 0..im.natts as usize {
-                    if *im.indkey.add(i) == tagatt {
+                for i in 0..index_r.column_count() {
+                    if index_r.index_attno(i) == Some(tagatt) {
                         tag = *values.add(i);
                         tagnull = *isnull.add(i);
                     }
@@ -496,23 +487,15 @@ pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
     }
     out
 }
-pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut HostRel) -> i16 {
-    let mut out = 0i16;
-    unsafe {
-        pg_global::result(|| {
-            let index_r = &*index;
-            let _ = journal_lineage(index_r)?;
-            out = conn_rel_info(Some(index_r))?.i32s_3 as i16;
-            Ok(())
-        });
-    }
-    out
+pub fn journal_tagatt(index: &HostRel) -> Result<i16, SiftError> {
+    journal_lineage(index)?;
+    Ok(conn_rel_info(Some(index))?.i32s_3 as i16)
 }
 pub unsafe extern "C" fn sift_conn_specs(child_index: *mut sift_abi::HostRel) -> *mut SiftConnSpecsC {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = conn_specs(&*child_index)?.map_or(ptr::null_mut(), ptr::from_mut);
+            out = conn_specs(&*child_index)?.map_or(ptr::null_mut(), |s| s.into_record());
             Ok(())
         });
     }
@@ -524,9 +507,7 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut sift_abi::HostRe
         pg_global::result(|| {
             if let Some(specs) = conn_specs(&*child_index)? {
                 let im = rel_meta_info(&*child_index.cast())?;
-                let n = specs.n as usize;
-                for i in 0..n {
-                    let s = &*specs.c[i];
+                for s in specs.iter() {
                     if conn_relation_oid_impl(
                         im.indrelid,
                         (!s.parent_schema.is_null()).then(|| CStr::from_ptr(s.parent_schema)),
@@ -540,7 +521,6 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut sift_abi::HostRe
                         break;
                     }
                 }
-                sift_conn_specs_free(specs);
             }
             Ok(())
         });
@@ -570,15 +550,29 @@ pub unsafe extern "C" fn sift_conn_depend(child_index: *mut sift_abi::HostRel, p
     }
 }
 pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
-    let (snap, _, _, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
-    let res = unsafe { tomb_peek_keys_rs(index, snap.cast::<CSiftDirSnapshot>().as_ref()) };
-    if !snap.is_null() {
-        unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
-    }
-    res
+    let dir = crate::store::ops::Directory::read(index)?;
+    unsafe { tomb_peek_keys_rs(index, Some(dir.header())) }
 }
 impl SiftDependScanC {
-    pub(crate) unsafe fn next_edge(&mut self) -> Result<Option<SiftDependEdgeC>, SiftError> {
+    pub(super) fn each(
+        oid: u32,
+        dependents: bool,
+        mut visit: impl FnMut(SiftDependEdgeC) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError> {
+        let mut scan = Self { catalog: None, scan: None, dependents };
+        unsafe {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan), u32s_0: oid, b0: dependents).try_run()?
+        };
+        let result = (|| {
+            while let Some(edge) = scan.next_edge()? {
+                visit(edge)?
+            }
+            Ok(())
+        })();
+        let mut end = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan));
+        result.and(unsafe { end.try_call() })
+    }
+    fn next_edge(&mut self) -> Result<Option<SiftDependEdgeC>, SiftError> {
         let mut e = SiftDependEdgeC::default();
         let rn = unsafe {
             pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: ptr::from_mut(self), p1: ptr::from_mut(&mut e))

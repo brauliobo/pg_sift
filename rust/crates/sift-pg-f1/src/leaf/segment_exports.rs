@@ -28,12 +28,14 @@ pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut 
         seg_result(Segment::from_ref(&*seg), crate::seg::net_exports::net_build).map_or(ptr::null_mut(), ptr::from_mut)
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
     unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::verify_super::verify_super) }
 }
 pub(crate) unsafe fn sift_cseg_preagg_bytes(seg: Segment<'_>) -> u64 {
     unsafe { seg_result(seg, crate::seg::pagg::pagg_bytes).rest }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -43,17 +45,18 @@ pub unsafe extern "C" fn sift_cseg_open(
     let seg_gen = unsafe { (*entry).seg_gen };
     unsafe {
         seg_gen_rs_call(index.as_ref(), seg_gen, |eb| {
-            crate::seg::core_exports::sift_rs_cseg_open(&*index, entry, &*mcxt, &mut out, eb)
+            crate::guard::run_ffi(eb, || {
+                out = core::ptr::from_ref(crate::seg::core::cseg_open_impl(&*index, &*entry, &*mcxt)?.record())
+                    .cast_mut();
+                Ok(())
+            })
         });
     }
     out
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
-    unsafe {
-        seg_gen_rs_call((*seg).index.as_ref(), (*seg).entry.seg_gen, |eb| {
-            crate::seg::core_exports::sift_rs_cseg_close(seg, eb)
-        });
-    }
+    unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::core::cseg_close_impl) }
 }
 pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> bool {
     unsafe { seg_result(Segment::from_ref(&*seg), |s| crate::seg::core::unit_dirty(s, u)) }
@@ -74,6 +77,7 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
         });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
     unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::maint_verify::verify_segment) }
 }

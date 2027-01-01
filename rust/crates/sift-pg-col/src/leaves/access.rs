@@ -36,7 +36,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_check_acl(u0: u64, sift_rs_col_sql_requires_maintain: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_check_relation(indexoid: u64, p1: Handle, b1: bool, p0: Handle, heapallindexed: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_children(heap: Handle, p1: Handle, out_p2: *mut Handle, out_i1: *mut i64, out_u0: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_connection_text(p0: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_derived_am(indexoid: u64, out_u1: *mut u64, out_b0: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_derived_leaves(p0: Handle, p1: Handle, r_ptr: Handle, defs: Handle, i1: i64, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_estimate_cost(p1: Handle, startup: Handle, total: Handle, selectivity: Handle, correlation: Handle, u0: u64, root: Handle, loop_count: f64, eb: ErrorBuf) -> Status;
@@ -86,7 +85,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_names_update_text_oid_text(p1: Handle, relid: u64, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_update_text_text(p1: Handle, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_not_null(u0: u64, key: i64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_open_inspect(oid: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_option_fields(p0: Handle) -> CmOptionFields;
     pub fn sift_cm_option_notice(new_name: *const core::ffi::c_char, old_name: *const core::ffi::c_char, eb: ErrorBuf) -> Status;
     pub fn sift_cm_option_pairs(rc: u64, out_p0: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;

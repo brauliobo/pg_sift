@@ -173,3 +173,24 @@ impl WideDict {
         &self.bytes
     }
 }
+
+pub fn filter_offsets<E>(
+    mask: &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS],
+    mut visible: impl FnMut(u16) -> Result<bool, E>,
+) -> Result<i32, E> {
+    let mut left = 0;
+    for (i, word) in mask.iter_mut().enumerate() {
+        let mut pending = *word;
+        while pending != 0 {
+            let bit = pending.trailing_zeros();
+            let offset = (i * 64 + bit as usize + 1) as u16;
+            if visible(offset)? {
+                left += 1;
+            } else {
+                *word &= !(1u64 << bit);
+            }
+            pending &= pending - 1;
+        }
+    }
+    Ok(left)
+}

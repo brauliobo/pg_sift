@@ -1,7 +1,6 @@
 use crate::crt::host::runtime::prng_range;
 use crate::crt::host::runtime::sift_r3_host_reads_meta_update;
 use crate::pg::externs::sift_r3_host_recovery_in_progress;
-use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use sift_abi::HostRel;
@@ -11,10 +10,11 @@ pub use sift_maint::crt_reads_records::{CMetaReads, CReadsPendingItem};
 use sift_maint::crt_reads_records::{
     Pending, ReadsState, SCANS_EXACT, SIFT_META_READS, SIFT_READ_MARKS, SIFT_READ_SCANS, SIFT_READ_WBUF,
 };
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::RelFields;
 sift_pg_base::pg_backend_local! {
-    static READS: RefCell<ReadsState> = const {
-        RefCell::new(ReadsState {
+    static READS: StateCell<ReadsState> = const {
+        StateCell::new(ReadsState {
             pending: Vec::new(),
             marked_here: false,
         })
@@ -26,8 +26,7 @@ fn reads_add_oid(oid: u32, kind: i32, gen_id: u64, paid: u64) {
     if paid == 0 {
         return;
     }
-    READS.with(|cell| {
-        let mut st = cell.borrow_mut();
+    READS.with_data(|st| {
         for p in &mut st.pending {
             if p.index == oid && p.kind == kind && p.gen_id == gen_id {
                 p.paid = p.paid.wrapping_add(paid);
@@ -41,8 +40,7 @@ fn reads_paid(index: &HostRel, meta: &CSiftF1MetaPage, kind: i32, gen_id: u64) -
     let oid = index.oid();
     let m = meta.reads[kind as usize];
     let mut paid = if m.seg_gen == gen_id { m.paid } else { 0 };
-    READS.with(|cell| {
-        let st = cell.borrow();
+    READS.with_data(|st| {
         for p in &st.pending {
             if p.index == oid && p.kind == kind && p.gen_id == gen_id {
                 paid = paid.wrapping_add(p.paid);
@@ -64,8 +62,7 @@ pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const SiftM
 }
 pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64) {
     let oid = unsafe { (*index).oid() };
-    READS.with(|cell| {
-        let mut st = cell.borrow_mut();
+    READS.with_data(|st| {
         st.pending.retain(|p| !(p.index == oid && p.kind == SIFT_READ_WBUF && p.gen_id < gen_id));
     });
     reads_add_oid(oid, SIFT_READ_WBUF, gen_id, rows);
@@ -73,15 +70,12 @@ pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u6
 pub unsafe fn sift_col_marks_note(index: &HostRel, loggen: u64, instr: u64) {
     let oid = index.oid();
     if instr > 0 {
-        READS.with(|cell| {
-            cell.borrow_mut().marked_here = true;
-        });
+        READS.with_data(|st| st.marked_here = true);
     }
     reads_add_oid(oid, SIFT_READ_MARKS, loggen, instr);
 }
 pub fn sift_col_marks_take() -> bool {
-    READS.with(|cell| {
-        let mut st = cell.borrow_mut();
+    READS.with_data(|st| {
         let was = st.marked_here;
         st.marked_here = false;
         was
@@ -97,7 +91,7 @@ pub unsafe extern "C" fn sift_scans_paid(index: *mut HostRel, meta: *const SiftM
     unsafe { reads_paid(&*index, &*meta.cast(), SIFT_READ_SCANS, 1) }
 }
 pub fn sift_reads_pending(index: u32) -> bool {
-    READS.with(|cell| cell.borrow().pending.iter().any(|p| p.index == index))
+    READS.with_data(|st| st.pending.iter().any(|p| p.index == index))
 }
 pub(crate) fn apply_meta_reads(reads: &mut [CMetaReads; SIFT_META_READS], items: &[CReadsPendingItem]) -> bool {
     let mut changed = false;
@@ -124,8 +118,7 @@ pub(crate) unsafe fn sift_rs_r3_reads_flush(
         let oid = index.oid();
         let mut mine = [CReadsPendingItem { kind: 0, gen_id: 0, paid: 0 }; 2 * SIFT_META_READS];
         let mut n = 0usize;
-        READS.with(|cell| {
-            let mut st = cell.borrow_mut();
+        READS.with_data(|st| {
             let mut kept = 0usize;
             for i in 0..st.pending.len() {
                 let item = st.pending[i];

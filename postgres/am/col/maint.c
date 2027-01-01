@@ -74,11 +74,6 @@ typedef struct TrackTriggerEventC {
 	void	   *tg_relation, *tg_trigtuple, *tg_oldtable;
 	const void *tg_updatedcols;
 } TrackTriggerEventC;
-typedef struct DvRouteArg {
-	int			cut_leaf;
-	bool		has_val, has_null;
-	int64		lo, hi;
-} DvRouteArg;
 typedef struct R3RootsCtx {
 	Relation	index, heap;
 	bool		found;
@@ -92,11 +87,11 @@ typedef struct R3HeapDead {
 	MemoryContext scx;
 } R3HeapDead;
 extern uint32_t sift_r3_f1_made_ring_slot(void);
-#define sift_rs_b2_cb_void ((void (*)(uint32 id, void *a, void *b, void *c, uint64 u0, uint64 u1)) sift_vtbl_f1_host_pg[34])
-#define sift_rs_b2_cb_u64 ((uint64 (*)(uint32 id, void *a, const void *b, int64 i0, uint64 u0, void *c)) sift_vtbl_f1_host_pg[33])
-#define sift_rs_b2_ext_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[35])
-#define sift_rs_b2_tally_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[37])
-#define sift_rs_b2_fold_dead_cb ((bool (*)(ItemPointer tid, void *arg)) sift_vtbl_f1_host_pg[36])
+extern void sift_rs_b2_cb_void(uint32 id, void *a, void *b, void *c, uint64 u0, uint64 u1);
+extern uint64 sift_rs_b2_cb_u64(uint32 id, void *a, const void *b, int64 i0, uint64 u0, void *c);
+extern void sift_rs_b2_ext_cb(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p);
+extern void sift_rs_b2_tally_cb(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p);
+extern bool sift_rs_b2_fold_dead_cb(ItemPointer tid, void *arg);
 static SiftCatMemo track_memo_ring;
 static SiftChainRoots r3_rowmemo_hot;
 static OrphanShm *orphan_shm_ptr;
@@ -140,15 +135,6 @@ static void r3_net_write_cb(Relation idx, SiftWriteTarget *wt, const void *arg) 
 static bool r3_mrg_mostly_dead(Relation idx, const SiftSegEntry *e) { return sift_rs_b2_cb_u64(0, idx, e, 0, 0, NULL) != 0; }
 static bool r3_reads_wbuf_due(Relation idx) { return sift_rs_b2_cb_u64(1, idx, NULL, 0, 0, NULL) != 0; }
 static bool r3_reads_fold_due(Relation idx) { return sift_rs_b2_cb_u64(2, idx, NULL, 0, 0, NULL) != 0; }
-static bool dv_noted_keys(int leaf, const void *arg, int64 *lo, int64 *hi, bool *null) {
-	const DvRouteArg *d = arg;
-	if (leaf != d->cut_leaf || !(d->has_val || d->has_null))
-		return false;
-	*null = !d->has_val;
-	*lo = d->has_val ? d->lo : PG_INT64_MIN;
-	*hi = d->has_val && !d->has_null ? d->hi : PG_INT64_MAX;
-	return true;
-}
 static bool r3_heap_dead(const ItemPointerData *tid, void *arg) {
 	R3HeapDead *h = arg;
 	ItemPointerData t = *tid;
@@ -302,7 +288,9 @@ SiftStatus sift_pg_f1_maint_enqueue_here(void *ptr, SiftErrBuf *err) {
 	} else if (sift_maint_register_worker(ptr, SIFT_WK_COL_TRACK))
 	sift_stat_add(SIFT_STAT_MAINT_ASKS, 1));
 }
-SiftStatus sift_pg_f1_mops_open(uint64 indexoid, int64 lock, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open(&sift_maint_col_ops, (Oid) indexoid, (LOCKMODE) lock)); }
+SiftStatus sift_cpg_col_open_index(Oid oid, LOCKMODE mode, Relation *out, SiftErrBuf *err) {
+	CF_TRY(err, *out = sift_mops_open(&sift_maint_col_ops, oid, mode));
+}
 SiftStatus sift_pg_f1_mops_open_maintain(uint64 value, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open_maintain(&sift_maint_col_ops, (Oid) value)); }
 SiftStatus sift_pg_f1_mops_after_seal(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_mops_after_seal(&sift_maint_col_ops, ptr, true)); }
 SiftStatus sift_pg_f1_rs_f1_set_made_ring_fn(SiftErrBuf *err) { CF_TRY(err, sift_rs_f1_set_made_ring_fn(sift_r3_f1_made_ring_slot), sift_mops_register(&sift_maint_col_ops)); }
@@ -401,10 +389,10 @@ SiftStatus sift_pg_f1_col_leaf_stats(void *ptr, uint64 *out_result, SiftErrBuf *
 	fl |= ls[k].has_ovf;
 	*out_result = fl);
 }
-SiftStatus sift_pg_f1_inspect_expect(uint64 relid, void *bm25_use, uint64 *out_result, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_inspect_expect(uint64 relid, const char *bm25_use, Relation *out_result, SiftErrBuf *err) {
 	CF_TRY(err, sift_inspect_expect((Oid) relid, "sift_col", bm25_use);
 	Relation	idx = sift_mops_open(&sift_maint_col_ops, (Oid) relid, AccessShareLock);
-	*out_result = (sift_check_inspect(RelationGetRelid(idx)), (uint64) (uintptr_t) idx));
+	*out_result = (sift_check_inspect(RelationGetRelid(idx)), idx));
 }
 SiftStatus sift_pg_f1_require_writable(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_require_writable(ptr)); }
 SiftStatus sift_pg_f1_pgstat_fetch_stat_tabentry(void *ptr, uint64 *out_result, int64 *out_num, int64 *out_num2, int64 *out_num3, SiftErrBuf *err) {
@@ -657,17 +645,6 @@ SiftStatus sift_pg_f1_slot_getsomeattrs(void *slot, int64 upto, int64 cut_att, v
 	*out_flag = nl;
 	if (!nl)
 	sift_col_datum_values(cut_def, key, cut_name, &v), *out_num = v.v.i);
-}
-SiftStatus sift_pg_f1_col_key_range_by(int64 num, bool has_val, bool has_null, int64 lo, int64 hi, void *ptr, void **out_result, SiftErrBuf *err) {
-	CF_TRY(err, DvRouteArg	ra = {(int) num, has_val, has_null, lo, hi};
-	SiftKeyRange rng;
-	*out_result = (void *) (ra.cut_leaf >= 0 && sift_col_key_range_by(ptr, dv_noted_keys, &ra, &rng) ? sift_dir_read_range(ptr, &rng) : sift_dir_read(ptr)));
-}
-SiftStatus sift_pg_f1_maint_memory_context_switch_to(void *mcxt, void *keys, uint64 value, void **out_result, SiftErrBuf *err) {
-	CF_TRY(err, MemoryContext old = MemoryContextSwitchTo(mcxt);
-	void	   *res = sift_addr_idx_make(keys, (uint32) value);
-	MemoryContextSwitchTo(old);
-	*out_result = (void *) res);
 }
 SiftStatus sift_pg_f1_track_hash(uint64 idx, uint64 *out_result, uint64 *out_value, uint64 *out_value2, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (sift_xact_touch(),

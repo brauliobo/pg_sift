@@ -367,5 +367,4 @@ sift_pg_base::pg_extern! {
     pub fn sift_flip7_dc_head_matches(hd: &SegHead, h: &SiftSegHeaderData) -> bool;
     pub fn sift_flip7_dc_snap_gen(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, idx: c_int) -> u64;
     pub fn sift_flip7_dc_dict_meta(d: &SiftCDict, n_out: &mut u32, needs_built_cb: &mut bool);
-    pub fn sift_flip7_col_unit_def_shape(unit: &SiftColUnit, col: c_int) -> c_int;
 }

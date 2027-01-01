@@ -24,16 +24,7 @@ fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
                 )));
             }
             let xmin = u32::from_ne_bytes(pay[..4].try_into().unwrap_or([0; 4]));
-            r.ref_rows.push(RefRowC {
-                pos: at,
-                tid: h.tid,
-                xmin,
-                off: 0,
-                len: 0,
-                live: false,
-                gone: false,
-                got: false,
-            });
+            r.ref_rows.push(RefRowC { pos: at, tid: h.tid, xmin, off: 0, len: 0, live: false, gone: false });
         }
     }
     Ok(())
@@ -47,7 +38,7 @@ fn ref_missing(rows: &[RefRowC]) -> Vec<usize> {
 fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
         if r.refpay.data.is_null() {
-            let cx = if r.mcxt.is_null() { sift_host_current_mcxt() } else { r.mcxt };
+            let cx = r.mcxt.map_or_else(|| sift_host_current_mcxt(), core::ptr::NonNull::as_ptr);
             sift_r3_si_init(sift_pg_base::pg::context(cx), &mut r.refpay)?;
         }
         string_info::reset((&raw mut r.refpay).cast());

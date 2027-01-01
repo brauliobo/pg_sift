@@ -28,7 +28,7 @@ pub(crate) fn f1c_init_new_pages_rs(
     }
     try_log_pages(index, &guards, &srcs[..bufs.len()])?;
     for (buf, guard) in bufs.iter_mut().zip(guards) {
-        *buf = guard.into_raw().0;
+        *buf = guard.into_buffer();
     }
     Ok(())
 }
@@ -263,7 +263,7 @@ pub(crate) fn f1c_new_gen_rs(index: &sift_abi::HostRel) -> Result<u64, SiftError
 pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |b| {
-            *b = try_lock_meta(&*index, mode)?.into_raw().0;
+            *b = try_lock_meta(&*index, mode)?.into_buffer();
             Ok(())
         })
     }
@@ -281,7 +281,7 @@ pub fn sift_dir_version(index: &sift_abi::HostRel) -> u32 {
 pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, None)?).0;
+            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, None)?).0.as_ptr();
             Ok(())
         })
     }
@@ -293,7 +293,9 @@ pub unsafe extern "C" fn sift_dir_read_range(
 ) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, keys.cast::<SiftKeyRange>().as_ref())?).0;
+            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, keys.cast::<SiftKeyRange>().as_ref())?)
+                .0
+                .as_ptr();
             Ok(())
         })
     }
@@ -302,7 +304,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 pub unsafe extern "C" fn sift_dir_read_segs(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(&*index)?).0;
+            *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(&*index)?).0.as_ptr();
             Ok(())
         })
     }

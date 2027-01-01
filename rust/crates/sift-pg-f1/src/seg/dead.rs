@@ -156,11 +156,20 @@ impl<'a> SegmentDeadRows<'a> {
         let cap = self.values.len();
         if end > cap {
             let next = (2 * cap).min(u32::MAX as usize).max(end);
-            let p = if cap == 0 { ptr::null_mut() } else { self.values.as_mut_ptr().cast() };
+            let p: *mut u64 = if cap == 0 { ptr::null_mut() } else { self.values.as_mut_ptr().cast() };
             // SAFETY: only this accumulator holds the huge chunk. Initialize its new tail before borrowing it.
             unsafe {
-                let data = crate::common::regrow_huge_in(self.memory.as_ptr().as_ref(), p, next * size_of::<u64>())?
-                    .cast::<u64>();
+                let data = crate::common::regrow_huge_in(
+                    self.memory.as_ptr().as_ref(),
+                    sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(
+                        p as *mut core::mem::MaybeUninit<u64>,
+                        cap,
+                    )),
+                    next * size_of::<u64>(),
+                )?
+                .into_raw()
+                .cast::<u8>()
+                .cast::<u64>();
                 sift_pg_base::zero::zero_slice(data.add(cap), next - cap);
                 self.values = crate::guard::opt_slice_mut(data, next);
             }

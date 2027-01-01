@@ -60,11 +60,8 @@ pub struct SiftCGOrdZonesC {
 pub fn sift_cgord_leaf_text(dr: &SiftColDef) -> bool {
     dr.col_type == SIFT_COLT_TEXT && dr.store == SIFT_COLS_STR
 }
-pub unsafe extern "C" fn sift_cgord_leaf_ok(_s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cgord_leaf_ok(dr: &SiftColDef) -> bool {
     unsafe {
-        let Some(dr) = d.as_ref() else {
-            return false;
-        };
         if !sift_crun_leaf_ok(dr) {
             return false;
         }
@@ -82,12 +79,9 @@ pub unsafe extern "C" fn sift_cgord_leaf_ok(_s: *const SiftColSchema, d: *const 
 pub unsafe fn sift_cgord_leaf_numeric(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_NUMERIC && unsafe { sift_crun_leaf_ok(d) }
 }
-pub unsafe extern "C" fn sift_cgord_leaf_array_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cgord_leaf_array_ok(dr: &SiftColDef) -> bool {
     unsafe {
-        let Some(dr) = d.as_ref() else {
-            return false;
-        };
-        if sift_cgord_leaf_ok(s, dr) || sift_cgord_leaf_numeric(dr) {
+        if sift_cgord_leaf_ok(dr) || sift_cgord_leaf_numeric(dr) {
             return true;
         }
         let has_path = def_has_path(dr);
@@ -145,7 +139,7 @@ pub unsafe fn sift_cgord_layout_parse(
             };
             if !s.is_null() && !want.is_null() {
                 for (c, col) in (&*s).cols().iter().enumerate() {
-                    if sift_cgord_leaf_ok(s, col) {
+                    if sift_cgord_leaf_ok(col) {
                         want.add(c).write(layout);
                     }
                 }
@@ -176,7 +170,7 @@ pub unsafe fn sift_cgord_layout_parse(
                 s.as_ref(),
                 names,
                 on.as_mut_ptr(),
-                |sc, def| sift_cgord_leaf_ok(sc, def),
+                |_, def| sift_cgord_leaf_ok(def),
                 c"not an integer, date or timestamp column".as_ptr(),
             );
             if !err.is_null() {

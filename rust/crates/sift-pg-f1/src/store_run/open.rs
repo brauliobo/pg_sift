@@ -14,11 +14,13 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
     range: Option<&SiftF1RangeC>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (rd, rels, snap, cx) = (sp.reader(), sp.rels, sp.snap().as_ptr(), sp.memory().as_ptr());
-        let view = range.map_or(ptr::null(), |r| r.view);
+        let (rels, snap, cx) = (sp.rels, sp.snap(), sp.memory());
+        let view = range.and_then(|r| sift_pg_base::pg::borrow::PgRef::from_raw(r.view.cast()));
         if sp.r#in.is_table {
-            let source = rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view)?;
-            sp.set_source(PgRef::from_raw(source.cast()));
+            let heap = rels.heap.as_ref().ok_or_else(|| SiftError::invariant("a table reader open needs the heap"))?;
+            let snap = snap.ok_or_else(|| SiftError::invariant("a table reader open needs a snapshot"))?;
+            let source = rd_tbl_open_try(heap, &*snap.as_ptr(), cx, view)?;
+            sp.set_source(Some(source));
             return Ok(());
         }
         let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -31,16 +33,19 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         let has_keys = nbound > 0 && {
             let bound = &bounds[..nbound as usize];
             let (range, bounded) = key_range(index, bound, sp)?;
-            keys = range;
+            keys = SiftKeyRangeC {
+                keys: crate::core::misc_state::SiftRangeC { lo: range.keys.lo.into(), hi: range.keys.hi.into() },
+                shared: range.shared,
+            };
             bounded
         };
         sp.set_source(PgRef::from_raw(
             ptr::from_mut(f1_idx_open_keys_impl(
                 &*rels.heap,
                 index,
-                snap.as_ref(),
-                McxtRef::from_raw(cx),
-                sift_pg_base::pg::borrow::PgRef::from_raw(view.cast()),
+                snap.map(|s| &*s.as_ptr()),
+                cx,
+                view.and_then(|p| sift_pg_base::pg::borrow::PgRef::from_raw(p.as_ptr().cast())),
                 has_keys.then_some(&keys),
             )?)
             .cast(),
@@ -53,11 +58,11 @@ fn key_range(
     index: &HostRel,
     bounds: &[SiftSrcBoundC],
     source: &SiftF1SrcC<'_>,
-) -> Result<(SiftKeyRangeC, bool), SiftError> {
+) -> Result<(sift_abi::range::SiftKeyRange, bool), SiftError> {
     // SAFETY: the closure reads the index and the leaves of its layout.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let cuts = crate::store::host::col_rel_key_info(index);
+            let (cuts, _) = crate::store::host::col_rel_key_info(index);
             crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
                 let (mut lo, mut hi, mut found) = (i64::MIN, i64::MAX, false);
                 for b in bounds {
@@ -88,17 +93,12 @@ pub(super) fn read_slot(sp: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC) -> c_int {
 
 fn bitmap<'a>(cx: McxtRef<'a>) -> Result<&'a [core::cell::Cell<u64>; SIFT_VEC_WORDS], SiftError> {
     // SAFETY: the allocation has one aligned, zeroed bitmap in the source context.
-    unsafe { Ok(&*pg_alloc(Some(cx), size_of::<[u64; SIFT_VEC_WORDS]>(), SIFT_VEC_ALIGN, true)?.cast()) }
+    unsafe { Ok(&*pg_alloc(Some(cx), size_of::<[u64; SIFT_VEC_WORDS]>(), SIFT_VEC_ALIGN, true)?.into_raw().cast()) }
 }
 fn alloc_column<'a>(sp: &mut SiftF1SrcC<'a>, cx: McxtRef<'a>, i: usize, width: usize) -> Result<(), SiftError> {
     unsafe {
         let data = pg_alloc(Some(cx), (SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, true)?;
-        sp.bind_column(
-            i,
-            core::ptr::NonNull::new(data.cast()).ok_or_else(|| invariant_err("missing column allocation"))?,
-            bitmap(cx)?,
-            bitmap(cx)?,
-        );
+        sp.bind_column(i, core::ptr::NonNull::from(data.leak()).cast(), bitmap(cx)?, bitmap(cx)?);
         Ok(())
     }
 }
@@ -126,14 +126,14 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC<'_>) -> Result<(), SiftError> {
             sp.memory(),
         );
 
-        let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
+        let leaves = lay.leaves();
         for i in 0..ncols {
             let col = sp.r#in.col[i];
             let (attno_i16, typid, col_type, scale, path, num_match) =
                 (col.attno, col.typid, col.r#type, col.scale, col.path, col.numeric_match);
             let attno = c_int::from(attno_i16);
             if attno == SIFT_AGG_SCORE_ATTNO {
-                if !sp.has_bridge() || (col_type as u32) != SVEC_F64 {
+                if sp.bridge().is_none() || (col_type as u32) != SVEC_F64 {
                     return Err(invariant_err(format!(
                         "relation {indexoid} was asked for scores of a scan without a text bridge"
                     )));
@@ -186,8 +186,8 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC<'_>) -> Result<(), SiftError> {
                 sp.jkind[i] = if present { SIFT_F1_JSON_PRESENT } else { SIFT_F1_JSON_TYPE };
                 sp.set_jleaf(i, jl);
                 if present {
-                    let mut st_src: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
-                    rd_stats_try(rd, rels.rel, &mut st_src)?;
+                    let mut stats = core::mem::MaybeUninit::uninit();
+                    let st_src = rd_stats_try(rd, &*rels.rel, &mut stats)?;
                     sp.jrootless[i] = st_src.rootless[jl.id as usize] > 0.0;
                 }
                 let w = if present { size_of::<i64>() } else { size_of::<SiftStrViewC>() };
@@ -263,7 +263,7 @@ unsafe fn bind_elems(sp: &mut SiftF1SrcC<'_>, spec: &[SiftF1ElemSpecC], n: c_int
     unsafe {
         sp.nelem = n;
         let (cx, lay) = (sp.memory(), sp.layout());
-        let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
+        let leaves = lay.leaves();
         for (a, esp) in spec.iter().enumerate() {
             let elems = f1_elems_new_impl(cx, esp, lay)?;
             let group = read_slot(sp, &leaves[esp.group_leaf as usize]);
@@ -287,12 +287,12 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
     unsafe {
         let none: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = scan.unwrap_or(&none);
-        let cx = allocset_create(Some(&*parent), c"sift f1 source")?;
+        let cx = allocset_create(Some(&*parent), c"sift f1 source")?.into_raw();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let rels = f1_rel_open_try(input.indexoid, input.is_table)?;
+        let rels = ReaderRelations::open(input.indexoid, input.is_table)?;
         let rd = reader_for(input.is_table);
-        let lay = rd_layout_try(rd, if input.is_table { rels.heap } else { rels.rel })?;
-        let mut source = SiftF1SrcC::allocate_source(McxtRef::from_raw(cx), rd, &*lay)?;
+        let lay = rd_layout_try(rd, rels.relation())?;
+        let mut source = SiftF1SrcC::allocate_source(McxtRef::from_raw(cx), rd, &*lay.as_ptr())?;
         let sp = &mut *source;
         let res = (|| -> Result<(), SiftError> {
             sp.r#in = *input;
@@ -301,13 +301,11 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
             sp.tid_range = scan.tid_range;
             sp.tid_lo = scan.tid_lo;
             sp.tid_hi = scan.tid_hi;
-            sp.rels = rels;
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::store::eng_tbl::sift_f1_src_bridge_begin(
-                    sp,
-                    scan.bridge.cast::<sift_abi::handles::SiftTidBridge>().as_ref(),
-                )
-            })?;
+            sp.rels = rels.into_raw();
+            crate::store::eng_tbl::sift_f1_src_bridge_begin(
+                sp,
+                scan.bridge.cast::<sift_abi::handles::SiftTidBridge>().as_ref(),
+            )?;
             bind_columns(sp)?;
             bind_elems(sp, opt_slice(scan.elem, scan.nelem.max(0) as usize), scan.nelem)?;
             src_open_mid_try(sp, quals)?;
@@ -316,15 +314,15 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
             crate::leaf::pg::delta_open(ptr::from_mut(sp).cast(), scan.range.cast())?;
             sp.set_view(scan.range.as_ref().and_then(|r| PgRef::from_raw(r.view)));
             let src = sp.source().as_ptr().cast();
-            if let Some(super_fn) = rd.super_fn.filter(|_| !scan.cube.is_null()) {
+            if let Some(super_fn) = rd.ops().super_fn.filter(|_| !scan.cube.is_null()) {
                 super_fn(src, true);
             }
             src_open_post_try(sp, scan)?;
             if !scan.keep.is_null() {
-                (rd.select)(src, scan.keep);
+                (rd.ops().select)(src, scan.keep);
             }
             if !scan.elems.is_null() {
-                if let Some(elems) = rd.elems {
+                if let Some(elems) = rd.ops().elems {
                     elems(src, scan.elems);
                 }
             }
@@ -337,6 +335,7 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
         Ok(source)
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_source_open(
     parent: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
@@ -361,6 +360,7 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_open(
     estate: *const sift_abi::PgExecutorState,
     in_ptr: *const sift_abi::handles::SiftAggInput,

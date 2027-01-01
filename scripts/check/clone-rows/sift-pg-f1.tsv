@@ -309,9 +309,7 @@
 7	struct	SiftArrayLayoutC
 12	struct	SiftCAggC
 19	struct	SiftCKeyedWalkC
-22	struct	SiftCardStatsViewC
 5	struct	SiftClusterZoneC
-23	struct	SiftColCardStatsC
 5	struct	SiftColPageHeadC
 6	struct	SiftColRowC
 9	struct	SiftColZonesC

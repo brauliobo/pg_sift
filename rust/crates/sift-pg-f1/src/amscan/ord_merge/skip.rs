@@ -15,7 +15,7 @@ impl Cur {
     fn group_load(&mut self, h: &MergeHead) -> Result<bool, SiftError> {
         while self.gnext < self.ngrp {
             let gi = if h.desc { self.ngrp - 1 - self.gnext } else { self.gnext };
-            let (gval, vs, ve, ns, ne) = h.source(self.src).group_at(gi)?;
+            let (gval, vs, ve, ns, ne) = h.source(self.src)?.group_at(gi)?;
             self.gval = gval;
             self.ns = ns;
             self.ne = ne;
@@ -56,18 +56,18 @@ impl Cur {
     }
     /// The `ord`-th group in the order of the scan.
     fn group_ord(&self, h: &MergeHead, ord: u32) -> Result<(i64, u32, u32, u32, u32), SiftError> {
-        h.source(self.src).group_at(if h.desc { self.ngrp - 1 - ord } else { ord })
+        h.source(self.src)?.group_at(if h.desc { self.ngrp - 1 - ord } else { ord })
     }
     /// The entries and the groups of the scan before the group of value `v`.
     fn before_group(&self, h: &MergeHead, v: i64) -> Result<(u32, u32), SiftError> {
         let idx = sift_host::sort::try_partition_point_usize_err::<SiftError>(0, self.ngrp as usize, |mid| {
-            let (grp, ..) = h.source(self.src).group_at(mid as u32)?;
+            let (grp, ..) = h.source(self.src)?.group_at(mid as u32)?;
             Ok(if h.desc { grp <= v } else { grp < v })
         })? as u32;
         let prefix = if idx >= self.ngrp {
             self.entries
         } else {
-            let (_, vs, _, ns, _) = h.source(self.src).group_at(idx)?;
+            let (_, vs, _, ns, _) = h.source(self.src)?.group_at(idx)?;
             vs + (ns - self.values)
         };
         let groups = if h.desc { self.ngrp - idx } else { idx };
@@ -75,14 +75,14 @@ impl Cur {
     }
     /// The entries of the window before the string `s`.
     fn before_str(&self, h: &MergeHead, s: &[u8]) -> Result<u32, SiftError> {
-        let rank = h.source(self.src).str_rank(s, h.desc)?;
+        let rank = h.source(self.src)?.str_rank(s, h.desc)?;
         let pos = h.seek(self.src, self.vs, self.ve, i64::from(rank), false, None)?;
         Ok(if h.desc { self.ve - pos } else { pos - self.vs })
     }
     fn nth_str<'a>(&mut self, h: &'a MergeHead, m: u32) -> Result<&'a [u8], SiftError> {
         let p = if h.desc { self.ve - 1 - m } else { self.vs + m };
         let (key, _) = self.at(h, p)?;
-        h.source(self.src).string(key)
+        h.source(self.src)?.string(key)
     }
 }
 impl OrdMerge<'_> {
@@ -93,8 +93,7 @@ impl OrdMerge<'_> {
         self.pend.push(OrdPend { tid, key, check, cur })
     }
     fn group_skip(&mut self, k: u32) -> Result<u32, SiftError> {
-        let ncur = self.ncur;
-        if self.cur[..ncur].iter().any(|c| !c.gm || c.gskip != 0) {
+        if self.cur.iter().any(|c| !c.gm || c.gskip != 0) {
             return Ok(0);
         }
         if !self.pend.is_empty() || self.cur[0].ngrp == 0 {
@@ -102,7 +101,7 @@ impl OrdMerge<'_> {
         }
         // SAFETY: the name is a static string.
         let pend_max = unsafe { sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) } as u32;
-        let (h, cur) = (&self.h, &self.cur[..ncur]);
+        let (h, cur) = (&self.h, self.cur.as_slice());
         let lo = sift_host::sort::try_partition_point_u64_err::<SiftError>(1, u64::from(cur[0].ngrp), |mid| {
             let (grp, ..) = cur[0].group_ord(h, mid as u32)?;
             let mut n = 0u32;
@@ -159,7 +158,7 @@ impl OrdMerge<'_> {
     }
     fn seek_far(&mut self) -> Result<(), SiftError> {
         let h = &self.h;
-        for c in self.cur[..self.ncur].iter_mut().filter(|c| c.lazy) {
+        for c in self.cur.iter_mut().filter(|c| c.lazy) {
             c.lazy = false;
             let out = h.seek(c.src, c.vs, c.ve, h.far, !h.desc, None)?;
             if h.desc {
@@ -174,9 +173,9 @@ impl OrdMerge<'_> {
     fn skip_count(&mut self, v: i64, k: u32, mut clo: Option<&mut [u32]>) -> Result<bool, SiftError> {
         let mut total = 0u64;
         let h = &self.h;
-        for (i, c) in self.cur[..self.ncur].iter_mut().enumerate() {
+        for (i, c) in self.cur.iter_mut().enumerate() {
             let (src, vs, ve) = (c.src, c.vs, c.ve);
-            let bounds = h.source(src).before(vs, ve, v, h.desc, c.buf_mut()?)?;
+            let bounds = h.source(src)?.before(vs, ve, v, h.desc, c.buf_mut()?)?;
             let (lo, hi) = bounds.unwrap_or((0, ve - vs));
             total += u64::from(hi);
             if let Some(clo) = clo.as_deref_mut() {
@@ -187,7 +186,7 @@ impl OrdMerge<'_> {
     }
     fn text_cut(&self, s: &[u8], k: u32, clo: &mut [u32]) -> Result<bool, SiftError> {
         let mut total = 0u64;
-        for (c, out) in self.cur[..self.ncur].iter().zip(clo) {
+        for (c, out) in self.cur.iter().zip(clo) {
             *out = c.before_str(&self.h, s)?;
             total += u64::from(*out);
         }
@@ -195,7 +194,7 @@ impl OrdMerge<'_> {
     }
     fn text_skip(&mut self, k: u32, clo: &mut [u32], rounds: c_int, resume: bool) -> Result<bool, SiftError> {
         const FRAC: [f64; 3] = [0.9, 0.5, 0.2];
-        let ncur = self.ncur;
+        let ncur = self.cur.len();
         if !resume {
             clo.fill(0);
         }
@@ -209,7 +208,7 @@ impl OrdMerge<'_> {
             if f >= FRAC.len() || k.saturating_sub(total) <= 32 {
                 break;
             }
-            let rem: u64 = self.cur[..ncur].iter().zip(&*clo).map(|(c, &n)| u64::from(c.ve - c.vs - n)).sum();
+            let rem: u64 = self.cur.iter().zip(&*clo).map(|(c, &n)| u64::from(c.ve - c.vs - n)).sum();
             let mut nc = 0usize;
             for i in 0..ncur {
                 if rem == 0 {
@@ -280,7 +279,7 @@ impl OrdMerge<'_> {
             || self.ends
             || !self.in_arr.is_empty()
             || k == 0
-            || self.ncur == 0
+            || self.cur.is_empty()
             || (self.h.collid != 0 && k < GORD_TEXT_SKIP_MIN)
         {
             return Ok(0);
@@ -288,8 +287,8 @@ impl OrdMerge<'_> {
         if self.gm {
             return if self.h.collid == 0 { self.group_skip(k) } else { Ok(0) };
         }
-        let ncur = self.ncur;
-        if self.cur[..ncur].iter().any(|c| c.sk != 0 || (self.h.nulls_first && c.ne > c.ns && !self.h.bounded)) {
+        let ncur = self.cur.len();
+        if self.cur.iter().any(|c| c.sk != 0 || (self.h.nulls_first && c.ne > c.ns && !self.h.bounded)) {
             return Ok(0);
         }
         self.seek_far()?;
@@ -343,7 +342,7 @@ impl OrdMerge<'_> {
             }
         }
         let desc = self.h.desc;
-        for (c, &d) in self.cur[..ncur].iter_mut().zip(&done) {
+        for (c, &d) in self.cur.iter_mut().zip(&done) {
             if desc {
                 c.ve -= d;
             } else {
@@ -356,7 +355,7 @@ impl OrdMerge<'_> {
     }
     /// The string of a pending entry of a text key.
     pub(crate) fn pending_str(&self, p: &OrdPend) -> Result<&[u8], SiftError> {
-        self.h.source(self.cur[p.cur].src).string(p.key)
+        self.h.source(self.cur[p.cur].src)?.string(p.key)
     }
     pub(crate) fn pending(&self) -> &[OrdPend] {
         &self.pend

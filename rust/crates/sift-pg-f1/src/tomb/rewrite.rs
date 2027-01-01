@@ -26,7 +26,7 @@ fn read_jdir_locked(rel: &sift_abi::HostRel, blk: u32, generation: u64) -> Resul
 }
 fn alloc_page_guard(rel: &sift_abi::HostRel, ptype: u16, generation: u64) -> Result<LockedBuf, SiftError> {
     let b = try_alloc_page(rel, ptype, generation)?;
-    Ok(LockedBuf::new(b, ptr::null_mut()))
+    Ok(LockedBuf::new(b))
 }
 fn prepare_pjdir_v2(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut qa = InspectLimits::default();
@@ -97,13 +97,14 @@ pub(crate) fn tomb_jdir_append_rs(
 }
 pub(crate) fn tomb_lock_seg_rs(rel: &sift_abi::HostRel, t: &CSiftTombLog) -> Result<CSiftSegEntry, SiftError> {
     unsafe {
+        let dir = &mut *t.directory_slot()?.get();
+        let cx = t.context()?;
         try_lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false)?;
-        let (dir, cxt) = (t.dir, t.cxt);
-        if let Err(e) = try_dir_reload(rel, &mut *dir.cast(), &*cxt) {
+        if let Err(e) = try_dir_reload(rel, dir, cx) {
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             return Err(e);
         }
-        tomb_segment((*dir).cast::<CSiftDirSnapshot>().as_ref()).copied().ok_or_else(|| {
+        tomb_segment(dir.as_ref().map(crate::store::ops::Directory::header)).copied().ok_or_else(|| {
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             crate::tomb::runtime::tomb_corrupt(rel, "There is no tombstone segment.")
         })
@@ -124,7 +125,7 @@ pub(crate) unsafe fn tomb_prep_rs(
     if tb_raw == INVALID_BUFFER {
         tomb_corrupt_rs(rel, "The tombstone segment is sealed.")?;
     }
-    let mut tail_buf = LockedBuf::new(tb_raw, ptr::null_mut());
+    let mut tail_buf = LockedBuf::new(tb_raw);
     let used = tomb_page(&tail_buf).nent;
     if used as usize > SIFT_TOMB_CAP {
         let blk = buf_page_info(tail_buf.buf).blk;
@@ -142,12 +143,12 @@ pub(crate) unsafe fn tomb_prep_rs(
             generation: e.generation,
             hdr_blk: e.header_blk,
             lane,
-            cur: tail_buf.into_raw().0,
+            cur: tail_buf.into_buffer(),
             hdrsize: SIFT_TOMB_PAGE_INIT,
             limit: u32::MAX,
         };
         let (new_buf, _) = lane_grow_rs(rel, at, LaneFill::NONE)?;
-        tail_buf = LockedBuf::new(new_buf, ptr::null_mut());
+        tail_buf = LockedBuf::new(new_buf);
         if let Some(mut sum) = sum {
             sum.next = buf_page_info(tail_buf.buf).blk;
             tomb_jdir_append_rs(rel, log, e.generation, e.header_blk, &sum)?;
@@ -155,7 +156,7 @@ pub(crate) unsafe fn tomb_prep_rs(
         count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP)? as i32;
     }
     let head_buf = read_tomb_head(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
-    Ok(CSiftTombAppend { head: head_buf.into_raw().0, tail: tail_buf.into_raw().0, count })
+    Ok(CSiftTombAppend { head: head_buf.into_buffer(), tail: tail_buf.into_buffer(), count })
 }
 pub(crate) unsafe fn tomb_append_seg_rs(
     rel: &sift_abi::HostRel,
@@ -318,15 +319,12 @@ pub(super) fn drain_and_publish(
         let mut ntail = 0u32;
         let mut text = Vec::<CSiftExtent>::with_capacity(64);
         let mut pg_buf = [CSiftTomb::default(); SIFT_TOMB_CAP];
-        let read_wbuf_page = |blk: u32| {
-            try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, old_seg.generation)
-                .map(LockedBuf::into_raw)
-        };
+        let read_wbuf_page =
+            |blk: u32| try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, old_seg.generation);
         while tb != INVALID_BLOCK_NUMBER {
-            let (b, p) = read_wbuf_page(tb)?;
+            let page = read_wbuf_page(tb)?;
             vis += 1;
-            try_check_page_loop_bound(rel, vis, b, "The tombstone pages form a loop.")?;
-            let page = LockedBuf::new(b, p);
+            try_check_page_loop_bound(rel, vis, "The tombstone pages form a loop.")?;
             let tp = tomb_page(&page);
             if tp.nent as usize > SIFT_TOMB_CAP || from > tp.nent {
                 drop(page);
@@ -351,16 +349,18 @@ pub(super) fn drain_and_publish(
             let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
             let mut dv = 0u32;
             while db2 != INVALID_BLOCK_NUMBER {
-                let (b, p) = read_wbuf_page(db2)?;
+                let page = read_wbuf_page(db2)?;
                 dv += 1;
-                try_check_page_loop_bound(rel, dv, b, "The pair journal directory pages form a loop.")?;
+                try_check_page_loop_bound(rel, dv, "The pair journal directory pages form a loop.")?;
                 if text.len() >= cap2 {
-                    UnlockReleaseBuffer(b);
-                    tomb_corrupt_rs(rel, "Pair journal directory page count exceeds its header.")?;
+                    drop(page);
+                    return Err(super::runtime::tomb_corrupt(
+                        rel,
+                        "Pair journal directory page count exceeds its header.",
+                    ));
                 }
                 text.push(CSiftExtent { start: db2, nblocks: 1 });
-                db2 = lane_head(&*p.cast()).next;
-                UnlockReleaseBuffer(b);
+                db2 = lane_head(page.bytes()).next;
             }
         }
         let final_kept = kept_before + u64::from(ntail);

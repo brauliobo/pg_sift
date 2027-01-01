@@ -11,7 +11,7 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQU
 use crate::core::store_card::SiftColZonesC;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{list_pair, opt_str, palloc_cur};
+use crate::root::pg_callbacks::{list_pair, opt_cstr, palloc_cur};
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
 use crate::table::col_am::rel::sift_rs_col_plan_memo;
@@ -24,6 +24,7 @@ use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf};
 use sift_col_am::preds::COL_STRAT_LIKE;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
@@ -79,7 +80,7 @@ pub(super) fn cost_env() -> CostEnv {
 }
 pub(super) unsafe fn is_scope_journal_rel(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let rk = opt_str(rel, 0);
+        let rk = opt_cstr(rel, 0).map_or(core::ptr::null(), core::ffi::CStr::as_ptr);
         let rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.as_ptr()).try_run()?;
         let conn = rc.p1.cast::<c_char>();
         Ok(sift_col_am::am_orch::is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)))
@@ -131,11 +132,11 @@ unsafe fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftEr
         let el = rd.4.cast::<usize>();
         let nl = rd.5.cast::<bool>();
         let n = rd.6.max(0) as usize;
-        let alloc_cx = if !cx.is_null() { cx } else { crate::root::pg_callbacks::cur_mcxt() };
+        let alloc_cx = if !cx.is_null() { cx } else { crate::pg::mcxt_current() };
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(alloc_cx);
         let vals_res = palloc_cur(n.max(1) * size_of::<i64>(), false);
         drop(_old_mcxt);
-        let vals = vals_res?.cast::<i64>();
+        let vals = vals_res?.into_raw().cast::<i64>();
         let mut m = 0usize;
         for j in 0..n {
             if !*nl.add(j) {
@@ -159,7 +160,7 @@ unsafe fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftEr
                 let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let copy_res = palloc_cur(arr_sz, false);
                 drop(_old2_mcxt);
-                let arr_copy = copy_res?;
+                let arr_copy = copy_res?.into_raw().cast::<u8>();
                 sift_pg_base::guard::copy_opt(arr_ptr, arr_copy, arr_sz);
                 SET_MEMO.with(|cell| {
                     let mut st = cell.borrow_mut();
@@ -194,13 +195,13 @@ unsafe fn clause_range<'p>(
     let opno = ni.1;
     let (left, right) = list_pair(ni.args());
     let strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
-    let right = unsafe { pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.cast()) }?;
+    let right = unsafe { pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.as_ptr().cast()) }?;
     let ri = unsafe { node_inspect(PgRef::from_raw(right.cast())) };
     if ri.0 != TAG_CONST || ri.4 {
         return Ok(None);
     }
     let (ctype, cval) = (ri.1, ri.6);
-    let ltype = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(left.cast())) }?;
+    let ltype = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(left.as_ptr().cast())) }?;
     let rtype = if tag == TAG_OPER_EXPR { ctype } else { unsafe { pg::get_element_type(ctype) }? };
     let mut range = ClauseRange { lo: i64::MIN, hi: i64::MAX, set: None };
     let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;

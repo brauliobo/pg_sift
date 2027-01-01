@@ -356,6 +356,7 @@ pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec
         });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL SQL function entry point.
     unsafe {
@@ -427,6 +428,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallIn
         });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL event-trigger SQL entry point.
     unsafe {

@@ -1,11 +1,10 @@
 use crate::abi::F1SchemaView;
-use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
+use crate::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
 use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootStats};
 use crate::consts::SIFT_COL_META_FLAG;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_cstr, pg_error, pg_notice, pg_option_err,
-    rel_meta_info,
+    ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, opt_cstr, pg_error, pg_notice, pg_option_err, rel_meta_info,
 };
 use crate::root::relation_access::{
     relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs, relops_init_specs_part2_rs,
@@ -27,10 +26,8 @@ const SIFT_COL_DICT_AUTO: c_int = 0;
 const SIFT_COL_DICT_ON: c_int = 1;
 const SIFT_COL_DICT_OFF: c_int = 2;
 use crate::table::col::gorder::meta::{SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE};
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F1RelOptViewC {
+pub(super) struct F1RelOptions<'a> {
     pub ncols: c_int,
-    pub natts: c_int,
     pub nscope: c_int,
     pub dict_lookup: c_int,
     pub cube_minmax: bool,
@@ -38,16 +35,14 @@ pub struct F1RelOptViewC {
     pub superunit: u16,
     pub ko_n: c_int,
     pub ko_flags: [u8; 4],
-    pub ko_lead_str: *const c_char,
-    pub ko_last_str: *const c_char,
+    pub order: [Option<&'a CStr>; 2],
     pub count_cols_off: bool,
-    pub _pad: [u8; 7],
-    pub first: *const c_int,
-    pub ret: *const bool,
-    pub schema: *const SiftColSchema,
-    pub pagg: *mut SiftCPaggSpecC,
-    pub cut: *mut c_int,
-    pub ncut: *mut c_int,
+    pub first: &'a [c_int],
+    pub ret: &'a [bool],
+    pub schema: &'a SiftColSchema,
+    pub pagg: &'a mut SiftCPaggSpecC,
+    pub cut: &'a mut [c_int],
+    pub ncut: &'a mut c_int,
 }
 struct RollupSkipSaid {
     relid: u32,
@@ -82,7 +77,7 @@ unsafe fn f1_init_rel_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (view, building, relid, top_xid) = relops_init_prepare_rs(index, r, names)?;
-        let pagg = &mut *view.pagg;
+        let pagg = view.pagg;
         if let Some(skipped) = pagg.skipped()
             && relid == building
         {
@@ -91,7 +86,7 @@ unsafe fn f1_init_rel_impl(
                 said.relid = building;
                 said.xid = top_xid;
                 let meta = rel_meta_info(index)?;
-                let nm = sift_pg_base::guard::cstr_or_empty(meta.name);
+                let nm = meta.name.to_str().unwrap_or("");
                 let sk = sift_pg_base::guard::cstr_or_empty(skipped.as_ptr());
                 pg_notice(&format!("sift_col index \"{nm}\": left out of the rollups: {sk}"), None, None)?;
             }
@@ -100,7 +95,7 @@ unsafe fn f1_init_rel_impl(
         pagg.key_table = view.key_table;
         pagg.super_fan = view.superunit;
         if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
-            let schema = view.schema.as_ref().map(F1SchemaView::from_ref);
+            let schema = Some(F1SchemaView::from_ref(view.schema));
             for d in 0..(pagg.ndims.max(0) as usize) {
                 let leaf = pagg.dim[d].leaf;
                 let ok = !pagg.dim[d].cal && crate::pagg::types::sift_cdsets_leaf_ok(schema, i32::from(leaf));
@@ -128,34 +123,19 @@ unsafe fn f1_init_rel_impl(
             }
         }
         let n = view.ncols as usize;
-        if !view.ko_lead_str.is_null() {
-            for k in 0..2 {
-                let cptr = if k == 0 { view.ko_lead_str } else { view.ko_last_str };
-                if cptr.is_null() {
-                    continue;
-                }
-                let target = CStr::from_ptr(cptr).to_bytes();
-                let mut found = false;
-                for i in 0..n {
-                    if sift_pg_base::cstr::cstr_bytes(
-                        (*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()),
-                    ) == target
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
+        let names_sl = opt_slice(names.as_ptr(), n);
+        if view.order[0].is_some() {
+            for name in view.order.into_iter().flatten() {
+                let target = name.to_bytes();
+                if !names_sl.iter().flatten().any(|p| CStr::from_ptr(p.as_ptr()) == name) {
                     let ts = core::str::from_utf8(target).unwrap_or("");
                     let msg = cstr_of(&format!("column \"{ts}\" is not a column of the index"));
                     return pg_option_err(c"key_order", opt_cstr(index, 2), &msg);
                 }
             }
         }
-        let names_sl = opt_slice(names.as_ptr(), n);
-        let col_names =
-            crate::pagg::opt_parse::ColNames::new(view.schema.as_ref().map(F1SchemaView::from_ref), names_sl);
-        relops_init_specs_part2_rs(index, opt_slice(defs.as_ptr(), n), col_names, &*view.schema, &mut *view.pagg)?;
+        let col_names = crate::pagg::opt_parse::ColNames::new(Some(F1SchemaView::from_ref(view.schema)), names_sl);
+        relops_init_specs_part2_rs(index, opt_slice(defs.as_ptr(), n), col_names, view.schema, pagg)?;
         if pagg.gorder_group > 0 {
             let gidx = (pagg.gorder_group - 1) as usize;
             if (*defs.as_ptr().add(gidx)).attno == 1 {
@@ -202,7 +182,7 @@ unsafe fn f1_init_rel_impl(
                 return pg_option_err(c"hll_columns", opt_cstr(index, 3), &msg);
             }
         }
-        let sc = &*view.schema;
+        let sc = view.schema;
         for (i, col) in sift_pg_base::guard::opt_slice(sc.cols_ptr(), n).iter().enumerate() {
             if pagg.count[i] && col.store != SIFT_COLS_STR {
                 let nm = sift_pg_base::guard::cstr_or_empty(
@@ -218,10 +198,9 @@ unsafe fn f1_init_rel_impl(
                 || pagg.count[i]
                 || (view.dict_lookup == SIFT_COL_DICT_AUTO && (pagg.set[i] || pagg.point_tid[i]));
         }
-        for a in 1..=(view.natts as usize) {
-            let is_ret = *view.ret.add(a);
+        for (&is_ret, &first) in view.ret.iter().zip(view.first).skip(1) {
             if is_ret && view.dict_lookup == SIFT_COL_DICT_AUTO {
-                let fid = (*view.first.add(a)) as usize;
+                let fid = first as usize;
                 if fid < SIFT_COL_MAX_COLS {
                     pagg.lookup[fid] = true;
                 }
@@ -234,13 +213,7 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-        relops_parse_key_cut_rs(
-            index,
-            sc,
-            col_names,
-            sift_pg_base::guard::opt_slice_mut(view.cut, SIFT_COL_CUT_MAX),
-            &mut *view.ncut,
-        )
+        relops_parse_key_cut_rs(index, sc, col_names, view.cut, view.ncut)
     }
 }
 pub unsafe extern "C" fn sift_f1_init_rel(
@@ -274,9 +247,9 @@ pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u
 }
 fn f1_rekey_layout_impl(index: &HostRel, schema: &SiftColSchema, cur_mcxt: &HostMemCtx) -> Result<bool, SiftError> {
     unsafe {
-        let (snap, entries_ptr, nentries, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
+        let snap = crate::store::ops::Directory::read(index)?;
         let same_res: Result<bool, SiftError> = (|| {
-            let entries = crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize);
+            let entries = snap.columns();
             let mut same = true;
             for e in entries {
                 if !same {
@@ -299,9 +272,7 @@ fn f1_rekey_layout_impl(index: &HostRel, schema: &SiftColSchema, cur_mcxt: &Host
             }
             Ok(same)
         })();
-        if !snap.is_null() {
-            crate::execution_kernels::sift_dir_free(snap.cast());
-        }
+
         if !same_res? {
             return Ok(false);
         }
@@ -321,7 +292,7 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            ok = f1_rekey_layout_impl(&*index, &*schema, &*cur_mcxt())?;
+            ok = f1_rekey_layout_impl(&*index, &*schema, &*crate::pg::mcxt_current())?;
             Ok(())
         });
     }

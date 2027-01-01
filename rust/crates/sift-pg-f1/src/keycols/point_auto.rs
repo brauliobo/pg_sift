@@ -13,7 +13,8 @@ pub fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError>
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             return Ok(());
         }
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
         let opt = cstr_or_empty(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr())).to_owned();
         let ordopt = opt_cstr(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
         let ordauto = ordopt.is_some_and(|s| auto_list_body(s).1) && rel.key_cut;
@@ -23,11 +24,11 @@ pub fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError>
         }
         let rows = sift_r3_kc_heap_rows(heap)?;
         let mut base = sift_r3_kc_point_base_bytes(heap, index)?;
-        let (mut list, ncols) = (String::new(), (*rel.schema).ncols());
+        let (mut list, ncols) = (String::new(), key_schema.ncols());
         if rows > 0.0 {
             for c in 0..ncols {
-                let d = &(*rel.schema).cols()[c];
-                let Some(corr) = point_key_impl(heap, index, &*rel.schema, d)? else {
+                let d = &key_schema.cols()[c];
+                let Some(corr) = point_key_impl(heap, index, key_schema, d)? else {
                     continue;
                 };
                 let name = sift_r3_kc_leaf_name(index, d.attno);
@@ -84,11 +85,12 @@ pub fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError>
 /* ---------- FFI entrypoints ---------- */
 pub fn sift_rs_col_group_reason(heap: &HostRel, index: &HostRel, target: &str) -> Result<String, SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let ncols = (*rel.schema).ncols();
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        let ncols = key_schema.ncols();
         let mut result = String::from("hint");
         for c in 0..ncols {
-            let d = &(*rel.schema).cols()[c];
+            let d = &key_schema.cols()[c];
             let hatt = sift_r3_kc_heap_attno(index, d);
             if hatt == 0 || sift_r3_kc_leaf_name(index, d.attno) != target {
                 continue;
@@ -107,7 +109,7 @@ pub use self::auto_point_impl as sift_rs_col_auto_point;
 pub(crate) use super::gorder_point::auto_gorder_impl as sift_rs_col_auto_gorder;
 pub fn sift_rs_col_build_gap(heap: &HostRel, index: &HostRel) -> Result<u32, SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
+        let rel = crate::keycols::key_columns(index)?;
         if !rel.key_cut {
             return Ok(0);
         }

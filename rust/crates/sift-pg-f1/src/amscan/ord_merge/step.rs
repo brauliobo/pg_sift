@@ -21,7 +21,7 @@ impl OrdMerge<'_> {
     /// Plays the matches of leaf `j` up to the root.
     fn replay(&mut self, j: usize) {
         let mut winner = j;
-        let mut node = (self.ncur + j) / 2;
+        let mut node = (self.cur.len() + j) / 2;
         while node >= 1 {
             let loser = self.tree[node] as usize;
             if self.before(loser, winner) {
@@ -34,7 +34,7 @@ impl OrdMerge<'_> {
     }
     /// Builds the tournament of the cursors: `tree[0]` the winner and `tree[1..]` the loser of each match.
     fn tournament(&mut self) -> Result<(), SiftError> {
-        let k = self.ncur;
+        let k = self.cur.len();
         if self.tree.is_empty() {
             self.tree = self.cxt.alloc_zeroed_slice(k.max(1))?;
         }
@@ -66,7 +66,7 @@ impl OrdMerge<'_> {
             self.tournament()?;
             self.started = true;
         }
-        while self.ncur > 0 {
+        while !self.cur.is_empty() {
             let best = self.tree[0] as usize;
             let c = &self.cur[best];
             if !c.have {
@@ -99,7 +99,7 @@ impl OrdMerge<'_> {
     }
     /// The cursor with the first entry, when any has one.
     fn pick(&mut self) -> Option<usize> {
-        let (h, cur) = (&self.h, &self.cur[..self.ncur]);
+        let (h, cur) = (&self.h, self.cur.as_slice());
         let cmp = |a: usize, b: usize| order(h, &cur[a], &cur[b], false);
         if cur.len() == 2 {
             let best = if !cur[1].have || (cur[0].have && cmp(0, 1).is_lt()) { 0 } else { 1 };
@@ -124,7 +124,7 @@ impl OrdMerge<'_> {
     pub(crate) fn next(&mut self) -> Result<Option<OrdEntry>, SiftError> {
         self.repeat = false;
         if self.h.collid != 0
-            || (self.ncur > GORD_TREE_MIN as usize
+            || (self.cur.len() > GORD_TREE_MIN as usize
                 && self.in_arr.is_empty()
                 && !self.ends
                 && !self.gm
@@ -137,7 +137,7 @@ impl OrdMerge<'_> {
             self.started = true;
             self.prev = None;
         }
-        if self.ncur == 1 {
+        if self.cur.len() == 1 {
             while !self.h.short_ && !self.cur[0].have && self.in_advance()? {}
             if self.h.short_ || !self.cur[0].have {
                 return Ok(None);

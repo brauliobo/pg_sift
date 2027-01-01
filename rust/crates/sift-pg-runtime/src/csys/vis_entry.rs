@@ -1,9 +1,8 @@
 //! The visibility checks for C, which gets errors as jumps.
 
 pub use crate::csys::vis::begin as vis_begin;
-use crate::csys::vis::{self, CSiftVis, RowMask, SiftTidTestFn, SiftVisNextFn, Visibility};
+use crate::csys::vis::{self, CSiftVis, RowMask, SiftVisNextFn, Visibility};
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_opt;
@@ -64,23 +63,6 @@ pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
 pub unsafe extern "C" fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *mut u64) {
     // SAFETY: as the caller promises.
     unsafe { with(v, |v| v.superblock(sb, &mut *pagemask.cast())) }
-}
-
-/// # Safety
-/// As [`vis::filter_mask`]; `offmask` must have room for the rows of a page.
-pub unsafe extern "C" fn sift_vis_filter_mask(
-    blk: u32,
-    offmask: *mut u64,
-    test: SiftTidTestFn,
-    arg: *mut c_void,
-) -> c_int {
-    // SAFETY: as the caller promises.
-    unsafe {
-        pg_result_out(ptr::null_mut(), 0, |left| {
-            *left = vis::filter_mask(blk, &mut *offmask.cast::<RowMask>(), test, arg)?;
-            Ok(())
-        })
-    }
 }
 
 /// # Safety

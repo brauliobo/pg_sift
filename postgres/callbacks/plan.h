@@ -14,7 +14,6 @@ extern void (*const sift_vtbl_col_scope[])(void);
 extern void (*const sift_vtbl_col_track[])(void);
 extern void (*const sift_vtbl_core_host[])(void);
 extern void (*const sift_vtbl_f1_conn[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_f1_ks[])(void);
 extern void (*const sift_vtbl_f1_store[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg_derived_maint_api[])(void);
@@ -123,7 +122,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_change_owner ((void (*)(Oid relid, Oid ownerId)) sift_vtbl_runtime_crt[4])
 #define sift_check_catalog_trigger ((void (*)(FunctionCallInfo fcinfo, const char *fn, const char *catalog)) sift_vtbl_runtime_crt_host[67])
 #define sift_check_maintain ((void (*)(Oid relid)) sift_vtbl_runtime_crt_host[90])
-#define sift_col_auto_paths ((void (*)(Relation heap, Relation index, const SiftColSample *sample)) sift_vtbl_f1_host_pg[4])
 #define sift_col_emit_clustering_row ((void (*)(ReturnSetInfo *rsi, Relation index, int c, const SiftColDef *def, int64 units, const SiftLeafClust *lc, bool scored)) sift_vtbl_runtime_root_col[0])
 #define sift_col_handed_sel ((Selectivity (*)(PlannerInfo *root, const IndexPath *path, bool infix)) sift_vtbl_col_am[19])
 #define sift_col_hear_lock_briefly ((bool (*)(Oid relid, LOCKMODE mode)) sift_vtbl_col_track[0])
@@ -144,7 +142,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_conn_auto ((void (*)(Relation child_heap, Relation child_index)) sift_vtbl_f1_conn[17])
 #define sift_conn_integer_type ((bool (*)(Oid typid)) sift_vtbl_f1_conn[0])
 #define sift_conn_parents ((int (*)(Relation heap, Relation index, const SiftConnSpecs *specs, SiftConnParent *out)) sift_vtbl_col_am[36])
-#define sift_conn_resolve ((void (*)(Relation child_heap, Relation child_index)) sift_vtbl_f1_conn[22])
 #define sift_conn_route_check_parents ((void (*)(Relation heap, Relation index, uint16 major)) sift_vtbl_col_am[12])
 #define sift_conn_specs ((SiftConnSpecs * (*)(Relation child_index)) sift_vtbl_f1_conn[16])
 #define sift_conn_specs_free ((void (*)(SiftConnSpecs *all)) sift_vtbl_f1_conn[1])

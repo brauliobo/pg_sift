@@ -461,7 +461,12 @@ pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
             if k < 0 || (k as u64) >= u64::from(t.lutbits) {
                 return false;
             }
-            unsafe { crate::core::bit_test(t.lut, k as u32) }
+            unsafe {
+                crate::core::bit_test(
+                    crate::guard::opt_slice(t.lut, sift_abi::bits::mask_words(t.lutbits as usize)),
+                    k as u32,
+                )
+            }
         }
         COL_TEST_SET => set_has(t, k),
         _ => !set_has(t, k),

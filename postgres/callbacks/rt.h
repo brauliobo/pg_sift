@@ -30,7 +30,7 @@ extern void (*const sift_vtbl_table_am[])(void);
 #define sift_bm25_assemble_doc ((text * (*)(Relation index, const Datum *values, const bool *isnull, MemoryContext cx)) sift_vtbl_bm25_index_access_doc[0])
 #define sift_bm25_check ((void (*)(SiftCheck *ck, Oid indexoid, bool heapallindexed)) sift_vtbl_bm25_planner_maintenance_exports_plan[5])
 #define sift_bm25_stats ((void (*)(Relation index, SiftIndexStats *st)) sift_vtbl_bm25_planner_maintenance_exports_plan[6])
-#define sift_col_stats ((void (*)(Relation index, SiftIndexStats *st)) sift_vtbl_f1_maint[15])
+#define sift_col_stats ((void (*)(Relation index, SiftIndexStats *st)) sift_vtbl_f1_maint[11])
 #define sift_damage_caught ((bool (*)(const ErrorData *e)) sift_vtbl_agg_plan_host_pg[299])
 #define sift_derived_base_oid ((Oid (*)(Relation heap, Oid indexoid)) sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind[8])
 #define sift_derived_maintain ((void (*)(Oid indexoid, struct MaintainResult *res)) sift_vtbl_f2_scope_preagg_derived_maint_api[3])

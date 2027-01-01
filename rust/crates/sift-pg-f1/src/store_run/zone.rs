@@ -25,6 +25,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, mcxt_current};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::Node;
 const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_spec_scan(
     scan: *const SiftF1ScanC,
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -101,7 +102,7 @@ unsafe fn str_key(
             if nulls_sl.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            let text = pg::run(|err| pg::raw::datum_get_text_pp(val as u64, err))?;
+            let text = pg::datum_get_text_pp(val as u64)?;
             let idx = out.nvals as usize;
             strs[idx].v = text.0 as usize;
             strs[idx].len = text.1 as u32;
@@ -121,7 +122,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
         let nprune = spec.map_or(0, |sp| sp.vqual_prune_n.max(0) as usize);
         let prunes = cx.alloc_zeroed_slice::<SiftSrcPruneC>(keys.len() + nprune + MAX_ZONE_PUSHES + 1)?;
         let mut scan = SiftF1ScanC::new_zeroed();
-        let lay = &*rd_layout_try(&crate::leaf::reader_vtables::sift_f1_idx_reader, index.as_ptr())?;
+        let lay = &*rd_layout_try(crate::store_run::F1Reader::Index, index)?.as_ptr();
         let indexoid = index.oid();
         let mut used = 0;
         for k in keys {

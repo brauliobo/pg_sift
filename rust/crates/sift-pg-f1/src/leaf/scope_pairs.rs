@@ -1,5 +1,5 @@
 use crate::abi::bm::SIFT_SCOPE_MAX;
-use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_COL_MAX_COLS};
+use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::conn::pg::dispatch::{
@@ -15,15 +15,13 @@ use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::externs::index_close;
-use sift_pg_base::pg::guard;
-use sift_pg_base::pg::server::index_open;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use std::ffi::CString;
 #[repr(C)]
-struct SiftScopeSpecsC {
+struct SiftScopeSpecsC<'a> {
     n: c_int,
     _pad: u32,
-    s: [*mut c_void; SIFT_SCOPE_MAX],
+    s: [Option<PgRef<'a, SiftScopeSpec>>; SIFT_SCOPE_MAX],
 }
 #[derive(Default)]
 struct PairScanRs<'a> {
@@ -42,24 +40,23 @@ impl PairScanRs<'_> {
         self.out.dedup();
     }
 }
-unsafe fn specs(index: &HostRel) -> Result<Option<&SiftScopeSpecsC>, SiftError> {
-    unsafe { Ok(pg::run(|eb| pg::raw::scope_specs(index.as_ptr().cast(), eb))?.cast::<SiftScopeSpecsC>().as_ref()) }
+unsafe fn specs(index: &HostRel) -> Result<Option<&SiftScopeSpecsC<'_>>, SiftError> {
+    unsafe { Ok(pg::scope_specs(index)?.cast::<SiftScopeSpecsC<'_>>().as_ref()) }
 }
-impl SiftScopeSpecsC {
+impl SiftScopeSpecsC<'_> {
     fn ordinal(&self, want: &CStr) -> Option<usize> {
         self.s.iter().take(self.n.max(0) as usize).position(|&spec| unsafe {
-            spec.cast::<*const c_char>().as_ref().is_some_and(|&p| !p.is_null() && CStr::from_ptr(p) == want)
+            spec.is_some_and(|spec| {
+                let name = *spec.as_ptr().cast::<*const c_char>();
+                !name.is_null() && CStr::from_ptr(name) == want
+            })
         })
     }
 }
 fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
-    unsafe {
-        let rel = guard(|| index_open(bt, ACCESS_SHARE_LOCK))?;
-        let (_, kq) = crate::leaf::helpers::index_attribute(&*rel, 0);
-        let first_att = kq.1 as i16;
-        index_close(rel, NO_LOCK);
-        Ok(first_att == att)
-    }
+    let rel = OpenRel::<IndexRel>::open(bt, LockMode::ACCESS_SHARE)?.locked_to_commit();
+    let (_, kq) = unsafe { crate::leaf::helpers::index_attribute(&rel, 0) };
+    Ok(kq.1 as i16 == att)
 }
 unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(), SiftError> {
     unsafe {
@@ -82,30 +79,18 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(),
             }
             conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
             let mut scan = conn_probe_open_rs(&*p)?;
-            if let Some(km) = ps.km {
-                if let Err(e) = pg::run(|eb| pg::raw::reader_keymap_release(false, km.as_ptr(), eb)) {
-                    let _ = conn_probe_close_rs(&mut scan);
-                    return Err(e);
-                }
-            }
-            let mut res = Ok(());
             let (member, kma, out) = (ps.member, ps.kma, &mut ps.out);
-            for &key in keys {
-                let mut add = |slot: *mut c_void| {
-                    let row = sift_pg_base::pg::TableRow::new(&mut *slot.cast());
-                    out.extend(conn_slot_code_rs(row, member, kma)?.map(|member| SiftScopePairC { member, key }));
-                    Ok(true)
-                };
-                res = conn_probe_key_rs(&*p, &mut scan, key, &mut add);
-                if res.is_err() {
-                    break;
+            let result = crate::conn::pg::probe::with_keymap(ps.km, || {
+                for &key in keys {
+                    conn_probe_key_rs(p, &mut scan, key, &mut |slot| {
+                        let row = sift_pg_base::pg::TableRow::new(slot);
+                        out.extend(conn_slot_code_rs(row, member, kma)?.map(|member| SiftScopePairC { member, key }));
+                        Ok(true)
+                    })?;
                 }
-            }
-            if let Some(km) = ps.km {
-                let _ = pg::run(|eb| pg::raw::reader_keymap_release(true, km.as_ptr(), eb));
-            }
-            let cres = conn_probe_close_rs(&mut scan);
-            res.and(cres)?;
+                Ok(())
+            });
+            result.and(conn_probe_close_rs(&mut scan))?;
         } else {
             let (keys, out) = (ps.keys, &mut ps.out);
             let mut add = |member, key| {
@@ -129,9 +114,7 @@ unsafe fn sc_hop<'a>(
     km: Option<PgRef<'a, CSiftKeyMap>>,
     mm: Option<PgRef<'a, CSiftKeyMap>>,
 ) -> Result<(), SiftError> {
-    let c = pg::run(|err| unsafe {
-        pg::raw::scope_relation_index(i64::from(hop), heap.as_ptr(), idx.as_ptr().cast(), spec.as_ptr(), err)
-    })?;
+    let c = unsafe { pg::scope_relation_index(i64::from(hop), heap, idx, spec.as_ptr()) }?;
     ps.btree = c.0 as u32;
     let rel = unsafe { sift_pg_base::pg::OpenRel::from_open(c.1.cast()) }
         .ok_or_else(|| SiftError::invariant("scope scan did not open its relation"))?;
@@ -140,8 +123,7 @@ unsafe fn sc_hop<'a>(
         ps.skey = c.3 as i16;
         ps.km = km;
         if hop == 0 {
-            let map =
-                pg::run(|err| unsafe { pg::raw::keymap_transient(rel.as_ptr().cast(), i64::from(ps.member), err) })?;
+            let map = unsafe { pg::keymap_transient(&rel, i64::from(ps.member)) }?;
             ps.kma = unsafe { PgRef::from_raw(map.cast()) };
         }
     } else {
@@ -160,9 +142,7 @@ pub(crate) unsafe fn scope_key_pairs(
     keys: Option<&[i64]>,
 ) -> Result<Vec<SiftScopePairC>, SiftError> {
     unsafe {
-        let spec = specs(idx)?.and_then(|sp| {
-            name.and_then(|n| sp.ordinal(n)).and_then(|i| PgRef::<SiftScopeSpec>::from_raw(sp.s[i].cast()))
-        });
+        let spec = specs(idx)?.and_then(|sp| name.and_then(|n| sp.ordinal(n)).and_then(|i| sp.s[i]));
         let Some(spec) = spec else {
             let rq = pg::index_state(idx.as_ptr().cast());
             let rname = sift_pg_base::cstr::cstr_lossy(rq.3.cast());
@@ -244,7 +224,8 @@ pub(crate) unsafe fn scope_groups(
     unsafe {
         let spec = specs(index)?
             .and_then(|sp| sp.s.get(ord as usize))
-            .and_then(|p| PgRef::from_raw(p.cast()))
+            .copied()
+            .flatten()
             .ok_or_else(|| SiftError::invariant("missing scope for group lookup"))?;
         let mut scan = PairScanRs { snap: Some(snap), keys, ..Default::default() };
         sc_hop(heap, index, spec, 1, &mut scan, km, None)?;

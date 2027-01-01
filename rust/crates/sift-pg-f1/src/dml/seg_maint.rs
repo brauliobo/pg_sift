@@ -1,8 +1,8 @@
-use crate::bm25::merge::sift_merge_pick;
+use crate::bm25::merge::{MergeQueue, MergeRules};
 use crate::consts::SIFT_MERGE_FANIN;
 use crate::dml::c_prims::{default_mcxt, window_mcxt};
 use crate::dml::core::refresh;
-use crate::dml::core_gscan::{CF1XidFinal, sift_rs_f1_xid_final};
+use crate::dml::core_gscan::xid_final;
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
@@ -32,17 +32,6 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::IndexBulkDeleteResult;
 use sift_pg_table::f2::leaf_fast::SIFT_TBL_COALESCE;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
-#[repr(C)]
-struct CMergePolicy {
-    small: u64,
-    fanin: c_int,
-    _pad0: u32,
-    dead: unsafe extern "C" fn(Option<&HostRel>, Option<&CSiftSegEntry>) -> bool,
-    _rest: [u8; 32],
-}
-unsafe extern "C" fn no_dead_cb(_rel: Option<&HostRel>, _e: Option<&CSiftSegEntry>) -> bool {
-    false
-}
 pub(crate) fn drop_dead_groups_rs(rel: &HostRel, st: &F1TblRel) -> Result<c_int, SiftError> {
     let rel_ptr = rel.as_ptr();
     refresh(rel, st)?;
@@ -144,7 +133,7 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
             let (_, high) = crate::dml::stor_direct::version_range(seg)?;
             let mut fin = xid_precedes(high, oldest);
             let nunits = seg.units().len();
-            let mut m = CF1XidFinal { oldest, ..Default::default() };
+            let check = xid_final(oldest);
             for u_idx in 0..nunits {
                 if !fin {
                     break;
@@ -164,7 +153,7 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
                     continue;
                 }
                 if !sum.frozen_rows && sum.xmin_lo == sum.xmin_hi {
-                    fin = m.check(sum.xmin_lo)?;
+                    fin = check(sum.xmin_lo, 0)?;
                     continue;
                 }
                 unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
@@ -289,7 +278,6 @@ pub(crate) fn group_live_rows_rs(rel: &HostRel, st: &F1TblRel) -> Result<f64, Si
     Ok(total)
 }
 pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64, SiftError> {
-    let rel_ptr = rel.as_ptr();
     let l = layout_of_rs(rel, st)?;
     refresh(rel, st)?;
     let opts = st.options();
@@ -300,18 +288,14 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     let view = l.view();
     let l_schema = view.schema.raw();
     let l_hash = l_schema.hash;
-    let mut sel = vec![CSiftSegEntry::default(); segs.len().max(1)];
-    let pol = CMergePolicy {
-        small: (wbuf_kb as u64) * 1024,
-        fanin: SIFT_MERGE_FANIN,
-        _pad0: 0,
-        dead: no_dead_cb,
-        _rest: [0; 32],
-    };
-    // SAFETY: `rel`, `pol`, `st.dir`, and `sel` are valid.
-    let mut n = unsafe {
-        sift_merge_pick(rel_ptr, (&raw const pol).cast(), st.dir_meta_ptr().cast(), false, sel.as_mut_ptr().cast())
-    };
+    let rules =
+        MergeRules { tier_base: (wbuf_kb as u64) * 1024, fanin: SIFT_MERGE_FANIN, max_bytes: 0, subtier_ratio: false };
+    let columns = st.merge_candidates();
+    let picked = MergeQueue::new(columns, rules.max_bytes).pick(columns, &rules, false, |_| Ok(false))?;
+    let mut n = picked.len() as c_int;
+    let mut sel = Vec::with_capacity(segs.len().max(1));
+    sel.extend(picked.into_iter().map(CSiftSegEntry::from));
+    sel.resize(segs.len().max(1), CSiftSegEntry::default());
     if n == 0 {
         let (mut bd, mut bdocs) = (0u64, 1u64);
         let mut segcx = window_mcxt()?;
@@ -365,18 +349,15 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
         let mut spec = SiftCPaggSpecC::new_zeroed();
         pagg_spec(rel, view.schema, &mut spec)?;
         let policy = layout_policy_rs(rel, &view)?;
-        let mut fin = CF1XidFinal { oldest, ..Default::default() };
-        let fmt = tbl_col_format_rs(any_v);
-        crate::table::f2::pg::merge_segments(
-            rel_ptr,
-            ptr::from_ref(l_schema).cast_mut().cast(),
-            policy.as_ptr().cast_mut().cast(),
-            (&raw mut spec).cast(),
-            sel.as_mut_ptr().cast(),
-            (sift_rs_f1_xid_final as *mut u8).cast(),
-            (&raw mut fin).cast(),
-            n,
-            fmt,
+        let entries: Vec<_> = sel[..n as usize].iter().copied().map(crate::bm25::SiftSegEntry::from).collect();
+        crate::maint::merge::exec::merge_table(
+            rel,
+            &entries,
+            l_schema,
+            &policy,
+            &spec,
+            tbl_col_format_rs(any_v),
+            &xid_final(oldest),
         )?;
         refresh(rel, st)?;
         return Ok(bytes);

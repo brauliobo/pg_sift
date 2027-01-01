@@ -345,7 +345,7 @@ pg_try_res_fns! {
         }
     };
     pub(super) dir_publish(index: &HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {
-        let chg = CSiftDirChange { fn_cb: Some(switch_segments_tramp), arg: sw.cast(), release: release.cast(), nrelease, nadd, ..Default::default() };
+        let chg = CSiftDirChange { fn_cb: Some(switch_segments_tramp), arg: core::ptr::NonNull::new(sw.cast()), release: core::ptr::NonNull::new(release.cast_mut().cast()), nrelease, nadd, ..Default::default() };
         sift_pg_f1::store::directory_exports::sift_dir_publish(index, &chg, wt.as_ref());
     };
     pub(super) mem_init_sub(tracker: *mut u8, parent: *mut HostMemCtx) -> () => {

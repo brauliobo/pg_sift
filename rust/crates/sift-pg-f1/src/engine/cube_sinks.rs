@@ -10,7 +10,6 @@ use crate::engine::stored::{
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 use core::ffi::c_int;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_VEC_LEN;
@@ -18,19 +17,22 @@ use sift_abi::col::SIFT_COL_CMP_CONTAINS;
 use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::engine::preagg_eval::{expand_presence_chunks, rollup_collect_dims, rollup_map_dims};
+use sift_f1_col::engine_logic::{RollupMetaRef, rollup_spec_covers};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[derive(Copy, Clone)]
 pub(super) enum GroupRef {
     Direct(GroupTable),
     /// The group table that a pipe has at the time of a merge.
-    Pipe(*const CSiftAggPipe),
+    Pipe(core::ptr::NonNull<CSiftAggPipe>),
 }
 impl GroupRef {
     pub(super) fn get(self) -> GroupTable {
         match self {
             Self::Direct(group) => group,
-            Self::Pipe(pipe) => unsafe { GroupTable::new((*pipe).group) },
+            Self::Pipe(pipe) => unsafe {
+                GroupTable::new(pipe.as_ref().group.cast::<sift_abi::handles::SiftAggGroup>().as_ref())
+            },
         }
     }
 }
@@ -54,8 +56,11 @@ impl<'a> SegCountState<'a> {
         count: impl FnOnce() -> Result<Option<u64>, SiftError>,
     ) -> Result<bool, SiftError> {
         let group = self.group.get();
-        let segment = unit.segment()?.filter(|segment| !self.read.contains(segment) && group.takes_cells());
+        let segment = unit.segment()?.filter(|segment| !self.read.contains(segment));
         let Some(segment) = segment else { return sink::offer(self.next.as_deref_mut(), unit) };
+        if !group.takes_cells()? {
+            return sink::offer(self.next.as_deref_mut(), unit);
+        }
         if !self.counted.contains(&segment) {
             let Some(rows) = count()? else {
                 self.read.push(segment);
@@ -286,20 +291,16 @@ pub(crate) unsafe fn rollup_coverage(
     }
     let rollups: Vec<_> = stored.rollup[..stored.nrollups.max(0) as usize]
         .iter()
-        .map(|r| SiftRollupCoverDescC {
+        .map(|r| RollupMetaRef {
             list: r.list,
-            ndims: r.ndims,
-            dims: r.dim.as_ptr(),
-            nmeas: r.nmeas,
-            meas: r.meas.as_ptr(),
+            dims: &r.dim[..r.ndims.max(0) as usize],
+            meas: &r.meas[..r.nmeas.max(0) as usize],
         })
         .collect();
-    let needed = &cube.need.meas[..cube.need.nmeas.max(0) as usize];
-    let leaves: Vec<c_int> = needed.iter().map(|m| m.leaf).collect();
-    let extremes: Vec<bool> = needed.iter().map(|m| m.minmax).collect();
+    let needed: Vec<_> = cube.need.meas[..cube.need.nmeas.max(0) as usize].iter().map(|m| (m.leaf, m.minmax)).collect();
     let mut columns = cube.key_leaf[..cube.nkeys].to_vec();
     columns.extend(cube.preds.iter().map(|p| p.leaf));
-    if !unsafe { sift_rs_eng_rollup_covers(&rollups, cube.need.all, &leaves, &extremes, &columns) } {
+    if !rollup_spec_covers(&rollups, cube.need.all, &needed, &columns) {
         return Ok(0.0);
     }
     crate::engine::pg::cube_rd::rows_per_unit_share(index)

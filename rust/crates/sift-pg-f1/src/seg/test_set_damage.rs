@@ -9,7 +9,7 @@ use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, unit_run};
 use crate::seg::sets_exports::run_blob;
 use crate::table::col::runs::SIFT_CRUN_IDENT;
-use crate::table::col::runs::{SiftCPaggColC, sift_crun_entries, sift_crun_head, sift_crun_matches};
+use crate::table::col::runs::{PaggColumn, sift_crun_entries, sift_crun_head, sift_crun_matches};
 use crate::table::col::setsum::sift_cset_keys;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES};
 use crate::table::col::setsum_query::{matches_keys, open_set};
@@ -43,11 +43,11 @@ impl<'a> ChunkColumn<'a> {
     fn new(chunk: &Chunk<'a>) -> Self {
         Self { nulls: stored_bits(chunk.nulls), ovf: stored_bits(chunk.ovf), n: chunk.n }
     }
-    fn column(&self, keys: &[i64]) -> SiftCPaggColC {
-        SiftCPaggColC {
-            key: keys.as_ptr(),
-            nulls: self.nulls.as_deref().map_or(core::ptr::null(), <[u64]>::as_ptr),
-            ovf: self.ovf.as_deref().map_or(core::ptr::null(), <[u64]>::as_ptr),
+    fn column<'b>(&'b self, keys: &'b [i64]) -> PaggColumn<'b> {
+        PaggColumn {
+            keys: &keys[..self.n as usize],
+            nulls: self.nulls.as_deref(),
+            ovf: self.ovf.as_deref(),
             n: self.n,
             ready: true,
             ranged: false,

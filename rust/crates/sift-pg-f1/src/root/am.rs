@@ -24,7 +24,7 @@ struct StmtEntry {
     what: u32,
     prev_cid: u32,
     prev_set: bool,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: Option<core::ptr::NonNull<sift_abi::PgExecutorState>>,
     rels: Vec<u32>,
     roots: Vec<u32>,
 }
@@ -149,7 +149,7 @@ pub(super) fn stmt_done_impl(id: u64) {
     }
 }
 pub(super) fn stmt_is_open_impl(estate: Option<PgRef<'_, sift_abi::PgExecutorState>>) -> bool {
-    let estate = estate.map_or(core::ptr::null_mut(), PgRef::as_ptr);
+    let estate = estate.and_then(|p| core::ptr::NonNull::new(p.as_ptr()));
     let b = unsafe { &*BATCH.as_ptr() };
     b.open.iter().any(|e| e.estate == estate)
 }
@@ -167,7 +167,7 @@ pub(super) fn stmt_note_impl(
         if !(speculative || updating || writing || ending) {
             return Ok(());
         }
-        let estate = estate.map_or(core::ptr::null_mut(), PgRef::as_ptr);
+        let estate = estate.and_then(|p| core::ptr::NonNull::new(p.as_ptr()));
         let b = &mut *BATCH.as_ptr();
         let id = b.next_id;
         b.next_id += 1;
@@ -177,9 +177,9 @@ pub(super) fn stmt_note_impl(
             | (if ending { STMT_ENDING } else { 0 });
         let rels = rels.to_vec();
         let roots = roots.to_vec();
-        let _r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id).try_run()?;
+        let _r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate.map_or(core::ptr::null_mut(),core::ptr::NonNull::as_ptr), u64s_0: id).try_run()?;
         let (prev_cid, prev_set) = (b.cid, b.cid_set);
-        b.open.push(StmtEntry { id, what, prev_cid, prev_set, estate: estate, rels, roots });
+        b.open.push(StmtEntry { id, what, prev_cid, prev_set, estate, rels, roots });
         if writing {
             b.cid = xid_op(0)?;
             b.cid_set = true;

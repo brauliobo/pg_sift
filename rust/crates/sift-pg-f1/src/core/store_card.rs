@@ -1,16 +1,13 @@
 use crate::consts::SIFT_COLSRC_MAX_LEAVES;
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::align::align8;
-use sift_abi::ffi::CSiftCardZone;
 use sift_abi::pg::NAMEDATALEN;
-use sift_pg_base::zero::FromZeros;
+use sift_pg_col::host::types::card::{SiftCardStatsView, SiftCardZone, SiftColCardStats, SiftSampleGranule};
 const CARDINALITY_SAMPLE_GRANULES: u32 = 64;
-const CARDINALITY_MCV_CAPACITY: usize = 16;
-const CARDINALITY_HISTOGRAM_BUCKETS: usize = 16;
 use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
 use crate::abi::consts_shared::{SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE};
 use crate::consts::{SCL_SCALAR, SCV_F64};
@@ -96,64 +93,6 @@ pub struct SiftColZonesC {
     pub lo: *mut *mut i64,
     pub hi: *mut *mut i64,
 }
-pub use sift_f1_store::core_store_card_wire_types::{SiftCardMcvC, SiftSampleGranuleC};
-/// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColCardStatsC {
-    pub col: u16,
-    pub flags: u16,
-    pub n_hist: u8,
-    pub n_mcv: u8,
-    pub pad: [u8; 2],
-    pub total_rows: u64,
-    pub null_rows: u64,
-    pub key_present_rows: u64,
-    pub unheld_rows: u64,
-    pub ndv_est: f64,
-    pub avg_comp_bytes_row: f64,
-    pub avg_dec_bytes_row: f64,
-    pub zone_overlap_ratio: f64,
-    pub zone_monotonicity: f64,
-    pub min_i64: i64,
-    pub max_i64: i64,
-    pub skip_cover: f64,
-    pub skip_keys: f64,
-    pub mean: f64,
-    pub hist_bounds: [i64; CARDINALITY_HISTOGRAM_BUCKETS + 1],
-    pub mcvs: [SiftCardMcvC; CARDINALITY_MCV_CAPACITY],
-}
-sift_pg_base::from_zeros!(SiftColCardStatsC);
-impl Default for SiftColCardStatsC {
-    fn default() -> Self {
-        FromZeros::new_zeroed()
-    }
-}
-/// C-ABI mirror of `SiftCardStatsView` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCardStatsViewC {
-    pub total_live_rows: u64,
-    pub total_granules: u64,
-    pub total_bytes: u64,
-    pub ncols: u32,
-    pub nparts: u32,
-    pub nfiles: u32,
-    pub n_sample: u32,
-    pub has_l0: bool,
-    pub rows_from_pg: bool,
-    pub cols: *const SiftColCardStatsC,
-    pub parts: *const c_void,
-    pub sample: *const SiftSampleGranuleC,
-    pub sample_zones: *const CSiftCardZone,
-    pub col_zones: *const *const CSiftCardZone,
-    pub ensure_col: Option<unsafe extern "C" fn(*const SiftCardStatsViewC, u32)>,
-    pub scope: *const c_void,
-    pub n_scope: u32,
-    pub scope_total_rows: u64,
-    pub joints: *const c_void,
-    pub n_joints: u32,
-}
 fn value_bits(l: &SiftSrcLeafC, st: &SiftSrcStatsC) -> f64 {
     let i = l.id as usize;
     if l.kind != SCL_SCALAR {
@@ -212,19 +151,23 @@ fn zone_overlap(l: &SiftSrcLeafC, st: &SiftSrcStatsC, bounds: Option<(&[i64], &[
     }
     if used > 0 { span / f64::from(used) } else { 1.0 }
 }
-fn leaf_stats(l: &SiftSrcLeafC, st: &SiftSrcStatsC, rows: f64, bytes_row: f64, overlap: f64) -> SiftColCardStatsC {
+fn leaf_stats(
+    cs: &mut SiftColCardStats,
+    l: &SiftSrcLeafC,
+    st: &SiftSrcStatsC,
+    rows: f64,
+    bytes_row: f64,
+    overlap: f64,
+) {
     let i = l.id as usize;
     let vals = if l.parent >= 0 { rows * st.elems_per_row[l.parent as usize].max(1.0) } else { rows };
-    let mut cs = SiftColCardStatsC {
-        col: i as u16,
-        total_rows: vals as u64,
-        null_rows: (st.null_frac[i] * vals) as u64,
-        avg_comp_bytes_row: bytes_row,
-        avg_dec_bytes_row: bytes_row.max(8.0),
-        zone_overlap_ratio: overlap,
-        unheld_rows: st.unheld_rows[i] as u64,
-        ..SiftColCardStatsC::default()
-    };
+    cs.col = i as u16;
+    cs.total_rows = vals as u64;
+    cs.null_rows = (st.null_frac[i] * vals) as u64;
+    cs.avg_comp_bytes_row = bytes_row;
+    cs.avg_dec_bytes_row = bytes_row.max(8.0);
+    cs.zone_overlap_ratio = overlap;
+    cs.unheld_rows = st.unheld_rows[i] as u64;
     if l.kind == SCL_SCALAR && st.ndistinct[i] > 0.0 {
         cs.flags |= SIFT_CSTAT_HAS_NDV;
         cs.ndv_est = st.ndistinct[i];
@@ -243,7 +186,6 @@ fn leaf_stats(l: &SiftSrcLeafC, st: &SiftSrcStatsC, rows: f64, bytes_row: f64, o
         cs.min_i64 = st.min[i] as i64;
         cs.max_i64 = st.max[i] as i64;
     }
-    cs
 }
 fn sample_zone(
     l: &SiftSrcLeafC,
@@ -251,20 +193,20 @@ fn sample_zone(
     bounds: Option<(&[i64], &[i64])>,
     k: usize,
     unit_rows: u32,
-) -> CSiftCardZone {
+) -> SiftCardZone {
     let i = l.id as usize;
     let nulls = (st.null_frac[i] * f64::from(unit_rows)) as u32;
     let Some((lo, hi)) = bounds.filter(|_| !l.wide) else {
-        return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
+        return SiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
     };
     let (zlo, zhi) = (lo[k], hi[k]);
     if zlo > zhi {
-        return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: unit_rows, flags: 0 };
+        return SiftCardZone { min: i64::MIN, max: i64::MAX, nnull: unit_rows, flags: 0 };
     }
     if zlo == i64::MIN && zhi == i64::MAX && has_range(l, st) {
-        return CSiftCardZone { min: st.min[i] as i64, max: st.max[i] as i64, nnull: nulls, flags: 0 };
+        return SiftCardZone { min: st.min[i] as i64, max: st.max[i] as i64, nnull: nulls, flags: 0 };
     }
-    CSiftCardZone { min: zlo, max: zhi, nnull: nulls, flags: 0 }
+    SiftCardZone { min: zlo, max: zhi, nnull: nulls, flags: 0 }
 }
 /// # Safety
 /// The layout and zone arrays cover all declared leaves and samples. Keep the context live while reading the view.
@@ -273,48 +215,27 @@ pub unsafe fn sift_rs_f1_card_view<'a>(
     lr: &SiftSrcLayoutC,
     sr: &SiftSrcStatsC,
     zr: &SiftColZonesC,
-) -> Option<&'a mut SiftCardStatsViewC> {
+) -> Option<&'a mut SiftCardStatsView> {
     unsafe {
         let nleaves = lr.nleaves.max(0) as usize;
         let leaves = opt_slice(lr.leaf, nleaves);
         let nsample = zr.n.min(CARDINALITY_SAMPLE_GRANULES);
         let rows = sr.nrows.max(1.0);
         let unit_rows = (rows / sr.nunits.max(1.0)).min(f64::from(u16::MAX)) as u32;
-        let sz_view = align8(size_of::<SiftCardStatsViewC>());
-        let sz_cols = align8(nleaves * size_of::<SiftColCardStatsC>());
-        let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranuleC>());
-        let sz_zones = align8(nleaves * (nsample as usize) * size_of::<CSiftCardZone>());
+        let sz_view = align8(size_of::<SiftCardStatsView>());
+        let sz_cols = align8(nleaves * size_of::<SiftColCardStats>());
+        let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranule>());
+        let sz_zones = align8(nleaves * (nsample as usize) * size_of::<SiftCardZone>());
         let base = host_alloc(cx.as_ptr(), sz_view + sz_cols + sz_samp + sz_zones, 8, true);
         if base.is_null() {
             return None;
         }
-        let v_ptr = base.cast::<SiftCardStatsViewC>();
-        let cols_ptr = base.add(sz_view).cast::<SiftColCardStatsC>();
-        let samp_ptr = base.add(sz_view + sz_cols).cast::<SiftSampleGranuleC>();
-        let zones_ptr = base.add(sz_view + sz_cols + sz_samp).cast::<CSiftCardZone>();
+        let v_ptr = base.cast::<SiftCardStatsView>();
+        let cols = opt_slice_mut::<SiftColCardStats>(base.add(sz_view).cast(), nleaves);
+        let samples = opt_slice_mut::<SiftSampleGranule>(base.add(sz_view + sz_cols).cast(), nsample as usize);
+        let zones =
+            opt_slice_mut::<SiftCardZone>(base.add(sz_view + sz_cols + sz_samp).cast(), nleaves * nsample as usize);
         let bytes = leaf_bytes(leaves, sr);
-        *v_ptr = SiftCardStatsViewC {
-            total_live_rows: rows as u64,
-            total_granules: sr.nunits.max(1.0) as u64,
-            total_bytes: sr.bytes as u64,
-            ncols: nleaves as u32,
-            nparts: 0,
-            nfiles: 1,
-            n_sample: nsample,
-            has_l0: false,
-            rows_from_pg: true,
-            cols: cols_ptr,
-            parts: ptr::null(),
-            sample: samp_ptr,
-            sample_zones: zones_ptr,
-            col_zones: ptr::null(),
-            ensure_col: None,
-            scope: ptr::null(),
-            n_scope: 0,
-            scope_total_rows: 0,
-            joints: ptr::null(),
-            n_joints: 0,
-        };
         let zn = zr.n as usize;
         let col_bounds = |id: usize| -> Option<(&[i64], &[i64])> {
             if zr.lo.is_null() || zr.hi.is_null() {
@@ -325,12 +246,12 @@ pub unsafe fn sift_rs_f1_card_view<'a>(
         };
         for (i, l) in leaves.iter().enumerate() {
             let ov = zone_overlap(l, sr, col_bounds(l.id as usize), nsample);
-            *cols_ptr.add(i) = leaf_stats(l, sr, rows, bytes[i], ov);
+            leaf_stats(&mut cols[i], l, sr, rows, bytes[i], ov);
         }
         for g in 0..nsample {
             let k = ((u64::from(g) * u64::from(zr.n)) / u64::from(nsample)) as usize;
             let denom = f64::from(nsample) * f64::from(unit_rows.max(1));
-            *samp_ptr.add(g as usize) = SiftSampleGranuleC {
+            samples[g as usize] = SiftSampleGranule {
                 part_idx: 0,
                 nrows: unit_rows as u16,
                 pad: 0,
@@ -341,9 +262,31 @@ pub unsafe fn sift_rs_f1_card_view<'a>(
             };
             for (i, l) in leaves.iter().enumerate() {
                 let cz = sample_zone(l, sr, col_bounds(l.id as usize), k, unit_rows);
-                *zones_ptr.add(i * (nsample as usize) + (g as usize)) = cz;
+                zones[i * nsample as usize + g as usize] = cz;
             }
         }
+        *v_ptr = SiftCardStatsView {
+            total_live_rows: rows as u64,
+            total_granules: sr.nunits.max(1.0) as u64,
+            total_bytes: sr.bytes as u64,
+            ncols: nleaves as u32,
+            nparts: 0,
+            nfiles: 1,
+            n_sample: nsample,
+            has_l0: false,
+            rows_from_pg: true,
+            cols: cols.as_ptr(),
+            parts: ptr::null(),
+            sample: samples.as_ptr(),
+            sample_zones: zones.as_ptr(),
+            col_zones: ptr::null(),
+            ensure_col: None,
+            scope: ptr::null(),
+            n_scope: 0,
+            scope_total_rows: 0,
+            joints: ptr::null(),
+            n_joints: 0,
+        };
         v_ptr.as_mut()
     }
 }

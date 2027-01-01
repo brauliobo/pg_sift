@@ -9,6 +9,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_keystore::view::RunKey;
+use sift_pg_base::pg::PgSlice;
 use std::collections::{HashMap, VecDeque};
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;
@@ -19,8 +20,7 @@ pub(crate) const KS_VISIT_WORD_CODES: i32 = 4;
 struct CachedRunEntry {
     dict: *const SiftCDictC,
     dict_mcxt: *mut HostMemCtx,
-    words: *mut u32,
-    bits: i32,
+    words: Option<(ptr::NonNull<[u32]>, i32)>,
     pins: i32,
     used: u64,
 }
@@ -138,14 +138,7 @@ impl RsKeyStore {
                     cache.registered = true;
                     cache.entries.insert(
                         key,
-                        CachedRunEntry {
-                            dict,
-                            dict_mcxt: dict_mcxt.as_ptr(),
-                            words: ptr::null_mut(),
-                            bits: 0,
-                            pins: 1,
-                            used: 0,
-                        },
+                        CachedRunEntry { dict, dict_mcxt: dict_mcxt.as_ptr(), words: None, pins: 1, used: 0 },
                     );
                     first
                 });
@@ -173,21 +166,20 @@ impl RsKeyStore {
             Ok(())
         }
     }
-    pub fn pinned_words(&self) -> Option<(*mut u32, i32)> {
-        let key = self.pin?;
-        RUN_CACHE.with(|cell| {
-            let cache = cell.borrow();
-            let e = cache.entries.get(&key)?;
-            Some((e.words, e.bits))
-        })
+    pub fn is_pinned(&self) -> bool {
+        self.pin.is_some()
     }
-    pub fn set_pinned_words(&self, words: *mut u32, bits: i32) {
+    pub(super) fn take_pinned_words(&self) -> Option<(PgSlice<'_, u32>, i32)> {
+        let key = self.pin?;
+        let (words, bits) = RUN_CACHE.with(|cell| cell.borrow_mut().entries.get_mut(&key)?.words.take())?;
+        Some((unsafe { PgSlice::from_raw(words.as_ptr()) }?, bits))
+    }
+    pub(super) unsafe fn set_pinned_words(&self, words: PgSlice<'_, u32>, bits: i32) {
         if let Some(key) = self.pin {
             RUN_CACHE.with(|cell| {
                 let mut cache = cell.borrow_mut();
                 if let Some(e) = cache.entries.get_mut(&key) {
-                    e.words = words;
-                    e.bits = bits;
+                    e.words = Some((ptr::NonNull::from(words.leak()), bits));
                 }
             });
         }

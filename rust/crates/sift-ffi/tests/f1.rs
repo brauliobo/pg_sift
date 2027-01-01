@@ -194,11 +194,22 @@ fn mirror_and_misc_state_work() {
     assert!(sift_rs_f1_maint_tick_due(777, 1_000_000, 100_000));
     assert!(!sift_rs_f1_maint_tick_due(777, 1_050_000, 100_000));
     assert!(sift_rs_f1_maint_tick_due(777, 1_100_000, 100_000));
+}
 
-    let (kr, bounded) = sift_rs_f1_key_range_build(&[0], |_| Some((10, 20, false)));
-    assert!(bounded);
-    assert_eq!(kr.keys.lo.ncomp, 1);
-    assert!(!kr.shared);
+#[test]
+fn directory_bounds_use_only_the_leading_cut() {
+    for (value, bounded, lower, upper) in [
+        (None, false, 0, 0),
+        (Some((20, 10, false)), false, 0, 0),
+        (Some((10, 20, false)), true, 1, 1),
+        (Some((10, i64::MAX, false)), true, 1, 0),
+        (Some((i64::MIN, 20, false)), true, 0, 1),
+        (Some((i64::MIN, i64::MAX, true)), true, 1, 0),
+    ] {
+        let (range, found) = sift_rs_f1_key_range_build(&[3, 5], |leaf| (leaf == 3).then_some(value).flatten());
+        assert_eq!((found, range.keys.lo.ncomp, range.keys.hi.ncomp), (bounded, lower, upper), "{value:?}");
+        assert!(!range.shared);
+    }
 }
 
 fn overlong(continued: usize, last: u8) -> Vec<u8> {

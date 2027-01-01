@@ -3,16 +3,23 @@ use crate::scan::{GOrdPairC, SIFT_CGORD_ROWS};
 use crate::seg::SiftCGOrdBufC;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::ptr::NonNull;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtRef, PgBox, PgSlice, PgVec};
 /// A string of a dictionary that lives as long as the order.
-pub(crate) type Str = NonNull<[u8]>;
-/// The bytes of a [`Str`].
-pub(crate) fn str_bytes<'a>(s: Str) -> &'a [u8] {
-    // SAFETY: the dictionaries of the buffered rows outlive the orders built over them.
-    unsafe { &*s.as_ptr() }
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct Str(*const [u8]);
+impl Str {
+    pub(super) unsafe fn from_dictionary(bytes: &[u8]) -> Self {
+        Self(bytes)
+    }
+    pub(super) fn bytes(&self) -> &[u8] {
+        // SAFETY: the buffered dictionaries outlive their orders.
+        unsafe { &*self.0 }
+    }
+    pub(super) unsafe fn for_scan<'a>(self) -> &'a [u8] {
+        unsafe { &*self.0 }
+    }
 }
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct GOrdTextC {
@@ -86,7 +93,7 @@ impl ColGOrdMemC {
         values: &[GOrdPairC],
         nulls: impl ExactSizeIterator<Item = u64>,
         text: Option<(MemText, u32)>,
-    ) -> Result<PgBox<'static, Self>, SiftError> {
+    ) -> Result<PgBox<'static, core::cell::RefCell<Self>>, SiftError> {
         let nvals = values.len() as u32;
         let n = nvals + nulls.len() as u32;
         let kmin = values.iter().map(|p| p.key).min().unwrap_or(0);
@@ -121,15 +128,14 @@ impl ColGOrdMemC {
         let bdone = ctx_slice(cx, nb as usize + 1, false)?;
         let MemKey { leaf, gleaf, gval } = of;
         let own = core::ptr::null_mut();
-        let order =
+        let mut order =
             Self { leaf, gleaf, gval, n, nvals, key, tid, raw, bstart, bdone, nb, shift, kmin, collid, text, own };
-        let mut order = sift_pg_base::pg::McxtOps::boxed(cx, order)?;
         for b in 0..nb as usize {
             if order.bstart[b + 1] - order.bstart[b] <= 1 {
                 order.sort(b)?;
             }
         }
-        Ok(order)
+        sift_pg_base::pg::McxtOps::boxed(cx, core::cell::RefCell::new(order))
     }
     /// The bucket of `key`, or `None` past the last one.
     pub(crate) fn bucket(&self, key: i64) -> Option<usize> {
@@ -159,7 +165,7 @@ impl ColGOrdMemC {
                         return x.key.cmp(&y.key);
                     }
                     let (a, b) = (ent[x.tid as usize], ent[y.tid as usize]);
-                    match text_order(str_bytes(a.s), str_bytes(b.s), *collid) {
+                    match text_order(a.s.bytes(), b.s.bytes(), *collid) {
                         Ok(order) => order.then_with(|| a.tid.cmp(&b.tid)),
                         Err(error) => {
                             failed = Some(error);
@@ -173,7 +179,7 @@ impl ColGOrdMemC {
                 let mut run = from;
                 for i in from..to {
                     let e = ent[raw[i].tid as usize];
-                    if i > from && str_bytes(e.s) != str_bytes(strs[i - 1]) {
+                    if i > from && e.s.bytes() != strs[i - 1].bytes() {
                         run = i;
                     }
                     (key[i], tid[i], strs[i]) = (run as i64, e.tid, e.s);
@@ -212,7 +218,7 @@ impl ColGOrdMemC {
         let Some(text) = &self.text else { return Err(SiftError::invariant("a string rank of an order of numbers")) };
         if text.plen > 0 {
             let n = s.len().min(text.plen);
-            match s[..n].cmp(&str_bytes(text.pre)[..n]) {
+            match s[..n].cmp(&text.pre.bytes()[..n]) {
                 Ordering::Less => return Ok(0),
                 Ordering::Greater => return Ok(self.nvals),
                 Ordering::Equal => {}
@@ -230,7 +236,7 @@ impl ColGOrdMemC {
         let (lo, hi) = (self.bstart[b] as usize, self.bstart[b + 1] as usize);
         let Some(text) = &self.text else { return Err(SiftError::invariant("a string rank of an order of numbers")) };
         Ok(sift_host::sort::try_partition_point_usize_err::<SiftError>(lo, hi, |mid| {
-            let order = text_order(str_bytes(text.strs[mid]), s, self.collid)?;
+            let order = text_order(text.strs[mid].bytes(), s, self.collid)?;
             Ok(if after { order.is_le() } else { order.is_lt() })
         })? as u32)
     }

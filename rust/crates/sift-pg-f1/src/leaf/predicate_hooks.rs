@@ -2,27 +2,69 @@ use crate::abi::ws::{SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC};
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::pg;
-use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
-use core::ffi::{c_int, c_void};
+use crate::store_run::F1Reader;
+use core::ffi::c_int;
 use sift_abi::bits::RowMask;
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::borrow::PgRef;
 sift_pg_base::pg_try_res_fns! {
-    pub(crate) rd_begin_try(rd: &SiftF1ReaderOpsC, src: *mut u8, sb_lo: u32, sb_hi: u32, prune: *const SiftSrcPruneC, nprune: c_int) -> () => (rd.begin)(src.cast(), sb_lo, sb_hi, prune, nprune);
-    pub(crate) rd_filter_types_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: &mut RowMask<'_>, known: *mut bool) -> () => { (rd.filter_types)(src.cast(), unit, leaf, types, bits.as_mut_ptr(), known); };
-    pub(crate) rd_open_try(rd: &SiftF1ReaderOpsC, heap: *mut HostRel, index: *mut HostRel, snap: *mut sift_abi::HostSnap, cx: *mut HostMemCtx, view: *const c_void) -> *mut c_void => (rd.open)(heap, index, snap, cx, view);
-    pub(crate) rd_close_try(rd: &SiftF1ReaderOpsC, src: *mut u8) -> () => (rd.close)(src.cast());
-    pub(crate) rd_next_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *mut SiftSrcUnitC) -> bool => (rd.next)(src.cast(), unit);
-    pub(crate) rd_zone_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, z: *mut SiftSrcZoneC) -> () => { if let Some(zone) = rd.zone { zone(src.cast(), unit, leaf, z); } };
-    pub(crate) rd_layout_try(rd: &SiftF1ReaderOpsC, rel: *mut HostRel) -> *const SiftSrcLayoutC => (rd.layout)(rel).cast_const();
-    pub(crate) rd_stats_try(rd: &SiftF1ReaderOpsC, rel: *mut HostRel, st_out: *mut SiftSrcStatsC) -> () => (rd.stats)(rel, st_out);
-    pub(crate) rd_split_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC) -> () => { if let Some(split) = rd.split { split(src.cast(), unit); } };
-    pub(crate) rd_vet_needed_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC) -> bool => (rd.vet_needed)(src.cast(), unit);
-    pub(crate) rd_read_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, vec: *mut SiftSrcVecC) -> () => (rd.read)(src.cast(), unit, leaf, vec);
-    pub(crate) rd_tids_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, ords: *const u32, n: c_int, tids: *mut CItemPointerData) -> () => (rd.tids)(src.cast(), unit, ords, n, tids);
+    pub(crate) rd_begin_try(rd: F1Reader, src: PgRef<'_, u8>, sb_lo: u32, sb_hi: u32, prune: &[SiftSrcPruneC]) -> () => (rd.ops().begin)(src.as_ptr().cast(), sb_lo, sb_hi, if prune.is_empty() { core::ptr::null() } else { prune.as_ptr() }, prune.len() as c_int);
+    pub(crate) rd_filter_types_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, types: u32, bits: &mut RowMask<'_>, known: &mut bool) -> () => { (rd.ops().filter_types)(src.as_ptr().cast(), unit, leaf, types, bits.as_mut_ptr(), known); };
+    pub(crate) rd_close_try(rd: F1Reader, src: PgRef<'_, u8>) -> () => (rd.ops().close)(src.as_ptr().cast());
+    pub(crate) rd_next_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &mut SiftSrcUnitC) -> bool => (rd.ops().next)(src.as_ptr().cast(), unit);
+    pub(crate) rd_zone_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, z: &mut SiftSrcZoneC) -> () => { if let Some(zone) = rd.ops().zone { zone(src.as_ptr().cast(), unit, leaf, z); } };
+    pub(crate) rd_split_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC) -> () => { if let Some(split) = rd.ops().split { split(src.as_ptr().cast(), unit); } };
+    pub(crate) rd_vet_needed_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC) -> bool => (rd.ops().vet_needed)(src.as_ptr().cast(), unit);
+    pub(crate) rd_read_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, vec: &mut SiftSrcVecC) -> () => (rd.ops().read)(src.as_ptr().cast(), unit, leaf, vec);
+    pub(crate) rd_tids_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, ords: &[u32], tids: &mut [CItemPointerData]) -> () => (rd.ops().tids)(src.as_ptr().cast(), unit, ords.as_ptr(), ords.len() as c_int, tids[..ords.len()].as_mut_ptr());
+}
+pub(crate) fn rd_layout_try(
+    rd: F1Reader,
+    rel: &HostRel,
+) -> Result<sift_pg_base::pg::borrow::PgRef<'_, SiftSrcLayoutC>, sift_host::SiftError> {
+    match rd {
+        F1Reader::Table => crate::dml::reader_exec::table_layout(rel),
+        F1Reader::Index => crate::reader::meta::f1_idx_layout_impl(rel),
+    }
+}
+pub(crate) fn rd_stats_try<'a>(
+    rd: F1Reader,
+    rel: &HostRel,
+    out: &'a mut core::mem::MaybeUninit<SiftSrcStatsC>,
+) -> Result<&'a SiftSrcStatsC, sift_host::SiftError> {
+    match rd {
+        F1Reader::Table => crate::dml::reader_io::table_stats(rel, out),
+        F1Reader::Index => crate::reader::meta::f1_idx_stats_impl(rel, out),
+    }
+}
+pub(crate) unsafe fn rd_idx_open_try<'a>(
+    heap: &HostRel,
+    index: &HostRel,
+    snap: &sift_abi::HostSnap,
+    cx: &'a HostMemCtx,
+    view: Option<PgRef<'_, crate::scan::view_mem::ColViewHdrC>>,
+) -> Result<PgRef<'a, u8>, sift_host::SiftError> {
+    unsafe {
+        let src = crate::reader::f1_idx_open_keys_impl(heap, index, Some(snap), cx, view, None)?;
+        PgRef::from_raw(core::ptr::from_mut(src).cast())
+            .ok_or_else(|| sift_host::SiftError::invariant("an index reader open returned no source"))
+    }
+}
+pub(crate) unsafe fn rd_tbl_open_try<'a>(
+    heap: &HostRel,
+    snap: &sift_abi::HostSnap,
+    cx: &'a HostMemCtx,
+    view: Option<PgRef<'_, crate::dml::reader_exec::TblViewHdr>>,
+) -> Result<PgRef<'a, u8>, sift_host::SiftError> {
+    unsafe {
+        let reader = crate::dml::reader_exec::open_reader(heap, snap, cx, view)?;
+        PgRef::from_raw(core::ptr::from_mut(reader).cast())
+            .ok_or_else(|| sift_host::SiftError::invariant("a table reader open returned no source"))
+    }
 }
 pub(crate) fn collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
     let c = pg::get_collation_isdeterministic(u64::from(collid))?;

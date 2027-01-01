@@ -26,11 +26,12 @@ impl RowMemoState {
 sift_pg_base::pg_backend_local! {
     static ROW_MEMO: RefCell<RowMemoState> = const { RefCell::new(RowMemoState::new()) };
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
     ROW_MEMO.with(|cell| {
         let mut m = cell.borrow_mut();
-        let slot = usize::from(is_indexrelid);
-        if hashvalue == 0 || hashvalue == m.index_hash[slot] {
+        let [table, index] = m.index_hash;
+        if hashvalue == 0 || hashvalue == if is_indexrelid { index } else { table } {
             m.trigger = INVALID_OID;
         }
     });
@@ -114,15 +115,7 @@ fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
     if rows_test_no_supersede() {
         superseded = false;
     }
-    unsafe {
-        crate::root::rowkey::sift_col_track_old_keys(
-            index.rel(),
-            heap,
-            tg_rel,
-            sift_pg_base::pg::borrow::PgRef::from_raw(ev.tg_oldtable().cast()),
-            !superseded,
-        )
-    }
+    crate::root::rowkey::sift_col_track_old_keys(index.rel(), heap, tg_rel, ev.tg_oldtable(), !superseded)
 }
 pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: &HostCallInfo) -> u64 {
     unsafe {

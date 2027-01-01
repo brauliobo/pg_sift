@@ -17,10 +17,20 @@ use core::ffi::c_int;
 use core::mem::ManuallyDrop;
 use core::mem::size_of;
 use sift_abi::SiftErrBuf;
+use sift_f1_store::dict::Dictionary;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtRef, palloc_aligned_in_checked};
 use sift_pg_col::host::types::DictLookup;
+pub(crate) unsafe fn parsed_dictionary(d: &SiftCDictC) -> Dictionary<'_> {
+    let d = unsafe { crate::table::views::CDictView::from_ref(d) };
+    Dictionary { offsets: d.off, bytes: d.bytes }
+}
+pub(crate) unsafe fn column_dictionary(d: &crate::table::col::dict::SiftColDictC) -> Dictionary<'_> {
+    let offsets = unsafe { opt_slice(d.off, d.n as usize + 1) };
+    let bytes = unsafe { opt_slice(d.bytes.cast(), offsets.last().copied().unwrap_or(0) as usize) };
+    Dictionary { offsets, bytes }
+}
 pub const DICT_REF: u32 = 5;
 pub(crate) use crate::table::col::dict_ser::{
     DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_PERM_PACKED, DICT_TSIG_MAGIC,
@@ -130,15 +140,20 @@ pub(crate) fn dict_load<'cx>(
     // SAFETY: the parser returns a fresh dictionary in mcxt or null.
     unsafe { d.as_mut() }.ok_or_else(|| seg_corrupt(format!("The dictionary of leaf {col} is malformed.")))
 }
-pub(super) fn loaded_dict<'s>(seg: Segment<'s>, col: c_int) -> Option<&'s Cell<SiftCDictC>> {
+pub(super) fn loaded_dict<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s Cell<SiftCDictC>>, SiftError> {
     let leaf = seg.leaf(col);
-    leaf.dict.or_else(|| leaf.stream.filter(|s| s.memory.borrow().is_some()).map(|s| &s.dict))
+    if leaf.dict.is_some() {
+        return Ok(leaf.dict);
+    }
+    let Some(stream) = leaf.stream else { return Ok(None) };
+    let memory = stream.memory.try_borrow().map_err(|_| SiftError::invariant("stream dictionary is being replaced"))?;
+    Ok(memory.is_some().then_some(&stream.dict))
 }
 pub(crate) fn cseg_dict<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s Cell<SiftCDictC>>, SiftError> {
     if !seg.is_str(col) {
         return Ok(None);
     }
-    if let Some(dict) = loaded_dict(seg, col) {
+    if let Some(dict) = loaded_dict(seg, col)? {
         return Ok(Some(dict));
     }
     // SAFETY: the backend pins the dictionary until segment close. Searches may update its indexes.
@@ -226,9 +241,10 @@ fn seg_look_alloc(seg: Segment<'_>, col: c_int, kind: c_int) -> Result<&DictLook
         Ok(&*owner)
     }
 }
-pub(crate) fn borrow_lookup<'a, 's>(owner: &'a DictLookup<'s>) -> RefMut<'a, DictLookC<'s>> {
+pub(crate) fn borrow_lookup<'a, 's>(owner: &'a DictLookup<'s>) -> Result<RefMut<'a, DictLookC<'s>>, SiftError> {
     // SAFETY: each reader and callback takes the same exclusive borrow before accessing the record.
-    RefMut::map(owner.access.borrow_mut(), |_| unsafe { &mut *owner.record.get() })
+    let access = owner.access.try_borrow_mut().map_err(|_| SiftError::invariant("dictionary lookup already in use"))?;
+    Ok(RefMut::map(access, |_| unsafe { &mut *owner.record.get() }))
 }
 fn look_sig(seg: Segment<'_>, lr: &mut DictLookC<'_>, off: u64, len: u64, end: u64) -> Result<(), SiftError> {
     let at = off + (end - off).div_ceil(8) * 8;
@@ -252,7 +268,7 @@ fn look_sig(seg: Segment<'_>, lr: &mut DictLookC<'_>, off: u64, len: u64, end: u
 }
 fn look_from_head<'s>(seg: Segment<'s>, col: c_int, bc: &'s SiftCBisectC) -> Result<&'s DictLookup<'s>, SiftError> {
     let owner = seg_look_alloc(seg, col, 0)?;
-    let lr = &mut *borrow_lookup(owner);
+    let lr = &mut *borrow_lookup(owner)?;
     let h = bc.head.get();
     lr.n = h.n;
     lr.fixed = h.fixed;
@@ -290,7 +306,7 @@ fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64) -> Result<Option<&D
         _ => return Ok(None),
     };
     let owner = seg_look_alloc(seg, col, kind)?;
-    let lr = &mut *borrow_lookup(owner);
+    let lr = &mut *borrow_lookup(owner)?;
     lr.n = head[1];
     lr.stub.n = lr.n;
     if head[0] == DICT_PLAIN {
@@ -430,7 +446,7 @@ pub(super) fn lookup_entry(seg: Segment<'_>, col: c_int) -> Result<Option<&DictL
     Ok(entry)
 }
 pub(super) fn dict_look(seg: Segment<'_>, col: c_int) -> Result<Option<RefMut<'_, DictLookC<'_>>>, SiftError> {
-    Ok(lookup_entry(seg, col)?.map(borrow_lookup))
+    lookup_entry(seg, col)?.map(borrow_lookup).transpose()
 }
 #[inline]
 pub(crate) fn look_lazy_left(l: &DictLookC<'_>) -> bool {

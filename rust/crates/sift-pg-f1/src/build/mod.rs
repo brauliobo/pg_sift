@@ -10,7 +10,7 @@ pub mod pg;
 pub mod ranges;
 pub mod run;
 pub mod spill_orch;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::sync::atomic::AtomicI32;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
@@ -92,14 +92,17 @@ pub struct BtCostsC {
     pub _pad: [u8; 7],
 }
 /// C-ABI mirror of `ColRanges` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug, Default)]
 pub struct ColRangesC {
-    pub n: c_int,
     pub leaf: c_int,
-    pub def: *const c_void,
-    pub bound: *mut i64,
-    pub single: *mut bool,
+    pub def: crate::table::col::api::SiftColDef,
+    pub bounds: Vec<i64>,
+    pub single: Vec<bool>,
+}
+impl ColRangesC {
+    pub(crate) fn len(&self) -> usize {
+        self.bounds.len() + 1
+    }
 }
 pub(crate) use crate::build::pg::ops::{sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
 #[unsafe(no_mangle)]

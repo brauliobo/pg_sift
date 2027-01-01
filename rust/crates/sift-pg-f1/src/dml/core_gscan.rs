@@ -5,9 +5,8 @@ use core::ffi::c_int;
 use sift_abi::xid::xid_precedes;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::StateCell;
-use sift_pg_base::pg::pg_entry;
 use sift_table_f1::core_gscan_engine::{
-    F1LoadRegistry, F1XidFinalMemo, build_gscan_src_map, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
+    F1LoadRegistry, F1XidFinalMemo, build_gscan_src_map, gscan_win_bounds, load_row_tid,
 };
 use std::rc::Rc;
 sift_pg_base::pg_backend_local! {
@@ -33,31 +32,14 @@ pub(crate) fn sift_rs_f1_gscan_src_map(
     out.copy_from_slice(&leaf);
     exc
 }
-pub(crate) fn sift_rs_f1_reader_pick_part(have: &[bool], sbs: &[u32], nparts: c_int) -> c_int {
-    let _n = nparts.max(0) as usize;
-    let (hs, ss) = (have, sbs);
-    reader_pick_min_sb_part(hs, ss).map_or(-1, |k| k as i32)
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1XidFinal {
-    pub oldest: u32,
-    pub xid: u32,
-    pub is_final: bool,
-    pub _pad: [u8; 3],
-}
-impl CF1XidFinal {
-    /// Whether everybody sees the rows of a transaction.
-    pub(crate) fn check(&mut self, xmin: u32) -> Result<bool, SiftError> {
-        let mut memo = F1XidFinalMemo { oldest: self.oldest, xid: self.xid, is_final: self.is_final };
-        let is_final = memo.eval(xmin, xid_precedes, xact::did_commit)?;
-        (self.xid, self.is_final) = (memo.xid, is_final);
-        Ok(is_final)
+pub(crate) fn xid_final(oldest: u32) -> impl Fn(u32, u32) -> Result<bool, SiftError> {
+    let memo = core::cell::Cell::new(F1XidFinalMemo { oldest, ..Default::default() });
+    move |xmin, _| {
+        let mut state = memo.get();
+        let result = state.eval(xmin, xid_precedes, xact::did_commit)?;
+        memo.set(state);
+        Ok(result)
     }
-}
-#[pg_entry]
-pub(crate) fn sift_rs_f1_xid_final(arg: &mut CF1XidFinal, xmin: u32, _cmin: u32) -> Result<bool, SiftError> {
-    arg.check(xmin)
 }
 pub(crate) fn with_load_state<R>(relid: u32, f: impl FnOnce(&mut LoadState) -> R) -> Option<R> {
     let entry = F1_LOADS.with_data(|r| r.find(relid).cloned())?;

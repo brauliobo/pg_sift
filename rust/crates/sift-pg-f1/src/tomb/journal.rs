@@ -1,61 +1,54 @@
-use crate::common::pg_alloc_aligned;
 use crate::store::shims::{
     sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note, sift_f1lt_read_tomb_page_try,
     sift_f1lt_visit_journal_phase,
 };
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
-use core::mem::size_of;
+use core::cell::Cell;
 use sift_abi::HostRel;
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_maint::pjdir::PjdirError;
 use sift_maint::tomb::{
     PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle, should_skip_journal_page,
 };
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
 const JPAGES_SLOTS: usize = 512;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CJournalPageSlot {
-    pub generation: u64,
-    pub sum: PairJournalSummary,
-}
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftJournalPages {
-    pub generation: u64,
-    pub synced_published: u64,
-    pub dir_blk: u32,
-    pub dir_pos: u16,
-    pub _pad: u16,
-    pub page: [CJournalPageSlot; JPAGES_SLOTS],
+struct JournalSummarySlot {
+    generation: u64,
+    sum: PairJournalSummary,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftJournalWalk {
-    pub rel: *mut HostRel,
-    pub pages: *mut CSiftJournalPages,
-    pub generation: u64,
-    pub remaining: u64,
-    pub tag_bits: [u64; 4],
-    pub has_tags: bool,
-    pub _pad0: [u8; 3],
-    pub xmin: u32,
-    pub block: u32,
-    pub dir_blk: u32,
-    pub dir_pos: u16,
-    pub _pad1: u16,
-    pub ordinal: u32,
-    pub pos: u32,
-    pub read: CSiftTombPageRead,
+struct JournalPosition {
+    generation: u64,
+    synced_published: u64,
+    dir_blk: u32,
+    dir_pos: u16,
 }
-const _: () = assert!(size_of::<CItemPointerData>() == 6);
-#[inline]
-pub(crate) fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: PairJournalSummary) {
-    let sl = &mut pg.page[(sum.block as usize) % JPAGES_SLOTS];
-    sl.generation = generation;
-    sl.sum = sum;
+#[derive(Debug)]
+pub(super) struct JournalPages {
+    directory: Cell<JournalPosition>,
+    page: [Cell<JournalSummarySlot>; JPAGES_SLOTS],
+}
+sift_pg_base::from_zeros!(JournalPages, CSiftTombPageRead);
+impl JournalPages {
+    pub(super) fn store(&self, generation: u64, sum: PairJournalSummary) {
+        self.page[(sum.block as usize) % JPAGES_SLOTS].set(JournalSummarySlot { generation, sum });
+    }
+}
+pub(crate) struct JournalWalk<'a> {
+    rel: &'a HostRel,
+    pages: &'a JournalPages,
+    generation: u64,
+    remaining: u64,
+    tags: Option<[u64; 4]>,
+    xmin: u32,
+    block: u32,
+    dir_blk: u32,
+    dir_pos: u16,
+    ordinal: u32,
+    pos: u32,
+    read: PgBox<'a, CSiftTombPageRead>,
 }
 pub(crate) fn jdir_err(rel: &HostRel, blk: u32, e: PjdirError) -> sift_host::SiftError {
     let what = match e {
@@ -65,44 +58,47 @@ pub(crate) fn jdir_err(rel: &HostRel, blk: u32, e: PjdirError) -> sift_host::Sif
     tomb_corrupt(rel, &format!("Pair journal directory page {blk} {what}."))
 }
 impl CSiftTombLog {
-    pub(crate) fn ensure_journal_pages(&mut self) -> Result<(), sift_host::SiftError> {
-        if self.journal_pages.is_null() {
-            // SAFETY: the log owns the context and its page cache.
-            unsafe {
-                let pages = pg_alloc_aligned(self.cxt.as_ref(), size_of::<CSiftJournalPages>(), 8, true)?
-                    .cast::<CSiftJournalPages>();
-                (*pages).dir_blk = INVALID_BLOCK_NUMBER;
-                self.journal_pages = pages.cast();
+    pub(super) fn journal_pages(&mut self) -> Result<&JournalPages, sift_host::SiftError> {
+        let pages = match self.journal_pages {
+            Some(pages) => pages,
+            None => {
+                // SAFETY: the cache lives in its log's context.
+                let cx = unsafe { McxtRef::from_raw(self.context()?.as_ptr()) };
+                let mut pages = cx.zeroed::<JournalPages>()?;
+                pages.directory.get_mut().dir_blk = INVALID_BLOCK_NUMBER;
+                *self.journal_pages.insert(pages.leak().into())
             }
-        }
-        Ok(())
+        };
+        // SAFETY: the cache lives with the log and slots have interior mutability.
+        Ok(unsafe { pages.as_ref() })
     }
 }
-pub(crate) unsafe fn sift_rs_f1_journal_begin<'a>(
-    rel: &HostRel,
-    t: &mut CSiftTombLog,
-    xmin: u32,
-    tags: Option<&[u64; 4]>,
-    cx: McxtRef<'a>,
-) -> Result<&'a mut CSiftJournalWalk, sift_host::SiftError> {
-    unsafe {
+impl<'a> JournalWalk<'a> {
+    pub(crate) fn begin(
+        rel: &'a HostRel,
+        t: &'a mut CSiftTombLog,
+        xmin: u32,
+        tags: Option<&[u64; 4]>,
+        cx: McxtRef<'a>,
+    ) -> Result<Self, sift_host::SiftError> {
         sift_f1lt_visit_journal_phase(0);
-        let w = &mut *pg_alloc_aligned(cx.as_ptr().as_ref(), size_of::<CSiftJournalWalk>(), 8, true)?
-            .cast::<CSiftJournalWalk>();
+        let read = cx.zeroed()?;
         sift_f1lt_visit_journal_phase(1);
-        t.ensure_journal_pages()?;
-        let pg = &mut *t.journal_pages.cast::<CSiftJournalPages>();
+        let (generation, dir_head, dir_tail, published, block) =
+            (t.generation, t.dir_head, t.dir_tail, t.published, t.head);
+        let pages = t.journal_pages()?;
+        let mut pg = pages.directory.get();
         sift_f1lt_visit_journal_phase(2);
-        if pg.generation != t.generation {
-            pg.generation = t.generation;
-            pg.dir_blk = t.dir_head;
+        if pg.generation != generation {
+            pg.generation = generation;
+            pg.dir_blk = dir_head;
             pg.dir_pos = 0;
             pg.synced_published = 0;
-        } else if pg.dir_blk == INVALID_BLOCK_NUMBER && t.dir_head != INVALID_BLOCK_NUMBER {
-            pg.dir_blk = t.dir_head;
+        } else if pg.dir_blk == INVALID_BLOCK_NUMBER && dir_head != INVALID_BLOCK_NUMBER {
+            pg.dir_blk = dir_head;
             pg.dir_pos = 0;
         }
-        if pg.dir_blk != INVALID_BLOCK_NUMBER && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published) {
+        if pg.dir_blk != INVALID_BLOCK_NUMBER && !(pg.dir_blk == dir_tail && pg.synced_published == published) {
             let (mut blk, mut vis) = (pg.dir_blk, 0u32);
             let mut tmp_ents = [PairJournalSummary::default(); 150];
             while blk != INVALID_BLOCK_NUMBER {
@@ -114,10 +110,10 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin<'a>(
                         return Err(tomb_corrupt(rel, "The pair journal directory chain forms a loop."));
                     }
                 }
-                let snap = sift_f1lt_jdir_read_page_try(rel, t.generation, blk, pg.dir_pos, &mut tmp_ents)?;
+                let snap = sift_f1lt_jdir_read_page_try(rel, generation, blk, pg.dir_pos, &mut tmp_ents)?;
                 let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
                 for item in tmp_ents.iter().take(count) {
-                    jpages_store(pg, t.generation, *item);
+                    pages.store(generation, *item);
                 }
                 if snap.next != INVALID_BLOCK_NUMBER {
                     blk = snap.next;
@@ -129,97 +125,104 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin<'a>(
                     break;
                 }
             }
-            pg.synced_published = t.published;
+            pg.synced_published = published;
         }
-        w.pages = t.journal_pages.cast();
-        w.generation = t.generation;
-        w.rel = rel.as_ptr();
-        w.remaining = t.published;
-        w.block = t.head;
-        w.dir_blk = t.dir_head;
-        w.xmin = xmin;
-        if let Some(bits) = tags {
-            w.has_tags = true;
-            w.tag_bits = *bits;
-        }
-        Ok(w)
+        pages.directory.set(pg);
+        Ok(Self {
+            rel,
+            pages,
+            generation,
+            remaining: published,
+            tags: tags.copied(),
+            xmin,
+            block,
+            dir_blk: dir_head,
+            dir_pos: 0,
+            ordinal: 0,
+            pos: 0,
+            read,
+        })
     }
-}
-pub(crate) unsafe fn sift_rs_f1_journal_next(
-    w: &mut CSiftJournalWalk,
-) -> Result<Option<CSiftTomb>, sift_host::SiftError> {
-    unsafe {
+    pub(crate) fn next_entry(&mut self) -> Result<Option<CSiftTomb>, sift_host::SiftError> {
         sift_f1lt_visit_journal_phase(3);
-        let rel = &*w.rel;
-        let pg = &mut *w.pages;
-        let tags_opt = if w.has_tags { Some(&w.tag_bits) } else { None };
-        while w.pos == w.read.nent {
-            if w.remaining == 0 {
+        let rel = self.rel;
+        while self.pos == self.read.nent {
+            if self.remaining == 0 {
                 return Ok(None);
             }
             crate::store::host::try_check_interrupts()?;
-            w.ordinal = w.ordinal.saturating_add(1);
-            let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
+            self.ordinal = self.ordinal.saturating_add(1);
+            let bad_ord = if self.block == INVALID_BLOCK_NUMBER {
                 true
-            } else if w.ordinal > 4096 {
+            } else if self.ordinal > 4096 {
                 let nblks = crate::store::host::try_rel_nblocks(rel)?;
-                chain_step_is_cycle(w.ordinal, nblks, 4096)
+                chain_step_is_cycle(self.ordinal, nblks, 4096)
             } else {
                 false
             };
             if bad_ord {
                 return Err(tomb_corrupt(rel, "The journal chain does not match its header."));
             }
-            let slot = pg.page[(w.block as usize) % JPAGES_SLOTS];
-            let mut have = slot.generation == w.generation && slot.sum.block == w.block;
+            let slot = self.pages.page[(self.block as usize) % JPAGES_SLOTS].get();
+            let mut have = slot.generation == self.generation && slot.sum.block == self.block;
             let mut sum = slot.sum;
-            if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
+            if !have && self.dir_blk != INVALID_BLOCK_NUMBER {
                 let mut single = PairJournalSummary::default();
                 let snap = sift_f1lt_jdir_read_page_try(
                     rel,
-                    w.generation,
-                    w.dir_blk,
-                    w.dir_pos,
+                    self.generation,
+                    self.dir_blk,
+                    self.dir_pos,
                     core::slice::from_mut(&mut single),
                 )?;
-                if w.dir_pos >= snap.nrecs {
-                    w.dir_blk = snap.next;
-                    w.dir_pos = 0;
+                if self.dir_pos >= snap.nrecs {
+                    self.dir_blk = snap.next;
+                    self.dir_pos = 0;
                     have = false;
                 } else {
                     sum = single;
-                    w.dir_pos += 1;
-                    jpages_store(pg, w.generation, sum);
-                    if w.dir_pos >= snap.nrecs {
-                        w.dir_blk = snap.next;
-                        w.dir_pos = 0;
+                    self.dir_pos += 1;
+                    self.pages.store(self.generation, sum);
+                    if self.dir_pos >= snap.nrecs {
+                        self.dir_blk = snap.next;
+                        self.dir_pos = 0;
                     }
-                    have = sum.block == w.block;
+                    have = sum.block == self.block;
                 }
             }
             if have
                 && sum.nent > 0
                 && sum.next != INVALID_BLOCK_NUMBER
-                && u64::from(sum.nent) <= w.remaining
-                && should_skip_journal_page(w.xmin, w.has_tags, tags_opt, &sum)
+                && u64::from(sum.nent) <= self.remaining
+                && should_skip_journal_page(self.xmin, self.tags.is_some(), self.tags.as_ref(), &sum)
             {
-                w.remaining -= u64::from(sum.nent);
-                w.block = sum.next;
+                self.remaining -= u64::from(sum.nent);
+                self.block = sum.next;
                 sift_f1lt_journal_test_note(0, 0, 1);
                 continue;
             }
-            sift_f1lt_read_tomb_page_try(rel, w.generation, w.block, 0, false, w.remaining, &mut w.read)?;
-            let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
-            let rs_sum = build_journal_summary(w.block, w.read.next, as_tomb_slice(&w.read.entries[..read_n]));
-            jpages_store(pg, w.generation, rs_sum);
-            w.read.nent = w.remaining.min(u64::from(w.read.nent)) as u32;
-            w.remaining -= u64::from(w.read.nent);
-            w.block = w.read.next;
-            w.pos = 0;
-            sift_f1lt_journal_test_note(1, u64::from(w.read.nent), 0);
+            unsafe {
+                sift_f1lt_read_tomb_page_try(
+                    rel,
+                    self.generation,
+                    self.block,
+                    0,
+                    false,
+                    self.remaining,
+                    &mut self.read,
+                )?
+            };
+            let read_n = (self.read.nent as usize).min(SIFT_TOMB_CAP);
+            let rs_sum = build_journal_summary(self.block, self.read.next, as_tomb_slice(&self.read.entries[..read_n]));
+            self.pages.store(self.generation, rs_sum);
+            self.read.nent = self.remaining.min(u64::from(self.read.nent)) as u32;
+            self.remaining -= u64::from(self.read.nent);
+            self.block = self.read.next;
+            self.pos = 0;
+            sift_f1lt_journal_test_note(1, u64::from(self.read.nent), 0);
         }
-        let idx = w.pos as usize;
-        w.pos += 1;
-        Ok(Some(w.read.entries[idx]))
+        let idx = self.pos as usize;
+        self.pos += 1;
+        Ok(Some(self.read.entries[idx]))
     }
 }

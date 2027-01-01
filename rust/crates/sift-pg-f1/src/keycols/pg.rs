@@ -30,7 +30,7 @@ pub(crate) fn sift_r3_kc_leaf_name(index: &sift_abi::HostRel, attno: i16) -> &st
     unsafe { cstr_or_empty(pg::attname(index, attno).as_ptr()) }
 }
 pub(crate) unsafe fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: &SiftColDef) -> i16 {
-    unsafe { pg::attno(ptr::from_ref(d).cast(), index.as_ptr().cast()) as i64 as i16 }
+    unsafe { pg::attno(ptr::from_ref(d).cast(), index) as i64 as i16 }
 }
 pub(crate) fn sift_r3_kc_attr_type(index: &sift_abi::HostRel, attno: i16) -> u32 {
     unsafe {
@@ -55,7 +55,7 @@ fn sampled_density(heap: &HostRel, nblocks: u32) -> Result<f64, SiftError> {
         let (mut rows, mut pages) = (0.0f64, 0u32);
         let res = (|| -> Result<(), SiftError> {
             for blkno in (0..nblocks).step_by(step).take(32) {
-                rows += pg::run(|eb| pg::raw::count_page_rows(heap.as_ptr(), u64::from(blkno), strat, eb))? as f64;
+                rows += pg::count_page_rows(heap, u64::from(blkno), strat)? as f64;
                 pages += 1;
             }
             Ok(())
@@ -94,7 +94,7 @@ fn kc_col_stats_or_none(heap: &HostRel, hatt: i16) -> Result<Option<(f64, f64, i
 }
 pub(crate) fn sift_r3_kc_est_index_bytes(heap: &HostRel, index: &HostRel) -> Result<f64, SiftError> {
     unsafe {
-        let info = pg::keycols_info(index.as_ptr())?;
+        let info = crate::keycols::key_columns(index)?;
         let mut bytes = 0.0f64;
         for i in 0..info.indnatts {
             let (_, q) = index_attribute(index, i64::from(i));
@@ -287,12 +287,13 @@ unsafe fn two_key_btree(oid: u32) -> Option<(i16, i16)> {
 }
 pub(crate) fn sift_r3_kc_group_btree(heap: &HostRel, index: &HostRel, hatt: i16) -> Result<Option<String>, SiftError> {
     unsafe {
-        let info = pg::keycols_info(index.as_ptr())?;
+        let info = crate::keycols::key_columns(index)?;
+        let key_schema = info.schema;
         let mut orders = Vec::<i16>::new();
-        let sr = &*info.schema;
+        let sr = key_schema;
         for d in sr.cols() {
             let att = sift_r3_kc_heap_attno(index, d);
-            if d.parent < 0 && att != 0 && sift_cgord_leaf_ok(info.schema, d) && sift_cgord_leaf_time(d) {
+            if d.parent < 0 && att != 0 && sift_cgord_leaf_ok(d) && sift_cgord_leaf_time(d) {
                 orders.push(att);
             }
         }
@@ -324,8 +325,9 @@ pub(crate) fn sift_r3_kc_int_range_bits(heap: &HostRel, hatt: i16) -> Result<(i1
 }
 pub(crate) fn sift_r3_kc_point_base_bytes(heap: &HostRel, index: &HostRel) -> Result<f64, SiftError> {
     unsafe {
-        let info = pg::keycols_info(index.as_ptr())?;
-        let (sr, mut bytes) = (&*info.schema, 0.4f64);
+        let info = crate::keycols::key_columns(index)?;
+        let key_schema = info.schema;
+        let (sr, mut bytes) = (key_schema, 0.4f64);
         for i in 0..info.indnatts {
             let (typid, q) = index_attribute(index, i64::from(i));
             let (hatt, attlen, attbyval, mut paths) = (q.1 as i16, q.2 as i16, q.3, 0i32);

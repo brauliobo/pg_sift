@@ -4,7 +4,6 @@ use crate::dml::bulk::BulkWriter;
 use crate::dml::core::{ensure_init_rs, refresh};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::core_orch::tbl_rel;
-use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{SIFT_TBL_KEY_MAX, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::scan::SiftTblScan;
@@ -21,6 +20,7 @@ use sift_host::SiftError;
 use sift_pg_base::sys::pg::ValidateIndexState;
 use sift_table_f1::vac_engine::{F1CopyCounter, F1ValidateTidSet};
 /* ---- CLUSTER / VACUUM FULL rewrite copy ---- */
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
     old_table: &sift_abi::HostRel,
     new_table: &sift_abi::HostRel,
@@ -65,10 +65,13 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast(),
                     )?;
                     let scan = crate::table::f2::pg::begin_scan(old_table.as_ptr().cast(), ptr::null_mut(), false)?;
-                    while let Some(rv) = scan_next_stored_rs(&mut *scan.cast::<SiftTblScan<'_>>())? {
+                    while let Some(mut rv) = scan_next_stored_rs(&mut *scan.cast::<SiftTblScan<'_>>())? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            crate::table::f2::pg::put_tuple(sort, rv.tuple_ref()?.as_ptr().cast())?;
+                            crate::table::f2::pg::put_tuple(
+                                sort,
+                                ptr::from_mut(rv.take_tuple()?.as_data_mut()).cast(),
+                            )?;
                         }
                     }
                     crate::table::f2::pg::finish_scan(scan, sort)?;
@@ -78,7 +81,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        bulk.add_tuple(TupleRef::from_ref(&*tup.cast()))?;
+                        bulk.add_tuple(&*tup.cast())?;
                     }
                     crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
@@ -103,16 +106,19 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     crate::table::f2::pg::end_index_scan(iscan)?;
                 } else if (mode & 15) == 3 {
                     let nk = (mode >> 4) as usize;
-                    let ks = crate::table::f2::tuple::sort_keys(old_table, &att[..nk])?;
+                    let ks = crate::table::f2::tuple::sort_keys(
+                        old_table,
+                        att.get(..nk).ok_or_else(|| SiftError::invariant("key order exceeds table key capacity"))?,
+                    )?;
                     let (sort, in_slot) = (ks.sort, ks.slot);
                     let scan = crate::table::f2::pg::begin_scan(old_table.as_ptr().cast(), ptr::null_mut(), false)?;
-                    while let Some(rv) = scan_next_stored_rs(&mut *scan.cast::<SiftTblScan<'_>>())? {
+                    while let Some(mut rv) = scan_next_stored_rs(&mut *scan.cast::<SiftTblScan<'_>>())? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
                             crate::table::f2::pg::put_slot(
                                 sort.cast(),
                                 in_slot.cast(),
-                                rv.tuple_ref()?.as_ptr().cast(),
+                                ptr::from_mut(rv.take_tuple()?.as_data_mut()).cast(),
                             )?;
                         }
                     }
@@ -128,7 +134,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        let r = bulk.add_tuple(TupleRef::from_ref(&*gt.tuple.cast()));
+                        let r = bulk.add_tuple(&*gt.tuple.cast());
                         if gt.owned {
                             heap_freetuple(gt.tuple.cast());
                         }

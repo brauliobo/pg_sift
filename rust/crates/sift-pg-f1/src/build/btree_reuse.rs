@@ -10,37 +10,33 @@ use crate::build::pg::ops::{
     SIFT_WRITE_SHARED, build_env_info, col_rel_info, pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub,
     pg_rel_nblocks, pg_wt_begin, pg_wt_finish,
 };
-use crate::build::pg::spill::colb_spill_fits;
+use crate::build::pg::spill::SpillSpace;
 use crate::build::ranges::sift_rs_colb_publish;
 use crate::build::sift_r3_bld_init_meta;
 use crate::build::spill_orch::rebuild_buffers;
 use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, pg_notice, rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{cstr_of, f1_limit_get, pg_notice, rel_meta_info, xid_op};
 use crate::seg_write::types::sift_colw_entry_leaves;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel, PgIndexInfo};
+use sift_abi::{HostRel, PgIndexInfo};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 const SIFT_COL_BTREE_WORKERS: i32 = 15;
-struct ClsVer {
+pub(crate) struct ClsVer {
     self_tid: u64,
     next_tid: u64,
     file: u32,
     space: u32,
 }
-pub(crate) unsafe fn btree_old_pgclass_cb(ctx: *mut c_void, file: u32, space: u32, self_tid: u64, next_tid: u64) {
-    let vers = unsafe { &mut *ctx.cast::<Vec<ClsVer>>() };
+pub(crate) fn btree_old_pgclass_cb(vers: &mut Vec<ClsVer>, file: u32, space: u32, self_tid: u64, next_tid: u64) {
     vers.push(ClsVer { self_tid, next_tid, file, space });
 }
 pub(super) struct ColOld {
-    view: *mut sift_abi::HostRel,
+    view: core::ptr::NonNull<sift_abi::HostRel>,
     in_segs: Vec<SiftSegEntry>,
     buffers: Vec<SiftSegEntry>,
     pub(super) why: Option<&'static str>,
@@ -111,12 +107,19 @@ pub(super) unsafe fn open_old_index(
         })
     }?;
     let view = rvw;
-    let mut o = ColOld { view: view.cast(), in_segs: Vec::new(), buffers: Vec::new(), why: None, rows: 0, blocks: 0 };
+    let mut o = ColOld {
+        view: core::ptr::NonNull::new(view.cast()).ok_or_else(|| SiftError::invariant("missing old index view"))?,
+        in_segs: Vec::new(),
+        buffers: Vec::new(),
+        why: None,
+        rows: 0,
+        blocks: 0,
+    };
     let cr = col_rel_info(
         index,
         Some(unsafe {
             use sift_pg_base::pg::McxtOps as _;
-            sift_pg_base::pg::McxtRef::from_raw(cur_mcxt())
+            sift_pg_base::pg::McxtRef::from_raw(crate::pg::mcxt_current())
         }),
     )?;
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
@@ -128,35 +131,15 @@ pub(super) unsafe fn open_old_index(
         } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
             o.why = Some("the replaced index is not Format 1");
         } else {
-            let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(&*view.cast(), 1, false, false)? };
-            let cx = unsafe { mcxt_create(cur_mcxt().as_ref(), c"sift_col from-index check", true)? };
-            let chk_res = (|| -> Result<(), SiftError> {
-                let seg_cx = unsafe {
-                    crate::root::pg_callbacks::mcxt_create_mem(
-                        sift_pg_base::pg::context(cx),
-                        c"sift_col from-index check segment",
-                    )?
-                };
-                // SAFETY: the context is new and only this owner has it; `cx` is deleted after it.
-                let mut seg_cx = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(seg_cx) }
-                    .ok_or_else(|| SiftError::invariant("missing segment context"))?;
-                let next_xid = xid_op(3)?;
-                let checked = unsafe {
-                    check_old_segments(&*o.view, &cr, &mut seg_cx, opt_slice(segs, nsegs.max(0) as usize), next_xid)?
-                };
-                o.in_segs = checked.inputs;
-                o.buffers = checked.buffers;
-                o.rows = checked.rows;
-                o.why = checked.refusal;
-                Ok(())
-            })();
-            unsafe {
-                let _ = crate::pg::mcxt::host_mcxt_delete(cx);
-                if !snap.is_null() {
-                    crate::execution_kernels::sift_dir_free(snap.cast());
-                }
-            }
-            chk_res?;
+            let parent = unsafe { sift_pg_base::pg::context(crate::pg::mcxt_current()) };
+            let directory = crate::seg::core_exports::column_directory(unsafe { o.view.as_ref() }, false, false)?;
+            let mut seg_cx = sift_pg_base::pg::PgMemCtx::small(parent, c"sift_col from-index check segment")?;
+            let checked =
+                unsafe { check_old_segments(o.view.as_ref(), &cr, &mut seg_cx, directory.columns(), xid_op(3)?)? };
+            o.in_segs = checked.inputs;
+            o.buffers = checked.buffers;
+            o.rows = checked.rows;
+            o.why = checked.refusal;
         }
     }
     o.blocks = pg_rel_nblocks(unsafe { &*view.cast() })?;
@@ -165,73 +148,65 @@ pub(super) unsafe fn open_old_index(
 impl Drop for ColOld {
     fn drop(&mut self) {
         let _ = unsafe {
-            sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::index_api::sift_col_rel_file_view_close(&*self.view))
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_col::am::index_api::sift_col_rel_file_view_close(self.view.as_ref())
+            })
         };
     }
 }
-pub(super) unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut ColOld) -> Result<*mut c_void, SiftError> {
+pub(super) unsafe fn colb_old_build(
+    heap: &HostRel,
+    index: &HostRel,
+    o: &mut ColOld,
+) -> Result<crate::build::pg::ops::BuildResult, SiftError> {
     unsafe {
-        let cx = mcxt_create(cur_mcxt().as_ref(), c"sift_col from-index", false)?;
-        let res = (|| -> Result<*mut c_void, SiftError> {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let mut mt = SiftMemTrackerC::default();
-            let cx_r = {
-                use sift_pg_base::pg::McxtOps as _;
-                sift_pg_base::pg::McxtRef::from_raw(cx)
-            };
-            pg_mem_init_sub(&mut mt, c"col_from_index", cx_r, pg_mem_budget(1))?;
-            let cr = col_rel_info(index, Some(cx_r))?;
-            #[cfg(feature = "testing")]
-            if crate::build::SIFT_TEST_COL_FROM_INDEX_MUTANT.load(Ordering::Relaxed) == 1 {
-                o.buffers.clear();
-            }
-            let n_base = o.in_segs.len();
-            let mut in_arr = Vec::with_capacity((n_base + o.buffers.len()).max(1));
-            in_arr.extend_from_slice(&o.in_segs);
-            sift_r3_bld_init_meta(index, false)?;
-            let pending = if o.buffers.is_empty() {
-                None
-            } else {
-                let wt = sift_pg_base::pg::borrow::PgRef::from_raw(pg_wt_begin(index, SIFT_WRITE_SHARED)?.cast())
-                    .ok_or_else(|| SiftError::invariant("missing write target for index rebuild"))?;
-                let extents = rebuild_buffers(index, &*o.view, wt, cx_r, &cr, &o.buffers, &mut in_arr)?;
-                Some((wt, extents))
-            };
-            let rmf = sift_pg_base::pg::pg_try_call(|| {
-                let mut nout = 0;
-                let made = crate::maint::maintenance_exports::sift_col_merge_from(
-                    index,
-                    &*o.view,
-                    &in_arr,
-                    n_base as i32,
-                    &mut nout,
-                );
-                (made, nout)
-            })?;
-            let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
-            if let Some((wt, mut extents)) = pending {
-                let rel = if extents.is_empty() { ptr::null_mut() } else { extents.as_mut_ptr().cast() };
-                pg::wt_release(wt.as_ptr(), rel, extents.len() as i32)?;
-                pg_wt_finish(wt.as_ptr())?;
-            }
-            let rows = in_arr.iter().map(|e| e.ndocs as f64).sum::<f64>();
-            sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(out_segs, nout.max(0) as usize), false)?;
-            let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
-            let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
-            pg_mem_assert_within(&mut mt)?;
-            drop(_mcxt);
-            let rres = pg::build_alloc(heap_tuples, rows)?;
-            #[cfg(feature = "testing")]
-            crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(1, Ordering::Relaxed);
-            Ok(rres.cast())
-        })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
-        res
+        let cx = sift_pg_base::pg::PgMemCtx::growing(
+            sift_pg_base::pg::context(crate::pg::mcxt_current()),
+            c"sift_col from-index",
+        )?;
+        let cx_r = cx.mcxt();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_r.as_ptr());
+        let mut mt = SiftMemTrackerC::default();
+        pg_mem_init_sub(&mut mt, c"col_from_index", cx_r, pg_mem_budget(1)?)?;
+        let cr = col_rel_info(index, Some(cx_r))?;
+        #[cfg(feature = "testing")]
+        if crate::build::SIFT_TEST_COL_FROM_INDEX_MUTANT.load(Ordering::Relaxed) == 1 {
+            o.buffers.clear();
+        }
+        let n_base = o.in_segs.len();
+        let mut in_arr = Vec::with_capacity((n_base + o.buffers.len()).max(1));
+        in_arr.extend_from_slice(&o.in_segs);
+        sift_r3_bld_init_meta(index, false)?;
+        let pending = if o.buffers.is_empty() {
+            None
+        } else {
+            let wt = sift_pg_base::pg::borrow::PgRef::from_raw(pg_wt_begin(index, SIFT_WRITE_SHARED)?.as_ptr().cast())
+                .ok_or_else(|| SiftError::invariant("missing write target for index rebuild"))?;
+            let extents = rebuild_buffers(index, o.view.as_ref(), wt, cx_r, &cr, &o.buffers, &mut in_arr)?;
+            Some((wt, extents))
+        };
+        let mut out_segs =
+            crate::maint::maintenance_exports::sift_col_merge_from(index, o.view.as_ref(), &in_arr, n_base as i32)?;
+        if let Some((wt, mut extents)) = pending {
+            let rel = if extents.is_empty() { ptr::null_mut() } else { extents.as_mut_ptr().cast() };
+            pg::wt_release(wt.as_ptr(), rel, extents.len() as i32)?;
+            pg_wt_finish(wt.as_ptr())?;
+        }
+        let rows = in_arr.iter().map(|e| e.ndocs as f64).sum::<f64>();
+        sift_rs_colb_publish(index, &mut out_segs, false)?;
+        let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
+        let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
+        pg_mem_assert_within(&mut mt)?;
+        drop(_mcxt);
+        let rres = pg::build_alloc(heap_tuples, rows)?;
+        #[cfg(feature = "testing")]
+        crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(1, Ordering::Relaxed);
+        core::ptr::NonNull::new(rres.cast()).ok_or_else(|| SiftError::invariant("missing build result"))
     }
 }
 pub(crate) struct RebuildInit {
-    pub(crate) pcx: *mut HostMemCtx,
-    pub(crate) caller: *mut HostMemCtx,
+    pcx: sift_pg_base::pg::PgMemCtx<'static>,
+    caller: sift_pg_base::pg::McxtRef<'static>,
     pub(crate) guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub(crate) participants: i32,
     pub(crate) hblks: u32,
@@ -246,8 +221,8 @@ pub(crate) unsafe fn begin_rebuild(
     info: &PgIndexInfo,
     force_heap: bool,
 ) -> Result<RebuildInit, SiftError> {
-    let caller = cur_mcxt();
-    let pcx = unsafe { mcxt_create(caller.as_ref(), c"sift_col build choose", true)? };
+    let caller = unsafe { sift_pg_base::pg::context(crate::pg::mcxt_current()) };
+    let pcx = sift_pg_base::pg::PgMemCtx::small(caller, c"sift_col build choose")?;
     let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
     let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
     let par = rii.2 > 0 && rsp.is_null();
@@ -262,8 +237,8 @@ pub(crate) unsafe fn begin_rebuild(
         hblks = pg_rel_nblocks(heap)?;
         let lim = f1_limit_get(c"eset_rows", SIFT_ESET_ROWS as i64) as u64;
         let mut ords = 0;
-        sp_leaves = if rows > lim { unsafe { sift_colw_entry_leaves(&*cr.pagg, cr.ncols, &mut ords) } } else { 0 };
-        guard = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) });
+        sp_leaves = if rows > lim { sift_colw_entry_leaves(cr.preagg(), cr.ncols, &mut ords) } else { 0 };
+        guard = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx.mcxt().as_ptr()) });
     }
     Ok(RebuildInit {
         pcx,
@@ -281,12 +256,12 @@ impl ColOld {
     pub(super) fn sequential_cost(&self, index: &HostRel) -> Result<f64, SiftError> {
         if let Some(why_s) = self.why {
             let im = rel_meta_info(index)?;
-            let inm = unsafe { sift_pg_base::guard::cstr_or_empty(im.name) };
+            let inm = im.name.to_str().unwrap_or("");
             let cm = cstr_of(&format!("sift_col index \"{inm}\" is built from the heap: {why_s}"));
             let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };
             return Ok(0.0);
         }
-        unsafe { colb_seq_us(&*self.view) }
+        unsafe { colb_seq_us(self.view.as_ref()) }
     }
 }
 #[derive(Default)]
@@ -309,29 +284,19 @@ pub(super) unsafe fn compute_reuse_plan(
     let (rows, hblks, participants, caller) = (init.rows, init.hblks, init.participants, init.caller);
     let budget = unsafe { super::run::sift_rs_colb_budget(1) };
     let cr = col_rel_info(index, None)?;
-    if unsafe { sift_rs_colb_spill_leaf_of(&*cr.schema, cr.cut(), u64::from(hblks), rows, budget) } >= 0 {
+    if sift_rs_colb_spill_leaf_of(cr.schema(), cr.cut(), u64::from(hblks), rows, budget) >= 0 {
         let mut nm = String::new();
         let mut price = BtPricing { old_us, heap_floor_us, ..BtPricing::default() };
         let cands = unsafe { colb_btree_candidates(index, heap, info)? };
-        if let Some(bt) = unsafe {
-            colb_btree_best(
-                heap,
-                index,
-                info,
-                &cands,
-                rows,
-                participants,
-                sift_pg_base::pg::context(caller),
-                &mut nm,
-                &mut price,
-            )?
-        } {
+        if let Some(bt) =
+            unsafe { colb_btree_best(heap, index, info, &cands, rows, participants, caller, &mut nm, &mut price)? }
+        {
             out.btrees = nm;
             out.files_priced = price.files_priced;
             if price.files_priced {
-                let mut al = 0.0;
-                out.no_room = !colb_spill_fits(bt.spool_mb * 1_048_576.0, &mut al);
-                out.room_mb = al / 1_048_576.0;
+                let space = SpillSpace::available()?;
+                out.no_room = !space.fits(bt.spool_mb * 1_048_576.0);
+                out.room_mb = space.allowed() / 1_048_576.0;
             }
             out.btree = Some(bt);
         }
@@ -383,18 +348,11 @@ pub(super) fn say_build_source(
 pub(super) fn finish_choose_mem(init: &mut RebuildInit) -> Result<(), SiftError> {
     let mut mt = SiftMemTrackerC::default();
     drop(init.guard.take());
-    unsafe {
-        let cx_r = {
-            use sift_pg_base::pg::McxtOps as _;
-            sift_pg_base::pg::McxtRef::from_raw(init.pcx)
-        };
-        pg_mem_init_sub(&mut mt, c"col_build_choose", cx_r, pg_mem_budget(1))?;
-        pg_mem_assert_within(&mut mt)
-    }
+    pg_mem_init_sub(&mut mt, c"col_build_choose", init.pcx.mcxt(), pg_mem_budget(1)?)?;
+    pg_mem_assert_within(&mut mt)
 }
 impl Drop for RebuildInit {
     fn drop(&mut self) {
         drop(self.guard.take());
-        let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(self.pcx) };
     }
 }

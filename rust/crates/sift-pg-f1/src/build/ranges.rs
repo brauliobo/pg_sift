@@ -1,73 +1,9 @@
 use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_publish_dir};
-use crate::common::alloc_huge_in;
-use crate::table::col::api::SiftColDef;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-use sift_abi::HostMemCtx;
+use core::ffi::{CStr, c_int};
 pub use sift_f1_col::key_ranges::range_of_key;
-pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_int {
-    unsafe {
-        if gr.n <= 1 || gr.bound.is_null() {
-            return 0;
-        }
-        let bounds = crate::guard::opt_slice(gr.bound, (gr.n - 1).max(0) as usize);
-        range_of_key(bounds, key) as i32
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_colb_ranges_cut(
-    cx: &HostMemCtx,
-    g: &mut ColRangesC,
-    leaf: c_int,
-    def: &SiftColDef,
-    nr: c_int,
-    sample: &[i64],
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nr_u = nr.max(1) as usize;
-        let (bp, sp) = alloc_range_arrays(cx, nr_u)?;
-        let s_slice = sample;
-        let bounds = sift_f1_col::key_ranges::cut_ranges(nr_u, s_slice);
-        crate::guard::write_slice(bp, &bounds);
-        let n = bounds.len() + 1;
-        *g = ColRangesC { n: n as i32, leaf, def: ptr::from_ref(def).cast(), bound: bp, single: sp };
-        *out_ok = n >= 3;
-        Ok(())
-    }
-}
-unsafe fn alloc_range_arrays(cx: &HostMemCtx, cap: usize) -> Result<(*mut i64, *mut bool), sift_host::SiftError> {
-    unsafe {
-        let bound_p = alloc_huge_in(cx.as_ptr().as_ref(), cap * core::mem::size_of::<i64>(), false)?;
-        let single_p = alloc_huge_in(cx.as_ptr().as_ref(), cap, true)?;
-        Ok((bound_p.cast::<i64>(), single_p.cast::<bool>()))
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
-    cx: &HostMemCtx,
-    g: &mut ColRangesC,
-    leaf: c_int,
-    def: *const c_void,
-    nr: c_int,
-    entries: u64,
-    ksample: &[i64],
-    nksample: u32,
-    heavy_rows: u64,
-    max_single: c_int,
-    out_nsingle: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let iso = sift_f1_col::key_ranges::isolate_ranges(nr, entries, ksample, nksample, heavy_rows, max_single);
-        let cap = (nr.max(1) as usize) + 2 * iso.nsingle + 2;
-        let (bp, sp) = alloc_range_arrays(cx, cap)?;
-        crate::guard::write_slice(bp, &iso.bounds);
-        crate::guard::write_slice(sp, &iso.single);
-        *g = ColRangesC { n: (iso.bounds.len() + 1) as i32, leaf, def, bound: bp, single: sp };
-        *out_nsingle = iso.nsingle as i32;
-        Ok(())
-    }
+pub(crate) fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_int {
+    range_of_key(&gr.bounds, key) as i32
 }
 pub fn sift_rs_colb_publish(
     index: &sift_abi::HostRel,

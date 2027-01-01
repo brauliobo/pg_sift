@@ -6,14 +6,10 @@ use crate::dml::heap_tuple::HeapTuple;
 use crate::dml::leaf::{SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::scan::exec::{ensure_scan_gscan_rs, scan_store_rs, seg_map_rs};
-use crate::dml::scan::reader::{
-    sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_scan_find_vblock_seg,
-    sift_rs_f1_scan_resolve_ordinal,
-};
+use crate::dml::scan::reader::{find_vblock, group_block, group_vblock, resolve_ordinal};
 use crate::dml::scan::{CSiftTblBlockRow, PgF1ScanHost, ip_to_key, rv_from_c, rv_to_c};
 use crate::table::common::{TABLE_ERR_INTERNAL, raise_pg_err};
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_void;
 use core::sync::atomic::Ordering;
 use sift_abi::HostSnap;
 use sift_abi::ffi::CItemPointerData;
@@ -65,13 +61,9 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         Ok(par.next.fetch_add(1, Ordering::Relaxed))
     }
     fn load_ordinal(&mut self, ordinal: u32) -> Result<Option<(u32, u32)>, Self::Err> {
-        let nseg = self.scan.nseg;
-        let (mut si, mut pi) = (0i32, 0u32);
-        let segs = self.segments;
-        if !sift_rs_f1_scan_resolve_ordinal(segs, nseg, &mut self.scan.cursor, ordinal, &mut si, &mut pi) {
+        let Some((seg, pi)) = resolve_ordinal(self.segments, &mut self.scan.cursor, ordinal) else {
             return Ok(None);
-        }
-        let seg = &segs[si as usize];
+        };
         let curv = (seg.vbase + u64::from(pi)) as u32;
         if !self.in_range(curv) {
             return Ok(None);
@@ -120,16 +112,12 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         self.scan.cursor.first = first;
     }
     fn load_vblock(&mut self, vblock: u32) -> Result<Option<u64>, Self::Err> {
-        let idx = sift_rs_f1_scan_find_vblock_seg(self.segments, self.scan.nseg, vblock);
-        if idx < 0 {
+        let Some(seg) = find_vblock(self.segments, vblock) else {
             return Ok(None);
-        }
-        let seg = self.segments[idx as usize];
-        let rel = self.scan.host_rel().as_ptr();
-        let copy = ptr::from_mut(&mut *self.scan.copy);
-        let m = seg_map_rs(&mut self.scan.map, &seg);
-        let ld = crate::table::f2::pg::load_vblock(rel, ptr::from_mut(m).cast(), copy.cast(), vblock, 1)?;
-        Ok(ld.ok.then_some(ld.generation))
+        };
+        let rel = self.scan.host_rel();
+        let m = seg_map_rs(&mut self.scan.map, seg);
+        super::exec::load_vblock(rel, core::slice::from_mut(m), vblock, self.scan.copy)
     }
     fn page_rec_visible_tuple(
         &mut self,
@@ -234,13 +222,12 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         Ok(scan.table().fetch_visible(key_tid(key), snap, slot, true, false)?.0)
     }
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err> {
-        let sample_ptr = self.sample_ptr();
         let nb = nvblocks_rs(self.scan.host_rel())? as u32;
-        let nxt = crate::table::f2::pg::sample_block(sample_ptr.cast(), nb, cur_blk)?;
+        let nxt = crate::table::f2::pg::sample_block(core::ptr::from_mut(self.sample_state()?).cast(), nb, cur_blk)?;
         Ok((nxt < nb).then_some(nxt))
     }
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err> {
-        let off = crate::table::f2::pg::sample_tuple(self.sample_ptr().cast(), blk, max_off)?;
+        let off = crate::table::f2::pg::sample_tuple(core::ptr::from_mut(self.sample_state()?).cast(), blk, max_off)?;
         Ok((off != 0).then_some(off))
     }
     fn store_sample_tuple(&mut self, tup: HeapTuple) -> Result<(), Self::Err> {
@@ -264,29 +251,17 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         Ok((an_p, an_m, an_v, an_keep))
     }
     fn analyze_group_block(&mut self, c: u64) -> Result<(u64, u64, f64), Self::Err> {
-        let (mut cur, mut end, mut w) = (c, 0u64, 0.0f64);
-        sift_rs_f1_analyze_group_block(
-            self.scan.an_p,
-            self.scan.ndpages,
-            self.scan.an_m,
-            self.scan.an_v,
-            cur,
-            &mut cur,
-            &mut end,
-            &mut w,
-        );
-        Ok((cur, end, w))
+        Ok(group_block(self.scan.an_p, self.scan.ndpages, self.scan.an_m, self.scan.an_v, c))
     }
     fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow<HeapTuple>>, Self::Err> {
-        let mut vb = 0u32;
-        if !sift_rs_f1_analyze_group_vblock(self.ranges.as_flattened(), self.ranges.len() as c_int, cur, &mut vb) {
+        let Some(vb) = group_vblock(self.ranges, cur) else {
             return Err(raise_pg_err(
                 TABLE_ERR_INTERNAL,
                 &format!("sift_table: vblock {cur} of the column groups is out of range"),
                 None,
                 None,
             ));
-        }
+        };
         let an_keep = self.scan.an_keep;
         if an_keep > 1 {
             analyze_thin_mask(vb, an_keep, SIFT_TBL_MAX_OFF, &mut self.scan.an_mask);

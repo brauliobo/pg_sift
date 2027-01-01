@@ -8,16 +8,12 @@ use crate::abi::bm::{
 use crate::c::{sift_host_buffile_close, sift_host_buffile_seek};
 use crate::common::corrupt_err;
 use crate::core::f1_limit;
-use crate::core::spool::{
-    SiftEntSetC, SiftEntSrcC, sift_eset_free, sift_eset_init, sift_esrc_close, sift_esrc_open, sift_esrc_read,
-    sift_rs_eset_seal,
-};
+use crate::core::spool::{EntrySet, source};
 use crate::seg_write::dict::segw_dict_uncached;
 use crate::seg_write::types::sift_colw_bytes;
 use crate::seg_write::{
-    CDICT_CODES_PCT, CDICT_LOOKUP_MIN, ColSegWriter, MirrorPrio, OrdBlock, PointAcc, eset_add, segw_blob_mem,
-    segw_elem_point, segw_gorder_grouped, segw_gorder_plain, segw_mirror, segw_set_rows, segw_sw_pad8,
-    segw_write_mirrored, tid_code,
+    CDICT_CODES_PCT, CDICT_LOOKUP_MIN, ColSegWriter, MirrorPrio, OrdBlock, PointAcc, segw_blob_mem, segw_elem_point,
+    segw_gorder_grouped, segw_gorder_plain, segw_mirror, segw_set_rows, segw_sw_pad8, segw_write_mirrored, tid_code,
 };
 use crate::table::col::api::SIFT_COLT_NUMERIC;
 use crate::table::col::dict_ser::sift_cdict_blocks_extra;
@@ -34,7 +30,6 @@ use crate::table::col::point::{
     SiftCPackParC, SiftCpointBuildArgs, SiftCpointBuildTidsArgs, sift_cpoint_build, sift_cpoint_build_tids,
 };
 use crate::table::host_helpers::host_free;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -43,7 +38,6 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 const BLOB_COPY: usize = 65_536;
 use crate::abi::consts::SEEK_SET;
@@ -72,9 +66,9 @@ pub(crate) fn blob_free(b: &mut SiftBlobC) {
     }
 }
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
-    unsafe { segw_sw_pad8(&mut *w.sw) }?;
+    unsafe { segw_sw_pad8(&mut *w.sw.as_ptr()) }?;
     let off = sift_colw_bytes(w);
-    unsafe { sift_r3_sw_write(&mut *w.sw, data) }?;
+    unsafe { sift_r3_sw_write(&mut *w.sw.as_ptr(), data) }?;
     Ok(off)
 }
 pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
@@ -103,7 +97,7 @@ fn packed_ok() -> bool {
 }
 fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
     unsafe {
-        let def = &(*w.schema).cols()[c];
+        let def = &w.schema.cols()[c];
         if !w.pagg.gorderauto
             || w.setting < SIFT_COL_FORMAT_PRESENCE as u8
             || a.n <= 2 * sift_cgord_ends()
@@ -125,12 +119,12 @@ fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
             return true;
         }
         let nsb = w.nsb as usize;
-        let nc = (*w.schema).ncols();
+        let nc = w.schema.ncols();
         let mut mn = vec![0i64; nsb];
         let mut mx = vec![0i64; nsb];
         let mut nv = vec![0u32; nsb];
         for u in 0..nsb {
-            let z = *w.zones.add(u * nc + c);
+            let z = w.zones[u * nc + c];
             mn[u] = z.min;
             mx[u] = z.max;
             nv[u] = z.nvals;
@@ -157,65 +151,73 @@ fn gord_plain_whole(ob: &OrdBlock) -> bool {
     ob.nch != 0 && order_header(ob).is_some_and(|h| h.vtotal == 0 && h.quant == 0 && h.gcol < 0 && h.strbytes == 0)
 }
 fn sets_from_arrays(
-    w: &ColSegWriter,
+    cx: &sift_abi::HostMemCtx,
+    maxrows: u32,
     a: &PointAcc,
     text: bool,
-    vals: &mut SiftEntSetC,
-    nulls: &mut SiftEntSetC,
+    vals: &mut EntrySet,
+    nulls: &mut EntrySet,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let maxrows = segw_set_rows(w);
-        sift_eset_init(vals, sift_pg_base::pg::context(w.scxt), !text, maxrows);
-        sift_eset_init(nulls, sift_pg_base::pg::context(w.scxt), true, maxrows);
-        for i in 0..(a.n as usize) {
-            eset_add(vals, *a.key.add(i), tid_code(*a.tid.add(i)))?;
-        }
-        for i in 0..(a.nn as usize) {
-            eset_add(nulls, 0, tid_code(*a.ntid.add(i)))?;
-        }
-        Ok(())
+    *vals = EntrySet::new(!text, maxrows);
+    *nulls = EntrySet::new(true, maxrows);
+    for i in 0..(a.n as usize) {
+        vals.add(cx, a.key[i], tid_code(a.tid[i]))?;
     }
+    for i in 0..(a.nn as usize) {
+        nulls.add(cx, 0, tid_code(a.ntid[i]))?;
+    }
+    Ok(())
 }
 fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Result<(), SiftError> {
     unsafe {
         let dense = gord_dense_ok(w);
         let bmem = segw_blob_mem(w);
-        let scxt = w.scxt;
-        let a = &mut *w.pt.add(c);
+        let scxt = w.scxt.as_ptr();
+        let maxrows = segw_set_rows(w);
+        let plain = segw_gorder_plain(w, c);
+        let uncached = !grouped && w.dict[c].is_some() && segw_dict_uncached(w, c, CDICT_CODES_PCT as i32);
+        let policy = w.pol.map(|p| &p.as_ref()[c]);
+        let a = &mut w.pt[c];
         blob_init(&mut a.ob[slot].tab, sift_pg_base::pg::context(scxt), bmem)?;
         if grouped {
             let (mut nv, mut nl) = (0u32, 0u32);
             for i in 0..(a.n as usize) {
-                if *a.gok.add(i) != 0 {
+                if a.gok[i] != 0 {
                     nv += 1;
                 }
             }
             for i in 0..(a.nn as usize) {
-                if *a.ngok.add(i) != 0 {
+                if a.ngok[i] != 0 {
                     nl += 1;
                 }
             }
             a.ob[slot].nent = nv + nl;
             a.ob[slot].nvals = nv;
             if a.ob[slot].nent > 0 {
-                let pl = SiftCGOrdPlainC { key: a.key, tid: a.tid, nvals: a.n, ntid: a.ntid, nnull: a.nn };
-                let col_type = ((*w.schema).cols()[c]).col_type;
+                let pl = SiftCGOrdPlainC {
+                    key: a.key.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    tid: a.tid.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    nvals: a.n,
+                    ntid: a.ntid.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    nnull: a.nn,
+                };
+                let col_type = (w.schema.cols()[c]).col_type;
                 let layout = if col_type == SIFT_COLT_NUMERIC {
                     SIFT_CGORD_L_WHOLE
                 } else {
                     sift_cgord_layout_pick(w.pagg.glayout[c], nv)
                 };
-                let use_plain = segw_gorder_plain(w, c) && gord_plain_whole(&a.ob[0]);
+                let use_plain = plain && gord_plain_whole(&a.ob[0]);
                 sift_cgord_build_grouped(SiftCgordBuildGroupedArgs {
-                    key: a.key,
-                    tid: a.tid,
-                    group: a.gk,
-                    ok: a.gok,
+                    key: a.key.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    tid: a.tid.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    group: a.gk.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    ok: a.gok.data().map_or(ptr::null(), <[_]>::as_ptr),
                     n: a.n,
                     nvals: nv,
-                    ntid: a.ntid,
-                    ngroup: a.ngk,
-                    nok: a.ngok,
+                    ntid: a.ntid.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    ngroup: a.ngk.data().map_or(ptr::null(), <[_]>::as_ptr),
+                    nok: a.ngok.data().map_or(ptr::null(), <[_]>::as_ptr),
                     nn: a.nn,
                     nnull: nl,
                     gcol: w.pagg.gorder_group - 1,
@@ -228,21 +230,20 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 w.anycompact |= is_compact;
             }
         } else {
-            let def = &(*w.schema).cols()[c];
+            let def = &w.schema.cols()[c];
             let text = sift_cgord_leaf_text(def);
-            let mut tv: SiftEntSetC = FromZeros::new_zeroed();
-            let mut tn: SiftEntSetC = FromZeros::new_zeroed();
-            let mut src: SiftEntSrcC = FromZeros::new_zeroed();
+            let (mut tv, mut tn) = (EntrySet::default(), EntrySet::default());
+            let cx = w.scxt.as_ref();
             let (vals, nulls) = if a.spool {
                 (&mut a.vals, &mut a.nulls)
             } else {
-                sets_from_arrays(w, a, text, &mut tv, &mut tn)?;
+                sets_from_arrays(cx, maxrows, a, text, &mut tv, &mut tn)?;
                 (&mut tv, &mut tn)
             };
             a.ob[slot].nent = a.n + a.nn;
             a.ob[slot].nvals = a.n;
             if text {
-                let dict = *w.dict.add(c);
+                let dict = w.dict[c].ok_or_else(|| SiftError::invariant("missing text dictionary"))?.as_ptr();
                 let (order, rank) = sift_cgord_text_order(&*dict, w.pagg.gorder_coll[c]);
                 w.anytextord = true;
                 let tperm_base = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !w.inexact;
@@ -251,37 +252,33 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 #[cfg(not(feature = "testing"))]
                 let tperm = tperm_base;
                 a.tperm = tperm;
-                sift_rs_eset_seal(vals, Some(&rank))?;
-                sift_rs_eset_seal(nulls, None)?;
-                let mut build_text = |perm: bool, out: &mut SiftBlobC| -> Result<(), SiftError> {
-                    sift_esrc_open(&mut src, vals, nulls)?;
-                    sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
-                        src: (&raw mut src).cast(),
-                        read_fn: sift_esrc_read_trampoline,
-                        nvals: a.n,
-                        nnull: a.nn,
-                        d: dict,
-                        collid: w.pagg.gorder_coll[c],
-                        order: order.as_ptr(),
-                        dense,
-                        perm,
-                        out,
-                    })?;
-                    sift_esrc_close(&mut src);
+                vals.seal(cx, Some(&rank))?;
+                nulls.seal(cx, None)?;
+                let build_text = |perm: bool, out: &mut SiftBlobC| -> Result<(), SiftError> {
+                    let mut src = source(cx, vals, nulls)?;
+                    sift_rs_cgord_build_text(
+                        &mut src,
+                        SiftRsCgordBuildTextArgs {
+                            nvals: a.n,
+                            nnull: a.nn,
+                            d: dict,
+                            collid: w.pagg.gorder_coll[c],
+                            order: order.as_ptr(),
+                            dense,
+                            perm,
+                            out,
+                        },
+                    )?;
+                    drop(src);
                     Ok(())
                 };
                 build_text(false, &mut a.ob[slot].tab)?;
-                if a.tperm && segw_dict_uncached(w, c, CDICT_CODES_PCT as i32) {
+                if a.tperm && uncached {
                     a.tperm = false;
                 }
                 if a.tperm {
                     let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-                    let extra = if (*dict).n >= min_lookup {
-                        let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
-                        sift_cdict_blocks_extra(&*dict, pol.as_ref()).0
-                    } else {
-                        0
-                    };
+                    let extra = if (*dict).n >= min_lookup { sift_cdict_blocks_extra(&*dict, policy).0 } else { 0 };
                     let mut codes: SiftBlobC = FromZeros::new_zeroed();
                     blob_init(&mut codes, sift_pg_base::pg::context(scxt), bmem)?;
                     build_text(true, &mut codes)?;
@@ -301,20 +298,21 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 } else {
                     sift_cgord_layout_pick(w.pagg.glayout[c], a.n)
                 };
-                sift_rs_eset_seal(vals, None)?;
-                sift_rs_eset_seal(nulls, None)?;
-                sift_esrc_open(&mut src, vals, nulls)?;
-                sift_rs_cgord_build(SiftRsCgordBuildArgs {
-                    src: (&raw mut src).cast(),
-                    read_fn: sift_esrc_read_trampoline,
-                    nvals: a.n,
-                    nnull: a.nn,
-                    dense,
-                    ends: a.ends,
-                    layout,
-                    out: &mut a.ob[slot].tab,
-                })?;
-                sift_esrc_close(&mut src);
+                vals.seal(cx, None)?;
+                nulls.seal(cx, None)?;
+                let mut src = source(cx, vals, nulls)?;
+                sift_rs_cgord_build(
+                    &mut src,
+                    SiftRsCgordBuildArgs {
+                        nvals: a.n,
+                        nnull: a.nn,
+                        dense,
+                        ends: a.ends,
+                        layout,
+                        out: &mut a.ob[slot].tab,
+                    },
+                )?;
+                drop(src);
                 if let Some(h) = order_header(&a.ob[slot]) {
                     a.ob[slot].nent = h.entries;
                     a.ob[slot].nvals = h.values;
@@ -322,8 +320,8 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     w.anycompact |= h.quant != 0;
                 }
             }
-            sift_eset_free(vals);
-            sift_eset_free(nulls);
+            vals.clear();
+            nulls.clear();
         }
         let has_seek = order_header(&a.ob[slot]).is_some_and(|h| sift_cgord_has_seek(order_head(&a.ob[slot]), &h));
         w.anyseek |= has_seek;
@@ -334,53 +332,42 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
         Ok(())
     }
 }
-unsafe fn sift_esrc_read_trampoline(
-    src: *mut c_void,
-    out: *mut crate::table::col::gorder::SiftEntC,
-    m: u32,
-) -> Result<u32, SiftError> {
-    unsafe { sift_esrc_read(&mut *src.cast(), opt_slice_mut(out, m as usize)) }
-}
 pub(crate) fn segw_drop_spool(a: &mut PointAcc) {
-    unsafe {
-        sift_eset_free(&mut a.vals);
-        sift_eset_free(&mut a.nulls);
-    }
+    a.vals.clear();
+    a.nulls.clear();
 }
 pub(crate) fn segw_free_points(w: &mut ColSegWriter) {
-    unsafe {
-        if w.pt.is_null() {
-            return;
-        }
-        let ncols = (*w.schema).ncols();
-        for c in 0..ncols {
-            let a = &mut *w.pt.add(c);
-            segw_drop_spool(a);
-            blob_free(&mut a.ob[0].tab);
-            blob_free(&mut a.ob[1].tab);
-        }
+    if w.pt.is_empty() {
+        return;
+    }
+    let ncols = w.schema.ncols();
+    for c in 0..ncols {
+        let a = &mut w.pt[c];
+        segw_drop_spool(a);
+        blob_free(&mut a.ob[0].tab);
+        blob_free(&mut a.ob[1].tab);
     }
 }
 pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
     unsafe {
-        if w.pt.is_null() {
+        if w.pt.is_empty() {
             return Ok(());
         }
         let mut mt = super::add::init_writer_sub_tracker(w, c"col_writer_order")?;
-        let ncols = (*w.schema).ncols();
+        let ncols = w.schema.ncols();
         let fine = sift_cgord_rows() == SIFT_CGORD_ROWS_FINE;
-        for a in opt_slice(w.pt, ncols) {
+        for a in w.pt.as_slice() {
             w.wantord |= a.ord && !a.bad && (a.n + a.nn) > 0 && fine;
         }
         for c in 0..ncols {
-            let a = &*w.pt.add(c);
+            let a = &w.pt[c];
             let ends = a.ord && !a.bad && (a.n + a.nn) > 0 && segw_gorder_plain(w, c) && gord_ends_ok(w, a, c);
-            (*w.pt.add(c)).ends = ends;
+            w.pt[c].ends = ends;
             w.wantends |= ends;
         }
         for c in 0..ncols {
             let (has_ord, do_plain, do_grouped) = {
-                let a = &*w.pt.add(c);
+                let a = &w.pt[c];
                 (a.ord && !a.bad && (a.n + a.nn) > 0, segw_gorder_plain(w, c), segw_gorder_grouped(w, c))
             };
             if has_ord {
@@ -391,18 +378,19 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     let slot = usize::from(do_plain);
                     build_order(w, slot, c, true)?;
                 }
-                w.anydual |= (*w.pt.add(c)).ob[1].nch > 0;
+                w.anydual |= w.pt[c].ob[1].nch > 0;
                 crate::leaf::segment_callbacks::pg_mem_assert_within(&mut mt)?;
             }
-            let a = &mut *w.pt.add(c);
+            let is_elem = segw_elem_point(w, c);
+            let a = &mut w.pt[c];
             if a.want && !a.bad && a.n > 0 {
-                sift_r3_si_init(sift_pg_base::pg::context(w.pcxt), &mut a.tab)?;
+                sift_r3_si_init(w.pcxt.as_ref(), &mut a.tab)?;
                 a.exact = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
                 let use_packed = a.exact && packed_ok();
                 if a.tids {
                     sift_cpoint_build_tids(SiftCpointBuildTidsArgs {
-                        key: a.key,
-                        tid: a.tid,
+                        key: a.key.data().map_or(ptr::null(), <[_]>::as_ptr),
+                        tid: a.tid.data().map_or(ptr::null(), <[_]>::as_ptr),
                         n: a.n,
                         exact: a.exact,
                         packed: use_packed,
@@ -414,12 +402,11 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     })?;
                     w.anytids = true;
                 } else {
-                    let is_elem = segw_elem_point(w, c);
                     let dense =
                         if is_elem { SIFT_CPOINT_DENSE_ROWS.max((w.rows as u32) / SIFT_CPOINT_DENSE_SHARE) } else { 0 };
                     sift_cpoint_build(SiftCpointBuildArgs {
-                        key: a.key,
-                        row: a.row,
+                        key: a.key.data().map_or(ptr::null(), <[_]>::as_ptr),
+                        row: a.row.data().map_or(ptr::null(), <[_]>::as_ptr),
                         n: a.n,
                         dense,
                         exact: a.exact,
@@ -436,27 +423,14 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 w.anypoints |= a.nslots > 0;
                 w.anypacked |= a.par.pbits > 0;
             }
-            {
-                if !a.key.is_null() {
-                    host_free(a.key);
-                    host_free(a.row);
-                    host_free(a.tid);
-                    a.key = ptr::null_mut();
-                    a.row = ptr::null_mut();
-                    a.tid = ptr::null_mut();
-                }
-                unsafe fn free_null<T>(p: &mut *mut T) {
-                    if !p.is_null() {
-                        unsafe { host_free(*p) };
-                        *p = ptr::null_mut();
-                    }
-                }
-                free_null(&mut a.ntid);
-                free_null(&mut a.gk);
-                free_null(&mut a.gok);
-                free_null(&mut a.ngk);
-                free_null(&mut a.ngok);
-            }
+            a.key.release();
+            a.row.release();
+            a.tid.release();
+            a.ntid.release();
+            a.gk.release();
+            a.gok.release();
+            a.ngk.release();
+            a.ngok.release();
         }
         Ok(())
     }
@@ -490,7 +464,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         if !w.anypoints && !w.anyord {
             return Ok(());
         }
-        let ncols = (*w.schema).ncols();
+        let ncols = w.schema.ncols();
         let block = sift_colw_bytes(w) - sec.off;
         let ver = if w.anyord {
             SIFT_CPOINT_VERSION_ORD
@@ -501,7 +475,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         };
         let mut hdr = [SIFT_CPOINT_MAGIC, ver, 0u32, 0u32];
         let mut npacked = 0u32;
-        for a in opt_slice(w.pt, ncols) {
+        for a in w.pt.as_slice() {
             if a.nslots > 0 {
                 hdr[2] += 1;
             }
@@ -526,7 +500,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         };
         let mut recs: Vec<u8> = Vec::new();
         let mut pars: Vec<u8> = Vec::new();
-        for (c, a) in opt_slice(w.pt, ncols).iter().enumerate() {
+        for (c, a) in w.pt.as_slice().iter().enumerate() {
             if a.nslots == 0 {
                 continue;
             }
@@ -547,7 +521,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
             at += a.tab.len as u64;
         }
         for k in 0..(2 * ncols) {
-            let o = &(*w.pt.add(k % ncols)).ob[k / ncols];
+            let o = &w.pt[k % ncols].ob[k / ncols];
             if o.nch == 0 {
                 continue;
             }
@@ -560,7 +534,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
             at += blen;
         }
         for c in 0..ncols {
-            let par = &(*w.pt.add(c)).par;
+            let par = &w.pt[c].par;
             if par.pbits > 0 {
                 let bytes =
                     crate::guard::opt_slice((par as *const SiftCPackParC).cast::<u8>(), SIFT_CPOINT_PK_PAR as usize);
@@ -573,18 +547,19 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
             segw_write_mirrored(w, MirrorPrio::Points, &recs)?;
             segw_write_mirrored(w, MirrorPrio::Points, &pars)?;
         }
-        for a in opt_slice(w.pt, ncols) {
+        for a in w.pt.as_slice() {
             if a.nslots > 0 && a.tab.len > 0 {
-                sift_r3_sw_write(&mut *w.sw, crate::guard::opt_slice(a.tab.data.cast(), a.tab.len as usize))?;
+                sift_r3_sw_write(&mut *w.sw.as_ptr(), crate::guard::opt_slice(a.tab.data.cast(), a.tab.len as usize))?;
             }
         }
         for k in 0..(2 * ncols) {
-            let o = &(*w.pt.add(k % ncols)).ob[k / ncols];
+            let o = &w.pt[k % ncols].ob[k / ncols];
             if o.nch > 0 {
+                let tab = o.tab;
                 let off = sift_colw_bytes(w);
                 let head_hdr = crate::guard::opt_slice(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize);
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);
-                blob_write(&mut *w.sw, &o.tab)?;
+                blob_write(&mut *w.sw.as_ptr(), &tab)?;
             }
         }
         if rooted {

@@ -2,6 +2,7 @@
 TESTING_REGRESS += col/advice_connect
 TESTING_REGRESS += col/advice_connect_keycut
 TESTING_REGRESS += col/agg/f1_decode_price
+TESTING_REGRESS += col/agg/lane_dict
 TESTING_REGRESS += col/agg/text
 TESTING_REGRESS += col/agg/types32
 TESTING_REGRESS += col/agg/types33

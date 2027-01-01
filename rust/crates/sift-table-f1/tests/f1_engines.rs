@@ -93,3 +93,23 @@ fn retired_fetch_entries_are_swept_only_when_the_predicate_allows_it() {
     drop(slot);
     assert_eq!(cache.sweep_dropped_scans(|scan| Rc::strong_count(scan) == 1).len(), 1);
 }
+
+#[test]
+fn freeze_checks_commit_once_per_run_of_old_transactions() {
+    use sift_table_f1::core_gscan_engine::F1XidFinalMemo;
+
+    let mut memo = F1XidFinalMemo { oldest: 10, ..Default::default() };
+    let mut lookups = Vec::new();
+    for (xid, expected) in [(8, true), (8, true), (9, false), (9, false), (10, false), (11, false), (8, true)] {
+        let result = memo.eval(
+            xid,
+            |a, b| a < b,
+            |id| {
+                lookups.push(id);
+                Ok(id == 8)
+            },
+        );
+        assert_eq!(result.unwrap(), expected);
+    }
+    assert_eq!(lookups, [8, 9, 8]);
+}

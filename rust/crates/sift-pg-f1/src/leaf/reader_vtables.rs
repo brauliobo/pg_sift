@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrc
     }
 }
 pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
-    unsafe { pg_result(index, || sift_rs_f1_idx_stats(&*index, &mut *st.cast())) };
+    unsafe { pg_result(index, || sift_rs_f1_idx_stats(&*index, &mut *st.cast()).map(|_| ())) };
 }
 pub(crate) unsafe extern "C" fn sift_b3_idx_open(
     heap: *mut HostRel,
@@ -191,49 +191,19 @@ macro_rules! b3_misc_tramp {
 }
 
 b3_idx_tramp! {
-    sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => pg::run(|err| pg::raw::fold_begin(scan.cast(), u64::from(nview), view.cast(), err));
-    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => pg::run(|err| pg::raw::fold_range(scan.cast(), u64::from(first), u64::from(n), into.cast(), err));
-    sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => pg::run(|err| pg::raw::fold_unmatched(scan.cast(), err));
-    sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => pg::run(|err| pg::raw::fold_close(scan.cast(), err));
+    sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => pg::fold_begin(scan.cast(), u64::from(nview), view.cast());
+    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => pg::fold_range(scan.cast(), u64::from(first), u64::from(n), into.cast());
+    sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => pg::fold_unmatched(scan.cast());
+    sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => pg::fold_close(scan.cast());
 }
 
-/// The arguments of the C fold driver.
-struct FoldCall {
-    spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut c_void,
-    quals: *mut sift_abi::PgList,
-    estate: *mut sift_abi::PgExecutorState,
-    stats: *mut c_void,
-    star: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-}
-fn fold_run(call: FoldCall, rel: &HostRel, is_table: bool) -> Result<(), sift_host::SiftError> {
-    let FoldCall { spec, g, quals, estate, stats, star, snap, keys, next_chunk, chunk_arg } = call;
-    let mut args: [*mut c_void; 11] = [
-        spec.cast_mut().cast(),
-        g,
-        rel.as_ptr().cast(),
-        quals.cast(),
-        estate.cast(),
-        stats,
-        star,
-        snap.cast(),
-        keys.cast_mut(),
-        next_chunk.cast_mut(),
-        chunk_arg,
-    ];
-    // SAFETY: the driver reads the eleven values in this order.
-    pg::run(|err| unsafe { pg::raw::parallel_context(args.as_mut_ptr().cast(), is_table, err) })
-}
 b3_misc_tramp! { rel
     sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] => {
         check_zone_scan(&*rel, true, nskip, false)?;
         let (_, clauses, estate) = pg::estate(quals.cast());
-        let (quals, keys) = (clauses, ptr::null());
-        fold_run(FoldCall { spec, g, quals, estate, stats, star, snap, keys, next_chunk, chunk_arg }, &*rel, true)
+        let mut args: [*mut c_void; 11] = [spec.cast_mut().cast(), g, rel.cast(), clauses.cast(), estate.cast(),
+            stats, star, snap.cast(), ptr::null_mut(), next_chunk.cast_mut(), chunk_arg];
+        pg::parallel_context(args.as_mut_ptr().cast(), true)
     };
     sift_b3_zone_scan_run(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, _heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, router: *const c_void, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = index] => {
         check_zone_scan(&*index, false, nskip, !router.is_null())?;
@@ -242,8 +212,9 @@ b3_misc_tramp! { rel
         let quals = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_col::fold_driver::sift_srcfold_scankey_quals((*index).as_ptr(), keys.cast_mut().cast(), nkeys)
         })?;
-        let (estate, keys) = (ptr::null_mut(), ptr::from_ref(&scan).cast());
-        fold_run(FoldCall { spec, g, quals, estate, stats, star, snap, keys, next_chunk, chunk_arg }, &*index, false)
+        let mut args: [*mut c_void; 11] = [spec.cast_mut().cast(), g, index.cast(), quals.cast(), ptr::null_mut(),
+            stats, star, snap.cast(), ptr::from_ref(&scan).cast_mut().cast(), next_chunk.cast_mut(), chunk_arg];
+        pg::parallel_context(args.as_mut_ptr().cast(), false)
     };
     sift_b3_zone_scan_arms(cohort: *mut c_void, arms: *const c_void, heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap) [rel = index] => {
         let scan = if let Some(rel) = index.as_ref() {
@@ -298,7 +269,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
             }
             let agg = &*spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>();
             agg.check_counts()?;
-            let cx = crate::common::allocset_create(None, c"sift f1 parallel scan")?;
+            let cx = crate::common::allocset_create(None, c"sift f1 parallel scan")?.into_raw();
             let key_scan = if let Some(rel) = index.as_ref() {
                 f1_key_scan_impl(
                     rel,
@@ -309,26 +280,27 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
             } else {
                 sift_pg_base::zero::FromZeros::new_zeroed()
             };
+            let cx = McxtRef::from_raw(cx);
             let scan = F1ParScanC {
-                spec: spec.cast(),
-                heap,
-                index,
-                keys: keys.cast_mut().cast(),
+                spec: agg,
+                heap: heap.as_ref(),
+                index: index.as_ref(),
+                keys: sift_pg_base::pg::borrow::PgRef::from_raw(keys.cast()),
                 nkeys,
-                quals,
-                snap,
-                stats,
-                star,
-                emit,
-                emit_arg,
+                quals: sift_pg_base::pg::borrow::PgRef::from_raw(quals.cast()),
+                snap: snap.as_ref(),
+                stats: sift_pg_base::pg::borrow::PgRef::from_raw(stats.cast()),
+                star: sift_pg_base::pg::borrow::PgRef::from_raw(star.cast()),
+                emit: ptr::NonNull::new(emit.cast_mut()),
+                emit_arg: ptr::NonNull::new(emit_arg),
                 cx,
-                view: ptr::null(),
-                fold: ptr::null_mut(),
-                src: ptr::null_mut(),
+                view: None,
+                fold: None,
+                src: None,
                 key_scan,
-                cube: ptr::null_mut(),
+                cube: None,
             };
-            *out = ptr::from_mut(McxtRef::from_raw(scan.cx).alloc(scan)?).cast();
+            *out = ptr::from_mut(cx.alloc(scan)?).cast();
             Ok(())
         })
     }
@@ -375,15 +347,17 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     // SAFETY: caller passes valid heap, qual, and memory context pointers.
     unsafe {
         pg_result_out(heap, ptr::null_mut(), |out| {
-            *out = pg::run(|err| pg::raw::parallel_open(cx.cast(), heap, indexqual.cast(), err))?.cast();
+            *out = pg::parallel_open(cx.cast(), heap, indexqual.cast())?.cast();
             Ok(())
         })
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_granules(base: *mut SiftAggSource, out: *mut SiftAggGranCountsC) {
     // SAFETY: caller passes valid source and counts pointers.
     unsafe { pg_global::result(|| sift_rs_f1_granules(&*base.cast(), &mut *out)) };
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
     // SAFETY: caller passes valid source pointer.
     unsafe {

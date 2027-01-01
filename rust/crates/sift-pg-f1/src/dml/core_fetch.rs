@@ -1,13 +1,13 @@
 use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};
 use crate::dml::am_slot::{slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::common::{OVF_PAYLOAD, active_lock_reload, active_unlock};
-use crate::dml::core::{SiftTblPageHdr, extend_wbuf_rs, nvblocks_rs, refresh, refresh_full, wbuf_page_rs};
+use crate::dml::core::{SiftTblPageHdr, extend_wbuf_rs, nvblocks_rs, refresh, refresh_full};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gscan_exec::{group_fetch_rs, group_locate_rs};
 use crate::dml::heap_tuple::HeapTuple;
 use crate::dml::leaf::{
-    CSiftTblRec, CSiftTblSeg, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_TBL_MAX_OFF, SIFT_TBL_OPT_WIDE_ROWS,
-    SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_PAGE_OVFDATA, tid_key, wbuf_page_id,
+    CSiftTblRec, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_TBL_MAX_OFF, SIFT_TBL_OPT_WIDE_ROWS, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
+    SIFT_TBL_PAGE_OVFDATA, tid_key, wbuf_page_id,
 };
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::store::dir_edit::update_dir;
@@ -79,16 +79,16 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
         let next_blk = if i + 1 < blks.len() { blks[i + 1] } else { INVALID_BLOCK_NUMBER };
         let b = crate::table::f2::pg::read_locked(rel_ptr, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
         let res = (|| -> Result<(), SiftError> {
-            let mut xs = [0u8; 80];
-            crate::table::f2::pg::xlog_start(rel_ptr, xs.as_mut_ptr().cast())?;
-            let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)?;
+            let mut xs = crate::store::host::CSiftXlog::default();
+            crate::table::f2::pg::xlog_start(rel_ptr, (&raw mut xs).cast())?;
+            let p = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, b)?;
             let page: &mut PageBytes = unsafe { &mut *p.cast() };
             let start = SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize;
             page[start..start + n as usize].copy_from_slice(&mtup[off as usize..off as usize + n as usize]);
             let hdr = unsafe { &mut *page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>() };
             hdr.ovf_next = next_blk;
             crate::table::f2::leaf_fast::set_page_used(page, u64::from(TBL_PAGE_INIT + n))?;
-            crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
+            crate::table::f2::pg::xlog_finish((&raw mut xs).cast())?;
             Ok(())
         })();
         // SAFETY: `b` was pinned and exclusive-locked by `read_locked`.
@@ -170,12 +170,10 @@ pub(crate) fn fetch_row(
     }
     let pages = f1_pages(rel);
     for retry in 0..2 {
-        if let Some(seg) = st.wbufs_mut().iter_mut().find(|seg| seg.holds(vb)) {
-            let blk = wbuf_page_rs(&pages, seg, (vb - seg.vbase) as u32)?;
+        if let Some((blk, generation)) = st.wbuf_page(&pages, vb)? {
             if blk == INVALID_BLOCK_NUMBER {
                 return Ok(false);
             }
-            let generation = seg.gen_id;
             let found = read_page(&pages, blk, wbuf_page_id(generation), |page| {
                 page_rec(page, generation, tid.ip_posid)?.map(|rec| rec_row(&pages, tid, &rec, generation)).transpose()
             })?;
@@ -233,17 +231,15 @@ pub(crate) fn read_wbuf_page_copy_rs(
         Ok(!is_overflow_page(page))
     })
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_refresh(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
     unsafe { tbl_pg_void(rel.as_ptr(), || refresh(rel, F1TblRel::from_host(st))) };
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_refresh_full(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
     unsafe { tbl_pg_void(rel.as_ptr(), || refresh_full(rel, F1TblRel::from_host(st))) };
-}
-pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: &HostRel, seg: &mut CSiftTblSeg, idx: u32) -> u32 {
-    // SAFETY: caller passes an open relation and a live `CSiftTblSeg`.
-    unsafe { tbl_pg_val(rel.as_ptr(), || wbuf_page_rs(&f1_pages(rel), seg, idx)) }
 }
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: &HostRel) -> u64 {
     // SAFETY: caller passes an open relation.

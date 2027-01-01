@@ -116,7 +116,7 @@ fn claim(
             TombClaimAction::WaitXid(xid) => {
                 failure.xmax = xid;
                 let reason = if policy.locking { XLTW_LOCK } else { XLTW_DELETE };
-                host::wait_xact(t.rel(), &mut { tid }, xid, reason)?;
+                host::wait_xact(t.host().as_ptr(), &mut { tid }, xid, reason)?;
             }
         }
     }
@@ -139,11 +139,10 @@ fn claim_for_change(
     Ok(claimed)
 }
 fn is_published(t: &F1Table<'_>) -> Result<bool, SiftError> {
-    // SAFETY: the table is open.
-    unsafe { check_publication_res(&*t.rel()) }
+    check_publication_res(t.host())
 }
 fn check_conflict(t: &F1Table<'_>) -> Result<(), SiftError> {
-    host::check_conflict(t.rel(), ptr::null_mut(), INVALID_BLOCK_NUMBER)
+    host::check_conflict(t.host().as_ptr(), ptr::null_mut(), INVALID_BLOCK_NUMBER)
 }
 fn delete(
     t: &mut F1Table<'_>,
@@ -159,9 +158,11 @@ fn delete(
     if published {
         t.read_tuple(tid, row)?;
         // SAFETY: the table is open, and the row has its tuple.
-        log_change(t.host(), SIFT_TBL_ACT_DELETE as i32, None, unsafe { PgRef::from_raw(row.tuple_ref()?.as_ptr()) })?;
+        log_change(t.host(), SIFT_TBL_ACT_DELETE as i32, None, unsafe {
+            PgRef::from_raw(ptr::from_ref(row.tuple_ref()?))
+        })?;
     }
-    host::count_delete(t.rel())
+    host::count_delete(t.host().as_ptr())
 }
 /// The minimal tuple of a slot, freed when it is a copy, tied to the slot's lifetime otherwise.
 pub(super) struct SlotTuple<'s> {
@@ -179,20 +180,17 @@ impl<'s> SlotTuple<'s> {
     pub(super) fn minimal(&self) -> PgRef<'_, MinimalTupleData> {
         self.tuple
     }
-    fn as_ptr(&self) -> *mut MinimalTupleData {
-        self.tuple.as_ptr()
-    }
     pub(super) fn bytes(&self) -> &[u8] {
-        let t_len = unsafe { (*self.as_ptr()).t_len as usize };
+        let t_len = unsafe { (*self.tuple.as_ptr()).t_len as usize };
         // SAFETY: `self.tuple` is a live minimal tuple of `t_len` bytes.
-        unsafe { sift_pg_base::guard::opt_slice(self.as_ptr().cast::<u8>(), t_len) }
+        unsafe { sift_pg_base::guard::opt_slice(self.tuple.as_ptr().cast::<u8>(), t_len) }
     }
 }
 impl Drop for SlotTuple<'_> {
     fn drop(&mut self) {
         if self.copied {
             // SAFETY: this value owns the copy.
-            unsafe { heap_free_minimal_tuple(self.as_ptr().cast()) };
+            unsafe { heap_free_minimal_tuple(self.tuple.as_ptr().cast()) };
         }
     }
 }
@@ -206,7 +204,7 @@ fn is_hot(
     if !t.option(SIFT_TBL_OPT_HOT_UPDATE) {
         return Ok(false);
     }
-    let indexed = host::hot_attrs(t.rel())?;
+    let indexed = host::hot_attrs(t.host().as_ptr())?;
     if !indexed.ok {
         return Ok(false);
     }
@@ -215,8 +213,8 @@ fn is_hot(
         crate::table::f2::tuple::hot_unchanged(
             t.host(),
             indexed.attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref(),
-            &*row.tuple_ref()?.as_ptr(),
-            &*new.as_ptr(),
+            row.tuple_ref()?,
+            &*new.tuple.as_ptr(),
         )
     }
 }
@@ -240,18 +238,18 @@ fn update(
         t.read_tuple(old, row)?;
         // SAFETY: the table is open, and both tuples live.
         log_change(t.host(), SIFT_TBL_ACT_UPDATE as i32, Some(new.minimal()), unsafe {
-            PgRef::from_raw(row.tuple_ref()?.as_ptr())
+            PgRef::from_raw(ptr::from_ref(row.tuple_ref()?))
         })?;
     }
     drop(new);
-    // SAFETY: `slot` is a live `TupleTableSlot` and `t.rel()` is open.
+    // SAFETY: `slot` is a live `TupleTableSlot` and `t.host().as_ptr()` is open.
     unsafe {
         let pg_slot = &mut *ptr::from_mut(slot).cast::<TupleTableSlot>();
         ItemPointerSet(&mut pg_slot.tts_tid, tid.block(), tid.ip_posid);
-        pg_slot.tts_tableOid = (*t.rel()).oid();
+        pg_slot.tts_tableOid = t.host().oid();
     }
     check_conflict(t)?;
-    host::count_update(t.rel(), hot, false)?;
+    host::count_update(t.host().as_ptr(), hot, false)?;
     Ok(hot)
 }
 /// Locks the row, following its updates when asked, and stores it in `slot`.
@@ -297,7 +295,7 @@ fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) ->
         CItemPointerData { bi_hi: pg_tid.ip_blkid.bi_hi, bi_lo: pg_tid.ip_blkid.bi_lo, ip_posid: pg_tid.ip_posid };
     if !keep {
         t.flag_record(tid, SIFT_TBL_REC_DEAD, 0)?;
-        return host::count_delete(t.rel());
+        return host::count_delete(t.host().as_ptr());
     }
     t.flag_record(tid, 0, SIFT_TBL_REC_SPEC)?;
     if check_publication_res(t.host())? {

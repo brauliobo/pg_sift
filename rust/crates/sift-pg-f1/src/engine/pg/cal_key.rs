@@ -2,17 +2,16 @@ use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::engine::cube_abi::zero_vec;
 use crate::engine::stored::{Groups, VectorColumn};
 use crate::engine::{
     SAGG_SRC_ATTR, SCL_SCALAR, SCV_I32, SCV_I64, SF1V_ALL, SF1V_NONE, SF1V_SOME, SVD_PG_EXPR, SVEC_I64,
-    sift_agg_key_bin_ptr, sift_rs_eng_grain_in,
+    sift_agg_key_bin, sift_rs_eng_grain_in,
 };
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::handles::SiftAggPgExpr;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -26,30 +25,30 @@ use sift_pg_base::pg_leaf;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcFoldArgsC {
-    pub spec: *const c_void,
-    pub group: *mut c_void,
-    pub stats: *mut c_void,
-    pub star: *mut c_void,
-    pub rows: *mut c_void,
-    pub gate: *const c_void,
+    pub spec: NonNull<CSiftAggSpec>,
+    pub group: Option<NonNull<sift_abi::handles::SiftAggGroup>>,
+    pub stats: Option<NonNull<crate::execution_kernels::agg_abi::CSiftAggScanStats>>,
+    pub star: Option<NonNull<sift_abi::handles::SiftAggStarRun>>,
+    pub rows: Option<NonNull<sift_abi::handles::SiftAggRows>>,
+    pub gate: Option<NonNull<c_void>>,
     pub emit: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *const *mut c_void, *const *mut c_void)>,
-    pub emit_arg: *mut c_void,
-    pub host: *mut sift_abi::HostRel,
+    pub emit_arg: Option<NonNull<c_void>>,
+    pub host: NonNull<sift_abi::HostRel>,
     pub is_table: bool,
-    pub quals: *mut sift_abi::PgList,
-    pub estate: *mut sift_abi::PgExecutorState,
+    pub quals: Option<NonNull<sift_abi::PgList>>,
+    pub estate: Option<NonNull<sift_abi::PgExecutorState>>,
 }
 #[repr(C)]
 #[derive(Debug)]
 struct SiftVxOutC {
     vec: SiftVecC,
-    data: *mut u8,
+    data: Option<NonNull<u8>>,
     valid: [u64; SIFT_VEC_WORDS],
     nan: [u64; SIFT_VEC_WORDS],
 }
 #[repr(C)]
 pub(super) struct SiftAggPgItemC {
-    pub expr: *const sift_pg_base::sys::pg::Expr,
+    pub expr: Option<NonNull<sift_pg_base::sys::pg::Expr>>,
     pub restype: u32,
     pub nin: c_int,
     pub col: [CSiftAggCol; SIFT_AGG_MAX_COLS],
@@ -57,14 +56,14 @@ pub(super) struct SiftAggPgItemC {
 /// A calendar expression that a scan tests on stored days, months or years.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CalendarTest {
-    expression: *mut SiftAggPgExpr,
+    expression: NonNull<SiftAggPgExpr>,
     typid: u32,
     cells: c_int,
 }
 /// A calendar expression that a query groups by, with the values of a batch that it is made of.
 #[derive(Debug)]
 pub(crate) struct CalendarKey {
-    x: *mut SiftAggPgExpr,
+    x: Option<NonNull<SiftAggPgExpr>>,
     bin: [u64; 8],
     typid: u32,
     cells: c_int,
@@ -96,16 +95,15 @@ impl CalendarKey {
         unsafe {
             let spec_p = ptr::from_ref(spec);
             let key = &spec.keys[0];
-            let bin = sift_agg_key_bin_ptr(spec, 0);
+            let bin = sift_agg_key_bin(spec, 0);
             let d_idx = key.derive;
             let d = (d_idx > 0).then(|| &spec.derive[(d_idx - 1) as usize]);
             if key.src != SAGG_SRC_ATTR || key.jleaf > 0 {
                 return Ok(None);
             }
             let cells;
-            let mut x = ptr::null_mut();
-            let l = if !bin.is_null() {
-                let br = &*bin;
+            let mut x = None;
+            let l = if let Some(br) = bin {
                 cells = sift_f1_col::engine_logic::cal_bin_cells(br.status as c_int, br.stride_us, br.origin);
                 if d.is_none() { sift_f1_att_leaf(lay, key.attno) } else { None }
             } else {
@@ -121,25 +119,25 @@ impl CalendarKey {
                 if lp.is_none() {
                     return Ok(None);
                 }
-                let mut rg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.cast_mut());
+                let mut rg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.map_or(ptr::null_mut(),NonNull::as_ptr));
                 rg.try_call()?;
                 cells = rg.i32s_3;
                 if cells == 0 {
                     return Ok(None);
                 }
                 let rx = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 2, p0: cx.as_ptr(), p1: spec_p.cast_mut(), p2: d, p3: ptr::from_mut(&mut it), u32s_0: it.col[0].typid, i32s_3: it.col[0].scale).try_run()?;
-                x = rx.p4.cast();
+                x = NonNull::new(rx.p4.cast());
                 lp
             };
             let Some(lr) = l.filter(|l| leaf_int(l) && cells != 0) else { return Ok(None) };
             let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
             let mut bin_data = [0u64; 8];
-            if !bin.is_null() {
-                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut(), p1: bin_data.as_mut_ptr(), b0: true).try_run()?;
+            if let Some(bin) = bin {
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::from_ref(bin).cast_mut(), p1: bin_data.as_mut_ptr(), b0: true).try_run()?;
             }
             let mut out = Box::new(SiftVxOutC {
-                vec: zero_vec(),
-                data: ptr::null_mut(),
+                vec: SiftVecC::default(),
+                data: None,
                 valid: [0; SIFT_VEC_WORDS],
                 nan: [0; SIFT_VEC_WORDS],
             });
@@ -168,22 +166,23 @@ impl CalendarKey {
         bs.mask = crate::engine::misc_orch::first_rows(n);
         let in_v = calendar_input(&self.input, &self.valid, n as u16);
         let inp: [*const SiftVecC; 1] = [&in_v];
-        if !self.x.is_null() {
+        if let Some(x) = self.x {
             unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: self.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), p3: ptr::from_mut(&mut *self.out), b0: true).try_run()?
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: x.as_ptr(), p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), p3: ptr::from_mut(&mut *self.out), b0: true).try_run()?
             };
         } else {
+            let data = self.out.data.ok_or_else(|| SiftError::invariant("missing calendar bin output"))?.as_ptr();
             unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: self.bin.as_mut_ptr(), p1: ptr::from_ref(&bs).cast_mut(), p2: ptr::from_ref(&in_v).cast_mut(), p3: self.out.data, b1: true).try_run()?
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: self.bin.as_mut_ptr(), p1: ptr::from_ref(&bs).cast_mut(), p2: ptr::from_ref(&in_v).cast_mut(), p3: data, b1: true).try_run()?
             };
             self.out.valid = self.valid;
             self.out.vec = SiftVecC {
-                data: self.out.data,
+                data,
                 valid: self.out.valid.as_mut_ptr(),
                 len: bs.n_raw,
                 dense: true,
                 r#type: SVEC_I64 as c_int,
-                ..zero_vec()
+                ..SiftVecC::default()
             };
         }
         self.valid = [0; SIFT_VEC_WORDS];
@@ -200,16 +199,16 @@ fn cal_test_at(t: &CalendarTest, v: i64, isnull: bool) -> Result<bool, SiftError
         let valid = u64::from(!isnull);
         let in_v = calendar_input(core::slice::from_ref(&v), core::slice::from_ref(&valid), 1);
         let inp: [*const SiftVecC; 1] = [&in_v];
-        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.expression, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false).try_run()?;
-        let rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.expression).try_run()?;
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.expression.as_ptr(), p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false).try_run()?;
+        let rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.expression.as_ptr()).try_run()?;
         Ok(rb.b0)
     }
 }
 impl CalendarTest {
     /// # Safety
     /// `expression` is a compiled test of one value of type `typid`, in a context that outlives the value.
-    pub(crate) const unsafe fn new(expression: &SiftAggPgExpr, typid: u32, cells: c_int) -> Self {
-        Self { expression: ptr::from_ref(expression).cast_mut(), typid, cells }
+    pub(crate) unsafe fn new(expression: &SiftAggPgExpr, typid: u32, cells: c_int) -> Self {
+        Self { expression: NonNull::from(expression), typid, cells }
     }
     pub(crate) fn passes(&self, h: &Groups<'_>, group: usize) -> Result<bool, SiftError> {
         let isnull = h.is_null(group);
@@ -242,7 +241,7 @@ fn calendar_input(data: &[i64], valid: &[u64], len: u16) -> SiftVecC {
         len,
         dense: true,
         r#type: SVEC_I64 as c_int,
-        ..zero_vec()
+        ..SiftVecC::default()
     }
 }
 

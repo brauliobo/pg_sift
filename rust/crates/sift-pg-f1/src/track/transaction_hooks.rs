@@ -99,24 +99,20 @@ pub(super) fn sift_r3_trk_naptime_ms() -> i32 {
 }
 #[inline]
 pub(super) fn trk_async_maint_ok(index: &HostRel) -> bool {
-    unsafe { pg::is_parallel_worker(index.as_ptr().cast()) != 0 }
+    unsafe { pg::is_parallel_worker(index) != 0 }
 }
 pub(super) use crate::col::track::swap::sift_rs_col_track_deaf as trk_track_deaf;
 pub(super) fn trk_track_deaf_msg(heap: &HostRel) -> Result<Option<String>, SiftError> {
     Ok(trk_track_deaf(heap)?.map(|s| s.to_string_lossy().into_owned()))
 }
 pub(super) fn trk_check_rowkey_valid(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    Ok(unsafe { pg::run(|eb| pg::raw::track_info(index.as_ptr().cast(), heap.as_ptr(), eb))? } != 0)
+    Ok(unsafe { pg::track_info(index, heap)? } != 0)
 }
 pub(super) fn trk_log_get(
     index: &HostRel,
     header_only: bool,
-) -> Result<Option<(*mut HostF1Log, SiftTombChanC)>, SiftError> {
-    let log = crate::root::tomblog::col_log_impl(index, !header_only)?.cast::<HostF1Log>();
-    let Some(log_r) = (unsafe { log.as_ref() }) else {
-        return Ok(None);
-    };
-    Ok(Some((log, trk_log_read_chan(log_r))))
+) -> Result<Option<(&HostF1Log, SiftTombChanC)>, SiftError> {
+    Ok(crate::root::tomblog::col_log_impl(index, !header_only)?.map(|log| (log, trk_log_read_chan(log))))
 }
 #[inline]
 pub(super) fn trk_log_set_chan(index: &HostRel, log: &HostF1Log, chan: &SiftTombChanC) -> Result<(), SiftError> {
@@ -137,7 +133,7 @@ pub(super) fn trk_hear_channel(heap: &HostRel, index: &HostRel) -> Result<[HearC
 }
 pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::track_wait(eb))?;
+        pg::track_wait()?;
         let nblocks = guard(|| RelationGetNumberOfBlocksInFork(heap.as_ptr(), 0))?;
         let xid = guard(|| GetCurrentTransactionId())?;
         let cid = guard(|| GetCurrentCommandId(true))?;
@@ -146,13 +142,8 @@ pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> 
         let res = (|| -> Result<(), SiftError> {
             for blk in 0..nblocks {
                 let c = pg::run(|eb| {
-                    let (st, c) = pg::raw::check_for_interrupts(
-                        heap.as_ptr().cast(),
-                        vmbuf,
-                        u64::from(blk),
-                        offs.as_mut_ptr().cast(),
-                        eb,
-                    );
+                    let (st, c) =
+                        pg::raw::check_for_interrupts(heap, vmbuf, u64::from(blk), offs.as_mut_ptr().cast(), eb);
                     vmbuf = c.1;
                     (st, c)
                 })?;
@@ -216,14 +207,14 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
     let idx_p = index.as_ptr();
     unsafe {
         let may = sift_rs_col_hear_may_make(heap, index, concurrent)?;
-        pg::run(|eb| pg::raw::track_gate(1, eb))?;
+        pg::track_gate(1)?;
         if !may {
             let fc =
                 sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(idx_p.cast()))?;
             let fname = sift_pg_base::cstr::cstr_lossy(fc as *const c_char);
             let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(idx_p.cast()))?;
             let iref = sift_pg_base::cstr::cstr_lossy(rc as *const c_char);
-            let qc = pg::run(|eb| pg::raw::quote_literal_cstr(idx_p.cast(), eb))?;
+            let qc = pg::quote_literal_cstr(idx_p.cast())?;
             let rk = sift_pg_base::cstr::cstr_lossy(qc as *const c_char);
             let msg = format!(
                 "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"
@@ -249,7 +240,7 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
         }
         sift_rs_col_hear_drop_all(index)?;
         sift_rs_col_hear_create(heap, index)?;
-        pg::run(|eb| pg::raw::command_counter_increment(eb))?;
+        pg::command_counter_increment()?;
         if concurrent {
             let ric = sift_pg_base::pg::pg_try_call(|| {
                 u64::from(sift_pg_col::track::swap::sift_col_ric_origin(idx_p.cast()))
@@ -286,7 +277,7 @@ pub(super) fn trk_request_rearm(index: &HostRel) -> Result<(), SiftError> {
     if !trk_async_maint_ok(index) {
         return Ok(());
     }
-    unsafe { pg::run(|eb| pg::raw::maint_enqueue_here(index.as_ptr().cast(), eb)) }
+    unsafe { pg::maint_enqueue_here(index) }
 }
 pub(super) fn trk_rearm_if_missing(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
     if !(trk_index_ready(index) && trk_index_is_valid(index)) {

@@ -41,7 +41,6 @@ void sift_col_test_inval(Relation idx) {
 	RelationCacheInvalidateEntry(RelationGetRelid(idx));
 }
 const char *sift_cpg_errdata_msg(const void *edata) { return ((const ErrorData *) edata)->message; }
-SiftStatus sift_cpg_f1t_rows_within(SiftColSegment *seg, const SiftBound *lo, const SiftBound *hi, bool *ok, SiftErrBuf *eb) { CF_TRY(eb, *ok = sift_colk_rows_within(seg, lo, hi)); }
 SiftStatus sift_cpg_f1t_pred_text_cb(Oid rel, void *pred_p, bool *isnull, Datum *out, SiftErrBuf *eb) {
 	CF_TRY(eb, *out = (*isnull = ((List *) pred_p) == NIL) ? (Datum) 0 : CStringGetTextDatum(deparse_expression((Node *) make_ands_explicit((List *) pred_p), deparse_context_for(get_rel_name(rel), rel), false, false)));
 }
@@ -365,7 +364,6 @@ static const struct {
 	uint64 (*global_rand_u64)(void);
 } wt_cbs = {wt_lock_busy, wt_unlock_busy, wt_fail_grow, wt_lane_blocks, wt_page_head, wt_lanes_used, wt_rand_u64};
 SiftStatus sift_cm_test_clear_floor(void *idx, SiftErrBuf *eb) { CF_TRY(eb, sift_dir_update(idx, &(SiftDirChange) {.fn = clear_floor, .arg = NULL, .extra = InvalidBuffer})); }
-SiftStatus sift_cm_test_connect(void *ch, void *heap, void *pa, SiftErrBuf *eb) { CF_TRY(eb, sift_conn_connect(ch, heap, pa)); }
 SiftStatus sift_cm_test_damage_switch(uint64 u0, void *raw, void *p3, void *idx, SiftErrBuf *eb) {
 	CF_TRY(eb, PartDamage d = {.gen = u0};
 		   memcpy(&d.entry, raw, sizeof(SiftSegEntry)), memcpy(d.lo, p3, SIFT_BOUND_BYTES),

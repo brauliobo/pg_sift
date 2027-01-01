@@ -2,7 +2,6 @@ use super::modify::SlotTuple;
 #[cfg(feature = "testing")]
 use crate::abi::F1SchemaView;
 use crate::abi::consts::TABLE_INSERT_FROZEN;
-use crate::dml::c_prims::scan_off;
 #[cfg(feature = "testing")]
 use crate::dml::core::close_wbuf;
 use crate::dml::core::{append, ensure_init_rs, refresh};
@@ -46,14 +45,12 @@ unsafe extern "C" {
 type SlotAllocations<'a> = PgVec<'a, PgBox<'a, ()>>;
 #[repr(C)]
 struct SiftTblSlotTail<'slot> {
-    owned: Option<&'slot mut SlotAllocations<'slot>>,
-    _reserved_counts: [c_int; 2],
-    _reserved_rel: *mut HostRel,
+    owned: Option<PgBox<'slot, SlotAllocations<'slot>>>,
     g: Option<ScanPin>,
     token: u32,
     pos: u32,
 }
-const _: () = assert!(size_of::<SiftTblSlotTail<'_>>() == 40);
+const _: () = assert!(size_of::<SiftTblSlotTail<'_>>() == 24);
 #[inline]
 const fn pg_tid_to_c(tid: ItemPointerData) -> CItemPointerData {
     CItemPointerData { bi_hi: tid.ip_blkid.bi_hi, bi_lo: tid.ip_blkid.bi_lo, ip_posid: tid.ip_posid }
@@ -72,13 +69,9 @@ fn pg_slot(sl: &mut HostSlot) -> &mut TupleTableSlot {
 fn slot_parts<'a>(sl: &'a mut HostSlot) -> (&'a mut TupleTableSlot, &'a mut SiftTblSlotTail<'a>) {
     assert!(slot_is_lazy_rs(sl));
     let sl_ptr = ptr::from_mut(sl);
-    // SAFETY: `TupleTableSlot` (offset 0) and `SiftTblSlotTail` (offset `scan_off::slot_tail()`) are disjoint.
-    unsafe {
-        (
-            &mut *sl_ptr.cast::<TupleTableSlot>(),
-            &mut *sl_ptr.byte_add(scan_off::slot_tail()).cast::<SiftTblSlotTail<'_>>(),
-        )
-    }
+    let tail = sift_tbl_slot_ops().base_slot_size as usize - size_of::<SiftTblSlotTail<'_>>();
+    // SAFETY: the slot operations allocate the tail after the virtual slot, disjoint from its header.
+    unsafe { (&mut *sl_ptr.cast::<TupleTableSlot>(), &mut *sl_ptr.byte_add(tail).cast::<SiftTblSlotTail<'_>>()) }
 }
 #[inline]
 pub(crate) fn slot_is_lazy_rs(sl: &HostSlot) -> bool {
@@ -94,21 +87,20 @@ impl<'slot> SiftTblSlotTail<'slot> {
             None => {
                 // SAFETY: the slot and its allocations live in tts_mcxt.
                 let cx = unsafe { McxtRef::from_raw(mcxt.as_ptr()) };
-                self.owned.insert(cx.boxed(PgVec::new_in(cx))?.leak())
+                self.owned.insert(cx.boxed(PgVec::new_in(cx))?)
             }
         };
         owned.push(chunk)
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_release(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL passes a live SiftTblSlot.
     let (_, tail) = slot_parts(sl);
     tail.g = None;
-    if let Some(values) = tail.owned.take() {
-        // SAFETY: retain transferred this unique allocation to the slot until release.
-        drop(unsafe { PgBox::from_raw(ptr::from_mut(values)) });
-    }
+    tail.owned = None;
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL passes a live SiftTblSlot.
     unsafe {
@@ -122,14 +114,10 @@ pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: &mut HostSlot) {
 }
 fn with_slot_relation<T>(oid: u32, read: impl FnOnce(&HostRel) -> Result<T, SiftError>) -> Result<T, SiftError> {
     let rel = crate::table::f2::pg::relation_get(oid)?;
-    // SAFETY: the reference cannot escape the call or outlive relation_release.
-    let result = unsafe { rel.cast::<HostRel>().as_ref() }
-        .ok_or_else(|| SiftError::invariant("missing slot relation"))
-        .and_then(read);
-    if !rel.is_null() {
-        let _ = crate::table::f2::pg::relation_release(rel.cast());
-    }
-    result
+    // SAFETY: relation_get acquires one relcache reference without a lock.
+    let relation = unsafe { sift_pg_base::pg::OpenRel::from_open(rel.cast()) }
+        .ok_or_else(|| SiftError::invariant("missing slot relation"))?;
+    read(&relation)
 }
 struct SlotAttrs<'a> {
     desc: &'a sift_abi::PgTupleDesc,
@@ -216,6 +204,7 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
     pg_slot(sl).tts_nvalid = natts as i16;
     Ok(())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: &mut HostSlot, natts: c_int) {
     // SAFETY: PostgreSQL slot callback.
     unsafe { tbl_pg_void(ptr::null_mut(), || slot_getsomeattrs_impl(sl, natts)) };
@@ -261,6 +250,7 @@ fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> 
         Ok(v as usize)
     })
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
     sl: &mut HostSlot,
     attnum: c_int,
@@ -269,11 +259,14 @@ pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
     // SAFETY: PostgreSQL slot callback passing a live slot and `isnull` pointer.
     unsafe { tbl_pg_val(ptr::null_mut(), || slot_getsysattr_impl(sl, attnum, isnull.write(false))) }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: &mut HostSlot) -> bool {
-    let mut isnull = core::mem::MaybeUninit::uninit();
-    // SAFETY: PostgreSQL passes a live slot.
-    let xmin = unsafe { sift_rs_f1_slot_getsysattr(sl, MIN_XID_ATTNUM, &mut isnull) } as u32;
-    crate::xact::is_own(xmin)
+    unsafe {
+        tbl_pg_val(ptr::null_mut(), || {
+            let xmin = slot_getsysattr_impl(sl, MIN_XID_ATTNUM, &mut false)?;
+            Ok(crate::xact::is_own(xmin as u32))
+        })
+    }
 }
 fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
     if slot_parts(sl).1.g.is_none() {
@@ -283,6 +276,7 @@ fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
     slot_parts(sl).1.g = None;
     Ok(())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL slot callback.
     unsafe {
@@ -293,6 +287,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
         });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostSlot) {
     // SAFETY: PostgreSQL passes two live `TupleTableSlot` pointers.
     unsafe {
@@ -306,6 +301,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostS
         });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::sys::pg::HeapTupleData {
     // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
     unsafe {
@@ -321,6 +317,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg
         .cast()
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_slot_mtup(
     sl: &mut HostSlot,
     extra: u32,
@@ -557,6 +554,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
 }
 /* ---- SIFT_TESTING SQL helpers ---- */
 #[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     which: c_int,
     fcinfo: &sift_abi::HostCallInfo,
@@ -566,6 +564,27 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     out_i64: Option<&mut core::mem::MaybeUninit<i64>>,
     out_ptr: Option<&mut core::mem::MaybeUninit<Option<core::ptr::NonNull<core::ffi::c_void>>>>,
 ) {
+    unsafe {
+        tbl_pg_void(ptr::null_mut(), || {
+            let message = table_sql_dispatch(which, fcinfo, oid, iarg0, iarg1, out_i64)?;
+            if which == 0
+                && let Some(out) = out_ptr
+            {
+                out.write(message.and_then(|s| core::ptr::NonNull::new(s.as_ptr().cast_mut().cast())));
+            }
+            Ok(())
+        })
+    }
+}
+#[cfg(feature = "testing")]
+unsafe fn table_sql_dispatch(
+    which: c_int,
+    fcinfo: &sift_abi::HostCallInfo,
+    oid: u32,
+    iarg0: c_int,
+    iarg1: c_int,
+    out_i64: Option<&mut core::mem::MaybeUninit<i64>>,
+) -> Result<Option<&'static core::ffi::CStr>, SiftError> {
     use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
     use crate::dml::core::SiftTblPageHdr;
     use crate::dml::leaf::{SIFT_PT_WBUFDATA, SIFT_SEG_IMMUTABLE};
@@ -579,176 +598,165 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     use sift_table_f1::relcache::overflow_piece;
     // SAFETY: test-only SQL helper dispatcher.
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            match which {
-                0 => {
-                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
-                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
-                    let r = (|| {
-                        crate::table::f2::pg::require_table(rel)?;
-                        bulk_refusal_rs(&*rel)
-                    })();
-                    let _ = crate::table::f2::pg::close_table(rel, 1);
-                    if let Some(out_ptr) = out_ptr {
-                        out_ptr.write(r?.and_then(|msg| core::ptr::NonNull::new(msg.as_ptr().cast_mut().cast())));
+        match which {
+            0 => {
+                let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
+                let r = (|| {
+                    crate::table::f2::pg::require_table(rel)?;
+                    bulk_refusal_rs(&*rel)
+                })();
+                let _ = crate::table::f2::pg::close_table(rel, 1);
+                return r;
+            }
+            1 => {
+                let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
+                let r = (|| -> Result<(), SiftError> {
+                    crate::table::f2::pg::require_table(rel)?;
+                    crate::table::f2::pg::maint_lock(&*rel, true)?;
+                    Ok(())
+                })();
+                let _ = crate::table::f2::pg::close_table(rel, 0);
+                r?;
+            }
+            2 => {
+                let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
+                let r = (|| -> Result<(), SiftError> {
+                    let st = tbl_rel(&*rel)?;
+                    close_wbuf(&*rel, st, 1)?;
+                    let oldest = crate::table::f2::pg::oldest_xid(rel)?;
+                    let _ = promote_rs(&*rel, st, oldest, true)?;
+                    Ok(())
+                })();
+                let _ = crate::table::f2::pg::close_table(rel, 1);
+                r?;
+            }
+            3..=6 => {
+                let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
+                let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
+                let r = (|| -> Result<i64, SiftError> {
+                    let st = tbl_rel(&*rel)?;
+                    refresh(&*rel, st)?;
+                    let segs = st.dir_segs_copy();
+                    fn walk_imm_segs<F>(rel: &HostRel, segs: &[CSiftSegEntry], mut f: F) -> Result<(), SiftError>
+                    where
+                        F: FnMut(crate::seg::segment::Segment<'_>) -> Result<(), SiftError>,
+                    {
+                        for e in segs {
+                            if e.kind != SIFT_SEG_IMMUTABLE {
+                                continue;
+                            }
+                            let seg = crate::dml::segment::OpenSegment::open(rel, e, None)?;
+                            f(seg.get())?;
+                        }
+                        Ok(())
                     }
-                }
-                1 => {
-                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
-                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
-                    let r = (|| -> Result<(), SiftError> {
-                        crate::table::f2::pg::require_table(rel)?;
-                        crate::table::f2::pg::maint_lock(&*rel, true)?;
-                        Ok(())
-                    })();
-                    let _ = crate::table::f2::pg::close_table(rel, 0);
-                    r?;
-                }
-                2 => {
-                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
-                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
-                    let r = (|| -> Result<(), SiftError> {
-                        let st = tbl_rel(&*rel)?;
-                        close_wbuf(&*rel, st, 1)?;
-                        let oldest = crate::table::f2::pg::oldest_xid(rel)?;
-                        let _ = promote_rs(&*rel, st, oldest, true)?;
-                        Ok(())
-                    })();
-                    let _ = crate::table::f2::pg::close_table(rel, 1);
-                    r?;
-                }
-                3..=6 => {
-                    let id = u64::from(crate::table::f2::pg::require_relation(oid)?);
-                    let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
-                    let r = (|| -> Result<i64, SiftError> {
-                        let st = tbl_rel(&*rel)?;
-                        refresh(&*rel, st)?;
-                        let segs = st.dir_segs_copy();
-                        fn walk_imm_segs<F>(rel: &HostRel, segs: &[CSiftSegEntry], mut f: F) -> Result<(), SiftError>
-                        where
-                            F: FnMut(crate::seg::segment::Segment<'_>) -> Result<(), SiftError>,
-                        {
-                            for e in segs {
-                                if e.kind != SIFT_SEG_IMMUTABLE {
+                    if which == 3 || which == 4 {
+                        let new = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
+                        // SAFETY: a new context under the current one, which only this owner has.
+                        let mut scratch = sift_pg_base::pg::PgMemCtx::from_owned(new.cast())
+                            .ok_or_else(|| SiftError::invariant("no memory context"))?;
+                        let mut grains = [0i64; 4];
+                        let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
+                        let wr = walk_imm_segs(&*rel, &segs, |seg| {
+                            let (nsb, sc) = (seg.units().len() as u32, seg.schema());
+                            for u in 0..nsb {
+                                if which == 3 {
+                                    if damage.blobs >= i64::from(iarg0) {
+                                        break;
+                                    }
+                                    if let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? {
+                                        crate::seg::test_unit_cube_damage::damage_cube(
+                                            sc,
+                                            None,
+                                            &cb,
+                                            &[],
+                                            &mut scratch,
+                                            &mut damage,
+                                        )?;
+                                    }
                                     continue;
                                 }
-                                let seg = crate::dml::segment::OpenSegment::open(rel, e, None)?;
-                                f(seg.get())?;
-                            }
-                            Ok(())
-                        }
-                        if which == 3 || which == 4 {
-                            let new = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-                            // SAFETY: a new context under the current one, which only this owner has.
-                            let mut scratch = sift_pg_base::pg::PgMemCtx::from_owned(new.cast())
-                                .ok_or_else(|| SiftError::invariant("no memory context"))?;
-                            let cx = new;
-                            let mut grains = [0i64; 4];
-                            let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
-                            let wr = walk_imm_segs(&*rel, &segs, |seg| {
-                                let (nsb, sc) = (seg.units().len() as u32, ptr::from_ref(seg.schema()));
-                                for u in 0..nsb {
-                                    if which == 3 {
-                                        if damage.blobs >= i64::from(iarg0) {
-                                            break;
-                                        }
-                                        if let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? {
-                                            crate::table::f2::pg::cube_damage(
-                                                sc.cast_mut().cast(),
-                                                cb.as_ptr().cast_mut().cast(),
-                                                cx,
-                                                (&raw mut damage).cast(),
-                                                cb.len() as u32,
-                                            )?;
-                                        }
-                                        continue;
-                                    }
-                                    scratch.reset()?;
-                                    let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? else {
-                                        continue;
-                                    };
-                                    let mut h = SiftCHistC::new_zeroed();
-                                    if !sift_cpagg_decode(
-                                        sc.cast::<crate::table::col::api::SiftColSchema>()
-                                            .as_ref()
-                                            .map(F1SchemaView::from_ref),
-                                        &cb,
-                                        &*cx.cast(),
-                                        &mut h,
-                                    ) {
-                                        continue;
-                                    }
-                                    let mut any = false;
-                                    for dim in &h.dim[..h.ndims.max(0) as usize] {
-                                        if dim.leaf >= 128 {
-                                            grains[(dim.leaf / 128 - 1).min(2) as usize] += 1;
-                                            any = true;
-                                        }
-                                    }
-                                    if !any {
-                                        grains[3] += 1;
+                                scratch.reset()?;
+                                let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? else {
+                                    continue;
+                                };
+                                let mut h = SiftCHistC::new_zeroed();
+                                if !sift_cpagg_decode(
+                                    Some(F1SchemaView::from_ref(sc)),
+                                    &cb,
+                                    &*scratch.mcxt().as_ptr(),
+                                    &mut h,
+                                ) {
+                                    continue;
+                                }
+                                let mut any = false;
+                                for dim in &h.dim[..h.ndims.max(0) as usize] {
+                                    if dim.leaf >= 128 {
+                                        grains[(dim.leaf / 128 - 1).min(2) as usize] += 1;
+                                        any = true;
                                     }
                                 }
-                                Ok(())
-                            });
-                            drop(scratch);
-                            wr?;
-                            let vals: &mut [i64] = if which == 3 {
-                                &mut [
-                                    damage.blobs,
-                                    damage.intact,
-                                    damage.calendar,
-                                    damage.cut,
-                                    damage.cut_accepted,
-                                    damage.damaged,
-                                    damage.accepted,
-                                    damage.unsound,
-                                ]
-                            } else {
-                                &mut grains
-                            };
-                            Ok(crate::table::f2::tuple::integer_row(&*fcinfo.as_ptr(), vals)? as i64)
-                        } else if which == 5 {
-                            let mut bytes = 0i64;
-                            walk_imm_segs(&*rel, &segs, |seg| {
-                                bytes += crate::seg::pagg::pagg_bytes(seg)?.rest as i64;
-                                Ok(())
-                            })?;
-                            Ok(bytes)
+                                if !any {
+                                    grains[3] += 1;
+                                }
+                            }
+                            Ok(())
+                        });
+                        drop(scratch);
+                        wr?;
+                        let vals: &mut [i64] = if which == 3 {
+                            &mut [
+                                damage.blobs,
+                                damage.intact,
+                                damage.calendar,
+                                damage.cut,
+                                damage.cut_accepted,
+                                damage.damaged,
+                                damage.accepted,
+                                damage.unsound,
+                            ]
                         } else {
-                            let n = segs
-                                .iter()
-                                .filter(|e| {
-                                    seg_is_unfrozen(
-                                        u32::from(e.kind),
-                                        u32::from(e.flags),
-                                        u32::from(e.format),
-                                        e.reserved,
-                                    )
-                                })
-                                .count() as i64;
-                            Ok(n)
-                        }
-                    })();
-                    let _ = crate::table::f2::pg::close_table(rel, 1);
-                    let value = r?;
-                    if let Some(out) = out_i64 {
-                        out.write(value);
+                            &mut grains
+                        };
+                        Ok(crate::table::f2::tuple::integer_row(&*fcinfo.as_ptr(), vals)? as i64)
+                    } else if which == 5 {
+                        let mut bytes = 0i64;
+                        walk_imm_segs(&*rel, &segs, |seg| {
+                            bytes += crate::seg::pagg::pagg_bytes(seg)?.rest as i64;
+                            Ok(())
+                        })?;
+                        Ok(bytes)
+                    } else {
+                        let n = segs
+                            .iter()
+                            .filter(|e| {
+                                seg_is_unfrozen(u32::from(e.kind), u32::from(e.flags), u32::from(e.format), e.reserved)
+                            })
+                            .count() as i64;
+                        Ok(n)
                     }
+                })();
+                let _ = crate::table::f2::pg::close_table(rel, 1);
+                let value = r?;
+                if let Some(out) = out_i64 {
+                    out.write(value);
                 }
-                7 => {
-                    let mut page = Box::new([0u8; BLCKSZ]);
-                    crate::table::f2::pg::sift_table_pg_page_init(page.as_mut_ptr().cast(), SIFT_PT_WBUFDATA, 7);
-                    (*page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>()).flags = iarg1 as u16;
-                    crate::table::f2::leaf_fast::set_page_used(&mut page, (600 + iarg0) as u64)?;
-                    let (piece, _) = overflow_piece(&page[..], 7)?;
-                    if let Some(out_i64) = out_i64 {
-                        out_i64.write(piece.len() as i64);
-                    }
-                }
-                _ => {}
             }
-            Ok(())
-        });
+            7 => {
+                let mut page = Box::new([0u8; BLCKSZ]);
+                crate::table::f2::pg::sift_table_pg_page_init(page.as_mut_ptr().cast(), SIFT_PT_WBUFDATA, 7);
+                (*page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>()).flags = iarg1 as u16;
+                crate::table::f2::leaf_fast::set_page_used(&mut page, (600 + iarg0) as u64)?;
+                let (piece, _) = overflow_piece(&page[..], 7)?;
+                if let Some(out_i64) = out_i64 {
+                    out_i64.write(piece.len() as i64);
+                }
+            }
+            _ => {}
+        }
+        Ok(None)
     }
 }

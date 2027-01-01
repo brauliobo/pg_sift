@@ -3,7 +3,7 @@ use crate::store::dirchain::{fill_c_chain_outputs, read_directory_chain};
 use crate::store::freelist_ops::{recycle_rel, sift_rs_f1_alloc_blocks, sift_rs_f1_alloc_blocks_below, try_alloc_page};
 use crate::store::space_ops::{
     sift_rs_f1_buffer_above_shrink, sift_rs_f1_cut_released, sift_rs_f1_maint_shrink, sift_rs_f1_orphan_sweep,
-    sift_rs_f1_report_fallback, sift_rs_f1_shrink_target, sift_rs_f1_space_budget, sift_rs_f1_space_rounds,
+    sift_rs_f1_report_fallback, sift_rs_f1_space_budget, sift_rs_f1_space_rounds,
 };
 use crate::store::store::{
     sift_rs_f1_dir_read_memo, sift_rs_f1_store_check_page, sift_rs_f1_store_meta_peek, sift_rs_f1_store_rekey_layout,
@@ -47,6 +47,7 @@ pub fn sift_alloc_page(index: &HostRel, ptype: u32, generation: u64) -> i32 {
         })
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_recycle(index: *mut HostRel) -> c_int {
     unsafe {
         pg_result_out(index, 0, |r| {
@@ -82,10 +83,10 @@ pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts:
     // SAFETY: caller passes a live `CSiftDirChain` and writable `parts` output pointer.
     unsafe {
         let c = &*chain;
-        let leaves = sift_pg_base::guard::opt_slice(c.leaf, c.nleaves as usize);
+        let leaves = sift_pg_base::guard::opt_slice(c.leaf.map_or(ptr::null(), |p| p.as_ptr()), c.nleaves as usize);
         let entries = sift_rs_f1_dirchain_parts(leaves);
         let bytes = entries.len().max(1) * core::mem::size_of::<CSiftDirPart>();
-        *parts = crate::dml::common::host_alloc_in(None, bytes, false).cast();
+        *parts = crate::dml::common::host_alloc_in(None, bytes, false).map_or(ptr::null_mut(), |p| p.into_raw().cast());
         if (*parts).is_null() {
             return 0;
         }
@@ -97,7 +98,7 @@ pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts:
 pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut SiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = core::mem::ManuallyDrop::new(sift_rs_f1_dir_read_memo(&*index)?).0;
+            *s = core::mem::ManuallyDrop::new(sift_rs_f1_dir_read_memo(&*index)?).0.as_ptr();
             Ok(())
         })
         .cast()
@@ -108,7 +109,7 @@ pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut SiftDir
 pub fn sift_store_check_page(index: &HostRel, buf: i32, ptype: u32, generation: u64) -> Result<(), SiftError> {
     sift_rs_f1_store_check_page(index, buf, ptype as u16, generation)
 }
-pub fn sift_dir_reload(index: &HostRel, slot: &mut crate::store::ops::Directory, cxt: &HostMemCtx) {
+pub fn sift_dir_reload(index: &HostRel, slot: &mut Option<crate::store::ops::Directory>, cxt: &HostMemCtx) {
     unsafe { pg_result(index.as_ptr(), || crate::store::ops::try_dir_reload(index, slot, cxt)) };
 }
 #[pg_entry(abi = "C", relation = index)]
@@ -137,15 +138,6 @@ pub fn sift_maint_orphan_sweep(index: &HostRel) -> Result<i64, SiftError> {
 }
 pub fn sift_maint_report_fallback(index: &HostRel, elevel: c_int, moved: u64, freed: u32) {
     unsafe { pg_result(index.as_ptr(), || sift_rs_f1_report_fallback(index, elevel, moved, freed)) };
-}
-pub fn sift_maint_shrink_target(rel: &HostRel) -> (u32, i64) {
-    unsafe {
-        pg_result_out(rel.as_ptr(), (0, 0), |out| {
-            let (mov, keep) = sift_rs_f1_shrink_target(rel)?;
-            *out = (keep, mov);
-            Ok(())
-        })
-    }
 }
 #[pg_entry(abi = "C", relation = rel)]
 pub fn sift_maint_buffer_above_shrink(rel: &HostRel) -> Result<bool, SiftError> {

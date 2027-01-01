@@ -118,9 +118,10 @@ pub(crate) unsafe fn unit_room<'s>(
         }
         if held.len() < need {
             let next = need.max(cap.saturating_mul(2));
-            let old = held.buf.as_ref().map_or(ptr::null_mut(), |buf| buf.as_ptr().cast_mut().cast());
+            let old = held.buf.take().map(ManuallyDrop::into_inner);
             // SAFETY: the reader owns this chunk. A failed growth leaves it intact. Cells may contain unread bytes.
-            let data = unsafe { crate::common::regrow_huge_in(memory.as_ptr().as_ref(), old, next)? };
+            let data =
+                unsafe { crate::common::regrow_huge_in(memory.as_ptr().as_ref(), old, next)?.into_raw().cast::<u8>() };
             let grown = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), next)) };
             held.buf = grown.map(ManuallyDrop::new);
         }

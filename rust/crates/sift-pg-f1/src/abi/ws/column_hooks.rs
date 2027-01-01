@@ -54,8 +54,7 @@ pub(crate) use crate::scan::read::ops::{
     sift_rs_col_lane_n, sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text,
 };
 pub(crate) use crate::scan::source::ops::{
-    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next,
-    sift_rs_col_open,
+    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next, sift_rs_col_open,
 };
 pub(crate) use crate::scan::unit::seg::{
     sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_ktab, sift_rs_col_unit_seg_range,

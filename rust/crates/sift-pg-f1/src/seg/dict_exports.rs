@@ -31,7 +31,7 @@ pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeek
     if !seg.is_str(col) {
         return Ok(DictPeekResult::NotStr);
     }
-    if let Some(dict) = loaded_dict(seg, col) {
+    if let Some(dict) = loaded_dict(seg, col)? {
         return Ok(DictPeekResult::Cached(dict));
     }
     // SAFETY: a cache hit pins the dictionary while the segment is open.
@@ -51,7 +51,7 @@ pub(crate) fn dict_stream(seg: Segment<'_>, col: c_int) -> Result<Option<Diction
         DictPeekResult::NotStr => return Ok(None),
         DictPeekResult::Cached(dict) => return Ok(Some(Dictionary::Parsed(dict))),
         DictPeekResult::Look(Some(owner)) => {
-            let lr = borrow_lookup(owner);
+            let lr = borrow_lookup(owner)?;
             if lr.nbytes as usize + (lr.n as usize + 1) * 4 > DICT_STREAM_PARSE_MAX {
                 return Ok(Some(Dictionary::Lazy(owner)));
             }
@@ -80,7 +80,7 @@ pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool,
     let DictPeekResult::Look(Some(owner)) = dict_peek_or_look(seg, col)? else {
         return Ok(false);
     };
-    let mut lr = borrow_lookup(owner);
+    let mut lr = borrow_lookup(owner)?;
     if (u64::from(lr.reads) + u64::from(want)) * DICT_LAZY_RATIO >= u64::from(lr.n) {
         return Ok(false);
     }
@@ -88,7 +88,7 @@ pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool,
     Ok(true)
 }
 pub(crate) fn dict_full(owner: &DictLookup<'_>, view: &mut SiftColDictC) -> Result<(), SiftError> {
-    let l = borrow_lookup(owner);
+    let l = borrow_lookup(owner)?;
     let d = cseg_dict(Segment::for_lookup(&l), l.col)?;
     unsafe { sift_cdict_view(d.map_or(ptr::null(), |d| d.as_ptr().cast_const()), view.id, view) };
     Ok(())
@@ -97,7 +97,7 @@ pub(crate) unsafe fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: &mut Sif
     let DictPeekResult::Look(Some(look)) = dict_peek_or_look(seg, col)? else {
         return Ok(false);
     };
-    if !look_lazy_left(&borrow_lookup(look)) {
+    if !look_lazy_left(&borrow_lookup(look)?) {
         return Ok(false);
     }
     // SAFETY: the lookup lives in the segment context and the caller supplies the destination.
@@ -113,7 +113,7 @@ pub(crate) fn dict_get<'a>(seg: Segment<'_>, col: c_int, code: u32, buf: &'a mut
         Ok(&*dst)
     };
     if let Some(mut look) = dict_look(seg, col)?
-        && loaded_dict(seg, col).is_none()
+        && loaded_dict(seg, col)?.is_none()
     {
         return copy(buf, look_bytes(&mut look, code)?);
     }
@@ -131,5 +131,5 @@ pub(crate) fn with_entry<T>(
         return Err(crate::seg::seg_corrupt(format!("The dictionary of leaf {col} has no string {code}.")));
     }
     // SAFETY: the dictionary is pinned through the copy.
-    Ok(f(unsafe { crate::table::views::CDictView::from_ref(&dict) }.entry_bytes(code)))
+    Ok(f(unsafe { super::dict::parsed_dictionary(&dict) }.entry(code)?))
 }

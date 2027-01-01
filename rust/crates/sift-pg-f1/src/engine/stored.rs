@@ -1,26 +1,17 @@
 //! What a reader stores about a unit, as slices that live as long as the unit is open, and the group table that takes it.
 use crate::abi::src::SiftVecC;
-use crate::abi::ws::{
-    SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC,
-    SiftStrViewC,
-};
-use crate::engine::cube_abi::{zero_hist, zero_rollup, zero_unit_agg, zero_vec};
-use crate::engine::pg::cube_rd;
-use crate::engine::pg::unnest::{sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_has_rollup};
+use crate::abi::ws::{SiftSrcDictC, SiftSrcHistC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitC, SiftStrViewC};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
 use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_int, c_void};
+use crate::store_run::F1Reader;
+use core::ffi::c_int;
 use core::marker::PhantomData;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::HostMemCtx;
-use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-
-unsafe fn stored<'a, T>(data: *const T, n: usize) -> Option<&'a [T]> {
-    (!data.is_null()).then(|| unsafe { opt_slice(data, n) })
-}
+use sift_pg_base::pg::borrow::PgRef;
 
 /// The texts behind the codes of a column.
 #[derive(Copy, Clone, Debug)]
@@ -30,9 +21,9 @@ pub(crate) struct Dict<'a> {
     raw: SiftSrcDictC,
 }
 impl<'a> Dict<'a> {
-    unsafe fn of(raw: *const SiftSrcDictC) -> Option<Self> {
+    unsafe fn of(raw: Option<&SiftSrcDictC>) -> Option<Self> {
         unsafe {
-            let raw = *raw.as_ref()?;
+            let raw = *raw?;
             let offsets = opt_slice(raw.off, raw.n as usize + 1);
             let bytes = opt_slice(raw.bytes.cast::<u8>(), offsets.last().map_or(0, |&end| end as usize));
             Some(Self { offsets, bytes, raw })
@@ -87,10 +78,10 @@ impl<'a> Groups<'a> {
             let measures = (0..h.nmeas.max(0) as usize).map(|m| Measure {
                 leaf: h.meas[m],
                 nn: opt_slice(h.nn[m], n),
-                sum: stored(h.sum[m].cast(), n),
-                sumf: stored(h.sumf[m], n),
-                min: stored(h.min[m], n),
-                max: stored(h.max[m], n),
+                sum: NonNull::new(h.sum[m].cast_mut().cast()).map(|p| opt_slice(p.as_ptr(), n)),
+                sumf: NonNull::new(h.sumf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                min: NonNull::new(h.min[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                max: NonNull::new(h.max[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
                 minf: None,
                 maxf: None,
             });
@@ -99,7 +90,7 @@ impl<'a> Groups<'a> {
                 grain: h.grain,
                 count: opt_slice(h.count, n),
                 key: opt_slice(h.key, n),
-                dict: Dict::of(h.dict),
+                dict: Dict::of(h.dict.as_ref()),
                 measures: measures.collect(),
             }
         }
@@ -145,18 +136,18 @@ impl<'a> Rollup<'a> {
             let dims = (0..r.ndims.max(0) as usize).map(|j| GroupDim {
                 leaf: r.dim[j],
                 key: opt_slice(r.key[j], n),
-                isnull: stored(r.isnull[j], n),
-                dict: Dict::of(r.dict[j]),
+                isnull: NonNull::new(r.isnull[j].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                dict: Dict::of(r.dict[j].as_ref()),
             });
             let measures = (0..r.nmeas.max(0) as usize).map(|m| Measure {
                 leaf: r.meas[m],
                 nn: opt_slice(r.nn[m], n),
-                sum: stored(r.sum[m].cast(), n),
-                sumf: stored(r.sumf[m], n),
-                min: stored(r.min[m], n),
-                max: stored(r.max[m], n),
-                minf: stored(r.minf[m], n),
-                maxf: stored(r.maxf[m], n),
+                sum: NonNull::new(r.sum[m].cast_mut().cast()).map(|p| opt_slice(p.as_ptr(), n)),
+                sumf: NonNull::new(r.sumf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                min: NonNull::new(r.min[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                max: NonNull::new(r.max[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                minf: NonNull::new(r.minf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                maxf: NonNull::new(r.maxf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
             });
             Self { count: opt_slice(r.count, n), dims: dims.collect(), measures: measures.collect() }
         }
@@ -185,16 +176,15 @@ pub(crate) struct SegmentId {
 /// An open unit with the reader and the source it comes from.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct UnitReader<'a> {
-    reader: *const c_void,
-    source: *mut u8,
-    unit: SiftSrcUnitC,
-    open: PhantomData<&'a SiftSrcUnitC>,
+    pub(crate) reader: F1Reader,
+    pub(crate) source: Option<PgRef<'a, u8>>,
+    pub(crate) unit: SiftSrcUnitC,
 }
 impl<'a> UnitReader<'a> {
     /// # Safety
     /// `reader` reads `source`, `unit` is open in it for `'a`, and what the reader returns stays in the memory of the unit until then.
-    pub(crate) const unsafe fn new(reader: *const c_void, source: *mut c_void, unit: &'a SiftSrcUnitC) -> Self {
-        Self { reader, source: source.cast(), unit: *unit, open: PhantomData }
+    pub(crate) const unsafe fn new(reader: F1Reader, source: Option<PgRef<'a, u8>>, unit: &'a SiftSrcUnitC) -> Self {
+        Self { reader, source, unit: *unit }
     }
     pub(crate) const fn nrow(&self) -> c_int {
         self.unit.nrow
@@ -208,36 +198,18 @@ impl<'a> UnitReader<'a> {
         self.unit.nrow = nrow;
         self
     }
-    pub(crate) const fn raw_parts(&self) -> (*const c_void, *mut u8, *const SiftSrcUnitC) {
-        (self.reader, self.source, ptr::from_ref(&self.unit))
-    }
-    /// The live rows, negative when the unit cannot tell.
-    pub(crate) fn rows(&self) -> Result<c_int, SiftError> {
-        cube_rd::sift_cpg_f1rd_unit_rows(self)
-    }
-    pub(crate) fn aggregate(&self, leaf: c_int) -> Result<Option<SiftSrcUnitAggC>, SiftError> {
-        let mut z = zero_unit_agg();
-        let ok = cube_rd::sift_cpg_f1rd_unit_agg(self, leaf, &mut z)?;
-        Ok(ok.then_some(z))
-    }
     pub(crate) fn groups(&self, leaf: c_int, need: &SiftSrcRollupNeedC) -> Result<Option<Groups<'a>>, SiftError> {
-        let mut h = zero_hist();
-        let ok = cube_rd::sift_cpg_f1rd_unit_hist(self, leaf, need, &mut h)?;
-        Ok(ok.then(|| unsafe { Groups::of(&h) }))
+        Ok(self.histogram(leaf, Some(need))?.map(|h| unsafe { Groups::of(&h) }))
     }
     pub(crate) fn rollup(
         &self,
         list: c_int,
         need: Option<&SiftSrcRollupNeedC>,
     ) -> Result<Option<Rollup<'a>>, SiftError> {
-        let mut r = zero_rollup();
-        let ok = cube_rd::sift_cpg_f1rd_unit_rollup(self, list, need, &mut r)?;
-        Ok(ok.then(|| unsafe { Rollup::of(&r) }))
+        Ok(self.rollup_record(list, need)?.map(|r| unsafe { Rollup::of(&r) }))
     }
     pub(crate) fn presence(&self, leaf: c_int) -> Result<Option<Presence<'a>>, SiftError> {
-        let mut p = SiftSrcPresenceC::default();
-        let ok = cube_rd::sift_cpg_f1rd_unit_presence(self, leaf, &mut p)?;
-        Ok(ok.then(|| unsafe {
+        Ok(self.presence_record(leaf)?.map(|p| unsafe {
             Presence {
                 keys: opt_slice(p.keys, p.nkeys as usize),
                 first_word: p.wbase,
@@ -245,104 +217,56 @@ impl<'a> UnitReader<'a> {
             }
         }))
     }
-    /// The distinct count sketch of a column as the state of an aggregate, made in `scratch`.
-    pub(crate) fn sketch(&self, leaf: c_int, scratch: &Scratch) -> Result<Option<Acc>, SiftError> {
-        cube_rd::sketch_acc(self, leaf, scratch)
-    }
-    /// Leaves the rows with a value in `leaf` out of what the unit returns from now on; -1 takes them back.
-    pub(crate) fn leave_out(&self, leaf: c_int) -> Result<bool, SiftError> {
-        cube_rd::sift_cpg_f1rd_unit_except(self, leaf)
-    }
-    pub(crate) fn can_leave_out(&self, leaf: c_int) -> Result<bool, SiftError> {
-        cube_rd::sift_cpg_f1rd_unit_keeps_except(self, leaf)
-    }
-    /// The segment of a unit of rows.
-    pub(crate) fn segment(&self) -> Result<Option<SegmentId>, SiftError> {
-        if self.unit.nsu != 0 {
-            return Ok(None);
-        }
-        cube_rd::sift_cpg_f1rd_unit_seg(self)
-    }
     pub(crate) fn segment_groups(&self, leaf: c_int) -> Result<Option<Groups<'a>>, SiftError> {
-        let mut h = zero_hist();
-        let ok = cube_rd::sift_cpg_f1rd_seg_hist(self, leaf, &mut h)?;
-        Ok(ok.then(|| unsafe { Groups::of(&h) }))
-    }
-    /// The rows of the segment whose text in `leaf` compares with `text` as `op` asks.
-    pub(crate) fn segment_count(&self, leaf: c_int, op: c_int, text: &[u8]) -> Result<Option<u64>, SiftError> {
-        cube_rd::sift_cpg_f1rd_seg_count(self, leaf, op, text)
-    }
-    /// # Safety
-    /// `test` is a test that the reader of this unit counts elements with.
-    pub(crate) unsafe fn segment_elements(
-        &self,
-        test: &crate::core::ctest::SiftColPredC,
-    ) -> Result<Option<u64>, SiftError> {
-        unsafe { sift_cpg_f1rd_seg_elem_count(self, test) }
-    }
-    pub(crate) fn stores_rollups(&self) -> bool {
-        sift_cpg_un_cube_has_rollup(self)
+        Ok(self.histogram(leaf, None)?.map(|h| unsafe { Groups::of(&h) }))
     }
 }
 
 /// A memory context for one unit at a time. Its parent frees it.
 #[derive(Debug)]
-pub(crate) struct Scratch(*mut HostMemCtx);
+pub(crate) struct Scratch(NonNull<HostMemCtx>);
 impl Scratch {
     /// # Safety
     /// `parent` is a live context that outlives the value.
-    pub(crate) unsafe fn new(parent: *mut HostMemCtx, name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
-        crate::common::allocset_create(unsafe { parent.as_ref() }, name).map(Self)
+    pub(crate) unsafe fn new(parent: Option<&HostMemCtx>, name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
+        let cx = crate::common::allocset_create(parent, name)?;
+        let scratch = Self(NonNull::from(cx.mcxt()));
+        cx.into_raw();
+        Ok(scratch)
     }
     pub(crate) fn reset(&mut self) -> Result<(), SiftError> {
-        unsafe { host_mcxt_reset(self.0) }
+        unsafe { host_mcxt_reset(self.0.as_ptr()) }
     }
-    pub(crate) const fn as_ptr(&self) -> *mut HostMemCtx {
-        self.0
+    pub(crate) fn context(&self) -> &HostMemCtx {
+        unsafe { self.0.as_ref() }
     }
 }
 
 /// The scan counters of an aggregate.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct ScanStats(*mut CSiftAggScanStats);
+pub(crate) struct ScanStats(NonNull<CSiftAggScanStats>);
 impl ScanStats {
     /// # Safety
     /// `stats` points to counters that outlive the value and that nobody else holds a reference to during `add`.
-    pub(crate) const unsafe fn new(stats: *mut c_void) -> Self {
-        Self(stats.cast())
+    pub(crate) unsafe fn new(stats: &mut CSiftAggScanStats) -> Self {
+        Self(NonNull::from(stats))
     }
     pub(crate) fn add(self, count: impl FnOnce(&mut CSiftAggScanStats)) {
-        count(unsafe { &mut *self.0 });
+        count(unsafe { &mut *self.0.as_ptr() });
     }
 }
 
 /// The group table of an aggregate.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct GroupTable(*mut c_void);
+pub(crate) struct GroupTable(Option<NonNull<sift_abi::handles::SiftAggGroup>>);
 impl GroupTable {
     /// # Safety
     /// `group` is the group table of an aggregate and outlives every use of the value.
-    pub(crate) const unsafe fn new(group: *mut c_void) -> Self {
-        Self(group)
+    pub(crate) unsafe fn new(group: Option<&sift_abi::handles::SiftAggGroup>) -> Self {
+        Self(group.map(NonNull::from))
     }
-    pub(crate) const fn as_ptr(self) -> *mut c_void {
-        self.0
-    }
-    pub(crate) fn takes_cells(self) -> bool {
-        cube_rd::sift_cpg_f1_agg_takes_cells(self)
-    }
-    /// Merges `n` groups: a key of each column, none for the only group of a query without keys, and the aggregates of one group after the other.
-    pub(crate) fn merge(self, keys: &mut [VectorColumn<'_>], states: &[Acc], n: usize) -> Result<(), SiftError> {
-        cube_rd::sift_cpg_f1_agg_merge_cells(self, keys, states, n as u16)
-    }
-    /// Merges `n` values into the distinct aggregate `aggregate` of the only group.
-    pub(crate) fn merge_distinct(
-        self,
-        aggregate: usize,
-        mut values: VectorColumn<'_>,
-        n: usize,
-    ) -> Result<(), SiftError> {
-        cube_rd::sift_cpg_f1_agg_merge_dist(self, aggregate as c_int, &mut values.vector, n as u16)
+    pub(crate) fn handle(&self) -> Option<&sift_abi::handles::SiftAggGroup> {
+        self.0.map(|p| unsafe { p.as_ref() })
     }
 }
 
@@ -411,8 +335,15 @@ impl VectorBatch {
             (self.ints.as_mut_ptr().cast(), SVEC_I64)
         };
         let valid = if all_valid { ptr::null_mut() } else { self.valid.as_mut_ptr() };
-        let vector =
-            SiftVecC { data, valid, len: n as u16, all_valid, dense: true, r#type: kind as c_int, ..zero_vec() };
+        let vector = SiftVecC {
+            data,
+            valid,
+            len: n as u16,
+            all_valid,
+            dense: true,
+            r#type: kind as c_int,
+            ..SiftVecC::default()
+        };
         unsafe { VectorColumn::new(vector) }
     }
 }

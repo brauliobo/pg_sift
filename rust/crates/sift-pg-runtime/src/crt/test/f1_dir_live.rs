@@ -3,7 +3,7 @@ use crate::crt::test::f1_dir::prelude::*;
 use crate::crt::test::f1_dir::{BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED};
 use core::ffi::c_void;
 use sift_pg_base::pg_leaf;
-use sift_pg_sys::pg::{MarkBufferDirty, ReleaseBuffer, UnlockReleaseBuffer};
+use sift_pg_sys::pg::MarkBufferDirty;
 pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u32) -> CtResult<()> {
     unsafe {
         let b = 8u64 + u64::from(sbidx / 8);
@@ -13,40 +13,23 @@ pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u
         if image >= (SIFT_BLCKSZ + SIFT_PAGE_DATA_OFFSET) as u64 {
             return Ok(());
         }
-        let (first, fp) = try_read_buf(index, l.first, 0, 0)?.into_raw();
+        use crate::f1::store::host::try_read_page;
+        let mut first = try_read_page(index, l.first, 0, 0)?;
         let rblk = l.first + (b / SIFT_PAGE_PAYLOAD as u64) as u32;
-        let (right, rp) = match try_read_buf(index, rblk, 0, PG_BUF_EXCL) {
-            Ok(v) => v.into_raw(),
-            Err(e) => {
-                ReleaseBuffer(first);
-                return Err(e);
-            }
-        };
-        *rp.add(SIFT_PAGE_DATA_OFFSET + (b % SIFT_PAGE_PAYLOAD as u64) as usize) &= !(1u8 << (sbidx % 8));
-        MarkBufferDirty(right);
-        UnlockReleaseBuffer(right);
-        let (hit, hp) = if image < SIFT_BLCKSZ as u64 {
-            if let Err(e) = crate::f1::store::host::try_lock_buf(first, PG_BUF_EXCL) {
-                ReleaseBuffer(first);
-                return Err(e);
-            }
-            (first, fp)
+        let right = try_read_page(index, rblk, 0, PG_BUF_EXCL)?;
+        *right.page().get().cast::<u8>().add(SIFT_PAGE_DATA_OFFSET + (b % SIFT_PAGE_PAYLOAD as u64) as usize) &=
+            !(1u8 << (sbidx % 8));
+        MarkBufferDirty(right.buf());
+        drop(right);
+        if image < SIFT_BLCKSZ as u64 {
+            first.lock_exclusive()?;
+            *first.page().get().cast::<u8>().add(image as usize) |= 1u8 << (sbidx % 8);
+            MarkBufferDirty(first.buf());
         } else {
             let hblk = l.first + (row / SIFT_PAGE_PAYLOAD as u64) as u32;
-            match try_read_buf(index, hblk, 0, PG_BUF_EXCL) {
-                Ok(v) => v.into_raw(),
-                Err(e) => {
-                    ReleaseBuffer(first);
-                    return Err(e);
-                }
-            }
-        };
-        let off = if image < SIFT_BLCKSZ as u64 { image as usize } else { (image - SIFT_BLCKSZ as u64) as usize };
-        *hp.add(off) |= 1u8 << (sbidx % 8);
-        MarkBufferDirty(hit);
-        UnlockReleaseBuffer(hit);
-        if hit != first {
-            ReleaseBuffer(first);
+            let hit = try_read_page(index, hblk, 0, PG_BUF_EXCL)?;
+            *hit.page().get().cast::<u8>().add((image - SIFT_BLCKSZ as u64) as usize) |= 1u8 << (sbidx % 8);
+            MarkBufferDirty(hit.buf());
         }
         Ok(())
     }
@@ -180,7 +163,7 @@ pub(crate) fn run_test_ambuild(heap: &HostRel, index: &HostRel, info: &PgIndexIn
         let mut pub_arg = PublishArg { n: n as i32, entries: entries.as_ptr() };
         let chg = CSiftDirChange {
             fn_cb: Some(publish_all_cb),
-            arg: ptr::from_mut(&mut pub_arg).cast(),
+            arg: core::ptr::NonNull::new(ptr::from_mut(&mut pub_arg).cast()),
             nadd: n as i32,
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()

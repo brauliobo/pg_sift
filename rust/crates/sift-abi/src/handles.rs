@@ -480,7 +480,6 @@ opaque_handle!(
     SiftTblRel,
     SiftTblSeg,
     SiftTblVis,
-    SiftTestDamage,
     SiftTextArena,
     SiftTextQual,
     SiftTextSlot,

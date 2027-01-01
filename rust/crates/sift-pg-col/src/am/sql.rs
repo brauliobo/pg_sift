@@ -189,8 +189,7 @@ pub unsafe fn conn_fill_none_try(idx: &sift_abi::HostRel, fcinfo: &HostCallInfo)
 }
 
 fn sql_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
-    let raw = host_out(ptr::null_mut(), |out, eb| unsafe { access::sift_cm_open_inspect(u64::from(oid), out, eb) })?;
-    unsafe { OpenRel::from_open(raw.cast()) }.ok_or_else(|| SiftError::invariant("missing inspection index"))
+    Ok(crate::host::f1::open_inspect(oid)?.locked_to_commit())
 }
 unsafe fn sql_open_inspect_major(fcinfo: &HostCallInfo) -> Result<(OpenRel, u16), SiftError> {
     let idx = sql_open_inspect(fcinfo.args().value::<u32>(0))?;
@@ -290,11 +289,11 @@ unsafe fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
                     }
                 }
             }
-            let txt_p = host_out(ptr::null_mut(), |out, eb| access::sift_cm_connection_text(s.cast(), out, eb))?;
+            let text = crate::host::f1::conn_text(&*s.cast())?;
             let v: [usize; 5] = [
                 i + 1,
                 crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(spec.fk))?,
-                crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(txt_p.cast()))?,
+                crate::pg_prim::text_datum_bytes(text.as_bytes())?,
                 pidx as usize,
                 auto as usize,
             ];

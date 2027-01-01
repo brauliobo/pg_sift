@@ -68,7 +68,7 @@ unsafe fn set_entry(s: &SiftF1SrcC<'_>, cx: McxtRef<'_>, set: c_int) -> Result<O
 unsafe fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
     unsafe {
         let lay = s.layout();
-        for l in opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
+        for l in lay.leaves() {
             if l.attno == scan.bound_att
                 && l.parent < 0
                 && l.path.is_null()
@@ -86,7 +86,8 @@ unsafe fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
 pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), SiftError> {
     unsafe {
         let cx = sp.memory();
-        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().nsb)(sp.source().as_ptr().cast()))?;
+        let src = sp.reader_source()?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src.as_ptr().cast()))?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + scan.nprunes.max(0) as usize;
         let prune = cx.alloc_zeroed_slice::<SiftSrcPruneC>(cap)?;
         let mut np = 0;
@@ -121,14 +122,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &Sif
             let r = &*scan.range;
             (r.sb_lo, r.sb_hi.min(nsb))
         };
-        rd_begin_try(
-            sp.reader(),
-            sp.source().as_ptr(),
-            sb_lo,
-            sb_hi,
-            sp.pruning().as_ptr(),
-            sp.pruning().len() as c_int,
-        )
+        rd_begin_try(sp.reader(), src, sb_lo, sb_hi, sp.pruning())
     }
 }
 pub(crate) unsafe fn f1_source_range_impl(
@@ -146,14 +140,8 @@ pub(crate) unsafe fn f1_source_range_impl(
                 "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
             )));
         }
-        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().nsb)(sp.source().as_ptr().cast()))?;
-        rd_begin_try(
-            sp.reader(),
-            sp.source().as_ptr(),
-            range.sb_lo,
-            range.sb_hi.min(nsb),
-            sp.pruning().as_ptr(),
-            sp.pruning().len() as c_int,
-        )
+        let src = sp.reader_source()?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src.as_ptr().cast()))?;
+        rd_begin_try(sp.reader(), src, range.sb_lo, range.sb_hi.min(nsb), sp.pruning())
     }
 }

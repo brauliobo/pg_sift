@@ -10,7 +10,6 @@ use sift_pg_base::pg::entry;
 
 unsafe extern "C" {
     fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64;
-    fn f1_scope_layout(rel: *mut c_void, ord: c_int, out: *mut c_void) -> bool;
 }
 
 unsafe extern "C" fn f1a2_scope_upper_paths(
@@ -50,7 +49,7 @@ pub static sift_f1_journal_ops: F1ColJournalOpsC = F1ColJournalOpsC {
     fns: [
         ptr::null(), // ready
         (crate::conn::pg::io::sift_conn_journal_on as *const u8).cast(),
-        (crate::conn::pg::walk::sift_rs_f1_jops_take as *const u8).cast(),
+        (crate::conn::pg::walk::sift_conn_take as *const u8).cast(),
         (crate::conn::pg::walk::sift_conn_vouches as *const u8).cast(),
         (crate::conn::pg::walk::sift_conn_inserted_rows as *const u8).cast(),
         (crate::conn::pg::walk::sift_conn_changed as *const u8).cast(),
@@ -137,7 +136,7 @@ pub static sift_f1_scope_ops: F1ScopeOpsC = F1ScopeOpsC([
     ptr::null(), // readiness
     ptr::null(), // derived_readiness
     (crate::engine::pg::hyb_scope::sift_rs_f1_scp_count as *const u8).cast(),
-    (f1_scope_layout as *const u8).cast(),
+    (crate::engine::pg::hyb_scope::f1_scope_layout as *const u8).cast(),
     ptr::null(), // derived_layout
     ptr::null(), // excl_ok
     ptr::null(), // ring_col

@@ -2,7 +2,7 @@ use crate::abi::bm::{BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, S
 use crate::abi::pg_req::{RootArgument, RootFormat, RootStats};
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
-use crate::root::pg_callbacks::{ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info};
+use crate::root::pg_callbacks::{ERRCODE_WRONG_OBJECT_TYPE, pg_error, rel_meta_info};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit};
 use crate::seg::dict_exports::dict_stored;
 use crate::seg::net_exports::net_pages;
@@ -106,9 +106,9 @@ unsafe fn col_f1_sections_impl(
     only_gen: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(rel, 0, false, false)?;
+        let snap = crate::store::ops::Directory::read(rel)?;
         let res: Result<(), SiftError> = (|| {
-            let entries = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
+            let entries = snap.columns();
             let mut schema_ptr: *const crate::table::col::api::SiftColSchema = ptr::null();
             let mut chunks: Vec<i64> = Vec::new();
             let mut dicts: Vec<i64> = Vec::new();
@@ -176,9 +176,7 @@ unsafe fn col_f1_sections_impl(
             emit_row(rsi, &mut total, b"other\0", None, rem)?;
             Ok(())
         })();
-        if !snap.is_null() {
-            crate::execution_kernels::sift_dir_free(snap.cast());
-        }
+
         res
     }
 }
@@ -201,7 +199,7 @@ fn run_sections_sql(
                 false
             };
             if !ok {
-                let nm = sift_pg_base::guard::cstr_or_empty(meta.name);
+                let nm = meta.name.to_str().unwrap_or("");
                 return pg_error(
                     ERRCODE_WRONG_OBJECT_TYPE,
                     &format!("\"{nm}\" is not a sift_col index or a sift_table"),
@@ -217,7 +215,7 @@ fn run_sections_sql(
             let rsi = r_srf.p1;
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()?;
             if r_nb.u32s_1 != 0 {
-                let cx = cur_mcxt();
+                let cx = crate::pg::mcxt_current();
                 col_f1_sections_impl(&rel, &mut *rsi.cast(), &*cx, only_gen)?;
             }
             Ok(())

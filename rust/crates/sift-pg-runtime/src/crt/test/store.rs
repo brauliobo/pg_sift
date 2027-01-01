@@ -42,8 +42,8 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::host::{
         PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR,
         PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK, RecoveryInProgress,
-        SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, bms_free, buf_page_info, page_set_used, sift_page_edit_begin,
-        sift_page_edit_end, try_rel_nblocks, try_xlog_edit_one,
+        SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, buf_page_info, page_set_used, sift_page_edit_begin, sift_page_edit_end,
+        try_rel_nblocks, try_xlog_edit_one,
     };
     pub(crate) use crate::f1::store::ops::{
         Directory, freelist_walk_rs, sift_wal_flush_inserted, try_meta_update, try_store_free_stats,
@@ -61,7 +61,7 @@ pub(super) use crate::abi::engine::SIFT_META_SIZE;
 use crate::crt::test::store::prelude::*;
 pub(super) use crate::crt::test::store_ops_live::{run_live_clear, run_test_churn, run_test_seghdr, run_test_write};
 use crate::crt::test::{TestRelation, TestRoot};
-use crate::f1::store::host::{StoreBitmap, StoreWal};
+use crate::f1::store::host::StoreWal;
 pub(super) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
 pub(super) use sift_pg_base::abi::consts::PG_NOTICE as PG_ELEVEL_NOTICE;
 use sift_pg_base::pg_leaf;
@@ -117,26 +117,12 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 maint_lock(&idx, true)?;
             }
             let vres = unsafe { pg_leaf!(TestRelation; n0: 19, p0: idx.as_ptr()).try_call() };
-            let mut n = 0i64;
-            let r = vres.and_then(|()| {
-                let mut orph = ptr::null_mut();
-                unsafe {
-                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(&idx, ptr::null_mut(), &mut orph,))?;
-                }
-                let mut ba = StoreBitmap::default();
-                ba.n0 = 1;
-                ba.p0 = orph;
-                let res = unsafe { ba.try_call() };
-                unsafe { bms_free(ba.p2.cast()) };
-                res?;
-                n = ba.i0;
-                Ok(())
-            });
+            let r = vres.and_then(|()| sift_rs_r3_store_orphans(&idx));
             if !standby {
                 maint_unlock(&idx, true);
             }
             idx.close()?;
-            r.map(|()| Some(n as u64))
+            r.map(|set| Some(set.map_or(0, |s| sift_abi::bits::popcount(&s.words))))
         }
         99 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
@@ -240,7 +226,9 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         109 => {
             let idx = open_store(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK)?;
             let blk = fc_i64(fc, 1)? as u32;
-            let (buf, p) = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?.into_raw();
+            let pin = crate::f1::store::host::try_read_page(&idx, blk, 0, PG_BUF_SHARE)?;
+            let buf = pin.buf();
+            let p = pin.page().get().cast::<u8>();
             let info = buf_page_info(buf);
             let (pt, g, lo, hi) = unsafe {
                 let lo = ptr::read_unaligned(p.add(12).cast::<u16>());
@@ -252,7 +240,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                     (ptr::read_unaligned(op.cast::<u16>()), ptr::read_unaligned(op.add(8).cast::<u64>()), lo, hi)
                 }
             };
-            unsafe { UnlockReleaseBuffer(buf) };
+            drop(pin);
             idx.close()?;
             res_row(fc, &[u64::from(pt), g, u64::from(lo), u64::from(hi)], &[false; 4]).map(Some)
         }
@@ -265,11 +253,13 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             if off < 0 || !(1..=8).contains(&width) || off + width > SIFT_BLCKSZ as i32 {
                 return Err(ct_err("invalid poke"));
             }
-            let (buf, p) = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?.into_raw();
+            let pin = crate::f1::store::host::try_read_page(&idx, blk, 0, PG_BUF_EXCL)?;
+            let buf = pin.buf();
+            let p = pin.page().get().cast::<u8>();
             unsafe {
                 sift_pg_base::guard::copy_opt(val.to_le_bytes().as_ptr(), p.add(off as usize), width as usize);
                 MarkBufferDirty(buf);
-                UnlockReleaseBuffer(buf);
+                drop(pin);
             }
             if blk == SIFT_METAPAGE_BLKNO {
                 unsafe { pg_leaf!(TestRelation; n0: 21, p0: idx.as_ptr()).try_call()? };
@@ -338,7 +328,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
 pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
     let mode = fc_text(fc, 1)?;
-    let (buf, _) = try_read_buf(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_EXCL)?.into_raw();
+    let buf = try_read_buf(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_EXCL)?.into_buffer();
     enum Note {
         Old,
         Junk,

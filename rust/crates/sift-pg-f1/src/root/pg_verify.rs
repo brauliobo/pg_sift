@@ -1,10 +1,11 @@
-use crate::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
+use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::abi::pg_req::{RootArgument, RootOptions, RootOwner, RootStats, RootVerify};
+use crate::abi::pg_req::{RootArgument, RootOwner, RootStats, RootVerify};
 use crate::bm25::SiftSegEntry;
+use crate::build::pg::ops::{ColRelInfo, col_rel_info};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::root::pg_callbacks::{dir_read_snap, mcxt_create, pg_corrupt};
+use crate::root::pg_callbacks::pg_corrupt;
 use crate::root::verify::{RowHashC, vfy_row_hash_impl};
 use crate::root::verify_orch::{
     SiftDirPartC, VfyHost, vfy_collect_all_keys_impl, vfy_step_part_bounds_impl, vfy_step_scope_impl,
@@ -12,18 +13,20 @@ use crate::root::verify_orch::{
 };
 use crate::scan::SIFT_COL_META_FLAG;
 use crate::seg::segment::Segment;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use crate::track::tid_to_key;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::ptr::NonNull;
+use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtRef, PgMemCtx};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
@@ -31,23 +34,16 @@ use sift_pg_core::sys::root::range::SiftBound;
 pub(super) enum VerifyShell {}
 pub(crate) enum VerifyCheck {}
 struct ColVerifyRs<'a> {
-    owner: *mut c_void,
     index: &'a HostRel,
-    rel: *mut HostRel,
-    schema: *const SiftColSchema,
-    nscope: c_int,
-    ncut: c_int,
-    scope_leaf: *const c_int,
-    scope_cols: *const bool,
-    segcx: *mut HostMemCtx,
-    batch: *mut SiftColBatchC,
-    parts: *mut SiftDirPartC,
-    nparts: c_int,
-    keys: *mut c_void,
-    rows: *mut c_void,
-    put: *mut c_void,
-    get: *mut c_void,
-    img: *mut c_void,
+    layout: Option<ColRelInfo>,
+    batch: Option<&'a mut SiftColBatchC>,
+    parts: &'a [SiftDirPartC],
+    owner: Option<PgRef<'a, c_void>>,
+    keys: Option<PgRef<'a, c_void>>,
+    rows: Option<PgRef<'a, c_void>>,
+    put: Option<PgRef<'a, c_void>>,
+    get: Option<PgRef<'a, c_void>>,
+    img: Option<PgRef<'a, c_void>>,
     nscope_rows: u64,
     ndocs: u64,
     hashes: bool,
@@ -56,8 +52,8 @@ struct ColVerifyRs<'a> {
     sorted: bool,
 }
 pub(super) struct HeapCheckRs<'a> {
-    cv: *mut ColVerifyRs<'a>,
-    tmp: *mut HostMemCtx,
+    cv: &'a ColVerifyRs<'a>,
+    tmp: PgMemCtx<'a>,
     winblk: u32,
     win: Vec<RowHashC>,
     ahead: RowHashC,
@@ -65,80 +61,81 @@ pub(super) struct HeapCheckRs<'a> {
     eof: bool,
     checked: i64,
 }
+impl<'a> ColVerifyRs<'a> {
+    fn layout(&self) -> Result<ColRelInfo, SiftError> {
+        self.layout.ok_or_else(|| SiftError::invariant("missing verification layout"))
+    }
+    fn take_batch(&mut self) -> Result<&'a mut SiftColBatchC, SiftError> {
+        self.batch.take().ok_or_else(|| SiftError::invariant("missing verification batch"))
+    }
+}
 struct ShellInfo<'a> {
-    cv: *mut ColVerifyRs<'a>,
-    snap: *mut sift_abi::HostSnap,
-    seg: *const SiftSegEntry,
-    cxt: *mut HostMemCtx,
-    snapshot: *mut sift_abi::HostSnap,
-    owner: *mut c_void,
+    cv: NonNull<ColVerifyRs<'a>>,
+    snap: Option<&'a sift_pg_base::abi::engine::CSiftDirSnapshot>,
+    seg: Option<&'a SiftSegEntry>,
+    cxt: McxtRef<'a>,
+    snapshot: Option<PgRef<'a, sift_abi::HostSnap>>,
+    owner: Option<PgRef<'a, c_void>>,
 }
-fn read_shell<'a>(sh: PgRef<'_, VerifyShell>) -> Result<ShellInfo<'a>, SiftError> {
-    let r = unsafe { pg_leaf!(RootVerify; i32s_0: 1, p0: sh.as_ptr()).try_run()? };
-    Ok(ShellInfo {
-        cv: r.p1.cast(),
-        snap: r.p2.cast(),
-        seg: r.p3.cast(),
-        cxt: r.p4.cast(),
-        snapshot: r.p5.cast(),
-        owner: r.p6,
-    })
+impl ShellInfo<'_> {
+    fn snapshot_dir(&self) -> Result<&sift_pg_base::abi::engine::CSiftDirSnapshot, SiftError> {
+        self.snap.ok_or_else(|| SiftError::invariant("missing verification directory"))
+    }
 }
-fn snap_details(
-    s: &sift_pg_base::abi::engine::CSiftDirSnapshot,
-) -> (*const SiftSegEntry, c_int, u32, u32, u64, c_int, u32) {
-    let chain0 = if s.nchain > 0 { unsafe { *s.chain } } else { sift_abi::pg::INVALID_BLOCK_NUMBER };
-    (
-        unsafe { s.segs_ptr().cast() },
-        s.nsegs,
-        s.version,
-        s.meta_u32(crate::consts::SIFT_META_OFF_FLAGS),
-        s.meta_u64(32),
-        s.nchain,
-        chain0,
-    )
+fn read_shell<'a>(sh: PgRef<'a, VerifyShell>) -> Result<ShellInfo<'a>, SiftError> {
+    unsafe {
+        let r = pg_leaf!(RootVerify; i32s_0: 1, p0: sh.as_ptr()).try_run()?;
+        Ok(ShellInfo {
+            cv: NonNull::new(r.p1.cast()).ok_or_else(|| SiftError::invariant("missing verification state"))?,
+            snap: r.p2.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>().as_ref(),
+            seg: r.p3.cast::<SiftSegEntry>().as_ref(),
+            cxt: sift_pg_base::pg::context(r.p4.cast()),
+            snapshot: PgRef::from_raw(r.p5.cast()),
+            owner: PgRef::from_raw(r.p6),
+        })
+    }
 }
 fn keys_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
-    let r = unsafe { pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner).try_run()? };
-    cv.keys = r.p1.cast();
+    let r = unsafe { pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner.as_ptr()).try_run()? };
+    cv.keys = unsafe { PgRef::from_raw(r.p1.cast()) };
     Ok(())
 }
 fn keys_end(cv: &mut ColVerifyRs<'_>) {
-    if !cv.keys.is_null() {
-        let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.keys, b1: true);
+    if cv.keys.is_some() {
+        let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr(), b1: true);
         unsafe {
             let _ = r.try_call();
         };
-        cv.keys = ptr::null_mut();
+        cv.keys = None;
     }
 }
 fn rows_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner, u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
+    let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner.as_ptr(), u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
     unsafe { r.try_call()? };
-    cv.rows = r.p1.cast();
-    cv.put = r.p2.cast();
-    cv.get = r.p3;
-    cv.img = r.p4;
+    cv.rows = unsafe { PgRef::from_raw(r.p1.cast()) };
+    cv.put = unsafe { PgRef::from_raw(r.p2.cast()) };
+    cv.get = unsafe { PgRef::from_raw(r.p3.cast()) };
+    cv.img = unsafe { PgRef::from_raw(r.p4.cast()) };
     Ok(())
 }
 fn sort_rows(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     if !cv.sorted {
-        unsafe { pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows).try_run()? };
+        unsafe { pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr()).try_run()? };
         cv.sorted = true;
     }
     Ok(())
 }
 fn next_row_raw(cv: &ColVerifyRs<'_>, rh: &mut RowHashC) -> Result<bool, SiftError> {
-    let mut r = pg_leaf!(RootOwner; i32s_0: 6, p0: cv.owner, p1: cv.rows, p2: cv.get, p3: ptr::from_mut(rh), u64s_0: size_of::<RowHashC>() as u64);
+    let mut r = pg_leaf!(RootOwner; i32s_0: 6, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr(), p2: cv.get.as_ptr(), p3: ptr::from_mut(rh), u64s_0: size_of::<RowHashC>() as u64);
     unsafe { r.try_call()? };
     Ok(r.b0)
 }
 fn dup_key(cv: &ColVerifyRs<'_>) -> Result<Option<i64>, SiftError> {
     unsafe {
-        let _r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.keys).try_run()?;
+        let _r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr()).try_run()?;
         let (mut prev, mut first) = (0i64, true);
         loop {
-            let mut g = pg_leaf!(RootOwner; i32s_0: 3, p0: cv.owner, p1: cv.keys);
+            let mut g = pg_leaf!(RootOwner; i32s_0: 3, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr());
             g.try_call()?;
             if !g.b0 {
                 return Ok(None);
@@ -155,8 +152,8 @@ impl VfyHost for ColVerifyRs<'_> {
     fn put_key(&self, key: u64) -> Result<(), SiftError> {
         let mut r = RootOwner {
             i32s_0: 1,
-            p0: self.owner.cast(),
-            p1: self.keys.cast(),
+            p0: self.owner.as_ptr().cast(),
+            p1: self.keys.as_ptr().cast(),
             i64s_0: key as i64,
             ..Default::default()
         };
@@ -165,10 +162,10 @@ impl VfyHost for ColVerifyRs<'_> {
     fn put_row(&self, rh: &RowHashC) -> Result<(), SiftError> {
         let mut r = RootOwner {
             i32s_0: 5,
-            p0: self.owner.cast(),
-            p1: self.rows.cast(),
-            p2: self.put.cast(),
-            p3: self.img,
+            p0: self.owner.as_ptr().cast(),
+            p1: self.rows.as_ptr().cast(),
+            p2: self.put.as_ptr().cast(),
+            p3: self.img.as_ptr(),
             p4: ptr::from_ref(rh).cast::<c_void>().cast_mut(),
             i64s_0: rh.key as i64,
             i64s_1: rh.skey,
@@ -232,51 +229,45 @@ impl VfyHost for ColVerifyRs<'_> {
         }
     }
     fn rows_within(&self, seg: Segment<'_>, lo: &SiftBound, hi: Option<&SiftBound>) -> Result<bool, SiftError> {
-        let hi_p = hi.map_or(ptr::null(), ptr::from_ref);
-        Ok(unsafe {
-            crate::store::eng::sift_colk_rows_within(core::ptr::from_ref(seg.record()).cast_mut().cast(), lo, hi_p)
-        })
+        let (from, below) = crate::store::eng::rows_within(seg, lo, hi)?;
+        Ok(from && below)
     }
 }
 pub(super) fn vfy_step_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
         cv.owner = info.owner;
-        let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: cv.index.as_ptr(), p1: info.cxt, b0: true).try_run()?;
-        cv.rel = r_rel.p2.cast();
-        cv.schema = r_rel.p3.cast();
-        cv.nscope = r_rel.i32s_3;
-        cv.ncut = r_rel.u32s_0 as i32;
-        cv.scope_leaf = r_rel.p9.cast();
-        cv.scope_cols = r_rel.p10.cast();
-        cv.batch = crate::core::batch::sift_cbatch_create(info.cxt, cv.schema);
+        let layout = col_rel_info(cv.index, Some(info.cxt))?;
+        cv.layout = Some(layout);
+        cv.batch = crate::core::batch::sift_cbatch_create(info.cxt.as_ptr(), layout.schema.as_ptr()).as_mut();
         let _r_v = pg_leaf!(RootStats; i32s_0: 2, p0: cv.index.as_ptr(), b0: true).try_run()?;
-        let (snap, _, _, ver, flags, _, nchain, chain0, _) = dir_read_snap(cv.index, 0, false, false)?;
+        let dir = crate::store::ops::Directory::read(cv.index)?;
+        let header = dir.header();
+        let flags = header.meta_u32(crate::consts::SIFT_META_OFF_FLAGS);
+        let ver = header.version;
+        let nchain = header.nchain;
+        let chain0 = if nchain > 0 { *header.chain } else { sift_abi::pg::INVALID_BLOCK_NUMBER };
+        let snap = core::mem::ManuallyDrop::new(dir).0.as_ptr().cast::<c_void>();
         let _r_set = pg_leaf!(RootVerify; i32s_0: 7, p0: sh.as_ptr(), p1: snap).try_run()?;
-        let hash = (*cv.schema).hash;
+        let hash = layout.schema.as_ref().hash;
         let r_ld = pg_leaf!(RootStats; i32s_0: 3, p0: snap, u32s_0: hash, b1: false).try_run()?;
         if (flags & SIFT_COL_META_FLAG) == 0 || r_ld.b0 {
             return pg_corrupt(cv.index, "The metapage does not describe this column layout.");
         }
         if nchain > 0 {
             let r_dc = pg_leaf!(RootStats; i32s_0: 4, p0: cv.index.as_ptr(), u32s_0: chain0, u32s_1: ver).try_run()?;
-            cv.parts = r_dc.p1.cast();
-            cv.nparts = r_dc.i32s_2;
+            cv.parts = opt_slice(r_dc.p1.cast(), r_dc.i32s_2.max(0) as usize);
         }
         Ok(())
     }
 }
 pub(super) fn vfy_after_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
-        cv.segcx = crate::root::pg_callbacks::mcxt_create_mem(
-            sift_pg_base::pg::context(info.cxt),
-            c"sift_col verify segment",
-        )?;
-        let (segs, nsegs, _, _, _, _, _) = snap_details(&*info.snap.cast());
-        let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
+        let snap = info.snapshot_dir()?;
+        let slice: &[SiftSegEntry] = opt_slice(snap.segs_ptr().cast(), snap.nsegs.max(0) as usize);
         cv.scoped = slice.iter().any(|e| (e.flags & SIFT_SEG_SCOPE) != 0);
         cv.hashes = cv.heapallindexed || cv.scoped;
         keys_begin(cv)?;
@@ -290,39 +281,39 @@ fn scope_columns<'a>(ns: usize, read: impl Fn(usize) -> &'a [bool]) -> Result<[&
     let mut scols: [&[bool]; SIFT_SCOPE_MAX] = [&[]; SIFT_SCOPE_MAX];
     let columns = scols.get_mut(..ns).ok_or_else(|| SiftError::corrupt_index("too many scopes"))?;
     for (s, cols) in columns.iter_mut().enumerate() {
-        *cols = read(s * SIFT_COL_MAX_COLS);
+        *cols = read(s);
     }
     Ok(scols)
 }
 pub(super) fn vfy_step_segment(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
-        let (segs, _, _, _, _, _, _) = snap_details(&*info.snap.cast());
-        let seg_at = info.seg.offset_from(segs) as i32;
-        let ns = cv.nscope.max(0) as usize;
-        let scols = scope_columns(ns, |offset| opt_slice(cv.scope_cols.add(offset), (*cv.schema).ncols()))?;
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
+        let seg = info.seg.ok_or_else(|| SiftError::invariant("missing verification segment"))?;
+        let seg_at = ptr::from_ref(seg).offset_from(info.snapshot_dir()?.segs_ptr().cast()) as i32;
+        let layout = cv.layout()?;
+        let leaves = layout.scope_leaf.as_ref();
+        let ns = leaves.len();
+        let scols = scope_columns(ns, |i| &layout.scope_cols.as_ref()[i][..layout.schema.as_ref().ncols()])?;
         let (mut ndocs, mut nscope_rows) = (cv.ndocs, cv.nscope_rows);
-        let batch_ptr = cv.batch;
-        let mut segcx = core::mem::ManuallyDrop::new(
-            sift_pg_base::pg::PgMemCtx::from_owned(cv.segcx)
-                .ok_or_else(|| SiftError::invariant("missing verify segment context"))?,
-        );
+        let batch = cv.take_batch()?;
+        let mut segcx = PgMemCtx::small(info.cxt, c"sift_col verify segment")?;
         let res = vfy_step_segment_impl(
             cv,
             cv.index,
-            &*cv.schema,
-            opt_slice(cv.scope_leaf, ns),
+            cv.layout()?.schema.as_ref(),
+            leaves,
             &scols[..ns],
             &mut segcx,
-            &mut *batch_ptr,
-            &*info.seg,
+            batch,
+            seg,
             seg_at,
-            opt_slice(cv.parts, cv.nparts.max(0) as usize),
+            cv.parts,
             cv.hashes,
             &mut ndocs,
             &mut nscope_rows,
         );
+        cv.batch = Some(batch);
         cv.ndocs = ndocs;
         cv.nscope_rows = nscope_rows;
         res
@@ -331,8 +322,8 @@ pub(super) fn vfy_step_segment(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftErr
 pub(super) fn vfy_step_totals(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
-        let cv = &*info.cv;
-        let (_, _, _, _, meta_ndocs, _, _) = snap_details(&*info.snap.cast());
+        let cv = info.cv.as_ref();
+        let meta_ndocs = info.snapshot_dir()?.meta_u64(32);
         if cv.ndocs != meta_ndocs {
             let msg = format!("Metapage totals {meta_ndocs} rows, segments {}.", cv.ndocs);
             return pg_corrupt(cv.index, &msg);
@@ -343,14 +334,14 @@ pub(super) fn vfy_step_totals(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftErro
 pub(super) fn vfy_step_part_bounds(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
-        let cv = &*info.cv;
-        vfy_step_part_bounds_impl(opt_slice(cv.parts, cv.nparts.max(0) as usize), cv.ncut)
+        let cv = info.cv.as_ref();
+        vfy_step_part_bounds_impl(cv.parts, cv.layout()?.ncut)
     }
 }
 pub(super) fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
         if dup_key(cv)?.is_none() {
             return Ok(());
         }
@@ -362,21 +353,19 @@ pub(super) fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), Sift
             crate::abi::consts::SHARE_LOCK,
         )?;
         let res = (|| -> Result<(), SiftError> {
-            let (view, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(cv.index, 0, false, false)?;
-            let batch_ptr = cv.batch;
-            let mut segcx = core::mem::ManuallyDrop::new(
-                sift_pg_base::pg::PgMemCtx::from_owned(cv.segcx)
-                    .ok_or_else(|| SiftError::invariant("missing verify segment context"))?,
-            );
+            let view = crate::store::ops::Directory::read(cv.index)?;
+            let batch = cv.take_batch()?;
+            let mut segcx = PgMemCtx::small(info.cxt, c"sift_col verify segment")?;
             let col_res = vfy_collect_all_keys_impl(
                 cv,
                 cv.index,
-                &*cv.schema,
+                cv.layout()?.schema.as_ref(),
                 &mut segcx,
-                &mut *batch_ptr,
-                opt_slice(segs, nsegs.max(0) as usize),
+                batch,
+                view.columns(),
             );
-            crate::execution_kernels::sift_dir_free(view.cast());
+            cv.batch = Some(batch);
+            drop(view);
             col_res
         })();
         let _ = crate::table::f2::pg::unlock_page(
@@ -396,12 +385,14 @@ pub(super) fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), Sift
 }
 pub(super) fn vfy_step_scope(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
-        let ns = cv.nscope.max(0) as usize;
-        let scols = scope_columns(ns, |offset| opt_slice(cv.scope_cols.add(offset), (*cv.schema).ncols()))?;
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
+        let layout = cv.layout()?;
+        let leaves = layout.scope_leaf.as_ref();
+        let ns = leaves.len();
+        let scols = scope_columns(ns, |i| &layout.scope_cols.as_ref()[i][..layout.schema.as_ref().ncols()])?;
         sort_rows(cv)?;
-        vfy_step_scope_impl(cv, opt_slice(cv.scope_leaf, ns), &scols[..ns])
+        vfy_step_scope_impl(cv, leaves, &scols[..ns])
     }
 }
 pub(super) fn vfy_step_extra(
@@ -411,7 +402,7 @@ pub(super) fn vfy_step_extra(
     let ck_p = ck.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
         let info = read_shell(sh)?;
-        let cv = &*info.cv;
+        let cv = info.cv.as_ref();
         let r = pg_leaf!(RootVerify; i32s_0: 2, p0: ck_p, p1: sh.as_ptr(), i32s_2: 0).try_run()?;
         let mut ok = r.b0;
         if ok {
@@ -426,30 +417,28 @@ pub(super) fn vfy_step_extra(
     }
 }
 fn heap_window(hc: &mut HeapCheckRs<'_>, blk: u32) -> Result<(), SiftError> {
-    unsafe {
-        hc.win.clear();
-        hc.winblk = blk;
-        let cv = &*hc.cv;
-        while !hc.eof {
-            if !hc.have_ahead {
-                if !next_row_raw(cv, &mut hc.ahead)? {
-                    hc.eof = true;
-                    break;
-                }
-                hc.have_ahead = true;
-            }
-            let ablk = (hc.ahead.key >> 16) as u32;
-            if ablk > blk {
+    hc.win.clear();
+    hc.winblk = blk;
+    let cv = hc.cv;
+    while !hc.eof {
+        if !hc.have_ahead {
+            if !next_row_raw(cv, &mut hc.ahead)? {
+                hc.eof = true;
                 break;
             }
-            hc.have_ahead = false;
-            if ablk < blk || hc.ahead.sleaf >= 0 {
-                continue;
-            }
-            hc.win.push(hc.ahead);
+            hc.have_ahead = true;
         }
-        Ok(())
+        let ablk = (hc.ahead.key >> 16) as u32;
+        if ablk > blk {
+            break;
+        }
+        hc.have_ahead = false;
+        if ablk < blk || hc.ahead.sleaf >= 0 {
+            continue;
+        }
+        hc.win.push(hc.ahead);
     }
+    Ok(())
 }
 pub(super) unsafe fn vfy_heap_cb(
     hc: &mut HeapCheckRs<'_>,
@@ -458,7 +447,7 @@ pub(super) unsafe fn vfy_heap_cb(
     isnull: Option<PgRef<'_, c_void>>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cv = &*hc.cv;
+        let cv = hc.cv;
         let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
         let off = tid.ip_posid;
         let key = tid_to_key(blk, off);
@@ -481,8 +470,8 @@ pub(super) unsafe fn vfy_heap_cb(
         let mut row = SiftColRowC::default();
         let values_p = values.map_or(ptr::null_mut(), PgRef::as_ptr);
         let isnull_p = isnull.map_or(ptr::null_mut(), PgRef::as_ptr);
-        let _r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index.as_ptr(), p1: cv.rel, p2: ptr::from_ref(tid).cast_mut(), p3: values_p, p4: isnull_p, p5: &raw mut row, p6: hc.tmp).try_run()?;
-        let heap_rh = vfy_row_hash_impl(&*cv.schema, &row, key, None);
+        let _r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index.as_ptr(), p1: cv.layout()?.cr.as_ptr(), p2: ptr::from_ref(tid).cast_mut(), p3: values_p, p4: isnull_p, p5: &raw mut row, p6: hc.tmp.mcxt().as_ptr()).try_run()?;
+        let heap_rh = vfy_row_hash_impl(cv.layout()?.schema.as_ref(), &row, key, None);
         let diff = if found.strovf { found.rest != heap_rh.rest } else { found.hash != heap_rh.hash };
         if diff {
             let msg = format!("The values of heap tuple ({blk},{off}) differ from the index's.");
@@ -493,24 +482,24 @@ pub(super) unsafe fn vfy_heap_cb(
             return pg_corrupt(cv.index, &msg);
         }
         hc.checked += 1;
-        let _ = crate::pg::mcxt::host_mcxt_reset(hc.tmp);
-        Ok(())
+        hc.tmp.reset()
     }
 }
 pub(super) fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
         let rel = super::pg_callbacks::rel_meta_info(cv.index)?;
         let heap = sift_pg_base::pg::OpenRel::<sift_pg_base::pg::TableRel>::open(
             rel.indrelid,
             sift_pg_base::pg::LockMode::ACCESS_SHARE,
         )?;
         let res = (|| -> Result<(), SiftError> {
-            let tmp = mcxt_create(info.cxt.as_ref(), c"sift_col verify tuple", false)?;
+            let tmp = PgMemCtx::small(info.cxt, c"sift_col verify tuple")?;
             sort_rows(cv)?;
             if cv.nscope_rows > 0 {
-                let _r_rs = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b0: true).try_run()?;
+                let _r_rs =
+                    pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr(), b0: true).try_run()?;
             }
             let mut hc = HeapCheckRs {
                 cv,
@@ -522,7 +511,7 @@ pub(super) fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError>
                 eof: false,
                 checked: 0,
             };
-            let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap.as_ptr(), p1: cv.index.as_ptr(), p2: info.snapshot, p3: (&raw mut hc));
+            let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap.as_ptr(), p1: cv.index.as_ptr(), p2: info.snapshot.as_ptr(), p3: (&raw mut hc));
             r_sc.try_call()
         })();
         drop(heap);
@@ -531,13 +520,13 @@ pub(super) fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError>
 }
 pub(super) fn vfy_cleanup(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
-        let info = read_shell(sh)?;
-        let cv = &mut *info.cv;
+        let mut info = read_shell(sh)?;
+        let cv = info.cv.as_mut();
         keys_end(cv);
-        if !cv.rows.is_null() {
-            let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b1: true);
+        if cv.rows.is_some() {
+            let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr(), b1: true);
             let _ = r.try_call();
-            cv.rows = ptr::null_mut();
+            cv.rows = None;
         }
         Ok(())
     }
@@ -548,23 +537,16 @@ pub(crate) fn run_col_f1_verify(
     heapallindexed: bool,
 ) -> Result<(), SiftError> {
     let mut cv = ColVerifyRs {
-        owner: ptr::null_mut(),
+        owner: None,
         index,
-        rel: ptr::null_mut(),
-        schema: ptr::null(),
-        nscope: 0,
-        ncut: 0,
-        scope_leaf: ptr::null(),
-        scope_cols: ptr::null(),
-        segcx: ptr::null_mut(),
-        batch: ptr::null_mut(),
-        parts: ptr::null_mut(),
-        nparts: 0,
-        keys: ptr::null_mut(),
-        rows: ptr::null_mut(),
-        put: ptr::null_mut(),
-        get: ptr::null_mut(),
-        img: ptr::null_mut(),
+        layout: None,
+        batch: None,
+        parts: &[],
+        keys: None,
+        rows: None,
+        put: None,
+        get: None,
+        img: None,
         nscope_rows: 0,
         ndocs: 0,
         hashes: false,

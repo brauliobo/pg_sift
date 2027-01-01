@@ -23,5 +23,4 @@ pub(super) static TABLE: EngineHost = EngineHost {
     sift_conn_parse: |text| unsafe { decl::sift_conn_parse(text).map(|s| decl::sift_conn_specs_free(s)).err() },
     sift_conn_specs_free: |all| unsafe { decl::sift_conn_specs_free(all.cast()) },
     sift_maint_standby_streams: space_ops::sift_maint_standby_streams,
-    slot_tid: c_prims::scan_off::slot_tid,
 };

@@ -7,9 +7,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{SiftCheck, SiftDirChange, SiftErr, SiftIndexStats, SiftMaintClaim, SiftSpool};
 use sift_abi::pg::NAMEDATALEN;
-use sift_abi::{
-    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgNode, SiftStatus,
-};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgErrorData, PgNode, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::{externs, mcxt_current, server};
 use sift_pg_base::sys;
@@ -61,7 +59,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_alloc_aligned(p0: *mut HostMemCtx, u0: u64, u1: u64, u2: u64) -> *mut u8 => server::MemoryContextAllocAligned(or_cur(p0), u0 as usize, u1 as usize, u2 as c_int).cast();
     pub(crate) sift_crt_pg_strdup(p0: *const c_char) -> *mut c_char => externs::MemoryContextStrdup(mcxt_current(), p0);
     pub(crate) sift_crt_pg_alloc_owner(p0: *mut HostWriteTarget, u0: u64) -> *mut u8 => server::MemoryContextAlloc(externs::sift_r3_host_mcxt_chunk_ctx(p0.cast()), u0 as usize).cast();
-    pub(crate) sift_crt_pg_bms_add(p0: *mut PgBitmapset, u0: u64) -> *mut PgBitmapset => server::bms_add_member(p0, u0 as c_int);
     pub(crate) sift_crt_pg_default_class(u0: u64) -> u32 => sift_pg_sys::pg::GetDefaultOpClass(u0 as u32, BTREE_AM_OID);
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) -> () => step(arg.cast());
     pub(crate) sift_crt_pg_cstring_text(p0: *const c_char) -> usize => server::cstring_to_text_with_len(p0, sift_pg_base::cstr::cstr_bytes(p0).len() as c_int).addr();

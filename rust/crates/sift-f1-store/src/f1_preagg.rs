@@ -14,6 +14,36 @@ use crate::enc::{
     SIFT_COL_FORMAT_SUPER, SIFT_COL_FORMAT_TAGS,
 };
 
+#[derive(Copy, Clone, Debug, Default)]
+pub struct PaggColumn<'a> {
+    pub keys: &'a [i64],
+    pub nulls: Option<&'a [u64]>,
+    pub ovf: Option<&'a [u64]>,
+    pub n: u32,
+    pub ready: bool,
+    pub ranged: bool,
+    pub lo: i64,
+    pub hi: i64,
+}
+impl PaggColumn<'_> {
+    pub fn is_null(&self, i: usize) -> bool {
+        self.nulls.is_some_and(|w| sift_abi::bits::bit_test(w, i))
+    }
+    pub fn is_ovf(&self, i: usize) -> bool {
+        self.ovf.is_some_and(|w| sift_abi::bits::bit_test(w, i))
+    }
+    fn any(&self, words: Option<&[u64]>) -> bool {
+        let Some(words) = words else { return false };
+        let (full, rem) = (self.n as usize / 64, self.n % 64);
+        words[..full].iter().any(|&w| w != 0) || rem != 0 && words[full] & ((1 << rem) - 1) != 0
+    }
+    pub fn has_nulls(&self) -> bool {
+        self.any(self.nulls)
+    }
+    pub fn has_ovf(&self) -> bool {
+        self.any(self.ovf)
+    }
+}
 pub const SIFT_PAGG_MAX_MEAS: usize = 8;
 
 /// Maps a Format 1 column minor to its `COLP` header directory version (`1..=8`).

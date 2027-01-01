@@ -155,7 +155,7 @@ pub(crate) fn sift_rs_maint_overlay_worth(
     spared > 0.0 && scans * (spared * unit + f64::from(n - 1) * SEG_PRICE) >= MAINT_HALF * ROW_PRICE * (rows as f64)
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<18> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
     fold_hooks::sift_col_dv_record_keys as *const (),
     fold_hooks::sift_col_dv_settle_begin as *const (),
     fold_hooks::sift_col_dv_settle_end as *const (),
@@ -164,16 +164,12 @@ pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<18> = sift_pg_base::FnTable
     maintenance_exports::sift_col_dv_fold as *const (),
     maintenance_exports::sift_col_fold_tick as *const (),
     maintenance_exports::sift_col_maint_after_seal as *const (),
-    maintenance_exports::sift_col_merge_segments as *const (),
-    maintenance_exports::sift_col_merge_slice as *const (),
-    maintenance_exports::sift_col_open_index as *const (),
-    maintenance_exports::sift_col_open_inspect as *const (),
+    maintenance_exports::sift_col_scan_note as *const (),
+    ops::sift_rs_maint_worker_step as *const (),
+    ops::sift_rs_col_maint_sql as *const (),
+    maintenance_exports::sift_col_stats as *const (),
     maintenance_exports::sift_col_promote_tick as *const (),
     maintenance_exports::sift_col_reads_flush as *const (),
-    maintenance_exports::sift_col_scan_note as *const (),
-    maintenance_exports::sift_col_stats as *const (),
-    ops::sift_rs_col_maint_sql as *const (),
-    ops::sift_rs_maint_worker_step as *const (),
 ]);
 
 pub use sift_pg_col::settings::{

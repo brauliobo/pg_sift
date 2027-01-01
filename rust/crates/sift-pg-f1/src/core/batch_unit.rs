@@ -132,7 +132,7 @@ fn unit_emit(
                 let s_bytes = if !sdict.look.is_null() {
                     #[cfg(feature = "host-pg")]
                     {
-                        lookup = crate::seg::dict::borrow_lookup(&*sdict.look.cast());
+                        lookup = crate::seg::dict::borrow_lookup(&*sdict.look.cast())?;
                         crate::seg::dict::look_bytes(&mut lookup, key as u32)?
                     }
                     #[cfg(not(feature = "host-pg"))]
@@ -327,7 +327,10 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             let total = if !rows.is_null() { m } else { vr.nrows };
             for i in 0..total {
                 let r = if !rslice.is_empty() { rslice[i as usize] } else { i };
-                if rows.is_null() && !live.is_null() && !bit_test(live, r) {
+                if rows.is_null()
+                    && !live.is_null()
+                    && !bit_test(crate::guard::opt_slice(live, (r as usize >> 6) + 1), r)
+                {
                     continue;
                 }
                 batch_row_begin_inner(dr, keys[r as usize])?;

@@ -2,22 +2,20 @@ use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{sift_host_current_mcxt, sift_r3_mcxt_delete};
 use crate::common::allocset_create;
 use crate::core::SiftColBatchC;
-use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
+use crate::execution_kernels::sift_cache_delete_context;
 use crate::host::sift_cache_adopt_in;
 use crate::leaf::pg;
 use crate::scan::gorder::{MemKey, ctx_slice, gord_mem_text_impl, gorder_cx_impl};
 use crate::scan::{
-    ColGOrdMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, cbatch_dead, cgord_mem_cap, collate_is_c,
-    gkept_fail_hook_try, gkept_register, gkept_stat_bump,
+    ColGOrdMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, cgord_mem_cap, collate_is_c, gkept_fail_hook_try,
+    gkept_register, gkept_stat_bump,
 };
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
-use core::cell::Cell;
-use core::ffi::{c_int, c_void};
+use core::cell::{Cell, RefCell};
+use core::ffi::c_int;
 use core::ptr::{self, NonNull};
-use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice, PgVec, RelFields};
 const GKEPT_N: usize = 8;
@@ -34,7 +32,7 @@ pub struct GOrdKept {
     gleaf: c_int,
     gval: i64,
     collid: u32,
-    g: NonNull<ColGOrdMemC>,
+    g: NonNull<core::cell::RefCell<ColGOrdMemC>>,
     /// The buffered batches the order covers, and how many rows of each.
     covered: Option<(PgSlice<'static, *const SiftColBatchC>, PgSlice<'static, u32>)>,
     nbuilt: u32,
@@ -69,19 +67,10 @@ struct GDirect {
     tok: u64,
     n: c_int,
 }
-static GKEPT_CXT: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
-static GKEPT: [AtomicPtr<GOrdKept>; GKEPT_N] = [
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-    AtomicPtr::new(ptr::null_mut()),
-];
-static GPART: AtomicPtr<GOrdPart> = AtomicPtr::new(ptr::null_mut());
 sift_pg_base::pg_backend_local! {
+    static GKEPT_CXT: Cell<*mut HostMemCtx> = const { Cell::new(ptr::null_mut()) };
+    static GKEPT: [Cell<Option<NonNull<GOrdKept>>>; GKEPT_N] = const { [const { Cell::new(None) }; GKEPT_N] };
+    static GPART: Cell<Option<NonNull<GOrdPart>>> = const { Cell::new(None) };
     static GDIRECT: Cell<GDirect> = const {
         Cell::new(GDirect {
             db: 0,
@@ -94,59 +83,54 @@ sift_pg_base::pg_backend_local! {
     };
 }
 #[inline]
-pub(crate) unsafe fn gord_mem_batch(src: &SiftColSourceC, i: c_int) -> &SiftColBatchC {
-    unsafe {
-        let nmem: c_int = src.nmem;
-        &*if i < nmem { (*src.mem.add(i as usize)).b } else { *src.gb.add((i - nmem) as usize) }
-    }
+pub(crate) fn order_batches(src: &SiftColSourceC) -> impl Iterator<Item = crate::abi::F1BatchView<'_>> {
+    src.mem.iter().map(|m| m.b).chain(src.gb.iter().copied()).map(|batch| {
+        // SAFETY: the source pins all its batches through the order.
+        unsafe { crate::abi::F1BatchView::from_ref(batch.as_ref()) }
+    })
 }
-pub(crate) unsafe fn gord_mem_rows_impl(src: &SiftColSourceC) -> u64 {
-    // SAFETY: the source holds `nmem` and `ngb` batches.
-    (0..src.nmem + src.ngb).map(|i| u64::from(unsafe { gord_mem_batch(src, i) }.nrows)).sum()
+pub(crate) fn gord_mem_rows_impl(src: &SiftColSourceC) -> u64 {
+    order_batches(src).map(|batch| u64::from(batch.raw().nrows)).sum()
 }
 /// Collects the values and the NULL rows of the group `of.gval` past the `covered` rows of each batch, or returns false
 /// when a row cannot be ordered.
-unsafe fn gord_collect(
+fn gord_collect(
     src: &SiftColSourceC,
     of: MemKey,
     covered: Option<&[u32]>,
     values: &mut PgVec<'_, GOrdPairC>,
     nulls: &mut PgVec<'_, u64>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        for i in 0..src.nmem + src.ngb {
-            let bv = crate::abi::F1BatchView::from_ref(gord_mem_batch(src, i));
-            let b = bv.raw();
-            let bcols = bv.cols();
-            let v = &bcols[of.leaf as usize];
-            let tids = bv.tids();
-            let start = covered.map_or(0, |c| c[i as usize]);
-            for r in start..(bv.rows() as u32) {
-                if cbatch_dead(b, r) {
-                    continue;
-                }
-                let kr = tids[r as usize];
-                if v.ovf.get(r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
+    for (i, bv) in order_batches(src).enumerate() {
+        let bcols = bv.cols();
+        let v = &bcols[of.leaf as usize];
+        let tids = bv.tids();
+        let start = covered.map_or(0, |c| c[i]);
+        for r in start..(bv.rows() as u32) {
+            if bv.dead(r) {
+                continue;
+            }
+            let kr = tids[r as usize];
+            if v.ovf.get(r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
+                return Ok(false);
+            }
+            if of.gleaf >= 0 {
+                let gv = &bcols[of.gleaf as usize];
+                if gv.ovf.get(r) {
                     return Ok(false);
                 }
-                if of.gleaf >= 0 {
-                    let gv = &bcols[of.gleaf as usize];
-                    if gv.ovf.get(r) {
-                        return Ok(false);
-                    }
-                    if gv.nulls.get(r) || *gv.key.add(r as usize) != of.gval {
-                        continue;
-                    }
-                }
-                if v.nulls.get(r) {
-                    nulls.push(kr)?;
-                } else {
-                    values.push(GOrdPairC { key: *v.key.add(r as usize), tid: kr })?;
+                if gv.nulls.get(r) || bv.column_keys(of.gleaf as usize)[r as usize] != of.gval {
+                    continue;
                 }
             }
+            if v.nulls.get(r) {
+                nulls.push(kr)?;
+            } else {
+                values.push(GOrdPairC { key: bv.column_keys(of.leaf as usize)[r as usize], tid: kr })?;
+            }
         }
-        Ok(true)
     }
+    Ok(true)
 }
 /// What a kept order remembers of the buffered rows it was built over.
 unsafe fn copy_wbuf_cov_and_tokens(
@@ -155,52 +139,52 @@ unsafe fn copy_wbuf_cov_and_tokens(
     cx: McxtRef<'static>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mems = opt_slice(src.mem, src.nmem as usize);
+        let mems = &src.mem;
         let mut batches = ctx_slice(cx, mems.len(), ptr::null())?;
         let mut rows = ctx_slice(cx, mems.len(), 0)?;
         for (i, mem) in mems.iter().enumerate() {
-            (batches[i], rows[i]) = (mem.b.cast_const(), (*mem.b).nrows);
+            (batches[i], rows[i]) = (mem.b.as_ptr().cast_const(), mem.b.as_ref().nrows);
         }
-        k.tok = Some(cx.copy_slice(opt_slice(src.wtok, src.nwtok.max(0) as usize))?);
+        k.tok = Some(cx.copy_slice(src.wtok.as_deref().unwrap_or_default())?);
         k.covered = Some((batches, rows));
         Ok(())
     }
 }
-unsafe fn gord_mem_num(
-    src: &mut SiftColSourceC,
-    of: MemKey,
-    v: usize,
-    cx: McxtRef<'static>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut values = PgVec::with_capacity_in(cx, gord_mem_rows_impl(src) as usize)?;
-        let mut nulls = PgVec::new_in(cx);
-        if !gord_collect(src, of, None, &mut values, &mut nulls)? {
-            return Ok(false);
-        }
-        nulls.sort_unstable();
-        src.gmem[v] = ColGOrdMemC::build(cx, of, &values, nulls.iter().copied(), None)?.into_raw();
-        Ok(true)
+fn gord_mem_num(src: &SiftColSourceC, of: MemKey, cx: McxtRef<'static>) -> Result<Option<BuiltOrder>, SiftError> {
+    let mut values = PgVec::with_capacity_in(cx, gord_mem_rows_impl(src) as usize)?;
+    let mut nulls = PgVec::new_in(cx);
+    if !gord_collect(src, of, None, &mut values, &mut nulls)? {
+        return Ok(None);
     }
+    nulls.sort_unstable();
+    ColGOrdMemC::build(cx, of, &values, nulls.iter().copied(), None).map(Some)
 }
-/// The kept order in a slot. The caller holds no other borrow of it.
-fn kept_in<'a>(slot: &AtomicPtr<GOrdKept>) -> Option<&'a mut GOrdKept> {
-    // SAFETY: a slot holds a kept order until the drop of its context, which clears the slot first.
-    unsafe { slot.load(Ordering::Relaxed).as_mut() }
+fn kept_matching(matches: impl Fn(&GOrdKept) -> bool) -> Option<usize> {
+    GKEPT.with(|slots| slots.iter().position(|slot| slot.get().is_some_and(|p| matches(unsafe { p.as_ref() }))))
 }
-fn gkept_victim<'a>() -> Option<&'a mut GOrdKept> {
-    GKEPT.iter().filter_map(kept_in).filter(|k| k.refs == 0).min_by_key(|k| k.used)
+fn gkept_victim() -> Option<(usize, u64)> {
+    GKEPT.with(|slots| {
+        slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| {
+                let entry = unsafe { slot.get()?.as_ref() };
+                (entry.refs == 0).then_some((i, entry.used))
+            })
+            .min_by_key(|&(_, used)| used)
+    })
 }
 fn gkept_unslot(k: &GOrdKept) {
-    for slot in &GKEPT {
-        if ptr::eq(slot.load(Ordering::Relaxed), k) {
-            slot.store(ptr::null_mut(), Ordering::Relaxed);
+    GKEPT.with(|slots| {
+        for slot in slots {
+            if slot.get() == Some(NonNull::from(k)) {
+                slot.set(None);
+            }
         }
-    }
+    });
 }
 fn gpart_used() -> u64 {
-    let p = GPART.load(Ordering::Relaxed);
-    if p.is_null() { u64::MAX } else { unsafe { (*p).used } }
+    GPART.with(Cell::get).map_or(u64::MAX, |p| unsafe { p.as_ref().used })
 }
 unsafe fn gkept_drop(k: &mut GOrdKept) {
     gkept_unslot(k);
@@ -212,82 +196,95 @@ unsafe fn gkept_drop(k: &mut GOrdKept) {
     }
 }
 unsafe fn gpart_free() {
-    unsafe {
-        let p = GPART.swap(ptr::null_mut(), Ordering::Relaxed);
-        if !p.is_null() {
-            sift_cache_delete_context((*p).cx);
-        }
+    if let Some(p) = GPART.with(Cell::take) {
+        unsafe { sift_cache_delete_context(p.as_ref().cx) };
     }
 }
 fn gkept_context() -> Result<McxtRef<'static>, SiftError> {
     unsafe {
-        let mut cxt = GKEPT_CXT.load(Ordering::Relaxed);
+        let mut cxt = GKEPT_CXT.with(Cell::get);
         if cxt.is_null() {
             cxt = cache_create_context_try(c"sift cache write buffer orders")?.as_ptr();
-            GKEPT_CXT.store(cxt, Ordering::Relaxed);
+            GKEPT_CXT.with(|slot| slot.set(cxt));
             gkept_register();
         }
         Ok(sift_pg_base::pg::context(cxt))
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_gkept_oldest() -> u64 {
-    gkept_victim().map_or(u64::MAX, |k| k.used).min(gpart_used())
+    gkept_victim().map_or(u64::MAX, |(_, used)| used).min(gpart_used())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut HostMemCtx {
     unsafe {
         let victim = gkept_victim();
-        let p = GPART.load(Ordering::Relaxed);
-        if !p.is_null() && victim.as_ref().is_none_or(|k| (*p).used < k.used) {
-            GPART.store(ptr::null_mut(), Ordering::Relaxed);
+        if let Some(p) = GPART.with(Cell::get)
+            && victim.is_none_or(|(_, used)| p.as_ref().used < used)
+        {
+            GPART.with(Cell::take);
             *evicted = true;
-            return (*p).cx;
+            return p.as_ref().cx;
         }
         *evicted = victim.is_some();
-        let Some(k) = victim else { return ptr::null_mut() };
-        gkept_unslot(k);
+        let Some(mut victim) = victim.and_then(|(i, _)| GKEPT.with(|slots| slots.get(i).and_then(Cell::take))) else {
+            return ptr::null_mut();
+        };
+        let k = victim.as_mut();
         k.kept = false;
         gkept_stat_bump(3);
         if k.refs == 0 { k.cx } else { ptr::null_mut() }
     }
 }
-unsafe extern "C" fn gkept_cb_release(arg: *mut c_void) {
-    unsafe {
-        let k = arg as *mut GOrdKept;
-        (*k).refs -= 1;
-        if (*k).refs == 0 && !(*k).kept {
-            sift_r3_mcxt_delete((*k).cx);
-        }
-    }
+pub(super) type BuiltOrder = sift_pg_base::pg::PgBox<'static, RefCell<ColGOrdMemC>>;
+#[derive(Debug)]
+pub(crate) struct OrderPin {
+    order: NonNull<RefCell<ColGOrdMemC>>,
+    kept: Option<NonNull<GOrdKept>>,
 }
-pub(crate) unsafe fn gkept_use_impl(
-    src: &mut SiftColSourceC,
-    k: &mut GOrdKept,
-) -> Result<NonNull<ColGOrdMemC>, SiftError> {
-    unsafe {
-        let gcx = gorder_cx_impl(src)?;
-        host_result!(sift_host_mcxt_register_cb(gcx.as_ptr(), gkept_cb_release, ptr::from_mut(k).cast()))?;
+impl OrderPin {
+    fn local(order: BuiltOrder) -> Self {
+        Self { order: NonNull::from(order.leak()), kept: None }
+    }
+    fn pin(k: &mut GOrdKept) -> Self {
         k.refs += 1;
         k.used = crate::host::sift_cache_tick();
-        Ok(k.g)
+        Self { order: k.g, kept: Some(NonNull::from(k)) }
+    }
+}
+impl core::ops::Deref for OrderPin {
+    type Target = RefCell<ColGOrdMemC>;
+    fn deref(&self) -> &Self::Target {
+        // SAFETY: the scan owns the local context or pins the cache entry until drop.
+        unsafe { self.order.as_ref() }
+    }
+}
+impl Drop for OrderPin {
+    fn drop(&mut self) {
+        if let Some(mut entry) = self.kept {
+            let k = unsafe { entry.as_mut() };
+            k.refs -= 1;
+            if k.refs == 0 && !k.kept {
+                unsafe { sift_r3_mcxt_delete(k.cx) };
+            }
+        }
     }
 }
 fn gkept_named(src: &SiftColSourceC) -> bool {
-    !src.wtok.is_null() && src.nwtok > 0 && src.nmem > 0 && src.ngb == 0
+    src.wtok.as_ref().is_some_and(|tokens| !tokens.is_empty()) && !src.mem.is_empty() && src.gb.is_empty()
 }
-unsafe fn gkept_find<'a>(src: &SiftColSourceC, of: MemKey, collid: u32) -> Option<&'a mut GOrdKept> {
-    unsafe {
-        if !gkept_named(src) {
-            return None;
-        }
-        let loc = src.storage().locator();
-        let wtok = opt_slice(src.wtok, src.nwtok as usize);
-        GKEPT.iter().filter_map(kept_in).find(|k| {
-            k.free.as_ref().is_none_or(|f| f.is_empty())
-                && (k.db, k.rel, k.leaf, k.gleaf, k.collid) == (loc.db_oid, loc.rel_number, of.leaf, of.gleaf, collid)
-                && (of.gleaf < 0 || k.gval == of.gval)
-                && k.tok.as_deref().is_some_and(|t| t.iter().map(|t| t.serial).eq(wtok.iter().map(|t| t.serial)))
-        })
+fn gkept_find(src: &SiftColSourceC, of: MemKey, collid: u32) -> Option<usize> {
+    if !gkept_named(src) {
+        return None;
     }
+    let loc = src.storage().locator();
+    let wtok = src.wtok.as_deref().unwrap_or_default();
+    kept_matching(|k| {
+        k.free.as_ref().is_none_or(|f| f.is_empty())
+            && (k.db, k.rel, k.leaf, k.gleaf, k.collid) == (loc.db_oid, loc.rel_number, of.leaf, of.gleaf, collid)
+            && (of.gleaf < 0 || k.gval == of.gval)
+            && k.tok.as_deref().is_some_and(|t| t.iter().map(|t| t.serial).eq(wtok.iter().map(|t| t.serial)))
+    })
 }
 unsafe fn gkept_extend_in(
     src: &mut SiftColSourceC,
@@ -295,18 +292,18 @@ unsafe fn gkept_extend_in(
     ncx: McxtRef<'static>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut g = k.g;
-        let g = g.as_mut();
+        let handle = k.g;
+        let g = &mut *handle.as_ref().borrow_mut();
         let Some((batches, rows)) = &k.covered else { return Ok(false) };
         if g.text.is_some() {
             return Ok(false);
         }
-        let mems = opt_slice(src.mem, src.nmem as usize);
+        let mems = &src.mem;
         let mut cov = vec![0u32; mems.len().max(1)];
         let mut fresh = 0u64;
         for (cov, mem) in cov.iter_mut().zip(mems) {
-            let b = &*mem.b;
-            *cov = batches.iter().position(|&was| ptr::eq(was, mem.b)).map_or(0, |j| rows[j]);
+            let b = mem.b.as_ref();
+            *cov = batches.iter().position(|&was| ptr::eq(was, mem.b.as_ptr())).map_or(0, |j| rows[j]);
             if *cov > b.nrows {
                 return Ok(false);
             }
@@ -379,7 +376,7 @@ unsafe fn gkept_extend(src: &mut SiftColSourceC, k: &mut GOrdKept) -> Result<boo
     unsafe {
         let cur = sift_host_current_mcxt();
         let ncx = pg::cache_create_context_in(cur, c"sift cache write buffer order extension".as_ptr())?;
-        let tmp = allocset_create(cur.as_ref(), c"sift write buffer order extension scratch")?;
+        let tmp = allocset_create(cur.as_ref(), c"sift write buffer order extension scratch")?.into_raw();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = gkept_extend_in(src, k, sift_pg_base::pg::context(ncx));
         drop(_old_mcxt);

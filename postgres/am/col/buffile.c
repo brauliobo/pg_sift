@@ -50,9 +50,6 @@ SiftStatus sift_cpg_tuple_form_datum(FunctionCallInfo fcinfo, const Datum *vals,
 		*out = HeapTupleGetDatum(heap_form_tuple(td, (Datum *)vals, (bool *)nulls));
 	); }
 SiftStatus sift_cpg_rel_must_exist(Oid oid, Oid *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_rel_must_exist(oid)); }
-SiftStatus sift_cpg_col_open_index(Oid oid, LOCKMODE mode, Relation *out, SiftErrBuf *err) {
-	CF_TRY(err, *out = sift_col_open_index(oid, mode));
-}
 SiftStatus sift_cpg_maint_lock(Relation rel, bool wait, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		bool got = sift_maint_lock(rel, wait);
 		if (out)
@@ -98,9 +95,9 @@ SiftStatus sift_cpg_tomb_append(Relation rel, SiftTombLog *log, uint64 key, Tran
 }
 SiftStatus sift_cpg_tomb_set_chan(Relation rel, SiftTombLog *log, const SiftTombChan *ch, SiftErrBuf *err) { CF_TRY(err, sift_tomb_set_chan(rel, log, ch)); }
 #define ARENA_NAME "sift_col_wbuf_arena_4"
-#define sift_rs_b3_rollup_counters_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[41])
-#define sift_rs_b3_rollup_queue_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[42])
-#define sift_rs_b3_arena_status_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[38])
+extern SiftStatus sift_rs_b3_rollup_counters_sql(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb);
+extern SiftStatus sift_rs_b3_rollup_queue_sql(FunctionCallInfo fcinfo, SiftErrBuf *eb);
+extern SiftStatus sift_rs_b3_arena_status_sql(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb);
 SiftStatus sift_pg_f1_sort_datum_put(uint64 len, void *rec, void *ts, SiftErrBuf *err) {
 	CF_TRY(err, bytea	   *d = palloc(VARHDRSZ + (Size) len);
 	SET_VARSIZE(d, VARHDRSZ + (Size) len);

@@ -20,12 +20,14 @@ fn stored_codes(codes: &[u32]) -> Vec<u8> {
 }
 
 #[pg_entry(slice(raw, len))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_valid(raw: &[u8]) -> Result<bool, SiftError> {
     Ok(Chunk::parse(raw).is_some())
 }
 
 /// The keys of the values at `rows`, or of all of them. `codes` are read in the place of inline texts.
 #[pg_entry(slice(raw, len), slice(codes, ncodes), slice(rows, nrows), slice(keys, nkeys))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_keys(
     raw: &[u8],
     codes: Option<&[u32]>,
@@ -41,12 +43,14 @@ pub(crate) fn sift_test_chunk_keys(
 }
 
 #[pg_entry(slice(raw, len), slice(codes, ncodes))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_codes(raw: &[u8], entries: u32, codes: &mut [u32]) -> Result<(), SiftError> {
     parse(raw)?.dict_codes_into(&CAbiHost, entries, codes)
 }
 
 /// The number of bytes of the texts. The texts are written when `ends` and `bytes` have room for them.
 #[pg_entry(slice(raw, len), slice(ends, nends), slice(bytes, nbytes))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_texts(raw: &[u8], ends: &mut [u32], bytes: &mut [u8]) -> Result<i64, SiftError> {
     let (from_ends, from_bytes) = parse(raw)?.texts(&CAbiHost)?;
     if let (Some(ends), Some(bytes)) = (ends.get_mut(..from_ends.len()), bytes.get_mut(..from_bytes.len())) {
@@ -57,17 +61,20 @@ pub(crate) fn sift_test_chunk_texts(raw: &[u8], ends: &mut [u32], bytes: &mut [u
 }
 
 #[pg_entry(slice(raw, len), slice(tags, ntags))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_tags(raw: &[u8], tags: &mut [u8]) -> Result<bool, SiftError> {
     Ok(parse(raw)?.tags_into(tags))
 }
 
 #[pg_entry(slice(raw, len), slice(bits, nbits))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_rows_of_tag(raw: &[u8], tag: u32, bits: &mut [u64]) -> Result<(), SiftError> {
     parse(raw)?.rows_of_tag(tag as u8, bits);
     Ok(())
 }
 
 #[pg_entry(slice(raw, len), slice(zone, nzones))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_zone(raw: &[u8], store: u32, zone: &mut [SiftCZoneC]) -> Result<(), SiftError> {
     zone.fill(chunk_zone(&parse(raw)?, store as u8)?);
     Ok(())
@@ -75,19 +82,21 @@ pub(crate) fn sift_test_chunk_zone(raw: &[u8], store: u32, zone: &mut [SiftCZone
 
 /// The dictionary of the inline texts and the code of each row, in `arena`.
 #[pg_entry(slice(raw, len), slice(dict, ndicts), slice(codes, narrays))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_intern(
     raw: &[u8],
     arena: McxtRef<'_>,
-    dict: &mut [*mut SiftCDictC],
-    codes: &mut [*mut u32],
+    dict: &mut [Option<sift_pg_base::pg::borrow::PgRef<'_, SiftCDictC>>],
+    codes: &mut [Option<sift_pg_base::pg::borrow::PgRef<'_, u32>>],
 ) -> Result<(), SiftError> {
     let (interned, of_rows) = intern_texts(&parse(raw)?, arena, None)?;
-    dict.fill(interned);
-    codes.fill(of_rows.as_mut_ptr());
+    dict.fill(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(interned) });
+    codes.fill(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(of_rows.as_mut_ptr()) });
     Ok(())
 }
 
 #[pg_entry(slice(raw, len), slice(codes, ncodes), slice(test, ntests), slice(bits, nbits))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_chunk_select(
     raw: &[u8],
     codes: Option<&[u32]>,
@@ -102,6 +111,7 @@ pub(crate) fn sift_test_chunk_select(
 
 /// Whether the unit has a chunk of the leaf `col`. A chunk that breaks the format is an error.
 #[pg_entry(slice(view, nviews))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_unit_chunk(view: &[SiftCUnitViewC], col: i32) -> Result<bool, SiftError> {
     // SAFETY: the C test passes a parsed view of a whole record.
     Ok(unsafe { unit_chunk(&view[0], col as usize) }?.is_some())
@@ -115,6 +125,7 @@ pub(crate) struct SiftTestBatchColumn {
 }
 
 #[pg_entry(slice(batch, nbatch), slice(out, nout))]
+#[unsafe(no_mangle)]
 pub(crate) fn sift_test_batch_column(
     batch: &[crate::core::SiftColBatchC],
     leaf: i32,

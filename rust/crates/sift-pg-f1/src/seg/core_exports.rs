@@ -1,62 +1,52 @@
 //! Segment core accessors on `Segment` and C-ABI entrypoints.
 use crate::abi::bm::{SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
-use crate::bm25::SiftSegEntry;
-use crate::core::unit_read::{sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
-use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
+use crate::core::SIFT_SB_PAGES;
+use crate::core::unit_view::UnitView;
 use crate::host::sift_cdict_retire;
 use crate::seg::core::{
-    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit_view, full_unit_view, sift_r3_live_dirty_scan,
-    sift_r3_live_ndead, sift_r3_sr_read_ranges, unit_head_span,
+    SiftSrRangeC, cseg_unit, sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges, unit_head_span,
 };
+use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
-use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::store::ops::{Directory, try_dir_read};
 use crate::store::types::CSiftSegEntry;
-use core::ptr;
+#[cfg(feature = "testing")]
+use crate::{
+    bm25::SiftSegEntry,
+    core::SiftCUnitViewC,
+    seg::{SiftColSegmentC, core::cseg_unit_view},
+};
+#[cfg(feature = "testing")]
+use sift_abi::HostMemCtx;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
-/* ---------- FFI entrypoints ---------- */
-pub unsafe extern "C" fn sift_rs_cseg_open(
+#[cfg(feature = "testing")]
+pub unsafe fn with_test_segment(
     index: &HostRel,
-    entry: *const SiftSegEntry,
+    entry: &SiftSegEntry,
     mcxt: &HostMemCtx,
-    out: *mut *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let p = cseg_open_impl(&*index, &*entry, sift_pg_base::pg::context(mcxt.as_ptr()))?;
-            *out = ptr::from_ref(p.record()).cast_mut();
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe extern "C" fn sift_rs_cseg_close(seg: *mut SiftColSegmentC, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || cseg_close_impl(Segment::from_ref(&*seg));
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
+    run: &mut dyn FnMut(&SiftColSegmentC) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    crate::seg::core::with_segment(index, entry, mcxt, |segment| run(segment.record()))
 }
 pub(crate) fn cseg_unit_plan(
     seg: Segment<'_>,
     u: u32,
-    v: &SiftCUnitViewC,
+    v: &crate::core::unit_view::UnitView<'_>,
     want: &[u8],
     next: u32,
 ) -> Result<u64, SiftError> {
     let ncols = seg.columns().len();
     let base = seg.section(SIFT_SEC_POSTINGS).off + seg.units()[u as usize].off;
     let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
-    // SAFETY: `v.chunk_off` and `v.chunk_len` hold `ncols` entries for a parsed unit view.
-    let (coff_sl, clen_sl) = unsafe { (opt_slice(v.chunk_off, ncols), opt_slice(v.chunk_len, ncols)) };
-    for (col, &clen) in clen_sl.iter().enumerate() {
-        if want[col] != 0 && clen > 0 {
-            ranges.push(SiftSrRangeC { off: base + u64::from(coff_sl[col]), len: u64::from(clen) });
+    for (col, &wanted) in want.iter().enumerate() {
+        if wanted != 0 {
+            let (off, len) = v.chunk_span(col)?;
+            if len > 0 {
+                ranges.push(SiftSrRangeC { off: base + u64::from(off), len: u64::from(len) });
+            }
         }
     }
     if next != u32::MAX {
@@ -67,21 +57,9 @@ pub(crate) fn cseg_unit_plan(
     // SAFETY: `seg` is an open segment and `ranges` is valid.
     unsafe { sift_r3_sr_read_ranges(seg, &ranges) }
 }
-pub unsafe extern "C" fn sift_rs_cseg_unit_view(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    v: *mut SiftCUnitViewC,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let ok = cseg_unit_view(Segment::from_ref(&*seg), u, &mut *v)?;
-            *out = ok;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
+#[cfg(feature = "testing")]
+pub unsafe fn sift_rs_cseg_unit_view(seg: &SiftColSegmentC, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
+    cseg_unit_view(unsafe { Segment::from_ref(seg) }, u, v)
 }
 pub(crate) fn sift_cseg_dir_units(entries: &[CSiftSegEntry]) -> u64 {
     let mut imm = Vec::with_capacity(entries.len());
@@ -168,32 +146,18 @@ pub(crate) fn page_rows(
     u: u32,
     blk: u32,
 ) -> Result<Option<(u32, [u64; SIFT_OFFMASK_WORDS])>, SiftError> {
-    let mut v = SiftCUnitViewC::default();
-    if !cseg_unit_view(seg, u, &mut v)? {
+    let Some(mut view) = UnitView::open_segment(seg, u)? else {
         let id = seg.units()[u as usize].id;
         return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
-    }
-    let pg = blk % (SIFT_SB_PAGES as u32);
-    // SAFETY: `v.rowstart` holds `v.npages + 1` entries for a parsed unit view.
-    let rs = unsafe { opt_slice(v.rowstart, v.npages as usize + 1) };
-    for p in 0..v.npages {
-        if u32::from(v.page[p as usize]) == pg {
-            let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
-            // SAFETY: `v` is a parsed unit view and `offmask` holds `SIFT_OFFMASK_WORDS` words.
-            unsafe { host_result!(sift_rs_cunit_page_offmask(&raw mut v, p, offmask.as_mut_ptr()))? };
-            return Ok(Some((rs[p as usize], offmask)));
-        }
-    }
-    Ok(None)
+    };
+    view.page_rows(blk % SIFT_SB_PAGES as u32)
 }
 pub(crate) fn unit_keys(seg: Segment<'_>, u: u32, keys: &mut [u64]) -> Result<(), SiftError> {
-    let mut v = SiftCUnitViewC::default();
     let r = &seg.units()[u as usize];
-    let _record = full_unit_view(seg, u, &mut v)?;
-    if r.nrows as usize > keys.len() {
-        return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
-    }
-    // SAFETY: `v` is parsed and `keys` has room for `r.nrows` keys.
-    unsafe { host_result!(sift_rs_cunit_keys(&raw mut v, r.id, keys.as_mut_ptr()))? };
-    Ok(())
+    let record = cseg_unit(seg, u)?;
+    let mut view = record
+        .view()
+        .filter(|v| v.nrows() == r.nrows && keys.len() >= r.nrows as usize)
+        .ok_or_else(|| seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)))?;
+    view.keys(r.id, &mut keys[..r.nrows as usize])
 }

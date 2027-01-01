@@ -685,8 +685,6 @@ extern void sift_test_hold(int64 key);
 extern int	sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask);
 extern void sift_vis_stream_begin(SiftVis *v, SiftVisNext next, void *arg, bool whole);
 extern void sift_vis_stream_end(SiftVis *v);
-typedef bool (*SiftTidTest) (void *arg, ItemPointer tid);
-extern int	sift_vis_filter_mask(BlockNumber blk, uint64 *offmask, SiftTidTest test, void *arg);
 extern bool sift_vis_fetch(SiftVis *v, ItemPointer tid, TupleTableSlot *slot);
 #ifndef MAX_GENERIC_XLOG_PAGES
 #define MAX_GENERIC_XLOG_PAGES	4

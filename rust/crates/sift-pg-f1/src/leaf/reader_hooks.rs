@@ -120,7 +120,7 @@ pub(crate) unsafe fn shape_test_try(
     let def = ptr::from_ref(def).cast();
     pg::run(|err| unsafe {
         let (typid, op, t) = (u64::from(typid), i64::from(op), ptr::from_mut(t).cast());
-        pg::raw::col_shape_test(def, typid, op, d as u64, mcxt.as_ptr(), t, err)
+        pg::raw::col_shape_test(def, typid, op, d as u64, mcxt, t, err)
     })
 }
 pub(crate) unsafe fn shape_apply_try(
@@ -214,7 +214,7 @@ pub(crate) unsafe fn col_scan_note_try(
 ) -> Result<(), SiftError> {
     let settings = unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) };
     if settings.8 && settings.9 {
-        pg::run(|err| unsafe { pg::raw::scans_note(index.as_ptr().cast(), core::ptr::from_mut(cs).cast(), err) })?;
+        unsafe { pg::scans_note(index, core::ptr::from_mut(cs).cast()) }?;
     }
     Ok(())
 }

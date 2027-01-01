@@ -196,6 +196,10 @@ fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftC
         unit_parse_chunks(raw, len, schema, vr, chunks, pos)
     }
 }
+#[cfg(feature = "host-pg")]
+pub(crate) fn unit_parse(raw: &[u8], schema: &SiftColSchema, vr: &mut SiftCUnitViewC) -> bool {
+    unit_parse_inner(raw, raw.len() as u32, schema, vr, true)
+}
 pub unsafe extern "C" fn sift_cunit_parse(
     rec: *const u8,
     len: u32,
@@ -227,6 +231,15 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
     };
     unit_parse_inner(unsafe { opt_slice(rec, avail as usize) }, len, sr, vr, false)
 }
+pub(crate) unsafe fn unit_chunk_span(view: &SiftCUnitViewC, col: usize) -> Result<(u32, u32), SiftError> {
+    let schema = unsafe { view.schema.as_ref() }.ok_or_else(|| SiftError::invariant("unit has no column directory"))?;
+    if col >= schema.ncols() || view.chunk_off.is_null() || view.chunk_len.is_null() {
+        return Err(SiftError::corrupt_data(format!("invalid unit directory for leaf {col}")));
+    }
+    // SAFETY: the parsed directory has one pair per schema column.
+    Ok(unsafe { (*view.chunk_off.add(col), *view.chunk_len.add(col)) })
+}
+
 /// The chunk of the leaf `col`, or `None` when the unit has none.
 ///
 /// # Safety
@@ -234,8 +247,7 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
 pub(crate) unsafe fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option<Chunk<'u>>, SiftError> {
     // SAFETY: a parsed view has the offset and the length of each leaf, inside its record.
     let raw = unsafe {
-        let ncols = (*view.schema).ncols();
-        let (at, len) = (opt_slice(view.chunk_off, ncols)[col], opt_slice(view.chunk_len, ncols)[col]);
+        let (at, len) = unit_chunk_span(view, col)?;
         if len == 0 {
             return Ok(None);
         }

@@ -32,6 +32,7 @@ pub fn sift_rs_test_scope_expand_emit(
     }
     Ok(())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_scope_entries(
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: *mut HostRel,
@@ -222,16 +223,18 @@ pub fn sift_rs_test_scope_price_sql(
         Ok(())
     }
 }
+unsafe extern "C" {
+    fn sift_cpg_f1t_pred_text_cb(
+        rel: u32,
+        pred_p: *mut c_void,
+        isnull: *mut bool,
+        out: *mut usize,
+        eb: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
 pub fn sift_rs_test_scope_legs_emit(
     rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
     legs: &[SiftScopeLegC],
-    pred_text_cb: unsafe extern "C" fn(
-        rel: u32,
-        pred: *mut c_void,
-        isnull: *mut bool,
-        out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
 ) -> Result<(), SiftError> {
     // SAFETY: the callback reads the predicate of a live leg and writes the two places it is given.
     unsafe {
@@ -247,13 +250,13 @@ pub fn sift_rs_test_scope_legs_emit(
             vals[2] = att_datum(l.rel, l.member)?;
             vals[3] = att_datum(l.rel, l.key)?;
             vals[4] = l.btree as usize;
-            (host_result!(pred_text_cb(l.rel, l.pred.cast(), &mut nulls[5], &mut vals[5])))?;
+            (host_result!(sift_cpg_f1t_pred_text_cb(l.rel, l.pred.cast(), &mut nulls[5], &mut vals[5])))?;
             if joined {
                 vals[6] = l.via_rel as usize;
                 vals[7] = att_datum(l.via_rel, l.via_join)?;
                 vals[8] = att_datum(l.via_rel, l.via_member)?;
                 vals[9] = l.via_btree as usize;
-                (sift_pg_base::host_result!(pred_text_cb(
+                (sift_pg_base::host_result!(sift_cpg_f1t_pred_text_cb(
                     l.via_rel,
                     l.via_pred.cast(),
                     &mut nulls[10],
@@ -273,8 +276,8 @@ pub fn sift_rs_test_i64_contains(members: &[i64], fk: i64) -> bool {
     members.binary_search(&fk).is_ok()
 }
 #[derive(Debug)]
-pub struct SiftRsTestTakeOrGenTupleArgs {
-    pub fcinfo: *mut sift_abi::HostCallInfo,
+pub struct SiftRsTestTakeOrGenTupleArgs<'a> {
+    pub fcinfo: &'a sift_abi::HostCallInfo,
     pub mode: c_int,
     pub a_i64: i64,
     pub b_u64: u64,
@@ -282,7 +285,7 @@ pub struct SiftRsTestTakeOrGenTupleArgs {
     pub b_f64: f64,
     pub flag: bool,
     pub why: c_int,
-    pub out: *mut usize,
+    pub out: &'a mut usize,
 }
 pub unsafe fn sift_rs_test_take_or_gen_tuple(
     SiftRsTestTakeOrGenTupleArgs {
@@ -295,7 +298,7 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
         flag,
         why,
         out,
-    }: SiftRsTestTakeOrGenTupleArgs,
+    }: SiftRsTestTakeOrGenTupleArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut vals = [0usize; 3];
@@ -320,6 +323,6 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
             }
             _ => {}
         }
-        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(&*fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut *out))
+        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))
     }
 }

@@ -60,14 +60,6 @@ typedef struct B3ArenaHead {
 	slock_t		mutex;
 	ConditionVariable rebuilt;
 } B3ArenaHead;
-typedef struct PieceArg {
-	const ItemPointerData *tid;
-	uint16		flags;
-	const char *payload;
-	Size		len;
-	const WbufKey *key;
-	bool		spans;
-} PieceArg;
 typedef struct B3RefFetchEnv {
 	MemoryContext tmp, old, rowcxt;
 	Relation	heap;
@@ -79,19 +71,19 @@ typedef struct B3RefFetchEnv {
 	IndexFetchTableData *fetch;
 	BlockNumber nblocks;
 } B3RefFetchEnv;
-#define sift_rs_b3_cb_u64 ((uint64 (*)(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b)) sift_vtbl_f1_host_pg[39])
-#define sift_rs_b3_cb_void ((void (*)(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b)) sift_vtbl_f1_host_pg[40])
+extern uint64 sift_rs_b3_cb_u64(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b);
+extern void sift_rs_b3_cb_void(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b);
 extern uint64 sift_rs_f1_wbuf_lookup_cache_oldest(void *ctx);
 extern bool sift_rs_f1_wbuf_lookup_cache_evict(void *ctx);
 extern uint64 sift_rs_f1_wbuf_sets_cache_oldest(void *ctx);
 extern bool sift_rs_f1_wbuf_sets_cache_evict(void *ctx);
 extern void sift_rs_f1_arena_rebuild_release_cb(void);
-#define sift_rs_rollup_tx_body ((SiftStatus (*)(const void *req, const char **name_slot, void *rcx, uint64 *gen_out, bool *ok_out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[78])
-#define sift_rs_f1_next ((SiftStatus (*)(SiftAggSource *, SiftAggBatch *, bool *, SiftErrBuf *)) sift_vtbl_f1_host_pg[56])
-#define sift_rs_f1_open ((SiftStatus (*)(EState *, const SiftAggInput *, const SiftAggVexpr *, bool, SiftAggSource **, SiftErrBuf *)) sift_vtbl_f1_host_pg[57])
-#define sift_rs_f1_source_open ((SiftStatus (*)(MemoryContext, Snapshot, const SiftAggInput *, const SiftAggVexpr *, const SiftF1Scan *, SiftAggSource **, SiftErrBuf *)) sift_vtbl_f1_host_pg[68])
-#define sift_b3_f1_granules ((void (*)(SiftAggSource *, SiftAggGranCounts *)) sift_vtbl_f1_host_pg[2])
-#define sift_b3_f1_close ((void (*)(SiftAggSource *)) sift_vtbl_f1_host_pg[1])
+extern SiftStatus sift_rs_rollup_tx_body(const void *req, const char **name_slot, void *rcx, uint64 *gen_out, bool *ok_out, SiftErrBuf *eb);
+extern SiftStatus sift_rs_f1_next(SiftAggSource *, SiftAggBatch *, bool *, SiftErrBuf *);
+extern SiftStatus sift_rs_f1_open(EState *, const SiftAggInput *, const SiftAggVexpr *, bool, SiftAggSource **, SiftErrBuf *);
+extern SiftStatus sift_rs_f1_source_open(MemoryContext, Snapshot, const SiftAggInput *, const SiftAggVexpr *, const SiftF1Scan *, SiftAggSource **, SiftErrBuf *);
+extern void sift_b3_f1_granules(SiftAggSource *, SiftAggGranCounts *);
+extern void sift_b3_f1_close(SiftAggSource *);
 extern bool sift_b3_f1_owns_rel(Oid, bool), sift_b3_f1_schema(Oid, bool, SiftStoreSchema *),
 	sift_b3_f1_stats(Oid, bool, SiftStoreStats *), sift_b3_f1_leaf_holds(Oid, bool, int, int),
 	sift_f1_src_fetch(SiftAggSource *, uint64, const AttrNumber *, int, Datum *, bool *);
@@ -114,7 +106,6 @@ static bool gkept_cb_evict(void *ctx pg_attribute_unused()) {
 static const SiftCacheKind r3_gkept_kind = {.name = "col_wbuf_orders", .oldest = gkept_cb_oldest, .evict_one = gkept_cb_evict};
 static const SiftCacheKind wbuf_lookup_kind = {.name = "col_wbuf_lookup", .oldest = sift_rs_f1_wbuf_lookup_cache_oldest, .evict_one = sift_rs_f1_wbuf_lookup_cache_evict};
 static const SiftCacheKind wbuf_sets_kind = {.name = "col_wbuf_batches", .oldest = sift_rs_f1_wbuf_sets_cache_oldest, .evict_one = sift_rs_f1_wbuf_sets_cache_evict};
-static const SiftColDvUnit *dv_unit_cb(SiftColDv *base, const SiftColSegment *seg, uint32 u) { return (const SiftColDvUnit *) (uintptr_t) sift_rs_b3_cb_u64(2, base, (void *) seg, NULL, u, 0); }
 static void vis_sb_mask(void *arg, uint32 sb, uint64 *pm) { sift_vis_sb_mask(arg, sb, pm); }
 static int vis_filter_page(void *arg, BlockNumber blk, uint64 *om) { return sift_vis_filter_page(arg, blk, om); }
 static void vis_stream(void *arg, BlockNumber (*next) (void *), void *nextarg, bool whole) { next ? sift_vis_stream_begin(arg, next, nextarg, whole) : sift_vis_stream_end(arg); }
@@ -139,10 +130,8 @@ static void worker_exit_cb(int code, Datum arg) { sift_rs_b3_cb_void(4, NULL, NU
 static void or_ovf_cb(SiftMetaPageData *m, SiftDirectoryData *d, Page e, void *arg) { sift_rs_b3_cb_void(6, d, arg, NULL, 0, 0); }
 static void set_ref_cb(SiftMetaPageData *m, SiftDirectoryData *d, Page e, void *arg) { sift_rs_b3_cb_void(7, d, arg, NULL, 0, 0); }
 static void fill_piece_cb(Page cp, Page np, Page hp, void *arg) {
-	PieceArg   *a = arg;
-	wbuf_put_piece(cp, a->tid, a->flags, a->payload, a->len, a->key);
-	if (a->spans)
-		SiftLaneHead(cp)->flags |= SIFT_WBUFPAGE_SPANS;
+	wbuf_put_piece(cp, arg, 1);
+	SiftLaneHead(cp)->flags |= SIFT_WBUFPAGE_SPANS;
 }
 static bool has_rows_cb(Relation index, const SiftSegEntry *entry) { return sift_rs_b3_cb_u64(8, index, (void *) entry, NULL, 1, 0) != 0; }
 static bool quarter_unit_cb(Relation index, const SiftSegEntry *entry) { return sift_rs_b3_cb_u64(8, index, (void *) entry, NULL, 0, 0) != 0; }
@@ -357,7 +346,7 @@ SiftStatus sift_pg_f1_parallel_context(void *args, bool flag, SiftErrBuf *err) {
 	SiftSrcFoldArgs fa = {.spec = a[0], .group = a[1], .stats = a[5], .star = a[6], .host = a[2], .is_table = flag, .quals = a[3], .estate = a[4]};
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 zone scan");
 	SiftF1Scan	scan = sift_f1_spec_scan(a[8], a[0]);
-	F1Open		o = {.cx = cx, .snap = a[7], .scan = &scan, .cube = nc == NULL ? sift_f1_range_count_begin(&fa, &scan, cx, sift_f1_dict_count_begin(&fa, &scan, cx, sift_f1_ktab_begin(&fa, cx, sift_f1_cube_begin(&fa, &scan, cx)))) : NULL};
+	F1Open		o = {.cx = cx, .snap = a[7], .scan = &scan, .cube = nc == NULL ? sift_f1_sinks_begin(&fa, &scan, cx) : NULL};
 	SiftSrcFold *f = sift_srcfold_new(&fa, sift_mem_allocset_create(cx, "sift f1 zone fold"));
 	const struct SiftTidBridge *bridge = NULL;
 	if (nc == NULL)
@@ -577,7 +566,6 @@ SiftStatus sift_pg_f1_scope_relation_index(int64 hop, void *heap, void *idx, voi
 	*out_result = (*out_ptr = rel, *out_num = a, *out_num2 = b, bt));
 }
 SiftStatus sift_pg_f1_keymap_transient(void *ps, int64 num, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_keymap_transient(ps, (AttrNumber) num)); }
-SiftStatus sift_pg_f1_reader_keymap_release(bool flag, void *ps, SiftErrBuf *err) { CF_TRY(err, flag ? sift_keymap_release(ps) : sift_keymap_hold(ps)); }
 SiftStatus sift_pg_f1_scope_specs(void *ptr, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_scope_specs(ptr)); }
 SiftStatus sift_pg_f1_quarantine_net(void *ptr, uint64 meta_flags, SiftErrBuf *err) { CF_TRY(err, sift_quarantine_net(ptr, (uint32) meta_flags)); }
 SiftStatus sift_pg_f1_cache_create_context(void *name, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cache_create_context(name)); }
@@ -602,29 +590,17 @@ SiftStatus sift_pg_f1_cache_invalidate_relcache_by_relid(uint64 value, SiftErrBu
 }
 SiftStatus sift_pg_f1_lane_update(void *ptr, void *ptr2, SiftErrBuf *err) { CF_TRY(err, sift_dir_update(ptr, &(SiftDirChange){.fn = or_ovf_cb, .arg = ptr2, .extra = InvalidBuffer})); }
 SiftStatus sift_pg_f1_lane_publish(void *ptr, void *ptr2, SiftErrBuf *err) { CF_TRY(err, sift_dir_update(ptr, &(SiftDirChange){.fn = set_ref_cb, .arg = ptr2, .extra = InvalidBuffer})); }
-SiftStatus sift_pg_f1_page_edit_begin(int64 cur_buf, uint64 hs, bool flag, void *ptr, void *ptr2, void *payloads, void *ptr3, void *ptr4, int64 num, bool has_keys, void *ptr5, uint64 *out_value, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_page_edit_begin(Relation index, Buffer buf, Size hs, const void *pieces, Size count, BlockNumber *tail, SiftErrBuf *err) {
 	CF_TRY(err, SiftPageEdit ed;
-	Buffer		buf = (Buffer) cur_buf;
-	sift_page_edit_begin(&ed, buf, SIFT_PAGE_DATA_OFFSET + (Size) hs);
-	if (flag) {
-		const ItemPointerData *tids = ptr;
-		const uint16 *flags = ptr2;
-		const char *const *pays = payloads;
-		const Size *lens = ptr3;
-		const WbufKey *keys = ptr4;
-		for (int i = 0; i < (int) num; i++)
-		wbuf_put_piece(ed.page, &tids[i], flags[i], pays[i], lens[i], has_keys ? &keys[i] : NULL);
-	} else {
-		PieceArg   *pa = ptr;
-		wbuf_put_piece(ed.page, pa->tid, pa->flags, pa->payload, pa->len, pa->key);
-	}
-	sift_page_edit_end(ptr5, &ed, 1), *out_value = BufferGetBlockNumber(buf);
+	sift_page_edit_begin(&ed, buf, SIFT_PAGE_DATA_OFFSET + hs);
+	wbuf_put_piece(ed.page, pieces, count);
+	sift_page_edit_end(index, &ed, 1), *tail = BufferGetBlockNumber(buf);
 	UnlockReleaseBuffer(buf));
 }
-SiftStatus sift_pg_f1_lane_grow(void *ptr, uint64 hr, uint64 value, int64 lane, int64 cur_buf, uint64 hs, uint64 limit, bool place, void *pa, uint64 *out_result, bool *out_flag, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_lane_grow(void *ptr, uint64 hr, uint64 value, int64 lane, int64 cur_buf, uint64 hs, uint64 limit, bool place, const void *pa, uint64 *out_result, bool *out_flag, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		bool		crossed = false;
-		Buffer		cur = sift_lane_grow(ptr, hr, (BlockNumber) value, (int) lane, (Buffer) cur_buf, (Size) hs, (uint32) limit, place ? fill_piece_cb : NULL, pa, &crossed);
+		Buffer		cur = sift_lane_grow(ptr, hr, (BlockNumber) value, (int) lane, (Buffer) cur_buf, (Size) hs, (uint32) limit, place ? fill_piece_cb : NULL, (void *) pa, &crossed);
 #ifdef SIFT_TESTING
 		if (sift_cwbuf_fail_grow > 0 && --sift_cwbuf_fail_grow == 0)
 		elog(ERROR, "sift_col write buffer: injected failure after a page link"); /* check-errors: allow */
@@ -645,19 +621,17 @@ SiftStatus sift_pg_f1_lane_read_locked(void *ptr, uint64 blk, uint64 seg_gen, vo
 	memcpy(page_copy, BufferGetPage(buf), BLCKSZ), *out_value = PageGetLSN(BufferGetPage(buf));
 	UnlockReleaseBuffer(buf));
 }
-SiftStatus sift_pg_f1_fetch_begin(void *ptr, void *env, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, Relation index = ptr;
-	B3RefFetchEnv *e = env;
-		   *e = (B3RefFetchEnv){.tmp = AllocSetContextCreate(CurrentMemoryContext, "sift col write buffer refs",
-															 ALLOCSET_DEFAULT_SIZES)};
-		   *out_result =
-			   (e->old = MemoryContextSwitchTo(e->tmp),
-				e->rowcxt = sift_mem_allocset_create(e->tmp, "sift col write buffer ref row"),
+SiftStatus sift_pg_f1_fetch_begin(Relation index, B3RefFetchEnv **env, const SiftColSchema **schema, SiftErrBuf *err) {
+	CF_TRY(err, MemoryContext tmp = AllocSetContextCreate(CurrentMemoryContext, "sift col write buffer refs", ALLOCSET_DEFAULT_SIZES);
+	B3RefFetchEnv *e = MemoryContextAllocZero(tmp, sizeof(*e));
+	e->tmp = tmp, e->old = MemoryContextSwitchTo(tmp);
+	*env = e;
+	*schema = (e->rowcxt = sift_mem_allocset_create(e->tmp, "sift col write buffer ref row"),
 				e->heap = table_open(index->rd_index->indrelid, AccessShareLock),
 				e->rel = sift_col_rel_private(index, e->tmp), e->info = BuildIndexInfo(index),
 				e->estate = CreateExecutorState(), e->ec = GetPerTupleExprContext(e->estate),
 				e->slot = table_slot_create(e->heap, NULL), e->fetch = sift_table_index_fetch_begin(e->heap),
-				e->nblocks = RelationGetNumberOfBlocks(e->heap), (uint64) (uintptr_t) e->rel->schema));
+				e->nblocks = RelationGetNumberOfBlocks(e->heap), e->rel->schema));
 }
 SiftStatus sift_pg_f1_fetch_tuple(void *env, void *ptr, uint64 value, void *row, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, B3RefFetchEnv *e = env;
@@ -723,7 +697,6 @@ void sift_pg_f1_isolation_flags(uint64 *out_result, bool *out_no_heapfree, bool 
 #endif
 	*out_result = IsolationIsSerializable();
 }
-void sift_pg_f1_c_dvec_open_try(void **out_result) { *out_result = (void *) dv_unit_cb; }
 void sift_pg_f1_vis(void *vis, void *visibility) { *(SiftColVisibility *) visibility = (SiftColVisibility){vis_sb_mask, vis_filter_page, vis_counters, vis, vis_stream}; }
 void sift_pg_f1_rollup_shared_ptr(void **out_result) { *out_result = (void *) rollup_shared; }
 void sift_pg_f1_rollup_test_flags(void *ptr, uint64 *out_result, int64 *out_panic_flag, int64 *out_sleep_ms) {

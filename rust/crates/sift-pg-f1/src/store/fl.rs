@@ -6,7 +6,7 @@ use sift_abi::bytes::{PageBytes, put_u32_at, put_u64_at, u32_at};
 use sift_pg_base::pg_leaf;
 pub(crate) fn try_freelist_walk<F>(index: &HostRel, metabuf: i32, mut visit: F) -> Result<(), SiftError>
 where
-    F: FnMut(u32, &[CSiftFreeExtent]) -> Result<bool, SiftError>,
+    F: FnMut(u32, &[u8], &[CSiftFreeExtent]) -> Result<bool, SiftError>,
 {
     let (hwm, mut blk) = f1c_meta_hwm_head(metabuf);
     let mut hops = 0u32;
@@ -46,7 +46,7 @@ where
                 return try_raise_store_corrupt(index, &msg);
             }
         }
-        let cont = visit(blk, exts)?;
+        let cont = visit(blk, fl, exts)?;
         drop(guard);
         if !cont {
             break;
@@ -56,12 +56,12 @@ where
     }
     Ok(())
 }
-pub fn freelist_walk_rs<F>(index: &HostRel, visit: F) -> Result<(), SiftError>
+pub fn freelist_walk_rs<F>(index: &HostRel, mut visit: F) -> Result<(), SiftError>
 where
     F: FnMut(u32, &[CSiftFreeExtent]) -> Result<bool, SiftError>,
 {
     let mb = try_lock_meta(index, PG_BUF_SHARE as i32)?;
-    try_freelist_walk(index, mb.buf, visit)
+    try_freelist_walk(index, mb.buf, |blk, _, exts| visit(blk, exts))
 }
 #[inline]
 pub fn store_removable_rs(index: &HostRel, xid: u64) -> bool {
@@ -118,7 +118,7 @@ pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<Fre
 /* ---- `sift_f1c_*` compatibility ops ---- */
 pub(crate) fn f1c_meta_hwm_head(metabuf: i32) -> (u32, u32) {
     unsafe {
-        let m = buf_page_info(metabuf).page.add(SIFT_PAGE_DATA_OFFSET);
+        let m = buf_page_info(metabuf).pinned_bytes().as_ptr().add(SIFT_PAGE_DATA_OFFSET);
         let hwm = ptr::read_unaligned(m.add(SIFT_META_OFF_HWM).cast::<u32>());
         let fl_head = ptr::read_unaligned(m.add(SIFT_META_OFF_FL_HEAD).cast::<u32>());
         (hwm, fl_head)
@@ -127,7 +127,7 @@ pub(crate) fn f1c_meta_hwm_head(metabuf: i32) -> (u32, u32) {
 pub(crate) fn f1c_lock_meta_rs(index: &HostRel, mode: i32) -> Result<(i32, u32, u32), SiftError> {
     let b = try_lock_meta(index, mode)?;
     let (hwm, fl_head) = f1c_meta_hwm_head(b.buf);
-    Ok((b.into_raw().0, hwm, fl_head))
+    Ok((b.into_buffer(), hwm, fl_head))
 }
 pub(crate) fn f1c_apply_free_page(
     meta: &mut PageBytes,
@@ -185,7 +185,7 @@ pub(crate) fn f1c_extend_rs(
         let rel = index.as_ptr();
         let (first, _) = f1c_meta_hwm_head(metabuf);
         let ea = pg_leaf!(StoreWal; p0: rel, n0: 6, n1: first + n).try_run()?;
-        let guard = LockedBuf::new(ea.i0 as i32, core::ptr::null_mut());
+        let guard = LockedBuf::new(ea.i0 as i32);
         let mut update = PendingUpdate::start(index)?;
         let mp = try_xlog_register(&mut update.wal, metabuf, 0)?;
         let offset = SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_HWM;
@@ -193,6 +193,6 @@ pub(crate) fn f1c_extend_rs(
         let bp = try_xlog_register(&mut update.wal, guard.buf, GENERIC_XLOG_FULL_IMAGE as i64)?;
         page_init(bp, ptype, generation, 0);
         update.finish()?;
-        Ok((first, guard.into_raw().0))
+        Ok((first, guard.into_buffer()))
     }
 }

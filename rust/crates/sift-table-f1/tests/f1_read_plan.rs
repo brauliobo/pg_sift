@@ -66,3 +66,28 @@ fn wide_dictionary_reuses_codes_and_stops_at_its_limit() {
     assert!(dict.intern(b"more", "c").is_err());
     assert_eq!(dict.intern(b"abc", "c").unwrap(), 0);
 }
+
+#[test]
+fn earliest_ready_part_wins_ties() {
+    use sift_table_f1::core_gscan_engine::reader_pick_min_sb_part;
+    for parts in [vec![], vec![None], vec![None, Some(9), Some(0), Some(0)], vec![Some(u32::MAX), None]] {
+        let expected = parts.iter().flatten().min().and_then(|sb| parts.iter().position(|p| p.as_ref() == Some(sb)));
+        assert_eq!(reader_pick_min_sb_part(parts.into_iter()), expected);
+    }
+}
+#[test]
+fn page_filter_visits_only_selected_offsets_and_propagates_errors() {
+    use sift_table_f1::read_plan::filter_offsets;
+    let mut mask = [0u64; sift_abi::format::SIFT_OFFMASK_WORDS];
+    mask[0] = 1 | (1 << 63);
+    mask[1] = 3;
+    let mut seen = Vec::new();
+    let left = filter_offsets(&mut mask, |off| {
+        seen.push(off);
+        Ok::<_, ()>(off % 2 == 0)
+    });
+    assert_eq!(seen, [1, 64, 65, 66]);
+    assert_eq!(left, Ok(2));
+    assert_eq!(&mask[..2], &[1 << 63, 2]);
+    assert_eq!(filter_offsets(&mut mask, |off| Err(off)), Err(64));
+}

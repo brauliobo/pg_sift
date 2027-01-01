@@ -4,10 +4,10 @@ use crate::pagg::types::{
     SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_MEAS,
     SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, cal_type_inner,
 };
-use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
-use crate::table::col::runs::resolve_leaf_list_c;
-use crate::table::host_helpers::cstr_bytes;
-use core::ffi::{CStr, c_char};
+use crate::table::col::api::{SiftColDef, def_needs_wide};
+#[cfg(feature = "host-pg")]
+use crate::table::col::runs::parse_leaf_list;
+use core::ffi::CStr;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
@@ -53,27 +53,23 @@ pub fn sift_cpagg_auto_list(opt: Option<&CStr>) -> (&CStr, bool) {
     }
     (CStr::from_bytes_with_nul(text).unwrap_or_default(), is_auto)
 }
-pub unsafe extern "C" fn sift_cpagg_leaf_list(
-    opt: *const c_char,
-    s: *const SiftColSchema,
-    names: *const *const c_char,
-    leaf: *mut bool,
-    ok: Option<unsafe extern "C" fn(*const SiftColSchema, *const SiftColDef) -> bool>,
-    bad: *const c_char,
-) -> *const c_char {
-    unsafe {
-        resolve_leaf_list_c(
-            cstr_bytes(opt),
-            s.as_ref(),
-            names,
-            leaf,
-            |sc, def| match ok {
-                Some(f) => f(sc, def),
-                None => true,
-            },
-            bad,
-        )
-    }
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_cpagg_leaf_list(
+    opt: &[u8],
+    sc: &crate::table::col::api::SiftColSchema,
+    names: crate::pagg::opt_parse::ColNames<'_>,
+    leaf: &mut [bool],
+    ok: unsafe fn(&SiftColDef) -> bool,
+    bad: &CStr,
+) -> Result<(), String> {
+    parse_leaf_list(opt, |name| {
+        let c = names.position(name.as_bytes()).ok_or_else(|| format!("\"{name}\" is not a column of the index"))?;
+        if !unsafe { ok(&sc.cols()[c]) } {
+            return Err(bad.to_string_lossy().into_owned());
+        }
+        leaf[c] = true;
+        Ok(())
+    })
 }
 fn default_meas(s: F1SchemaView<'_>, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_MEAS]) -> u8 {
     let cols = s.cols();

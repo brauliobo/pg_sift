@@ -1,6 +1,6 @@
 use crate::col::api::{SiftColDef, SiftColSchema, def_has_kinds};
 use crate::col::ktab::{SIFT_COL_MAX_COLS, SiftCPaggSpecHeadC};
-use crate::col::runs::{SiftCPaggColC, cpagg_dim_ok, resolve_auto_leaf_list_c};
+use crate::col::runs::{PaggColumn, cpagg_dim_ok, resolve_auto_leaf_list_c};
 use crate::host_helpers::{host_limit, si_append};
 use core::ffi::c_char;
 use core::ptr;
@@ -63,12 +63,6 @@ pub(super) fn bloom_has(s: &SetSummary<'_>, key: i64) -> bool {
         }
     }
     true
-}
-#[inline]
-pub unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    let word_idx = (i / 64) as usize;
-    let slice = unsafe { sift_pg_base::guard::opt_slice(bits, word_idx + 1) };
-    slice.get(word_idx).is_some_and(|&w| ((w >> (i % 64)) & 1) != 0)
 }
 #[inline]
 const fn offset_width(span: u64) -> u8 {
@@ -204,12 +198,10 @@ pub unsafe fn sift_cset_keys_parse(
         err
     }
 }
-pub unsafe fn sift_cset_keys(col: &SiftCPaggColC, keys: &mut Vec<i64>) {
+pub fn sift_cset_keys(col: &PaggColumn<'_>, keys: &mut Vec<i64>) {
     keys.clear();
-    unsafe {
-        let all = sift_pg_base::guard::opt_slice(col.key, col.n as usize).iter().zip(0..);
-        keys.extend(all.filter(|&(_, i)| !bit_test(col.nulls, i) && !bit_test(col.ovf, i)).map(|(&k, _)| k));
-    }
+    let all = col.keys.iter().zip(0..);
+    keys.extend(all.filter(|&(_, i)| !col.is_null(i as usize) && !col.is_ovf(i as usize)).map(|(&k, _)| k));
     keys.sort_unstable();
     keys.dedup();
 }
@@ -295,41 +287,39 @@ pub fn sift_cset_build_filter(ks: &[i64], max_bytes: usize) -> Option<Vec<u8>> {
     buf.extend_from_slice(&filter);
     Some(buf)
 }
-fn distinct_offsets(c: &SiftCPaggColC, lo: i64, cap: u64) -> Option<Vec<u64>> {
-    unsafe {
-        let mut size = 16usize;
-        while (size as u64) < cap.saturating_mul(2).saturating_add(2) {
-            size *= 2;
-        }
-        let mut slot = vec![0u64; size];
-        let (mut n, mask) = (0u64, size - 1);
-        for i in 0..c.n {
-            if bit_test(c.nulls, i) || bit_test(c.ovf, i) {
-                continue;
-            }
-            let k = *c.key.add(i as usize);
-            let d = (k as u64).wrapping_sub(lo as u64).wrapping_add(1);
-            let mut h = ((sift_fib64(d) >> 32) as usize) & mask;
-            while slot[h] != 0 && slot[h] != d {
-                h = (h + 1) & mask;
-            }
-            if slot[h] == 0 {
-                slot[h] = d;
-                n += 1;
-                if n > cap {
-                    return None;
-                }
-            }
-        }
-        let mut out = Vec::with_capacity(n as usize);
-        for &v in &slot {
-            if v != 0 {
-                out.push(v - 1);
-            }
-        }
-        out.sort_unstable();
-        Some(out)
+fn distinct_offsets(c: &PaggColumn<'_>, lo: i64, cap: u64) -> Option<Vec<u64>> {
+    let mut size = 16usize;
+    while (size as u64) < cap.saturating_mul(2).saturating_add(2) {
+        size *= 2;
     }
+    let mut slot = vec![0u64; size];
+    let (mut n, mask) = (0u64, size - 1);
+    for i in 0..c.n {
+        if c.is_null(i as usize) || c.is_ovf(i as usize) {
+            continue;
+        }
+        let k = c.keys[i as usize];
+        let d = (k as u64).wrapping_sub(lo as u64).wrapping_add(1);
+        let mut h = ((sift_fib64(d) >> 32) as usize) & mask;
+        while slot[h] != 0 && slot[h] != d {
+            h = (h + 1) & mask;
+        }
+        if slot[h] == 0 {
+            slot[h] = d;
+            n += 1;
+            if n > cap {
+                return None;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n as usize);
+    for &v in &slot {
+        if v != 0 {
+            out.push(v - 1);
+        }
+    }
+    out.sort_unstable();
+    Some(out)
 }
 fn encode_list(w: u8, base: i64, off: &[u64]) -> Vec<u8> {
     let mut buf = Vec::with_capacity(SIFT_CSET_HDR + off.len() * usize::from(w));
@@ -376,7 +366,8 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
     Some(buf)
 }
 pub unsafe extern "C" fn sift_rs_cset_build_pres(
-    c: *const SiftCPaggColC,
+    keys: *const i64,
+    n: u32,
     max_bytes: usize,
     out: *mut sift_pg_sys::pg::StringInfoData,
     built: *mut bool,
@@ -384,7 +375,13 @@ pub unsafe extern "C" fn sift_rs_cset_build_pres(
 ) -> SiftStatus {
     unsafe {
         let run = || {
-            let set = c.as_ref().and_then(|col| sift_cset_build_pres(col, max_bytes));
+            let col = PaggColumn {
+                keys: sift_pg_base::guard::opt_slice(keys, n as usize),
+                n,
+                ready: true,
+                ..Default::default()
+            };
+            let set = sift_cset_build_pres(&col, max_bytes);
             si_append(out, set.as_deref().unwrap_or_default())?;
             sift_pg_base::guard::write_opt(built, set.is_some());
             Ok(())
@@ -392,75 +389,73 @@ pub unsafe extern "C" fn sift_rs_cset_build_pres(
         sift_pg_base::guard::run_ffi(err, run)
     }
 }
-pub unsafe fn sift_cset_build_pres(cr: &SiftCPaggColC, max_bytes: usize) -> Option<Vec<u8>> {
-    unsafe {
-        let mut lo = i64::MAX;
-        let mut hi = i64::MIN;
-        let mut nd = 0u64;
-        for i in 0..cr.n {
-            if bit_test(cr.nulls, i) || bit_test(cr.ovf, i) {
-                continue;
-            }
-            let k = *cr.key.add(i as usize);
-            lo = lo.min(k);
-            hi = hi.max(k);
-            nd += 1;
+pub fn sift_cset_build_pres(cr: &PaggColumn<'_>, max_bytes: usize) -> Option<Vec<u8>> {
+    let mut lo = i64::MAX;
+    let mut hi = i64::MIN;
+    let mut nd = 0u64;
+    for i in 0..cr.n {
+        if cr.is_null(i as usize) || cr.is_ovf(i as usize) {
+            continue;
         }
-        if nd == 0 {
-            return None;
-        }
-        let base = lo & !63i64;
-        let nwords = ((hi as u64).wrapping_sub(base as u64) / 64) + 1;
-        let w = offset_width((hi as u64).wrapping_sub(lo as u64));
-        let bitmap_fits = (nwords as usize).saturating_mul(8).saturating_add(SIFT_CSET_HDR) <= max_bytes;
-        if !bitmap_fits {
-            let cap = if max_bytes > SIFT_CSET_HDR { ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64 } else { 0 };
-            if cap > 0 {
-                if let Some(off) = distinct_offsets(cr, lo, cap) {
-                    return Some(encode_list(w, lo, &off));
-                }
+        let k = cr.keys[i as usize];
+        lo = lo.min(k);
+        hi = hi.max(k);
+        nd += 1;
+    }
+    if nd == 0 {
+        return None;
+    }
+    let base = lo & !63i64;
+    let nwords = ((hi as u64).wrapping_sub(base as u64) / 64) + 1;
+    let w = offset_width((hi as u64).wrapping_sub(lo as u64));
+    let bitmap_fits = (nwords as usize).saturating_mul(8).saturating_add(SIFT_CSET_HDR) <= max_bytes;
+    if !bitmap_fits {
+        let cap = if max_bytes > SIFT_CSET_HDR { ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64 } else { 0 };
+        if cap > 0 {
+            if let Some(off) = distinct_offsets(cr, lo, cap) {
+                return Some(encode_list(w, lo, &off));
             }
-            if max_bytes > SIFT_CSET_HDR {
-                if let Some(off) = distinct_offsets(cr, lo, u64::from(cr.n))
-                    && let Some(buf) = encode_runs(lo, &off, max_bytes)
-                {
-                    return Some(buf);
-                }
-            }
-            return None;
         }
-        let mut bits = vec![0u64; nwords as usize];
-        for i in 0..cr.n {
-            if bit_test(cr.nulls, i) || bit_test(cr.ovf, i) {
-                continue;
+        if max_bytes > SIFT_CSET_HDR {
+            if let Some(off) = distinct_offsets(cr, lo, u64::from(cr.n))
+                && let Some(buf) = encode_runs(lo, &off, max_bytes)
+            {
+                return Some(buf);
             }
-            let k = *cr.key.add(i as usize);
-            let d = (k as u64).wrapping_sub(base as u64);
-            bits[(d / 64) as usize] |= 1u64 << (d % 64);
         }
-        let mut pop = 0u64;
+        return None;
+    }
+    let mut bits = vec![0u64; nwords as usize];
+    for i in 0..cr.n {
+        if cr.is_null(i as usize) || cr.is_ovf(i as usize) {
+            continue;
+        }
+        let k = cr.keys[i as usize];
+        let d = (k as u64).wrapping_sub(base as u64);
+        bits[(d / 64) as usize] |= 1u64 << (d % 64);
+    }
+    let mut pop = 0u64;
+    for &word in &bits {
+        pop += u64::from(word.count_ones());
+    }
+    if pop * u64::from(w) < nwords * 8 {
+        let mut off = Vec::with_capacity(pop as usize);
+        let delta = (base as u64).wrapping_sub(lo as u64);
+        for (x, &word) in bits.iter().enumerate() {
+            let mut m = word;
+            while m != 0 {
+                let b = m.trailing_zeros();
+                off.push(delta.wrapping_add((x as u64) * 64 + u64::from(b)));
+                m &= m - 1;
+            }
+        }
+        Some(encode_list(w, lo, &off))
+    } else {
+        let mut buf = Vec::with_capacity(SIFT_CSET_HDR + bits.len() * 8);
+        push_head(&mut buf, SIFT_CSET_PRES, 0, pop as u32, base as u64);
         for &word in &bits {
-            pop += u64::from(word.count_ones());
+            buf.extend_from_slice(&word.to_le_bytes());
         }
-        if pop * u64::from(w) < nwords * 8 {
-            let mut off = Vec::with_capacity(pop as usize);
-            let delta = (base as u64).wrapping_sub(lo as u64);
-            for (x, &word) in bits.iter().enumerate() {
-                let mut m = word;
-                while m != 0 {
-                    let b = m.trailing_zeros();
-                    off.push(delta.wrapping_add((x as u64) * 64 + u64::from(b)));
-                    m &= m - 1;
-                }
-            }
-            Some(encode_list(w, lo, &off))
-        } else {
-            let mut buf = Vec::with_capacity(SIFT_CSET_HDR + bits.len() * 8);
-            push_head(&mut buf, SIFT_CSET_PRES, 0, pop as u32, base as u64);
-            for &word in &bits {
-                buf.extend_from_slice(&word.to_le_bytes());
-            }
-            Some(buf)
-        }
+        Some(buf)
     }
 }

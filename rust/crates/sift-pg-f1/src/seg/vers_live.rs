@@ -9,8 +9,7 @@ use crate::seg::dict_exports::{DictPeekResult, dict_peek_or_look};
 use crate::seg::segment::Segment;
 use crate::seg::{
     BOFF_WIN, DICT_BLOCK, DICT_BLOCK_HEAD, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC, KeptBlock,
-    LOOK_KEEP, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_r3_keystore_close,
-    sift_r3_keystore_string,
+    LOOK_KEEP, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_r3_keystore_string,
 };
 use crate::table::col::dict::SiftCDictC;
 use core::ffi::c_int;
@@ -191,16 +190,16 @@ pub(crate) fn dict_ref_load<'cx>(
     plain_dict(mcxt, col, head[1], |d_off| {
         // SAFETY: the header identifies the keystore epoch and d_off covers all keys and the end offset.
         unsafe {
-            let ks = &mut *crate::ks::run::sift_rs_ks_open_epoch(
+            let ks = crate::ks::run::sift_rs_ks_open_epoch(
                 head[3],
                 crate::abi::consts::ACCESS_SHARE_LOCK,
                 u64::from(head[4]),
             )?;
             let mut all: Vec<u8> = Vec::new();
-            let read_res = (|| -> Result<(), SiftError> {
+            ks.read(|store| {
                 for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
                     let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
-                    let key = sift_r3_keystore_string(ks, code)?;
+                    let key = sift_r3_keystore_string(store, code)?;
                     if (all.len() as u64) + key.len() as u64 > MAX_ALLOC_SIZE as u64 {
                         return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                     }
@@ -208,10 +207,7 @@ pub(crate) fn dict_ref_load<'cx>(
                     all.extend_from_slice(key);
                 }
                 Ok(())
-            })();
-            let close_res = sift_r3_keystore_close(Some(ks));
-            read_res?;
-            close_res?;
+            })?;
             d_off[head[1] as usize] = all.len() as u32;
             Ok((all.len() as u64, move |data: &mut [u8]| {
                 data.copy_from_slice(&all);
@@ -343,5 +339,5 @@ pub(crate) fn look_block(l: &mut DictLookC<'_>, b: u32) -> Result<(), SiftError>
     Ok(())
 }
 pub(crate) fn dict_inplace(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
-    Ok(matches!(dict_peek_or_look(seg, col)?, DictPeekResult::Look(Some(look)) if borrow_lookup(look).blocked))
+    Ok(matches!(dict_peek_or_look(seg, col)?, DictPeekResult::Look(Some(look)) if borrow_lookup(look)?.blocked))
 }

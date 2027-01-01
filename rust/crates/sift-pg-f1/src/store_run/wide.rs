@@ -27,7 +27,7 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         let new_cap = n.max(1024);
         let cap = new_cap as usize;
         w.codes = alloc_typed_in::<u32>(w.cxt, cap, false)?;
-        w.isnull = pg_alloc(w.cxt.as_ref(), cap, 8, false)?.cast();
+        w.isnull = pg_alloc(w.cxt.as_ref(), cap, 8, false)?.into_raw().cast();
         w.cap = new_cap;
         Ok(())
     }
@@ -52,7 +52,7 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
             w.off = alloc_typed_in::<u32>(w.cxt, dcap + 1, false)?;
             w.key = alloc_typed_in::<u64>(w.cxt, dcap * 3, false)?;
             w.bcap = 4096;
-            w.bytes = pg_alloc(w.cxt.as_ref(), w.bcap, 8, false)?.cast();
+            w.bytes = pg_alloc(w.cxt.as_ref(), w.bcap, 8, false)?.into_raw().cast();
         }
         *w.off = 0;
         Ok(())
@@ -91,8 +91,28 @@ unsafe fn add_entry(w: &mut SiftSrcWideC, k: [u64; 3], at: u32, bytes: &[u8]) ->
             let key_bytes = dcap
                 .checked_mul(3 * size_of::<u64>())
                 .ok_or_else(|| SiftError::oom("wide store key buffer overflow", ""))?;
-            w.off = pg_realloc(w.off.cast(), off_bytes)?.cast();
-            w.key = pg_realloc(w.key.cast(), key_bytes)?.cast();
+            w.off = pg_realloc(
+                sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                    w.off.cast::<core::mem::MaybeUninit<u32>>(),
+                    w.dcap as usize + 1,
+                ))
+                .ok_or_else(|| SiftError::invariant("missing wide column allocation"))?,
+                off_bytes,
+            )?
+            .into_raw()
+            .cast::<u8>()
+            .cast();
+            w.key = pg_realloc(
+                sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                    w.key.cast::<core::mem::MaybeUninit<u64>>(),
+                    3 * w.dcap as usize,
+                ))
+                .ok_or_else(|| SiftError::invariant("missing wide column allocation"))?,
+                key_bytes,
+            )?
+            .into_raw()
+            .cast::<u8>()
+            .cast();
             w.dcap = new_dcap;
         }
         let need_bytes = w
@@ -106,7 +126,17 @@ unsafe fn add_entry(w: &mut SiftSrcWideC, k: [u64; 3], at: u32, bytes: &[u8]) ->
                 new_bcap =
                     new_bcap.checked_mul(2).ok_or_else(|| SiftError::oom("wide store byte capacity overflow", ""))?;
             }
-            w.bytes = pg_realloc(w.bytes.cast(), new_bcap)?.cast();
+            w.bytes = pg_realloc(
+                sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                    w.bytes.cast::<core::mem::MaybeUninit<u8>>(),
+                    w.bcap,
+                ))
+                .ok_or_else(|| SiftError::invariant("missing wide column allocation"))?,
+                new_bcap,
+            )?
+            .into_raw()
+            .cast::<u8>()
+            .cast();
             w.bcap = new_bcap;
         }
         let dst = (w.bytes as *mut u8).add(w.blen);
@@ -186,13 +216,15 @@ pub(crate) unsafe fn srcwide_build_impl(
             w.cxt = sift_host_current_mcxt();
         }
         if image && w.txt.is_null() {
-            w.txt = pg_alloc(w.cxt.as_ref(), SIFT_NIMG_TEXT_MAX, 8, false)?.cast();
+            w.txt = pg_alloc(w.cxt.as_ref(), SIFT_NIMG_TEXT_MAX, 8, false)?.into_raw().cast();
         }
         rows_room(w, n)?;
         wide_reset(w, n)?;
         w.n = n;
         w.has_null = false;
         let nu = n as usize;
+        let nulls = opt_slice(lanes[0].nulls, sift_abi::bits::mask_words(nu));
+        let overflow = opt_slice(lanes[0].ovf, sift_abi::bits::mask_words(nu));
         let lane0_codes = opt_slice(lanes[0].codes, nu);
         let lane0_i = opt_slice(lanes[0].i, nu);
         let lane1_i = if lanes.len() > 1 { opt_slice(lanes[1].i, nu) } else { &[] };
@@ -200,8 +232,8 @@ pub(crate) unsafe fn srcwide_build_impl(
         let mut scratch = vec![0u8; SIFT_NIMG_TEXT_MAX + 64];
         for i in 0..nu {
             let mut k = [0u64; 3];
-            let isnull = crate::common::bit_test(lanes[0].nulls, i as u32);
-            let nan = isnull && !opaque && crate::common::bit_test(lanes[0].ovf, i as u32);
+            let isnull = crate::common::bit_test(nulls, i as u32);
+            let nan = isnull && !opaque && crate::common::bit_test(overflow, i as u32);
             let row_null = isnull && !nan;
             opt_slice_mut(w.isnull, nu)[i] = u8::from(row_null);
             if row_null {

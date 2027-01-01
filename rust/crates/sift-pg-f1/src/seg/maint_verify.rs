@@ -31,13 +31,11 @@ use crate::seg::zone_prune::{leaf_zone, verify_lst};
 use crate::seg::{SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, seg_corrupt};
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use crate::table::col::ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
-use crate::table::col::runs::SiftCPaggColC;
+use crate::table::col::runs::PaggColumn;
 use crate::table::views::CDictView;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 #[derive(Default, Clone)]
 struct DictCounts {
     entries: u32,
@@ -82,12 +80,14 @@ unsafe fn verify_unit(
             }
         }
         let mut group_elems = [0u64; SIFT_COL_MAX_COLS];
-        let mut pcol: Vec<SiftCPaggColC> = vec![FromZeros::new_zeroed(); ncols];
-        let mut masks = Vec::with_capacity(ncols);
+        let mut pcol: Vec<PaggColumn<'_>> = vec![PaggColumn::default(); ncols];
+        let mut masks = vec![(None, None); ncols];
         let mut kept_vals: Vec<Vec<i64>> = vec![Vec::new(); ncols];
         let mut kept_nulls: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let fmt = s.entry.format;
-        for (c, def) in sc_cols.iter().enumerate() {
+        for (c, (((def, values), nulls), bits)) in
+            sc_cols.iter().zip(&mut kept_vals).zip(&mut kept_nulls).zip(&mut masks).enumerate()
+        {
             let expected_n = if def.parent < 0 { u64::from(r.nrows) } else { group_elems[def.parent as usize] };
             let Some(ch) = unit_chunk(&v, c)? else {
                 let z = leaf_zone(s, c as i32, u)?;
@@ -98,16 +98,16 @@ unsafe fn verify_unit(
                     )));
                 }
                 let words = (expected_n as usize).div_ceil(64);
-                kept_vals[c] = vec![0i64; (expected_n as usize) + SIFT_COL_PAD / 8];
+                *values = vec![0i64; (expected_n as usize) + SIFT_COL_PAD / 8];
                 let mut nl = vec![u64::MAX; words];
                 if !expected_n.is_multiple_of(64) && words > 0 {
                     nl[words - 1] = (1u64 << (expected_n % 64)) - 1;
                 }
-                kept_nulls[c] = nl;
-                pcol[c] = SiftCPaggColC {
-                    key: kept_vals[c].as_ptr(),
-                    nulls: kept_nulls[c].as_ptr(),
-                    ovf: ptr::null(),
+                *nulls = nl;
+                pcol[c] = PaggColumn {
+                    keys: &values[..expected_n as usize],
+                    nulls: Some(nulls),
+                    ovf: None,
                     n: expected_n as u32,
                     ready: true,
                     ranged: false,
@@ -149,11 +149,11 @@ unsafe fn verify_unit(
                 group_elems[c] = computed.sum_i as u64;
             }
             let ready = def.store != SIFT_COLS_VAR && ch.enc != SIFT_COLENC_ISTR;
-            let bits = (stored_bits(ch.nulls), stored_bits(ch.ovf));
-            let pc = SiftCPaggColC {
-                key: vals.as_ptr(),
-                nulls: bits.0.as_deref().map_or(ptr::null(), <[u64]>::as_ptr),
-                ovf: bits.1.as_deref().map_or(ptr::null(), <[u64]>::as_ptr),
+            *bits = (stored_bits(ch.nulls), stored_bits(ch.ovf));
+            let pc = PaggColumn {
+                keys: &vals[..ch.n as usize],
+                nulls: bits.0.as_deref(),
+                ovf: bits.1.as_deref(),
                 n: ch.n,
                 ready,
                 ranged: false,
@@ -204,13 +204,20 @@ unsafe fn verify_unit(
                     r.id
                 )));
             }
-            masks.push(bits);
-            pcol[c] = pc;
-            if need[c] || def.kind == SIFT_COLK_GROUP || kt.is_some() {
-                kept_vals[c] = vals;
+            let keys = if need[c] || def.kind == SIFT_COLK_GROUP || kt.is_some() {
+                *values = vals;
+                &values[..ch.n as usize]
             } else {
-                pcol[c].key = ptr::null();
-            }
+                &[]
+            };
+            pcol[c] = PaggColumn {
+                keys,
+                n: ch.n,
+                nulls: bits.0.as_deref(),
+                ovf: bits.1.as_deref(),
+                ready,
+                ..Default::default()
+            };
         }
         if let Some(kt) = kt {
             sift_ktab_add(kt, &pcol, r.nrows)?;
@@ -233,7 +240,7 @@ unsafe fn verify_unit(
                 if own[gu].is_empty() {
                     let mut o = vec![0u32; (r.nrows as usize) + 1];
                     for i in 0..(r.nrows as usize) {
-                        o[i + 1] = o[i] + (kept_vals[gu][i] as u32);
+                        o[i + 1] = o[i] + (pcol[gu].keys[i] as u32);
                     }
                     own[gu] = o;
                 }

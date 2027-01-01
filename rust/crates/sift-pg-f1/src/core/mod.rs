@@ -40,13 +40,16 @@ pub mod order_bound;
 pub(crate) mod rowpack;
 #[cfg(feature = "host-pg")]
 pub(crate) mod rows;
-pub mod spool;
+#[cfg(feature = "host-pg")]
+pub(crate) mod spool;
 pub mod src_zone;
 pub mod store_card;
 pub mod tbl_cost;
 pub mod unit;
 pub mod unit_find;
 pub mod unit_read;
+#[cfg(feature = "host-pg")]
+pub(crate) mod unit_view;
 pub mod ver;
 pub mod wide;
 pub mod xstamp;
@@ -84,16 +87,6 @@ pub struct SiftCKeyedWalkC {
     pub last: u32,
 }
 sift_pg_base::from_zeros!(SiftCKeyedWalkC);
-/// C-ABI mirror of `SiftAddrIdx` in `src/col/f1/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAddrIdxC {
-    pub keys: *const u64,
-    pub n: u32,
-    pub blk0: u32,
-    pub blk1: u32,
-    pub first: *const u32,
-}
 #[inline]
 pub(crate) const fn words_of(n: u32) -> usize {
     (n as usize).div_ceil(64)

@@ -2,7 +2,7 @@ pub use crate::core::order_bound::SiftBoundC;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::format::SIFT_BOUND_COMPS;
-use sift_f1_store::wire::SiftBound;
+use sift_abi::range::{SiftBound, SiftKeyRange, SiftRange};
 pub use sift_pg_col::host::types::{SiftKeyRangeC, SiftRangeC};
 use std::sync::Mutex;
 const MADE_N: usize = 8;
@@ -105,7 +105,7 @@ pub fn sift_rs_f1_maint_tick_due(index_oid: u32, now_us: i64, naptime_us: i64) -
 pub fn sift_rs_f1_key_range_build(
     cuts: &[c_int],
     mut leaf_keys: impl FnMut(c_int) -> Option<(i64, i64, bool)>,
-) -> (SiftKeyRangeC, bool) {
+) -> (SiftKeyRange, bool) {
     let ncut_u = cuts.len();
     let lim = ncut_u.min(SIFT_BOUND_COMPS);
     let mut eq = SiftBound::empty();
@@ -130,9 +130,9 @@ pub fn sift_rs_f1_key_range_build(
                 let _ = upto.push_i64(hi);
             }
             let hi_bound = upto.prefix_next().unwrap_or_else(SiftBound::empty);
-            return (SiftKeyRangeC { keys: SiftRangeC { lo: from.into(), hi: hi_bound.into() }, shared }, true);
+            return (SiftKeyRange { keys: SiftRange { lo: from, hi: hi_bound }, shared }, true);
         }
     }
     let hi_bound = eq.prefix_next().unwrap_or_else(SiftBound::empty);
-    (SiftKeyRangeC { keys: SiftRangeC { lo: eq.into(), hi: hi_bound.into() }, shared }, bounded)
+    (SiftKeyRange { keys: SiftRange { lo: eq, hi: hi_bound }, shared }, bounded)
 }

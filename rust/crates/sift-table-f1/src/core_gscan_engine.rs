@@ -132,16 +132,9 @@ pub const fn gscan_win_bounds(pos: u32, win_rows: u32, unit_nrows: u32) -> (u32,
     (lo, n)
 }
 
-/// Picks the part with minimum superblock among `have` parts (`tbl_next` in `gscan_reader_pg.c`).
 #[must_use]
-pub fn reader_pick_min_sb_part(have: &[bool], sbs: &[u32]) -> Option<usize> {
-    let mut best: Option<(usize, u32)> = None;
-    for (k, (&h, &sb)) in have.iter().zip(sbs.iter()).enumerate() {
-        if h && best.is_none_or(|(_, bsb)| sb < bsb) {
-            best = Some((k, sb));
-        }
-    }
-    best.map(|(k, _)| k)
+pub fn reader_pick_min_sb_part(parts: impl Iterator<Item = Option<u32>>) -> Option<usize> {
+    parts.enumerate().filter_map(|(i, sb)| sb.map(|sb| (i, sb))).min_by_key(|&(_, sb)| sb).map(|(i, _)| i)
 }
 
 /// Builds `GroupSrc.leaf[0..=natts]` and `exc` from schema column descriptors (`src_map`).

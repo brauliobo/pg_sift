@@ -11,49 +11,39 @@ const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
 use crate::dml::leaf::t1_xact_wait_try as sift_t1_xact_wait_try;
-use sift_abi::ffi::CItemPointerData;
 pub use sift_f1_store::dml_scan_reader_abi_types::{
     BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg,
 };
-pub(crate) fn sift_rs_f1_scan_resolve_ordinal(
-    segs: &[CSiftTblScanSeg],
-    nseg: i32,
+pub(super) fn resolve_ordinal<'a>(
+    segs: &'a [CSiftTblScanSeg],
     c: &mut CSiftTblCursor,
     ordinal: u32,
-    seg_idx_out: &mut i32,
-    page_idx_out: &mut u32,
-) -> bool {
-    if nseg <= 0 || segs.is_empty() {
-        return false;
+) -> Option<(&'a CSiftTblScanSeg, u32)> {
+    if segs.is_empty() {
+        return None;
     }
-    let seg_slice = segs;
     c.comparisons += 2;
-    loop {
-        if ordinal >= c.first || c.index <= 0 {
+    for seg in segs.get(..c.index as usize)?.iter().rev() {
+        if ordinal >= c.first {
             break;
         }
         c.index -= 1;
-        c.first = c.first.wrapping_sub(seg_slice[c.index as usize].npages as u32);
+        c.first = c.first.wrapping_sub(u32::from(seg.npages));
         c.transitions += 1;
         c.comparisons += 1;
     }
-    while (c.index as usize) < seg_slice.len() && ordinal >= c.first + seg_slice[c.index as usize].npages as u32 {
-        c.first += seg_slice[c.index as usize].npages as u32;
+    for seg in &segs[c.index as usize..] {
+        if ordinal < c.first + u32::from(seg.npages) {
+            return Some((seg, ordinal - c.first));
+        }
+        c.first += u32::from(seg.npages);
         c.index += 1;
         c.transitions += 1;
         c.comparisons += 1;
     }
-    if c.index < 0 || (c.index as usize) >= seg_slice.len() {
-        return false;
-    }
-    *seg_idx_out = c.index;
-    *page_idx_out = ordinal - c.first;
-    true
+    None
 }
-pub(crate) fn sift_rs_f1_scan_find_vblock_seg(segs: &[CSiftTblScanSeg], nseg: i32, vblock: u32) -> i32 {
-    if nseg <= 0 || segs.is_empty() {
-        return -1;
-    }
+pub(super) fn find_vblock(segs: &[CSiftTblScanSeg], vblock: u32) -> Option<&CSiftTblScanSeg> {
     let vb = vblock as u64;
     segs.binary_search_by(|seg| {
         if vb < seg.vbase {
@@ -64,48 +54,31 @@ pub(crate) fn sift_rs_f1_scan_find_vblock_seg(segs: &[CSiftTblScanSeg], nseg: i3
             core::cmp::Ordering::Equal
         }
     })
-    .map_or(-1, |mid| mid as i32)
+    .ok()
+    .map(|i| &segs[i])
 }
-pub(crate) fn sift_rs_f1_analyze_group_vblock(ranges: &[u64], nranges: i32, mut n: u64, vblock_out: &mut u32) -> bool {
-    if nranges <= 0 || ranges.is_empty() {
-        return false;
-    }
-    let sl = ranges;
-    for i in 0..(nranges as usize) {
-        let len = sl[2 * i + 1] - sl[2 * i];
+pub(super) fn group_vblock(ranges: &[[u64; 2]], mut n: u64) -> Option<u32> {
+    for &[from, to] in ranges {
+        let len = to - from;
         if n < len {
-            *vblock_out = (sl[2 * i] + n) as u32;
-            return true;
+            return Some((from + n) as u32);
         }
         n -= len;
     }
-    false
+    None
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_rs_f1_analyze_group_block(
-    an_p: u64,
-    ndpages: u32,
-    an_m: u64,
-    an_v: u64,
-    c: u64,
-    cur_out: &mut u64,
-    end_out: &mut u64,
-    weight_out: &mut f64,
-) {
+pub(super) fn group_block(an_p: u64, ndpages: u32, an_m: u64, an_v: u64, c: u64) -> (u64, u64, f64) {
     let g = an_p.saturating_sub(ndpages as u64).max(1);
     let from = c.saturating_mul(an_v) / g;
     let to = c.saturating_add(1).saturating_mul(an_v) / g;
-    let (cur, end, weight) = if to <= from {
+    if to <= from {
         (from, from, 1.0)
     } else if an_m == an_p {
         (from, to, 1.0)
     } else {
         let pick = from + c.wrapping_mul(2_654_435_761) % (to - from);
         (pick, pick + 1, (to - from) as f64)
-    };
-    *cur_out = cur;
-    *end_out = end;
-    *weight_out = weight;
+    }
 }
 /// The last transaction that ended a version, when nobody needs any version of the chain.
 pub(crate) fn chain_dead(table: &mut F1Table<'_>, mut del: Deletion) -> Result<Option<u32>, SiftError> {
@@ -156,12 +129,6 @@ pub(crate) fn build_verdict(
         DelState::Deleted | DelState::Updated if sift_abi::xid::xid_precedes(del.xid, rules.oldest) => BUILD_SKIP,
         DelState::Deleted | DelState::Updated => BUILD_RECENTLY_DEAD,
     })
-}
-pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointerData], n: u32, vblock: u32) -> u32 {
-    if n == 0 || tids.is_empty() {
-        return 0;
-    }
-    tids.partition_point(|t| t.block() < vblock) as u32
 }
 pub(crate) fn sift_rs_f1_gscan_win_rows(point: bool, work_mem_bytes: u64, natts: i32) -> u32 {
     if point {

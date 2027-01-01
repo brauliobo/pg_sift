@@ -1,5 +1,5 @@
 use crate::c::sift_host_mem_budget_bytes;
-use crate::common::pg_alloc_aligned as pg_alloc;
+
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
@@ -131,7 +131,7 @@ fn stream_open_ref(
     schema: &SiftColSchema,
 ) -> Result<(Box<SiftCWbufStreamC>, SiftXWaitC), SiftError> {
     unsafe {
-        let cx_raw = crate::common::allocset_create(None, c"sift col write buffer stream")?;
+        let cx_raw = crate::common::allocset_create(None, c"sift col write buffer stream")?.into_raw();
         let cx = PgMemCtx::from_owned(cx_raw);
         let _old_mcxt = PgMcxtGuard::switch(cx_raw);
         let budget = sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
@@ -213,18 +213,15 @@ pub fn sift_rs_cwbuf_stream_open(
 ) -> Result<(Box<SiftCWbufStreamC>, SiftXWaitC), SiftError> {
     stream_open_ref(index, entry, schema)
 }
-pub(crate) fn sift_rs_cwbuf_stream_collect(
+pub(crate) fn sift_rs_cwbuf_stream_collect<'a>(
     sref: &mut SiftCWbufStreamC,
-    mcxt: &HostMemCtx,
-) -> Result<*mut *mut SiftColBatchC, SiftError> {
+    mcxt: &'a HostMemCtx,
+) -> Result<Vec<&'a SiftColBatchC>, SiftError> {
     unsafe {
-        let mcxt_p = mcxt.as_ptr();
         let nb = sref.nbatches.max(0) as usize;
-        let arr = pg_alloc(mcxt_p.as_ref(), nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
-            as *mut *mut SiftColBatchC;
-        for i in 0..nb {
-            let b = cbatch_create_try(sift_pg_base::pg::context(mcxt_p), sref.r.schema())?;
-            *arr.add(i) = b;
+        let mut arr = Vec::with_capacity(nb);
+        for _ in 0..nb {
+            let b = cbatch_create_try(mcxt, sref.r.schema())?;
             if !stream_next_impl(sref, &mut *b)? {
                 let seg_gen = sref.r.entry.r#gen;
                 return Err(corrupt_index(format!(
@@ -232,6 +229,7 @@ pub(crate) fn sift_rs_cwbuf_stream_collect(
                     sref.nbatches
                 )));
             }
+            arr.push(&*b);
         }
         stream_rewind_impl(sref)?;
         Ok(arr)

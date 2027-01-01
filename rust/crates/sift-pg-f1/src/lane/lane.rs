@@ -61,6 +61,7 @@ pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u3
     // SAFETY: C passes a live header.
     unsafe { &*hdr }.npages()
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     page: *const u8,
     before: *const u8,
@@ -74,60 +75,73 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
 ) -> i32 {
     unsafe {
         let (pg, bef) = (crate::guard::opt_slice(page, SIFT_BLCKSZ), crate::guard::opt_slice(before, headlen));
-        fn delta(after: &[u8], before_opt: Option<&[u8]>, off: usize, cap: usize, out: &mut [[u16; 2]]) -> usize {
-            let changed = |i: usize| -> bool {
-                let b = before_opt.map_or(0, |s| s[i]);
-                after[i] != b
-            };
-            let mut len = after.len();
-            while len > 0 && !changed(len - 1) {
-                len -= 1;
+        let frags = crate::guard::opt_slice_mut(frag_out, EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
+        let extra = crate::guard::opt_slice(extra, extra_len);
+        edit_regions(pg, bef, old_lower, new_lower, extra_off, extra, frags)
+    }
+}
+fn edit_regions(
+    pg: &[u8],
+    bef: &[u8],
+    old_lower: u16,
+    new_lower: u16,
+    extra_off: usize,
+    extra: &[u8],
+    frags: &mut [[u16; 2]],
+) -> i32 {
+    let headlen = bef.len();
+    let extra_len = extra.len();
+    fn delta(after: &[u8], before_opt: Option<&[u8]>, off: usize, cap: usize, out: &mut [[u16; 2]]) -> usize {
+        let changed = |i: usize| -> bool {
+            let b = before_opt.map_or(0, |s| s[i]);
+            after[i] != b
+        };
+        let mut len = after.len();
+        while len > 0 && !changed(len - 1) {
+            len -= 1;
+        }
+        let (mut nf, mut i) = (0usize, 0usize);
+        loop {
+            if i >= len {
+                break;
             }
-            let (mut nf, mut i) = (0usize, 0usize);
-            loop {
-                if i >= len {
-                    break;
-                }
-                if !changed(i) {
-                    i += 1;
-                    continue;
-                }
-                let mut end = i + 1;
-                if nf == cap - 1 {
-                    end = len;
-                } else {
-                    for j in end..len {
-                        if j - end > EDIT_GAP {
-                            break;
-                        }
-                        if changed(j) {
-                            end = j + 1;
-                        }
+            if !changed(i) {
+                i += 1;
+                continue;
+            }
+            let mut end = i + 1;
+            if nf == cap - 1 {
+                end = len;
+            } else {
+                for j in end..len {
+                    if j - end > EDIT_GAP {
+                        break;
+                    }
+                    if changed(j) {
+                        end = j + 1;
                     }
                 }
-                out[nf] = [(off + i) as u16, (end - i) as u16];
-                nf += 1;
-                i = end;
             }
-            nf
+            out[nf] = [(off + i) as u16, (end - i) as u16];
+            nf += 1;
+            i = end;
         }
-        let frags = crate::guard::opt_slice_mut(frag_out, EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
-        let mut n = delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, frags);
-        if extra_len > 0 {
-            if extra_off + extra_len <= usize::from(old_lower) {
-                let ex = crate::guard::opt_slice(extra, extra_len);
-                n += delta(&pg[extra_off..extra_off + extra_len], Some(ex), extra_off, 1, &mut frags[n..]);
-            } else {
-                frags[n] = [extra_off as u16, extra_len as u16];
-                n += 1;
-            }
-        }
-        if new_lower > old_lower {
-            let (lo, hi) = (usize::from(old_lower), usize::from(new_lower));
-            n += delta(&pg[lo..hi], None, lo, EDIT_APPEND_FRAGS, &mut frags[n..]);
-        }
-        n as i32
+        nf
     }
+    let mut n = delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, frags);
+    if extra_len > 0 {
+        if extra_off + extra_len <= usize::from(old_lower) {
+            n += delta(&pg[extra_off..extra_off + extra_len], Some(extra), extra_off, 1, &mut frags[n..]);
+        } else {
+            frags[n] = [extra_off as u16, extra_len as u16];
+            n += 1;
+        }
+    }
+    if new_lower > old_lower {
+        let (lo, hi) = (usize::from(old_lower), usize::from(new_lower));
+        n += delta(&pg[lo..hi], None, lo, EDIT_APPEND_FRAGS, &mut frags[n..]);
+    }
+    n as i32
 }
 /// The extents of the pages `blocks` and of the page `header`.
 pub(crate) fn blocks_to_extents(mut blocks: Vec<u32>, header: u32) -> Vec<CSiftExtent> {

@@ -88,6 +88,27 @@ impl Decl<'_> {
     }
 }
 
+pub(crate) struct Specs<'a>(&'a mut SiftConnSpecsC);
+impl<'a> Specs<'a> {
+    pub(super) fn parse(text: &'a CStr) -> Result<Self, &'a CStr> {
+        unsafe { sift_conn_parse(text).map(Self) }
+    }
+    pub(super) fn record(&self) -> &SiftConnSpecsC {
+        self.0
+    }
+    pub(super) fn into_record(self) -> &'a mut SiftConnSpecsC {
+        let owned = core::mem::ManuallyDrop::new(self);
+        unsafe { ptr::read(&owned.0) }
+    }
+    pub(super) fn iter(&self) -> impl ExactSizeIterator<Item = &SiftConnSpecC> {
+        self.0.c[..self.0.n as usize].iter().map(|&spec| unsafe { &*spec })
+    }
+}
+impl Drop for Specs<'_> {
+    fn drop(&mut self) {
+        unsafe { sift_conn_specs_free(self.0) }
+    }
+}
 pub unsafe fn sift_conn_parse(text: &CStr) -> Result<&mut SiftConnSpecsC, &CStr> {
     unsafe {
         let cx = McxtRef::from_raw(sift_r3_mcxt_current());

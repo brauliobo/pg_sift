@@ -138,7 +138,7 @@ fn track_install_ref(heap: &HostRel, index: &HostRel, concurrent: bool) -> Resul
             trk_log_get(index, false)?.ok_or_else(|| SiftError::invariant("col_log_create left no log"))?
         }
     };
-    let log = unsafe { &*log_p };
+    let log = log_p;
     trk_test_hold_gate(0)?;
     if channel_as_asked(heap, index, true, &cur_chan)? {
         return Ok(());
@@ -200,7 +200,7 @@ fn track_rebaseline_ref(index: &HostRel, heap: &HostRel) -> Result<bool, SiftErr
     if !log_needs_rebaseline(&cur_chan, witness) {
         return Ok(false);
     }
-    let log = unsafe { &*log_p };
+    let log = log_p;
     trk_baseline(index, heap, log)?;
     set_log_chan_current(index, log, witness)?;
     Ok(true)
@@ -376,7 +376,7 @@ pub fn sift_rs_col_track_ok(
                 snap,
             );
             let log_opt = trk_log_get(i, true)?;
-            let log_r = log_opt.and_then(|(p, _)| p.as_ref());
+            let log_r = log_opt.map(|(p, _)| p);
             *out_ok = track_ok_log_ref(i, h, s, log_r)?;
             Ok(())
         })
@@ -392,7 +392,7 @@ pub(super) fn f1_tracking_ref(index: &HostRel, heap: &HostRel) -> Result<[bool; 
     let on = track_on(index);
     let log_opt = if on { trk_log_get(index, true)? } else { None };
     let (log_r, chan) = match log_opt {
-        Some((p, c)) => (unsafe { p.as_ref() }, c),
+        Some((p, c)) => (Some(p), c),
         None => (None, SiftTombChanC::default()),
     };
     let has_log = log_r.is_some();

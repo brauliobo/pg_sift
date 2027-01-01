@@ -60,7 +60,13 @@ fn chunk_lut_inner(t: &SiftCTestC, c: &Chunk<'_>, tmp: &mut [u64]) -> Result<(),
     unsafe {
         tmp.fill(0);
         if c.enc == SIFT_COLENC_CONST {
-            if c.base >= 0 && (c.base as u64) < u64::from(t.lutbits) && bit_test(t.lut, c.base as u32) {
+            if c.base >= 0
+                && (c.base as u64) < u64::from(t.lutbits)
+                && bit_test(
+                    crate::guard::opt_slice(t.lut, sift_abi::bits::mask_words(t.lutbits as usize)),
+                    c.base as u32,
+                )
+            {
                 bits_fill(tmp, c.n);
             }
             return Ok(());
@@ -75,7 +81,7 @@ fn chunk_lut_inner(t: &SiftCTestC, c: &Chunk<'_>, tmp: &mut [u64]) -> Result<(),
                     "invalid column chunk: a code is past the table it indexes ({limit} entries)"
                 )));
             }
-            if bit_test(t.lut, k as u32) {
+            if bit_test(crate::guard::opt_slice(t.lut, sift_abi::bits::mask_words(t.lutbits as usize)), k as u32) {
                 tmp[i >> 6] |= 1u64 << (i & 63);
             }
         }

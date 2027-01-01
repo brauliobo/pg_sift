@@ -1,6 +1,5 @@
 use crate::abi::bm::SiftConnStampC;
 use crate::abi::consts::SIFT_COL_MAX_COLS;
-use crate::conn::decl::sift_conn_specs_free;
 use crate::conn::fill_found::{sift_conn_probe_cheaper, sift_fill_list_limit};
 use crate::conn::keys_probe::sift_rs_conn_keyset_load;
 use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, sift_rs_conn_take};
@@ -12,7 +11,6 @@ use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'2' as u32 - 48) & 0x3F) << 6)
@@ -22,9 +20,9 @@ const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
 use crate::conn::pg::cpg;
 use crate::conn::pg::io::{conn_specs, conn_text_impl};
 use crate::conn::pg::walk::sift_r3_conn_wbuf_rows;
-pub(crate) fn sift_rs_conn_lifecycle(heap: &HostRel, index: &HostRel, start: bool) -> Result<(), SiftError> {
+pub fn sift_rs_conn_lifecycle(heap: &HostRel, index: &HostRel, start: bool) -> Result<(), SiftError> {
     let Some(specs) = conn_specs(index)? else { return if start { Ok(()) } else { cpg::drop_parents(index, &[]) } };
-    let (tables, indexes) = cpg::parent_relations(heap, index, specs)?;
+    let (tables, indexes) = cpg::parent_relations(heap, index, specs.record())?;
     let mut seen: Vec<u32> = Vec::with_capacity(tables.len());
     for (&tbl, &idx) in tables.iter().zip(&indexes) {
         cpg::open_parent(index, tbl, idx, start)?;
@@ -32,7 +30,6 @@ pub(crate) fn sift_rs_conn_lifecycle(heap: &HostRel, index: &HostRel, start: boo
             seen.push(idx);
         }
     }
-    unsafe { sift_conn_specs_free(specs) };
     if !start {
         cpg::drop_parents(index, &seen)?;
     }
@@ -50,7 +47,7 @@ pub(crate) fn sift_rs_conn_leaves(
     found: &mut [core::mem::MaybeUninit<c_int>],
 ) -> Result<(c_int, c_int), SiftError> {
     let Some(specs) = conn_specs(index)? else { return Ok((n, 0)) };
-    let sn = specs.n;
+    let sn = specs.record().n;
     let lim = defs.len().min(SIFT_COL_MAX_COLS as usize) as i32;
     if n + sn > lim {
         return Err(SiftError::limit(
@@ -58,9 +55,9 @@ pub(crate) fn sift_rs_conn_leaves(
             "Leave out the columns the queries do not read, or create several indexes.",
         ));
     }
-    for ci in 0..(sn.max(0) as usize) {
-        let sp = unsafe { &*specs.c[ci] };
-        let fk_cs = if sp.fk.is_null() { c"" } else { unsafe { CStr::from_ptr(sp.fk) } };
+    for (ci, sp) in specs.iter().enumerate() {
+        let fk = core::ptr::NonNull::new(sp.fk).ok_or_else(|| SiftError::invariant("missing connection column"))?;
+        let fk_cs = unsafe { CStr::from_ptr(fk.as_ptr()) };
         let fk = cpg::check_index(index, fk_cs)?;
         if fk == 0 {
             let fks = fk_cs.to_str().unwrap_or("");
@@ -71,7 +68,7 @@ pub(crate) fn sift_rs_conn_leaves(
             .with_hint("Name the column of the index that holds the key of the parent table."));
         }
         let cf = crate::root::pg_callbacks::cstr_of(&format!("{}#found", fk_cs.to_str().unwrap_or("")));
-        let path = crate::root::pg_callbacks::pstrdup(&cf)?;
+        let path = sift_pg_base::pg::pstrdup_bytes_in_checked(core::ptr::null_mut(), (&cf).to_bytes())?;
         found[ci].write(n);
         let mut def = SiftColDef::default();
         def.id = n as i16;
@@ -85,7 +82,6 @@ pub(crate) fn sift_rs_conn_leaves(
         defs[n as usize].write(def);
         n += 1;
     }
-    unsafe { sift_conn_specs_free(specs) };
     Ok((n, sn))
 }
 pub(crate) fn sift_rs_conn_find(
@@ -96,9 +92,7 @@ pub(crate) fn sift_rs_conn_find(
     parent_key: i16,
 ) -> Result<Option<(i32, u32)>, SiftError> {
     let Some(specs) = conn_specs(index)? else { return Ok(None) };
-    let sn = specs.n as usize;
-    for ci in 0..sn {
-        let sp = unsafe { &*specs.c[ci] };
+    for (ci, sp) in specs.iter().enumerate() {
         if let Some((_, pidx)) = cpg::connection_keys(heap, index, sp, fk, parent_relid, parent_key)? {
             return Ok(Some((if pidx == 0 { -1 } else { ci as i32 }, pidx)));
         }
@@ -154,13 +148,13 @@ pub(crate) fn insert_horizon(index: &HostRel) -> Result<u32, SiftError> {
 }
 pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
     cpg::init_fill_srf(fc)?;
-    let nspecs = conn_specs(index)?.map_or(0, |s| s.n as usize);
+    let nspecs = conn_specs(index)?.map_or(0, |s| s.iter().len());
     let mut segments = 0i64;
     let mut filled = [0i64; SIFT_CONN_MAX_CONNECTIONS];
     if nspecs > 0 {
-        let (_, segs, nsegs, _, _, _, _, _, _) = crate::root::pg_callbacks::dir_read_snap(index, 0, false, false)?;
-        let mcxt = crate::root::pg_callbacks::cur_mcxt();
-        for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
+        let dir = crate::store::ops::Directory::read(index)?;
+        let mcxt = unsafe { crate::pg::mcxt_current() };
+        for e in dir.columns() {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                 continue;
             }
@@ -201,7 +195,7 @@ pub(crate) unsafe fn fill_connection<'a>(
         return Ok(None);
     }
     if !no_horizon {
-        cpg::set_stamp_horizon(&mut stamp, insert_horizon(unsafe { &*pindex.as_ptr() })?)?;
+        cpg::set_stamp_horizon(&mut stamp, insert_horizon(pindex)?)?;
     }
     if sift_conn_probe_cheaper(rows, parent_rows) {
         return Ok(Some((stamp, None)));

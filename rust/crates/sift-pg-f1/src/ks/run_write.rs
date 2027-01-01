@@ -273,6 +273,7 @@ fn append_missing(
         res
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
     segs: *mut CSiftSegEntry,
     nsegs_io: *mut i32,
@@ -284,13 +285,7 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
         let (nsegs, mut k) = (*nsegs_io as usize, 0usize);
         for i in 0..nsegs {
             let entry = *segs.add(i);
-            let mut gone = false;
-            for j in 0..(ed.nold as usize) {
-                if entry.generation == ed.old[j] {
-                    gone = true;
-                }
-            }
-            if !gone {
+            if !ed.old.iter().take(ed.nold as usize).any(|&old| old == entry.generation) {
                 *segs.add(k) = entry;
                 k += 1;
             }

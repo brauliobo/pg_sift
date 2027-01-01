@@ -3,11 +3,7 @@
 //! Parsed once at FFI entry points so internal helpers operate on safe slices
 //! and `Option<&T>` accessors rather than raw pointer arithmetic.
 
-#[cfg(feature = "host-pg")]
-use crate::abi::src::SiftColSourceC;
 use crate::guard::opt_slice;
-#[cfg(feature = "host-pg")]
-use crate::scan::{ColCursorC, ColMemC};
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_col::host::types::{SiftCDictC, SiftCValsC, SiftColBatchC, SiftColSchema};
 
@@ -121,6 +117,23 @@ impl<'a> F1BatchView<'a> {
     }
 
     #[inline]
+    #[cfg(feature = "host-pg")]
+    pub(crate) fn column_keys(&self, col: usize) -> &'a [i64] {
+        let values = &self.cols[col];
+        // SAFETY: a batch stores one initialized key per value of a keyed column.
+        unsafe { opt_slice(values.key, values.n as usize) }
+    }
+
+    #[cfg(feature = "host-pg")]
+    #[inline]
+    pub(crate) fn dead(&self, row: u32) -> bool {
+        let b = self.raw;
+        b.ndead > 0
+            && row < b.deadrows
+            && sift_abi::bits::bit_test(unsafe { opt_slice(b.dead, b.deadrows.div_ceil(64) as usize) }, row as usize)
+    }
+
+    #[inline]
     pub fn xmin(&self) -> &'a [u32] {
         self.xmin
     }
@@ -128,52 +141,5 @@ impl<'a> F1BatchView<'a> {
     #[inline]
     pub fn cmin(&self) -> &'a [u32] {
         self.cmin
-    }
-}
-
-/// Borrowed view over a `SiftColSourceC` parsed once at an FFI boundary.
-#[cfg(feature = "host-pg")]
-#[derive(Copy, Clone, Debug)]
-pub struct F1SourceView<'a> {
-    schema: Option<F1SchemaView<'a>>,
-    segs: &'a [ColCursorC],
-    mems: &'a [ColMemC],
-}
-
-#[cfg(feature = "host-pg")]
-impl<'a> F1SourceView<'a> {
-    /// Constructs a borrowed view from a valid `SiftColSourceC` reference.
-    ///
-    /// # Safety
-    /// The non-null `schema`, `seg` and `mem` pointers of `raw` must be valid for their lengths for `'a`.
-    #[inline]
-    pub unsafe fn from_ref(raw: &'a SiftColSourceC) -> Self {
-        // SAFETY: Caller guarantees all non-null source buffers are valid for `'a`.
-        let schema = unsafe { raw.schema.as_ref() }.map(F1SchemaView::from_ref);
-        // SAFETY: as above.
-        let segs = unsafe { opt_slice(raw.seg, raw.nseg.max(0) as usize) };
-        // SAFETY: as above.
-        let mems = unsafe { opt_slice(raw.mem, raw.nmem.max(0) as usize) };
-        Self { schema, segs, mems }
-    }
-
-    #[inline]
-    pub fn schema(&self) -> Option<F1SchemaView<'a>> {
-        self.schema
-    }
-
-    #[inline]
-    pub fn segs(&self) -> &'a [ColCursorC] {
-        self.segs
-    }
-
-    #[inline]
-    pub fn seg(&self, i: usize) -> Option<&'a ColCursorC> {
-        self.segs.get(i)
-    }
-
-    #[inline]
-    pub fn mems(&self) -> &'a [ColMemC] {
-        self.mems
     }
 }

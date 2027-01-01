@@ -96,7 +96,7 @@ unsafe fn shape_ways(
             }
             return Ok(true);
         }
-        let vc = pg::run(|err| pg::raw::col_or_consts(q.as_ptr().cast(), err))?;
+        let vc = pg::col_or_consts(q.as_ptr().cast())?;
         let (v_ptr, opno) = (vc.0 as usize, vc.1 as u32);
         let vals = vc.2.cast::<usize>();
         let nvals = vc.3 as c_int;
@@ -126,15 +126,7 @@ unsafe fn shape_ways(
             return Ok(false);
         }
         let def = &index_meta_copy_try(index)?.2[(*l).id as usize];
-        let sc = pg::run(|err| {
-            pg::raw::col_shape_op(
-                ptr::from_ref(def).cast(),
-                u64::from(opno),
-                index.as_ptr().cast(),
-                i64::from(col),
-                err,
-            )
-        })?;
+        let sc = pg::col_shape_op(ptr::from_ref(def).cast(), u64::from(opno), index, i64::from(col))?;
         let shop = sc as i64 as c_int;
         if shop == 0 {
             return Ok(false);

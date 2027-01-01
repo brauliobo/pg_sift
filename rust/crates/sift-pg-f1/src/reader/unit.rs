@@ -5,7 +5,7 @@ use crate::abi::ws::{
     cseg_run_try, sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
     sift_rs_col_unit_seg_ktab,
 };
-use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
+use crate::pagg::types::{DecodedRollup, SiftCAggC, SiftCHistDimC, SiftCRollupNeedC};
 use crate::scan::unit::unit_net_rows;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColDictC;
@@ -210,7 +210,7 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
             cube_need(n, col_of_leaf, true, &mut cn);
             &cn
         });
-        let mut c: SiftCRollupC = FromZeros::new_zeroed();
+        let mut c: DecodedRollup<'_> = Default::default();
         let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = FromZeros::new_zeroed();
         let mut ok = false;
         sift_rs_col_unit_rollup(&*unit, list, &*mcxt.as_ptr(), cn_opt, &mut c, &mut dict, &mut ok)?;
@@ -220,7 +220,7 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         let r = r.write(FromZeros::new_zeroed());
         r.ntuples = c.ntuples;
         r.ndims = c.ndims;
-        r.count = c.count;
+        r.count = c.count.as_mut_ptr();
         r.nmeas = c.nmeas;
         let map_leaf = |col: c_int| -> Option<c_int> {
             let leaf = leaf_of_col.map_or(col, |map| map[col as usize]);
@@ -232,8 +232,8 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
                 return Ok(false);
             };
             r.dim[j] = leaf;
-            r.key[j] = c.key[j];
-            r.isnull[j] = c.isnull[j];
+            r.key[j] = c.key[j].take().map_or(core::ptr::null(), |s| s.as_ptr());
+            r.isnull[j] = c.isnull[j].take().map_or(core::ptr::null(), |s| s.as_ptr());
             if !dj.off.is_null() {
                 let dst = &mut rdict[j];
                 src_dict_plain(dj, dst);
@@ -246,8 +246,17 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
                 return Ok(false);
             };
             r.meas[m] = leaf;
-            (r.nn[m], r.sum[m], r.sumf[m]) = (c.nn[m], c.sum[m].cast(), c.sumf[m]);
-            (r.min[m], r.max[m], r.minf[m], r.maxf[m]) = (c.min[m], c.max[m], c.minf[m], c.maxf[m]);
+            (r.nn[m], r.sum[m], r.sumf[m]) = (
+                c.nn[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr),
+                c.sum[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr).cast(),
+                c.sumf[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr),
+            );
+            (r.min[m], r.max[m], r.minf[m], r.maxf[m]) = (
+                c.min[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr),
+                c.max[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr),
+                c.minf[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr),
+                c.maxf[m].take().map_or(core::ptr::null_mut(), <[_]>::as_mut_ptr),
+            );
         }
         Ok(true)
     }

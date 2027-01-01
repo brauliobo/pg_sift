@@ -405,7 +405,7 @@ impl From<SiftBound> for SiftBoundC {
 pub const SIFT_PAGG_MAX_MEAS: usize = 8;
 /// C-ABI mirror of `SiftColBatch` in `src/col/f1/portable.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct SiftColBatchC {
     pub mcxt: *mut HostMemCtx,
     pub schema: *const SiftColSchema,
@@ -420,7 +420,7 @@ pub struct SiftColBatchC {
     pub cmin: *mut u32,
     pub col: *mut SiftCValsC,
     pub dict: *mut *mut SiftCDictC,
-    pub image: *mut SiftColImageC,
+    pub image: core::cell::Cell<*mut SiftColImageC>,
     pub dead: *mut u64,
     pub deadrows: u32,
     pub ndead: u32,

@@ -22,7 +22,7 @@ pub(super) fn drop_worker_wait_xids(xids: &[u32]) -> Result<(), SiftError> {
         pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
         for &x in xids {
             if xid_is_normal(x) {
-                pg::run(|eb| pg::raw::xact_lock_table_wait(u64::from(x), eb))?;
+                pg::xact_lock_table_wait(u64::from(x))?;
             }
         }
         let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
@@ -53,13 +53,13 @@ pub(super) fn drop_worker_nap(nap_ms: c_int) -> Result<(), SiftError> {
 }
 
 pub(super) fn drop_worker_leave() -> Result<(), SiftError> {
-    unsafe { pg::run(|eb| pg::raw::lock_release(eb)).map(|_| ()) }
+    unsafe { pg::lock_release().map(|_| ()) }
 }
 
 pub(super) fn drop_convert_impl() -> Result<c_int, SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast(), eb))?;
-        if pg::run(|eb| pg::raw::superuser(eb))? == 0 {
+        if pg::superuser()? == 0 {
             ereport_b2(
                 PG_ERROR,
                 ERRCODE_INSUFFICIENT_PRIVILEGE,
@@ -76,7 +76,7 @@ pub(super) fn drop_convert_impl() -> Result<c_int, SiftError> {
             sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::LockRelationOid(t.relid, SHARE_UPDATE_EXCLUSIVE_LOCK))?;
             let idx = crate::col::track::hear::th_depend_index(t.oid, true)?;
             if oid_is_valid(idx) {
-                pg::run(|eb| pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb))?;
+                pg::undepend(u64::from(t.oid), u64::from(idx))?;
                 n += 1;
             }
         }
@@ -202,11 +202,10 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: &sift_abi::HostCallInfo) -
     unsafe {
         pg_global::result_out(0usize, |out| {
             let relid = fcinfo.args().value::<u32>(0);
-            let oc = pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), ptr::null_mut(), eb))?;
-            let index = ptr::with_exposed_provenance_mut::<HostRel>(oc as usize);
+            let index = pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), ptr::null_mut(), eb))?;
             let mut open = RelPairCloseGuard { index, heap: ptr::null_mut() };
             #[cfg(feature = "testing")]
-            pg::run(|eb| pg::raw::open_gate(eb))?;
+            pg::open_gate()?;
             let heapoid = (*index).indexed_table().unwrap_or_default();
             let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
             open.heap = heap;

@@ -26,7 +26,7 @@ use crate::dml::open_table::{F1Table, in_context};
 #[cfg(feature = "host-pg")]
 use crate::dml::scan::reader::CSiftTblCursor;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
 use core::mem::{offset_of, size_of};
 #[cfg(feature = "host-pg")]
@@ -146,45 +146,43 @@ impl SiftTblParallel {
         crate::common::align8(size_of::<Self>() + dir_len)
     }
     #[inline]
-    pub(super) fn dir_ptr(&self) -> *const SiftDirSnapshotC {
-        // SAFETY: `SiftTblParallel` in DSM is immediately followed by `dir_len` bytes of `SiftDirSnapshot`.
-        unsafe { ptr::from_ref(self).add(1).cast() }
-    }
-    #[inline]
-    pub(super) fn segs_ptr(&self) -> *const CSiftTblScanSeg {
-        let off = Self::segs_offset(self.dir_len);
-        // SAFETY: `SiftTblParallel` in DSM holds `nsegs` scan segments at `segs_offset(dir_len)`.
-        unsafe { ptr::from_ref(self).cast::<u8>().add(off).cast() }
+    pub(super) fn image(&self) -> (&SiftDirSnapshotC, &[CSiftTblScanSeg]) {
+        let base = ptr::from_ref(self);
+        // SAFETY: the leader publishes the directory followed by the aligned segment array in DSM.
+        unsafe {
+            let segs = base.cast::<u8>().add(Self::segs_offset(self.dir_len)).cast();
+            (&*base.add(1).cast(), sift_pg_base::guard::opt_slice(segs, self.nsegs.max(0) as usize))
+        }
     }
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 pub(crate) struct SiftTblScan<'scan> {
     base: sift_pg_sys::pg::TableScanDescData,
-    pub(super) ops: *const c_void,
+    pub(super) ops: &'static crate::leaf::ops_vtables::F1TableFormatOpsC,
     pub(super) st: &'scan F1TblRel,
-    pub(super) rs: *mut PgScanEngine,
+    rs: Option<core::ptr::NonNull<PgScanEngine>>,
     pub(super) rs_box: &'scan F1ScanRsBox<'scan>,
     pub(super) desc: Option<&'scan sift_abi::PgTupleDesc>,
     pub(super) snap_registered: bool,
     pub(super) nseg: c_int,
-    pub(super) seg: *const CSiftTblScanSeg,
+    seg: Option<core::ptr::NonNull<CSiftTblScanSeg>>,
     pub(super) cursor: CSiftTblCursor,
     pub(super) map: CSiftTblSeg,
     pub(super) ndpages: u32,
-    pub(super) cur: *const CSiftTblScanSeg,
+    cur: Option<core::ptr::NonNull<CSiftTblScanSeg>>,
     pub(super) curv: u32,
     pub(super) copy: &'scan mut PageBytes,
     pub(super) nrows: u32,
-    pub(super) rec: *const CSiftTblRec,
-    pub(super) dir: *const SiftDirSnapshotC,
+    rec: Option<core::ptr::NonNull<CSiftTblRec>>,
+    dir: Option<core::ptr::NonNull<SiftDirSnapshotC>>,
     pub(super) g: Option<ScanOwner>,
     pub(super) want: Option<&'scan sift_pg_sys::pg::Bitmapset>,
     pub(super) par: Option<&'scan SiftTblParallel>,
     pub(super) an_p: u64,
     pub(super) an_m: u64,
     pub(super) an_v: u64,
-    pub(super) an_ranges: *mut u64,
+    an_ranges: Option<core::ptr::NonNull<u64>>,
     pub(super) an_nranges: c_int,
     pub(super) an_keep: u32,
     pub(super) an_mask: [u64; AN_MASK_WORDS],
@@ -340,7 +338,7 @@ impl<'scan> PgF1ScanHost<'_, 'scan> {
         Ok((self.scan, slot))
     }
     #[inline]
-    pub(super) fn sample_ptr(&mut self) -> *mut sift_pg_base::sys::pg::SampleScanState {
-        self.sample.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut)
+    pub(super) fn sample_state(&mut self) -> Result<&mut sift_pg_base::sys::pg::SampleScanState, SiftError> {
+        self.sample.as_deref_mut().ok_or_else(|| SiftError::invariant("scan step missing sample state"))
     }
 }

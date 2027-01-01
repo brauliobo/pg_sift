@@ -1,6 +1,6 @@
 use crate::host::f1::{
     col_leaf_fold_check_impl, col_pre_stats_impl, sift_col_unit_stored, sift_colk_cut_near,
-    sift_rs_col_adopt_partitions, sift_rs_cseg_close, sift_rs_cseg_open,
+    sift_rs_col_adopt_partitions, with_test_segment,
 };
 use crate::host::types::agg::SiftSegEntry;
 use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColUnitC, SiftDirPartC};
@@ -20,7 +20,7 @@ use crate::test::misc::{
     sift_test_seg_flip_at, sift_test_seg_flip_mask, simd_text,
 };
 use crate::test::shred::sift_rs_test_shred_count_vals;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_host::SiftError;
@@ -128,7 +128,7 @@ pub(super) fn run_store_alloc_cache(
                     let val_p = unsafe { cstr_arg(fcinfo, 1) }?;
                     let n = fcinfo.args().value::<i32>(2);
                     let opt = opt_p.to_str().unwrap_or("");
-                    let f: unsafe fn(Option<&str>) -> *const c_char = match opt {
+                    let f: unsafe fn(Option<&str>) -> Result<(), String> = match opt {
                         "preagg" => crate::host::get().f1.sift_cpagg_syntax,
                         "rollup_leaves" => crate::host::get().f1.sift_cpagg_rollup_syntax,
                         "calendar_columns" => crate::host::get().f1.sift_cpagg_calendar_syntax,
@@ -315,21 +315,17 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
                 if same {
                     lo = pf.lo;
                 } else {
-                    let mut seg = ptr::null_mut();
-                    let mcxt = unsafe { sift_cpg_mcxt_current() };
-                    let fentry = unsafe { segs.add(pf.first as usize) };
-                    unsafe { host_result!(sift_rs_cseg_open(&*idx.cast(), fentry, &*mcxt, &mut seg)) }?;
-                    let mut bc_res: bool = false;
-                    let br = unsafe {
-                        host_result!(testing::sift_cm_test_segment_bound(
-                            seg.cast(),
-                            lo.as_mut_ptr().cast(),
-                            &mut bc_res
-                        ))
-                    };
-                    let cr = unsafe { host_result!(sift_rs_cseg_close(seg)) };
-                    br?;
-                    cr?;
+                    let mut bc_res = false;
+                    unsafe {
+                        let entry = &*segs.add(pf.first as usize);
+                        with_test_segment(&*idx.cast(), entry, &*sift_cpg_mcxt_current(), &mut |seg| {
+                            host_result!(testing::sift_cm_test_segment_bound(
+                                ptr::from_ref(seg).cast_mut().cast(),
+                                lo.as_mut_ptr().cast(),
+                                &mut bc_res
+                            ))
+                        })
+                    }?;
                     if !bc_res {
                         return Err(SiftError::invalid(format!(
                             "sift test: the segment of partition {from} holds no row"
@@ -498,8 +494,7 @@ pub(super) fn leaf_stats(fcinfo: &sift_abi::HostCallInfo, sub: i64) -> Result<us
         let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = crate::test::scope::open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
-            let pre_p = unsafe { col_pre_stats_impl(&*idx.cast(), false) }?;
-            let pre = unsafe { &*pre_p.cast::<crate::host::types::SiftColPreStatsC>() };
+            let pre = unsafe { col_pre_stats_impl(&*idx.cast(), false) }?;
             let nc_res = unsafe {
                 sift_pg_base::pg::pg_try_call(|| {
                     (*crate::am::index_api::sift_col_index_defs(idx.cast())).ncols as usize

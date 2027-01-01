@@ -14,19 +14,17 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-#[repr(C)]
 #[derive(Debug)]
-pub struct SiftF1MemberC {
+pub struct SiftF1MemberC<'a> {
     slot: [usize; 3],
-    path: *const sift_abi::PgList,
-    key: *const c_char,
+    path: &'a sift_abi::PgList,
+    key: &'a [u8],
     typid: u32,
-    numeric_match: *const sift_pg_base::sys::pg::Const,
-    dict_id: *const c_void,
+    numeric_match: Option<i64>,
+    dict_id: Option<ptr::NonNull<c_void>>,
     text: bool,
     jsonb_cast: bool,
-    coded: bool,
-    code: u32,
+    code: Option<u32>,
     poison: [u64; SIFT_VEC_WORDS],
 }
 fn child_of(leaves: &[SiftSrcLeafC], group: c_int, name: &[u8]) -> Option<usize> {
@@ -42,10 +40,10 @@ fn f8_exact_int(f: f64) -> bool {
     const F8_INT_LIM: f64 = 9_007_199_254_740_992.0;
     f > -F8_INT_LIM && f < F8_INT_LIM && f == (f as i64 as f64)
 }
-pub fn sift_f1_member_batch(m: &mut SiftF1MemberC) {
+pub fn sift_f1_member_batch(m: &mut SiftF1MemberC<'_>) {
     m.poison = [0; SIFT_VEC_WORDS];
 }
-pub fn sift_f1_member_poison(m: &SiftF1MemberC) -> &[u64] {
+pub fn sift_f1_member_poison<'a>(m: &'a SiftF1MemberC<'_>) -> &'a [u64] {
     &m.poison
 }
 pub fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
@@ -68,7 +66,7 @@ pub unsafe fn sift_f1_put_f8_int(
     i: usize,
     n: usize,
     f: f64,
-    member: Option<&mut SiftF1MemberC>,
+    member: Option<&mut SiftF1MemberC<'_>>,
 ) -> Result<(), SiftError> {
     unsafe {
         let typid = member.as_ref().map_or(s.r#in.col[i].typid, |m| m.typid);
@@ -105,7 +103,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
     path: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
+        let leaves = lay.leaves();
         let plen = path.len() as c_int;
         for (g, l) in leaves.iter().enumerate() {
             if l.kind != SCL_OBJECT
@@ -159,34 +157,34 @@ pub(super) unsafe fn open_member<'a>(
         i,
         cx.alloc(SiftF1MemberC {
             slot,
-            path: col.path,
-            key: unsafe { pg::str_val(col.path) } as *const c_char,
+            path: unsafe { col.path.as_ref() }.ok_or_else(|| SiftError::invariant("missing member path"))?,
+            key: unsafe { sift_pg_base::cstr::cstr_bytes(pg::str_val(col.path)) },
             typid,
-            numeric_match: col.numeric_match.cast(),
-            dict_id: ptr::null(),
+            numeric_match: unsafe {
+                col.numeric_match.as_ref().map(|v| sift_pg_base::sys::pg_const_value(ptr::from_ref(v).cast()) as i64)
+            },
+            dict_id: None,
             text,
             jsonb_cast: col.jsonb_cast,
-            coded: false,
-            code: 0,
+            code: None,
             poison: [0; SIFT_VEC_WORDS],
         })?,
     );
     Ok(if text { size_of::<SiftStrViewC>() } else { size_of::<i64>() })
 }
-pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC, read: &[SiftSrcVecC]) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC<'_>, read: &[SiftSrcVecC]) -> Result<(), SiftError> {
     unsafe {
         let dict = &*read[m.slot[1]].dict;
-        if dict.id == m.dict_id && !m.dict_id.is_null() {
+        let id = ptr::NonNull::new(dict.id.cast_mut());
+        if id.is_some() && id == m.dict_id {
             return Ok(());
         }
-        m.dict_id = dict.id;
-        m.coded = false;
-        let key_bytes = sift_pg_base::cstr::cstr_bytes(m.key);
+        m.dict_id = id;
+        m.code = None;
         let mut buf = None;
         for c in 0..dict.n {
-            if crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)? == key_bytes {
-                m.coded = true;
-                m.code = c;
+            if crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)? == m.key {
+                m.code = Some(c);
                 break;
             }
         }
@@ -199,11 +197,10 @@ enum MemberValue {
     Null,
     Value(usize),
 }
-unsafe fn row_element(m: &SiftF1MemberC, read: &[SiftSrcVecC], o: u32) -> MemberValue {
-    use crate::common::bit_test;
+unsafe fn row_element(m: &SiftF1MemberC<'_>, read: &[SiftSrcVecC], o: u32) -> MemberValue {
     unsafe {
         let [group, key, val] = m.slot.map(|slot| &read[slot]);
-        if bit_test(group.ovf, o) {
+        if group.overflow_at(o) {
             return MemberValue::Unheld;
         }
         let row = o as usize;
@@ -216,13 +213,13 @@ unsafe fn row_element(m: &SiftF1MemberC, read: &[SiftSrcVecC], o: u32) -> Member
         let offsets = opt_slice(group.eoff, row + 2);
         for e in offsets[row]..offsets[row + 1] {
             let i = e as usize;
-            if (!key.isnull.is_null() && *key.isnull.add(i) != 0) || bit_test(key.ovf, e) {
+            if (!key.isnull.is_null() && *key.isnull.add(i) != 0) || key.overflow_at(e) {
                 return MemberValue::Unheld;
             }
-            if !m.coded || ptr::read_unaligned(key.data.cast::<u32>().add(i)) != m.code {
+            if m.code.is_none_or(|code| ptr::read_unaligned(key.data.cast::<u32>().add(i)) != code) {
                 continue;
             }
-            if bit_test(val.ovf, e) {
+            if val.overflow_at(e) {
                 return MemberValue::Unheld;
             }
             if !val.isnull.is_null() && *val.isnull.add(i) != 0 {
@@ -253,7 +250,7 @@ pub(crate) unsafe fn f1_member_put_impl(
             m.poison[nw] |= bit;
         }
         let MemberValue::Value(el) = element else {
-            if !m.numeric_match.is_null() {
+            if m.numeric_match.is_some() {
                 if matches!(element, MemberValue::Null) {
                     ptr::write_unaligned(data.cast::<i64>().add(n), 0);
                     sp.set_valid(i, n, true)?;
@@ -265,13 +262,12 @@ pub(crate) unsafe fn f1_member_put_impl(
             }
             return Ok(());
         };
-        if m.text && m.numeric_match.is_null() {
+        if m.text && m.numeric_match.is_none() {
             let code = ptr::read_unaligned(val.data.cast::<u32>().add(el));
             data.add(n).write(f1_strview_impl(cx, &*val.dict, code)?);
         } else {
             let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el));
-            if !m.numeric_match.is_null() {
-                let wanted = sift_pg_base::sys::pg_const_value(m.numeric_match.cast()) as i64;
+            if let Some(wanted) = m.numeric_match {
                 let (matched, exact) = sift_f1_num_match(fv, wanted);
                 ptr::write_unaligned(data.cast::<i64>().add(n), matched);
                 if !exact {
@@ -291,14 +287,14 @@ pub(crate) unsafe fn f1_member_put_impl(
 }
 unsafe fn fetch_member_payload<'a>(
     doc: usize,
-    member: &SiftF1MemberC,
+    member: &SiftF1MemberC<'_>,
     cx: McxtRef<'a>,
 ) -> Result<Option<&'a [u8]>, SiftError> {
     let (mut pay, mut plen) = (ptr::null::<c_char>(), 0u32);
     // SAFETY: the document is a live jsonb datum, and the payload is read from the memory of `cx`.
     unsafe {
         let out = (&raw mut pay).cast();
-        let found = pg::datum_get_jsonb_p(doc as u64, member.path, cx.as_ptr().cast(), out, (&raw mut plen).cast())?;
+        let found = pg::datum_get_jsonb_p(doc as u64, member.path, cx, out, (&raw mut plen).cast())?;
         Ok((found != 0).then(|| opt_slice(pay.cast(), plen as usize)))
     }
 }
@@ -310,12 +306,12 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC<'_>, i: usize, doc: usize
         let Some(payload) = fetch_member_payload(doc, mr, cx)? else {
             return Ok(false);
         };
-        if !mr.numeric_match.is_null() {
+        if let Some(wanted) = mr.numeric_match {
             let matched = if payload.is_empty() {
                 0
             } else {
                 crate::col::shred::exports::kept_jsonb_len(payload.len() as u32)?;
-                sift_f1_num_match_payload(sift_pg_base::sys::pg_const_value(mr.numeric_match.cast()) as i64, payload)?
+                sift_f1_num_match_payload(wanted, payload)?
             };
             ptr::write_unaligned(data.cast::<i64>().add(n), matched);
             return Ok(true);
@@ -327,7 +323,7 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC<'_>, i: usize, doc: usize
             mr.jsonb_cast,
             payload.as_ptr().cast(),
             payload.len() as u64,
-            cx.as_ptr().cast(),
+            cx,
             (&raw mut v).cast(),
         )? as i64 as c_int;
         if x == JSON_EXTRACT_RAISES as c_int {
@@ -346,7 +342,7 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC<'_>, i: usize, doc: usize
         Ok(true)
     }
 }
-pub fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub fn sift_rs_f1_member_raise(mr: &SiftF1MemberC<'_>, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         if let Some(payload) = fetch_member_payload(doc, mr, cx)? {
             pg::agg_json_exception_raise(
@@ -355,7 +351,7 @@ pub fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) 
                 mr.jsonb_cast,
                 payload.as_ptr().cast(),
                 payload.len() as u64,
-                cx.as_ptr().cast(),
+                cx,
                 ptr::null_mut(),
             )?;
         }

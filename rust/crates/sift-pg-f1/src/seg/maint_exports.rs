@@ -20,7 +20,7 @@ fn mark_dead_and_check(seg: Segment<'_>, r: &super::SiftColSBRefC, dead: &[u64])
 pub(crate) unsafe fn find_live(
     seg: Segment<'_>,
     keys: &[u64],
-    idx: Option<&crate::core::SiftAddrIdxC>,
+    idx: Option<&crate::core::unit_find::AddrIndex<'_>>,
     mut on_unit: impl FnMut(u32, &[u32], &[u64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let cap = (keys.len().min(SIFT_COL_UNIT_MAX_ROWS as usize)).max(1);
@@ -40,7 +40,7 @@ pub(crate) unsafe fn find_live(
 pub(crate) fn stale_ovf(seg: Segment<'_>) -> Result<bool, SiftError> {
     unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col stale overflow", |cx| {
-            let live = sift_cbatch_create(cx, seg.schema);
+            let live = sift_cbatch_create(cx.as_ptr(), seg.schema);
             let (ncols, mut stale) = (seg.columns().len(), false);
             for u in 0..seg.nsb {
                 if stale {
@@ -75,8 +75,8 @@ pub(crate) fn reap_overflow(
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col reap overflow", |cx| {
             let mut mt = SiftMemTrackerC::default();
             let budget = crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 1);
-            pg_mem_init_sub(&mut mt, c"col_orphan_sweep", sift_pg_base::pg::context(cx), budget)?;
-            let b = sift_cbatch_create(cx, seg.schema);
+            pg_mem_init_sub(&mut mt, c"col_orphan_sweep", cx, budget)?;
+            let b = sift_cbatch_create(cx.as_ptr(), seg.schema);
             let ncols = seg.columns().len();
             let sbdir = seg.units();
             let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];

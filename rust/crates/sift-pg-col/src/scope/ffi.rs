@@ -26,7 +26,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_sc_memo_valid(ring: i32, generation: u64) -> bool;
     #[link_name = "UnregisterSnapshot"]
     pub(super) fn sift_sc_release_snapshot(snap: *mut HostSnap);
-    pub(super) fn sift_sc_floor(meta: *mut SiftMetaPageData, ord: i32, out: *mut sift_abi::ffi::CSiftConnStamp);
     pub(super) fn sift_sc_register_groups();
 }
 sift_pg_base::pg_status! {
@@ -44,12 +43,10 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_sc_index_ref(index: *mut HostRel, out: *mut *const c_char);
     pub(super) fn sift_sc_am(am: *mut u32);
     pub(super) fn sift_sc_memo_begin(ring: i32, generation: *mut u64);
-    pub(super) fn sift_sc_take(heap: *mut HostRel, index: *mut HostRel, snap: *mut HostSnap, stamp: *mut super::journal::SiftConnStampC, why: *mut i32);
     pub(super) fn sift_sc_vouches(rel: *mut HostRel, heap: *mut HostRel, index: *mut HostRel, stamp: *const super::journal::SiftConnStampC, snap: *mut HostSnap, why: *mut i32);
     pub(super) fn sift_sc_changed_by(rel: *mut HostRel, heap: *mut HostRel, index: *mut HostRel, stamp: *const super::journal::SiftConnStampC, snap: *mut HostSnap, cap: u32, tags: *mut SiftConnTags, keys: *mut super::journal::SiftConnKeysC, why: *mut i32);
     pub(super) fn sift_sc_group_members(heap: *mut HostRel, snap: *mut HostSnap, groups: *const super::journal::SiftConnKeysC, btree: u32, cap: u32, key: i16, member: i16, members: *mut *mut i64, count: *mut u32);
     pub(super) fn sift_sc_groups(index: *mut HostRel, ord: i32, km: *mut SiftKeyMap, snap: *mut HostSnap, keys: *const i64, nkeys: u32, result: *mut *mut i64, count: *mut u32);
-    pub(super) fn sift_sc_tags(att: i16, keys: *mut i64, count: u32, km: *mut SiftKeyMap, tags: *mut *mut SiftConnTags);
     pub(super) fn sift_sc_lazy_tags(att: i16, arg: *mut c_void, tags: *mut *mut SiftConnTags);
     pub(super) fn sift_sc_enable(heap: *mut HostRel, index: *mut HostRel, read_after: bool, att: i16);
     pub(super) fn sift_sc_snapshot(snap: *mut *mut HostSnap);
@@ -66,7 +63,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_sc_validate_group(heap: u32, xmin: *mut u32, journals: *const u32, count: i32);
     pub(super) fn sift_sc_validate_finish(xmin: u32, journals: *const u32, count: i32);
     pub(super) fn sift_sc_implied(index: *mut HostRel, pred: *mut sift_abi::PgList, implied: *mut bool);
-    pub(super) fn sift_sc_tagatt(index: *mut HostRel, att: *mut i16);
 }
 #[inline]
 pub(super) fn sift_sc_index_heap(index: u32, missing_ok: bool) -> Result<u32, sift_host::SiftError> {

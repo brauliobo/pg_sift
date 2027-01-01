@@ -13,7 +13,6 @@ use crate::wbuf::{
     wbuf_page_misses,
 };
 use core::ops::Range;
-use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_MAX,
@@ -26,7 +25,7 @@ use sift_host::SiftError;
 use sift_page::page::page_used;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-pub(crate) type PageHook<'a> = &'a mut dyn FnMut(u32, &PageBytes, usize);
+pub(crate) type PageHook<'a> = &'a mut dyn FnMut(u32, &PageBytes, usize) -> Result<(), SiftError>;
 pub(crate) enum PayloadLoc {
     Page(Range<usize>),
     Joined,
@@ -118,7 +117,7 @@ fn advance_page(r: &mut SiftCWbufReaderC, on_page: &mut Option<PageHook<'_>>) ->
     }
     r.refready = false;
     if let Some(cb) = on_page.as_deref_mut() {
-        cb(r.it.block(), &r.page, r.used);
+        cb(r.it.block(), &r.page, r.used)?;
     }
     Ok(true)
 }
@@ -325,7 +324,7 @@ pub(crate) fn wbuf_decode_row_impl(
     };
     let mut p = rec.payload;
     for (id, def) in cols.iter().enumerate() {
-        r.elem[id] = ptr::null_mut();
+        r.elem[id] = None;
         if def.parent < 0 {
             let mut val = FromZeros::new_zeroed();
             p = wbuf_get_value_impl(r, def, p, &mut val)?;
@@ -361,7 +360,7 @@ pub(crate) fn wbuf_decode_row_impl(
         if def.parent >= 0 {
             let pv = &r.val[def.parent as usize];
             let n = if pv.isnull { 0usize } else { pv.v };
-            r.elem[id] = unsafe { evals_base.add(off) };
+            r.elem[id] = core::ptr::NonNull::new(unsafe { evals_base.add(off) });
             for j in 0..n {
                 let mut ev = FromZeros::new_zeroed();
                 p = wbuf_get_value_impl(r, def, p, &mut ev)?;
@@ -380,7 +379,7 @@ pub(crate) fn wbuf_decode_row_impl(
     row.tid = rec.tid;
     row.ncols = ncols;
     row.val = r.val.as_mut_ptr();
-    row.elem = r.elem.as_mut_ptr();
+    row.elem = r.elem.as_mut_ptr().cast();
     Ok(())
 }
 pub(crate) fn cwbuf_next_impl(

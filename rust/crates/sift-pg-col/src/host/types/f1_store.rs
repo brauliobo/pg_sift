@@ -780,3 +780,14 @@ pub struct GOrdPlainCacheC {
     pub addr: [u64; SIFT_CGORD_CAP],
 }
 sift_pg_base::from_zeros!(GOrdPlainCacheC);
+
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+#[derive(Debug)]
+pub struct WbufTestScan<'a> {
+    pub rsinfo: &'a mut sift_pg_base::sys::pg::ReturnSetInfo,
+    pub index: &'a sift_abi::HostRel,
+    pub sc: &'a SiftColSchema,
+    pub mcxt: Option<&'a sift_abi::HostMemCtx>,
+    pub segs: &'a [SiftSegEntryC],
+    pub snap_ver: u32,
+}

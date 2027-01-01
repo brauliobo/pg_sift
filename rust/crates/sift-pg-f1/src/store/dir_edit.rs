@@ -67,7 +67,7 @@ pub(crate) fn update_dir_release(
     mut edit: impl FnMut(&mut DirEdit<'_>),
 ) -> Result<(), SiftError> {
     let chg = CSiftDirChange {
-        release: release.as_ptr(),
+        release: release.first().map(core::ptr::NonNull::from),
         nrelease: release.len() as i32,
         nadd: nadd as i32,
         ..CSiftDirChange::default()

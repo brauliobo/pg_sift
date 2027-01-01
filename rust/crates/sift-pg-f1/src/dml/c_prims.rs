@@ -1,21 +1,13 @@
-pub(crate) use crate::abi::sift_types::CSiftTblScanState;
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub use crate::pg::mcxt::host_mcxt_delete as mcxt_delete;
 pub(crate) use crate::store::abi::sift_dir_version;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::CStr;
 use core::mem::ManuallyDrop;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
-unsafe extern "C" {
-    pub(crate) fn sift_f1_pg_off() -> *const usize;
-}
-#[inline]
-pub(crate) fn pg_off(idx: usize) -> usize {
-    unsafe { *sift_f1_pg_off().add(idx) }
-}
 #[inline]
 pub(crate) fn isolation_is_serializable() -> bool {
     (unsafe { sift_pg_sys::pg::XactIsoLevel }) == 3
@@ -43,25 +35,17 @@ pub(crate) fn small_mcxt(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftE
     // SAFETY: `mcxt_create_small_here` allocates a fresh owned memory context under `CurrentMemoryContext`.
     unsafe { PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
 }
-#[inline]
-pub(crate) fn mcxt_create_default(parent: Option<&HostMemCtx>) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(crate::table::f2::pg::alloc_context(parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr).cast(), true)?.cast())
-}
 /// A child context that goes with its parent. Its owner only resets it: the parent deletes its children before it drops
 /// the state that holds them, so the owner must not delete it a second time.
 pub(crate) type ChildCtx<'p> = ManuallyDrop<PgMemCtx<'p>>;
 
-/// # Safety
-/// `cx` is a child of a context that outlives `'p`, and nothing but this owner resets it.
-pub(crate) unsafe fn child_ctx<'p>(cx: *mut HostMemCtx) -> Result<ChildCtx<'p>, SiftError> {
-    // SAFETY: the caller upholds it.
-    let owner = unsafe { PgMemCtx::from_owned(cx) };
-    owner.map(ManuallyDrop::new).ok_or_else(|| SiftError::invariant("no memory context"))
+pub(crate) fn child_ctx(cx: Option<PgMemCtx<'_>>) -> Result<ChildCtx<'_>, SiftError> {
+    cx.map(ManuallyDrop::new).ok_or_else(|| SiftError::invariant("no memory context"))
 }
-pub(crate) fn box_in_mcxt<T>(cx: Option<&HostMemCtx>, val: T) -> Result<*mut T, SiftError> {
-    let cx_ptr = cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
-    // SAFETY: `cx_ptr` is null (current context) or a valid Postgres `HostMemCtx`.
-    unsafe { crate::pg::mcxt::pg_own_box(cx_ptr, val).map(|(p, _)| p) }
+pub(crate) fn box_in_mcxt<T>(cx: &HostMemCtx, val: T) -> Result<&mut T, SiftError> {
+    // SAFETY: this context owns the registered box until reset.
+    let (p, _) = unsafe { crate::pg::mcxt::pg_own_box(cx.as_ptr(), val)? };
+    unsafe { p.as_mut() }.ok_or_else(|| SiftError::invariant("missing context allocation"))
 }
 #[inline]
 pub fn emit_pg_msg(elevel: i64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
@@ -110,23 +94,4 @@ pub mod dir_off {
     pub use sift_pg_table::types::NSEGS;
     pub use sift_pg_table::types::VERSION;
     pub const SEGS: usize = 736;
-}
-pub mod scan_off {
-    #[inline]
-    pub fn slot_tid() -> usize {
-        super::pg_off(6)
-    }
-    #[inline]
-    pub fn slot_tail() -> usize {
-        super::pg_off(8)
-    }
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftColVisibility {
-    pub sb: unsafe extern "C" fn(*mut c_void, u32, *mut u64),
-    pub page: unsafe extern "C" fn(*mut c_void, u32, *mut u64) -> c_int,
-    pub rows: *const c_void,
-    pub arg: *mut c_void,
-    pub stream: *const c_void,
 }

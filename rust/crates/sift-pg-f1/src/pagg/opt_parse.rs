@@ -11,6 +11,7 @@ use crate::table::col::api::def_needs_wide;
 #[cfg(feature = "host-pg")]
 use crate::table::host_helpers::cstr_bytes;
 use crate::table::host_helpers::host_strdup_bytes;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
@@ -19,9 +20,6 @@ use sift_col_api::ident::ident_take;
 use sift_pg_base::zero::FromZeros;
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
 const SKIP_NOT_DIM: &str = "not a low-cardinality leaf: a boolean, integer, date, numeric or text one is";
-fn dup_err(msg: &str) -> *const c_char {
-    unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) }
-}
 fn trim_ws(s: &str) -> &str {
     s.trim_start_matches([' ', '\t', '\n'])
 }
@@ -70,8 +68,12 @@ impl<'a> ColNames<'a> {
         s.map_or(Self::EMPTY, |sr| Self(&names[..names.len().min(sr.cols().len())]))
     }
     #[cfg(feature = "host-pg")]
-    pub(crate) fn as_ptr(self) -> *const *const c_char {
-        self.0.as_ptr().cast()
+    pub(crate) fn entries(self) -> &'a [ColName<'a>] {
+        self.0
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) fn position(self, name: &[u8]) -> Option<usize> {
+        self.0.iter().position(|&n| name_bytes(n) == Some(name))
     }
     fn find_scalar(self, s: F1SchemaView<'_>, name: &str) -> Option<usize> {
         for (i, d) in s.cols().iter().enumerate() {
@@ -310,15 +312,15 @@ fn apply_spec_opt<F>(
     names: ColNames<'_>,
     spec: Option<&mut SiftCPaggSpecC>,
     f: F,
-) -> *const c_char
+) -> Result<(), String>
 where
     F: FnOnce(&str, Option<F1SchemaView<'_>>, ColNames<'_>, Option<&mut SiftCPaggSpecC>) -> Result<(), String>,
 {
     if spec.as_deref().is_some_and(|sp| sp.off) {
         let mut dummy: SiftCPaggSpecC = FromZeros::new_zeroed();
-        return res_to_c(f(raw, s, names, Some(&mut dummy)));
+        return f(raw, s, names, Some(&mut dummy));
     }
-    res_to_c(f(raw, s, names, spec))
+    f(raw, s, names, spec)
 }
 fn parse_cube(
     p: &mut &str,
@@ -691,23 +693,17 @@ fn parse_calendar(
         },
     )
 }
-fn res_to_c(r: Result<(), String>) -> *const c_char {
-    match r {
-        Ok(()) => ptr::null(),
-        Err(msg) => dup_err(&msg),
-    }
-}
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_spec_parse(
     opt: Option<&str>,
     s: Option<F1SchemaView<'_>>,
     names: ColNames<'_>,
     spec: Option<&mut SiftCPaggSpecC>,
-) -> *const c_char {
-    res_to_c(parse_option(opt, s, names, spec))
+) -> Result<(), String> {
+    parse_option(opt, s, names, spec)
 }
-pub fn sift_cpagg_syntax(opt: Option<&str>) -> *const c_char {
-    res_to_c(parse_option(opt, None, ColNames::EMPTY, None))
+pub fn sift_cpagg_syntax(opt: Option<&str>) -> Result<(), String> {
+    parse_option(opt, None, ColNames::EMPTY, None)
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_rollup_apply(
@@ -715,26 +711,26 @@ pub(crate) fn sift_cpagg_rollup_apply(
     s: Option<F1SchemaView<'_>>,
     names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
-) -> *const c_char {
+) -> Result<(), String> {
     let Some(raw) = opt else {
-        return ptr::null();
+        return Ok(());
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
-        return ptr::null();
+        return Ok(());
     }
     if let Some(sp) = spec.as_deref_mut() {
         sp.rfixed = true;
     }
-    res_to_c(parse_rollup_dims(raw, s, names, spec))
+    parse_rollup_dims(raw, s, names, spec)
 }
-pub fn sift_cpagg_rollup_syntax(opt: Option<&str>) -> *const c_char {
+pub fn sift_cpagg_rollup_syntax(opt: Option<&str>) -> Result<(), String> {
     let Some(raw) = opt else {
-        return ptr::null();
+        return Ok(());
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
-        return ptr::null();
+        return Ok(());
     }
-    res_to_c(parse_rollup_dims(raw, None, ColNames::EMPTY, None))
+    parse_rollup_dims(raw, None, ColNames::EMPTY, None)
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_rows_apply(
@@ -742,23 +738,23 @@ pub(crate) fn sift_cpagg_rows_apply(
     s: Option<F1SchemaView<'_>>,
     names: ColNames<'_>,
     spec: Option<&mut SiftCPaggSpecC>,
-) -> *const c_char {
+) -> Result<(), String> {
     let Some(raw) = opt else {
-        return ptr::null();
+        return Ok(());
     };
     if trim_ws(raw).is_empty() {
-        return ptr::null();
+        return Ok(());
     }
     apply_spec_opt(raw, s, names, spec, parse_rows)
 }
-pub fn sift_cpagg_rows_syntax(opt: Option<&str>) -> *const c_char {
+pub fn sift_cpagg_rows_syntax(opt: Option<&str>) -> Result<(), String> {
     let Some(raw) = opt else {
-        return ptr::null();
+        return Ok(());
     };
     if trim_ws(raw).is_empty() {
-        return ptr::null();
+        return Ok(());
     }
-    res_to_c(parse_rows(raw, None, ColNames::EMPTY, None))
+    parse_rows(raw, None, ColNames::EMPTY, None)
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_calendar_apply(
@@ -766,7 +762,7 @@ pub(crate) fn sift_cpagg_calendar_apply(
     s: Option<F1SchemaView<'_>>,
     names: ColNames<'_>,
     spec: Option<&mut SiftCPaggSpecC>,
-) -> *const c_char {
+) -> Result<(), String> {
     let is_auto = match opt {
         None => true,
         Some(raw) => trim_ws(raw).is_empty() || is_word(raw, "auto"),
@@ -780,17 +776,17 @@ pub(crate) fn sift_cpagg_calendar_apply(
             sift_cpagg_spec_calendar(sr, sp);
             sp.cal_all = true;
         }
-        return ptr::null();
+        return Ok(());
     }
     let raw = opt.unwrap_or("");
     apply_spec_opt(raw, s, names, spec, parse_calendar)
 }
-pub fn sift_cpagg_calendar_syntax(opt: Option<&str>) -> *const c_char {
+pub fn sift_cpagg_calendar_syntax(opt: Option<&str>) -> Result<(), String> {
     let Some(raw) = opt else {
-        return ptr::null();
+        return Ok(());
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") {
-        return ptr::null();
+        return Ok(());
     }
-    res_to_c(parse_calendar(raw, None, ColNames::EMPTY, None))
+    parse_calendar(raw, None, ColNames::EMPTY, None)
 }

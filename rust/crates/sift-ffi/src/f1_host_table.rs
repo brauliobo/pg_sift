@@ -171,9 +171,6 @@ pg_services! {
     sift_sr_release: |sr| reader::sift_sr_release(sr),
     sift_sr_unlock: |sr| reader::sift_sr_unlock(sr),
     sift_scans_paid: |index, meta| reads::sift_scans_paid(index.as_ptr(), meta.as_ptr().cast()),
-    sift_rs_r3_store_block_extents: |set| {
-        extents!(|n, ext, eb| verify::sift_rs_r3_store_block_extents(set.as_ptr().cast(), n, ext, eb))
-    },
     sift_rs_r3_store_immutable_extents: |index, s| {
         extents!(|n, ext, eb| verify::sift_rs_r3_store_immutable_extents(index.as_ptr(), ptr::from_ref(s).cast(), n, ext, eb))
     },
@@ -303,5 +300,4 @@ const _: () = {
     layout!(f1::ScanArm, sift_pg_agg_abi::CSiftAggScanArm, spec, group, stats, gate, star);
     layout!(f1::PathBound, unnest::CSiftAggPathBound, stream, slot, value);
     layout!(f1::UnnestColumn, unnest::CSiftUnColumn, r#type, month, nan_refused);
-    layout!(f1::UnnestLayout, unnest::CSiftUnLayout, cols, etype, ndims, index, arg);
 };

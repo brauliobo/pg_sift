@@ -1,19 +1,19 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::init_srf;
-use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_srf_put};
+use crate::col::pg_prim::sift_cpg_srf_put;
 use crate::core::xstamp::SiftXStampC;
-use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use crate::maint::fold_hooks::fold_dead_cb_rs;
 use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::maintenance_hooks::{
-    DirMutArg, ExtRowsC, NetStepC, SpaceC, WorkerStepArg, col_net_write_rs, maint_adopt_switch_rs,
-    maint_refill_switch_rs, maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
+    DirMutArg, NetStepC, SpaceC, WorkerStepArg, col_net_write_rs, maint_adopt_switch_rs, maint_refill_switch_rs,
+    maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
 };
 use crate::maint::merge::hooks::{maint_buffer_request_rs, mrg_mostly_dead_rs};
-use crate::seg::core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::seg::core::with_segment;
 use crate::store::eng::{SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP};
+use crate::store::ops::Directory;
 use crate::track::orphan_queue::still_orphan_rs;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -28,27 +28,28 @@ use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     crate::store::host::make_sqlstate(*code) as i64
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_void, c: *mut c_void, u0: u64, u1: u64) {
     unsafe {
         match id {
             0 => {
-                let arg = &*c.cast::<DirMutArg>();
+                let arg = &*c.cast::<DirMutArg<'_>>();
                 pg_global::result(|| {
                     let dir = sift_pg_base::pg::borrow::PgRef::from_raw(b)
                         .ok_or_else(|| sift_host::SiftError::invariant("missing dir"))?;
-                    match arg.kind {
-                        0 => maint_adopt_switch_rs(dir, &*arg.data.cast()),
-                        1 => {
-                            maint_stamp_settled_rs(dir, &*arg.data.cast());
+                    match arg {
+                        DirMutArg::Adopt(payload) => maint_adopt_switch_rs(dir, payload),
+                        DirMutArg::Stamp(payload) => {
+                            maint_stamp_settled_rs(dir, payload);
                             Ok(())
                         }
-                        2 => {
+                        DirMutArg::Refill(payload) => {
                             let meta = sift_pg_base::pg::borrow::PgRef::from_raw(a)
                                 .ok_or_else(|| sift_host::SiftError::invariant("missing meta"))?;
-                            maint_refill_switch_rs(meta, dir, &*arg.data.cast())
+                            maint_refill_switch_rs(meta, dir, payload)
                         }
-                        _ => {
-                            maint_set_roots_rs(dir, &*arg.data.cast());
+                        DirMutArg::Roots(payload) => {
+                            maint_set_roots_rs(dir, payload);
                             Ok(())
                         }
                     }
@@ -56,31 +57,15 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
             }
             1 => {
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
-                    let st = &mut *c.cast::<NetStepC>();
+                    let st = &mut *c.cast::<NetStepC<'_>>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
-                    let seg = crate::common::host_out(ptr::null_mut(), |out, eb| {
-                        sift_rs_cseg_open(&*a.cast(), st.entry, &*cur, out, eb)
-                    })?;
                     let mut ne: c_int = 0;
                     let wt = sift_pg_base::pg::borrow::PgRef::from_raw(b)
                         .ok_or_else(|| sift_host::SiftError::invariant("missing write transaction"))?;
-                    let res = col_net_write_rs(
-                        wt,
-                        crate::seg::segment::Segment::from_ref(&*seg),
-                        &*st.entry,
-                        &mut *st.net,
-                        &mut ne,
-                    );
-                    let written = match res {
-                        Ok(w) => w,
-                        Err(e) => {
-                            let _ = sift_pg_base::host_result!(sift_rs_cseg_close(seg));
-                            return Err(e);
-                        }
-                    };
-                    st.written = written;
-                    if written == 0 {
-                        let _ = sift_pg_base::host_result!(sift_rs_cseg_close(seg));
+                    st.written = with_segment(&*a.cast(), st.entry, &*cur, |seg| {
+                        col_net_write_rs(wt, seg, st.entry, st.net, &mut ne)
+                    })?;
+                    if st.written == 0 {
                         let msg = std::ffi::CString::new(format!(
                             "the net pre-aggregates need {ne} extents, the header holds 500"
                         ))
@@ -98,7 +83,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                             )
                         });
                     }
-                    sift_pg_base::host_result!(sift_rs_cseg_close(seg))
+                    Ok(())
                 });
             }
             _ => {
@@ -117,6 +102,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
         }
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_cb_u64(
     id: u32,
     a: *mut c_void,
@@ -152,27 +138,19 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
         }
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_ext_cb(a: *mut c_void, w: *const c_char, g: u64, s: u32, nb: u64, p: bool) {
     unsafe {
-        let r = &mut *a.cast::<ExtRowsC>();
-        if r.n == r.max {
-            r.max = (r.max * 2).max(256);
-            let bytes = (r.max as usize) * core::mem::size_of::<ExtRowC>();
-            pg_global::result(|| {
-                let mut eb = SiftErrBuf::default();
-                let nr = sift_pg_agg_exec::sift_host_realloc_huge(r.row.cast(), bytes, &mut eb);
-                if nr.is_null() {
-                    return Err(sift_pg_base::guard::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
-                }
-                r.row = nr.cast();
-                Ok(())
-            });
-        }
-        *r.row.add(r.n as usize) =
-            ExtRowC { what: w, seg_gen: g, start: s, _pad0: 0, nblocks: nb, pending: p, _pad1: [0; 7] };
-        r.n += 1;
+        (*a.cast::<Vec<ExtRowC>>()).push(ExtRowC {
+            what: sift_pg_base::cstr::cstr_bytes(w).to_vec(),
+            seg_gen: g,
+            start: s,
+            nblocks: nb,
+            pending: p,
+        });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_tally_cb(a: *mut c_void, w: *const c_char, g: u64, s: u32, nb: u64, p: bool) {
     unsafe {
         let t = &mut *a.cast::<SpaceC>();
@@ -190,11 +168,12 @@ pub unsafe extern "C" fn sift_rs_b2_tally_cb(a: *mut c_void, w: *const c_char, g
         t.used += nb as i64;
         if u64::from(s) + nb > t.tail_end {
             t.tail_end = u64::from(s) + nb;
-            t.tail_what = w;
+            t.tail_what = (!w.is_null()).then(|| core::ffi::CStr::from_ptr(w).to_owned());
             t.tail_gen = g;
         }
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(tid: *mut sift_abi::ffi::CItemPointerData, arg: *mut c_void) -> bool {
     unsafe { fold_dead_cb_rs(&*tid, &*arg.cast()) }
 }
@@ -238,22 +217,17 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             if status != SiftStatus::Ok {
                 return status;
             }
-            let (scx, mut seg) = (cxc as *mut sift_abi::HostMemCtx, ptr::null_mut());
-            let s = sift_rs_cseg_open(&*index, e, &*scx, &mut seg, eb);
-            if s != SiftStatus::Ok {
-                pg_mcxt_delete(scx);
-                return s;
-            }
+            let scx = cxc.cast::<sift_abi::HostMemCtx>();
             let s = crate::guard::run_ffi(eb, || {
-                let _ = crate::seg::maint_exports::bulkdelete(
-                    crate::seg::segment::Segment::from_ref(&*seg),
-                    |key| crate::leaf::pg::key_to_tid(key, (cb as *mut u8).cast(), st).map(|v| v != 0),
-                    &mut *res.cast(),
-                )?;
-                Ok(())
+                with_segment(&*index, &*e, &*scx, |seg| {
+                    crate::seg::maint_exports::bulkdelete(
+                        seg,
+                        |key| crate::leaf::pg::key_to_tid(key, (cb as *mut u8).cast(), st).map(|v| v != 0),
+                        &mut *res.cast(),
+                    )?;
+                    Ok(())
+                })
             });
-            let mut eb2 = SiftErrBuf::default();
-            let _ = sift_rs_cseg_close(seg, &mut eb2);
             pg_mcxt_delete(scx);
             s
         });
@@ -311,7 +285,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(index: *mut HostRel, g1: u64,
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, ptr::null(), |o| {
-            *o = crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(&*index)?;
+            *o = crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(&*index)?
+                .map_or(ptr::null(), core::ffi::CStr::as_ptr);
             Ok(())
         })
     }
@@ -347,6 +322,7 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
         e.sum_dl = 0;
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -356,12 +332,11 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
     };
     let relid = unsafe { (*fcinfo).args().value::<u32>(0) };
-    let (st, oc) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
+    let (st, index) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
     if st != SiftStatus::Ok {
         return st;
     }
-    let index = core::ptr::with_exposed_provenance_mut::<c_void>(oc as usize);
-    let CpgDirRead { snap, segs, nsegs, .. } = match unsafe { cpg_dir_read(&*index.cast()) } {
+    let dir = match unsafe { Directory::read(&*index.cast()) } {
         Ok(d) => d,
         Err(e) => {
             unsafe { index_close(index.cast(), 0) };
@@ -369,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         }
     };
     let mut out_st = SiftStatus::Ok;
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+    for e in dir.columns() {
         if e.kind != SIFT_SEG_IMMUTABLE {
             continue;
         }
@@ -382,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         }
     }
     unsafe {
-        sift_cpg_dir_free(snap.cast());
+        drop(dir);
         index_close(index.cast(), 0);
     }
     out_st

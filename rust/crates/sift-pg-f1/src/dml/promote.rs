@@ -126,8 +126,8 @@ impl SealedBuffer<'_> {
                 self.rel,
                 &CSiftDirChange {
                     fn_cb: Some(sift_maint_switch_segments),
-                    arg: (&raw mut switch).cast(),
-                    release: old.extents.cast_const().cast(),
+                    arg: core::ptr::NonNull::new((&raw mut switch).cast()),
+                    release: core::ptr::NonNull::new(old.extents.cast()),
                     nrelease: old.count,
                     immediate: self.st.fresh.get(),
                     nadd: 1,

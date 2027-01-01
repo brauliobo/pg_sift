@@ -2,15 +2,15 @@ use crate::abi::F1SchemaView;
 use crate::core::f1_limit;
 use crate::pagg::build::{group_rows, measure_int_groups};
 use crate::pagg::types::{
-    ColSlice, PAGG_MEASLEN, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_ROLLUP_MIN, SIFT_PAGG_ROLLUP_TUPLES,
-    SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC, col_usable, has_ovf, put_zz, put_zz128,
+    PAGG_MEASLEN, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_ROLLUP_MIN, SIFT_PAGG_ROLLUP_TUPLES,
+    SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC, col_usable, put_zz, put_zz128,
 };
-use crate::table::col::runs::SiftCPaggColC;
+use crate::table::col::runs::PaggColumn;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
-fn ru_distinct(c: ColSlice<'_>, n: usize, limit: u32) -> u32 {
+fn ru_distinct(c: PaggColumn<'_>, n: usize, limit: u32) -> u32 {
     let hsize = (2 * ((limit as usize) + 2)).next_power_of_two().max(16);
     let mask = hsize - 1;
     let mut hk = vec![0i64; hsize];
@@ -46,7 +46,7 @@ fn ru_distinct(c: ColSlice<'_>, n: usize, limit: u32) -> u32 {
 pub(crate) fn build_rollup_vec(
     s: F1SchemaView<'_>,
     ru: &SiftCPaggRollupC,
-    cols: &[SiftCPaggColC],
+    cols: &[PaggColumn<'_>],
     nrows: u32,
     fixed: bool,
     limited: bool,
@@ -63,7 +63,7 @@ pub(crate) fn build_rollup_vec(
     let mut n = 0u32;
     for j in 0..(ru.ndims as usize) {
         let c = &cols[ru.dim[j] as usize];
-        if !c.ready || has_ovf(c) || (!cand.is_empty() && c.n != n) || (rows && c.n != nrows) {
+        if !c.ready || c.has_ovf() || (!cand.is_empty() && c.n != n) || (rows && c.n != nrows) {
             continue;
         }
         n = c.n;
@@ -79,11 +79,7 @@ pub(crate) fn build_rollup_vec(
     } else {
         max_tuples.min(SIFT_PAGG_ROLLUP_MIN.max(n / 32))
     };
-    let mut dist: Vec<u32> = cand
-        .iter()
-        // SAFETY: every candidate column is ready with `n` rows.
-        .map(|&ci| ru_distinct(unsafe { ColSlice::from_col(&cols[ru.dim[ci] as usize]) }, n as usize, cap))
-        .collect();
+    let mut dist: Vec<u32> = cand.iter().map(|&ci| ru_distinct(cols[ru.dim[ci] as usize], n as usize, cap)).collect();
     let (mut mleaf, mut mfl) = (Vec::new(), Vec::new());
     for m in 0..(ru.nmeas as usize) {
         if mleaf.len() >= max_meas {
@@ -91,7 +87,7 @@ pub(crate) fn build_rollup_vec(
         }
         let ml = ru.meas[m];
         let c = &cols[ml as usize];
-        if c.ready && !has_ovf(c) && c.n == n {
+        if c.ready && !c.has_ovf() && c.n == n {
             mleaf.push(ml);
             let store = s.col(ml as usize).map_or(0, |d| d.store);
             mfl.push(store == SIFT_COLS_F4 || store == SIFT_COLS_F8);
@@ -129,9 +125,7 @@ pub(crate) fn build_rollup_vec(
         }
         let mut dleaf: Vec<i16> = (0..k).map(|i| ru.dim[cand[i]]).collect();
         dleaf.sort_unstable();
-        // SAFETY: all `dleaf` columns are ready with `n` rows.
-        let dcols: Vec<ColSlice<'_>> =
-            dleaf.iter().map(|&dl| unsafe { ColSlice::from_col(&cols[dl as usize]) }).collect();
+        let dcols: Vec<PaggColumn<'_>> = dleaf.iter().map(|&dl| cols[dl as usize]).collect();
         hslot.fill(-1);
         let mut tkey: Vec<[i64; SIFT_PAGG_MAX_RDIMS]> = Vec::new();
         let mut tnull: Vec<u8> = Vec::new();
@@ -243,8 +237,7 @@ pub(crate) fn build_rollup_vec(
             for (m, &ml) in mleaf.iter().enumerate() {
                 ms.clear();
                 nn.fill(0);
-                // SAFETY: measure column `ml` is ready with `n` rows.
-                let mcol = unsafe { ColSlice::from_col(&cols[ml as usize]) };
+                let mcol = cols[ml as usize];
                 if mfl[m] {
                     for (i, &gid_val) in gid.iter().enumerate().take(n as usize) {
                         if mcol.is_null(i) {

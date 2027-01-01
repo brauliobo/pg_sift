@@ -29,8 +29,8 @@ pub struct CSiftTblRowVer {
 }
 const _: () = assert!(size_of::<CSiftTblRowVer>() == 40);
 impl CSiftTblRowVer {
-    pub(crate) fn tuple_ref(&self) -> Result<crate::dml::heap_tuple::TupleRef<'_>, SiftError> {
-        self.tuple.as_ref().map(|t| t.as_ref()).ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
+    pub(crate) fn tuple_ref(&self) -> Result<&sift_pg_sys::pg::HeapTupleData, SiftError> {
+        self.tuple.as_ref().map(|t| t.as_data()).ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
     }
     pub(crate) fn take_tuple(&mut self) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
         self.tuple.take().ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
@@ -230,7 +230,7 @@ impl F1Table<'_> {
             xact::kind(snap),
             SnapshotType::SNAPSHOT_MVCC | SnapshotType::SNAPSHOT_DIRTY | SnapshotType::SNAPSHOT_SELF
         );
-        let (st_key, now, rel) = (self.state().addr(), self.version(), self.host());
+        let (st_key, now, rel) = (core::ptr::from_ref(self.f1_rel()).addr(), self.version(), self.host());
         let hop = if keeps_hops { with_hops(st_key, now, |hops| hops.get(&from).copied()) } else { None };
         let (mut settled, mut all_gone) = (hop.unwrap_or(from), true);
         let mut key = settled;

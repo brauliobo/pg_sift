@@ -384,7 +384,7 @@ typedef struct SiftUxOp
 	uint64_t	free_blocks;	/* the free blocks that stay with shrink_deferred */
 } SiftUxOp;
 #define sift_ux_build_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[121])
-#define sift_ux_vacuum_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[127])
+#define sift_ux_vacuum_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[53])
 #define sift_ux_maintain_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[123])
 #define sift_ux_upgrade_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[126])
 #define sift_ux_check_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[122])

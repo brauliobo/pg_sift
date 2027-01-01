@@ -1,4 +1,3 @@
-use core::ffi::c_char;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::SiftConnSpecs;
 use sift_pg_base::abi::sift_types;
@@ -16,7 +15,7 @@ rs_safe fn emit_pg_msg(
 rs_safe fn key_order_check_rs(
     rel: &sift_abi::HostRel,
     spec: &core::ffi::CStr,
-) -> Result<*mut c_char, sift_host::SiftError>;
+) -> Result<std::ffi::CString, sift_host::SiftError>;
 rs_safe fn key_order_notice_rs(
     rel: &sift_abi::HostRel,
     spec: &core::ffi::CStr,
@@ -32,7 +31,6 @@ rs_unsafe fn sift_col_wbuf_lookup_ok(
 rs_unsafe fn sift_conn_parse(text:&core::ffi::CStr) -> Option<&core::ffi::CStr>;
 rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);
 c_safe fn sift_maint_standby_streams() -> bool;
-rs_safe fn slot_tid() -> usize;
 }
 pub(crate) unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     unsafe { (*tid).to_u64() }

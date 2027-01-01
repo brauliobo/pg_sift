@@ -81,8 +81,12 @@ unsafe fn cube_sink<'a>(
         let row_preds = if ext.heap_where.is_null() {
             Some(Vec::new())
         } else {
-            let layout = rd_layout_try(reader_for(spec.is_table), run.host.as_ptr())?;
-            preds_of(run.host, &*layout.cast(), sift_pg_base::pg::borrow::PgListRef::from_raw(ext.heap_where.cast()))?
+            let layout = rd_layout_try(reader_for(spec.is_table), run.host)?;
+            preds_of(
+                run.host,
+                &*layout.as_ptr().cast(),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(ext.heap_where.cast()),
+            )?
         };
         let Some(row_preds) = row_preds else { return Ok(None) };
         let aggregates = spec.calls.iter().map(|call| ElementAggregate {
@@ -191,49 +195,43 @@ pub unsafe fn required_element_test<'a>(
         ..FromZeros::new_zeroed()
     })?))
 }
-pub(crate) fn sift_cpg_un_cube_has_rollup(unit: &UnitReader<'_>) -> bool {
-    let (rd, _, _) = unit.raw_parts();
-    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
-    let _ = unsafe { r.try_call() };
-    r.b0
+impl UnitReader<'_> {
+    pub(crate) fn stores_rollups(&self) -> Result<bool, SiftError> {
+        Ok(unsafe { self.request(14).try_run()? }.b0)
+    }
 }
 /// The way of element groups into the pipe of their aggregate, past the tests on the elements.
 #[derive(Debug)]
 pub(crate) struct ElementEmitter {
-    emitter: *mut CSiftUnEmit,
-    tests: *mut SiftAggElemEval,
+    emitter: core::ptr::NonNull<CSiftUnEmit>,
+    tests: Option<core::ptr::NonNull<SiftAggElemEval>>,
     keep: [u64; SIFT_VEC_WORDS + 1],
 }
 impl ElementEmitter {
     /// # Safety
     /// `emitter` is an emitter, and `tests` null or the tests of its elements; both outlive the value.
     pub(crate) unsafe fn new(emitter: &mut CSiftUnEmit, tests: Option<&SiftAggElemEval>) -> Self {
-        Self { emitter, tests: tests.map_or(ptr::null_mut(), SiftAggElemEval::as_ptr), keep: [0; SIFT_VEC_WORDS + 1] }
+        Self { emitter: emitter.into(), tests: tests.map(core::ptr::NonNull::from), keep: [0; SIFT_VEC_WORDS + 1] }
     }
     pub(crate) fn pipe(&self) -> &CSiftAggPipe {
-        unsafe { &*(*self.emitter).pipe.cast() }
+        unsafe { &*self.emitter.as_ref().pipe.cast() }
     }
     pub(crate) fn emit(&mut self, columns: &mut [SiftVecC], states: &[Acc], n: usize) -> Result<(), SiftError> {
         self.keep.fill(0);
         let (ev, states) = (columns.as_mut_ptr(), states.as_ptr().cast_mut());
-        if self.tests.is_null() {
-            self.keep[..SIFT_VEC_WORDS].copy_from_slice(&crate::engine::misc_orch::first_rows(n));
-        } else {
-            let tests = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: self.tests, p1: ev, u32s_0: n as u32, p3: self.keep.as_mut_ptr(), b1: true);
+        if let Some(tests) = self.tests {
+            let tests = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: tests.as_ptr(), p1: ev, u32s_0: n as u32, p3: self.keep.as_mut_ptr(), b1: true);
             unsafe { tests.try_run() }?;
+        } else {
+            self.keep[..SIFT_VEC_WORDS].copy_from_slice(&crate::engine::misc_orch::first_rows(n));
         }
-        let mut emit = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: self.emitter, p1: ev, p2: self.keep.as_mut_ptr(), p3: states, u32s_0: n as u32);
+        let mut emit = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: self.emitter.as_ptr(), p1: ev, p2: self.keep.as_mut_ptr(), p3: states, u32s_0: n as u32);
         unsafe { emit.try_call() }
     }
 }
-pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
-    reader: &UnitReader<'_>,
-    pred: &SiftColPredC,
-) -> Result<Option<u64>, SiftError> {
-    let (rd, src, unit) = reader.raw_parts();
-    let r = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), p3: ptr::from_ref(pred).cast_mut())
-            .try_run()?
-    };
-    Ok(r.b0.then_some(r.u64s_0))
+impl UnitReader<'_> {
+    pub(crate) unsafe fn segment_elements(&self, pred: &SiftColPredC) -> Result<Option<u64>, SiftError> {
+        let r = unsafe { ParallelPlanner { p3: ptr::from_ref(pred).cast_mut().cast(), ..self.request(12) }.try_run()? };
+        Ok(r.b0.then_some(r.u64s_0))
+    }
 }

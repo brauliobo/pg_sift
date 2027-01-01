@@ -20,6 +20,31 @@ pub const fn cgord_anchors(pad: u32) -> u32 {
     (pad >> SIFT_CGORD_RUNS_SHIFT) & 0xFF
 }
 
-// ============================================================================
-// High-level COGD Block Builder & Reader (ver 1..6)
-// ============================================================================
+pub fn unit_values(
+    host: &impl sift_host::Host,
+    chunk: Option<crate::chunk::Chunk<'_>>,
+    nrows: u32,
+    rows: &[u32],
+    val: &mut [i64],
+    state: &mut [u8],
+) -> Result<bool, sift_host::SiftError> {
+    if let Some(c) = chunk {
+        if c.n != nrows {
+            return Ok(false);
+        }
+        c.keys_at(host, rows, &mut val[..rows.len()])?;
+        for (state, &r) in state.iter_mut().zip(rows) {
+            *state = if c.ovf.get(r) {
+                0
+            } else if c.nulls.get(r) {
+                2
+            } else {
+                1
+            };
+        }
+    } else {
+        val[..rows.len()].fill(0);
+        state[..rows.len()].fill(2);
+    }
+    Ok(true)
+}

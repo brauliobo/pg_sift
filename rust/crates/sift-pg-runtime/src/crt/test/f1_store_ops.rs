@@ -6,7 +6,6 @@ use crate::crt::test::f1_store::{
 use core::ffi::c_void;
 use sift_abi::bytes::{u16_at, u32_at};
 use sift_maint::pjdir::Pjdir;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(super) unsafe extern "C" fn add_seg_cb(
@@ -54,7 +53,7 @@ pub(crate) fn seg_write_rs(index: &HostRel, nbytes: u64, seed: u64, piece: u32, 
         wt.finish()?;
         let chg = CSiftDirChange {
             fn_cb: Some(add_seg_cb),
-            arg: ptr::from_mut(&mut entry).cast(),
+            arg: core::ptr::NonNull::new(ptr::from_mut(&mut entry).cast()),
             nadd: 1,
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
@@ -85,8 +84,8 @@ pub(crate) fn seg_drop_rs(index: &HostRel, mut generation: u64) -> CtResult<i64>
         }
         let chg = CSiftDirChange {
             fn_cb: Some(drop_seg_cb),
-            arg: ptr::from_mut(&mut generation).cast(),
-            release: rel.as_ptr(),
+            arg: core::ptr::NonNull::new(ptr::from_mut(&mut generation).cast()),
+            release: rel.first().map(core::ptr::NonNull::from),
             nrelease: rel.len() as i32,
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
@@ -98,31 +97,21 @@ pub(crate) fn seg_drop_rs(index: &HostRel, mut generation: u64) -> CtResult<i64>
     r.map(|()| blocks)
 }
 pub(crate) fn sweep_rs(index: &HostRel) -> CtResult<i64> {
-    unsafe {
-        maint_lock(index, true)?;
-        let mut orphans = ptr::null_mut();
-        if let Err(e) = host_result!(sift_rs_r3_store_orphans(index, ptr::null_mut(), &mut orphans,)) {
-            maint_unlock(index, true);
-            return Err(e);
-        }
-        let (mut n, mut ext) = (0i32, ptr::null_mut());
-        let r = host_result!(sift_rs_r3_store_block_extents(orphans, &mut n, &mut ext)).and_then(|()| {
-            let mut blocks = 0i64;
-            for i in 0..n.max(0) as usize {
-                blocks += i64::from((*ext.add(i)).nblocks);
-            }
-            if n > 0 {
-                let chg =
-                    CSiftDirChange { release: ext, nrelease: n, extra: INVALID_BUFFER, ..CSiftDirChange::default() };
-                try_dir_update(index, &chg)?;
-            }
-            Ok(blocks)
-        });
-        bms_free(orphans.cast());
-        sift_pg_base::guard::free_opt(ext);
-        maint_unlock(index, true);
-        r
-    }
+    maint_lock(index, true)?;
+    let r = sift_rs_r3_store_orphans(index).and_then(|set| {
+        let Some(set) = set else { return Ok(0) };
+        let ext = set.extents(&[]);
+        let chg = CSiftDirChange {
+            release: ext.first().map(core::ptr::NonNull::from),
+            nrelease: ext.len() as i32,
+            extra: INVALID_BUFFER,
+            ..CSiftDirChange::default()
+        };
+        try_dir_update(index, &chg)?;
+        Ok(sift_abi::bits::popcount(&set.words) as i64)
+    });
+    maint_unlock(index, true);
+    r
 }
 pub(crate) fn alloc_many_rs(index: &HostRel, nblocks: u32, count: i32, release: i32) -> CtResult<u32> {
     unsafe {
@@ -151,7 +140,7 @@ pub(crate) fn alloc_many_rs(index: &HostRel, nblocks: u32, count: i32, release: 
                 .collect();
             if !rel.is_empty() {
                 let chg = CSiftDirChange {
-                    release: rel.as_ptr(),
+                    release: rel.first().map(core::ptr::NonNull::from),
                     nrelease: rel.len() as i32,
                     extra: INVALID_BUFFER,
                     ..CSiftDirChange::default()
@@ -196,7 +185,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let blk = fc_i64(fc, 1)? as u32;
             let g = fc_i64(fc, 2)? as u64;
-            let (buf, _) = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?.into_raw();
+            let buf = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?.into_buffer();
             let r = try_check_page(&idx, buf, SIFT_PT_SEGHEADER, g);
             unsafe { UnlockReleaseBuffer(buf) };
             idx.close()?;

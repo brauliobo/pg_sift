@@ -4,6 +4,7 @@ meets PostgreSQL, may rise in a count that does not rise for all crates together
 
   extern_c    functions defined with extern "C"
   raw_ptr     functions with a raw pointer in a parameter or in the result
+  rust_raw    ordinary Rust definitions with a raw pointer parameter or result
   many_args   functions with 8 parameters or more
   out_param   functions with a *mut or &mut parameter named out, out_* or *_out
 
@@ -30,11 +31,12 @@ TOOL_FILES = (_HERE / "rust-iface.py", _HERE / "rust_ratchet.py")
 
 BASELINE = "scripts/check/rust-iface.baseline"
 VERSION = "# rust interface baseline v1"
-KINDS = ("extern_c", "raw_ptr", "many_args", "out_param")
+KINDS = ("extern_c", "raw_ptr", "many_args", "out_param", "rust_raw")
 MAX_ARGS = 7
 ADVICE = {
     "extern_c": 'make it a plain Rust function; only an address PostgreSQL or C calls needs extern "C"',
     "raw_ptr": "pass a reference, a slice or a type that owns the pointer",
+    "rust_raw": "take a reference or an existing handle type",
     "many_args": "group the parameters in a struct and make the function its method",
     "out_param": "return the value: a struct, a tuple, Option or Result",
 }
@@ -98,8 +100,63 @@ def raw_parameters(text):
             yield match.string.count("\n", 0, match.start()) + 1, match[0].strip()
 
 
+LITERAL = re.compile(r'''//[^\n]*|/\*|\b(?:br|cr|r)(?P<hash>[#]{0,255})"|(?:b|c)?"(?:\\.|[^"\\])*"|b?'(?:\\.|[^'\\\n])' ''', re.X | re.S)
+FUNCTION = re.compile(r'\b(?:(extern)\s*(?:"C(?:-unwind)?"\s*)?)?fn\s+(?:r#)?(\w+)\s*(?=[<(])')
+TOKEN = re.compile(r'->|[(){}\[\];<>]|\*\s*(?:mut|const)\b')
+PAIRS = {'(': ')', '[': ']', '{': '}', '<': '>'}
+
+
+def code(text):
+    chunks = []
+    pos = 0
+    while match := LITERAL.search(text, pos):
+        chunks.append(text[pos:match.start()])
+        pos = match.end()
+        if match[0] == '/*':
+            depth = 1
+            while depth:
+                left, right = text.find('/*', pos), text.find('*/', pos)
+                if right < 0:
+                    raise ValueError("unterminated block comment")
+                if 0 <= left < right:
+                    depth += 1
+                    pos = left + 2
+                else:
+                    depth -= 1
+                    pos = right + 2
+        elif match['hash'] is not None:
+            end = '"' + match['hash']
+            pos = text.index(end, pos) + len(end)
+        chunks.append(match[0] if match[0] in ('"C"', '"C-unwind"') else ' ')
+    chunks.append(text[pos:])
+    return ''.join(chunks)
+
+
+def raw_definitions(text):
+    for fn in FUNCTION.finditer(text):
+        if fn[1]:
+            continue
+        stack = []
+        raw = False
+        params = False
+        for token in TOKEN.finditer(text, fn.end()):
+            t = token[0]
+            if not stack and t in (';', '{'):
+                if raw and t == '{':
+                    yield fn[2]
+                break
+            if t == '(' and not stack:
+                params = True
+            if t.startswith('*') and params:
+                raw = True
+            elif stack and t == stack[-1]:
+                stack.pop()
+            elif t in PAIRS and (t != '<' or not stack or stack[-1] == '>'):
+                stack.append(PAIRS[t])
+
+
 def count(text):
-    found = Counter()
+    found = Counter(rust_raw=sum(1 for _ in raw_definitions(code(text))))
     for m, params, result, _ in signatures(text):
         found["extern_c"] += bool(m[1])
         found["raw_ptr"] += bool(RAW.search(params) or result and RAW.search(result[1]))
@@ -119,7 +176,7 @@ def measure(root):
     crates = {}
     for crate, counts in map_files("rust-iface", TOOL_FILES, items, count_file_bytes):
         if any(counts):
-            acc = crates.setdefault(crate, [0, 0, 0, 0])
+            acc = crates.setdefault(crate, [0] * len(KINDS))
             for i, n in enumerate(counts):
                 acc[i] += n
     return {(crate, kind): acc[i] for crate, acc in crates.items() for i, kind in enumerate(KINDS) if acc[i]}
@@ -153,17 +210,20 @@ def selftest():
     cases = [
         ("pub fn plain(a: &str, b: u32) -> u32 { 0 }", {}),
         ('pub unsafe extern "C" fn cb(p: *mut u8) {}', {"extern_c": 1, "raw_ptr": 1}),
-        ("fn ret() -> *const u8 { x() }", {"raw_ptr": 1}),
+        ("fn ret() -> *const u8 { x() }", {"raw_ptr": 1, "rust_raw": 1}),
         ("fn body(a: u8) { let p: *mut u8 = q; }", {}),
         ("fn seven(a: A, b: B, c: C, d: D, e: E, f: F, g: G,) {}", {}),
         ("fn eight(a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H) {}", {"many_args": 1}),
         ("fn nested(a: Map<K, V>, b: (u8, u8, u8), c: [u8; 4], d: fn(u8, u8) -> u8, e: F<A, B>) {}", {}),
         ("fn generic<F: Fn(u8, u8) -> u8>(f: F, out: &mut u8) {}", {"out_param": 1}),
-        ("fn named(row_out: *mut u8) {}", {"raw_ptr": 1, "out_param": 1}),
+        ("fn named(row_out: *mut u8) {}", {"raw_ptr": 1, "out_param": 1, "rust_raw": 1}),
         ("fn outer(output: &mut u8, router: &mut u8) {}", {}),
         ('// fn no(p: *mut u8)\n/* extern "C" fn no() */ const S: &str = "fn no(p: *mut u8)";', {}),
         ('const T: &CStr = c"x"; extern "C" fn after(q: u8) {} const U: &CStr = c"y";', {"extern_c": 1}),
         ('type Cb = unsafe extern "C" fn(*mut u8);', {}),
+        ("fn take(p: *const [u8; 4]) {}", {"raw_ptr": 1, "rust_raw": 1}),
+        ("fn declared(p: *const [u8; 4]);", {"raw_ptr": 1}),
+        ("fn take(p: &[u8]) {}", {}),
     ]
     for text, want in cases:
         got = {kind: n for kind, n in count(text).items() if n}

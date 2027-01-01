@@ -11,7 +11,6 @@ use crate::crt::verify::{
 };
 use crate::csys::sql_api::opt_cstr;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::ManuallyDrop;
 use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
@@ -116,10 +115,6 @@ impl<'a> DirView<'a> {
     pub(crate) fn info(&self) -> SnapInfo<'_> {
         // SAFETY: the view owns the snapshot.
         snap_info(unsafe { self.snap.as_ref() })
-    }
-    /// Gives a copied directory to a C caller, who frees it.
-    pub(crate) fn into_raw(self) -> *mut CSiftDirSnapshot {
-        ManuallyDrop::new(self).snap.as_ptr()
     }
 }
 impl Drop for DirView<'_> {

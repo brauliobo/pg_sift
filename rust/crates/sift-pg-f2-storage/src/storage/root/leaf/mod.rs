@@ -127,7 +127,6 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_lock_parent(rel: *mut HostRel, brief: bool, out: *mut bool);
     pub(super) fn f2r_parent_index(rel: *mut HostRel, oid: u32, att: i16, enable_tracking: bool, out: *mut *mut sift_abi::HostRel);
     pub(super) fn f2r_route_parents(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut bool);
-    pub(super) fn f2r_resolve(rel: *mut HostRel, idx: *mut sift_abi::HostRel);
     pub(super) fn f2r_journal_info(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootJournalInfo);
     pub(super) fn f2r_swap_origin(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut u32);
     pub(super) fn f2r_native_order(rel: *mut HostRel, cols: *mut NativeOrderCol, out: *mut RootNativeOrder);

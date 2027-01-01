@@ -3,12 +3,6 @@ use sift_abi::align::align8;
 use sift_abi::ffi::CItemPointerData;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::string_info;
-struct CvSleepGuard;
-impl Drop for CvSleepGuard {
-    fn drop(&mut self) {
-        unsafe { sift_pg_sys::pg::ConditionVariableCancelSleep() };
-    }
-}
 pub(crate) fn wbuf_arena_put_impl(
     index: &HostRel,
     seg_gen: u64,
@@ -27,7 +21,7 @@ pub(crate) fn wbuf_arena_put_impl(
         if rel_uses_local_bufs(index) {
             return Ok(ARENA_NOT_STORED);
         }
-        if (*a.as_ptr()).slots_max == 0 || need > ARENA_PAGE {
+        if a.lock().slots_max == 0 || need > ARENA_PAGE {
             return Ok(not_stored(a));
         }
         let (loc, indexoid) = rel_loc_and_oid(index);
@@ -43,14 +37,23 @@ pub(crate) fn wbuf_arena_put_impl(
                     (true, false, slot_full(&guard.slot[si], limit))
                 } else if let Some(off) = slot_room(&mut guard, si, need) {
                     let (at, _) = slot_probe(&guard, si, *tid, xmin);
-                    let r = row_at(&guard, si, off);
-                    *r = ArenaRowC { tid: *tid, pad: 0, xmin, len: stored_len as u32 };
+                    let r = row_space(&guard, si, off);
+                    r.as_ptr().cast_mut().cast::<ArenaRowC>().write_unaligned(ArenaRowC {
+                        tid: *tid,
+                        pad: 0,
+                        xmin,
+                        len: stored_len as u32,
+                    });
                     if let Some(bytes) = vals
                         && !bytes.is_empty()
                     {
-                        sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.add(1) as *mut u8, bytes.len());
+                        sift_pg_base::guard::copy_opt(
+                            bytes.as_ptr(),
+                            r[size_of::<ArenaRowC>()..].as_ptr().cast_mut().cast(),
+                            bytes.len(),
+                        );
                     }
-                    *at = (off + 1) as u32;
+                    at.set((off + 1) as u32);
                     guard.slot[si].bytes = off + need;
                     guard.slot[si].rows += 1;
                     guard.rows_stored += 1;
@@ -140,57 +143,48 @@ pub(crate) fn wbuf_arena_read_impl(
         return Ok(());
     };
     let (loc, indexoid) = rel_loc_and_oid(index);
-    let mut src = vec![ptr::null::<u8>(); rows.len()];
+    let mut hits = Vec::with_capacity(rows.len());
     let Some((mut guard, si)) = slot_enter(a, indexoid, loc, seg_gen, false)? else {
         return Ok(());
     };
-    let (start, mut got) = (pay.len, false);
-    unsafe {
-        let epoch = {
-            guard.tick += 1;
-            guard.slot[si].tick = guard.tick;
-            let ep = guard.slot[si].epoch;
-            for (rr, sp) in rows.iter_mut().zip(src.iter_mut()) {
-                if rr.live || rr.gone {
-                    continue;
-                }
-                if let (_, Some(rptr)) = slot_probe(&guard, si, rr.tid, rr.xmin) {
-                    let r = &*rptr;
-                    if (r.len as usize) == ARENA_GONE {
-                        rr.gone = true;
-                    } else {
-                        *sp = rptr.add(1) as *const u8;
-                        rr.len = r.len as usize;
-                        rr.got = true;
-                        got = true;
-                    }
-                }
-            }
-            drop(guard);
-            ep
-        };
-        if got {
-            for (rr, &sp) in rows.iter_mut().zip(src.iter()) {
-                if !rr.got {
-                    continue;
-                }
-                string_info::append(ptr::from_mut(pay).cast(), opt_slice(sp, rr.len))?;
-                rr.off = (pay.len as usize) - rr.len;
-            }
-            let stable = {
-                let guard = a.lock();
-                guard.slot[si].used && guard.slot[si].epoch == epoch
-            };
-            for rr in rows.iter_mut() {
-                if rr.got {
-                    rr.live = stable;
-                }
-                rr.got = false;
-            }
-            if !stable {
-                pay.len = start;
-            }
+    guard.tick += 1;
+    guard.slot[si].tick = guard.tick;
+    let epoch = guard.slot[si].epoch;
+    let mut size = 0;
+    for (i, row) in rows.iter_mut().enumerate() {
+        if row.live || row.gone {
+            continue;
         }
+        let (_, Some(off)) = slot_probe(&guard, si, row.tid, row.xmin) else { continue };
+        let len = row_at(&guard, si, off).len as usize;
+        if len == ARENA_GONE {
+            row.gone = true;
+        } else {
+            hits.push((i, off, size..size + len));
+            size += len;
+        }
+    }
+    drop(guard);
+    if hits.is_empty() {
+        return Ok(());
+    }
+    let mut bytes = vec![0; size];
+    {
+        let guard = a.lock();
+        if !guard.slot[si].used || guard.slot[si].epoch != epoch {
+            return Ok(());
+        }
+        for (_, off, range) in &hits {
+            let src = &row_space(&guard, si, *off)[size_of::<ArenaRowC>()..];
+            bytes[range.clone()].copy_from_slice(unsafe { opt_slice(src.as_ptr().cast::<u8>(), range.len()) });
+        }
+    }
+    let start = pay.len as usize;
+    unsafe { string_info::append(ptr::from_mut(pay).cast(), &bytes)? };
+    for (i, _, range) in hits {
+        rows[i].off = start + range.start;
+        rows[i].len = range.len();
+        rows[i].live = true;
     }
     Ok(())
 }
@@ -208,7 +202,7 @@ pub extern "C" fn arena_rebuild_release_cb() {
             }
         }
     }
-    unsafe { arena_cv_broadcast(a.0) };
+    a.broadcast();
 }
 pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Result<(c_int, c_int), SiftError> {
     let Some(a) = arena_get()? else {
@@ -216,37 +210,34 @@ pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Re
     };
     let (loc, indexoid) = rel_loc_and_oid(index);
     let me = my_proc_number();
-    unsafe {
-        if rel_uses_local_bufs(index) {
+    if rel_uses_local_bufs(index) {
+        return Ok((ARENA_REBUILD_NO_SLOT, -1));
+    }
+    let reg = ALOCAL.with_data(|st| {
+        let was = st.registered;
+        st.registered = true;
+        was
+    });
+    if !reg {
+        arena_register_exit();
+    }
+    let mut waited = false;
+    let wait = a.prepare();
+    loop {
+        let Some((mut guard, si)) = slot_enter(a, indexoid, loc, seg_gen, true)? else {
+            return Ok((ARENA_REBUILD_NO_SLOT, -1));
+        };
+        let s = &mut guard.slot[si];
+        if s.rebuilder == me {
             return Ok((ARENA_REBUILD_NO_SLOT, -1));
         }
-        let reg = ALOCAL.with_data(|st| {
-            let was = st.registered;
-            st.registered = true;
-            was
-        });
-        if !reg {
-            arena_register_exit();
+        if s.rebuilder < 0 {
+            s.rebuilder = me;
+            return Ok((if waited { ARENA_REBUILD_WAITED } else { ARENA_REBUILD_OWN }, si as i32));
         }
-        let mut waited = false;
-        arena_cv_prepare(a.0);
-        let _cv = CvSleepGuard;
-        loop {
-            let Some((mut guard, si)) = slot_enter(a, indexoid, loc, seg_gen, true)? else {
-                return Ok((ARENA_REBUILD_NO_SLOT, -1));
-            };
-            let s = &mut guard.slot[si];
-            if s.rebuilder == me {
-                return Ok((ARENA_REBUILD_NO_SLOT, -1));
-            }
-            if s.rebuilder < 0 {
-                s.rebuilder = me;
-                return Ok((if waited { ARENA_REBUILD_WAITED } else { ARENA_REBUILD_OWN }, si as i32));
-            }
-            drop(guard);
-            waited = true;
-            arena_cv_sleep_try(a.0)?;
-        }
+        drop(guard);
+        waited = true;
+        wait.sleep()?;
     }
 }
 pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
@@ -264,73 +255,70 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
         }
         guard.rows_rebuilt += nrows;
     }
-    unsafe { arena_cv_broadcast(a.0) };
+    a.broadcast();
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     let (a, gc_stmt) = ALOCAL.with_data(|st| (st.arena, st.gc_statement));
-    a.is_some_and(|h| unsafe {
-        (*h.as_ptr()).gc_wanted && gc_stmt != sift_pg_sys::pg::GetCurrentStatementStartTimestamp()
-    })
+    a.is_some_and(|h| gc_stmt != sift_pg_sys::pg::GetCurrentStatementStartTimestamp() && h.lock().gc_wanted)
 }
 pub fn sift_rs_cwbuf_arena_gc() -> Result<(), SiftError> {
     let Some(a) = arena_get()? else {
         return Ok(());
     };
-    unsafe {
-        let (squeezed, mydb) = {
-            let stmt = sift_pg_sys::pg::GetCurrentStatementStartTimestamp();
-            ALOCAL.with_data(|s| s.gc_statement = stmt);
+    let (squeezed, mydb) = {
+        let stmt = sift_pg_sys::pg::GetCurrentStatementStartTimestamp();
+        ALOCAL.with_data(|s| s.gc_statement = stmt);
+        let mut guard = a.lock();
+        guard.gc_wanted = false;
+        let sq = guard.squeezed;
+        guard.squeezed = false;
+        (sq, my_database_id())
+    };
+    let (mut own_slot, mut own_tick, mut own_epoch, mut own_oid) = (-1 as c_int, u64::MAX, 0u64, 0u32);
+    let (mut other_slot, mut other_tick, mut other_epoch, mut freed) = (-1 as c_int, u64::MAX, 0u64, false);
+    for i in 0..ARENA_SLOTS {
+        let c = a.lock().slot[i];
+        if !c.used {
+            continue;
+        }
+        let alive =
+            if c.db == mydb { arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen)? } else { db_exists_try(c.db)? };
+        if !alive {
             let mut guard = a.lock();
-            guard.gc_wanted = false;
-            let sq = guard.squeezed;
-            guard.squeezed = false;
-            (sq, my_database_id())
-        };
-        let (mut own_slot, mut own_tick, mut own_epoch, mut own_oid) = (-1 as c_int, u64::MAX, 0u64, 0u32);
-        let (mut other_slot, mut other_tick, mut other_epoch, mut freed) = (-1 as c_int, u64::MAX, 0u64, false);
-        for i in 0..ARENA_SLOTS {
-            let c = a.lock().slot[i];
-            if !c.used {
-                continue;
+            if guard.slot[i].used && guard.slot[i].epoch == c.epoch {
+                slot_release(&mut guard, i);
+                freed = true;
             }
-            let alive =
-                if c.db == mydb { arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen)? } else { db_exists_try(c.db)? };
-            if !alive {
-                let mut guard = a.lock();
-                if guard.slot[i].used && guard.slot[i].epoch == c.epoch {
-                    slot_release(&mut guard, i);
-                    freed = true;
-                }
-            } else if !c.seal_wanted && c.rebuilder < 0 {
-                if c.db == mydb && c.tick < own_tick {
-                    (own_slot, own_tick, own_epoch, own_oid) = (i as i32, c.tick, c.epoch, c.indexoid);
-                } else if c.db != mydb && c.tick < other_tick {
-                    (other_slot, other_tick, other_epoch) = (i as i32, c.tick, c.epoch);
-                }
+        } else if !c.seal_wanted && c.rebuilder < 0 {
+            if c.db == mydb && c.tick < own_tick {
+                (own_slot, own_tick, own_epoch, own_oid) = (i as i32, c.tick, c.epoch, c.indexoid);
+            } else if c.db != mydb && c.tick < other_tick {
+                (other_slot, other_tick, other_epoch) = (i as i32, c.tick, c.epoch);
             }
         }
-        if freed {
-            arena_trim(a);
-        }
-        if freed || !squeezed {
-            return Ok(());
-        }
+    }
+    if freed {
+        arena_trim(a);
+    }
+    if freed || !squeezed {
+        return Ok(());
+    }
+    {
+        let mut guard = a.lock();
+        if own_slot >= 0 && guard.slot[own_slot as usize].used && guard.slot[own_slot as usize].epoch == own_epoch {
+            guard.slot[own_slot as usize].seal_wanted = true;
+            guard.seals_forced += 1;
+        } else if own_slot < 0
+            && other_slot >= 0
+            && guard.slot[other_slot as usize].used
+            && guard.slot[other_slot as usize].epoch == other_epoch
         {
-            let mut guard = a.lock();
-            if own_slot >= 0 && guard.slot[own_slot as usize].used && guard.slot[own_slot as usize].epoch == own_epoch {
-                guard.slot[own_slot as usize].seal_wanted = true;
-                guard.seals_forced += 1;
-            } else if own_slot < 0
-                && other_slot >= 0
-                && guard.slot[other_slot as usize].used
-                && guard.slot[other_slot as usize].epoch == other_epoch
-            {
-                slot_release(&mut guard, other_slot as usize);
-            }
+            slot_release(&mut guard, other_slot as usize);
         }
-        if own_slot >= 0 {
-            arena_gc_seal_try(own_oid)?;
-        }
+    }
+    if own_slot >= 0 {
+        arena_gc_seal_try(own_oid)?;
     }
     Ok(())
 }

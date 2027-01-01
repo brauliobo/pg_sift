@@ -8,7 +8,6 @@ extern void (*const sift_vtbl_agg_plan_plan_pb[])(void);
 extern void (*const sift_vtbl_col_am[])(void);
 extern void (*const sift_vtbl_core_host[])(void);
 extern void (*const sift_vtbl_f1_conn[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_f1_lane[])(void);
 extern void (*const sift_vtbl_f1_leaf[])(void);
 extern void (*const sift_vtbl_f1_maint[])(void);
@@ -74,9 +73,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_col_numeric_image ((uint8 * (*)(Datum value, uint32 *len, int32 *dscale)) sift_vtbl_runtime_root_col[18])
 #define sift_col_numeric_wide_key ((int (*)(int scale, Datum value, SiftColRound round, int64 *hi, int64 *lo)) sift_vtbl_runtime_root_col[21])
 #define sift_col_w128_numeric ((Datum (*)(sift_w128 v, int scale)) sift_vtbl_runtime_root_col[24])
-#define sift_colk_rows_within ((bool (*)(SiftColSegment *seg, const SiftBound *lo, const SiftBound *hi)) sift_vtbl_f1_store[5])
 #define sift_colk_segment_bound ((bool (*)(SiftColSegment *seg, bool last, SiftBound *out)) sift_vtbl_f1_store[6])
-#define sift_conn_connect ((void (*)(Relation child_index, Relation parent_heap, Relation parent_index)) sift_vtbl_f1_conn[2])
 #define sift_create_trigger ((ObjectAddress (*)(CreateTrigStmt *stmt, Oid relid, Oid funcoid)) sift_vtbl_runtime_crt[7])
 #define sift_depend ((void (*)(const ObjectAddress *dependent, const ObjectAddress *referenced, DependencyType type)) sift_vtbl_runtime_crt[8])
 #define sift_derived_get ((SiftDerivedRecord * (*)(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)) sift_vtbl_f2_scope_host_pg[8])
@@ -161,7 +158,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_rs_selftest_host_err ((SiftStatus (*)(HostRel *rel, uint32_t bad_blkno, SiftErrBuf *err)) sift_vtbl_sift_ffi_selftest[2])
 #define sift_rs_selftest_panic ((SiftStatus (*)(int32_t kind, SiftErrBuf *err)) sift_vtbl_sift_ffi_selftest[3])
 #define sift_rs_selftest_roundtrip ((SiftStatus (*)(uint64_t x, uint64_t *out, SiftErrBuf *err)) sift_vtbl_sift_ffi_selftest[4])
-#define sift_scope_floor_get ((void (*)(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out)) sift_vtbl_f1_host_pg[83])
 #define sift_scope_members ((int64 * (*)(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n)) sift_vtbl_f1_leaf[7])
 #define sift_scope_specs ((SiftScopeSpecs * (*)(Relation index)) sift_vtbl_agg_plan_host_pg[372])
 #define sift_shm_mem_admit ((bool (*)(Size bytes)) sift_vtbl_runtime_crt_host[51])

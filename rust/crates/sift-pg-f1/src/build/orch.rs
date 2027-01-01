@@ -1,13 +1,11 @@
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
-use crate::build::ColRangesC;
-use crate::build::ranges::sift_rs_colb_range_of_key;
+use crate::build::open_orch::{sift_rs_colb_range_of_row, sift_rs_colb_range_of_val};
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC};
 use crate::core::rows::Columns;
 use crate::core::rows::{RowBatch, RowBuf};
-use crate::order::crun_key;
 use crate::order::streams::sift_rs_colk_streams;
 #[cfg(feature = "testing")]
 use crate::root::chunk_spool::sift_rs_chunkspool_bytes;
@@ -18,57 +16,22 @@ use crate::root::rowfile::{PackedRowFile, Sink};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg::rollup_bytes;
 use crate::seg::zone_prune::kinds_exact;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::table::host_helpers::host_alloc;
 use crate::wbuf::batches::sift_rs_cwbuf_inserted_since;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR};
+use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
-#[inline]
-fn key_of_val(def: &SiftColDef, v: &SiftColValueC) -> i64 {
-    if def.store == SIFT_COLS_INT {
-        v.v as i64
-    } else {
-        let f = f64::from_bits(v.v as u64);
-        crun_key(def, f8_key(f))
-    }
-}
-#[inline]
-fn range_of_val(g: &ColRangesC, v: &SiftColValueC) -> usize {
-    unsafe {
-        if v.isnull || v.overflow {
-            (g.n - 1).max(0) as usize
-        } else {
-            let def = &*g.def.cast::<SiftColDef>();
-            sift_rs_colb_range_of_key(g, key_of_val(def, v)).max(0) as usize
-        }
-    }
-}
-#[inline]
-fn range_of_row(g: &ColRangesC, b: &SiftColBatchC, r: u32) -> usize {
-    unsafe {
-        let leaf = g.leaf as usize;
-        let kv = &opt_slice(b.col, leaf + 1)[leaf];
-        if kv.nulls.get(r) || kv.ovf.get(r) {
-            (g.n - 1).max(0) as usize
-        } else {
-            let def = &*g.def.cast::<SiftColDef>();
-            let k = opt_slice(kv.key, r as usize + 1)[r as usize];
-            sift_rs_colb_range_of_key(g, crun_key(def, k)).max(0) as usize
-        }
-    }
-}
 pub unsafe fn sift_rs_colb_copy_row(sc: &SiftColSchema, sr: &SiftColRowC, dr: &mut SiftColRowC, mcxt: &HostMemCtx) {
     unsafe {
         let nc = sr.ncols.max(0) as usize;
@@ -120,10 +83,9 @@ pub unsafe fn sift_rs_colb_copy_row(sc: &SiftColSchema, sr: &SiftColRowC, dr: &m
         }
     }
 }
-pub unsafe fn sift_rs_colb_spill_row_bytes(
-    sc: *const SiftColSchema,
-    batches: *const *const SiftColBatchC,
-    nbatches: c_int,
+pub unsafe fn sift_rs_colb_spill_row_bytes<'a>(
+    sc: &SiftColSchema,
+    batches: impl Iterator<Item = &'a SiftColBatchC>,
     held_rows: u64,
     block: usize,
     out_pr: &mut f64,
@@ -140,13 +102,13 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         )?;
         let mut packed = Vec::new();
         let mut values = RowBuf::default();
-        for &ba in opt_slice(batches, nbatches.max(0) as usize) {
-            let nrows = (*ba).nrows;
+        for ba in batches {
+            let nrows = ba.nrows;
             for r in 0..nrows {
                 let cur = seen;
                 seen += 1;
                 if cur % stride == 0 {
-                    let row = RowBatch::of(&*ba).read(r, &mut values);
+                    let row = RowBatch::of(ba).read(r, &mut values);
                     f.put(&row, [0, 0], &mut packed)?;
                     taken += 1;
                 }
@@ -158,104 +120,92 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_colb_spill_batch(
-    g: *const ColRangesC,
-    scx: &HostMemCtx,
-    plan: Option<PgRef<'_, sift_pg_base::sys::pg::Plan>>,
-    chunks: *mut *mut c_void,
-    files: *mut *mut c_void,
-    rows_cnt: &mut [u64],
-    batch: *const SiftColBatchC,
-) -> Result<(), SiftError> {
+use crate::build::pg::ops::{ColBuild, ColSpill, SpillStorage};
+use crate::build::pg::spill::spill_run;
+pub(crate) unsafe fn sift_rs_colb_spill_batch(spill: &mut ColSpill, batch: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
-        let gr = &*g;
-        let ng = gr.n.max(0) as usize;
-        let nr = (*batch).nrows;
-        let rows_sl = &mut *rows_cnt;
-        if !plan.is_none() {
-            let chunks_sl = opt_slice_mut(chunks, ng);
-            let mut rng = vec![0u16; nr as usize];
-            let mut start = vec![0u32; ng + 1];
-            for r in 0..nr {
-                let i = range_of_row(gr, &*batch, r);
-                rng[r as usize] = i as u16;
-                start[i + 1] += 1;
-            }
-            for i in 0..ng {
-                start[i + 1] += start[i];
-            }
-            let mut fill = start[..ng].to_vec();
-            let mut refs = vec![SiftColRowRefC { b: batch, row: 0 }; nr as usize];
-            for r in 0..nr {
-                let bkt = rng[r as usize] as usize;
-                refs[fill[bkt] as usize] = SiftColRowRefC { b: batch, row: r };
-                fill[bkt] += 1;
-            }
-            for i in 0..ng {
-                let cnt = start[i + 1] - start[i];
-                if cnt == 0 {
-                    continue;
+        let gr = &spill.g;
+        let ng = gr.len();
+        let nr = batch.nrows;
+        let rows_sl = &mut spill.rows;
+        match &mut spill.storage {
+            SpillStorage::Chunks { plan, chunks } => {
+                let mut rng = vec![0u16; nr as usize];
+                let mut start = vec![0u32; ng + 1];
+                for r in 0..nr {
+                    let i = sift_rs_colb_range_of_row(gr, &*batch, r) as usize;
+                    rng[r as usize] = i as u16;
+                    start[i + 1] += 1;
                 }
-                if chunks_sl[i].is_null() {
-                    chunks_sl[i] = sift_rs_chunkspool_create(
-                        &*scx.as_ptr(),
-                        &mut *plan.map_or(core::ptr::null_mut(), PgRef::as_ptr).cast(),
-                    )?;
+                for i in 0..ng {
+                    start[i + 1] += start[i];
                 }
-                let s0 = start[i] as usize;
-                sift_rs_chunkspool_add_rows(&mut *chunks_sl[i].cast(), &refs[s0..s0 + (cnt as usize)])?;
-                rows_sl[i] += u64::from(cnt);
+                let mut fill = start[..ng].to_vec();
+                let mut refs = vec![SiftColRowRefC { b: batch, row: 0 }; nr as usize];
+                for r in 0..nr {
+                    let bkt = rng[r as usize] as usize;
+                    refs[fill[bkt] as usize] = SiftColRowRefC { b: batch, row: r };
+                    fill[bkt] += 1;
+                }
+                for i in 0..ng {
+                    let cnt = start[i + 1] - start[i];
+                    if cnt == 0 {
+                        continue;
+                    }
+                    let chunk = match &mut chunks[i] {
+                        Some(c) => c,
+                        slot @ None => {
+                            slot.insert(ptr::NonNull::from(sift_rs_chunkspool_create(spill.cx.mcxt(), plan)?))
+                        }
+                    };
+                    let s0 = start[i] as usize;
+                    sift_rs_chunkspool_add_rows(chunk.as_mut(), plan, &refs[s0..s0 + (cnt as usize)])?;
+                    rows_sl[i] += u64::from(cnt);
+                }
             }
-            return Ok(());
-        }
-        let files_sl = opt_slice(files, ng);
-        let mut values = RowBuf::default();
-        let mut packed = Vec::new();
-        let leaf = gr.leaf as usize;
-        for r in 0..nr {
-            let row = RowBatch::of(&*batch).read(r, &mut values);
-            let i = range_of_val(gr, &opt_slice(row.raw().val, leaf + 1)[leaf]);
-            (&mut *files_sl[i].cast::<PackedRowFile<'_>>()).put(&row, [0, 0], &mut packed)?;
-            rows_sl[i] += 1;
+            SpillStorage::Files(files) => {
+                let mut values = RowBuf::default();
+                let mut packed = Vec::new();
+                let leaf = gr.leaf as usize;
+                for r in 0..nr {
+                    let row = RowBatch::of(&*batch).read(r, &mut values);
+                    let i = sift_rs_colb_range_of_val(gr, &opt_slice(row.raw().val, leaf + 1)[leaf]) as usize;
+                    files[i].as_mut().put(&row, [0, 0], &mut packed)?;
+                    rows_sl[i] += 1;
+                }
+            }
         }
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
-    ng: c_int,
-    has_plan: bool,
-    chunks: *mut *mut c_void,
-    files: *mut *mut c_void,
-    rows_cnt: &[u64],
-    target: u64,
-    batch_io: *mut *mut SiftColBatchC,
-    mut flush_run: impl FnMut() -> Result<(), sift_host::SiftError>,
-) -> Result<(), sift_host::SiftError> {
+    mut spill: ColSpill,
+    build: &mut ColBuild<'_>,
+) -> Result<(), SiftError> {
     unsafe {
-        let n = ng.max(0) as usize;
-        let chunks_sl = opt_slice(chunks, n);
-        let files_sl = opt_slice(files, n);
-        let rows_sl = rows_cnt;
-        if has_plan {
-            for &c in chunks_sl {
-                if !c.is_null() {
-                    sift_rs_chunkspool_seal(&mut *c.cast())?;
+        let target = build.spill_run_rows;
+        let rows_sl = &spill.rows;
+        let n = rows_sl.len();
+        match &mut spill.storage {
+            SpillStorage::Chunks { chunks, plan } => {
+                for c in chunks.iter_mut().flatten() {
+                    sift_rs_chunkspool_seal(c.as_mut(), plan)?;
                 }
             }
-        } else {
-            for &f in files_sl {
-                (&mut *f.cast::<PackedRowFile<'_>>()).seal()?;
+            SpillStorage::Files(files) => {
+                for f in files {
+                    f.as_mut().seal()?;
+                }
             }
         }
         #[cfg(feature = "testing")]
         {
             for k in 0..n {
-                let b = if !has_plan {
-                    (&*files_sl[k].cast::<PackedRowFile<'_>>()).bytes()
-                } else {
-                    let c = chunks_sl[k];
-                    if c.is_null() { 0 } else { sift_rs_chunkspool_bytes(&*c.cast()) }
+                let b = match &spill.storage {
+                    SpillStorage::Files(files) => files[k].as_ref().bytes(),
+                    SpillStorage::Chunks { chunks, .. } => {
+                        chunks[k].map_or(0, |c| sift_rs_chunkspool_bytes(c.as_ref()))
+                    }
                 };
                 crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as i32, Ordering::Relaxed);
                 crate::build::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows_sl[k] as i32, Ordering::Relaxed);
@@ -275,40 +225,36 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                 j = k + 1;
             }
             for k in i..j {
-                if has_plan {
-                    let c = chunks_sl[k];
-                    if !c.is_null() {
-                        loop {
-                            let b = *batch_io;
-                            if !sift_rs_chunkspool_read_into(&mut *c.cast(), &mut *b)? {
-                                break;
+                match &mut spill.storage {
+                    SpillStorage::Chunks { chunks, plan } => {
+                        if let Some(mut c) = chunks[k].take() {
+                            while sift_rs_chunkspool_read_into(c.as_mut(), plan, &mut *build.batch.as_ptr())? {
+                                if u64::from((*build.batch.as_ptr()).nrows) >= target {
+                                    spill_run(build)?;
+                                }
                             }
-                            if u64::from((**batch_io).nrows) >= target {
-                                flush_run()?;
-                            }
-                        }
-                        crate::root::chunk_spool::close_spool_inner(sift_pg_base::pg::borrow::PgRef::from_raw(
-                            c.cast(),
-                        ))?;
-                    }
-                } else {
-                    let file = &mut *files_sl[k].cast::<PackedRowFile<'_>>();
-                    let mut buf = RowBuf::default();
-                    for _ in 0..rows_sl[k] {
-                        let Some((row, version)) = file.next(&mut buf)? else {
-                            return Err(SiftError::invariant(
-                                "sift_col build: the file of a key range ends before its rows",
-                            ));
-                        };
-                        crate::core::batch_copy::batch_add_row(&mut **batch_io, row.raw(), version)?;
-                        if u64::from((**batch_io).nrows) >= target {
-                            flush_run()?;
+                            crate::root::chunk_spool::close_spool_inner(PgRef::from_raw(c.as_ptr()))?;
                         }
                     }
-                    file.close();
+                    SpillStorage::Files(files) => {
+                        let file = files[k].as_mut();
+                        let mut buf = RowBuf::default();
+                        for _ in 0..rows_sl[k] {
+                            let Some((row, version)) = file.next(&mut buf)? else {
+                                return Err(SiftError::invariant(
+                                    "sift_col build: the file of a key range ends before its rows",
+                                ));
+                            };
+                            crate::core::batch_copy::batch_add_row(&mut *build.batch.as_ptr(), row.raw(), version)?;
+                            if u64::from((*build.batch.as_ptr()).nrows) >= target {
+                                spill_run(build)?;
+                            }
+                        }
+                        file.close();
+                    }
                 }
             }
-            flush_run()?;
+            spill_run(build)?;
             i = j;
         }
         Ok(())
@@ -348,7 +294,7 @@ pub(super) unsafe fn check_old_segments(
 ) -> Result<OldSegments, SiftError> {
     unsafe {
         let view = view.as_ptr();
-        let sc = cr.schema;
+        let sc = cr.schema.as_ptr();
         let seg_cx = context.mcxt().as_ptr();
         let (mut inputs, mut buffers, mut rows) = (Vec::new(), Vec::new(), 0u64);
         for e in segs {
@@ -412,18 +358,10 @@ pub(super) unsafe fn check_old_segments(
                 break;
             }
             let seg = cseg_open_impl(&*view.cast(), e, context.mcxt())?;
-            let (mut st, mut loose) = (false, false);
-            let r = sift_rs_colk_streams(
-                &mut st,
-                &core::ptr::from_ref(seg.record()).cast_mut(),
-                1,
-                cr.cut,
-                cr.ncut,
-                &*seg_cx,
-                &mut loose,
-            );
+            let mut st = false;
+            let r = sift_rs_colk_streams(core::slice::from_mut(&mut st), &[seg], cr.cut(), &*seg_cx);
             let cl = cseg_close_impl(seg);
-            r?;
+            let loose = r?;
             cl?;
             context.reset()?;
             if loose || (cr.key_cut && !st) {

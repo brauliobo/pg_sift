@@ -10,14 +10,12 @@ use core::{cell::Cell, ffi::c_void, mem::MaybeUninit};
 #[cfg(feature = "host-pg")]
 use sift_abi::handles::{SiftAggBq, SiftCheck, SiftTextQual};
 #[cfg(feature = "host-pg")]
-use sift_abi::{SiftErrBuf, SiftStatus};
-#[cfg(feature = "host-pg")]
 use sift_f1_store::abi_bm_abi_types::SiftMemTrackerC;
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::{
-    pg::borrow::{PgListRef, PgRef, PgSet},
+    pg::borrow::{PgListRef, PgRef},
     sys::pg::{FormData_pg_attribute, OpExpr},
 };
 use std::sync::OnceLock;
@@ -209,13 +207,11 @@ rs_unsafe fn sift_scans_paid(index: &HostRel, meta: &[u8; SIFT_META_SIZE]) -> u6
 #[cfg(feature = "host-pg")]
 c_safe fn sift_wait_event(w: u32) -> u32;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_store_block_extents(set: PgSet<'_>) -> Result<Vec<CSiftExtent>, SiftError>;
-#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_store_immutable_extents(index: &HostRel, s: &CSiftSegEntry) -> Result<Vec<CSiftExtent>, SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_store_orphans(index: &HostRel, seen: *mut *mut c_void, out_bms: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+rs_safe fn sift_rs_r3_store_orphans(index: &HostRel) -> Result<Option<crate::store::inspect::OrphanBlocks>, SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_store_segment_blocks_since(index: &HostRel, snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, before: *const c_void, out_bms: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+rs_safe fn sift_rs_r3_store_segment_blocks_since(index: &HostRel, snap: &crate::store::ops::Directory, before: &std::collections::HashSet<u64>) -> Result<Vec<u64>, SiftError>;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_sw_finish<'a>(sw: &'a mut CStreamWriter) -> Result<&'a mut [CSiftExtent], SiftError>;
 #[cfg(feature = "host-pg")]

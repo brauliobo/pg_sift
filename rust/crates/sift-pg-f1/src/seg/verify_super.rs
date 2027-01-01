@@ -25,8 +25,7 @@ use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
 use crate::seg::{SIFT_COL_PAD, seg_corrupt};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef};
-use crate::table::col::runs::SiftCPaggColC;
-use core::ptr;
+use crate::table::col::runs::PaggColumn;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
@@ -163,13 +162,13 @@ fn verify_key_cube(
             }
             at += nrows;
         }
-        let mut cols: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
+        let mut cols: Vec<PaggColumn<'_>> = Vec::with_capacity(ncols);
         for c in 0..ncols {
             if need[c] {
-                cols.push(SiftCPaggColC {
-                    key: val_vecs[c].as_ptr(),
-                    nulls: null_vecs[c].as_ptr(),
-                    ovf: ovf_vecs[c].as_ptr(),
+                cols.push(PaggColumn {
+                    keys: &val_vecs[c][..rows as usize],
+                    nulls: Some(&null_vecs[c]),
+                    ovf: Some(&ovf_vecs[c]),
                     n: rows,
                     ready: ready[c],
                     ranged: false,
@@ -177,16 +176,7 @@ fn verify_key_cube(
                     hi: 0,
                 });
             } else {
-                cols.push(SiftCPaggColC {
-                    key: ptr::null(),
-                    nulls: ptr::null(),
-                    ovf: ptr::null(),
-                    n: 0,
-                    ready: false,
-                    ranged: false,
-                    lo: 0,
-                    hi: 0,
-                });
+                cols.push(PaggColumn::default());
             }
         }
         if (!x.is_empty() || !e.is_empty())
@@ -243,7 +233,7 @@ pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
         };
         let keyed = magic == SUPER_KMAGIC;
         let cur = sift_r3_mcxt_current();
-        let cx = crate::common::allocset_create(cur.as_ref(), c"sift col verify superunits")?;
+        let cx = crate::common::allocset_create(cur.as_ref(), c"sift col verify superunits")?.into_raw();
         let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
@@ -254,14 +244,14 @@ pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
                 let mut pm = [[0u64; SIFT_PAGEMASK_WORDS]];
                 read_page_masks(s, u, &mut pm)?;
                 let [pm] = pm;
-                let mut v = SiftCUnitViewC::default();
-                let ok_pm = record.parse(&mut v)
-                    && if v.keyed {
-                        let tail_zero = pm[1..].iter().all(|&w| w == 0);
-                        pm[0] == ((u64::from(v.kblk1) << 32) | u64::from(v.kblk0)) && tail_zero
+                let ok_pm = record.view().is_some_and(|v| {
+                    if v.keyed() {
+                        pm[0] == ((u64::from(v.kblk1()) << 32) | u64::from(v.kblk0()))
+                            && pm[1..].iter().all(|&w| w == 0)
                     } else {
-                        v.pagemask == pm
-                    };
+                        v.pagemask() == &pm
+                    }
+                });
                 if !ok_pm {
                     return Err(seg_corrupt(format!(
                         "The page mask of unit {u} in the superunit block is not the unit's."

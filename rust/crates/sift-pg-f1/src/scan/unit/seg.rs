@@ -1,24 +1,35 @@
 use super::*;
 use crate::abi::ws::cseg_zone;
-use crate::scan::source::seg_nsb;
+
 use crate::seg::hooks::seg_checked;
-unsafe fn table_allvisible_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        let nsb = seg_nsb(&*seg);
-        let vis = &src.visibility;
-        let mut av = [0u64; SIFT_PAGEMASK_WORDS];
-        for u in 0..nsb {
-            vis_sb_mask_try(vis, cseg_unit_sb(seg, u), &mut av)?;
-            if av.iter().any(|&w| w != u64::MAX) {
-                return Ok(false);
-            }
+fn table_allvisible_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
+    let mut av = [0u64; SIFT_PAGEMASK_WORDS];
+    for u in 0..seg.nsb {
+        src.visible_mask(cseg_unit_sb(seg, u), &mut av)?;
+        if av.iter().any(|&w| w != u64::MAX) {
+            return Ok(false);
         }
-        Ok(true)
+    }
+    Ok(true)
+}
+fn mask_visible(
+    src: &mut SiftColSourceC,
+    seg: Segment<'_>,
+    u: u32,
+    pm: &crate::seg::pagg_super::PageMask,
+) -> Result<bool, SiftError> {
+    // SAFETY: the mask and unit are from this open segment.
+    unsafe {
+        if cseg_keyed(&seg) {
+            col_range_allvisible_impl(src, Some(seg), pm[0] as u32, (pm[0] >> 32) as u32)
+        } else {
+            col_sb_covers_impl(src, Some(seg), cseg_unit_sb(seg, u), None, pm)
+        }
     }
 }
 unsafe fn seg_exact_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
     unsafe {
-        let nsb = seg_nsb(&*seg);
+        let nsb = seg.nsb;
         let flags: u32 = src.flags;
         if (flags & COLO_TABLE) != 0 {
             if !table_allvisible_impl(src, seg)? {
@@ -27,17 +38,11 @@ unsafe fn seg_exact_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<b
             let dirty = cseg_dirty_any_try(seg, 0, nsb)?;
             return Ok(!dirty);
         }
-        let keyed = cseg_keyed(&*seg);
         for u in 0..nsb {
             let Some(pm) = cseg_page_mask_try(seg, u)? else {
                 return Ok(false);
             };
-            let cov = if keyed {
-                col_range_allvisible_impl(src, Some(seg), pm[0] as u32, (pm[0] >> 32) as u32)?
-            } else {
-                col_sb_covers_impl(src, Some(seg), cseg_unit_sb(seg, u), None, &pm)?
-            };
-            if !cov {
+            if !mask_visible(src, seg, u, &pm)? {
                 return Ok(false);
             }
         }
@@ -48,8 +53,8 @@ unsafe fn seg_exact_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<b
         Ok(!dirty)
     }
 }
-unsafe fn seg_overflows_impl(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
-    let nsb = seg_nsb(&*seg);
+fn seg_overflows_impl(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
+    let nsb = seg.nsb;
     for u in 0..nsb {
         let z = cseg_zone(seg, col, u)?;
         if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
@@ -58,63 +63,45 @@ unsafe fn seg_overflows_impl(seg: Segment<'_>, col: c_int) -> Result<bool, SiftE
     }
     Ok(false)
 }
-unsafe fn units_allvisible_impl(
-    src: &mut SiftColSourceC,
-    seg: Segment<'_>,
-    first: u32,
-    n: u32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut masks = [[0u64; SIFT_PAGEMASK_WORDS]; SIFT_SUPER_MAX_FAN];
-        let masks = &mut masks[..n as usize];
-        cseg_page_masks_try(seg, first, masks)?;
-        let keyed = cseg_keyed(&*seg);
-        for (u, pm) in (first..).zip(masks) {
-            let cov = if keyed {
-                col_range_allvisible_impl(src, Some(seg), pm[0] as u32, (pm[0] >> 32) as u32)?
-            } else {
-                col_sb_covers_impl(src, Some(seg), cseg_unit_sb(seg, u), None, &pm)?
-            };
-            if !cov {
-                return Ok(false);
-            }
+fn units_allvisible_impl(src: &mut SiftColSourceC, seg: Segment<'_>, first: u32, n: u32) -> Result<bool, SiftError> {
+    let mut masks = [[0u64; SIFT_PAGEMASK_WORDS]; SIFT_SUPER_MAX_FAN];
+    let masks = &mut masks[..n as usize];
+    cseg_page_masks_try(seg, first, masks)?;
+    for (u, pm) in (first..).zip(masks) {
+        if !mask_visible(src, seg, u, pm)? {
+            return Ok(false);
         }
-        Ok(true)
     }
+    Ok(true)
 }
 #[inline]
-fn keep_all(c: &ColCursorC, first: u32, n: u32) -> bool {
-    unsafe {
-        for i in 0..n {
-            if !bit_test(c.keep, first + i) {
-                return false;
-            }
-        }
-        true
-    }
+fn keep_all(c: &ColCursor, first: u32, n: u32) -> bool {
+    (first..first + n).all(|i| sift_abi::bits::bit_test(&c.masks().keep, i as usize))
 }
 pub(crate) unsafe fn col_super_take_impl(
     src: &mut SiftColSourceC,
-    c: &mut ColCursorC,
-    cu: &mut ColUnitC,
+    index: usize,
+    cu: &mut ColUnit<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = Segment::from_ref(&*c.seg);
-        if c.cur + SIFT_SUPER_MIN_FAN > c.end
-            || c.cur < c.nosuper_to
+        let c = &src.cursors[index];
+        let (cur, end) = (c.cur, c.end);
+        let seg = Segment::from_ref(c.segment.as_ref());
+        if cur + SIFT_SUPER_MIN_FAN > end
+            || cur < c.nosuper_to
             || cseg_super_fan(seg) == 0
-            || !keep_all(c, c.cur, SIFT_SUPER_MIN_FAN)
+            || !keep_all(c, cur, SIFT_SUPER_MIN_FAN)
         {
             return Ok(false);
         }
         let mut skip = 0u32;
-        while let Some(k) = cseg_super_at(seg, c.cur, skip) {
+        while let Some(k) = cseg_super_at(seg, cur, skip) {
             skip += 1;
             let (_, n) = cseg_super_range(seg, k);
             if n < SIFT_SUPER_MIN_FAN
-                || c.cur + n > c.end
-                || !keep_all(c, c.cur, n)
-                || !units_allvisible_impl(src, seg, c.cur, n)?
+                || cur + n > end
+                || !keep_all(&src.cursors[index], cur, n)
+                || !units_allvisible_impl(src, seg, cur, n)?
             {
                 continue;
             }
@@ -122,35 +109,29 @@ pub(crate) unsafe fn col_super_take_impl(
                 return Ok(false);
             }
             jitter();
-            let dirty = cseg_dirty_any_try(seg, c.cur, n)?;
+            let dirty = cseg_dirty_any_try(seg, cur, n)?;
             if dirty {
                 continue;
             }
-            let (sbdir, mut rows) = ((*seg).sbdir, 0u32);
-            for i in 0..n {
-                rows += (*sbdir.add((c.cur + i) as usize)).nrows;
-            }
-            cu.seg = core::ptr::from_ref(seg.record()).cast_mut();
-            cu.u = c.cur;
+            let units = &seg.units()[cur as usize..][..n as usize];
+            let rows = units.iter().map(|unit| unit.nrows).sum();
+            cu.seg = Some(seg);
+            cu.u = cur;
             cu.nsu = n;
-            cu.sb = (*sbdir.add(c.cur as usize)).id;
-            cu.v.nrows = rows;
-            c.cur += n;
+            cu.sb = units[0].id;
+            cu.v = crate::scan::unit::UnitView::with_nrows(rows);
+            src.cursors[index].cur += n;
             return Ok(true);
         }
         Ok(false)
     }
 }
-pub unsafe fn sift_rs_segments_pin(src: &mut SiftColSourceC, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { result_to_status(err, segments_pin_impl(src, flags)) }
-}
 pub(crate) unsafe fn sift_rs_col_zone(unit: &SiftColUnitC, col: c_int) -> Result<SiftColZoneC, SiftError> {
     unsafe {
-        let cu = &*unit.priv_ptr.cast::<ColUnitC>();
-        let z = if cu.seg.is_null() {
-            *cu.mzones.add(col as usize)
-        } else {
-            seg_checked(Segment::from_ref(&*cu.seg), |s| crate::seg::zone_prune::leaf_zone(s, col, cu.u))?
+        let cu = ColUnit::borrow(unit);
+        let z = match cu.seg {
+            None => cu.zones[col as usize],
+            Some(seg) => seg_checked(seg, |s| crate::seg::zone_prune::leaf_zone(s, col, cu.u))?,
         };
         let inl = z.flags & SIFT_COLZ_INLINE != 0;
         Ok(SiftColZoneC {
@@ -182,10 +163,7 @@ pub unsafe fn sift_rs_col_unit_seg_count(
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         let (src, cu) = r.parts_mut();
-        if cu.seg.is_null() || src.flags & COLO_TABLE != 0 {
-            return Ok(None);
-        }
-        let seg = Segment::from_ref(&*cu.seg);
+        let Some(seg) = cu.seg.filter(|_| src.flags & COLO_TABLE == 0) else { return Ok(None) };
         if !cseg_dict_counted(seg, col) || !seg_exact_impl(src, seg)? {
             return Ok(None);
         }
@@ -199,10 +177,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         let (src, cu) = r.parts_mut();
-        if cu.seg.is_null() || src.flags & COLO_TABLE != 0 {
-            return Ok(None);
-        }
-        let seg = Segment::from_ref(&*cu.seg);
+        let Some(seg) = cu.seg.filter(|_| src.flags & COLO_TABLE == 0) else { return Ok(None) };
         let group = i32::from(seg.columns()[p.col as usize].parent);
         if group < 0 || seg_overflows_impl(seg, p.col)? || seg_overflows_impl(seg, group)? {
             return Ok(None);
@@ -215,10 +190,7 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(unit: &SiftColUnitC, col: c_int) -> Resu
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         let (src, cu) = r.parts_mut();
-        if cu.seg.is_null() {
-            return Ok(None);
-        }
-        let seg = Segment::from_ref(&*cu.seg);
+        let Some(seg) = cu.seg else { return Ok(None) };
         let Some(kt) = seg_checked(seg, |s| crate::seg::sets_exports::key_table(s, col))? else { return Ok(None) };
         Ok(seg_exact_impl(src, seg)?.then_some(kt))
     }
@@ -232,10 +204,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
     unsafe {
         let mut ur = ScanUnit::from_unit(unit);
         let (src, cu) = ur.parts_mut();
-        if cu.seg.is_null() || src.flags & COLO_TABLE != 0 {
-            return Ok(None);
-        }
-        let seg = Segment::from_ref(&*cu.seg);
+        let Some(seg) = cu.seg.filter(|_| src.flags & COLO_TABLE == 0) else { return Ok(None) };
         if seg_checked(seg, |s| crate::seg::gorder::core_exports::gorder_info(s, col))?.is_none()
             || cseg_gorder_group(seg, col) >= 0
         {
@@ -247,7 +216,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
         } else {
             (r.lo, r.hi)
         };
-        let nsb = seg_nsb(&seg);
+        let nsb = seg.nsb;
         let keyed = cseg_keyed(&seg);
         let mut exact = Vec::with_capacity(nsb as usize);
         for u in 0..nsb {
@@ -283,17 +252,17 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
 }
 pub(crate) unsafe fn sift_col_unit_super(unit: &SiftColUnitC) -> Option<(Segment<'_>, u32)> {
     unsafe {
-        let cu = &*unit.priv_ptr.cast::<ColUnitC>();
+        let cu = ColUnit::borrow(unit);
         if cu.nsu == 0 {
             return None;
         }
-        let seg = Segment::from_ref(&*cu.seg);
+        let seg = cu.seg?;
         Some((seg, cseg_super_of(seg, cu.u, cu.nsu)?))
     }
 }
 pub unsafe fn sift_col_unit_stored(unit: &SiftColUnitC) -> Option<(&crate::seg::SiftColSegmentC, u32)> {
     unsafe {
-        let cu = &*unit.priv_ptr.cast::<ColUnitC>();
+        let cu = ColUnit::borrow(unit);
         if cu.nsu > 0 {
             return None;
         }

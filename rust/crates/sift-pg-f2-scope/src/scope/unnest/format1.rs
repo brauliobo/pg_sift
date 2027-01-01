@@ -121,22 +121,22 @@ impl Format1Source {
         self.stats = CUnPullStats::default();
         let spec = ElementScanSpec {
             input: &self.input,
-            quals: self.quals.as_deref().map_or(ptr::null(), ptr::from_ref),
+            quals: self.quals.as_deref(),
             elems: &self.elems,
-            required: self.required,
+            required: None,
             cells: self.cells,
             range,
             tids: self.tids,
         };
-        // SAFETY: what `spec` points to belongs to this source, which outlives its scan.
-        self.scan = Some(unsafe { ElementScan::open(self.snap, &spec)? });
+        // SAFETY: `required` and `snap` are null or live for this source, which outlives its scan.
+        self.scan = Some(unsafe {
+            ElementScan::open(self.snap.as_ref(), &ElementScanSpec { required: self.required.as_ref(), ..spec })?
+        });
         Ok(())
     }
     pub(crate) fn next(&mut self) -> Result<Option<&CSiftF2ExtBatch>, SiftError> {
         let Some(scan) = self.scan.as_mut() else { return Ok(None) };
-        let more = scan.next()?;
-        let Some(b) = more else { return Ok(None) };
-        let raised = b.raised();
+        let Some(b) = scan.next()? else { return Ok(None) };
         for ((stream, slot), poison) in self.streams.iter_mut().zip(&self.slots).zip(&mut self.poison) {
             match *slot {
                 Some(at) => {
@@ -149,7 +149,7 @@ impl Format1Source {
                     poison.fill(u64::MAX);
                 }
             }
-            for (word, r) in poison.iter_mut().zip(raised) {
+            for (word, r) in poison.iter_mut().zip(b.raised()) {
                 *word |= r;
             }
             stream.poison = poison.as_ptr();

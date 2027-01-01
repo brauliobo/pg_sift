@@ -104,11 +104,9 @@
 5	struct	MirrorRange
 6	struct	SetsHeaderC
 12	struct	SiftAggGranCountsC
-5	struct	SiftCardMcvC
 14	struct	SiftColIndexStatsC
 6	struct	SiftDvDesc
 6	struct	SiftF1TypeTestC
-9	struct	SiftSampleGranuleC
 5	struct	SiftSrcRollupNeedMeasC
 10	struct	SiftStoreAttC
 9	struct	SiftTomb

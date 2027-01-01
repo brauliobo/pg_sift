@@ -54,29 +54,19 @@ pub(crate) fn page_corrupt(index: &HostRel, ptype: u16, detail: String) -> SiftE
         store_corrupt(index, detail)
     }
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
     DIR_MEMO.with(|cell| {
         let c = cell.borrow();
         c.slots.iter().flatten().map(|s| s.used).min().unwrap_or(u64::MAX)
     })
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
     DIR_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
-        let mut best: Option<(usize, u64)> = None;
-        for (i, slot) in c.slots.iter().enumerate() {
-            if let Some(s) = slot
-                && best.is_none_or(|(_, u)| s.used < u)
-            {
-                best = Some((i, s.used));
-            }
-        }
-        if let Some((idx, _)) = best {
-            c.slots[idx] = None;
-            true
-        } else {
-            false
-        }
+        let oldest = c.slots.iter_mut().filter(|s| s.is_some()).min_by_key(|s| s.as_ref().map(|v| v.used));
+        oldest.and_then(Option::take).is_some()
     })
 }
 pub fn sift_dir_memo_drop(index: &HostRel) {
@@ -202,7 +192,7 @@ pub(crate) fn sift_rs_f1_store_check_page(
     generation: u64,
 ) -> Result<(), SiftError> {
     let info = buf_page_info(buf);
-    let (blkno, page) = (info.blk, unsafe { &*info.page.cast::<PageBytes>() });
+    let (blkno, page) = (info.blk, unsafe { info.pinned_bytes() });
     let layout_ok = page_layout_ok(page);
     let [pd_lower, pd_upper, pd_special] = [12, 14, 16].map(|at| u16_at(page, at));
     let SiftPageOpaque { page_type: f_type, flags: f_flags, part_id: f_part, generation: f_gen } =

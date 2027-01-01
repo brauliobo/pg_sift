@@ -51,20 +51,11 @@ typedef struct HotLink {
 	uint64		succ;
 	uint64		pred;
 } HotLink;
-typedef struct TombSyncBatchScope {
-	MemoryContext bcx;
-	SiftMemTracker mt;
-} TombSyncBatchScope;
 void		sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg);
 void sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg) {
 	if (sift_ffi_top != NULL && sift_ffi_top->rel == NULL && seg != NULL)
 		sift_ffi_top->rel = seg->index;
 }
-SiftStatus sift_cpg_src_vet_call(SiftF1Src *s, uint64 *bits, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(eb, s->rd->vet(s->src, &s->unit, bits)); }
-SiftStatus sift_cpg_src_bridge_probe(SiftF1Src *s, const uint64 *tag, const uint64 *live, int n, int *kept_out, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(eb,
-		uint64		root[SIFT_VEC_LEN];
-		*kept_out = sift_tidbridge_probe_vec(s->bridge, sift_tomb_hot_roots(s->hot, tag, n, root), live, n, s->kept, s->score);
-	); }
 extern int64 sift_rs_f1_pg_cb(uint32 id, void *p0, void *p1, void *p2, int64 i0, bool b0);
 extern const SiftColJournalOps sift_f1_journal_ops;
 extern void sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size headlen);
@@ -220,22 +211,6 @@ SIFT_PG_LEAF(sift_store_pg_tomb, (uint32 arg_n0, void **arg_p0, void **arg_p1, u
 		(*arg_n1) = n;
 	} else if (arg_n0 == 2)
 		(*arg_p1) = sift_regrow_to((MemoryContext) (*arg_p0), (*arg_p1), (Size) (*arg_u0));
-	else if (arg_n0 == 4) {
-		TombSyncBatchScope *sc = palloc0(sizeof(*sc));
-		MemoryContext old = CurrentMemoryContext;
-		sc->bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
-		sift_mem_init_sub(&sc->mt, "tomb_sync_batch", sc->bcx, true, (Size) ((*arg_u0) + 16 * 1024));
-		MemoryContextSwitchTo(sc->bcx);
-		(*arg_p1) = palloc_array(SiftTomb, (Size) (*arg_n1));
-		MemoryContextSwitchTo(old);
-		(*arg_p0) = sc;
-	} else if (arg_n0 == 5)
-		(*arg_p1) = sift_regrow_to(((TombSyncBatchScope *) (*arg_p0))->bcx, (*arg_p1), sift_alloc_bytes((Size) (*arg_n1), sizeof(SiftTomb)));
-	else if (arg_n0 == 6) {
-#ifdef SIFT_TESTING
-		sift_mem_assert_within(&((TombSyncBatchScope *) (*arg_p0))->mt);
-#endif
-	}
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_store_pg_transaction, (uint32 arg_n1, uint32 arg_n0, bool *arg_b0, bool *arg_b1, void *arg_p0, SiftErrBuf *err)) {
 	TransactionId xid = (TransactionId) arg_n1;
@@ -317,12 +292,7 @@ SIFT_PG_LEAF(sift_store_pg_gate, (uint32 arg_n0, bool arg_b0, uint32 arg_n1, int
 #endif
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_store_pg_bitmap, (uint32 arg_n0, bool *arg_b0, void *arg_p0, void **arg_p2, void *arg_p1, int64 *arg_i0, void **arg_p3, uint64 arg_u0, SiftErrBuf *err)) {
-	if (arg_n0 == 0)
-		(*arg_b0) = bms_is_empty((Bitmapset *) arg_p0);
-	else if (arg_n0 == 1) {
-		(*arg_p2) = bms_del_members((Bitmapset *) arg_p0, (const Bitmapset *) arg_p1);
-		(*arg_i0) = bms_num_members((const Bitmapset *) (*arg_p2));
-	} else if (arg_n0 == 2) {
+	if (arg_n0 == 2) {
 		(*arg_p2) = RegisterSnapshot(GetTransactionSnapshot());
 		(*arg_p3) = sift_mem_allocset_create(CurrentMemoryContext, (const char *) arg_p0);
 	} else if (arg_n0 == 3)
@@ -373,8 +343,6 @@ SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0
 		sift_tbl_refresh((Relation) arg_p0, (SiftTblRel *) (*arg_p1));
 	else if (arg_n0 == 8)
 		sift_tbl_refresh_full((Relation) arg_p0, (SiftTblRel *) (*arg_p1));
-	else if (arg_n0 == 9)
-		(*arg_n2) = sift_tbl_wbuf_page((Relation) arg_p0, (SiftTblSeg *) (*arg_p1), (*arg_n2));
 	else if (arg_n0 == 10)
 		(*arg_p1) = (void *) sift_tbl_chains((Relation) arg_p0);
 	else if (arg_n0 == 11)
@@ -403,10 +371,6 @@ SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0
 		(*arg_p3) = (void *) sift_col_zones((Relation) arg_p0, false);
 	} else if (arg_n0 == 19)
 		(*arg_p1) = (void *) sift_col_rel((Relation) arg_p0);
-	else if (arg_n0 == 20)
-		(*arg_p1) = table_open((Oid) (*arg_n1), (LOCKMODE) (*arg_i0));
-	else if (arg_n0 == 21)
-		table_close((Relation) arg_p0, (LOCKMODE) (*arg_i0));
 	else if (arg_n0 == 22)
 		(*arg_n1) = sift_meta_resolve_major((Relation) arg_p0);
 }
@@ -451,9 +415,7 @@ SIFT_PG_LEAF(sift_store_pg_column,
 	else if (arg_n0 == 16) {
 		SiftF1Src  *s = (SiftF1Src *) arg_p0;
 		(*arg_b0) = s->bridge == NULL || s->rd->unit_bridge == NULL || s->rd->unit_bridge(s->src, &s->unit, s->bridge);
-	} else if (arg_n0 == 17)
-		sift_col_pagg_spec((Relation) arg_p0, (SiftCPaggSpec *) arg_p1);
-	else if (arg_n0 == 18) {
+	} else if (arg_n0 == 18) {
 		const SiftMaintOps *ops = (const SiftMaintOps *) arg_p0;
 		if (ops != NULL && arg_n1 == 0 && ops->relocated != NULL)
 			ops->relocated((Relation) arg_p1, (*arg_u0), arg_u1, arg_u2);
@@ -654,7 +616,6 @@ void sift_sc_count_btree(void) { SIFT_PLAN_COUNT(btrees); }
 SiftStatus sift_sc_am(Oid *am, SiftErrBuf *eb) { CF_TRY(eb, *am = sift_catalog()->scope_am); }
 SiftStatus sift_sc_memo_begin(int ring, uint64 *generation, SiftErrBuf *eb) { CF_TRY(eb, *generation = sift_catmemo_begin(&scope_memos[ring])); }
 bool sift_sc_memo_valid(int ring, uint64 generation) { return sift_catmemo_valid(&scope_memos[ring], generation); }
-SiftStatus sift_sc_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp, int *why, SiftErrBuf *eb) { CF_TRY(eb, *why = sift_conn_take(heap, index, snap, stamp, NULL)); }
 SiftStatus sift_sc_vouches(Relation rel, Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, int *why, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(eb,
 		SiftConnStamp from = sift_scope_journal_read_stamp(rel, stamp, snap);
 		*why = sift_conn_vouches(heap, index, &from, snap);
@@ -685,8 +646,12 @@ SiftStatus sift_sc_groups(Relation index, int ord, SiftKeyMap *km, Snapshot snap
 		*result = sift_scope_groups(heap, index, ord, km, snap, keys, nkeys, count);
 		table_close(heap, NoLock);
 	); }
-SiftStatus sift_sc_tags(AttrNumber att, const int64 *keys, uint32 count, SiftKeyMap *km, SiftConnTags **tags, SiftErrBuf *eb) { CF_TRY(eb, *tags = sift_conn_tags(att, keys, count, km)); }
-SiftStatus sift_sc_lazy_tags(AttrNumber att, void *arg, SiftConnTags **tags, SiftErrBuf *eb) { CF_TRY(eb, *tags = sift_conn_tags_lazy(att, groups_fill_cb, arg)); }
+SiftStatus sift_sc_lazy_tags(AttrNumber att, void *arg, SiftConnTags **tags, SiftErrBuf *eb) {
+	CF_TRY(eb, *tags = palloc0(sizeof(SiftConnTags));
+		   (*tags)->att = att;
+		   (*tags)->fill = groups_fill_cb;
+		   (*tags)->arg = arg);
+}
 SiftStatus sift_sc_enable(Relation heap, Relation index, bool read_after, AttrNumber att, SiftErrBuf *eb)
 {
 	SIFT_LEAF_TRY_ERR(eb,
@@ -697,7 +662,6 @@ SiftStatus sift_sc_snapshot(Snapshot *snap, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(
 		*snap =
 		    RegisterSnapshot(IsInParallelMode() ? GetActiveSnapshot() : GetTransactionSnapshot());
 	); }
-void sift_sc_floor(const SiftMetaPageData *meta, int ord, SiftConnStamp *out) { sift_scope_floor_get(meta, ord, out); }
 SiftStatus sift_sc_paid(Relation index, const SiftMetaPageData *meta, int ord, uint64 *paid, SiftErrBuf *eb) { CF_TRY(eb, *paid = sift_scope_paid(index, meta, ord)); }
 SiftStatus sift_sc_kept(Relation index, int ord, int *kept, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(eb,
 		int all;

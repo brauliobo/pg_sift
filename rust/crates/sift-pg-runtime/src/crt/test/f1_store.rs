@@ -1,5 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_sys::pg::UnlockReleaseBuffer;
+
 pub(super) mod prelude {
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::test::CtResult;
@@ -16,13 +16,13 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::srf_init;
     pub(crate) use crate::crt::test::srf_put;
     pub(crate) use crate::crt::test::tuple_row;
-    pub(crate) use crate::crt::verify::{sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans};
+    pub(crate) use crate::crt::verify::sift_rs_r3_store_orphans;
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::f1::lane::ops::{lane_hdr, lane_read_locked};
     pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_alloc_extent;
     pub(crate) use crate::f1::store::host::{
         PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO,
-        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, page_init, page_set_used, rel_name_string,
+        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, page_init, page_set_used, rel_name_string,
         try_check_page, try_lock_page, try_raise_damage_index, try_read_buf, try_rel_nblocks, try_xlog_edit_one,
         unlock_page,
     };
@@ -268,11 +268,10 @@ pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Opti
         let Some(s) = hit else {
             return Ok(None);
         };
-        let (buf, p) = try_read_buf(index, s.header_blk, 0, PG_BUF_SHARE)?.into_raw();
-        if let Err(e) = try_check_page(index, buf, SIFT_PT_SEGHEADER, generation) {
-            UnlockReleaseBuffer(buf);
-            return Err(e);
-        }
+        let pin = crate::f1::store::host::try_read_page(index, s.header_blk, 0, PG_BUF_SHARE)?;
+        let buf = pin.buf();
+        let p = pin.page().get().cast::<u8>();
+        try_check_page(index, buf, SIFT_PT_SEGHEADER, generation)?;
         let seg = {
             let h = p.add(SIFT_PAGE_DATA_OFFSET);
             let nextents = (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
@@ -297,7 +296,6 @@ pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Opti
                 extents: exts,
             }
         };
-        UnlockReleaseBuffer(buf);
         Ok(Some(seg))
     }
 }

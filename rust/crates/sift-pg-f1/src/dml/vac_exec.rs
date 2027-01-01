@@ -220,7 +220,7 @@ fn relation_vacuum_rs(
             if sift_rs_f1_maint_get_flag(5) != 0 && rw_budget < mcap {
                 crate::table::f2::pg::vacuum_deferred(sift_rs_f1_maint_get_flag(6), elevel)?;
             }
-            crate::table::f2::pg::net_refresh(rel_ptr, st.as_host().cast())?;
+            crate::table::f2::pg::net_refresh(rel_ptr, st.as_host().as_ptr().cast())?;
             let mut walk = oracle.walk()?;
             while let Some(e) = walk.next_entry()?.map(|e| tomb_view(&e)) {
                 batch.note_passed_entry(&mut oracle, &e)?;
@@ -237,7 +237,7 @@ fn relation_vacuum_rs(
             if changes {
                 crate::table::f2::pg::tomb_rewrite(
                     rel_ptr,
-                    oracle.tomb_log().cast(),
+                    core::ptr::from_mut(oracle.log()).cast(),
                     (vac_tomb_keep as *mut u8).cast(),
                     (&raw mut keep).cast(),
                 )?;
@@ -338,13 +338,14 @@ pub(crate) fn maintain_rs(
     r.blocks_after = crate::table::f2::pg::blocks(rel_ptr)?;
     Ok(())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_maintain(rel: &HostRel, background: bool, clear: bool, r: &mut CSiftTblMaintain) {
     // SAFETY: caller passes an open relation and valid `CSiftTblMaintain`.
     unsafe { tbl_pg_void(rel.as_ptr(), || maintain_rs(rel, background, clear, r)) };
 }
 fn removable_tombs_rs(rel: &HostRel, st: &F1TblRel, all: bool) -> Result<u64, SiftError> {
     let horizon = crate::table::f2::pg::oldest_xid(rel.as_ptr())?;
-    st.tomb_sync_void(rel, all);
+    st.tomb_sync_all_res(rel, all)?;
     let mut walk = VacOracle::new(st).walk()?;
     let mut n = 0u64;
     while let Some(e) = walk.next_entry()? {
@@ -356,7 +357,9 @@ pub(crate) fn scan_note(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     if !st.initialized.get() {
         return Ok(());
     }
-    crate::table::f2::pg::flush_reads(rel.as_ptr(), st.dir_meta_ptr().cast(), st.dir_meta_reads_ptr().cast())?;
+    crate::table::f2::pg::flush_reads(rel.as_ptr(), st.directory().as_ptr().cast(), unsafe {
+        st.directory().as_ptr().cast::<u8>().add(crate::dml::c_prims::dir_off::META_READS).cast()
+    })?;
     Ok(())
 }
 pub(crate) fn settle_async(rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftError> {
@@ -393,9 +396,9 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
     if !st.initialized.get() {
         return Ok(());
     }
-    let entries = crate::table::f2::pg::tomb_entries(rel_ptr, st.dir_meta_ptr().cast())?;
+    let entries = crate::table::f2::pg::tomb_entries(rel_ptr, st.directory().as_ptr().cast())?;
     // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-    let scans = unsafe { sift_scans_paid(&*rel_ptr, &*st.dir_meta_ptr().cast()) };
+    let scans = unsafe { sift_scans_paid(&*rel_ptr, &*st.directory().as_ptr().cast()) };
     let tomb_over = crate::tomb::tomb::sift_tomb_over(entries);
     let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
     let defrag_scans = st.defrag_scans.get();
@@ -413,9 +416,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
         0
     };
     let nblocks = crate::table::f2::pg::blocks(rel_ptr)?;
-    let mut fs = [0u64; 5];
-    crate::table::f2::pg::free_stats(rel_ptr, fs.as_mut_ptr().cast())?;
-    let free_blocks = fs[2] as i64;
+    let free_blocks = crate::store::space::free_stats(rel)?.blocks;
     let space_worth = sift_maint_space_worth(free_blocks, nblocks);
     let previous = F1AutoDefragWatermark {
         defrag_tombs: st.defrag_tombs.get(),
@@ -485,9 +486,9 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
                 crate::table::f2::leaf_fast::set_coalesce(coal);
             }
             refresh(rel_ref, st)?;
-            let entries = crate::table::f2::pg::tomb_entries(rel, st.dir_meta_ptr().cast())?;
+            let entries = crate::table::f2::pg::tomb_entries(rel, st.directory().as_ptr().cast())?;
             // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-            let scans = unsafe { sift_scans_paid(&*rel, &*st.dir_meta_ptr().cast()) };
+            let scans = unsafe { sift_scans_paid(&*rel, &*st.directory().as_ptr().cast()) };
             let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
             if settle_only {
                 let oldest = crate::table::f2::pg::oldest_xid(rel)?;
@@ -521,7 +522,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
                     refresh(rel_ref, st)?;
                     sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel_ref, st, true)?);
                     // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-                    let sc2 = unsafe { sift_scans_paid(&*rel, &*st.dir_meta_ptr().cast()) };
+                    let sc2 = unsafe { sift_scans_paid(&*rel, &*st.directory().as_ptr().cast()) };
                     sift_rs_f1_maint_set_flag(7, sc2);
                 } else {
                     maintain_rs(rel_ref, true, false, r)?;

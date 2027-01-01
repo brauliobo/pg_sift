@@ -11,9 +11,13 @@ use crate::store::space_relocation::{
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::UnlockRelationOid;
-pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp: &CApiSpace) -> Result<(), SiftError> {
+pub(crate) fn insp_fill_f1_rs(
+    row: &mut StoreStatusRow,
+    r: &InspectRelation<'_>,
+    sp: &CApiSpace,
+) -> Result<(), SiftError> {
     unsafe {
-        let (rel, am) = (r.rel, r.am);
+        let am = r.am;
         let table = am == SIFT_API_TABLE;
         let (mut sum, mut granules) = (CF1DirSummary::default(), 0i64);
         let last_maint;
@@ -26,14 +30,14 @@ pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp:
             last_maint = sp.last_maint_at;
         } else {
             if table {
-                let state = crate::dml::core_orch::tbl_rel(&*rel)?;
-                let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: state.as_host().cast::<core::ffi::c_void>());
+                let state = crate::dml::core_orch::tbl_rel(r.rel)?;
+                let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: state.as_host().as_ptr().cast::<core::ffi::c_void>());
                 da.read();
                 let d = &*da.p1.cast::<CSiftDirSnapshot>();
                 sum = sift_rs_f1_inspect_dir_summary(d.segs_slice(), d.meta_u32(20), true);
                 last_maint = 0;
             } else {
-                let dir = Directory::read(&*rel)?;
+                let dir = Directory::read(r.rel)?;
                 sum = sift_rs_f1_inspect_dir_summary(dir.segments(), dir.header().meta_u32(20), false);
                 last_maint = dir.header().meta_u64(672) as i64;
                 if am == SIFT_API_COL {
@@ -72,14 +76,14 @@ pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp:
     }
 }
 pub(crate) fn insp_maint_dir_rs(
-    r: &InspectRelation,
+    r: &InspectRelation<'_>,
     res: &mut StoreMaintenanceResult,
     _force: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (rel, am) = (r.rel, r.am);
-        let ops_at = sift_mops_of(&*rel).map_or(ptr::null_mut::<core::ffi::c_void>(), |ops| ops.as_ptr().cast());
-        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops_at, n2: rel_info(&*rel).oid).try_run()?.p2;
+        let am = r.am;
+        let ops = sift_mops_of(r.rel).ok_or_else(|| SiftError::invariant("missing index maintenance operations"))?;
+        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops.as_ptr(), n2: rel_info(r.rel).oid).try_run()?.p2;
         let run = (|| -> Result<(), SiftError> {
             let start = GetCurrentTimestamp();
             let mut job = SIFT_JOB_PROMOTE;
@@ -94,16 +98,16 @@ pub(crate) fn insp_maint_dir_rs(
                 let step = (|| -> Result<(), SiftError> {
                     pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut before), b1: am == SIFT_API_BM25)
                         .try_call()?;
-                    let rewrite = pg_leaf!(StoreColumn; n0: 5, p0: ops_at, p1: index).try_run()?.b0;
+                    let rewrite = pg_leaf!(StoreColumn; n0: 5, p0: ops.as_ptr(), p1: index).try_run()?.b0;
                     if rewrite {
                         sift_maint_unlock(index.cast());
                         unlocked = true;
-                        let rewritten = sift_mops_rewrite_ex(&*ops_at.cast(), &*index.cast(), &mut res.promoted);
+                        let rewritten = sift_mops_rewrite_ex(ops, &*index.cast(), &mut res.promoted);
                         res.merged = rewritten.max(0);
                         job = STORE_JOB_REWRITE as i32;
                     } else {
-                        res.promoted = sift_rs_mops_promote_locked(&*ops_at.cast(), &*index.cast(), true, true)?;
-                        while pg_leaf!(StoreColumn; n0: 6, p0: ops_at, p1: index).try_run()?.b0 {
+                        res.promoted = sift_rs_mops_promote_locked(ops, &*index.cast(), true, true)?;
+                        while pg_leaf!(StoreColumn; n0: 6, p0: ops.as_ptr(), p1: index).try_run()?.b0 {
                             res.merged += 1;
                             try_check_interrupts()?;
                         }
@@ -122,7 +126,7 @@ pub(crate) fn insp_maint_dir_rs(
                     return Err(e);
                 }
                 pg_leaf!(StoreColumn; n0: 4, p1: index, b0: true).try_call()?;
-                let rca = pg_leaf!(StoreColumn; n0: 7, p0: ops_at, p1: index).try_call();
+                let rca = pg_leaf!(StoreColumn; n0: 7, p0: ops.as_ptr(), p1: index).try_call();
                 sift_maint_unlock(index.cast());
                 rca?;
                 pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after), b1: am == SIFT_API_BM25)
@@ -138,13 +142,13 @@ pub(crate) fn insp_maint_dir_rs(
     }
 }
 pub(crate) fn insp_maint_tbl_rs(
-    r: &InspectRelation,
+    r: &InspectRelation<'_>,
     res: &mut StoreMaintenanceResult,
     _force: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rel = r.rel;
-        let relid = rel_info(&*rel).oid;
+        let rel = r.rel.as_ptr();
+        let relid = rel_info(r.rel).oid;
         pg_leaf!(StoreColumn; p1: rel, n2: 0, n1: 0, n0: 9).try_call()?;
         let la = pg_leaf!(StoreLock; i0: PG_SHARE_UPDATE_EXCLUSIVE_LOCK, n3: 0, n2: 0, n1: relid, n0: 3).try_run()?;
         let mut t = CSiftTblMaintain::default();

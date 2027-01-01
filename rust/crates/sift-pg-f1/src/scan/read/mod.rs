@@ -1,30 +1,28 @@
 use crate::abi::ws::{SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::c::CAbiHost;
 use crate::common::key_to_tid;
-use crate::common::pg_alloc_aligned;
 use crate::consts::{
     SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64,
 };
-use crate::core::SiftCUnitViewC;
+
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 use crate::reader::unit::col_f8_from_key;
-use crate::scan::unit::ScanUnit;
+use crate::scan::unit::{ColGroup, GroupElements, GroupRows, ScanUnit};
 use crate::scan::{
-    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy,
-    cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail, result_to_status, set_ones,
+    SIFT_COLENC_ISTR, bit_test, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try,
+    filter_inline_text, host_fail, set_ones,
 };
 use crate::seg::segment::Segment;
-use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::{SiftColDictC, SiftColValueC};
+use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::{Bitmap, Chunk, codes_below};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 static EMPTY_CSTR: [u8; 1] = [0];
@@ -32,7 +30,7 @@ fn gather_bits<'a>(cx: McxtRef<'a>, bits: Bitmap<'_>, rows: &[u32]) -> Result<Op
     if bits.is_empty() || !rows.iter().any(|&row| bits.get(row)) {
         return Ok(None);
     }
-    let gathered = cx.alloc_zeroed_slice::<u64>(mask_words((rows.len() as u32) as usize))?;
+    let gathered = cx.alloc_zeroed_slice::<u64>(mask_words(rows.len()))?;
     for (word, rows) in gathered.iter_mut().zip(rows.chunks(64)) {
         *word = rows.iter().rev().fold(0, |word, &row| word << 1 | u64::from(bits.get(row)));
     }
@@ -45,39 +43,34 @@ fn read_strs(
     m: u32,
     vec: &mut SiftColVecC,
 ) -> Result<(), SiftError> {
-    let arena = arena.as_ptr();
-    // SAFETY: the arena is alive, and each new array is as long as the slice made of it.
-    unsafe {
-        let ends_ptr = alloc_typed_in::<u64>(arena, m as usize + 1, true)?;
-        vec.voff = ends_ptr;
-        vec.vbytes = EMPTY_CSTR.as_ptr() as *const c_char;
-        let Some(chunk) = chunk else {
-            return Ok(());
-        };
-        let (from, texts) = chunk.texts(&CAbiHost)?;
-        let text = |row: usize| from[row] as usize..from[row + 1] as usize;
-        let row_at = |at: usize| rows.map_or(at, |rows| rows[at] as usize);
-        let ends = opt_slice_mut(ends_ptr, m as usize + 1);
-        let mut total = 0;
-        for (at, end) in ends[1..].iter_mut().enumerate() {
-            total += text(row_at(at)).len();
-            *end = total as u64;
-        }
-        let out_ptr = pg_alloc_aligned(arena.as_ref(), total + 1, 8, false)?;
-        let mut out = opt_slice_mut(out_ptr, total);
-        if rows.is_none() {
-            out.copy_from_slice(&texts[..total]);
-        } else {
-            for row in rows.into_iter().flatten() {
-                let text = &texts[text(*row as usize)];
-                let (dst, rest) = out.split_at_mut(text.len());
-                dst.copy_from_slice(text);
-                out = rest;
-            }
-        }
-        vec.vbytes = out_ptr as *const c_char;
-        Ok(())
+    let ends = arena.alloc_zeroed_slice::<u64>(m as usize + 1)?;
+    vec.voff = ends.as_ptr();
+    vec.vbytes = EMPTY_CSTR.as_ptr() as *const c_char;
+    let Some(chunk) = chunk else {
+        return Ok(());
+    };
+    let (from, texts) = chunk.texts(&CAbiHost)?;
+    let text = |row: usize| from[row] as usize..from[row + 1] as usize;
+    let row_at = |at: usize| rows.map_or(at, |rows| rows[at] as usize);
+    let mut total = 0;
+    for (at, end) in ends[1..].iter_mut().enumerate() {
+        total += text(row_at(at)).len();
+        *end = total as u64;
     }
+    let bytes = arena.alloc_zeroed_slice::<u8>(total + 1)?;
+    let mut out = &mut bytes[..total];
+    if rows.is_none() {
+        out.copy_from_slice(&texts[..total]);
+    } else {
+        for row in rows.into_iter().flatten() {
+            let text = &texts[text(*row as usize)];
+            let (dst, rest) = out.split_at_mut(text.len());
+            dst.copy_from_slice(text);
+            out = rest;
+        }
+    }
+    vec.vbytes = bytes.as_ptr().cast();
+    Ok(())
 }
 fn append_dict_entry(
     bytes: &mut PgVec<'_, u8>,
@@ -89,7 +82,38 @@ fn append_dict_entry(
     let data = crate::seg::seg_checked(seg, |seg| crate::seg::dict_exports::dict_get(seg, col, code, buf))?;
     bytes.extend_from_slice(data)
 }
-impl<'unit> ScanUnit<'unit> {
+impl<'unit> ScanUnit<'_, 'unit> {
+    fn dictionary_view(&mut self, col: c_int, lazy: bool) -> Result<SiftColDictC, SiftError> {
+        use sift_pg_base::zero::FromZeros;
+        let mut view = SiftColDictC::new_zeroed();
+        if lazy
+            && !self.is_inline(col)?
+            && let Some(seg) = self.cu().seg
+            && crate::seg::seg_checked(seg, |seg| unsafe {
+                crate::seg::dict_exports::dict_view_lazy(seg, col, &mut view)
+            })?
+        {
+            view.id = self.dict_id(col);
+        } else {
+            let dict = self.dict(col)?.map_or(ptr::null_mut(), |d| d.as_ptr());
+            unsafe { crate::table::col::dict::sift_cdict_view(dict, self.dict_id(col), &mut view) };
+        }
+        Ok(view)
+    }
+    /// Codes of `col` for `rows` (every row when `None`) and the dictionary those codes belong to.
+    pub(in crate::scan) fn codes_and_dict(
+        &mut self,
+        col: c_int,
+        rows: Option<&[u32]>,
+        lazy: bool,
+    ) -> Result<(Option<Chunk<'unit>>, SiftColDictC), SiftError> {
+        Ok((self.chunk_sel(col, rows)?, self.dictionary_view(col, lazy)?))
+    }
+    pub(in crate::scan) fn interned_dict(&mut self, col: c_int) -> Result<Option<PgRef<'unit, SiftCDictC>>, SiftError> {
+        self.codes_and_dict(col, None, false)?;
+        self.dict(col)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn read_positions(
         &mut self,
@@ -101,100 +125,82 @@ impl<'unit> ScanUnit<'unit> {
         codes_only: bool,
         vec: &mut SiftColVecC,
     ) -> Result<(), SiftError> {
-        let arena_ptr = arena.as_ptr();
-        unsafe {
-            let schema: *const SiftColSchema = self.src().schema;
-            let def = &*(*schema).cols_ptr().add(col as usize);
-            let keys = alloc_typed_in::<i64>(arena_ptr, m as usize + SIFT_COL_PAD / 8, true)?;
-            let chunk = self.chunk_sel(col, rows)?;
-            vec.store = i32::from(def.store);
-            vec.n = m;
-            crate::leaf::pg::test_read_fail(i64::from(col))?;
-            if let Some(c) = chunk {
-                if c.n != total {
-                    return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch", eb)));
-                }
-                let keys = opt_slice_mut(keys, m as usize);
-                match rows {
-                    Some(rows) => c.keys_at(&CAbiHost, rows, keys)?,
-                    None => c.keys_into(&CAbiHost, keys)?,
-                }
-                self.src_mut().cnt.bytes_decoded += c.payload.len() as u64;
-                let mask = |bits| match rows {
-                    Some(rows) => gather_bits(arena, bits, rows),
-                    None => crate::core::enc::stored_in(arena, bits),
-                };
-                vec.nulls = mask(c.nulls)?.map_or(ptr::null(), <[u64]>::as_ptr);
-                vec.ovf = mask(c.ovf)?.map_or(ptr::null(), <[u64]>::as_ptr);
-            } else {
-                let nulls = arena.alloc_zeroed_slice::<u64>(mask_words(m as usize))?;
-                set_ones(nulls, m);
-                vec.nulls = nulls.as_ptr();
+        let store = self.src().schema().cols()[col as usize].store;
+        let keys = arena.alloc_zeroed_slice::<i64>(m as usize + SIFT_COL_PAD / 8)?;
+        let (chunk, view) = if store == SIFT_COLS_STR && !codes_only {
+            self.codes_and_dict(col, rows, self.cu().dict_lazy)?
+        } else {
+            (self.chunk_sel(col, rows)?, <SiftColDictC as sift_pg_base::zero::FromZeros>::new_zeroed())
+        };
+        vec.store = i32::from(store);
+        vec.n = m;
+        crate::leaf::pg::test_read_fail(i64::from(col))?;
+        if let Some(c) = chunk {
+            if c.n != total {
+                return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch", eb)));
             }
-            match def.store {
-                SIFT_COLS_INT => vec.i = keys,
-                SIFT_COLS_F4 | SIFT_COLS_F8 => {
-                    let f = alloc_typed_in::<f64>(arena_ptr, m as usize + 1, false)?;
-                    for k in 0..m as usize {
-                        *f.add(k) = col_f8_from_key(*keys.add(k));
-                    }
-                    vec.f = f;
-                }
-                SIFT_COLS_STR => {
-                    let codes = alloc_typed_in::<u32>(arena_ptr, m as usize + 1, false)?;
-                    for k in 0..m as usize {
-                        *codes.add(k) = *keys.add(k) as u32;
-                    }
-                    vec.codes = codes;
-                    if !codes_only {
-                        let d = alloc_typed_in::<SiftColDictC>(arena_ptr, 1, false)?;
-                        let mut lazy_ok = false;
-                        if self.cu().dict_lazy && !self.cu().seg.is_null() && !self.is_inline(col)? {
-                            cseg_dict_view_lazy_try(Segment::from_ref(&*self.cu().seg), col, d, &mut lazy_ok)?;
-                        }
-                        if lazy_ok {
-                            (*d).id = self.dict_id(col);
-                        } else {
-                            let raw_d =
-                                if !self.cu().istr.is_null() && !(*self.cu().istr.add(col as usize)).dict.is_null() {
-                                    (*self.cu().istr.add(col as usize)).dict
-                                } else {
-                                    self.dict(col)?.map_or(ptr::null_mut(), |d| d.as_ptr())
-                                };
-                            crate::table::col::dict::sift_cdict_view(raw_d, self.dict_id(col), d);
-                        }
-                        codes_below(opt_slice(codes, m as usize), (*d).n + 1)?;
-                        vec.dict = d;
-                    }
-                }
-                SIFT_COLS_VAR => read_strs(arena, chunk, rows, m, vec)?,
-                _ => {
-                    return Err(host_fail(|eb| invariant_fail_try(c"sift_col: storage class cannot be read yet", eb)));
-                }
+            let keys = &mut keys[..m as usize];
+            match rows {
+                Some(rows) => c.keys_at(&CAbiHost, rows, keys)?,
+                None => c.keys_into(&CAbiHost, keys)?,
             }
-            Ok(())
+            self.src_mut().cnt.bytes_decoded += c.payload.len() as u64;
+            let mask = |bits| match rows {
+                Some(rows) => gather_bits(arena, bits, rows),
+                None => crate::core::enc::stored_in(arena, bits),
+            };
+            vec.nulls = mask(c.nulls)?.map_or(ptr::null(), <[u64]>::as_ptr);
+            vec.ovf = mask(c.ovf)?.map_or(ptr::null(), <[u64]>::as_ptr);
+        } else {
+            let nulls = arena.alloc_zeroed_slice::<u64>(mask_words(m as usize))?;
+            set_ones(nulls, m);
+            vec.nulls = nulls.as_ptr();
         }
+        match store {
+            SIFT_COLS_INT => vec.i = keys.as_ptr(),
+            SIFT_COLS_F4 | SIFT_COLS_F8 => {
+                let f = arena.alloc_zeroed_slice::<f64>(m as usize + 1)?;
+                for (value, &key) in f.iter_mut().zip(keys.iter()) {
+                    *value = col_f8_from_key(key);
+                }
+                vec.f = f.as_ptr();
+            }
+            SIFT_COLS_STR => {
+                let codes = arena.alloc_zeroed_slice::<u32>(m as usize + 1)?;
+                for (code, &key) in codes.iter_mut().zip(keys.iter()) {
+                    *code = key as u32;
+                }
+                vec.codes = codes.as_ptr();
+                if !codes_only {
+                    codes_below(&codes[..m as usize], view.n + 1)?;
+                    vec.dict = arena.alloc(view)?;
+                }
+            }
+            SIFT_COLS_VAR => read_strs(arena, chunk, rows, m, vec)?,
+            _ => {
+                return Err(host_fail(|eb| invariant_fail_try(c"sift_col: storage class cannot be read yet", eb)));
+            }
+        }
+        Ok(())
     }
     fn sel_positions(&mut self, bits: &[u64], n: u32, count: u32) -> Result<&'unit [u32], SiftError> {
         let bits = &bits[..(n as usize).div_ceil(64)];
-        let (src, cu) = self.parts_mut();
+        let arena = self.arena;
+        let cu = self.cu_mut();
         let sc = &mut cu.selc;
-        // SAFETY: the cached slices live in the unit arena and are replaced, never overwritten.
-        unsafe {
-            if !sc.idx.is_null() && sc.n == n && sc.count == count && opt_slice(sc.bits, bits.len()) == bits {
-                return Ok(opt_slice(sc.idx, sc.count as usize));
-            }
-            let arena = McxtRef::from_raw(src.arena);
-            let copy = arena.alloc_slice(bits)?;
-            let out = arena.alloc_zeroed_slice::<u32>(count as usize + SIFT_COL_IDXPAD)?;
-            let rows = crate::core::enc::selected_indices(bits, &mut out[..count as usize]);
-            sc.gen_id += 1;
-            sc.n = n;
-            sc.bits = copy.as_ptr();
-            sc.idx = rows.as_ptr();
-            sc.count = rows.len() as u32;
-            Ok(rows)
+        if let Some(rows) = sc.rows
+            && sc.n == n
+            && rows.len() == count as usize
+            && sc.bits == bits
+        {
+            return Ok(rows);
         }
+        let copy = arena.alloc_slice(bits)?;
+        let out = arena.alloc_zeroed_slice::<u32>(count as usize + SIFT_COL_IDXPAD)?;
+        let rows = crate::core::enc::selected_indices(bits, &mut out[..count as usize]);
+        sc.generation += 1;
+        (sc.n, sc.bits, sc.rows) = (n, copy, Some(rows));
+        Ok(rows)
     }
     fn group_expand(
         arena: McxtRef<'unit>,
@@ -221,13 +227,13 @@ impl<'unit> ScanUnit<'unit> {
         }
         Ok((off, &mut pos[..total as usize]))
     }
-    fn ensure_group(&mut self, group: c_int) -> Result<&mut ColGroupC, SiftError> {
-        unsafe {
-            if !(*self.cu().grp.add(group as usize)).ready {
-                self.ensure_group_loaded(group)?;
-            }
-            Ok(&mut *self.cu().grp.add(group as usize))
+    fn ensure_group(&mut self, group: c_int) -> Result<(&mut ColGroup<'unit>, GroupElements<'unit>), SiftError> {
+        if self.cu().groups[group as usize].elements.is_none() {
+            self.ensure_group_loaded(group)?;
         }
+        let group = &mut self.cu_mut().groups[group as usize];
+        let elements = group.elements.ok_or_else(|| SiftError::invariant("a group without its elements"))?;
+        Ok((group, elements))
     }
     fn read_idx(
         &mut self,
@@ -239,20 +245,19 @@ impl<'unit> ScanUnit<'unit> {
         vec: &mut SiftColVecC,
     ) -> Result<(), SiftError> {
         unsafe {
-            let parent = i32::from((*(*self.src().schema).cols_ptr().add(col as usize)).parent);
+            let parent = i32::from(self.src().schema().cols()[col as usize].parent);
             sift_pg_base::zero::zero_slice(vec, 1);
             if parent < 0 {
-                let total = self.cu().v.nrows;
+                let total = self.cu().v.nrows();
                 return self.read_positions(col, rows, m, total, arena, codes_only, vec);
             }
-            let n = self.cu().v.nrows as usize;
-            let cx = McxtRef::from_raw(self.src().arena);
-            let g = self.ensure_group(parent)?;
-            let total = g.nelems;
+            let cx = self.arena;
+            let (_, elements) = self.ensure_group(parent)?;
+            let total = elements.nelems;
             let (pos_slice, ne, offsets) = match rows {
-                None => (None, total, g.eoff.cast_const()),
+                None => (None, total, elements.starts.as_ptr()),
                 Some(rows) => {
-                    let (off, pos) = Self::group_expand(cx, opt_slice(g.eoff, n + 1), rows)?;
+                    let (off, pos) = Self::group_expand(cx, elements.starts, rows)?;
                     (Some(&*pos), pos.len() as u32, off.as_ptr())
                 }
             };
@@ -271,28 +276,26 @@ impl<'unit> ScanUnit<'unit> {
         vec: &mut SiftColVecC,
     ) -> Result<(), SiftError> {
         unsafe {
-            let parent = i32::from((*(*self.src().schema).cols_ptr().add(col as usize)).parent);
+            let parent = i32::from(self.src().schema().cols()[col as usize].parent);
             let rows = sel.map(|(bits, n, count)| self.sel_positions(bits, n, count)).transpose()?;
-            let m = rows.map_or(self.cu().v.nrows, |r| r.len() as u32);
+            let m = rows.map_or(self.cu().v.nrows(), |r| r.len() as u32);
             if let Some(rows) = rows
                 && parent >= 0
             {
-                let n = self.cu().v.nrows as usize;
-                let generation = self.cu().selc.gen_id;
-                let cx = McxtRef::from_raw(self.src().arena);
-                let g = self.ensure_group(parent)?;
+                let generation = self.cu().selc.generation;
+                let cx = self.arena;
+                let (group, elements) = self.ensure_group(parent)?;
                 sift_pg_base::zero::zero_slice(vec, 1);
-                if g.selgen != generation {
-                    let (off, pos) = Self::group_expand(cx, opt_slice(g.eoff, n + 1), rows)?;
-                    g.seloff = off.as_mut_ptr();
-                    g.selpos = pos.as_mut_ptr();
-                    g.selne = pos.len() as u32;
-                    g.selgen = generation;
-                }
-                let (selpos, selne, nelems, seloff) = (g.selpos, g.selne, g.nelems, g.seloff);
-                let pos_slice = (!selpos.is_null()).then(|| opt_slice(selpos, selne as usize));
-                self.read_positions(col, pos_slice, selne, nelems, arena, codes_only, vec)?;
-                vec.offsets = seloff;
+                let selected = match group.selected.filter(|selected| selected.generation == generation) {
+                    Some(selected) => selected,
+                    None => {
+                        let (starts, positions) = Self::group_expand(cx, elements.starts, rows)?;
+                        *group.selected.insert(GroupRows { generation, starts, positions })
+                    }
+                };
+                let (positions, n) = (selected.positions, selected.positions.len() as u32);
+                self.read_positions(col, Some(positions), n, elements.nelems, arena, codes_only, vec)?;
+                vec.offsets = selected.starts.as_ptr();
                 vec.nrows = m;
                 return Ok(());
             }
@@ -300,16 +303,16 @@ impl<'unit> ScanUnit<'unit> {
         }
     }
     fn unit_keys(&mut self) -> Result<&[u64], SiftError> {
-        unsafe {
-            let (src, cu) = self.parts_mut();
-            if cu.keys.is_null() {
-                let n = cu.v.nrows as usize;
-                let keys = alloc_typed_in::<u64>(src.arena, n + 1, true)?;
-                crate::core::unit_read::unit_keys(&mut cu.v, cu.sb, opt_slice_mut(keys, n))?;
-                cu.keys = keys;
-            }
-            Ok(opt_slice(cu.keys, cu.v.nrows as usize))
+        let arena = self.arena;
+        let cu = self.cu_mut();
+        let n = cu.v.nrows() as usize;
+        if let Some(keys) = cu.keys {
+            return Ok(&keys[..n]);
         }
+        let keys = arena.alloc_zeroed_slice::<u64>(n + 1)?;
+        cu.v.keys(cu.sb, &mut keys[..n])?;
+        cu.keys = Some(keys);
+        Ok(&keys[..n])
     }
     fn read_strs_inplace(
         &mut self,
@@ -324,7 +327,8 @@ impl<'unit> ScanUnit<'unit> {
             let codes = opt_slice_mut(vec.codes.cast_mut(), vec.n as usize);
             let mut order = PgVec::with_capacity_in(cx, codes.len())?;
             for (k, &code) in codes.iter().enumerate() {
-                if vec.nulls.is_null() || !bit_test(vec.nulls, k as u32) {
+                if vec.nulls.is_null() || !bit_test(crate::guard::opt_slice(vec.nulls, (k as usize >> 6) + 1), k as u32)
+                {
                     order.push((u64::from(code) << 32) | k as u64)?;
                 }
             }
@@ -337,7 +341,8 @@ impl<'unit> ScanUnit<'unit> {
                 let code = (cur >> 32) as u32;
                 if previous != Some(code) {
                     offsets.push(bytes.len() as u32)?;
-                    append_dict_entry(&mut bytes, Segment::from_ref(&*self.cu().seg), col, code, &mut buf)?;
+                    let seg = self.cu().seg.ok_or_else(|| SiftError::invariant("stored codes without a segment"))?;
+                    append_dict_entry(&mut bytes, seg, col, code, &mut buf)?;
                     previous = Some(code);
                 }
                 codes[cur as u32 as usize] = offsets.len() as u32 - 1;

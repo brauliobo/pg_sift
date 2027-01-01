@@ -48,7 +48,7 @@ pub struct SiftLeafClustC {
     pub has_range: bool,
     pub has_corr: bool,
     pub _pad: [u8; 6],
-    pub verdict: *const c_char,
+    pub(super) verdict: Option<core::ptr::NonNull<c_char>>,
 }
 impl Default for SiftLeafClustC {
     fn default() -> Self {
@@ -63,7 +63,7 @@ impl Default for SiftLeafClustC {
             has_range: false,
             has_corr: false,
             _pad: [0; 6],
-            verdict: core::ptr::null(),
+            verdict: None,
         }
     }
 }

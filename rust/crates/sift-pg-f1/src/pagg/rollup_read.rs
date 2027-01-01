@@ -4,16 +4,19 @@ use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
 #[cfg(feature = "host-pg")]
 use crate::pagg::types::SiftCHistDimC;
+use crate::pagg::types::decode_array;
 use crate::pagg::types::{
-    PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_KEYGROUP_CAL_GROUPS,
-    SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS,
-    SiftCPaggRollupC, SiftCPaggSpecC, SiftCRollupC, SiftCRollupNeedC,
+    DecodedRollup, PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
+    SIFT_PAGG_KEYGROUP_CAL_GROUPS, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS,
+    SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SiftCPaggRollupC, SiftCPaggSpecC, SiftCRollupNeedC,
 };
-use crate::table::col::runs::SiftCPaggColC;
-use crate::table::host_helpers::{host_alloc, si_append};
+use crate::table::col::runs::PaggColumn;
+#[cfg(feature = "host-pg")]
+use crate::table::host_helpers::host_alloc;
+use crate::table::host_helpers::si_append;
 use core::ffi::c_int;
+#[cfg(feature = "host-pg")]
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_f1_store::enc::{
@@ -187,19 +190,19 @@ fn validate_rollup_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<OwnedRollup
     }
     Some(head)
 }
-pub unsafe fn sift_cpagg_rollup_decode_need(
+pub unsafe fn sift_cpagg_rollup_decode_need<'a>(
     s: Option<F1SchemaView<'_>>,
     blob: &[u8],
-    mcxt: &HostMemCtx,
+    mcxt: &'a HostMemCtx,
     need_ref: Option<&SiftCRollupNeedC>,
-    rr: &mut SiftCRollupC,
+    rr: &mut DecodedRollup<'a>,
 ) -> bool {
     unsafe {
         let Some(sv) = s else {
             return false;
         };
 
-        *rr = sift_pg_base::zero::FromZeros::new_zeroed();
+        *rr = Default::default();
         rr.list = -1;
         if blob.is_empty() {
             return false;
@@ -231,23 +234,18 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             }
             let want = need_dim(need_ref, dl);
             let mut nnull = 0u32;
-            let mut nulls_ptr: *mut u8 = ptr::null_mut();
+
             if any != 0 {
                 let nb = nt.div_ceil(8);
                 if rd.rem() < nb {
                     return false;
                 }
                 if want {
-                    nulls_ptr = host_alloc(mcxt.as_ptr(), nt, 1, true).cast::<u8>();
-                    if nulls_ptr.is_null() {
+                    let Some(ns) = decode_array(mcxt, nt, |t| (rd.data[rd.pos + t / 8] >> (t % 8)) & 1) else {
                         return false;
-                    }
-                    let ns = crate::guard::opt_slice_mut(nulls_ptr, nt);
-                    for (t, slot) in ns.iter_mut().enumerate() {
-                        let bit = (rd.data[rd.pos + t / 8] >> (t % 8)) & 1;
-                        *slot = bit;
-                        nnull += u32::from(bit);
-                    }
+                    };
+                    nnull = ns.iter().map(|&v| u32::from(v)).sum();
+                    rr.isnull[j] = Some(ns);
                 } else {
                     for t in 0..nt {
                         nnull += u32::from((rd.data[rd.pos + t / 8] >> (t % 8)) & 1);
@@ -259,31 +257,20 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 rd.skip_u(nt_u32 - nnull);
                 continue;
             }
-            let kptr = host_alloc(mcxt.as_ptr(), nt * size_of::<i64>(), 8, true).cast::<i64>();
-            if kptr.is_null() {
-                return false;
-            }
-            rr.key[j] = kptr;
-            rr.isnull[j] = nulls_ptr;
-            let ks = crate::guard::opt_slice_mut(kptr, nt);
             let mut prev = 0i64;
-            for (t, slot) in ks.iter_mut().enumerate() {
-                if !nulls_ptr.is_null() && *nulls_ptr.add(t) != 0 {
-                    continue;
+            let Some(keys) = decode_array(mcxt, nt, |t| {
+                if rr.isnull[j].as_ref().is_some_and(|ns| ns[t] != 0) {
+                    return 0;
                 }
-                prev = (prev as u64).wrapping_add(rd.get_zz() as u64) as i64;
-                *slot = prev;
-            }
+                prev = prev.wrapping_add(rd.get_zz());
+                prev
+            }) else {
+                return false;
+            };
+            rr.key[j] = Some(keys);
         }
-        let cnt_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<u32>(), 4, false).cast::<u32>();
-        if cnt_ptr.is_null() {
-            return false;
-        }
-        rr.count = cnt_ptr;
-        let counts = crate::guard::opt_slice_mut(cnt_ptr, nt);
-        for slot in counts.iter_mut() {
-            *slot = rd.get_u() as u32;
-        }
+        let Some(counts) = decode_array(mcxt, nt, |_| rd.get_u() as u32) else { return false };
+        rr.count = counts;
         for (m, &ml) in meas.iter().enumerate() {
             let store = sv.col(ml as usize).map_or(0, |c| c.store);
             let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
@@ -318,7 +305,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 let Some((nn_ptr, nnz_read)) = rd.read_nn_array(mcxt, nt) else {
                     return false;
                 };
-                rr.nn[m] = nn_ptr;
+                rr.nn[m] = Some(nn_ptr);
                 nnz = nnz_read;
             } else {
                 for _ in 0..nt {
@@ -332,26 +319,20 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     return false;
                 }
                 if want_sums {
-                    let sf_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<f64>(), 8, false).cast::<f64>();
-                    if sf_ptr.is_null() {
+                    let Some(values) = decode_array(mcxt, nt, |t| {
+                        let start = rd.pos + t * 8;
+                        f64::from_ne_bytes(core::array::from_fn(|i| rd.data[start + i]))
+                    }) else {
                         return false;
-                    }
-                    rr.sumf[m] = sf_ptr;
-                    sift_pg_base::guard::copy_opt(rd.data.as_ptr().add(rd.pos), sf_ptr.cast::<u8>(), nt * 8);
+                    };
+                    rr.sumf[m] = Some(values);
                 }
                 rd.pos += nt * 8;
             } else if !want_sums {
                 rd.skip_u(nt_u32);
             } else {
-                let sptr = host_alloc(mcxt.as_ptr(), nt * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
-                if sptr.is_null() {
-                    return false;
-                }
-                rr.sum[m] = sptr;
-                let sums = crate::guard::opt_slice_mut(sptr, nt);
-                for slot in sums.iter_mut() {
-                    *slot = SiftW128C::from_i128(rd.get_zz128());
-                }
+                let Some(sums) = decode_array(mcxt, nt, |_| SiftW128C::from_i128(rd.get_zz128())) else { return false };
+                rr.sum[m] = Some(sums);
             }
             if !want_mm {
                 if fl {
@@ -362,7 +343,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     rd.skip_u(nnz * 2);
                 }
             } else if fl {
-                let nns = crate::guard::opt_slice(rr.nn[m], nt);
+                let Some(nns) = rr.nn[m].as_deref() else { return false };
                 let Some((mn, mx)) = read_minmax_pair::<f64, _>(&mut rd, mcxt, nns, |r| {
                     if r.rem() < 8 {
                         return None;
@@ -374,15 +355,15 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 }) else {
                     return false;
                 };
-                rr.minf[m] = mn;
-                rr.maxf[m] = mx;
+                rr.minf[m] = Some(mn);
+                rr.maxf[m] = Some(mx);
             } else {
-                let nns = crate::guard::opt_slice(rr.nn[m], nt);
+                let Some(nns) = rr.nn[m].as_deref() else { return false };
                 let Some((mn, mx)) = read_minmax_pair::<i64, _>(&mut rd, mcxt, nns, |r| Some(r.get_zz())) else {
                     return false;
                 };
-                rr.min[m] = mn;
-                rr.max[m] = mx;
+                rr.min[m] = Some(mn);
+                rr.max[m] = Some(mx);
             }
             if let Some(end) = mend
                 && rd.pos != end
@@ -393,22 +374,19 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         if rd.bad || rd.pos != raw.len() {
             return false;
         }
-        for &c in counts.iter() {
+        for &c in rr.count.iter() {
             if c == 0 {
                 return false;
             }
         }
         for m in 0..(rr.nmeas as usize) {
-            if rr.nn[m].is_null() {
-                continue;
-            }
-            let nns = crate::guard::opt_slice(rr.nn[m], nt);
-            let mins = (!rr.min[m].is_null()).then(|| crate::guard::opt_slice(rr.min[m], nt));
-            let maxs = (!rr.max[m].is_null()).then(|| crate::guard::opt_slice(rr.max[m], nt));
-            let minfs = (!rr.minf[m].is_null()).then(|| crate::guard::opt_slice(rr.minf[m], nt));
-            let maxfs = (!rr.maxf[m].is_null()).then(|| crate::guard::opt_slice(rr.maxf[m], nt));
+            let Some(nns) = rr.nn[m].as_deref() else { continue };
+            let mins = rr.min[m].as_deref();
+            let maxs = rr.max[m].as_deref();
+            let minfs = rr.minf[m].as_deref();
+            let maxfs = rr.maxf[m].as_deref();
             for t in 0..nt {
-                if nns[t] > counts[t] {
+                if nns[t] > rr.count[t] {
                     return false;
                 }
                 if nns[t] > 0 {
@@ -428,16 +406,16 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         true
     }
 }
-pub unsafe fn sift_cpagg_rollup_decode(
+pub unsafe fn sift_cpagg_rollup_decode<'a>(
     s: Option<F1SchemaView<'_>>,
     blob: &[u8],
-    mcxt: &HostMemCtx,
-    r: &mut SiftCRollupC,
+    mcxt: &'a HostMemCtx,
+    r: &mut DecodedRollup<'a>,
 ) -> bool {
     unsafe { sift_cpagg_rollup_decode_need(s, blob, mcxt, None, r) }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: &HostMemCtx, o: &mut SiftCHistDimC) -> bool {
+pub(crate) unsafe fn rollup_dim(rr: &DecodedRollup<'_>, leaf: c_int, mcxt: &HostMemCtx, o: &mut SiftCHistDimC) -> bool {
     // SAFETY: `rr`'s column arrays hold `rr.ntuples` elements and `mcxt` is a live memory context.
     unsafe {
         let Some(j) = (0..(rr.ndims as usize)).find(|&i| i32::from(rr.dim[i]) == leaf) else {
@@ -447,9 +425,9 @@ pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: &HostMemCt
         o.leaf = leaf;
         o.nmeas = rr.nmeas;
         let nt = rr.ntuples as usize;
-        let isnull_sl = (!rr.isnull[j].is_null()).then(|| crate::guard::opt_slice(rr.isnull[j], nt));
-        let key_sl = crate::guard::opt_slice(rr.key[j], nt);
-        let rcnt_sl = crate::guard::opt_slice(rr.count, nt);
+        let isnull_sl = rr.isnull[j].as_deref();
+        let Some(key_sl) = rr.key[j].as_deref() else { return false };
+        let rcnt_sl = &*rr.count;
         let is_null_at = |idx: usize| isnull_sl.is_some_and(|s| s[idx] != 0);
         let mut ord: Vec<usize> = (0..nt).collect();
         sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&a, &b| {
@@ -468,7 +446,7 @@ pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: &HostMemCt
         for m in 0..nm {
             o.meas[m] = rr.meas[m];
             o.nn[m] = host_alloc(mcxt.as_ptr(), nt * size_of::<u32>(), 4, true).cast::<u32>();
-            if !rr.sum[m].is_null() {
+            if rr.sum[m].is_some() {
                 o.sum[m] = host_alloc(mcxt.as_ptr(), nt * size_of::<SiftW128C>(), 8, true).cast::<SiftW128C>();
             } else {
                 o.sumf[m] = host_alloc(mcxt.as_ptr(), nt * size_of::<f64>(), 8, true).cast::<f64>();
@@ -492,16 +470,19 @@ pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: &HostMemCt
             okey[g] = key_sl[t];
             ocnt[g] += rcnt_sl[t];
             for m in 0..nm {
-                let r_nn = crate::guard::opt_slice(rr.nn[m], nt)[t];
+                let Some(r_nn) = rr.nn[m].as_deref() else { return false };
+                let r_nn = r_nn[t];
                 let o_nn_sl = crate::guard::opt_slice_mut(o.nn[m], nt);
                 let o_nn = o_nn_sl[g];
                 if !o.sumf[m].is_null() {
-                    let r_sf = crate::guard::opt_slice(rr.sumf[m], nt)[t];
+                    let Some(r_sf) = rr.sumf[m].as_deref() else { return false };
+                    let r_sf = r_sf[t];
                     let o_sf = crate::guard::opt_slice_mut(o.sumf[m], nt);
                     o_sf[g] = if r_nn > 0 && o_nn == 0 { r_sf } else { o_sf[g] + r_sf };
                 }
                 if !o.sum[m].is_null() {
-                    let s1 = crate::guard::opt_slice(rr.sum[m], nt)[t].to_i128();
+                    let Some(s1) = rr.sum[m].as_deref() else { return false };
+                    let s1 = s1[t].to_i128();
                     let o_sum = crate::guard::opt_slice_mut(o.sum[m], nt);
                     o_sum[g] = SiftW128C::from_i128(o_sum[g].to_i128().wrapping_add(s1));
                 }
@@ -619,38 +600,30 @@ fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) ->
     }
     Some(spec)
 }
-fn read_minmax_pair<T: Copy, F>(
+unsafe fn read_minmax_pair<'a, T: Copy + Default, F>(
     rd: &mut Rd<'_>,
-    mcxt: &HostMemCtx,
+    mcxt: &'a HostMemCtx,
     nns: &[u32],
     mut read_one: F,
-) -> Option<(*mut T, *mut T)>
+) -> Option<(&'a mut [T], &'a mut [T])>
 where
     F: FnMut(&mut Rd<'_>) -> Option<T>,
 {
-    let nt = nns.len();
-    // SAFETY: `mcxt` is a live memory context; `mn_ptr` and `mx_ptr` hold `nt` elements.
-    unsafe {
-        let mn_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
-        let mx_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
-        if mn_ptr.is_null() || mx_ptr.is_null() {
-            return None;
-        }
-        for dst_ptr in [mn_ptr, mx_ptr] {
-            let dst = crate::guard::opt_slice_mut(dst_ptr, nt);
-            for (t, &nv) in nns.iter().enumerate() {
-                if nv != 0 {
-                    dst[t] = read_one(rd)?;
-                }
+    let mut read = || {
+        let dst = unsafe { decode_array(mcxt, nns.len(), |_| T::default())? };
+        for (value, &nv) in dst.iter_mut().zip(nns) {
+            if nv != 0 {
+                *value = read_one(rd)?;
             }
         }
-        Some((mn_ptr, mx_ptr))
-    }
+        Some(dst)
+    };
+    Some((read()?, read()?))
 }
-type CheckCtx<'a> = (F1SchemaView<'a>, &'a [SiftCPaggColC], SiftCPaggSpecC);
+type CheckCtx<'a> = (F1SchemaView<'a>, &'a [PaggColumn<'a>], SiftCPaggSpecC);
 fn open_check_ctx<'a>(
     s: Option<F1SchemaView<'a>>,
-    cols: &'a [SiftCPaggColC],
+    cols: &'a [PaggColumn<'a>],
     cb: &[u8],
     eb: &[u8],
     format: c_int,
@@ -663,7 +636,7 @@ fn open_check_ctx<'a>(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_cube_like(
     s: Option<F1SchemaView<'_>>,
-    cols: &[SiftCPaggColC],
+    cols: &[PaggColumn<'_>],
     nrows: u32,
     cb: &[u8],
     eb: &[u8],
@@ -685,7 +658,7 @@ pub unsafe fn sift_cpagg_cube_like(
 }
 pub fn sift_cpagg_check(
     s: Option<F1SchemaView<'_>>,
-    cols: &[SiftCPaggColC],
+    cols: &[PaggColumn<'_>],
     nrows: u32,
     cb: &[u8],
     eb: &[u8],
@@ -700,7 +673,7 @@ pub fn sift_cpagg_check(
 #[allow(clippy::too_many_arguments)]
 pub fn sift_cpagg_check_excepts(
     s: Option<F1SchemaView<'_>>,
-    cols: &[SiftCPaggColC],
+    cols: &[PaggColumn<'_>],
     eoff: &[Option<&[u32]>],
     nrows: u32,
     cb: &[u8],

@@ -1,40 +1,34 @@
-use crate::core::SiftAddrIdxC;
-use crate::table::host_helpers::host_alloc;
-use core::mem::size_of;
-use core::ptr;
-use sift_f1_store::unit_find::fill_addr_idx_first;
-const SIFT_ADDR_IDX_SPAN: u64 = 8;
-pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut SiftAddrIdxC {
-    unsafe {
-        if n == 0 || keys.is_null() {
-            return ptr::null_mut();
-        }
-        let kslice = crate::guard::opt_slice(keys, n as usize);
-        let blk0 = (kslice[0] >> 16) as u32;
-        let blk1 = (kslice[kslice.len() - 1] >> 16) as u32;
+#[cfg(feature = "host-pg")]
+pub(crate) struct AddrIndex<'a> {
+    keys: &'a [u64],
+    blk0: u32,
+    blk1: u32,
+    first: &'a [u32],
+}
+#[cfg(feature = "host-pg")]
+impl<'a> AddrIndex<'a> {
+    pub(crate) fn build(
+        keys: &'a [u64],
+        cx: sift_pg_base::pg::McxtRef<'a>,
+    ) -> Result<Option<Self>, sift_host::SiftError> {
+        use sift_pg_base::pg::McxtOps;
+        let Some((&lo, &hi)) = keys.first().zip(keys.last()) else { return Ok(None) };
+        let blk0 = (lo >> 16) as u32;
+        let blk1 = (hi >> 16) as u32;
         let span = u64::from(blk1) - u64::from(blk0) + 1;
-        if span > SIFT_ADDR_IDX_SPAN * u64::from(n) {
-            return ptr::null_mut();
+        if span > 8 * keys.len() as u64 {
+            return Ok(None);
         }
-        let x = host_alloc(ptr::null_mut(), size_of::<SiftAddrIdxC>(), 8, false).cast::<SiftAddrIdxC>();
-        if x.is_null() {
-            return ptr::null_mut();
-        }
-        let first_ptr = host_alloc(ptr::null_mut(), ((span as usize) + 1) * size_of::<u32>(), 4, false).cast::<u32>();
-        if first_ptr.is_null() {
-            return ptr::null_mut();
-        }
-        let first = crate::guard::opt_slice_mut(first_ptr, (span as usize) + 1);
-        fill_addr_idx_first(kslice, blk0, first);
-        *x = SiftAddrIdxC { keys, n, blk0, blk1, first: first_ptr };
-        x
+        let first = cx.alloc_zeroed_slice(span as usize + 1)?;
+        sift_f1_store::unit_find::fill_addr_idx_first(keys, blk0, first);
+        Ok(Some(Self { keys, blk0, blk1, first }))
     }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) use keyed::{find_keyed_inner, sift_rs_cunit_find_addrs};
 #[cfg(feature = "host-pg")]
 mod keyed {
-    use super::SiftAddrIdxC;
+    use super::AddrIndex;
     use crate::core::SiftCUnitViewC;
     use crate::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets_all_inner};
     use sift_f1_store::unit_find::{FIND_ROWS_BISECT, gallop_lower_bound, match_page_hits};
@@ -108,26 +102,19 @@ mod keyed {
     }
     pub(crate) unsafe fn sift_rs_cunit_find_addrs(
         vr: &mut SiftCUnitViewC,
-        ir: &SiftAddrIdxC,
+        ir: &AddrIndex<'_>,
         rslice: &mut [u32],
         aslice: &mut [u64],
     ) -> Result<u32, SiftError> {
         unsafe {
-            if ir.n == 0 || ir.keys.is_null() || ir.first.is_null() {
-                return Ok(0);
-            }
             keyed_load_inner(vr)?;
             let npages = vr.npages as usize;
             if npages == 0 {
                 return Ok(0);
             }
-            let (blocks, rowstart, keys) = (
-                crate::guard::opt_slice(vr.blocks, npages),
-                crate::guard::opt_slice(vr.rowstart, npages + 1),
-                crate::guard::opt_slice(ir.keys, ir.n as usize),
-            );
-            let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;
-            let first = crate::guard::opt_slice(ir.first, span + 1);
+            let (blocks, rowstart, keys) =
+                (crate::guard::opt_slice(vr.blocks, npages), crate::guard::opt_slice(vr.rowstart, npages + 1), ir.keys);
+            let first = ir.first;
             let (mut found, mut decoded) = (0usize, 0u32);
             let p0 = gallop_lower_bound(blocks, 0, ir.blk0);
             for (p, &blk) in blocks[p0..npages]

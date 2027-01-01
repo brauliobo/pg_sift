@@ -146,7 +146,7 @@ pub(super) unsafe fn unit_live_rows(
     seg: Segment<'_>,
     u: u32,
     keys: &[u64],
-    idx: Option<&crate::core::SiftAddrIdxC>,
+    idx: Option<&crate::core::unit_find::AddrIndex<'_>>,
     rows: &mut [u32],
     at: &mut [u64],
     live: &mut [u64],

@@ -23,7 +23,6 @@ use crate::table::col::setsum_query::{open_set as parse_set, sift_cset_may_hold,
 use core::cell::Cell;
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::bits::bit_test;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
@@ -70,7 +69,7 @@ pub(crate) const SKETCHES: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_HLL,
     version: 7,
     slot: 12,
-    leaf_ok: |seg, d| unsafe { sift_hll_leaf_ok(ptr::from_ref(seg.schema()).cast(), d) },
+    leaf_ok: |_, d| unsafe { sift_hll_leaf_ok(d) },
     kept: |state| &state.sketches,
 };
 pub(super) fn cache_memory<'s>(seg: Segment<'s>, name: &'static CStr) -> Result<McxtRef<'s>, SiftError> {

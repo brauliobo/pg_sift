@@ -10,7 +10,7 @@ use crate::build::pg::ops::{
 };
 use crate::build::pg::run::{colb_flush_batch, colb_report_rows, colb_write_run};
 use crate::build::pg::spill::colb_spill_price;
-use crate::core::batch::{SiftColRowC, sift_cbatch_create};
+use crate::core::batch::SiftColRowC;
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{f1_limit_get, mcxt_create, pg_error, rel_meta_info};
@@ -25,7 +25,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::build_choose::{PickSim, price_files};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 pub(crate) struct BtBound {
@@ -66,26 +65,12 @@ pub(crate) struct BtRange {
     pub unit_base: u32,
     pub unit_limit: u32,
 }
-pub(crate) struct ProbeFeed {
-    blk: *const u32,
-    n: usize,
-    next: usize,
-}
-pub(super) unsafe fn btree_probe_next_cb(data: *mut ProbeFeed, _pb: *mut c_void) -> u32 {
-    unsafe {
-        let f = &mut *data.cast::<ProbeFeed>();
-        if f.next < f.n {
-            let b = *f.blk.add(f.next);
-            f.next += 1;
-            b
-        } else {
-            INVALID_BLOCK_NUMBER
-        }
-    }
+pub(super) fn btree_probe_next_cb(blocks: &mut core::slice::Iter<'_, u32>) -> u32 {
+    blocks.next().copied().unwrap_or(INVALID_BLOCK_NUMBER)
 }
 unsafe fn probe_read_us(rel: &HostRel, blk: &[u32]) -> Result<f64, SiftError> {
     unsafe {
-        let mut feed = ProbeFeed { blk: blk.as_ptr(), n: blk.len(), next: 0 };
+        let mut feed = blk.iter();
         let rb = pg::scan_get_access_strategy(true, rel.as_ptr(), false, ptr::from_mut(&mut feed).cast(), 0)?;
         let (strat, st) = (rb.0, rb.1);
         let rt0 = pg::instr_time_set_current(0, false, 0);
@@ -174,7 +159,7 @@ pub(crate) unsafe fn colb_btree_best(
     price: &mut BtPricing,
 ) -> Result<Option<Box<BtPlan>>, SiftError> {
     unsafe {
-        let pcx = mcxt_create(plan_cx.as_ptr().as_ref(), c"sift_col build choice", false)?;
+        let pcx = mcxt_create(plan_cx.as_ptr().as_ref(), c"sift_col build choice", false)?.into_raw();
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(
             &mut mt,
@@ -183,7 +168,7 @@ pub(crate) unsafe fn colb_btree_best(
                 use sift_pg_base::pg::McxtOps as _;
                 sift_pg_base::pg::McxtRef::from_raw(pcx)
             },
-            pg_mem_budget(1),
+            pg_mem_budget(1)?,
         )?;
         let res = (|| -> Result<Option<Box<BtPlan>>, SiftError> {
             let _pcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
@@ -199,7 +184,7 @@ pub(crate) unsafe fn colb_btree_best(
                             price.cost = colb_btree_costs(heap)?;
                             price.costed = true;
                         }
-                        let cx = mcxt_create(pcx.as_ref(), c"sift_col build pick", false)?;
+                        let cx = mcxt_create(pcx.as_ref(), c"sift_col build pick", false)?.into_raw();
                         let pick_res = (|| -> Result<Box<BtPlan>, SiftError> {
                             let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                             let cblks = env.nbuffers as u32;
@@ -212,7 +197,7 @@ pub(crate) unsafe fn colb_btree_best(
                             let rproc = pg::index_getprocinfo(bt.as_ptr().cast())?;
                             let cmp = rproc;
                             let btm = rel_meta_info(&bt)?;
-                            let coll0 = *btm.indcollation;
+                            let coll0 = btm.indcollation[0];
                             let rdesc = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt.as_ptr()).try_run()?;
                             let (attlen, attbyval) = (rdesc.i32s_3, rdesc.b3);
                             let step = (tuples / 256).max(1);
@@ -293,7 +278,7 @@ pub(crate) unsafe fn colb_btree_best(
                             let sr =
                                 sim.finish(bt_blks, f64::from(participants), price.cost.seq_us, price.cost.random_us);
                             let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx.as_ptr());
-                            let nm_copy = sift_pg_base::guard::cstr_or_empty(btm.name).to_owned();
+                            let nm_copy = btm.name.to_str().unwrap_or("").to_owned();
                             let mut out_bounds = Vec::with_capacity(bound.len());
                             for bd in &bound {
                                 out_bounds
@@ -372,14 +357,14 @@ pub(crate) unsafe fn colb_btree_candidates(
 ) -> Result<Vec<u32>, SiftError> {
     unsafe {
         let cr = col_rel_info(index, None)?;
-        let leaf = sift_rs_colb_key_leaf(&*cr.schema, cr.cut());
+        let leaf = sift_rs_colb_key_leaf(cr.schema(), cr.cut());
         let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
         if leaf < 0 || rii.1 {
             return Ok(Vec::new());
         }
-        let def = &(*cr.schema).cols()[leaf as usize];
+        let def = &cr.schema().cols()[leaf as usize];
         let im = rel_meta_info(index)?;
-        let attno = *im.indkey.add((def.attno - 1) as usize);
+        let attno = im.indkey[(def.attno - 1) as usize];
         let plain = (def.path_bytes().is_empty()) && (def.flags & SIFT_COLD_DERIVED) == 0;
         let typid = if attno > 0 {
             let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap.as_ptr()).try_run()?;
@@ -421,7 +406,7 @@ pub(crate) struct BtRunHdr {
     off: [u16; 1],
 }
 pub(crate) struct BtFeed {
-    scan: *mut sift_abi::HostIndexScan,
+    scan: ptr::NonNull<sift_abi::HostIndexScan>,
     entries: i32,
     have: bool,
     done: bool,
@@ -436,7 +421,7 @@ fn feed_peek(f: &mut BtFeed) -> Result<bool, SiftError> {
     if f.done {
         return Ok(false);
     }
-    let r = unsafe { pg_leaf!(RootPage; i32s_0: 6, p0: f.scan).try_run()? };
+    let r = unsafe { pg_leaf!(RootPage; i32s_0: 6, p0:f.scan.as_ptr()).try_run()? };
     if !r.b0 {
         f.done = true;
         return Ok(false);
@@ -447,27 +432,27 @@ fn feed_peek(f: &mut BtFeed) -> Result<bool, SiftError> {
     f.have = true;
     Ok(true)
 }
-pub(super) unsafe fn btree_feed_next_cb(arg: *mut BtFeed, pb: *mut BtRunHdr) -> Result<u32, SiftError> {
-    unsafe {
-        let f = &mut *arg.cast::<BtFeed>();
-        if !feed_peek(f)? {
-            return Ok(INVALID_BLOCK_NUMBER);
-        }
-        let blk = f.next_blk;
-        let run = pb.cast::<BtRunHdr>();
-        let offs = ptr::addr_of_mut!((*run).off).cast::<u16>();
-        let mut n = 0usize;
-        while feed_peek(f)? && f.next_blk == blk && n < f.max_per_page {
-            *offs.add(n) = f.next_off;
-            n += 1;
-            f.have = false;
-        }
-        (*run).n = n as u16;
-        Ok(blk)
+impl BtFeed {
+    pub(super) fn page_len(&self) -> usize {
+        self.max_per_page + 1
     }
 }
+pub(super) fn btree_feed_next_cb(f: &mut BtFeed, page: &mut [core::mem::MaybeUninit<u16>]) -> Result<u32, SiftError> {
+    if !feed_peek(f)? {
+        return Ok(INVALID_BLOCK_NUMBER);
+    }
+    let blk = f.next_blk;
+    let mut n = 0;
+    while feed_peek(f)? && f.next_blk == blk && n < f.max_per_page {
+        n += 1;
+        page[n].write(f.next_off);
+        f.have = false;
+    }
+    page[0].write(n as u16);
+    Ok(blk)
+}
 pub(crate) unsafe fn colb_btree_scan(
-    b: &mut ColBuild,
+    b: &mut ColBuild<'_>,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
     snap: &sift_abi::HostSnap,
@@ -476,13 +461,13 @@ pub(crate) unsafe fn colb_btree_scan(
 ) -> Result<f64, SiftError> {
     unsafe {
         let bt = OpenRel::<IndexRel>::open(btree, LockMode::ACCESS_SHARE)?.locked_to_commit();
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt.mcxt().as_ptr());
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let btrun_sz = rsz.u64s_5 as usize;
         let max_per_page = btrun_sz.saturating_sub(2) / 2;
         let res = (|| -> Result<f64, SiftError> {
-            let kleaf = sift_rs_colb_key_leaf(&*b.r.schema, b.r.cut());
-            let kdef = (*b.r.schema).cols_ptr().add(kleaf as usize);
+            let kleaf = sift_rs_colb_key_leaf(b.r.schema(), b.r.cut());
+            let kdef = b.r.schema().cols_ptr().add(kleaf as usize);
             let rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
             let slot = rsl.p1;
             let res_st = pg::create_executor_state(slot.cast())?;
@@ -498,7 +483,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 snap.as_ptr(),
             )?;
             let mut feed = BtFeed {
-                scan: rsc.cast(),
+                scan: ptr::NonNull::new(rsc.cast()).ok_or_else(|| SiftError::invariant("missing B-tree scan"))?,
                 entries: 0,
                 have: false,
                 done: false,
@@ -516,7 +501,7 @@ pub(crate) unsafe fn colb_btree_scan(
             let stream = rst.1;
             b.spill_tried = true;
             b.spill_final = true;
-            let mut aim = sift_colk_aim_rows(&*b.index);
+            let mut aim = sift_colk_aim_rows(b.index);
             if aim == 0 && b.heap_pages > 0 {
                 let lim = f1_limit_get(c"unit_rows", SIFT_COL_UNIT_MAX_ROWS as i64) as f64;
                 aim = ((b.total_rows as f64 / f64::from(b.heap_pages) * f64::from(SIFT_SB_PAGES)).min(lim)) as u32;
@@ -525,8 +510,8 @@ pub(crate) unsafe fn colb_btree_scan(
             if let Some(r) = rg {
                 b.unit_base = r.unit_base;
             }
-            (*b.batch).keyed = true;
-            (*b.batch).unsorted = true;
+            (*b.batch.as_ptr()).keyed = true;
+            (*b.batch.as_ptr()).unsorted = true;
             let mut vals = [0usize; INDEX_MAX_KEYS];
             let mut isnull = [false; INDEX_MAX_KEYS];
             let (mut kstart, mut ktail, mut kval) = (false, false, 0i64);
@@ -567,35 +552,36 @@ pub(crate) unsafe fn colb_btree_scan(
                         let root =
                             CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: off };
                         let mut row = SiftColRowC::default();
-                        pg_make_row(b.r.cr, &root, &vals, &isnull, &mut row, sift_pg_base::pg::context(b.tmpcxt))?;
+                        pg_make_row(b.r.cr.as_ref(), &root, &vals, &isnull, &mut row, b.tmpcxt.mcxt())?;
                         let v = &*row.val.add(kleaf as usize);
                         let t = v.isnull || v.overflow;
                         let kv = if t { 0 } else { sift_rs_colb_key_of(&*kdef, v) };
                         let same = kstart && t == ktail && kv == kval;
-                        let bn = (*b.batch).nrows;
+                        let bn = (*b.batch.as_ptr()).nrows;
                         let flush = if same {
                             bn >= 1024
                                 && bn % 1024 == 0
-                                && ((crate::pg::mcxt::mcxt_allocated(b.held_ptr(), true) as i64) as usize) > b.run_cap
+                                && ((crate::pg::mcxt::mcxt_allocated(b.held_context()?.as_ptr(), true) as i64) as usize)
+                                    > b.run_cap
                         } else {
                             bn >= 2048
                         };
                         if flush {
                             colb_flush_batch(b)?;
-                            (*b.batch).keyed = true;
-                            (*b.batch).unsorted = true;
+                            (*b.batch.as_ptr()).keyed = true;
+                            (*b.batch.as_ptr()).unsorted = true;
                         }
                         kstart = true;
                         ktail = t;
                         kval = kv;
-                        crate::core::batch_copy::batch_add_row(&mut *b.batch, &row, [0, 0])?;
-                        let _ = crate::pg::mcxt::host_mcxt_reset(b.tmpcxt);
+                        crate::core::batch_copy::batch_add_row(&mut *b.batch.as_ptr(), &row, [0, 0])?;
+                        b.tmpcxt.reset()?;
 
                         let _ = pg::reset_expr_context(ec);
 
                         b.indexed += 1.0;
                         if b.indexed - b.reported >= 1024.0 {
-                            colb_report_rows(b);
+                            colb_report_rows(b)?;
                         }
                         tuples += 1.0;
                     }
@@ -621,7 +607,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 }
                 Ok(())
             })();
-            let mut rend_sc = pg_leaf!(RootPage; i32s_0: 7, p0: feed.scan);
+            let mut rend_sc = pg_leaf!(RootPage; i32s_0: 7, p0:feed.scan.as_ptr());
             let mut rdrp_sl = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
             {
                 let _ = pg::read_stream_end(false, false, 0, stream, core::ptr::null_mut());
@@ -637,10 +623,10 @@ pub(crate) unsafe fn colb_btree_scan(
                 colb_flush_batch(b)?;
                 if !b.held.is_empty() {
                     colb_write_run(b, false)?;
-                    b.batch = sift_cbatch_create(b.held_ptr(), b.r.schema);
+                    b.replace_batch()?;
                 }
-                (*b.batch).keyed = true;
-                (*b.batch).unsorted = true;
+                (*b.batch.as_ptr()).keyed = true;
+                (*b.batch.as_ptr()).unsorted = true;
                 if r.unit_limit > 0 && b.unit_base > r.unit_limit {
                     return pg_error(
                         ERRCODE_PROGRAM_LIMIT_EXCEEDED,
@@ -660,7 +646,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 crate::build::sift_test_col_btree_visible.store(tuples as i32, Ordering::Relaxed);
                 crate::build::sift_test_col_btree_blocks.store(blocks, Ordering::Relaxed);
             }
-            colb_report_rows(b);
+            colb_report_rows(b)?;
             Ok(tuples)
         })();
         drop(bt);
@@ -668,9 +654,10 @@ pub(crate) unsafe fn colb_btree_scan(
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     unsafe {
-        pg_global::result(|| crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg.cast(), toc));
+        super::par_build::run_worker(toc.cast::<sift_pg_sys::pg::shm_toc>().as_ref(), super::par_build::btree_worker)
     }
 }
 pub(crate) use crate::build::btree_reuse::btree_old_pgclass_cb;

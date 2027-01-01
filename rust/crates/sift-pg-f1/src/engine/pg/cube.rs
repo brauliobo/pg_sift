@@ -9,7 +9,6 @@ use crate::engine::cube_abi::{CUBE_KEYS, with_f1_rel};
 use crate::engine::cube_orch::sift_rs_f1_cube_begin;
 use crate::engine::cube_sinks::{rollup_coverage, sift_rs_f1_dict_count_begin, sift_rs_f1_ktab_begin};
 use crate::engine::pg::cal_key::{CalendarKey, SiftSrcFoldArgsC, leaf_int, leaf_plain};
-pub(crate) use crate::engine::pg::cube_rd::sift_cpg_f1_stats_add;
 use crate::engine::pg::preagg_pred::{count_clauses, count_only_reader, heap_att_leaf_impl, preds_of};
 use crate::engine::preagg_orch::CubeAggregate;
 use crate::engine::pred::Pred;
@@ -24,12 +23,13 @@ use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAg
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::root::pg_callbacks::{cur_mcxt, list_pair};
+use crate::root::pg_callbacks::list_pair;
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::pg::{NUMERICOID, TEXTOID};
@@ -75,7 +75,7 @@ const fn rows_as_stored(scan: &SiftF1ScanC) -> bool {
     scan.keep.is_null() && scan.bridge.is_null() && scan.ntypes <= 0 && !scan.tid_range
 }
 pub(super) unsafe fn layout_of(a: &SiftSrcFoldArgsC) -> Result<&SiftSrcLayoutC, SiftError> {
-    let request = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
+    let request = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host.as_ptr(), b0: a.is_table);
     Ok(unsafe { &*request.try_run()?.p3.cast() })
 }
 /// Binds a query to stored groups, or none when it needs the rows.
@@ -88,11 +88,11 @@ pub(crate) unsafe fn bind_cube(
     cx: McxtRef<'_>,
 ) -> Result<Option<CubeBinding>, SiftError> {
     unsafe {
-        let spec = &*a.spec.cast::<CSiftAggSpec>();
+        let spec = a.spec.as_ref();
         if a.emit.is_some()
-            || !a.star.is_null()
-            || !a.gate.is_null()
-            || a.stats.is_null()
+            || a.star.is_some()
+            || a.gate.is_some()
+            || a.stats.is_none()
             || spec.keys.len() > CUBE_KEYS
             || !sift_agg_spec_cube_aggs(spec, true)
             || !scan.is_none_or(rows_as_stored)
@@ -103,7 +103,7 @@ pub(crate) unsafe fn bind_cube(
         let rd = sift_f1_reader_of(a.is_table);
         let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
             .try_run()?;
-        let stored = if caps.b4 { preagg_info(&*a.host, a.is_table)? } else { FromZeros::new_zeroed() };
+        let stored = if caps.b4 { preagg_info(a.host.as_ref(), a.is_table)? } else { FromZeros::new_zeroed() };
         let (mut key_leaf, mut key_text, mut cal_key) = ([-1; CUBE_KEYS], [false; CUBE_KEYS], None);
         if spec.keys.len() == 1 && !sift_agg_key_cubeable(spec, 0) {
             let Some((key, leaf)) = CalendarKey::open(cx, spec, lay)? else { return Ok(None) };
@@ -137,9 +137,11 @@ pub(crate) unsafe fn bind_cube(
             }
             aggs.push(aggregate);
         }
-        let host_ref = &*a.host.cast();
+        let host_ref = a.host.as_ref();
 
-        let Some(mut preds) = preds_of(host_ref, lay, PgListRef::from_raw(a.quals.cast()))? else {
+        let Some(mut preds) =
+            preds_of(host_ref, lay, PgListRef::from_raw(a.quals.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())))?
+        else {
             return Ok(None);
         };
         let nprune = preds.len() + spec.vqual_prune_n.max(0) as usize;
@@ -150,7 +152,10 @@ pub(crate) unsafe fn bind_cube(
         if preds.iter().skip(nprune).any(|p| p.kind != F1P_NULL && p.kind != F1P_NOTNULL) {
             return Ok(None);
         }
-        let (group, stats) = (GroupTable::new(a.group), ScanStats::new(a.stats));
+        let (group, stats) = (
+            GroupTable::new(a.group.map(|p| p.as_ref())),
+            ScanStats::new(a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut()),
+        );
         Ok(Some(CubeBinding { group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }))
     }
 }
@@ -166,7 +171,7 @@ impl AggregateBinder<'_> {
     /// The tests of the FILTER clause `clause`, or none when stored groups cannot answer it.
     unsafe fn filter(&self, clause: PgRef<'_, Node>) -> Result<Option<Vec<Pred>>, SiftError> {
         unsafe {
-            let host = self.a.host;
+            let host = self.a.host.as_ptr();
             let clause = clause.as_ptr();
             let refused =
                 pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: host).try_run()?.b0;
@@ -198,7 +203,7 @@ impl AggregateBinder<'_> {
                 let stored = !keyed && l.is_some_and(|l| leaf_plain(l) && self.stored.hll[l.id as usize]);
                 return Ok(stored.then_some(aggregate));
             }
-            aggregate.linear = sift_agg_agg_linear(&*self.a.spec.cast(), call);
+            aggregate.linear = sift_agg_agg_linear(&*self.a.spec.as_ptr().cast(), call);
             if call.fclause > 0 {
                 if call.kind == SAGG_COUNT_DISTINCT {
                     return Ok(None);
@@ -265,11 +270,11 @@ unsafe fn text_test_of(
             return Ok(None);
         }
         let (a0, a1) = list_pair(ni.args());
-        let mut vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())).unwrap_or_default();
+        let mut vi = pg::inspect_node(a0).unwrap_or_default();
         if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
             vi = pg::inspect_node(vi.3).unwrap_or_default();
         }
-        let ki = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())).unwrap_or_default();
+        let ki = pg::inspect_node(a1).unwrap_or_default();
         if vi.0 != TAG_VAR
             || vi.7 != 1
             || vi.9 != 0
@@ -325,7 +330,9 @@ pub(crate) unsafe fn bind_dict_count(
 ) -> Result<Option<DictCountBinding>, SiftError> {
     unsafe {
         let Some(rd) = count_only_reader(a, scan) else { return Ok(None) };
-        if !pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd).cast_mut()).try_run()?.b2
+        if !pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd.ops()).cast_mut())
+            .try_run()?
+            .b2
         {
             return Ok(None);
         }
@@ -333,16 +340,19 @@ pub(crate) unsafe fn bind_dict_count(
         let mut clauses = count_clauses(a);
         let Some(Some(first)) = clauses.next() else { return Ok(None) };
         let lay = layout_of(a)?;
-        let Some(test) = text_test_of(&*a.host, lay, first)? else { return Ok(None) };
+        let Some(test) = text_test_of(a.host.as_ref(), lay, first)? else { return Ok(None) };
         for clause in clauses {
             let Some(clause) = clause else { return Ok(None) };
-            let implied = text_test_of(&*a.host, lay, clause)?
+            let implied = text_test_of(a.host.as_ref(), lay, clause)?
                 .is_some_and(|o| dict_count_implies(test.leaf, test.op, &test.text, o.leaf, o.op, &o.text));
             if !implied {
                 return Ok(None);
             }
         }
-        let (group, stats) = (GroupTable::new(a.group), ScanStats::new(a.stats));
+        let (group, stats) = (
+            GroupTable::new(a.group.map(|p| p.as_ref())),
+            ScanStats::new(a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut()),
+        );
         Ok(Some(DictCountBinding { group, stats, test }))
     }
 }
@@ -364,45 +374,39 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
 pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSink, g: *mut sift_abi::handles::SiftAggGroup) {
     unsafe {
         if let Some(cube) = sink.as_mut().and_then(|sink| sink::from_handle(sink).cube()) {
-            cube.set_group(GroupTable::new(g.cast()));
+            cube.set_group(GroupTable::new(g.as_ref()));
         }
     }
 }
-pub unsafe extern "C" fn sift_f1_ktab_begin(
-    a: *const SiftSrcFoldArgsC,
-    cx: *mut HostMemCtx,
-    cube: *mut SiftF1UnitSink,
-) -> *mut SiftF1UnitSink {
-    let mut out = cube;
-    unsafe {
-        pg_global::result(|| {
-            let Some(cube) = cube.as_mut() else { return Ok(()) };
-            let rd = sift_f1_reader_of((*a).is_table);
-            let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
-                .try_run()?;
-            out = sift_rs_f1_ktab_begin(ScanStats::new((*a).stats), &*cx, cube, caps.b1)?;
-            Ok(())
-        });
-    }
-    out
-}
-pub unsafe extern "C" fn sift_f1_dict_count_begin(
+pub unsafe extern "C" fn sift_f1_sinks_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,
     cx: *mut HostMemCtx,
-    next: *mut SiftF1UnitSink,
 ) -> *mut SiftF1UnitSink {
-    let mut out = next;
     unsafe {
-        pg_global::result(|| {
-            out = sift_rs_f1_dict_count_begin(&*a, scan.as_ref(), &*cx, next.as_mut())?
-                .map_or(ptr::null_mut(), ptr::from_mut);
+        let (a, scan, cx) = (&*a, scan.as_ref(), &*cx);
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let mut next = sift_rs_f1_cube_begin(a, scan, Some(cx))?;
+            if let Some(cube) = next {
+                let rd = sift_f1_reader_of(a.is_table);
+                let caps =
+                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
+                        .try_run()?;
+                next = Some(sift_rs_f1_ktab_begin(
+                    ScanStats::new(
+                        a.stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
+                    ),
+                    cx,
+                    cube,
+                    caps.b1,
+                )?);
+            }
+            let next = sift_rs_f1_dict_count_begin(a, scan, cx, next)?;
+            *out = super::pagg_rc::range_count_begin(a, scan, cx, next)?.map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
-        });
+        })
     }
-    out
 }
-pub use super::pagg_rc::sift_f1_range_count_begin;
 pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
     unsafe {
@@ -429,20 +433,21 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
             let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
                 let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
                 let a = SiftSrcFoldArgsC {
-                    spec: spec.cast(),
-                    group: ptr::null_mut(),
-                    stats: ptr::from_mut(&mut stats).cast(),
-                    star: ptr::null_mut(),
-                    rows: ptr::null_mut(),
-                    gate: ptr::null(),
+                    spec: NonNull::from(&*spec.cast::<CSiftAggSpec>()),
+                    group: None,
+                    stats: Some(NonNull::from(&mut stats)),
+                    star: None,
+                    rows: None,
+                    gate: None,
                     emit: None,
-                    emit_arg: ptr::null_mut(),
-                    host: rel.as_ptr().cast(),
+                    emit_arg: None,
+                    host: NonNull::from(rel),
                     is_table,
-                    quals,
-                    estate: ptr::null_mut(),
+                    quals: NonNull::new(quals),
+                    estate: None,
                 };
-                let sink = sift_rs_f1_cube_begin(&a, None, cur_mcxt().cast::<sift_abi::HostMemCtx>().as_ref())?;
+                let sink =
+                    sift_rs_f1_cube_begin(&a, None, crate::pg::mcxt_current().cast::<sift_abi::HostMemCtx>().as_ref())?;
                 let cov = match sink.and_then(|sink| sink::from_handle(sink).cube()) {
                     Some(cube) => rollup_coverage(cube, &preagg_info(rel, is_table)?, rel)?,
                     None => 0.0,

@@ -1,5 +1,4 @@
 use crate::col::api::{SiftColDef, SiftColSchema, def_has_path, def_needs_wide};
-use crate::col::setsum::bit_test;
 use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
 use core::ffi::c_char;
 use core::ptr;
@@ -16,20 +15,7 @@ pub const SIFT_CRUN_ORD: u8 = 1;
 pub const SIFT_CRUN_IDENT: u8 = 2;
 pub const SIFT_CRUN_HEAD_MAX: u32 = 32;
 const SIFT_CRUN_HEAD_ROWS: u32 = 128;
-/// C-ABI mirror of `SiftCPaggCol` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCPaggColC {
-    pub key: *const i64,
-    pub nulls: *const u64,
-    pub ovf: *const u64,
-    pub n: u32,
-    pub ready: bool,
-    pub ranged: bool,
-    pub lo: i64,
-    pub hi: i64,
-}
-sift_pg_base::from_zeros!(SiftCPaggColC);
+pub use sift_f1_store::f1_preagg::PaggColumn;
 /// C-ABI mirror of `SiftCRun` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -107,42 +93,41 @@ where
     F: FnMut(&SiftColSchema, &SiftColDef) -> bool,
 {
     unsafe {
-        let Ok(raw) = core::str::from_utf8(opt) else {
-            return c"invalid list of column names".as_ptr();
-        };
-        let mut p = raw.trim_start_matches(|c: char| c.is_ascii_whitespace());
-        if p.is_empty() || p == "off" {
-            return ptr::null();
-        }
-        loop {
-            let (name, rest) = match ident_take(p, ",") {
-                Ok(pair) => pair,
-                Err(e) => {
-                    let msg = e.to_string();
-                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
-                }
-            };
-            if name.is_empty() {
-                return c"empty column name".as_ptr();
-            }
+        let result = parse_leaf_list(opt, |name| {
             if let Some(sr) = s {
                 let names = sift_pg_base::guard::opt_slice(names, sr.ncols());
-                let Some(c) = names.iter().position(|&n| cstr_bytes(n) == name.as_bytes()) else {
-                    let msg = format!("\"{name}\" is not a column of the index");
-                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
-                };
+                let c = names
+                    .iter()
+                    .position(|&n| cstr_bytes(n) == name.as_bytes())
+                    .ok_or_else(|| format!("\"{name}\" is not a column of the index"))?;
                 if !ok(sr, &sr.cols()[c]) {
-                    return bad;
+                    return Err(String::from_utf8_lossy(cstr_bytes(bad)).into_owned());
                 }
                 if !leaf.is_null() {
                     leaf.add(c).write(true);
                 }
             }
-            if rest.is_empty() {
-                return ptr::null();
-            }
-            p = &rest[1..];
+            Ok(())
+        });
+        result.err().map_or(ptr::null(), |msg| host_strdup_bytes(ptr::null_mut(), msg.as_bytes()))
+    }
+}
+pub fn parse_leaf_list(opt: &[u8], mut visit: impl FnMut(&str) -> Result<(), String>) -> Result<(), String> {
+    let raw = core::str::from_utf8(opt).map_err(|_| "invalid list of column names")?;
+    let mut p = raw.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    if p.is_empty() || p == "off" {
+        return Ok(());
+    }
+    loop {
+        let (name, rest) = ident_take(p, ",").map_err(|e| e.to_string())?;
+        if name.is_empty() {
+            return Err("empty column name".into());
         }
+        visit(&name)?;
+        if rest.is_empty() {
+            return Ok(());
+        }
+        p = &rest[1..];
     }
 }
 #[inline]
@@ -202,90 +187,85 @@ pub unsafe fn sift_crun_leaf_ok(dr: &SiftColDef) -> bool {
 pub unsafe fn sift_crun_syntax(opt: *const c_char) -> *const c_char {
     unsafe { resolve_leaf_list_c(cstr_bytes(opt), None, ptr::null(), ptr::null_mut(), |_, _| true, ptr::null()) }
 }
-pub unsafe fn sift_crun_build(def: &SiftColDef, c: &SiftCPaggColC, addr: &[u64]) -> Option<Vec<u8>> {
-    unsafe {
-        let n = c.n;
-        if n < 2 || !c.ready || c.key.is_null() {
-            return None;
-        }
-        let mut entries: Vec<(i64, u32)> = Vec::with_capacity(n as usize);
-        let (mut nnull, mut ident) = (0u32, true);
-        for i in 0..n {
-            let is_ovf = bit_test(c.ovf, i);
-            let is_null = bit_test(c.nulls, i);
-            if is_ovf {
-                ident = false;
-            } else if is_null {
-                nnull += 1;
-                ident = false;
-            } else {
-                let k = crun_key(def, *c.key.add(i as usize));
-                if let Some(&(prev_k, _)) = entries.last()
-                    && k < prev_k
-                {
-                    ident = false;
-                }
-                entries.push((k, i));
-            }
-        }
-        let nvals = entries.len() as u32;
-        let h = if addr.len() >= n as usize && nvals == n {
-            SIFT_CRUN_HEAD_MAX.min(n / SIFT_CRUN_HEAD_ROWS) as u8
-        } else {
-            0
-        };
-        let w = width_of(n);
-        let mut buf = Vec::with_capacity(
-            SIFT_CRUN_HDR as usize + if ident { 0 } else { usize::from(w) * (n as usize) } + usize::from(h) * 32,
-        );
-        let push_head = |out: &mut Vec<u8>, kind: u8, width: u8, h_cnt: u8, nv: u32, nn: u32| {
-            out.extend_from_slice(&[kind, width, h_cnt, 0]);
-            out.extend_from_slice(&n.to_le_bytes());
-            out.extend_from_slice(&nv.to_le_bytes());
-            out.extend_from_slice(&nn.to_le_bytes());
-        };
-        let push_entry = |out: &mut Vec<u8>, width: u8, v: u32| {
-            let le = v.to_le_bytes();
-            out.extend_from_slice(&le[..usize::from(width)]);
-        };
-        let push_heads = |out: &mut Vec<u8>, ents: &[(i64, u32)], h_cnt: u8| {
-            let nlo = u32::from(h_cnt).min(nvals);
-            let nhi = u32::from(h_cnt).min(nvals - nlo);
-            for i in 0..(nlo + nhi) {
-                let idx = if i < nlo { i as usize } else { (nvals - 1 - (i - nlo)) as usize };
-                let (k, ord) = ents[idx];
-                let a = addr[ord as usize];
-                out.extend_from_slice(&k.to_le_bytes());
-                out.extend_from_slice(&a.to_le_bytes());
-            }
-        };
-        if ident {
-            push_head(&mut buf, SIFT_CRUN_IDENT, 0, h, n, 0);
-            if h > 0 {
-                push_heads(&mut buf, &entries, h);
-            }
-        } else {
-            push_head(&mut buf, SIFT_CRUN_ORD, w, h, nvals, nnull);
-            entries.sort_unstable();
-            for &(_, ord) in &entries {
-                push_entry(&mut buf, w, ord);
-            }
-            for i in 0..n {
-                if bit_test(c.nulls, i) && !bit_test(c.ovf, i) {
-                    push_entry(&mut buf, w, i);
-                }
-            }
-            for i in 0..n {
-                if bit_test(c.ovf, i) {
-                    push_entry(&mut buf, w, i);
-                }
-            }
-            if h > 0 {
-                push_heads(&mut buf, &entries, h);
-            }
-        }
-        Some(buf)
+pub fn sift_crun_build(def: &SiftColDef, c: &PaggColumn<'_>, addr: &[u64]) -> Option<Vec<u8>> {
+    let n = c.n;
+    if n < 2 || !c.ready || c.keys.is_empty() {
+        return None;
     }
+    let mut entries: Vec<(i64, u32)> = Vec::with_capacity(n as usize);
+    let (mut nnull, mut ident) = (0u32, true);
+    for i in 0..n {
+        let is_ovf = c.is_ovf(i as usize);
+        let is_null = c.is_null(i as usize);
+        if is_ovf {
+            ident = false;
+        } else if is_null {
+            nnull += 1;
+            ident = false;
+        } else {
+            let k = crun_key(def, c.keys[i as usize]);
+            if let Some(&(prev_k, _)) = entries.last()
+                && k < prev_k
+            {
+                ident = false;
+            }
+            entries.push((k, i));
+        }
+    }
+    let nvals = entries.len() as u32;
+    let h =
+        if addr.len() >= n as usize && nvals == n { SIFT_CRUN_HEAD_MAX.min(n / SIFT_CRUN_HEAD_ROWS) as u8 } else { 0 };
+    let w = width_of(n);
+    let mut buf = Vec::with_capacity(
+        SIFT_CRUN_HDR as usize + if ident { 0 } else { usize::from(w) * (n as usize) } + usize::from(h) * 32,
+    );
+    let push_head = |out: &mut Vec<u8>, kind: u8, width: u8, h_cnt: u8, nv: u32, nn: u32| {
+        out.extend_from_slice(&[kind, width, h_cnt, 0]);
+        out.extend_from_slice(&n.to_le_bytes());
+        out.extend_from_slice(&nv.to_le_bytes());
+        out.extend_from_slice(&nn.to_le_bytes());
+    };
+    let push_entry = |out: &mut Vec<u8>, width: u8, v: u32| {
+        let le = v.to_le_bytes();
+        out.extend_from_slice(&le[..usize::from(width)]);
+    };
+    let push_heads = |out: &mut Vec<u8>, ents: &[(i64, u32)], h_cnt: u8| {
+        let nlo = u32::from(h_cnt).min(nvals);
+        let nhi = u32::from(h_cnt).min(nvals - nlo);
+        for i in 0..(nlo + nhi) {
+            let idx = if i < nlo { i as usize } else { (nvals - 1 - (i - nlo)) as usize };
+            let (k, ord) = ents[idx];
+            let a = addr[ord as usize];
+            out.extend_from_slice(&k.to_le_bytes());
+            out.extend_from_slice(&a.to_le_bytes());
+        }
+    };
+    if ident {
+        push_head(&mut buf, SIFT_CRUN_IDENT, 0, h, n, 0);
+        if h > 0 {
+            push_heads(&mut buf, &entries, h);
+        }
+    } else {
+        push_head(&mut buf, SIFT_CRUN_ORD, w, h, nvals, nnull);
+        entries.sort_unstable();
+        for &(_, ord) in &entries {
+            push_entry(&mut buf, w, ord);
+        }
+        for i in 0..n {
+            if c.is_null(i as usize) && !c.is_ovf(i as usize) {
+                push_entry(&mut buf, w, i);
+            }
+        }
+        for i in 0..n {
+            if c.is_ovf(i as usize) {
+                push_entry(&mut buf, w, i);
+            }
+        }
+        if h > 0 {
+            push_heads(&mut buf, &entries, h);
+        }
+    }
+    Some(buf)
 }
 /// The run that starts with `b` and is `len` bytes for a unit of `nrows` rows. None: it is malformed.
 pub fn sift_crun_head(b: &[u8], len: u32, nrows: u32) -> Option<SiftCRunC> {
@@ -345,7 +325,7 @@ pub fn sift_crun_entries(r: &SiftCRunC, entries: &[u8], pos: u32, out: &mut [u32
     }
     true
 }
-pub unsafe fn sift_crun_matches(def: &SiftColDef, c: &SiftCPaggColC, addr: &[u64], stored: &[u8]) -> bool {
+pub fn sift_crun_matches(def: &SiftColDef, c: &PaggColumn<'_>, addr: &[u64], stored: &[u8]) -> bool {
     let heads = stored.len() >= SIFT_CRUN_HDR as usize && stored[2] != 0;
-    unsafe { sift_crun_build(def, c, if heads { addr } else { &[] }) }.as_deref() == Some(stored)
+    sift_crun_build(def, c, if heads { addr } else { &[] }).as_deref() == Some(stored)
 }

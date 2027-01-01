@@ -1,7 +1,6 @@
 #ifndef SIFT_F1_LANE_H
 #define SIFT_F1_LANE_H
 extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
 #include "core/pg.h"
 #include "core/f1/page.h"
@@ -45,7 +44,7 @@ extern void sift_lane_init_page(Page page, Size hdrsize);
 extern uint32 sift_lane_npages(const SiftWbufHeaderData *hdr);
 extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
 extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
-#define sift_lane_seal ((uint64 (*)(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))) sift_vtbl_f1_host_pg[28])
+extern uint64 sift_lane_seal(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *));
 extern uint64 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags);
 extern Buffer sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nlanes, int *lane);
 typedef void (*SiftLaneFill) (Page cur, Page np, Page hp, void *arg);
@@ -66,10 +65,10 @@ typedef struct SiftPageEdit
 	SiftPageOpaqueData special;	/* the special space before: a change does not touch it */
 	char		head[SIFT_EDIT_HEAD];
 	char		extra[SIFT_EDIT_EXTRA];
-#ifdef USE_ASSERTION_CHECKING
-	char		image[BLCKSZ];		/* the page before: the logged regions must rebuild the page from it */
-#endif
 } SiftPageEdit;
+StaticAssertDecl(sizeof(SiftPageEdit) == 232 && offsetof(SiftPageEdit, page) == 8 &&
+                 offsetof(SiftPageEdit, special) == 56 && offsetof(SiftPageEdit, head) == 72 &&
+                 offsetof(SiftPageEdit, extra) == 168, "SiftPageEdit layout");
 extern void sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen);
 extern void sift_page_edit_extra(SiftPageEdit *e, Size off, Size len);
 extern void sift_page_edit_end(Relation index, SiftPageEdit *e, int n);

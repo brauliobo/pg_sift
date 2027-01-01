@@ -120,8 +120,9 @@ pub fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::HostRel
         if !opt.eq_ignore_ascii_case("auto") {
             return Ok(());
         }
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let schema = F1SchemaView::from_ref(&*rel.schema);
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        let schema = F1SchemaView::from_ref(key_schema);
         let Some(mut cands) = cube_cands(index, schema) else {
             return Ok(());
         };
@@ -161,8 +162,9 @@ pub fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::HostRel
         if (!opt.is_empty() && !opt.eq_ignore_ascii_case("auto")) || (opt.is_empty() && has_scope) {
             return Ok(());
         }
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let schema = F1SchemaView::from_ref(&*rel.schema);
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        let schema = F1SchemaView::from_ref(key_schema);
         let Some(mut cands) = cube_cands(index, schema) else {
             return Ok(());
         };
@@ -245,8 +247,8 @@ pub fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::HostRel
                 }
                 let uniq = sift_r3_kc_is_unique(heap, hatt)?;
                 if uniq
-                    || key_shaped_impl(heap, index, &*rel.schema, d)?
-                    || point_key_impl(heap, index, &*rel.schema, d)?.is_some()
+                    || key_shaped_impl(heap, index, key_schema, d)?
+                    || point_key_impl(heap, index, key_schema, d)?.is_some()
                 {
                     continue;
                 }

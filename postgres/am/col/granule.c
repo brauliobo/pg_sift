@@ -644,7 +644,6 @@ static const Oid flip7_shape_fn[] = {
 	[SIFT_COLW_R_UPPER_FIN - SIFT_COLW_SHAPE_FIRST] = F_UPPER_INF_ANYRANGE, [SIFT_COLW_R_LOWER_INC - SIFT_COLW_SHAPE_FIRST] = F_LOWER_INC_ANYRANGE, [SIFT_COLW_R_LOWER_EXC - SIFT_COLW_SHAPE_FIRST] = F_LOWER_INC_ANYRANGE,
 	[SIFT_COLW_R_UPPER_INC - SIFT_COLW_SHAPE_FIRST] = F_UPPER_INC_ANYRANGE, [SIFT_COLW_R_UPPER_EXC - SIFT_COLW_SHAPE_FIRST] = F_UPPER_INC_ANYRANGE,
 };
-int sift_flip7_col_unit_def_shape(void *unit, int col) { return sift_col_def_shape(sift_col_def(((const SiftColUnit *) unit)->src, (int) col)); }
 int sift_flip7_dc_backend_cache_kb(void) { return sift_backend_cache_kb; }
 void sift_flip7_dc_dict_meta(void *d, uint32 *n_out, bool *needs_built_cb) { ((*n_out = ((SiftCDict *) d)->n), (*needs_built_cb = !((SiftCDict *) d)->slots || !((SiftCDict *) d)->sorted)); }
 void sift_cm_dc_dict_set_built(void *p0, void *cb, void *p2) { (((SiftCDict *) p0)->built = (void (*)(SiftCDict *, void *)) cb), (((SiftCDict *) p0)->built_arg = p2); }

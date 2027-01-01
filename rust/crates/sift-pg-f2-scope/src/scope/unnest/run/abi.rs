@@ -408,30 +408,9 @@ pub fn flag_slot(u: &CUnRun, k: usize) -> usize {
     let nd = unsafe { (*u.spec).nderive.max(0) as usize };
     u.ncols as usize + u.nel as usize + nd + k
 }
-#[inline]
-pub const fn vatt_is_json(att: c_int) -> bool {
-    att >= UN_VATT_JVIRT
-}
-#[inline]
-pub const fn vatt_is_type(att: c_int) -> bool {
-    (att >= UN_VATT_JTYPE && att < UN_VATT_JTEXT) || vatt_is_presence(att)
-}
-#[inline]
-pub const fn vatt_is_presence(att: c_int) -> bool {
-    att >= UN_VATT_JPRES && att < UN_VATT_JPRES + UN_VATT_JSPAN
-}
-#[inline]
-pub const fn vatt_is_int_cast(att: c_int) -> bool {
-    att >= UN_VATT_JINT && att < UN_VATT_JINT + UN_VATT_JSPAN
-}
-#[inline]
-pub const fn vatt_is_member(att: c_int) -> bool {
-    att >= UN_VATT_JMEMB
-}
-#[inline]
-pub const fn vatt_leaf(att: c_int) -> c_int {
-    (att - UN_VATT_JVIRT) % UN_VATT_JSPAN
-}
+pub use sift_pg_base::abi::consts_shared::{
+    vatt_is_int_cast, vatt_is_json, vatt_is_member, vatt_is_presence, vatt_is_type, vatt_leaf,
+};
 #[inline]
 pub const fn col_is_flag(c: &CSiftAggCol) -> bool {
     c.src == UN_SRC_ATTR && c.derive == 0 && c.attno >= UN_VATT_XFLAG && c.attno < UN_VATT_XFLAG + UN_XTESTS as i32

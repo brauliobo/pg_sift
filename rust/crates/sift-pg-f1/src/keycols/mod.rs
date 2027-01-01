@@ -23,16 +23,31 @@ pub(crate) const SIFT_COL_AUTO_ADD_PCT: u64 = 40;
 pub(crate) const SIFT_COL_AUTO_KEEP_PCT: u64 = 50;
 pub(crate) const SIFT_SHRED_MAX_SPEC_BYTES: usize = 64 * 1024;
 pub(crate) use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct KeycolsRelInfoC {
-    pub schema: *const SiftColSchema,
-    pub pagg: *const SiftCPaggSpecC,
-    pub key_cut: bool,
-    pub ncut: c_int,
-    pub cut: [c_int; 8],
-    pub indnatts: c_int,
-    pub indnkeyatts: c_int,
+struct KeyColumnLayout<'a> {
+    schema: &'a SiftColSchema,
+    pagg: Option<&'a SiftCPaggSpecC>,
+    key_cut: bool,
+    cut: &'a [c_int],
+    indnatts: c_int,
+}
+impl KeyColumnLayout<'_> {
+    fn aggregates(&self) -> Result<&SiftCPaggSpecC, SiftError> {
+        self.pagg.ok_or_else(|| SiftError::invariant("missing Format 1 aggregates"))
+    }
+}
+fn key_columns(index: &HostRel) -> Result<KeyColumnLayout<'_>, SiftError> {
+    use crate::abi::pg_req::RootOptions;
+    use sift_pg_base::pg_leaf;
+    unsafe {
+        let r = pg_leaf!(RootOptions;i32s_0:2,p0:index.as_ptr(),p1:crate::pg::mcxt_current(),b0:true).try_run()?;
+        Ok(KeyColumnLayout {
+            schema: &*r.p3.cast::<SiftColSchema>(),
+            pagg: r.p4.cast::<SiftCPaggSpecC>().as_ref(),
+            key_cut: r.b5,
+            cut: crate::guard::opt_slice(r.p5.cast(), r.u32s_0 as usize),
+            indnatts: crate::root::pg_callbacks::rel_meta_info(index)?.natts,
+        })
+    }
 }
 pub(crate) use crate::keycols::pg::{
     KcHeap, sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_type, sift_r3_kc_auto_paths_jsonb, sift_r3_kc_col_nullfrac,
@@ -69,7 +84,7 @@ pub(crate) fn set_opt(index: &HostRel, name: &CStr, val: Option<&str>) -> Result
         val.map(std::ffi::CString::new).transpose().map_err(|_| SiftError::invariant("invalid index option"))?;
     unsafe {
         crate::leaf::pg::col_set_option(
-            index.as_ptr().cast(),
+            index,
             name.as_ptr().cast(),
             value.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
         )
@@ -121,8 +136,7 @@ pub(super) struct KcOptFlags {
     pub has_scope: bool,
 }
 pub(super) fn kc_opt_flags(index: &HostRel) -> KcOptFlags {
-    let (scope, ko_auto, kc_auto, dl_auto, rk_on, arrlen) =
-        unsafe { crate::leaf::pg::index_options(index.as_ptr().cast()) };
+    let (scope, ko_auto, kc_auto, dl_auto, rk_on, arrlen) = unsafe { crate::leaf::pg::index_options(index) };
     KcOptFlags { ko_auto, kc_auto, dl_auto, rk_on, arrlen: arrlen as c_int, has_scope: scope != 0 }
 }
 pub(crate) unsafe fn key_attr_impl(
@@ -167,9 +181,10 @@ pub(crate) fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Re
         if build && arrays_open(index)? {
             sift_r3_kc_analyze_if_unknown(heap, index)?;
         }
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let ncols = (*rel.schema).ncols();
-        let Some(ld) = (*rel.schema).cols().iter().find(|d| d.attno == 1) else {
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        let ncols = key_schema.ncols();
+        let Some(ld) = key_schema.cols().iter().find(|d| d.attno == 1) else {
             return Ok(None);
         };
         let hatt = sift_r3_kc_heap_attno(index, ld);
@@ -179,7 +194,7 @@ pub(crate) fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Re
             || ld.lane != 0
             || ld.store != SIFT_COLS_INT
             || sift_cgord_leaf_time(ld)
-            || !sift_cset_pres_leaf_ok(rel.schema.as_ref(), ld)
+            || !sift_cset_pres_leaf_ok(Some(key_schema), ld)
         {
             return Ok(None);
         }
@@ -196,12 +211,12 @@ pub(crate) fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Re
         }
         let mut other = false;
         for c in 0..ncols {
-            let d = &(*rel.schema).cols()[c];
+            let d = &key_schema.cols()[c];
             if core::ptr::eq(d, ld) || d.parent >= 0 {
                 continue;
             }
             let att = sift_r3_kc_heap_attno(index, d);
-            if att == 0 || !key_attr_impl(heap, att, &*rel.schema, d)? {
+            if att == 0 || !key_attr_impl(heap, att, key_schema, d)? {
                 continue;
             }
             let Some((nd2, corr2, _w2)) = kc_col_stats(heap, att)? else {
@@ -221,12 +236,12 @@ pub(crate) fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Re
 unsafe fn unique_needs_list(
     heap: &HostRel,
     index: &HostRel,
-    rel: &KeycolsRelInfoC,
+    rel: &KeyColumnLayout<'_>,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
     unsafe {
         let hatt = sift_r3_kc_heap_attno(index, d);
-        if hatt == 0 || !sift_cset_pres_leaf_ok(rel.schema.as_ref(), d) {
+        if hatt == 0 || !sift_cset_pres_leaf_ok(Some(rel.schema), d) {
             return Ok(false);
         }
         let uniq = sift_r3_kc_is_unique(heap, hatt)?;
@@ -256,20 +271,21 @@ pub fn sift_rs_col_auto_keys(heap: &HostRel, index: &HostRel) -> Result<bool, Si
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             return Ok(false);
         }
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
         let kc_opt = crate::col::am::tramps::sift_col_options_key_columns(index.as_ptr());
-        let pagg = &*rel.pagg;
+        let pagg = rel.aggregates()?;
         if !kc_opt.is_null() && !pagg.keyauto {
             return Ok(false);
         }
-        let ncols = (*rel.schema).ncols();
+        let ncols = key_schema.ncols();
         if pagg.set[..ncols].contains(&true) {
             return Ok(true);
         }
         let mut list = String::new();
         for c in 0..ncols {
-            let d = &(*rel.schema).cols()[c];
-            if key_shaped_impl(heap, index, &*rel.schema, d)? || unique_needs_list(heap, index, &rel, d)? {
+            let d = &key_schema.cols()[c];
+            if key_shaped_impl(heap, index, key_schema, d)? || unique_needs_list(heap, index, &rel, d)? {
                 append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
             }
         }
@@ -319,7 +335,7 @@ pub fn sift_rs_col_auto_redecide(index: &HostRel) -> Result<(), SiftError> {
         if let Some(trimmed) = what.strip_suffix("; ") {
             let mut bytes = trimmed.as_bytes().to_vec();
             bytes.push(0);
-            crate::leaf::pg::keycols_error(index.as_ptr().cast(), bytes.as_ptr().cast())?;
+            crate::leaf::pg::keycols_error(index, bytes.as_ptr().cast())?;
         }
         Ok(())
     }

@@ -14,8 +14,7 @@ use crate::build::{
     sift_test_col_build_spill_said, sift_test_col_pick_blocks, sift_test_col_pick_entries, sift_test_col_pick_random,
     sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, PgIndexInfo};
@@ -114,30 +113,34 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)
 }
-pub(crate) fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> Result<*mut c_void, SiftError> {
+pub(crate) fn ambuild_impl(
+    heap: &HostRel,
+    index: &HostRel,
+    info: &PgIndexInfo,
+) -> Result<crate::build::pg::ops::BuildResult, SiftError> {
     let mut build = entry::F1IndexBuild::default();
     unsafe { build.prepare(heap, index, info) }?;
     let mut plan = choose_plan(heap, index, info, build.heap_only)?;
-    let mut res: *mut c_void = ptr::null_mut();
-    let run_res = (|| -> Result<(), SiftError> {
-        let btree = if plan.source == COLB_BTREE { plan.btree.as_deref() } else { None };
+    let btree = if plan.source == COLB_BTREE { plan.btree.as_deref() } else { None };
+    let result = unsafe {
         if plan.source == COLB_OLD {
             let old = plan.old.as_mut().ok_or_else(|| SiftError::invariant("missing replaced index"))?;
-            res = unsafe { btree_reuse::colb_old_build(heap, index, old)? };
+            Some(btree_reuse::colb_old_build(heap, index, old)?)
         } else if let Some(bt) = btree
             && plan.participants > 1
         {
-            res = unsafe { colb_btree_build_par(heap, index, info, bt, plan.participants - 1)? };
+            colb_btree_build_par(heap, index, info, bt, plan.participants - 1)?
         } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {
-            res = unsafe { crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)? };
+            crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)?
+        } else {
+            None
         }
-        if res.is_null() {
-            res = unsafe { crate::build::pg::run::serial_build(heap, index, info, btree)? };
-        }
-        Ok(())
-    })();
+    };
+    let res = match result {
+        Some(r) => r,
+        None => unsafe { crate::build::pg::run::serial_build(heap, index, info, btree)? },
+    };
     drop(plan);
-    run_res?;
     unsafe { build.finish(heap, index, SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP) }?;
     Ok(res)
 }

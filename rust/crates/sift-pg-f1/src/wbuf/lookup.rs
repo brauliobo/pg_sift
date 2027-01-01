@@ -1,5 +1,4 @@
 use crate::common::invariant_err;
-use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::core::batch::SiftColRowC;
 use crate::core::ctest::SiftColPredC;
 use crate::host::sift_cache_delete_context;
@@ -17,53 +16,43 @@ use crate::wbuf::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
+use sift_abi::HostRel;
 use sift_abi::bytes::{PageBytes, put_u16_at, u16_at};
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 const WBUF_CACHE_LEAVES: usize = 16;
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct WbufEntC {
+struct LookupEntry {
     h: u64,
     tid: CItemPointerData,
     next: u32,
 }
-#[repr(C)]
 #[derive(Debug)]
-struct WbufLeafC {
+struct LookupLeaf {
     rel: CRelFileLocator,
     seg_gen: u64,
     col: c_int,
     used: u64,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'static>,
     pinned: bool,
     lane: [WbufLaneC; SIFT_LANES],
-    n: u32,
-    cap: u32,
-    nbuckets: u32,
-    bucket: *mut u32,
-    ent: *mut WbufEntC,
-    nover: u32,
-    capover: u32,
-    over: *mut CItemPointerData,
+    bucket: PgVec<'static, u32>,
+    ent: PgVec<'static, LookupEntry>,
+    over: PgVec<'static, CItemPointerData>,
 }
+#[derive(Default)]
 struct LookupCache {
-    cxt: *mut HostMemCtx,
-    leaves: [Option<NonNull<WbufLeafC>>; WBUF_CACHE_LEAVES],
-}
-impl Default for LookupCache {
-    fn default() -> Self {
-        Self { cxt: ptr::null_mut(), leaves: [None; WBUF_CACHE_LEAVES] }
-    }
+    cxt: Option<McxtRef<'static>>,
+    leaves: [Option<NonNull<LookupLeaf>>; WBUF_CACHE_LEAVES],
 }
 sift_pg_base::pg_backend_local! {
     static LOOKUP_CACHE: RefCell<LookupCache> = RefCell::new(LookupCache::default());
@@ -71,7 +60,7 @@ sift_pg_base::pg_backend_local! {
 fn leaf_free(slot: usize) {
     if let Some(lf) = LOOKUP_CACHE.with(|cell| cell.borrow_mut().leaves[slot].take()) {
         // SAFETY: the slot owned the leaf, and its context holds it.
-        unsafe { sift_cache_delete_context(lf.as_ref().cx) };
+        unsafe { sift_cache_delete_context(lf.as_ref().cx.as_ptr()) };
     }
 }
 /// The slot and age of the unpinned leaf used longest ago.
@@ -103,52 +92,32 @@ fn leaf_hash(is_str: bool, v: &SiftColValueC) -> u64 {
         crate::table::col::point::sift_cpoint_hash(v.v as i64)
     }
 }
-fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), SiftError> {
-    unsafe {
-        if lf.n == lf.cap {
-            let grown = 64u32.max(lf.cap * 2);
-            let bytes = (grown as usize) * size_of::<WbufEntC>();
-            lf.ent = if lf.ent.is_null() {
-                pg_alloc(lf.cx.as_ref(), bytes, 8, false)?.cast()
-            } else {
-                pg_realloc(lf.ent.cast(), bytes)?.cast()
-            };
-            lf.cap = grown;
+fn leaf_add(lf: &mut LookupLeaf, h: u64, tid: CItemPointerData) -> Result<(), SiftError> {
+    if lf.ent.len() == lf.bucket.len() {
+        let grown = 64.max(lf.bucket.len() * 2);
+        lf.bucket.resize(grown, 0)?;
+        lf.bucket.fill(0);
+        for (i, ent) in lf.ent.iter_mut().enumerate() {
+            let b = ent.h as usize & (grown - 1);
+            ent.next = core::mem::replace(&mut lf.bucket[b], i as u32 + 1);
         }
-        if lf.n >= lf.nbuckets {
-            let grown = 64u32.max(lf.nbuckets * 2);
-            let bytes = (grown as usize) * size_of::<u32>();
-            lf.bucket = if lf.bucket.is_null() {
-                pg_alloc(lf.cx.as_ref(), bytes, 8, true)?.cast()
-            } else {
-                let p = pg_realloc(lf.bucket.cast(), bytes)?.cast::<u32>();
-                sift_pg_base::zero::zero_slice(p, grown as usize);
-                p
-            };
-            lf.nbuckets = grown;
-            let mask = grown - 1;
-            for i in 0..lf.n {
-                let ent = &mut *lf.ent.add(i as usize);
-                let b = ((ent.h as u32) & mask) as usize;
-                ent.next = *lf.bucket.add(b);
-                *lf.bucket.add(b) = i + 1;
-            }
-        }
-        let b = ((h as u32) & (lf.nbuckets - 1)) as usize;
-        let prev = *lf.bucket.add(b);
-        *lf.ent.add(lf.n as usize) = WbufEntC { h, tid, next: prev };
-        lf.n += 1;
-        *lf.bucket.add(b) = lf.n;
-        Ok(())
     }
+    let b = h as usize & (lf.bucket.len() - 1);
+    lf.ent.push(LookupEntry { h, tid, next: lf.bucket[b] })?;
+    lf.bucket[b] = lf.ent.len() as u32;
+    Ok(())
 }
-fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize, NonNull<WbufLeafC>), SiftError> {
+fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize, NonNull<LookupLeaf>), SiftError> {
     unsafe {
         let loc = index.locator();
-        if LOOKUP_CACHE.with(|cell| cell.borrow().cxt.is_null()) {
-            let cxt = super::batches::ensure_wbuf_cache_cxt(c"sift cache write buffer keys", cache_register_lookup)?;
-            LOOKUP_CACHE.with(|cell| cell.borrow_mut().cxt = cxt);
-        }
+        let parent = match LOOKUP_CACHE.with(|cell| cell.borrow().cxt) {
+            Some(cx) => cx,
+            None => {
+                let cx = super::batches::ensure_wbuf_cache_cxt(c"sift cache write buffer keys", cache_register_lookup)?;
+                LOOKUP_CACHE.with(|cell| cell.borrow_mut().cxt = Some(cx));
+                cx
+            }
+        };
         let (mut to_drop, mut hit, mut free_slot, mut lru_slot, mut lru_used) =
             (Vec::new(), None, None, None, u64::MAX);
         LOOKUP_CACHE.with(|cell| {
@@ -192,18 +161,22 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize
         } else {
             return Err(invariant_err("write buffer lookup: every cached leaf is being read"));
         };
-        let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
-        let cx = allocset_cache_try(sift_pg_base::pg::context(parent), c"sift cache write buffer leaf")?.as_ptr();
-        let ptr_lf = pg_alloc(cx.as_ref(), size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
-        let lfr = &mut *ptr_lf;
-        lfr.cx = cx;
-        lfr.rel = loc;
-        lfr.seg_gen = entry.r#gen;
-        lfr.col = col;
-        for l in &mut lfr.lane {
-            l.blk = INVALID_BLOCK_NUMBER;
-        }
-        let lf = NonNull::new_unchecked(ptr_lf);
+        let cx = allocset_cache_try(parent, c"sift cache write buffer leaf")?;
+        let lf = NonNull::from(
+            cx.boxed(LookupLeaf {
+                rel: loc,
+                seg_gen: entry.r#gen,
+                col,
+                used: 0,
+                cx,
+                pinned: false,
+                lane: [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES],
+                bucket: PgVec::new_in(cx),
+                ent: PgVec::new_in(cx),
+                over: PgVec::new_in(cx),
+            })?
+            .leak(),
+        );
         LOOKUP_CACHE.with(|cell| cell.borrow_mut().leaves[slot] = Some(lf));
         Ok((slot, lf))
     }
@@ -221,12 +194,12 @@ pub fn sift_cwbuf_lookup_forget(index: Option<&HostRel>) {
     }
 }
 fn leaf_fill(
-    lf: &mut WbufLeafC,
+    lf: &mut LookupLeaf,
     index: &HostRel,
     entry: &SiftSegEntryC,
     schema: &SiftColSchema,
 ) -> Result<(), SiftError> {
-    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer lookup")?;
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer lookup")?.into_raw();
     unsafe {
         let _tmp = PgMemCtx::from_owned(tmp_raw);
         let _old_mcxt = PgMcxtGuard::switch(tmp_raw);
@@ -249,18 +222,7 @@ fn leaf_fill(
                     }
                 }
                 if v.overflow {
-                    if lf.nover == lf.capover {
-                        let new_cap = 16u32.max(lf.capover * 2);
-                        let bytes = (new_cap as usize) * size_of::<CItemPointerData>();
-                        lf.over = if lf.over.is_null() {
-                            pg_alloc(lf.cx.as_ref(), bytes, 8, false)?.cast()
-                        } else {
-                            pg_realloc(lf.over.cast(), bytes)?.cast()
-                        };
-                        lf.capover = new_cap;
-                    }
-                    *lf.over.add(lf.nover as usize) = rec.tid;
-                    lf.nover += 1;
+                    lf.over.push(rec.tid)?;
                 } else if !v.isnull {
                     leaf_add(lf, leaf_hash(is_str, &v), rec.tid)?;
                 }
@@ -272,35 +234,31 @@ fn leaf_fill(
         Ok(())
     }
 }
-fn cwbuf_lookup_ref(
+pub(crate) fn sift_rs_cwbuf_lookup(
     index: &HostRel,
     entry: &SiftSegEntryC,
     schema: &SiftColSchema,
     pred: &SiftColPredC,
-    mcxt: Option<&HostMemCtx>,
-) -> Result<(*mut CItemPointerData, u32, u64), SiftError> {
+) -> Result<(Vec<CItemPointerData>, u64), SiftError> {
     let (slot, lf) = leaf_get(index, entry, pred.col)?;
     unsafe {
         let lfr = &mut *lf.as_ptr();
         lfr.used = crate::host::sift_cache_tick();
         lfr.pinned = true;
-        let res = (|| -> Result<(*mut CItemPointerData, u32, u64), SiftError> {
+        let res = (|| -> Result<(Vec<CItemPointerData>, u64), SiftError> {
             leaf_fill(lfr, index, entry, schema)?;
-            let rows = u64::from(lfr.n) + u64::from(lfr.nover);
+            let rows = (lfr.ent.len() + lfr.over.len()) as u64;
             let cols = schema.cols();
             let is_str = cols[pred.col as usize].store == SIFT_COLS_STR;
-            let mut tids = Vec::<CItemPointerData>::with_capacity((lfr.nover as usize) + 16);
-            tids.extend_from_slice(opt_slice(lfr.over, lfr.nover as usize));
-            if !lfr.bucket.is_null() {
-                let mask = lfr.nbuckets - 1;
-                let buckets = opt_slice(lfr.bucket, lfr.nbuckets as usize);
-                let ents = opt_slice(lfr.ent, lfr.n as usize);
+            let mut tids = lfr.over.to_vec();
+            if !lfr.bucket.is_empty() {
+                let mask = lfr.bucket.len() - 1;
                 let pvals = opt_slice(pred.vals, pred.nvals.max(0) as usize);
                 for pv in pvals {
                     let h = leaf_hash(is_str, pv);
-                    let mut e = buckets[((h as u32) & mask) as usize];
+                    let mut e = lfr.bucket[h as usize & mask];
                     while e != 0 {
-                        let ent = &ents[(e - 1) as usize];
+                        let ent = &lfr.ent[(e - 1) as usize];
                         if ent.h == h {
                             tids.push(ent.tid);
                         }
@@ -312,14 +270,7 @@ fn cwbuf_lookup_ref(
                 sift_host::sort::sort_by(&mut tids[..], &mut |&a, &b| tid_cmp(a, b));
                 tids.dedup_by(|a, b| tid_cmp(*a, *b).is_eq());
             }
-            let m = tids.len();
-            let mcxt_p = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
-            let dst =
-                pg_alloc(mcxt_p.as_ref(), m.max(1) * size_of::<CItemPointerData>(), 8, false)? as *mut CItemPointerData;
-            if m > 0 {
-                sift_pg_base::guard::copy_opt(tids.as_ptr(), dst, m);
-            }
-            Ok((dst, m as u32, rows))
+            Ok((tids, rows))
         })();
         match res {
             Ok(got) => {
@@ -342,15 +293,6 @@ fn cwbuf_lookup_ref(
             }
         }
     }
-}
-pub fn sift_rs_cwbuf_lookup(
-    index: &HostRel,
-    entry: &SiftSegEntryC,
-    schema: &SiftColSchema,
-    pred: &SiftColPredC,
-    mcxt: Option<&HostMemCtx>,
-) -> Result<(*mut CItemPointerData, u32, u64), SiftError> {
-    cwbuf_lookup_ref(index, entry, schema, pred, mcxt)
 }
 pub(crate) fn sift_rs_wbuf_collect_rows(
     hs: usize,
@@ -381,11 +323,12 @@ pub(crate) fn sift_rs_cwbuf_bulkdelete(
     let hs = wbuf_hs(u16::from(entry.format));
     unsafe { lane_bulkdelete_try(index, entry, hs, dead, stats.map(core::ptr::NonNull::from)) }
 }
-pub fn sift_rs_cwbuf_pages(index: &HostRel, entry: &SiftSegEntryC) -> Result<(c_int, *mut c_void), SiftError> {
+pub(crate) fn sift_rs_cwbuf_pages(
+    index: &HostRel,
+    entry: &SiftSegEntryC,
+) -> Result<Vec<crate::store::types::CSiftExtent>, SiftError> {
     wbuf_flush_for_read_impl(index)?;
-    // SAFETY: `index` is open and `entry` is one of its segments.
-    let extents = unsafe { lane_extents_try(index, entry)? };
-    Ok((extents.len() as c_int, extents.as_mut_ptr().cast()))
+    lane_extents_try(index, entry)
 }
 pub fn sift_rs_cwbuf_summary(index: &HostRel, entry: &SiftSegEntryC) -> Result<(u64, u64), SiftError> {
     wbuf_flush_for_read_impl(index)?;

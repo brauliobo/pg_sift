@@ -15,7 +15,6 @@ use sift_abi::bits::RowMask;
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[repr(C)]
@@ -23,7 +22,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 pub struct SiftF1ElemsC {
     spec: SiftF1ElemSpecC,
     group_id: c_int,
-    absent: *const u64,
+    absent: Option<ptr::NonNull<[u64]>>,
     vtype: [c_int; SIFT_F1_MAX_ELEM_COLS],
     out: SiftF1ElemBatchC,
     offsets: [u32; SIFT_VEC_LEN + 1],
@@ -33,7 +32,7 @@ pub struct SiftF1ElemsC {
     doc_valid: [u64; SIFT_VEC_WORDS],
 }
 use super::batch::{src_int, srcdict_lookup};
-use crate::common::{bit_set, bit_test as bit_at};
+use sift_abi::bits::bit_set;
 fn batch_text(cx: McxtRef<'_>, bytes: &[u8]) -> Result<SiftStrViewC, SiftError> {
     let bytes = if bytes.len() > 12 { cx.alloc_slice(bytes)? } else { bytes };
     Ok(SiftStrViewC::make(bytes))
@@ -57,7 +56,7 @@ fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
 }
 pub(crate) fn elements_in_layout(lay: &SiftSrcLayoutC, spec: &SiftF1ElemSpecC) -> bool {
     // SAFETY: a layout holds `nleaves` leaves.
-    let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
+    let leaves = unsafe { lay.leaves() };
     let leaf_at = |leaf: c_int| usize::try_from(leaf).ok().and_then(|at| leaves.get(at));
     let Some(group) = leaf_at(spec.group_leaf).filter(|g| g.parent < 0) else {
         return false;
@@ -77,6 +76,7 @@ pub(crate) fn elements_in_layout(lay: &SiftSrcLayoutC, spec: &SiftF1ElemSpecC) -
                 .is_some_and(|l| l.parent == spec.group_leaf && child_holds(l, spec.child_type[c], spec.child_kind[c]))
         })
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *const SiftF1ElemBatchC {
     if base.is_null() {
         return ptr::null();
@@ -91,7 +91,7 @@ pub(crate) unsafe fn f1_elems_new_impl<'a>(
     unsafe {
         let e_ptr = alloc_typed_in::<SiftF1ElemsC>(cx.as_ptr(), 1, true)?;
         let e = &mut *e_ptr;
-        let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
+        let leaves = lay.leaves();
         e.spec = *spec;
         e.group_id = leaves[spec.group_leaf as usize].id;
         for c in 0..(spec.nchild as usize) {
@@ -113,14 +113,14 @@ pub(crate) unsafe fn f1_elems_unit_impl(
                 RowMask::new(copy, sp.unit.nrow as usize).ok_or_else(|| SiftError::invariant("short row mask"))?;
             rd_filter_types_try(
                 sp.reader(),
-                sp.source().as_ptr(),
+                sp.reader_source()?,
                 &sp.unit,
                 e.group_id,
                 SIFT_SRC_JT_NONE,
                 &mut absent,
                 &mut known,
             )?;
-            e.absent = if known { absent.as_ptr() } else { ptr::null() };
+            e.absent = known.then(|| ptr::NonNull::from(&*absent));
         }
     }
     Ok(())
@@ -158,7 +158,7 @@ unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[&SiftSrcVecC]
         if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
             return e.spec.null_arrays;
         }
-        if !group.ovf.is_null() && bit_at(group.ovf, o) {
+        if group.overflow_at(o) {
             return false;
         }
         let eoff = opt_slice(group.eoff, oi + 2);
@@ -198,7 +198,9 @@ impl<'a> ChildOutput<'a> {
         let typ = spec.child_type[c] as u32;
         let width = if typ == SVEC_STRVIEW { size_of::<SiftStrViewC>() } else { size_of::<i64>() };
         let cells = unsafe {
-            let data = pg_alloc(cx.as_ptr().as_ref(), n.max(1) * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
+            let data = pg_alloc(cx.as_ptr().as_ref(), n.max(1) * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?
+                .into_raw()
+                .cast::<u8>();
             match typ {
                 SVEC_STRVIEW => Cells::Text(opt_slice_mut(data.cast(), n.max(1))),
                 SVEC_F64 if spec.child_int_bits[c] == 0 => Cells::Float(opt_slice_mut(data.cast(), n.max(1))),
@@ -273,7 +275,7 @@ fn with_image<T>(
         let code = ptr::read_unaligned(head.data.cast::<u32>().add(o as usize));
         let mut buf = None;
         let bytes = srcdict_lookup(&*head.dict, code, &mut buf)?;
-        SiftArrImg::open(image, bytes).filter(|_| !bit_at(head.ovf, o)).map(read).transpose()
+        SiftArrImg::open(image, bytes).filter(|_| !head.overflow_at(o)).map(read).transpose()
     }
 }
 unsafe fn elems_batch<'a>(
@@ -295,28 +297,26 @@ unsafe fn elems_batch<'a>(
                 e.lengths[j] = 0;
                 let oi = ord as usize;
                 let skip = (!mask.is_empty() && mask[j >> 6] & (1 << (j & 63)) == 0)
-                    || (!group.isnull.is_null()
-                        && opt_slice(group.isnull, oi + 1)[oi] != 0
-                        && (group.ovf.is_null() || !bit_at(group.ovf, ord)));
+                    || (!group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 && !group.overflow_at(ord));
                 if skip {
                     continue;
                 }
                 let Some(len) = with_image(e.spec.image, group, ord, |a| Ok(a.nitems))? else {
-                    bit_set(e.poison.as_mut_ptr(), j as u32);
+                    bit_set(&mut e.poison, j as usize);
                     continue;
                 };
-                bit_set(e.doc_valid.as_mut_ptr(), j as u32);
+                bit_set(&mut e.doc_valid, j as usize);
                 e.lengths[j] = len;
                 total += len;
             }
             e.offsets[n] = total;
             let mut output = ChildOutput::new(cx, &e.spec, 0, total)?;
             for (j, &ord) in ords.iter().enumerate() {
-                if bit_at(e.doc_valid.as_ptr(), j as u32)
+                if sift_abi::bits::bit_test(&e.doc_valid, j)
                     && with_image(e.spec.image, group, ord, |a| output.put_image(a, e.offsets[j] as usize, cx))?
                         != Some(true)
                 {
-                    bit_set(e.poison.as_mut_ptr(), j as u32);
+                    bit_set(&mut e.poison, j as usize);
                 }
             }
             output.publish(&mut e.out, 0);
@@ -328,8 +328,8 @@ unsafe fn elems_batch<'a>(
                     continue;
                 }
                 if group.eoff.is_null() || !row_held(e, group, child, ord) {
-                    if e.absent.is_null() || !bit_at(e.absent, ord) {
-                        bit_set(e.poison.as_mut_ptr(), j as u32);
+                    if e.absent.is_none_or(|words| words.as_ref()[ord as usize / 64] & (1 << (ord % 64)) == 0) {
+                        bit_set(&mut e.poison, j as usize);
                     }
                     continue;
                 }
@@ -337,7 +337,7 @@ unsafe fn elems_batch<'a>(
                 if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
                     continue;
                 }
-                bit_set(e.doc_valid.as_mut_ptr(), j as u32);
+                bit_set(&mut e.doc_valid, j as usize);
                 let eoff = opt_slice(group.eoff, oi + 2);
                 let len = eoff[oi + 1] - eoff[oi];
                 e.lengths[j] = len;

@@ -4,7 +4,7 @@ use crate::crt::entry::{
 };
 use crate::csys::dsmreg_entry::{c_str, raised};
 use crate::csys::shm_dsmreg::{HINT_SHORTAGE, NoRoom, SiftDsmInitFn};
-use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
+use crate::csys::vis::{CSiftVis, SiftVisNextFn};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::marker::PhantomData;
@@ -53,7 +53,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_vis_host_stream_next_buf(stream: *mut sift_abi::HostReadStream, out_buf: *mut i32, out_seq: *mut u64);
     pub(crate) fn sift_vis_host_table_filter_page(fetch: *mut IndexFetchTableData, snapshot: *mut HostSnap, blk: u32, offmask: *mut u64, out_left: *mut c_int);
     pub(crate) fn sift_vis_host_heap_filter_page(v: *mut CSiftVis, blk: u32, buf_in: i32, full_scan: bool, out_vis_words: *mut u64, offmask: *mut u64, out_left: *mut c_int);
-    pub(crate) fn sift_vis_host_tid_test(blk: u32, off: u16, test: SiftTidTestFn, arg: *mut c_void, out_vis: *mut bool);
     pub(crate) fn sift_vis_host_fetch_tuple(fetch: *mut IndexFetchTableData, tid: *mut sift_abi::ffi::CItemPointerData, snapshot: *mut HostSnap, slot: *mut sift_abi::HostSlot, out_ok: *mut bool);
     pub(crate) fn sift_vis_host_call_next(next: SiftVisNextFn, arg: *mut c_void, out_blk: *mut u32);
     pub(crate) fn sift_vis_host_fetch_reset(fetch: *mut IndexFetchTableData);

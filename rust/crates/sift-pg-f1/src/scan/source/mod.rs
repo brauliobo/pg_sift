@@ -1,6 +1,5 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone, sift_r3_mcxt_reset};
-use crate::common::{pg_alloc_aligned, pg_realloc};
 use crate::consts::SIFT_COLZ_OVERFLOW;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
@@ -12,21 +11,20 @@ use crate::scan::prune::{scan_keep_cached_impl, scan_prune_segment_impl};
 use crate::scan::unit::{ScanUnit, col_super_take_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
-    COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
-    SiftColCountersC, bit_test, bits_count, check_access_try, close_pg_try, cseg_dict_search_try, cseg_live_try,
-    cseg_unit_sb, host_fail, jitter, open_pg_try, result_to_status, sb_pages, set_ones, status_out, test_no_roots,
+    COL_TEST_CACHE, COLO_TABLE, ColCursor, DictionaryTest, ScanBatch, SiftColCountersC, bits_count, check_access_try,
+    close_pg_try, cseg_dict_search_try, cseg_live_try, host_fail, jitter, set_ones,
 };
 use crate::seg::segment::Segment;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use crate::table::col::api::SiftColDef;
+use core::ffi::c_int;
+
 use core::ptr;
 use sift_abi::bits::mask_words;
 use sift_abi::heap::{heapify, sift_down};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::free_opt;
-use sift_pg_base::pg::mem::alloc_typed_in;
+
 /// C-ABI mirror of `SiftF2Bound`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -38,74 +36,11 @@ pub struct SiftF2BoundC {
     pub worst_null: bool,
     pub value: i64,
 }
-#[inline]
-pub(crate) fn seg_nsb(seg: &sift_pg_col::host::types::SiftColSegmentC) -> u32 {
-    seg.nsb
-}
-pub(crate) unsafe fn scan_add_mem_impl(
-    src: &mut SiftColSourceC,
-    b: &SiftColBatchC,
-    lane: bool,
-    xstamp: u32,
-    roots: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let nmem = src.nmem;
-        let capmem = src.capmem;
-        if nmem == capmem {
-            let new_cap = (capmem * 2).max(16);
-            let bytes = new_cap as usize * size_of::<ColMemC>();
-            let np = if src.mem.is_null() {
-                pg_alloc_aligned(src.mcxt.as_ref(), bytes, 8, false)?
-            } else {
-                pg_realloc(src.mem.cast(), bytes)?
-            };
-            src.mem = np.cast::<ColMemC>();
-            src.capmem = new_cap;
-        }
-        src.memseq += 1;
-        *src.mem.add(nmem as usize) = ColMemC { b: ptr::from_ref(b).cast_mut(), id: src.memseq, lane, xstamp, roots };
-        src.nmem = nmem + 1;
-        Ok(())
-    }
-}
-unsafe fn same_pred(a: &SiftColPredC, b: &SiftColPredC) -> bool {
-    unsafe {
-        if a.col != b.col || a.op != b.op || a.nvals != b.nvals {
-            return false;
-        }
-        for i in 0..a.nvals as usize {
-            let va = &*a.vals.add(i);
-            let vb = &*b.vals.add(i);
-            if va.len != vb.len {
-                return false;
-            }
-            if va.len > 0
-                && crate::guard::opt_slice(va.v as *const u8, va.len as usize)
-                    != crate::guard::opt_slice(vb.v as *const u8, vb.len as usize)
-            {
-                return false;
-            }
-        }
-        true
-    }
-}
-unsafe fn test_drop(e: &mut ColTestC) {
-    unsafe {
-        if e.seg.is_null() {
-            return;
-        }
-        for i in 0..e.pred.nvals as usize {
-            free_opt((*e.vals.add(i)).v as *mut u8);
-        }
-        free_opt(e.vals);
-        if !e.t.lut.is_null() {
-            free_opt(e.t.lut.cast_mut());
-        }
-        if !e.t.set.is_null() {
-            free_opt(e.t.set.cast_mut());
-        }
-    }
+/// # Safety
+/// The source retains the batch until its scan ends.
+pub(crate) unsafe fn scan_add_mem_impl(src: &mut SiftColSourceC, batch: &SiftColBatchC, lane: bool, xstamp: u32) {
+    src.memseq += 1;
+    src.mem.push(ScanBatch { b: core::ptr::NonNull::from(batch), id: src.memseq, lane, xstamp });
 }
 pub(crate) unsafe fn seg_test_impl(
     src: &mut SiftColSourceC,
@@ -119,34 +54,26 @@ pub(crate) unsafe fn seg_test_impl(
             let d = cseg_dict_search_try(seg, p.col, p.op)?;
             return make_test_impl(&mut src.cnt.tests_made, def, d, p, t);
         }
-        let mut tests = src.tests.iter().take(src.ntests as usize).map(|slot| &*slot.as_ptr());
-        if let Some(hit) = tests.find(|e| core::ptr::eq(e.seg, seg.record()) && same_pred(&e.pred, p)) {
-            *t = hit.t;
+        let segment = core::ptr::NonNull::from(seg.record());
+        if let Some(hit) = src.tests.iter().find(|entry| entry.segment == segment && entry.key.matches(p)) {
+            *t = hit.test;
         } else {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(src.mcxt);
             let d = cseg_dict_search_try(seg, p.col, p.op)?;
-            let values = crate::guard::opt_slice(p.vals, p.nvals as usize);
-            let vals = sift_pg_base::pg::mem::alloc_slice_current(values)?;
-            for val in crate::guard::opt_slice_mut(vals, values.len()) {
-                let sp = pg_alloc_aligned(src.mcxt.as_ref(), val.len as usize + 1, 8, false)?;
-                sift_pg_base::guard::copy_opt(val.v as *const u8, sp, val.len as usize);
-                val.v = sp as usize;
+            make_test_impl(&mut src.cnt.tests_made, def, d, p, t)?;
+            let entry = DictionaryTest {
+                segment,
+                key: crate::scan::prune::PredicateKey::capture(p, def.store),
+                test: SiftCTestC { pred: core::ptr::null(), ..*t },
+            };
+            if src.tests.len() < COL_TEST_CACHE {
+                src.tests.push(entry);
+            } else {
+                let old = core::mem::replace(&mut src.tests[src.next_test], entry);
+                free_opt(old.test.lut.cast_mut());
+                free_opt(old.test.set.cast_mut());
+                src.next_test = (src.next_test + 1) % COL_TEST_CACHE;
             }
-            let slot = src.test_ring.count as usize % COL_TEST_CACHE;
-            let entry = &mut src.tests[slot];
-            if src.ntests == COL_TEST_CACHE as c_int {
-                test_drop(&mut *entry.as_mut_ptr());
-            }
-            let e = entry.write(ColTestC {
-                seg: seg.record(),
-                pred: SiftColPredC { vals, ..*p },
-                vals,
-                t: SiftCTestC::default(),
-            });
-            make_test_impl(&mut src.cnt.tests_made, def, d, &e.pred, &mut e.t)?;
-            src.test_ring.count = src.test_ring.count.wrapping_add(1);
-            src.ntests = (src.ntests + 1).min(COL_TEST_CACHE as c_int);
-            *t = e.t;
         }
         t.pred = p;
         Ok(())
@@ -156,178 +83,197 @@ pub(crate) unsafe fn seg_test_impl(
 fn zone_better(b: &SiftF2BoundC, x: &SiftCZoneC, y: &SiftCZoneC) -> bool {
     if b.desc { x.max > y.max } else { x.min < y.min }
 }
-unsafe fn best_at_end(src: &SiftColSourceC) -> Result<bool, SiftError> {
-    unsafe {
-        let nseg: c_int = src.nseg;
-        let segs: *mut ColCursorC = src.seg;
-        let bound = &*src.bound.cast::<SiftF2BoundC>();
-        let bcol: c_int = src.bound_col;
-        let mut votes = 0i32;
-        for i in 0..nseg as usize {
-            let seg = (*segs.add(i)).seg;
-            let nsb = seg_nsb(&*seg);
-            if nsb < 2 {
-                continue;
-            }
-            let seg = Segment::from_ref(&*seg);
-            let (first, last) = (cseg_zone(seg, bcol, 0)?, cseg_zone(seg, bcol, nsb - 1)?);
-            votes += i32::from(zone_better(bound, &last, &first)) - i32::from(zone_better(bound, &first, &last));
+fn best_at_end(src: &SiftColSourceC) -> Result<bool, SiftError> {
+    let Some((bcol, bound)) = src.bound else { return Ok(false) };
+    let bound = unsafe { bound.as_ref() };
+    let mut votes = 0i32;
+    for cursor in &src.cursors {
+        let seg = cursor.segment();
+        let nsb = seg.nsb;
+        if nsb < 2 {
+            continue;
         }
-        Ok(votes > 0)
+        let (first, last) = (cseg_zone(seg, bcol, 0)?, cseg_zone(seg, bcol, nsb - 1)?);
+        votes += i32::from(zone_better(bound, &last, &first)) - i32::from(zone_better(bound, &first, &last));
+    }
+    Ok(votes > 0)
+}
+fn bound_excludes(src: &SiftColSourceC, c: &ColCursor, u: u32) -> Result<bool, SiftError> {
+    let Some((bcol, bound)) = src.bound else { return Ok(false) };
+    let b = unsafe { bound.as_ref() };
+    if !b.active {
+        return Ok(false);
+    }
+    let z = cseg_zone(c.segment(), bcol, u)?;
+    if (z.flags & SIFT_COLZ_OVERFLOW) != 0 || z.nnull >= z.nvals || (b.nulls_first && z.nnull > 0) {
+        return Ok(false);
+    }
+    if b.ties {
+        Ok(if b.desc { z.max < b.value } else { z.min > b.value })
+    } else {
+        Ok(if b.desc { z.max <= b.value } else { z.min >= b.value })
     }
 }
-unsafe fn bound_excludes(src: &SiftColSourceC, c: &ColCursorC, u: u32) -> Result<bool, SiftError> {
-    unsafe {
-        let bp = src.bound.cast::<SiftF2BoundC>();
-        if bp.is_null() || !(*bp).active {
-            return Ok(false);
+fn cursor_fwd(cnt: &mut SiftColCountersC, c: &mut ColCursor) -> bool {
+    while c.cur < c.end {
+        let w = (c.cur / 64) as usize;
+        let b = c.cur % 64;
+        let kept = c.masks().keep[w] >> b;
+        if (kept & 1) != 0 {
+            break;
         }
-        let b = &*bp;
-        let bcol: c_int = src.bound_col;
-        let z = cseg_zone(Segment::from_ref(&*c.seg), bcol, u)?;
-        if (z.flags & SIFT_COLZ_OVERFLOW) != 0 || z.nnull >= z.nvals || (b.nulls_first && z.nnull > 0) {
-            return Ok(false);
-        }
-        if b.ties {
-            Ok(if b.desc { z.max < b.value } else { z.min > b.value })
-        } else {
-            Ok(if b.desc { z.max <= b.value } else { z.min >= b.value })
-        }
+        let step = if kept != 0 { kept.trailing_zeros() } else { 64 - b };
+        let run = step.min(c.end - c.cur);
+        cnt.units_pruned += run as u64;
+        let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
+        cnt.units_set += ((c.masks().setcut[w] >> b) & mask).count_ones() as u64;
+        c.cur += run;
     }
+    c.cur < c.end
 }
-unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
-    unsafe {
-        while c.cur < c.end {
-            let w = (c.cur / 64) as usize;
-            let b = c.cur % 64;
-            let kept = *c.keep.add(w) >> b;
-            if (kept & 1) != 0 {
-                break;
-            }
-            let step = if kept != 0 { kept.trailing_zeros() } else { 64 - b };
-            let run = step.min(c.end - c.cur);
-            src.cnt.units_pruned += run as u64;
-            let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
-            src.cnt.units_set += ((*c.setcut.add(w) >> b) & mask).count_ones() as u64;
-            c.cur += run;
+fn cursor_prev(cnt: &mut SiftColCountersC, c: &mut ColCursor) -> bool {
+    while c.end > c.cur {
+        let u = c.end - 1;
+        if sift_abi::bits::bit_test(&c.masks().keep, u as usize) {
+            break;
         }
-        c.cur < c.end
+        cnt.units_pruned += 1;
+        cnt.units_set += u64::from(sift_abi::bits::bit_test(&c.masks().setcut, u as usize));
+        c.end -= 1;
     }
+    c.end > c.cur
 }
-unsafe fn cursor_prev(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
-    unsafe {
-        while c.end > c.cur {
-            let u = c.end - 1;
-            if bit_test(c.keep, u) {
-                break;
-            }
-            src.cnt.units_pruned += 1;
-            src.cnt.units_set += u64::from(bit_test(c.setcut, u));
-            c.end -= 1;
-        }
-        c.end > c.cur
-    }
+fn cursor_unit(back: bool, c: &ColCursor) -> u32 {
+    if back { c.end - 1 } else { c.cur }
 }
-#[inline]
-fn cursor_unit(src: &SiftColSourceC, c: &ColCursorC) -> u32 {
-    if src.back { c.end - 1 } else { c.cur }
-}
-#[inline]
-fn cursor_step(src: &SiftColSourceC, c: &mut ColCursorC) {
-    if src.back {
+fn cursor_step(back: bool, c: &mut ColCursor) {
+    if back {
         c.end -= 1;
     } else {
         c.cur += 1;
     }
 }
-#[inline]
-fn walk_rank(src: &SiftColSourceC, sb: u32) -> u32 {
-    if src.back { u32::MAX - 1 - sb } else { sb }
+fn walk_rank(back: bool, sb: u32) -> u32 {
+    if back { u32::MAX - 1 - sb } else { sb }
 }
-unsafe fn cursor_head(src: &mut SiftColSourceC, c: &mut ColCursorC, rank: &mut u32) -> bool {
-    unsafe {
-        let ok = if src.back { cursor_prev(src, c) } else { cursor_fwd(src, c) };
-        if !ok {
-            return false;
-        }
-        let u = cursor_unit(src, c);
-        *rank = walk_rank(src, (*(*c.seg).sbdir.add(u as usize)).id);
-        true
+fn cursor_head(src: &mut SiftColSourceC, i: usize) -> Option<u64> {
+    let c = &mut src.cursors[i];
+    let ok = if src.back { cursor_prev(&mut src.cnt, c) } else { cursor_fwd(&mut src.cnt, c) };
+    if !ok {
+        return None;
     }
+    let u = cursor_unit(src.back, c);
+    let seg = c.segment();
+    let rank = walk_rank(src.back, seg.units()[u as usize].id);
+    Some((u64::from(rank) << 32) | i as u64)
 }
-unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
-    unsafe {
-        let nseg: c_int = src.nseg;
-        let segs: *mut ColCursorC = src.seg;
-        if src.chead.is_null() {
-            src.chead = alloc_typed_in::<u64>(
-                sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(segs.cast()) as *mut HostMemCtx,
-                nseg.max(1) as usize,
-                false,
-            )?;
-        }
-        let chead = src.chead;
-        let mut rank = 0u32;
-        if !src.hvalid {
-            src.nchead = 0;
-            for i in 0..nseg {
-                if cursor_head(src, &mut *segs.add(i as usize), &mut rank) {
-                    *chead.add(src.nchead as usize) = ((rank as u64) << 32) | (i as u32 as u64);
-                    src.nchead += 1;
-                }
+fn cursor_heap_top(src: &mut SiftColSourceC) -> Option<usize> {
+    if !src.hvalid {
+        src.chead.clear();
+        for i in 0..src.cursors.len() {
+            if let Some(head) = cursor_head(src, i) {
+                src.chead.push(head);
             }
-            let slice = crate::guard::opt_slice_mut(chead, src.nchead.max(0) as usize);
-            heapify(slice, u64::lt);
-            src.hvalid = true;
-        } else if src.hstale {
-            let i = (*chead as u32) as usize;
-            if cursor_head(src, &mut *segs.add(i), &mut rank) {
-                *chead = ((rank as u64) << 32) | (i as u32 as u64);
-            } else {
-                src.nchead -= 1;
-                *chead = *chead.add(src.nchead as usize);
-            }
-            sift_down(crate::guard::opt_slice_mut(chead, src.nchead.max(0) as usize), 0, u64::lt);
         }
-        src.hstale = false;
-        Ok(())
+        heapify(&mut src.chead, u64::lt);
+        src.hvalid = true;
+    } else if src.hstale {
+        let i = src.chead[0] as u32 as usize;
+        if let Some(head) = cursor_head(src, i) {
+            src.chead[0] = head;
+        } else {
+            src.chead.swap_remove(0);
+        }
+        sift_down(&mut src.chead, 0, u64::lt);
     }
+    src.hstale = false;
+    src.chead.first().map(|&head| head as u32 as usize)
 }
-unsafe fn cursor_best(src: &mut SiftColSourceC) -> Result<Option<usize>, SiftError> {
-    unsafe {
-        let segs: *mut ColCursorC = src.seg;
-        loop {
-            cursor_heap_top(src)?;
-            let nchead: c_int = src.nchead;
-            if nchead <= 0 {
-                return Ok(None);
-            }
-            let chead: *const u64 = src.chead;
-            let idx = (*chead as u32) as usize;
-            let c = &mut *segs.add(idx);
-            if !bound_excludes(src, c, cursor_unit(src, c))? {
-                return Ok(Some(idx));
-            }
-            src.cnt.units_pruned += 1;
-            cursor_step(src, c);
-            src.hstale = true;
+fn cursor_best(src: &mut SiftColSourceC) -> Result<Option<usize>, SiftError> {
+    while let Some(i) = cursor_heap_top(src) {
+        let c = &src.cursors[i];
+        if !bound_excludes(src, c, cursor_unit(src.back, c))? {
+            return Ok(Some(i));
         }
+        src.cnt.units_pruned += 1;
+        cursor_step(src.back, &mut src.cursors[i]);
+        src.hstale = true;
     }
+    Ok(None)
 }
-unsafe fn cursor_next_kept(back: bool, c: &ColCursorC, u: u32) -> u32 {
-    unsafe {
-        if back {
-            return (c.cur..u).rev().find(|&x| bit_test(c.keep, x)).unwrap_or(u32::MAX);
-        }
-        let start = u + 1;
-        (start..c.end).find(|&x| bit_test(c.keep, x)).unwrap_or(u32::MAX)
-    }
+fn cursor_next_kept(back: bool, c: &ColCursor, u: u32) -> u32 {
+    let kept = |&x: &u32| sift_abi::bits::bit_test(&c.masks().keep, x as usize);
+    if back { (c.cur..u).rev().find(kept) } else { (u + 1..c.end).find(kept) }.unwrap_or(u32::MAX)
 }
 pub(crate) unsafe fn sift_rs_col_sel_alloc(src: &SiftColSourceC, n: u32) -> Result<SiftColSelC, SiftError> {
-    use sift_pg_base::pg::{McxtOps, McxtRef};
+    use sift_pg_base::pg::McxtOps;
     let nwords = mask_words(n as usize);
-    let bits = unsafe { McxtRef::from_raw(src.arena) }.alloc_zeroed_slice::<u64>(nwords + 1)?;
+    let bits = src.unit.arena().alloc_zeroed_slice::<u64>(nwords + 1)?;
     Ok(SiftColSelC { n, nwords: nwords as u32, bits: bits.as_mut_ptr(), count: 0 })
 }
 pub mod ops;
 pub use ops::*;
+
+impl SiftColSourceC {
+    pub(crate) fn release_unit(&mut self) {
+        if let Some(i) = self.unit.cursor.take() {
+            crate::seg::unitbuf::unit_give_back(self.cursors[i].segment().record().state());
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ColumnScanSource(Option<OpenScanSource>);
+#[derive(Debug)]
+struct OpenScanSource {
+    handle: core::ptr::NonNull<SiftColSourceC>,
+    snapshot: core::ptr::NonNull<sift_abi::HostSnap>,
+    flags: u32,
+}
+impl ColumnScanSource {
+    /// # Safety
+    /// The relations, snapshot and scan context must remain live until close.
+    pub(crate) unsafe fn open(
+        heap: &sift_abi::HostRel,
+        index: &sift_abi::HostRel,
+        snap: &sift_abi::HostSnap,
+        cx: &sift_abi::HostMemCtx,
+        flags: u32,
+        keys: Option<&SiftKeyRangeC>,
+    ) -> Result<Self, SiftError> {
+        let handle = unsafe { sift_rs_col_open(heap, index, snap, cx, flags, None, keys)? };
+        Ok(Self(Some(OpenScanSource {
+            handle: core::ptr::NonNull::from(handle),
+            snapshot: core::ptr::NonNull::from(snap),
+            flags,
+        })))
+    }
+    pub(crate) fn get(&mut self) -> Result<&mut SiftColSourceC, SiftError> {
+        let open = self.0.as_mut().ok_or_else(|| SiftError::invariant("scan source is not open"))?;
+        Ok(unsafe { open.handle.as_mut() })
+    }
+    pub(crate) unsafe fn reuse(
+        &mut self,
+        snap: &sift_abi::HostSnap,
+        flags: u32,
+        keys: Option<&SiftKeyRangeC>,
+    ) -> Result<bool, SiftError> {
+        let Some(open) = &mut self.0 else { return Ok(false) };
+        unsafe {
+            let src = open.handle.as_mut();
+            Ok(sift_rs_col_current(src)?
+                && open.flags == flags
+                && open.snapshot == core::ptr::NonNull::from(snap)
+                && sift_col_covers(src, keys))
+        }
+    }
+    pub(crate) fn close(&mut self) -> Result<Option<i64>, SiftError> {
+        let Some(mut open) = self.0.take() else { return Ok(None) };
+        unsafe {
+            let src = open.handle.as_mut();
+            let dirty = src.cnt.dirty_rows;
+            sift_pg_base::host_result!(close_pg_try(src))?;
+            Ok(Some(dirty as i64))
+        }
+    }
+}

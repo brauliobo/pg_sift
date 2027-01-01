@@ -1,13 +1,12 @@
 pub use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 pub use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_WRONG_OBJECT_TYPE};
 pub(crate) use crate::abi::pg_req::{ERRCODE_OBJ_NOT_IN_PREREQ, ERRCODE_UNDEFINED_COLUMN};
-use crate::abi::pg_req::{RootCommand, RootFormat, RootLimit, RootOptions, RootPage, RootRelation};
-use crate::bm25::SiftSegEntry;
+use crate::abi::pg_req::{RootCommand, RootLimit, RootOptions, RootPage, RootRelation};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
@@ -49,7 +48,7 @@ pub(crate) fn pg_option_err(opt: &CStr, val: Option<&CStr>, msg: &CStr) -> Resul
     unsafe { r.try_call() }
 }
 #[derive(Copy, Clone, Default, Debug)]
-pub struct RelMetaInfo {
+pub struct RelMetaInfo<'a> {
     pub oid: u32,
     pub relnum: u32,
     pub nsp: u32,
@@ -59,10 +58,10 @@ pub struct RelMetaInfo {
     pub relkind: c_char,
     pub natts: i32,
     pub nkeyatts: i32,
-    pub name: *const c_char,
-    pub indkey: *const i16,
-    pub opfamily: *const u32,
-    pub indcollation: *const u32,
+    pub name: &'a core::ffi::CStr,
+    pub indkey: &'a [i16],
+    pub opfamily: &'a [u32],
+    pub indcollation: &'a [u32],
     pub known_out: bool,
     pub is_heap_am: bool,
     pub indisvalid: bool,
@@ -71,7 +70,7 @@ pub struct RelMetaInfo {
     pub is_ready: bool,
     pub relam: u32,
 }
-pub fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo, SiftError> {
+pub fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo<'_>, SiftError> {
     let r = unsafe { pg_leaf!(RootRelation; p0: rel.as_ptr()).try_run()? };
     Ok(RelMetaInfo {
         oid: r.u32s_0,
@@ -83,10 +82,10 @@ pub fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo, SiftError> {
         relkind: r.i32s_1 as c_char,
         natts: r.i32s_2,
         nkeyatts: r.i32s_3,
-        name: r.p1.cast(),
-        indkey: r.p3.cast(),
-        opfamily: r.p4.cast(),
-        indcollation: r.p5.cast(),
+        name: unsafe { core::ffi::CStr::from_ptr(r.p1.cast()) },
+        indkey: unsafe { crate::guard::opt_slice(r.p3.cast(), r.i32s_2.max(0) as usize) },
+        opfamily: unsafe { crate::guard::opt_slice(r.p4.cast(), r.i32s_3.max(0) as usize) },
+        indcollation: unsafe { crate::guard::opt_slice(r.p5.cast(), r.i32s_3.max(0) as usize) },
         known_out: r.b0,
         is_heap_am: r.b1,
         indisvalid: r.b2,
@@ -99,51 +98,16 @@ pub fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo, SiftError> {
 pub(crate) fn rel_exists(oid: u32) -> bool {
     crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0
 }
-pub(crate) fn opt_str(rel: &HostRel, which: i32) -> *const c_char {
+pub(crate) fn opt_cstr(rel: &HostRel, which: i32) -> Option<&CStr> {
     let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel.as_ptr(), i32s_2: which);
     unsafe {
         let _ = r.try_call();
     };
-    r.p1.cast()
-}
-pub(crate) fn opt_cstr(rel: &HostRel, which: i32) -> Option<&CStr> {
-    let p = opt_str(rel, which);
+    let p = r.p1.cast::<c_char>();
     (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) })
-}
-pub(crate) fn dir_read_snap(
-    rel: &HostRel,
-    kind: i32,
-    scope: bool,
-    plain_segs: bool,
-) -> Result<(*mut c_void, *const SiftSegEntry, c_int, u32, u32, u64, c_int, u32, *const c_void), SiftError> {
-    let snap = match kind {
-        0 => core::mem::ManuallyDrop::new(crate::store::ops::Directory::read(rel)?).0,
-        3 if plain_segs => core::mem::ManuallyDrop::new(crate::store::ops::Directory::read_segments(rel)?).0,
-        1 | 3 => core::mem::ManuallyDrop::new(crate::seg::core_exports::column_directory(rel, scope, kind == 3)?).0,
-        _ => ptr::null_mut(),
-    };
-    if snap.is_null() {
-        return Ok((ptr::null_mut(), ptr::null(), 0, 0, 0, 0, 0, 0, ptr::null()));
-    }
-    let s = unsafe { &*snap };
-    let chain0 = if s.nchain > 0 { unsafe { *s.chain } } else { sift_abi::pg::INVALID_BLOCK_NUMBER };
-    Ok((
-        snap.cast(),
-        unsafe { s.segs_ptr().cast() },
-        s.nsegs,
-        s.version,
-        s.meta_u32(crate::consts::SIFT_META_OFF_FLAGS),
-        s.meta_u64(32),
-        s.nchain,
-        chain0,
-        s.meta.as_ptr().cast(),
-    ))
 }
 pub(crate) fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index)) }
-}
-pub(crate) fn snap_version(snap: &sift_abi::HostSnap) -> u32 {
-    unsafe { (*snap.as_ptr().cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
 }
 pub(crate) fn f1_limit_get(name: &CStr, def: i64) -> i64 {
     let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.as_ptr().cast_mut(), i64s_0: def);
@@ -161,31 +125,52 @@ pub(crate) fn f1_log_string_overflow_rs(id: c_int, attno: c_int, path: Option<&C
     let hint = "Index an expression that keeps the part of the value that is used, such as left(column, 255).";
     let _ = pg_notice(&msg, None, Some(hint));
 }
-pub fn cur_mcxt() -> *mut HostMemCtx {
-    unsafe { crate::pg::mcxt_current() }
-}
-pub(crate) fn mcxt_create(
-    parent: Option<&HostMemCtx>,
+pub(crate) fn mcxt_create<'p>(
+    parent: Option<&'p HostMemCtx>,
     name: &'static CStr,
     small: bool,
-) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe {
+) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
+    let p = unsafe {
         crate::pg::pg_try_call(|| {
             let p = parent.map_or_else(|| crate::pg::mcxt_current(), HostMemCtx::as_ptr);
             let (init, max) = if small { (1024, 8192) } else { (8192, 8 * 1024 * 1024) };
             sift_pg_sys::pg::AllocSetContextCreateInternal(p.cast(), name.as_ptr(), 0, init, max).cast()
         })
+    }?;
+    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(p) }.ok_or_else(|| SiftError::oom("out of memory", String::new()))
+}
+pub(crate) fn mcxt_create_mem<'p>(
+    parent: &'p HostMemCtx,
+    name: &'static CStr,
+) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
+    let p = unsafe {
+        crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr()))
+    }?;
+    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(p) }.ok_or_else(|| SiftError::oom("out of memory", String::new()))
+}
+pub(super) struct PendingCacheContext(core::ptr::NonNull<HostMemCtx>);
+impl PendingCacheContext {
+    pub(super) fn context(&self) -> &HostMemCtx {
+        unsafe { self.0.as_ref() }
+    }
+    pub(super) fn adopt(self) -> Result<(), SiftError> {
+        unsafe { crate::host::sift_rs_r3_cache_adopt_in(self.0.as_ptr(), ptr::null_mut()) }?;
+        core::mem::forget(self);
+        Ok(())
     }
 }
-pub(crate) fn mcxt_create_mem(parent: &HostMemCtx, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr())) }
+impl Drop for PendingCacheContext {
+    fn drop(&mut self) {
+        unsafe { crate::host::sift_cache_delete_context(self.0.as_ptr()) };
+    }
 }
-pub(crate) fn mcxt_create_cache(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe {
+pub(super) fn mcxt_create_cache(name: &'static CStr) -> Result<PendingCacheContext, SiftError> {
+    let p = unsafe {
         crate::pg::pg_try_call(|| {
             crate::bm25::bm25::sift_cache_create_context_in(crate::pg::mcxt_current(), name.as_ptr())
         })
-    }
+    }?;
+    core::ptr::NonNull::new(p).map(PendingCacheContext).ok_or_else(|| SiftError::oom("out of memory", String::new()))
 }
 pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
     let r = unsafe { pg_leaf!(RootCommand; i32s_0: which).try_run()? };
@@ -198,8 +183,8 @@ pub(crate) fn xid_is_current(xid: u32) -> bool {
     };
     r.b0
 }
-pub(crate) fn list_pair(lst: PgListRef<'_, Node>) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
-    (lst.get(0).as_ptr().cast(), lst.get(1).as_ptr().cast())
+pub(crate) fn list_pair(lst: PgListRef<'_, Node>) -> (Option<PgRef<'_, Node>>, Option<PgRef<'_, Node>>) {
+    (lst.get(0), lst.get(1))
 }
 pub(crate) fn test_flag(which: i32) -> bool {
     let mut r = pg_leaf!(RootPage; i32s_0: 12, i32s_2: which);
@@ -213,29 +198,19 @@ pub(crate) fn relation_open(oid: u32) -> Result<OpenRel, SiftError> {
         crate::common::host_out(0u32, |o, eb| unsafe { sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, o, eb) })?;
     Ok(OpenRel::open(oid, LockMode::ACCESS_SHARE)?)
 }
-pub(crate) fn col_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
-    let index = unsafe {
-        crate::pg::pg_try_call(|| crate::maint::maintenance_exports::sift_col_open_inspect(oid, ptr::null_mut()))?
-    };
+pub fn col_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
+    let index =
+        unsafe { crate::leaf::pg::run(|eb| crate::leaf::pg::raw::inspect_expect(u64::from(oid), ptr::null(), eb))? };
     unsafe { OpenRel::from_raw(index, LockMode::ACCESS_SHARE) }
         .ok_or_else(|| SiftError::invariant("inspection index did not open"))
 }
-pub fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let sz = bytes.max(1);
-    let p = unsafe { crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb) };
-    if p.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(p.cast())
+pub unsafe fn palloc_cur<'a>(
+    bytes: usize,
+    zero: bool,
+) -> Result<sift_pg_base::pg::PgSlice<'a, core::mem::MaybeUninit<u8>>, SiftError> {
+    unsafe { crate::common::pg_alloc_aligned(None, bytes, 0, zero) }
 }
-pub(crate) fn pstrdup(s: &CStr) -> Result<*mut c_char, SiftError> {
-    unsafe {
-        crate::pg::pg_try_call(|| {
-            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s.as_ptr())
-        })
-    }
-}
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a3_cb(
     id: u32,
     a: *mut c_void,
@@ -267,6 +242,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
         0
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
     id: u32,
     a: *mut c_void,
@@ -356,8 +332,4 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
         };
         crate::guard::run_ffi(err, _f)
     }
-}
-pub(crate) fn attribute_name(oid: u32, att: i16) -> Result<*mut c_void, SiftError> {
-    let req = unsafe { pg_leaf!(RootFormat; i32s_0: 1, u32s_0: oid, i32s_2: i32::from(att)).try_run()? };
-    Ok(req.p1)
 }

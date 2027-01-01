@@ -1,14 +1,7 @@
-use crate::core::batch::sift_cbatch_create;
-use crate::core::{SiftCValsC, SiftColBatchC, words_of};
-use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::SiftCDictC;
+use crate::core::{SiftColBatchC, words_of};
 use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
-#[cfg(feature = "host-pg")]
-use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_col_api::schema::SIFT_COLD_FOUND;
 pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *const u64, n: c_int) {
     unsafe {
         if b.is_null() || keys.is_null() || n <= 0 {
@@ -52,76 +45,58 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
         }
     }
 }
-/// C-ABI mirror of `SiftColFoundView` in `src/col/f1/batch/batch.c`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColFoundViewC {
-    pub first: c_int,
-    pub end: c_int,
-    pub own: *mut SiftColBatchC,
-    pub view: SiftColBatchC,
-    pub vcol: *mut SiftCValsC,
-    pub vdict: *mut *mut SiftCDictC,
-}
-pub unsafe fn sift_cfound_create<'a>(context: &'a HostMemCtx, sr: &SiftColSchema) -> Option<&'a mut SiftColFoundViewC> {
-    unsafe {
-        let mcxt = context.as_ptr();
-        let ncols = sr.ncols();
-        let cols = sr.cols();
-        let mut first = ncols as i32;
-        let mut end: c_int = 0;
-        for (i, cdef) in cols.iter().enumerate() {
-            if (cdef.flags & SIFT_COLD_FOUND) != 0 {
-                first = first.min(i as i32);
-                end = (i as i32) + 1;
-            }
-        }
-        if end == 0 {
-            return None;
-        }
-        let c = host_alloc(mcxt, size_of::<SiftColFoundViewC>(), 8, true).cast::<SiftColFoundViewC>();
-        if c.is_null() {
-            return None;
-        }
-        let cr = &mut *c;
-        cr.first = first;
-        cr.end = end;
-        cr.own = sift_cbatch_create(mcxt, sr);
-        cr.vcol = host_alloc(mcxt, ncols * size_of::<SiftCValsC>(), 8, false).cast::<SiftCValsC>();
-        cr.vdict = host_alloc(mcxt, ncols * size_of::<*mut SiftCDictC>(), 8, false).cast::<*mut SiftCDictC>();
-        Some(cr)
-    }
+#[cfg(feature = "host-pg")]
+#[derive(Debug)]
+pub(crate) struct FoundColumns {
+    range: core::ops::Range<usize>,
+    batch: core::ptr::NonNull<SiftColBatchC>,
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_cfound_view<'a>(cr: &'a mut SiftColFoundViewC, sr: &SiftColBatchC) -> &'a mut SiftColBatchC {
-    unsafe {
-        let ncols = (*sr.schema).ncols();
-        cr.view = *sr;
-        cr.view.mcxt = (*cr.own).mcxt;
-        cr.view.image = ptr::null_mut();
-        sift_pg_base::guard::copy_opt(sr.col, cr.vcol, ncols);
-        sift_pg_base::guard::copy_opt(sr.dict, cr.vdict, ncols);
-        cr.view.col = cr.vcol;
-        cr.view.dict = cr.vdict;
-        for i in (cr.first as usize)..(cr.end as usize) {
-            let v = &mut *(*cr.own).col.add(i);
-            let cap = v.cap;
-            super::reset_cvals_bitmaps(v, cap, false, true);
-            let od = *(*cr.own).dict.add(i);
-            if let Some(dict) = od.as_mut() {
-                crate::table::col::dict::cdict_reset(dict);
-            }
-            ptr::swap(cr.vcol.add(i), v);
-            *cr.vdict.add(i) = od;
-        }
-        &mut cr.view
+impl FoundColumns {
+    pub(crate) unsafe fn new(
+        cx: &sift_abi::HostMemCtx,
+        schema: &crate::table::col::api::SiftColSchema,
+    ) -> Result<Option<Self>, sift_host::SiftError> {
+        let mut found = schema
+            .cols()
+            .iter()
+            .enumerate()
+            .filter(|(_, col)| col.flags & sift_col_api::schema::SIFT_COLD_FOUND != 0)
+            .map(|(i, _)| i);
+        let Some(first) = found.next() else { return Ok(None) };
+        let end = found.next_back().unwrap_or(first) + 1;
+        let batch = unsafe { crate::leaf::arena_sort::cbatch_create_try(cx, schema)? };
+        Ok(Some(Self { range: first..end, batch: batch.into() }))
     }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_cfound_done(cr: &mut SiftColFoundViewC) {
-    unsafe {
-        for i in (cr.first as usize)..(cr.end as usize) {
-            ptr::swap((*cr.own).col.add(i), cr.vcol.add(i));
+    pub(crate) unsafe fn with_view<R>(
+        &mut self,
+        src: &SiftColBatchC,
+        apply: impl FnOnce(&mut SiftColBatchC) -> R,
+    ) -> R {
+        unsafe {
+            let own = self.batch.as_mut();
+            let ncols = (*src.schema).ncols();
+            for range in [0..self.range.start, self.range.end..ncols] {
+                sift_pg_base::guard::copy_opt(src.col.add(range.start), own.col.add(range.start), range.len());
+                sift_pg_base::guard::copy_opt(src.dict.add(range.start), own.dict.add(range.start), range.len());
+            }
+            let cols = crate::guard::opt_slice_mut(own.col, ncols);
+            let dicts = crate::guard::opt_slice_mut(own.dict, ncols);
+            for i in self.range.clone() {
+                let col = &mut cols[i];
+                super::reset_cvals_bitmaps(col, col.cap, false, true);
+                if let Some(dict) = dicts[i].as_mut() {
+                    crate::table::col::dict::cdict_reset(dict);
+                }
+            }
+            let mut view = SiftColBatchC {
+                mcxt: own.mcxt,
+                col: own.col,
+                dict: own.dict,
+                image: Default::default(),
+                ..src.clone()
+            };
+            apply(&mut view)
         }
     }
 }

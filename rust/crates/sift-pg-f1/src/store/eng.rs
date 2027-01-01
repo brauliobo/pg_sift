@@ -1,4 +1,5 @@
 use crate::core::dirpart::{SiftDirPartsC, sift_dirpart_leave, sift_dirpart_open};
+use crate::seg::segment::Segment;
 use sift_abi::handles::SiftColSegment;
 use sift_f1_store::dirchain::Chain;
 use sift_host::SiftError;
@@ -29,30 +30,27 @@ pub(crate) mod prelude {
 
     pub(crate) use crate::pagg::reader_preagg::sift_src_preagg_spec;
     pub(crate) use crate::store::dirchain::{read_directory_chain, sift_dirchain_leaf_cap};
-    pub(crate) use crate::store::entry::sift_dirchain_parts;
+
     pub(crate) use crate::store::host::{
-        GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_BUF_SHARE,
-        PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, RecoveryInProgress, SIFT_PT_WBUFDATA,
-        STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, rel_info, rel_name_string, relid_is_sift_table_op, sift_stat_add,
-        sift_wt_abort, try_raise_ereport,
+        GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_ELEVEL_ERROR,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, RecoveryInProgress, STORE_ACCESS_SHARE_LOCK, rel_info, rel_name_string,
+        relid_is_sift_table_op, sift_stat_add, sift_wt_abort, try_raise_ereport,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::ops::sift_dir_copy;
     pub(crate) use crate::store::ops::sift_dir_free;
-    pub(crate) use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
+    pub(crate) use crate::store::types::{CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::tomb::entry::sift_xid_state;
     pub(crate) use core::ffi::c_int;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
 
     pub(crate) use sift_abi::col::SIFT_COLS_STR;
-    pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp};
 }
 use self::prelude::*;
-pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog};
 pub(crate) use sift_f1_store::store_eng_records::{
     CSiftCZone, F1_SLICE_POINTS, SIFT_STAT_ROWS_DIRTY, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN,
@@ -78,14 +76,8 @@ pub struct CSiftXWait {
 }
 const _: () = assert!(size_of::<CSiftXWait>() == 264);
 const _: () = assert!(size_of::<CSiftCZone>() == 80);
-pub use crate::dml::leaf::CSiftTblSeg;
-#[repr(C)]
-pub(crate) struct PredKeys {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) preds: *const u8,
-    pub(crate) npreds: c_int,
-}
 pub(crate) use crate::common::xid_is_normal;
+pub use crate::dml::leaf::CSiftTblSeg;
 #[inline]
 pub(crate) fn xid_retreat(x: &mut u32) {
     *x = x.wrapping_sub(1);
@@ -163,20 +155,6 @@ pub fn sift_xstamp_inputs(in_segs: &[CSiftSegEntry]) -> SiftXStampC {
     all
 }
 /* ---- 2. Dirpart arrange & parts read (`core/f1/dirpart.h`) ---- */
-fn chain_view(chain: &Chain) -> CSiftDirChain {
-    CSiftDirChain {
-        root: chain.blocks[0],
-        nall: chain.nall,
-        inner: chain.inner.as_ptr().cast_mut(),
-        ninner: chain.inner.len() as u32,
-        leaf: chain.leaves.as_ptr().cast_mut(),
-        nleaves: chain.leaves.len() as u32,
-        blocks: chain.blocks.as_ptr().cast_mut(),
-        nblocks: chain.blocks.len() as i32,
-        maxblocks: chain.blocks.len() as i32,
-        ..Default::default()
-    }
-}
 pub(crate) struct EditParts(pub(super) SiftDirPartsC);
 impl EditParts {
     pub(super) fn open(old: Option<&Chain>) -> Self {
@@ -244,7 +222,9 @@ pub unsafe extern "C" fn sift_dir_parts_read(
             let read = read_directory_chain(&*index, *s.chain, u64::from(s.version), None)?;
             let memory = McxtRef::from_raw(ptr::null_mut());
             *segs = memory.alloc_slice(&read.segs)?.as_mut_ptr();
-            *n = sift_dirchain_parts(&chain_view(&read), parts);
+            let entries = crate::dml::store_ks::sift_rs_f1_dirchain_parts(&read.leaves);
+            *parts = memory.alloc_slice(&entries)?.as_mut_ptr();
+            *n = entries.len() as c_int;
             Ok(())
         })
     }
@@ -253,9 +233,9 @@ pub unsafe extern "C" fn sift_dir_parts_read(
 fn segment(seg: &SiftColSegment) -> crate::seg::segment::Segment<'_> {
     unsafe { crate::seg::segment::Segment::from_ref(&*ptr::from_ref(seg).cast()) }
 }
-pub(crate) fn cseg_zone_rs(seg: &SiftColSegment, col: i32, u: u32) -> Result<CSiftCZone, sift_host::SiftError> {
+fn cseg_zone_rs(seg: Segment<'_>, col: i32, u: u32) -> Result<CSiftCZone, sift_host::SiftError> {
     let mut z = CSiftCZone::default();
-    let mut a = pg_leaf!(StoreCatalog; n0: 3, p0: ptr::from_ref(seg).cast_mut(), p1: ptr::from_mut(&mut z), i0: i64::from(col), n1: u);
+    let mut a = pg_leaf!(StoreCatalog; n0: 3, p0: ptr::from_ref(seg.record()).cast_mut(), p1: ptr::from_mut(&mut z), i0: i64::from(col), n1: u);
     unsafe { a.try_call()? };
     Ok(z)
 }
@@ -299,55 +279,31 @@ pub unsafe extern "C" fn sift_colk_segment_bound(seg: *mut SiftColSegment, last:
         })
     }
 }
-pub unsafe extern "C" fn sift_colk_rows_within(
-    seg: *mut SiftColSegment,
-    lo: *const SiftBound,
-    hi: *const SiftBound,
-) -> bool {
-    let ncut = segment(unsafe { &*seg }).ncut;
-    let mut first: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut last: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
-    if !unsafe { sift_colk_segment_bound(seg, false, &mut first) }
-        || !unsafe { sift_colk_segment_bound(seg, true, &mut last) }
-    {
-        return true;
-    }
-    let c = if hi.is_null() { -1 } else { unsafe { sift_bound_cmp(&last, hi) } };
-    (lo.is_null() || unsafe { sift_bound_cmp(&first, lo) } >= 0)
-        && if ncut <= SIFT_BOUND_COMPS as c_int { c < 0 } else { c <= 0 }
+pub(crate) fn rows_within(seg: Segment<'_>, lo: &SiftBound, hi: Option<&SiftBound>) -> Result<(bool, bool), SiftError> {
+    use crate::maint::maintenance_hooks::segment_bound;
+    let Some(first) = segment_bound(seg, false)? else { return Ok((true, true)) };
+    let Some(last) = segment_bound(seg, true)? else { return Ok((true, true)) };
+    let below = hi.is_none_or(|upper| {
+        let cmp = unsafe { sift_bound_cmp(&last, upper) };
+        if seg.ncut <= SIFT_BOUND_COMPS as c_int { cmp < 0 } else { cmp <= 0 }
+    });
+    Ok((unsafe { sift_bound_cmp(&first, lo) } >= 0, below))
 }
-pub unsafe fn sift_colk_first_unit(ctx: &OrderCtxC, seg: &SiftColSegment, lo: &BoundKeyC) -> u32 {
-    let nsb = segment(seg).nsb;
-    let (leaf0, lo_nul0, lo_k0) = (unsafe { *ctx.leaf }, lo.nul[0], lo.k[0]);
-    unsafe {
-        pg_global::result_out(0u32, |a| {
-            let mut b = nsb;
-            loop {
-                if *a >= b {
-                    break;
-                }
-                let mid = *a + (b - *a) / 2;
-                let z = cseg_zone_rs(seg, leaf0, mid)?;
-                if z.nnull == 0 && (lo_nul0 || z.max < lo_k0) {
-                    *a = mid + 1;
-                } else {
-                    b = mid;
-                }
-            }
-            Ok(())
-        })
-    }
+pub(crate) fn sift_colk_first_unit(leaf: i32, seg: Segment<'_>, lo: &BoundKeyC) -> Result<u32, SiftError> {
+    let unit = sift_host::sort::try_partition_point_u64(0, u64::from(seg.nsb), |mid| {
+        let z = cseg_zone_rs(seg, leaf, mid as u32)?;
+        Ok(z.nnull == 0 && (lo.nul[0] || z.max < lo.k[0]))
+    })?;
+    Ok(unit as u32)
 }
-pub(crate) unsafe fn sift_colk_slice_bounds<'s>(
-    ctx_r: &OrderCtxC,
+pub(crate) fn sift_colk_slice_bounds<'s>(
+    ctx_leaves: &[i32],
     segs: impl Iterator<Item = crate::seg::segment::Segment<'s>> + Clone,
     bk_sl: &mut sift_pg_base::pg::PgVec<'_, BoundKeyC>,
 ) -> Result<(), SiftError> {
     unsafe {
         let units = segs.clone().map(|s| s.units().len()).sum::<usize>();
         bk_sl.reserve(units * F1_SLICE_POINTS)?;
-        let zl = (ctx_r.nleaf.max(0) as usize).min(2);
-        let ctx_leaves = opt_slice(ctx_r.leaf, zl);
         for handle in segs {
             let seg = ptr::from_ref(handle.record()).cast::<SiftColSegment>().cast_mut();
             let (schema, nsb) = (handle.schema(), handle.nsb);
@@ -359,8 +315,8 @@ pub(crate) unsafe fn sift_colk_slice_bounds<'s>(
                     BoundKeyC { k: [i64::MIN; 3], rows: (rows / F1_SLICE_POINTS as u32).max(1), ..Default::default() };
                 let mut b = base;
                 let mut hi = [0i64; 2];
-                for (t, &col_idx) in ctx_leaves.iter().enumerate() {
-                    let z = cseg_zone_rs(&*seg, col_idx, u)?;
+                for (t, &col_idx) in ctx_leaves.iter().take(2).enumerate() {
+                    let z = cseg_zone_rs(handle, col_idx, u)?;
                     b.nul[t] = z.nnull >= z.nvals;
                     if !b.nul[t] {
                         let mut ka = pg_leaf!(InspectRuntime; n0: 17, p0: ptr::from_ref(schema).cast_mut(), n1: col_idx as u32, i1: z.min);
@@ -385,7 +341,7 @@ pub(crate) unsafe fn sift_colk_slice_bounds<'s>(
                 let b_k0 = b.k[0];
                 bk_sl.push(b)?;
                 for q in 1..F1_SLICE_POINTS {
-                    let t = usize::from(zl > 1 && !nul1 && b_k0 == hi[0]);
+                    let t = usize::from(ctx_leaves.len() > 1 && !nul1 && b_k0 == hi[0]);
                     let from = if t == 1 { lo1 } else { b_k0 };
                     let mut p = base;
                     p.k[0] = b_k0;
@@ -401,29 +357,26 @@ pub(crate) unsafe fn sift_colk_slice_bounds<'s>(
         Ok(())
     }
 }
-pub unsafe fn sift_colk_unit_head(ctx: &OrderCtxC, seg: &SiftColSegment, u: u32, bk: &mut BoundKeyC) {
-    let schema = segment(seg).schema();
-    let zl = (ctx.nleaf.max(0) as usize).min(2);
-    let ctx_leaves = unsafe { opt_slice(ctx.leaf, zl) };
-    *bk = BoundKeyC { k: [i64::MIN; 3], nul: [false; 3], has_tid: false, tid: 0, rows: 0 };
+pub(crate) fn sift_colk_unit_head(ctx_leaves: &[i32], seg: Segment<'_>, u: u32) -> Result<BoundKeyC, SiftError> {
+    let schema = seg.schema();
+    let mut bk = BoundKeyC { k: [i64::MIN; 3], ..Default::default() };
     unsafe {
-        pg_global::result(|| {
-            for (t, &col_idx) in ctx_leaves.iter().enumerate() {
-                let z = cseg_zone_rs(seg, col_idx, u)?;
-                let mut ka = pg_leaf!(InspectRuntime; n0: 17, p0: ptr::from_ref(schema).cast_mut(), n1: col_idx as u32, i1: z.min);
-                ka.read();
-                let bounded = ka.n2 as u8 != SIFT_COLS_STR
-                    && (z.flags & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE | SIFT_COLZ_NAN)) == 0;
-                if !bounded {
-                    break;
-                }
-                let is_nul = z.nnull >= z.nvals;
-                bk.nul[t] = is_nul;
-                bk.k[t] = if is_nul { 0 } else { ka.i0 };
+        for (t, &col_idx) in ctx_leaves.iter().take(2).enumerate() {
+            let z = cseg_zone_rs(seg, col_idx, u)?;
+            let mut ka =
+                pg_leaf!(InspectRuntime; n0: 17, p0: ptr::from_ref(schema).cast_mut(), n1: col_idx as u32, i1: z.min);
+            ka.read();
+            let bounded = ka.n2 as u8 != SIFT_COLS_STR
+                && (z.flags & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE | SIFT_COLZ_NAN)) == 0;
+            if !bounded {
+                break;
             }
-            Ok(())
-        });
+            let is_nul = z.nnull >= z.nvals;
+            bk.nul[t] = is_nul;
+            bk.k[t] = if is_nul { 0 } else { ka.i0 };
+        }
     }
+    Ok(bk)
 }
 pub fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
     unsafe {
@@ -487,40 +440,50 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
             if !relid_is_sift_table_op(relid)? {
                 return Ok(());
             }
-            let p1 = pg_leaf!(StoreCatalog; n0: 20, n1: relid, i0: STORE_ACCESS_SHARE_LOCK).try_run()?.p1;
-            let ma = pg_leaf!(StoreCatalog; n0: 22, p0: p1).try_run();
-            let _ = pg_leaf!(StoreCatalog; n0: 21, p0: p1, i0: STORE_NO_LOCK).try_call();
-            *owns = ma?.n1 == u32::from(SIFT_FORMAT_MAJOR);
+            let heap = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+            *owns = pg_leaf!(StoreCatalog; n0: 22, p0: heap.as_ptr()).try_run()?.n1 == u32::from(SIFT_FORMAT_MAJOR);
             Ok(())
         })
+    }
+}
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, TableRel};
+pub(crate) struct ReaderRelations {
+    pub(crate) heap: OpenRel<TableRel>,
+    index: Option<OpenRel<IndexRel>>,
+}
+impl ReaderRelations {
+    pub(crate) fn open(oid: u32, table: bool) -> Result<Self, SiftError> {
+        let index =
+            if table { None } else { Some(OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?.locked_to_commit()) };
+        let heap_oid = index.as_ref().map_or(oid, |i| rel_info(i).indrelid);
+        let heap = OpenRel::<TableRel>::open(heap_oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        Ok(Self { heap, index })
+    }
+    pub(crate) fn relation(&self) -> &sift_abi::HostRel {
+        match &self.index {
+            Some(index) => index,
+            None => &self.heap,
+        }
+    }
+    pub(crate) fn into_raw(self) -> SiftF1RelC {
+        let heap = self.heap.into_raw();
+        SiftF1RelC { rel: self.index.map_or(heap, OpenRel::into_raw), heap }
     }
 }
 pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
     unsafe {
         pg_global::result_out(SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() }, |r| {
-            let oa = pg_leaf!(StoreCatalog; n0: if is_table { 20 } else { 12 }, n1: relid, n2: relid, i0: STORE_ACCESS_SHARE_LOCK)
-                    .try_run()?;
-            r.rel = oa.p1.cast();
-            r.heap = if is_table {
-                r.rel
-            } else {
-                pg_leaf!(StoreCatalog; n0: 20, n1: rel_info(&*r.rel).indrelid, i0: STORE_ACCESS_SHARE_LOCK)
-                    .try_run()?
-                    .p1
-                    .cast()
-            };
+            *r = ReaderRelations::open(relid, is_table)?.into_raw();
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
     unsafe {
-        let rr = *r;
-        pg_global::result(|| {
-            if rr.heap != rr.rel {
-                let _ = pg_leaf!(StoreCatalog; n0: 21, p0: rr.heap, i0: STORE_NO_LOCK).try_call();
-            }
-            pg_leaf!(StoreCatalog; n0: 21, p0: rr.rel, i0: STORE_NO_LOCK).try_call()
-        });
+        let pair = *r;
+        if pair.heap != pair.rel {
+            drop(OpenRel::from_open(pair.heap));
+        }
+        drop(OpenRel::from_open(pair.rel));
     }
 }

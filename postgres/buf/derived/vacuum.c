@@ -76,15 +76,9 @@
 #include "postgres/callbacks/buf.h"
 extern const struct {
 	void (*sift_conn_probe_codec)(SiftConnProbe *p, SiftKeyMap *km);
-	void (*sift_conn_pred_begin)(SiftConnPred *pr, Oid btree);
-	bool (*sift_conn_pred_test)(const SiftConnPred *pr, TupleTableSlot *slot);
-	void (*sift_conn_pred_end)(SiftConnPred *pr);
 	void (*sift_conn_probe_keys)(SiftConnProbe *p, SiftConnProbeScan *s, const int64 *keys, uint32 n, SiftConnProbeFn each, void *arg);
 } sift_fn_tbl_21_pg_fill;
 #define sift_conn_probe_codec (sift_fn_tbl_21_pg_fill.sift_conn_probe_codec)
-#define sift_conn_pred_begin (sift_fn_tbl_21_pg_fill.sift_conn_pred_begin)
-#define sift_conn_pred_test (sift_fn_tbl_21_pg_fill.sift_conn_pred_test)
-#define sift_conn_pred_end (sift_fn_tbl_21_pg_fill.sift_conn_pred_end)
 #define sift_conn_probe_keys (sift_fn_tbl_21_pg_fill.sift_conn_probe_keys)
 static inline bool sift_col_def_datum_ok(const SiftColDef *d, int nleaves) {
 	if (d->lane != 0 || d->kind != SIFT_COLK_SCALAR || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_NOIMAGE)) || d->path[0] != '\0' || nleaves < sift_col_def_value_lanes(d))
@@ -551,6 +545,19 @@ PG_LEAF(SiftStatus sift_f2s_pg_f2s_pred_with_nonnull(int64 i0, int64 i1, void *p
 		(*out_u1) = predicate_implied_by(ap, bp, false) && predicate_implied_by(bp, ap, false);
 		list_free_deep(ap);
 		list_free_deep(bp);)
+static void conn_pred_begin(SiftConnPred *pred, Oid btree)
+{
+	*pred = (SiftConnPred){0};
+	if (!OidIsValid(btree))
+		return;
+	Relation idx = index_open(btree, AccessShareLock);
+	IndexInfo *ii = BuildIndexInfo(idx);
+	if (ii->ii_Predicate != NIL) {
+		pred->estate = CreateExecutorState();
+		pred->qual = ExecPrepareQual(ii->ii_Predicate, pred->estate);
+	}
+	index_close(idx, NoLock);
+}
 PG_LEAF(SiftStatus sift_f2s_pg_conn_probe_begin_on(int64 i0, void *p0, void *p1, void *p2, void *p3, void *p4,
 												   void *p5, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error),
 		SiftConnProbe *pr = sift_conn_probe_begin_on(CurrentMemoryContext, (Relation) p0, (Oid) u1, (AttrNumber) i0,
@@ -558,12 +565,23 @@ PG_LEAF(SiftStatus sift_f2s_pg_conn_probe_begin_on(int64 i0, void *p0, void *p1,
 		SiftConnProbeScan sc;
 		if (p2 != NULL)
 			sift_conn_probe_codec(pr, (SiftKeyMap *) p2);
-		sift_conn_pred_begin((SiftConnPred *) p3, (Oid) u2);
+		SiftConnPred *pred = p3;
+		conn_pred_begin(pred, (Oid) u2);
 		sift_conn_probe_open(pr, &sc);
 		sift_conn_probe_keys(pr, &sc, (const int64 *) p4, (uint32) u3, w5b_journal_row, p5);
 		sift_conn_probe_close(&sc);
-		sift_conn_pred_end((SiftConnPred *) p3);)
-PG_LEAF(SiftStatus sift_f2s_pg_conn_pred_test(void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_conn_pred_test((SiftConnPred *) p0, (TupleTableSlot *) p1);)
+		if (pred->estate != NULL)
+			FreeExecutorState(pred->estate);
+		*pred = (SiftConnPred){0};)
+PG_LEAF(SiftStatus sift_f2s_pg_conn_pred_test(void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error),
+		SiftConnPred *pred = p0;
+		if (pred->qual == NULL)
+			*out_u1 = 1;
+		else {
+			ExprContext *ctx = GetPerTupleExprContext(pred->estate);
+			ctx->ecxt_scantuple = p1;
+			*out_u1 = ExecQual(pred->qual, ctx);
+		})
 PG_LEAF(SiftStatus sift_f2s_pg_slot_getattr(int64 i0, int64 i1, void *p0, uint64 *out_u1, uint64 *out_u2,
 											uint64 *out_u3, uint64 *out_u4, uint64 *out_u5, SiftErrBuf *error),
 		TupleTableSlot *sl = (TupleTableSlot *) p0;

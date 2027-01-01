@@ -49,7 +49,7 @@ impl F1Table<'_> {
         chain: bool,
         sync: bool,
     ) -> Result<(bool, bool), SiftError> {
-        predicate_lock(self.rel(), ptr::from_ref(snap).cast_mut())?;
+        predicate_lock(self.host().as_ptr(), ptr::from_ref(snap).cast_mut())?;
         let sync = sync && matches!(xact::kind(snap), SnapshotType::SNAPSHOT_DIRTY | SnapshotType::SNAPSHOT_SELF);
         run_fetch_visible(tid_key(tid), chain, |key, chain| {
             if sync {

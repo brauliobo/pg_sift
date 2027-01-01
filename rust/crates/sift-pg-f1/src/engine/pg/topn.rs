@@ -3,15 +3,14 @@ use crate::common::key_to_tid;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::engine::pg::gorder::{
-    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, HeapRowSlot, RowReader, SIFT_CORDER_MAX_ROWS, SiftF1GOrdKeepC,
-    SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID, WalkShape, Winners, btree_strategy,
-    gord_answered, int_key_type, walk_shape_init,
+    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, HeapRowSlot, RowReader, SIFT_CORDER_MAX_ROWS, SiftRowsKeepC, TAG_CONST,
+    TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID, WalkShape, Winners, btree_strategy, gord_answered, int_key_type,
+    walk_shape_init,
 };
 use crate::engine::pg::gorder_op::{OrderScan, OrderSource, rows_shape};
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::rel_meta_info;
 use crate::store_run::indexed_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -24,11 +23,11 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, TableRel};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgMemCtx, RelFields, TableRel};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
-unsafe fn pinned_leaf(lay: &SiftSrcLayoutC, q: PgRef<'_, Node>) -> Result<c_int, SiftError> {
+fn pinned_leaf(lay: &SiftSrcLayoutC, q: PgRef<'_, Node>) -> Result<c_int, SiftError> {
     let qi = pg::inspect_node(Some(q)).unwrap_or_default();
     if qi.0 != TAG_OPER_EXPR || qi.args().len() != 2 {
         return Ok(-1);
@@ -149,11 +148,12 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
 pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
     unsafe {
         pg_global::result(|| {
-            let k = &*(&*keep).state.cast::<SiftF1GOrdKeepC>();
-            if !k.reader.is_null() {
-                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: k.reader).try_run()?;
+            let k = (*keep).state.take().ok_or_else(|| SiftError::invariant("missing ordered scan state"))?;
+            let k = k.as_ref();
+            if let Some(reader) = k.reader {
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader.as_ptr()).try_run()?;
             }
-            let _ = crate::pg::mcxt::host_mcxt_delete(k.cx);
+            crate::pg::mcxt::host_mcxt_delete(k.cx.as_ptr())?;
             Ok(())
         });
     }
@@ -184,15 +184,15 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
     walked
 }
 /* ---- Top-N source (`order_topn_open`) ---- */
-struct TopNSrc {
-    cx: *mut HostMemCtx,
-    heap: OpenRel<TableRel>,
+struct TopNSrc<'a> {
     /// The type and the heap column of each key.
     keys: Vec<(u32, i16)>,
     winners: Winners,
     fetched: u64,
-    reader: RowReader,
+    reader: RowReader<'a>,
     slot: HeapRowSlot,
+    _heap: OpenRel<TableRel>,
+    _cx: PgMemCtx<'a>,
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
@@ -210,12 +210,12 @@ unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok:
     }
 }
 unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
-    unsafe { (&*src.cast::<TopNSrc>()).fetched }
+    unsafe { (&*src.cast::<TopNSrc<'_>>()).fetched }
 }
 unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *const c_void) {
     unsafe {
         pg_global::result(|| {
-            let s = &*src.cast::<TopNSrc>();
+            let s = &*src.cast::<TopNSrc<'_>>();
             for (tid, values, nulls) in s.winners.rows(s.keys.len()) {
                 let mut row = CSiftTopNWinRow { tid, ..CSiftTopNWinRow::default() };
                 for (j, (&value, &null)) in values.iter().zip(nulls).enumerate() {
@@ -241,7 +241,7 @@ unsafe extern "C" fn topn_fetch_tramp(
     let mut out = false;
     unsafe {
         pg_global::result(|| {
-            let s = &mut *src.cast::<TopNSrc>();
+            let s = &mut *src.cast::<TopNSrc<'_>>();
             let w = &*w;
             let (n, mut keyed) = (n as usize, 0usize);
             let att_sl = opt_slice(attnos, n);
@@ -275,18 +275,7 @@ unsafe extern "C" fn topn_fetch_tramp(
     out
 }
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
-    unsafe {
-        pg_global::result(|| {
-            let Some(s) = sift_pg_base::guard::take_raw_box(src.cast::<TopNSrc>()) else {
-                return Ok(());
-            };
-            let TopNSrc { cx, heap, reader, slot, .. } = *s;
-            drop((reader, slot));
-            drop(heap);
-            let _ = crate::pg::mcxt::host_mcxt_delete(cx);
-            Ok(())
-        });
-    }
+    drop(unsafe { sift_pg_base::guard::take_raw_box(src.cast::<TopNSrc<'_>>()) });
 }
 pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -315,25 +304,28 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: estate).try_run()?;
             let qcx: *mut HostMemCtx = res_es.p1.cast();
             let snap = res_es.p2.cast::<HostSnap>().as_ref();
-            let cx = crate::root::pg_callbacks::mcxt_create_mem(sift_pg_base::pg::context(qcx), c"sift f1 topn")?;
+            let cx = PgMemCtx::growing(sift_pg_base::pg::context(qcx), c"sift f1 topn")?;
             let index = OpenRel::<IndexRel>::open(spec.indexoid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-            let im = rel_meta_info(&index)?;
-            let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-            let gw_res = sift_rs_f1_gwalk_exec(sift_pg_base::pg::context(cx), &sh, &heap, &index, snap, None);
-            let Ok((true, winners)) = gw_res else {
-                drop(heap);
-                drop(index);
-                let _ = crate::pg::mcxt::host_mcxt_delete(cx);
-                gw_res?;
-                ok = false;
+            let oid = index.indexed_table().ok_or_else(|| SiftError::invariant("index has no table"))?;
+            let heap = OpenRel::<TableRel>::open(oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+            let (answered, winners) = sift_rs_f1_gwalk_exec(cx.mcxt(), &sh, &heap, &index, snap, None)?;
+            if !answered {
                 return Ok(());
-            };
+            }
             gord_answered(true);
-            let indkey = opt_slice(im.indkey, im.natts as usize);
-            let keys = sh.keys.iter().map(|key| (key.typid, indkey[(key.attno - 1) as usize])).collect();
+            let keys = sh
+                .keys
+                .iter()
+                .map(|key| {
+                    let att = index
+                        .index_attno((key.attno - 1) as usize)
+                        .ok_or_else(|| SiftError::invariant("missing order key"))?;
+                    Ok((key.typid, att))
+                })
+                .collect::<Result<Vec<_>, SiftError>>()?;
             let (skipped, fetched) = (winners.skipped, winners.fetched);
             let (reader, slot) = (RowReader::open(&heap, snap)?, HeapRowSlot::for_table(&heap)?);
-            let s = Box::new(TopNSrc { cx, heap, keys, winners, fetched, reader, slot });
+            let s = Box::new(TopNSrc { _cx: cx, _heap: heap, keys, winners, fetched, reader, slot });
             drop(index);
             let raw = Box::into_raw(s);
             *dst = CSiftAggTopNSource {

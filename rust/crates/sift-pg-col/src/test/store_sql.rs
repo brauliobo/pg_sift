@@ -17,7 +17,7 @@ use crate::test::shred::{
 use crate::test::store;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -27,26 +27,15 @@ use std::ffi::CString;
 pub(super) const TEST_NOWBUF: i64 = 1;
 pub(super) use crate::abi::consts::ACCESS_SHARE;
 pub(super) const ROW_EXCL: i64 = 3;
-unsafe extern "C" {
-    fn sift_cpg_f1t_rows_within(
-        seg: *mut crate::host::types::SiftColSegmentC,
-        lo: *const sift_col_am::range::SiftBound,
-        hi: *const sift_col_am::range::SiftBound,
-        ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+
 pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_void, SiftError> {
     crate::test::scope::open_col(oid, lock as c_int, am_check)
 }
-pub(super) fn f1t_dir_read(index: &HostRel) -> Result<(*mut c_void, *const c_void, c_int, u32), SiftError> {
-    let (snap, segs, count, version, _meta) = host_out(
-        (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut()),
-        |(snap, segs, count, version, meta), eb| unsafe {
-            crate::pg_prim::sift_cpg_dir_read(index, snap, segs, count, version, meta, eb)
-        },
-    )?;
-    Ok((snap.cast(), segs.cast(), count, version as u32))
+impl crate::ks::KeyDirectory {
+    pub(super) fn write_buffer_entries(&self) -> &[crate::host::types::SiftSegEntryC] {
+        let segs = self.segments();
+        unsafe { sift_pg_base::guard::opt_slice(segs.as_ptr().cast(), segs.len()) }
+    }
 }
 pub(super) use crate::test::misc::cstr_arg as f1t_cstr;
 pub(super) use crate::test::misc::res_row as f1t_result_row;
@@ -76,19 +65,17 @@ pub(super) fn run_seg_srf(
                     return Ok(());
                 }
             }
-            let (_snap, segs, nsegs, _) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
+            let dir = crate::ks::KeyDirectory::read(&*index.cast(), false)?;
             let mcxt = sift_cpg_mcxt_current();
             sift_rs_test_seg_inspect(
                 which,
-                rsi.cast(),
+                &mut *rsi.cast(),
                 &*index.cast(),
                 &*mcxt,
-                segs.cast(),
-                nsegs,
+                dir.segments(),
                 leaf,
                 arg_i64,
-                text.as_ptr().cast(),
-                text.len() as u32,
+                text,
                 op_code,
             )
         })();
@@ -138,25 +125,17 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
         let index = f1t_open_col(oid, ACCESS_SHARE, 0)?;
         let (mut items, mut damaged, mut refused, mut unnoticed) = (0i64, 0i64, 0i64, 0i64);
         let work = (|| -> Result<(), SiftError> {
-            let (_snap, segs, nsegs, _) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
+            let dir = crate::ks::KeyDirectory::read(&*index.cast(), false)?;
             let masks: [u8; 2] = [0x01, 0x80];
-            for i in 0..nsegs {
-                let entry = segs.cast::<crate::host::types::agg::SiftSegEntry>().add(i as usize);
-                if (*entry).kind != sift_abi::format::SIFT_SEG_IMMUTABLE {
+            for segment in dir.segments() {
+                if segment.kind != sift_abi::format::SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let mut seg = ptr::null_mut();
-                host_result!(crate::host::f1::sift_rs_cseg_open(
-                    &*index.cast(),
-                    entry.cast_mut(),
-                    &*sift_cpg_mcxt_current(),
-                    &mut seg
-                ))?;
-                let entry = entry as *mut _;
+                let mut entry = crate::host::types::agg::SiftSegEntry::from(*segment);
                 let (mut off, mut len, mut used, mut has) = (0u64, 0u64, ptr::null_mut::<u8>(), false);
-                let sr = sift_rs_test_seg_span(which, seg, &mut off, &mut len, &mut used, &mut has);
-                let cr = host_result!(crate::host::f1::sift_rs_cseg_close(seg));
-                sr.and(cr)?;
+                crate::host::f1::with_test_segment(&*index.cast(), &entry, &*sift_cpg_mcxt_current(), &mut |seg| {
+                    sift_rs_test_seg_span(which, ptr::from_ref(seg).cast_mut(), &mut off, &mut len, &mut used, &mut has)
+                })?;
                 if !has {
                     continue;
                 }
@@ -171,7 +150,7 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
                         let fc_res = host_out(Default::default(), |fc_res, eb| {
                             testing::sift_cm_test_flip_refused(
                                 index,
-                                entry,
+                                ptr::from_mut(&mut entry).cast(),
                                 off + b,
                                 u64::from(m),
                                 which == 0,
@@ -542,7 +521,6 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         &*mcxt,
                         sift_pg_base::guard::opt_slice(pc_p3.cast(), nsegs),
                         parts,
-                        sift_cpg_f1t_rows_within,
                     )
                 })();
                 index_close(index.cast(), ACCESS_SHARE as c_int);

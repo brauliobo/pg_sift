@@ -204,7 +204,6 @@ pub struct SiftSrcUnitC {
     pub sb: u32,
     pub nrow: c_int,
     pub nsu: u32,
-    pub priv_ptr: *mut c_void,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -217,7 +216,7 @@ pub struct SiftSrcZoneC {
 }
 sift_pg_base::from_zeros!(SiftSrcUnitC, SiftSrcZoneC);
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcUnitAggC {
     pub nvals: i64,
     pub nnull: i64,
@@ -251,7 +250,7 @@ impl Default for SiftSrcPresenceC {
     }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcHistC {
     pub ngroups: u32,
     pub has_null: bool,
@@ -269,7 +268,7 @@ pub struct SiftSrcHistC {
 }
 sift_pg_base::from_zeros!(SiftSrcHistC);
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcRollupC {
     pub ntuples: u32,
     pub ndims: c_int,

@@ -539,7 +539,6 @@ SiftStatus sift_sc_implied(Relation index, List *pred, bool *implied, SiftErrBuf
 		List *jp = RelationGetIndexPredicate(index);
 		*implied = jp == NIL || predicate_implied_by(jp, pred, false);
 	); }
-SiftStatus sift_sc_tagatt(Relation index, AttrNumber *att, SiftErrBuf *eb) { CF_TRY(eb, *att = sift_conn_journal_tagatt(index)); }
 #ifdef SIFT_TESTING
 SiftStatus sift_sc_wait_lock(SiftErrBuf *eb) { CF_TRY(eb, sift_test_phase_wait(SIFT_TEST_PHASE_COL_JOURNAL_LOCK)); }
 #endif

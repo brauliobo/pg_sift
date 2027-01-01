@@ -2,7 +2,6 @@
 #define SIFT_COL_H
 extern void (*const sift_vtbl_core_host[])(void);
 extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_table_host[])(void);
 #include "core/sift.h"
 #include "col/hll.h"
@@ -25,17 +24,6 @@ struct SiftCGOrdCuts;
 #define SIFT_COL_DICT_MAX_ENTRY	255			/* a longer string is never a dictionary entry of a segment: its unit stores the strings inline */
 #define SIFT_COL_DICT_MAX_BYTES	(64 << 20)	/* bytes of one segment dictionary: a unit that would exceed it stores its strings inline */
 #define SIFT_COL_UNIT_MAX_ROWS	(SIFT_SB_PAGES * MaxHeapTuplesPerPage)
-typedef struct SiftCPaggCol
-{
-	const int64 *key;
-	const uint64 *nulls;
-	const uint64 *ovf;
-	uint32		n;
-	bool		ready;					/* key is usable: false for a STR leaf stored inline and for a leaf that was not decoded */
-	bool		ranged;					/* the caller knows the zone: lo and hi bound the keys of the rows that are not NULL (false: not known) */
-	int64		lo,
-				hi;
-} SiftCPaggCol;
 typedef enum SiftColKind
 {
 	SIFT_COLK_SCALAR = 1,
@@ -406,8 +394,6 @@ typedef struct SiftColUnit
 	void	   *priv;
 } SiftColUnit;
 extern bool sift_col_key_range(Relation index, const SiftColPred *preds, int npreds, SiftKeyRange *out);
-typedef bool (*SiftColLeafKeys) (int leaf, const void *arg, int64 *lo, int64 *hi, bool *null);
-extern bool sift_col_key_range_by(Relation index, SiftColLeafKeys leaf_keys, const void *arg, SiftKeyRange *out);
 extern bool sift_col_rescan(SiftColSource *src);
 /*
  * The one hook between the engine and the table it indexes: which rows of a unit are visible. The index glue installs the
@@ -832,5 +818,4 @@ sift_ident_take(const char **pp, const char *stops)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return res;
 }
-#define sift_cpagg_leaf_list ((const char *(*)(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf, bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad)) sift_vtbl_f1_host[6])
 #endif							/* SIFT_COL_H */

@@ -18,7 +18,7 @@ use crate::col::gorder::read::{
 };
 use crate::col::gorder::seek::{SiftCGOrdGrpC, encode_grp_pack_vec};
 use crate::host_helpers::{host_limit, si_append};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::varint::put_varint;
 use sift_abi::{HostBufFile, HostMemCtx};
@@ -37,7 +37,7 @@ pub struct SiftEntC {
     pub key: i64,
     pub code: u64,
 }
-pub type SiftEntSrcReadFn = unsafe fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> Result<u32, SiftError>;
+type ReadEntries<'a> = &'a mut dyn FnMut(&mut [SiftEntC]) -> Result<u32, SiftError>;
 /// C-ABI mirror of `SiftBlob` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -103,10 +103,9 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
         pv
     }
 }
-struct BlockBuildSource {
+struct BlockBuildSource<'a> {
     ent: Option<Vec<OrdEnt>>,
-    src: *mut u8,
-    read_fn: Option<SiftEntSrcReadFn>,
+    read_fn: Option<ReadEntries<'a>>,
     nvals: u32,
     nnull: u32,
     gcol: c_int,
@@ -123,11 +122,11 @@ struct BlockBuildMeta<'a> {
     plain: *const SiftCGOrdPlainC,
 }
 unsafe fn build_block(
-    source: BlockBuildSource,
+    source: BlockBuildSource<'_>,
     meta: BlockBuildMeta<'_>,
     mut blob: ptr::NonNull<SiftBlobC>,
 ) -> Result<(), SiftError> {
-    let BlockBuildSource { mut ent, src, read_fn, nvals, nnull, gcol, grouped, dense } = source;
+    let BlockBuildSource { mut ent, mut read_fn, nvals, nnull, gcol, grouped, dense } = source;
     let BlockBuildMeta { collid, strs, strver, head, vtotal, layout, plain } = meta;
     unsafe {
         let compact = !grouped && layout != SIFT_CGORD_L_WHOLE;
@@ -236,8 +235,8 @@ unsafe fn build_block(
                     kv[i] = ev[at as usize + i].key;
                     av[i] = ev[at as usize + i].code as i64;
                 }
-            } else if let Some(rf) = read_fn {
-                rf(src.cast(), es.as_mut_ptr(), m as u32)?;
+            } else if let Some(rf) = &mut read_fn {
+                rf(&mut es[..m])?;
                 for i in 0..m {
                     kv[i] = es[i].key;
                     av[i] = es[i].code as i64;
@@ -353,9 +352,8 @@ unsafe fn build_block(
         Ok(())
     }
 }
-unsafe fn ends_collect(
-    src: *mut u8,
-    read_fn: SiftEntSrcReadFn,
+fn ends_collect(
+    read_fn: ReadEntries<'_>,
     nvals: &mut u32,
     nnull: &mut u32,
     head: &mut u32,
@@ -371,7 +369,7 @@ unsafe fn ends_collect(
     let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
     for at in (0..nv).step_by(SIFT_ESET_BLOCK) {
         let m = SIFT_ESET_BLOCK.min(nv - at);
-        unsafe { read_fn(src.cast(), blk.as_mut_ptr(), m as u32) }?;
+        read_fn(&mut blk[..m])?;
         for i in 0..m {
             if at + i <= k {
                 first[at + i] = blk[i];
@@ -382,7 +380,7 @@ unsafe fn ends_collect(
         }
     }
     if nn > 0 {
-        unsafe { read_fn(src.cast(), nulls.as_mut_ptr(), nn as u32) }?;
+        read_fn(&mut nulls[..nn])?;
     }
     let h = (0..k).rev().find(|&h| first[h].key != first[h + 1].key).map_or(0, |h| h + 1);
     let s = (nv - k..nv).find(|&s| last[s - 1 - l0].key != last[s - l0].key).unwrap_or(nv);
@@ -404,8 +402,6 @@ unsafe fn ends_collect(
 }
 #[derive(Debug)]
 pub struct SiftRsCgordBuildArgs {
-    pub src: *mut u8,
-    pub read_fn: SiftEntSrcReadFn,
     pub nvals: u32,
     pub nnull: u32,
     pub dense: bool,
@@ -414,12 +410,13 @@ pub struct SiftRsCgordBuildArgs {
     pub out: *mut SiftBlobC,
 }
 pub unsafe fn sift_rs_cgord_build(
-    SiftRsCgordBuildArgs { src, read_fn, mut nvals, mut nnull, dense, ends, layout, out }: SiftRsCgordBuildArgs,
+    read_fn: ReadEntries<'_>,
+    SiftRsCgordBuildArgs { mut nvals, mut nnull, dense, ends, layout, out }: SiftRsCgordBuildArgs,
 ) -> Result<(), SiftError> {
     let mut head = 0u32;
     let mut vtotal = 0u32;
     let ent = if ends && nvals > 2 * sift_cgord_ends() {
-        Some(unsafe { ends_collect(src, read_fn, &mut nvals, &mut nnull, &mut head, &mut vtotal) }?)
+        Some(ends_collect(read_fn, &mut nvals, &mut nnull, &mut head, &mut vtotal)?)
     } else {
         None
     };
@@ -434,7 +431,7 @@ pub unsafe fn sift_rs_cgord_build(
             return Ok(());
         };
         build_block(
-            BlockBuildSource { ent, src, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
+            BlockBuildSource { ent, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
             BlockBuildMeta { collid: 0, strs: None, strver: 0, head, vtotal, layout: eff_layout, plain: ptr::null() },
             blob,
         )
@@ -500,16 +497,7 @@ pub unsafe fn sift_cgord_build_grouped(
             return Ok(());
         };
         build_block(
-            BlockBuildSource {
-                ent: Some(ent),
-                src: ptr::null_mut(),
-                read_fn: None,
-                nvals,
-                nnull,
-                gcol,
-                grouped: true,
-                dense,
-            },
+            BlockBuildSource { ent: Some(ent), read_fn: None, nvals, nnull, gcol, grouped: true, dense },
             BlockBuildMeta {
                 collid: 0,
                 strs: None,
@@ -525,8 +513,6 @@ pub unsafe fn sift_cgord_build_grouped(
 }
 #[derive(Debug)]
 pub struct SiftRsCgordBuildTextArgs {
-    pub src: *mut u8,
-    pub read_fn: SiftEntSrcReadFn,
     pub nvals: u32,
     pub nnull: u32,
     pub d: *const SiftCDictC,
@@ -537,18 +523,8 @@ pub struct SiftRsCgordBuildTextArgs {
     pub out: *mut SiftBlobC,
 }
 pub unsafe fn sift_rs_cgord_build_text(
-    SiftRsCgordBuildTextArgs {
-        src,
-        read_fn,
-        nvals,
-        nnull,
-        d,
-        collid,
-        order,
-        dense,
-        perm,
-        out,
-    }: SiftRsCgordBuildTextArgs,
+    read_fn: ReadEntries<'_>,
+    SiftRsCgordBuildTextArgs { nvals, nnull, d, collid, order, dense, perm, out }: SiftRsCgordBuildTextArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(blob) = ptr::NonNull::new(out) else {
@@ -601,7 +577,7 @@ pub unsafe fn sift_rs_cgord_build_text(
         }
         pad8(&mut strs);
         build_block(
-            BlockBuildSource { ent: None, src, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
+            BlockBuildSource { ent: None, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
             BlockBuildMeta {
                 collid,
                 strs: Some(&strs),

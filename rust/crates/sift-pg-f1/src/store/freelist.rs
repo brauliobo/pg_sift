@@ -112,7 +112,7 @@ fn pick_and_take_free(
     let (mut best_blk, mut best_idx, mut best_nblocks, mut best_start, mut best_safexid) =
         (INVALID_BLOCK_NUMBER, None, 0u32, 0u32, 0u64);
     let mut horizon = 0u64;
-    try_freelist_walk(index, metabuf, |blk, exts| {
+    try_freelist_walk(index, metabuf, |blk, _, exts| {
         walk_reusable_extents(
             blk,
             exts,
@@ -187,7 +187,7 @@ pub(crate) fn free_blocks_below_rs(index: &HostRel, metabuf: i32, limit: u32, ne
         return Ok(true);
     }
     let (mut found, mut horizon) = (0u64, 0u64);
-    try_freelist_walk(index, metabuf, |blk, exts| {
+    try_freelist_walk(index, metabuf, |blk, _, exts| {
         walk_reusable_extents(
             blk,
             exts,
@@ -250,7 +250,7 @@ pub(crate) fn prepare_free_rs(
     let mut have = Vec::new();
     let mut room = INVALID_BLOCK_NUMBER;
     let need = coalesced.len();
-    try_freelist_walk(index, metabuf, |blk, exts| {
+    try_freelist_walk(index, metabuf, |blk, _, exts| {
         if room == INVALID_BLOCK_NUMBER && SIFT_FREELIST_CAP.saturating_sub(exts.len()) >= need {
             room = blk;
         }
@@ -282,7 +282,7 @@ pub(crate) struct RsFreeChain {
 }
 pub(crate) fn read_chain_rs(index: &HostRel, metabuf: i32, mut horizon: u64) -> Result<RsFreeChain, SiftError> {
     let mut c = RsFreeChain { ext: Vec::new(), pages: Vec::new(), cleared: 0, newest: 0 };
-    try_freelist_walk(index, metabuf, |blk, exts| {
+    try_freelist_walk(index, metabuf, |blk, _, exts| {
         for &raw in exts {
             let mut e = raw;
             if e.safexid != 0 && reusable(index, e.safexid, &mut horizon)? {

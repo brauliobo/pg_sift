@@ -23,7 +23,7 @@ use crate::test::scope;
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -52,15 +52,7 @@ use crate::abi::consts::{PG_ERROR, SIFT_SEG_WBUF_OPEN};
 use crate::abi::consts::{SIFT_CONN_OK, SIFT_MAINT_LOCK_BLKNO};
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::host::types::SIFT_TOMB_DELETE;
-unsafe extern "C" {
-    fn sift_cpg_f1t_pred_text_cb(
-        rel: u32,
-        pred_p: *mut c_void,
-        isnull: *mut bool,
-        out: *mut usize,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+
 fn read_stamps_arg(fcinfo: &HostCallInfo, more: c_int) -> [SiftConnStampC; SIFT_SCOPE_JOURNALS] {
     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
     let xmin = fcinfo.args().value::<u32>(3);
@@ -135,9 +127,9 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                     let (rows, keys) = (opt_slice(row, entries as usize), opt_slice(kv, entries as usize));
                     sift_rs_test_scope_expand_emit(&mut *rsi.as_ptr(), rows, keys)
                 })();
-                let er = sift_rs_scope_fill_end(f);
+                sift_rs_scope_fill_end(f.as_mut());
                 table_close(rel, NO_LOCK);
-                res.and(er)?;
+                res?;
                 Ok(0)
             }
             2 => {
@@ -166,7 +158,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                     let (legs, n) =
                         sift_rs_scope_legs_find(&*idx.cast::<sift_abi::HostRel>(), fcinfo.args().value::<i32>(1))?;
                     let legs = sift_pg_base::view::slice_i32(legs.as_ptr(), n);
-                    sift_rs_test_scope_legs_emit(&mut *rsi.as_ptr(), legs, sift_cpg_f1t_pred_text_cb)
+                    sift_rs_test_scope_legs_emit(&mut *rsi.as_ptr(), legs)
                 })();
                 index_close(idx.cast(), NO_LOCK);
                 res?;
@@ -194,7 +186,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                     if w == 10 {
                         let mut out = 0usize;
                         sift_rs_test_take_or_gen_tuple(
-                            fcinfo.as_ptr(),
+                            fcinfo,
                             0,
                             st[0].lineage as i64,
                             0,
@@ -296,7 +288,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                     let (paid, half) = sift_rs_scope_refresh_balance(&st)?;
                     drop(st);
                     let mut out = 0usize;
-                    sift_rs_test_take_or_gen_tuple(fcinfo.as_ptr(), 1, paid as i64, 0, 0, half, false, 0, &mut out)?;
+                    sift_rs_test_take_or_gen_tuple(fcinfo, 1, paid as i64, 0, 0, half, false, 0, &mut out)?;
                     Ok(out)
                 })();
                 index_close(idx.cast(), ACCESS_SHARE_I);
@@ -336,7 +328,8 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             3 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
                 let r = (|| -> Result<usize, SiftError> {
-                    let log = sift_rs_col_log(&*idx.cast(), true)?;
+                    let log =
+                        sift_rs_col_log(&*idx.cast(), true)?.map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
                     let (_, _, _, _, meta) = dir_read_all(&*idx.cast::<sift_abi::HostRel>())?;
                     if log.is_null() {
                         return Ok(0);
@@ -356,7 +349,8 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             5 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
                 let r = (|| -> Result<(), SiftError> {
-                    let log = sift_rs_col_log(&*idx.cast(), true)?;
+                    let log =
+                        sift_rs_col_log(&*idx.cast(), true)?.map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
                     if log.is_null() {
                         let name = (*idx.cast::<sift_abi::HostRel>()).name();
                         let msg = format!("index \"{name}\" has no tombstone log\0");

@@ -134,7 +134,7 @@ pub(crate) unsafe fn colw_ovf_rows_impl(
             return Ok(());
         }
         let mut v = SiftColVecC::default();
-        host_result!(sift_rs_col_read(unit, col, ptr::null(), &mut v))?;
+        sift_rs_col_read(unit, col, None, &mut v)?;
         if !v.ovf.is_null() {
             for ((d, &sb), &ov) in out.iter_mut().zip(opt_slice(sel.bits, nw)).zip(opt_slice(v.ovf, nw)) {
                 *d = sb & ov;

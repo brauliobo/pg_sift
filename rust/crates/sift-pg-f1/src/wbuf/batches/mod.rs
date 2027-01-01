@@ -1,4 +1,4 @@
-use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc, pg_realloc};
+use crate::common::err_from_buf;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
@@ -26,6 +26,7 @@ use sift_abi::xid::{xid_follows, xid_follows_or_equals};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::free_opt;
+use sift_pg_base::pg::PgVec;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
@@ -36,42 +37,34 @@ const WRITTEN_SLOTS: usize = 4;
 #[cfg(feature = "host-pg")]
 use crate::leaf::write_buffer_hooks::written_ring_slot;
 #[derive(Copy, Clone)]
-struct Held {
+struct Held<'a> {
     key: u64,
     tid: CItemPointerData,
     seq: u32,
-    len: u32,
     xmin: u32,
     xst: u8,
-    payload: *const u8,
+    payload: &'a [u8],
 }
-struct Fresh {
-    _arena: Option<PgMemCtx<'static>>,
+struct Fresh<'a> {
     bytes: usize,
-    held: Vec<Held>,
+    held: Vec<Held<'a>>,
 }
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct PageStampC {
+struct PageStamp<'a> {
     blk: u32,
     lsn: u64,
     used: usize,
-    dead: u32,
-    dpos: *mut u32,
+    dpos: PgVec<'a, u32>,
 }
-#[repr(C)]
-struct StampListC {
+struct StampList<'a> {
     hs: usize,
-    cx: *mut HostMemCtx,
-    p: *mut PageStampC,
-    n: c_int,
-    cap: c_int,
+    cx: McxtRef<'a>,
+    pages: PgVec<'a, PageStamp<'a>>,
     stale: bool,
 }
-#[repr(C)]
-struct BatchSetC {
-    cx: *mut HostMemCtx,
-    schema: *const SiftColSchema,
+type Batches = Vec<NonNull<SiftColBatchC>>;
+struct BatchSet<'a> {
+    cx: McxtRef<'a>,
+    schema: NonNull<SiftColSchema>,
     schema_hash: u32,
     db: u32,
     rel: u32,
@@ -80,10 +73,8 @@ struct BatchSetC {
     fills: u32,
     dirver: u32,
     lane: [WbufLaneC; SIFT_LANES],
-    stamp: [StampListC; SIFT_LANES],
-    n: c_int,
-    cap: c_int,
-    b: *mut *mut SiftColBatchC,
+    stamp: [StampList<'a>; SIFT_LANES],
+    batches: PgVec<'a, NonNull<SiftColBatchC>>,
     refs: c_int,
     kept: bool,
     dups: bool,
@@ -95,7 +86,34 @@ struct BatchSetC {
     nopen: c_int,
     xbad: bool,
 }
-sift_pg_base::from_zeros!(BatchSetC);
+impl<'a> BatchSet<'a> {
+    fn new(cx: McxtRef<'a>, schema: &SiftColSchema) -> Self {
+        Self {
+            cx,
+            schema: NonNull::from(schema),
+            schema_hash: schema.hash,
+            db: 0,
+            rel: 0,
+            seg_gen: 0,
+            serial: 0,
+            fills: 0,
+            dirver: 0,
+            lane: [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES],
+            stamp: core::array::from_fn(|_| StampList { hs: 0, cx, pages: PgVec::new_in(cx), stale: false }),
+            batches: PgVec::new_in(cx),
+            refs: 0,
+            kept: false,
+            dups: false,
+            used: 0,
+            recbytes: 0,
+            xtop: 0,
+            xlast: 0,
+            xopen: [0; SET_XOPEN],
+            nopen: 0,
+            xbad: false,
+        }
+    }
+}
 #[derive(Copy, Clone, Default)]
 struct KeyReads {
     db: u32,
@@ -119,8 +137,8 @@ pub(crate) struct KeyRead {
     decoded: u64,
 }
 struct BatchesCache {
-    sets_cxt: *mut HostMemCtx,
-    sets: [Option<NonNull<BatchSetC>>; BATCH_SETS],
+    sets_cxt: Option<sift_pg_base::pg::McxtRef<'static>>,
+    sets: [Option<NonNull<BatchSet<'static>>>; BATCH_SETS],
     serial: u64,
     last_set: SiftWbufSetStatsC,
     key_reads: [KeyReads; KEY_READS],
@@ -132,7 +150,7 @@ struct BatchesCache {
 impl Default for BatchesCache {
     fn default() -> Self {
         Self {
-            sets_cxt: ptr::null_mut(),
+            sets_cxt: None,
             sets: [None; BATCH_SETS],
             serial: 0,
             last_set: SiftWbufSetStatsC::default(),
@@ -175,83 +193,47 @@ pub(crate) fn wbuf_note_written_impl(index: &HostRel, seg_gen: u64) {
         c.written[slot] = w;
     });
 }
-fn stamp_same(index: &HostRel, hs: usize, page: &PageBytes, st: &PageStampC) -> Result<bool, SiftError> {
+fn stamp_same(index: &HostRel, hs: usize, page: &PageBytes, st: &PageStamp<'_>) -> Result<bool, SiftError> {
     if unsafe { page_lsn(page) == st.lsn && rel_needs_wal(index) } {
         return Ok(true);
     }
-    Ok(wbuf_page_dead_list_impl(hs, page, 0, st.used, None)? == st.dead)
+    Ok(wbuf_page_dead_list_impl(hs, page, 0, st.used, None)? as usize == st.dpos.len())
 }
-fn stamp_dead(
-    sl: &StampListC,
-    st: &mut PageStampC,
+fn stamp_on_page(
+    index: &HostRel,
+    sl: &mut StampList<'_>,
+    blk: u32,
     page: &PageBytes,
-    from: usize,
-    upto: usize,
+    used: usize,
 ) -> Result<(), SiftError> {
-    let n = wbuf_page_dead_list_impl(sl.hs, page, from, upto, None)?;
-    if n == 0 {
-        return Ok(());
-    }
-    let total = (st.dead + n) as usize;
-    let bytes = total * size_of::<u32>();
-    let mut keys = vec![0u64; n as usize];
-    let dst = unsafe {
-        st.dpos = if st.dpos.is_null() {
-            pg_alloc(sl.cx.as_ref(), bytes, 8, false)?.cast()
-        } else {
-            pg_realloc(st.dpos.cast(), bytes)?.cast()
-        };
-        crate::guard::opt_slice_mut(st.dpos.add(st.dead as usize), n as usize)
+    let lsn = unsafe { page_lsn(page) };
+    let st = if let Some(last) = sl.pages.last_mut().filter(|last| last.blk == blk) {
+        sl.stale |= !stamp_same(index, sl.hs, page, last)?;
+        last
+    } else {
+        let i = sl.pages.len();
+        sl.pages.push(PageStamp { blk, lsn, used: 0, dpos: PgVec::new_in(sl.cx) })?;
+        &mut sl.pages[i]
     };
-    let _ = wbuf_page_dead_list_impl(sl.hs, page, from, upto, Some((dst, &mut keys)))?;
-    st.dead += n;
+    let n = wbuf_page_dead_list_impl(sl.hs, page, st.used, used, None)? as usize;
+    if n > 0 {
+        let start = st.dpos.len();
+        st.dpos.resize(start + n, 0)?;
+        wbuf_page_dead_list_impl(sl.hs, page, st.used, used, Some((&mut st.dpos[start..], &mut vec![0; n])))?;
+    }
+    st.lsn = lsn;
+    st.used = used;
     Ok(())
 }
-fn stamp_on_page(index: &HostRel, sl: &mut StampListC, blk: u32, page: &PageBytes, used: usize) {
-    unsafe {
-        let lsn = page_lsn(page);
-        if sl.n > 0 {
-            let last = &mut *sl.p.add((sl.n - 1) as usize);
-            if last.blk == blk {
-                if !stamp_same(index, sl.hs, page, last).unwrap_or(false) {
-                    sl.stale = true;
-                }
-                let _ = stamp_dead(sl, last, page, last.used, used);
-                last.lsn = lsn;
-                last.used = used;
-                return;
-            }
-        }
-        if sl.n == sl.cap {
-            let new_cap = if sl.cap > 0 { 2 * sl.cap } else { 16 };
-            let bytes = (new_cap as usize) * size_of::<PageStampC>();
-            let grown =
-                if sl.p.is_null() { pg_alloc(sl.cx.as_ref(), bytes, 8, true) } else { pg_realloc(sl.p.cast(), bytes) };
-            let Ok(ptr_new) = grown else {
-                sl.stale = true;
-                return;
-            };
-            sl.p = ptr_new.cast();
-            sl.cap = new_cap;
-        }
-        let slot = &mut *sl.p.add(sl.n as usize);
-        *slot = PageStampC { blk, lsn, used, dead: 0, dpos: ptr::null_mut() };
-        sl.n += 1;
-        if stamp_dead(sl, slot, page, 0, used).is_err() {
-            sl.stale = true;
-        }
-    }
-}
-fn fresh_read(
+fn fresh_read<'a>(
+    arena: McxtRef<'a>,
     r: &mut SiftCWbufReaderC,
     lane: &mut [WbufLaneC; SIFT_LANES],
-    mut stamp: Option<&mut [StampListC; SIFT_LANES]>,
-) -> Result<Fresh, SiftError> {
+    mut stamp: Option<&mut [StampList<'_>; SIFT_LANES]>,
+) -> Result<Fresh<'a>, SiftError> {
     crate::core::misc_state::wbuf_xst_forget();
     unsafe {
-        let arena_raw = gen_context_create_try()?.as_ptr();
-        let arena = PgMemCtx::from_owned(arena_raw);
-        let mut f = Fresh { _arena: arena, bytes: 0, held: Vec::with_capacity(256) };
+        let mut f = Fresh { bytes: 0, held: Vec::with_capacity(256) };
         if !lane.iter().all(|l| l.blk != INVALID_BLOCK_NUMBER) {
             wbuf_load_heads_impl(r)?;
         }
@@ -274,19 +256,14 @@ fn fresh_read(
                 if xst == XST_ABORTED {
                     return Ok(());
                 }
-                let copy = pg_alloc(arena_raw.as_ref(), rec.payload.len().max(1), 1, false)? as *mut u8;
-                if !rec.payload.is_empty() {
-                    sift_pg_base::guard::copy_opt(rec.payload.as_ptr(), copy, rec.payload.len());
-                }
                 let seq = f.held.len() as u32;
                 f.held.push(Held {
                     key: key_from_tid(rec.tid),
                     tid: rec.tid,
                     seq,
-                    len: rec.payload.len() as u32,
                     xmin: rec.xmin,
                     xst,
-                    payload: copy,
+                    payload: arena.alloc_slice(rec.payload)?,
                 });
                 f.bytes += rec.payload.len();
                 Ok(())
@@ -296,21 +273,14 @@ fn fresh_read(
         Ok(f)
     }
 }
-fn set_find(s: &BatchSetC, sb: u32) -> (usize, bool) {
+fn set_find(s: &BatchSet<'_>, sb: u32) -> (usize, bool) {
     unsafe {
-        let batches = crate::guard::opt_slice(s.b, s.n.max(0) as usize);
-        let n = batches.len();
-        if n > 0 {
-            let last_sb = (*batches[n - 1]).sb;
-            if last_sb <= sb {
-                return (n - usize::from(last_sb == sb), last_sb == sb);
-            }
-        }
-        let lo = sift_host::sort::partition_point_usize(0, n, |m| (*batches[m]).sb < sb);
-        (lo, lo < n && (*batches[lo]).sb == sb)
+        let batches = &s.batches;
+        let pos = batches.partition_point(|b| b.as_ref().sb < sb);
+        (pos, batches.get(pos).is_some_and(|b| b.as_ref().sb == sb))
     }
 }
-fn set_note(s: &mut BatchSetC, h: &Held) {
+fn set_note(s: &mut BatchSet<'_>, h: &Held<'_>) {
     if s.xbad {
         return;
     }
@@ -341,7 +311,7 @@ fn set_note(s: &mut BatchSetC, h: &Held) {
         s.xbad = true;
     }
 }
-fn set_stamp(s: &mut BatchSetC) -> u32 {
+fn set_stamp(s: &mut BatchSet<'_>) -> u32 {
     crate::core::misc_state::wbuf_xst_forget();
     while s.nopen > 0 && !s.xbad {
         let x = s.xopen[0];
@@ -361,18 +331,18 @@ fn set_stamp(s: &mut BatchSetC) -> u32 {
     if s.xbad || s.xtop == INVALID_XID { INVALID_XID } else { xid_advance(s.xtop) }
 }
 fn batch_drop_image(b: &mut SiftColBatchC) {
-    if b.image.is_null() {
+    let image = b.image.take();
+    if image.is_null() {
         return;
     }
     unsafe {
-        let img = &*b.image;
+        let img = &*image;
         free_opt(img.buf);
         free_opt(img.zones);
-        free_opt(b.image);
+        free_opt(image);
     }
-    b.image = ptr::null_mut();
 }
-fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bool, SiftError> {
+fn set_fill(s: &mut BatchSet<'_>, r: &mut SiftCWbufReaderC, f: &Fresh<'_>) -> Result<bool, SiftError> {
     s.recbytes += f.bytes;
     let mut row = SiftColRowC::default();
     unsafe {
@@ -384,44 +354,28 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
             }
             let sb = block_sb(key_block(h.key));
             let (pos, found) = set_find(s, sb);
-            let b: *mut SiftColBatchC = if found {
-                let bp = *s.b.add(pos);
-                let bref = &*bp;
-                if bref.nrows > 0 && h.key <= *bref.keys.add((bref.nrows - 1) as usize) {
+            if found {
+                let b = s.batches[pos].as_ref();
+                if b.nrows > 0 && h.key <= *b.keys.add((b.nrows - 1) as usize) {
                     return Ok(false);
                 }
-                bp
             } else {
-                let bp = ptr::from_mut(cbatch_create_try(McxtRef::from_raw(s.cx), &*s.schema)?);
-                cbatch_reset_try(&mut *bp, sb)?;
-                if s.n == s.cap {
-                    let new_cap = if s.cap > 0 { 2 * s.cap } else { 8 };
-                    let bytes = (new_cap as usize) * size_of::<*mut SiftColBatchC>();
-                    s.b = if s.b.is_null() {
-                        pg_alloc(s.cx.as_ref(), bytes, 8, false)?.cast()
-                    } else {
-                        pg_realloc(s.b.cast(), bytes)?.cast()
-                    };
-                    s.cap = new_cap;
-                }
-                let tail = (s.n as usize) - pos;
-                if tail > 0 {
-                    ptr::copy(s.b.add(pos), s.b.add(pos + 1), tail);
-                }
-                *s.b.add(pos) = bp;
-                s.n += 1;
-                bp
-            };
-            batch_drop_image(&mut *b);
+                let batch = cbatch_create_try(s.cx, s.schema.as_ref())?;
+                cbatch_reset_try(batch, sb)?;
+                s.batches.push(NonNull::from(batch))?;
+                s.batches[pos..].rotate_right(1);
+            }
             set_note(s, h);
-            let rec = RawRec { tid: h.tid, xmin: h.xmin, payload: crate::guard::opt_slice(h.payload, h.len as usize) };
+            let b = s.batches[pos].as_mut();
+            batch_drop_image(b);
+            let rec = RawRec { tid: h.tid, xmin: h.xmin, payload: h.payload };
             wbuf_decode_row_impl(r, &rec, &mut row)?;
-            cbatch_add_try(&mut *b, &row)?;
+            cbatch_add_try(b, &row)?;
         }
     }
     Ok(true)
 }
-fn fresh_stamp(f: &Fresh) -> SiftXWaitC {
+fn fresh_stamp(f: &Fresh<'_>) -> SiftXWaitC {
     let mut w: SiftXWaitC = FromZeros::new_zeroed();
     w.top = INVALID_XID;
     for h in &f.held {
@@ -443,7 +397,7 @@ fn inserted_since_ref(
     schema: &SiftColSchema,
     x: u32,
 ) -> Result<u64, SiftError> {
-    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer inserters")?;
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer inserters")?.into_raw();
     let (_tmp, _old_mcxt, mut r) = unsafe {
         let tmp = PgMemCtx::from_owned(tmp_raw);
         let old = PgMcxtGuard::switch(tmp_raw);
@@ -451,7 +405,8 @@ fn inserted_since_ref(
         (tmp, old, r)
     };
     let mut lane = [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES];
-    let f = fresh_read(&mut r, &mut lane, None)?;
+    let arena = gen_context_create_try()?;
+    let f = fresh_read(arena.mcxt(), &mut r, &mut lane, None)?;
     Ok(f.held.iter().filter(|h| h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_equals(h.xmin, x)).count()
         as u64)
 }
@@ -464,8 +419,7 @@ pub fn sift_rs_cwbuf_inserted_since(
     inserted_since_ref(index, entry, schema, x)
 }
 struct BatchesReadOut {
-    batches: *mut *mut SiftColBatchC,
-    n: c_int,
+    batches: Batches,
     stamp: SiftXWaitC,
     scan_stamp: u32,
     kr: KeyRead,
@@ -479,7 +433,8 @@ fn batches_read(
     want_stamp: bool,
     want_scan_stamp: bool,
 ) -> Result<BatchesReadOut, SiftError> {
-    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer batches")?;
+    let destination = unsafe { McxtRef::from_raw(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) };
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer batches")?.into_raw();
     let (_tmp, _old_mcxt, mut r) = unsafe {
         let tmp = PgMemCtx::from_owned(tmp_raw);
         let old = PgMcxtGuard::switch(tmp_raw);
@@ -489,18 +444,17 @@ fn batches_read(
     if keys.is_some() {
         wbuf_reader_keys(&mut r, keys);
     }
-    let mut s: BatchSetC = FromZeros::new_zeroed();
-    s.cx = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
-    s.schema = schema;
+    let mut s = BatchSet::new(destination, schema);
     let mut lane = [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES];
-    let f = fresh_read(&mut r, &mut lane, None)?;
+    let arena = gen_context_create_try()?;
+    let f = fresh_read(arena.mcxt(), &mut r, &mut lane, None)?;
     if !set_fill(&mut s, &mut r, &f)? {
         return Err(corrupt_index(format!("A write buffer record of segment {} repeats an address.", entry.r#gen)));
     }
     let stamp = if want_stamp { fresh_stamp(&f) } else { FromZeros::new_zeroed() };
     let scan_stamp = if want_scan_stamp { set_stamp(&mut s) } else { 0 };
     let kr = KeyRead { page_recs: r.page_recs, read_recs: r.read_recs, decoded: f.held.len() as u64 };
-    Ok(BatchesReadOut { batches: s.b, n: s.n, stamp, scan_stamp, kr })
+    Ok(BatchesReadOut { batches: s.batches.into_vec(), stamp, scan_stamp, kr })
 }
 pub(crate) mod cache;
 pub use cache::*;

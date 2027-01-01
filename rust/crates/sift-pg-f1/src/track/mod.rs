@@ -8,7 +8,6 @@ pub mod rows;
 pub mod track;
 pub mod transaction_hooks;
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;
-use crate::bm25::SiftSegEntry;
 pub use crate::consts::SIFT_TOMB_LOCK;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -96,36 +95,11 @@ impl TrackTriggerEventC {
     pub(super) fn tg_trigtuple(&self) -> Option<&HeapTupleData> {
         unsafe { self.tg_trigtuple.as_ref() }
     }
-    pub(super) fn tg_oldtable(&self) -> *mut c_void {
-        self.tg_oldtable
+    pub(super) fn tg_oldtable(&self) -> Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Tuplestorestate>> {
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.tg_oldtable.cast()) }
     }
     pub(super) fn tg_updatedcols(&self) -> Option<&PgBitmapset> {
         unsafe { self.tg_updatedcols.as_ref() }
-    }
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct TrackSegInfoC {
-    pub(super) seg_gen: u64,
-    pub(super) ndocs: u64,
-    pub(super) kind: u8,
-    pub(super) format: u8,
-    pub(super) flags: u16,
-    entry_ptr: *const SiftSegEntry,
-}
-impl TrackSegInfoC {
-    pub(super) fn from_entry(e: &SiftSegEntry) -> Self {
-        Self {
-            seg_gen: e.seg_gen,
-            ndocs: e.ndocs,
-            kind: e.kind,
-            format: e.format,
-            flags: e.flags,
-            entry_ptr: ptr::from_ref(e),
-        }
-    }
-    pub(super) fn entry_ptr(&self) -> *const SiftSegEntry {
-        self.entry_ptr
     }
 }
 const _: () = assert!(size_of::<SiftTombC>() == 32);

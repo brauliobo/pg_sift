@@ -34,7 +34,7 @@ pub(crate) fn probe_ok(seg: Segment<'_>, g: &mut GOrdLeafC<'_>, col: c_int) -> R
         return Ok(false);
     }
     let d = &seg.columns()[(col % ncols) as usize];
-    if d.attno < 1 || !unsafe { sift_cgord_leaf_ok(seg.schema, d) } {
+    if d.attno < 1 || !unsafe { sift_cgord_leaf_ok(d) } {
         return Ok(false);
     }
     // SAFETY: `seg.index` is open.

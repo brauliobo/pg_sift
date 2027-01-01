@@ -304,11 +304,28 @@ pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     c.found && c.is_store
 }
 
+#[derive(Debug)]
+#[must_use]
+pub struct OpenKeyStore(ptr::NonNull<SiftKeyStore>);
+impl OpenKeyStore {
+    pub unsafe fn from_registered<T>(store: &mut T) -> Self {
+        Self(ptr::NonNull::from(store).cast())
+    }
+    pub fn read<T>(mut self, read: impl FnOnce(&mut SiftKeyStore) -> Result<T, SiftError>) -> Result<T, SiftError> {
+        let store = unsafe { self.0.as_mut() };
+        let result = read(store);
+        let closed = unsafe { sift_rs_ks_close(Some(store)) };
+        let value = result?;
+        closed?;
+        Ok(value)
+    }
+}
+
 pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut SiftKeyStore {
     // SAFETY: C entry point with no Rust `Drop` frames on the stack.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_rs_ks_open_epoch(store, lock, 0)?;
+            *out = sift_rs_ks_open_epoch(store, lock, 0)?.0.as_ptr();
             Ok(())
         })
     }

@@ -1,9 +1,8 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{
-    SiftCPaggSpec, SiftCcPolicy, SiftColBatch, SiftColPred, SiftColRow, SiftColSchema, SiftColSegment,
-    SiftColShredAdapter, SiftDirChange, SiftDirSnapshot, SiftErrCtx, SiftFreeStats, SiftOptions, SiftPageEdit,
-    SiftParLeader, SiftParWorker, SiftSegEntry, SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel, SiftTblSeg,
-    SiftTestDamage, SiftTombAppend, SiftTombLog,
+    SiftColBatch, SiftColPred, SiftColRow, SiftColSchema, SiftColSegment, SiftColShredAdapter, SiftDirChange,
+    SiftDirSnapshot, SiftErrCtx, SiftFreeStats, SiftOptions, SiftPageEdit, SiftParLeader, SiftParWorker, SiftSegEntry,
+    SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel, SiftTombAppend, SiftTombLog,
 };
 use sift_pg_base::sys::pg::ErrorContextCallback;
 pub fn maint_lock(in_relation: &sift_abi::HostRel, in_bool: bool) -> Result<bool, SiftError> {
@@ -139,19 +138,6 @@ pg_call!(recycle(
     in_amount: u64,
     in_number: i32
 ) => sift_table_pg_recycle);
-pg_call!(filter_mask(
-    in_uint64: *mut u64,
-    tidtest: *mut c_void,
-    in_arg: *mut c_void,
-    in_block: u32
-) -> i32 => sift_table_pg_filter_mask);
-pg_call!(load_vblock(
-    in_relation: *mut sift_abi::HostRel,
-    tblseg: *mut SiftTblSeg,
-    in_page: *mut core::ffi::c_char,
-    in_block: u32,
-    in_number: i32
-) -> LoadVblock { ok: bool, generation: u64 } => sift_table_pg_load_vblock);
 pg_call!(schema_create(
     in_parent: *mut sift_abi::HostMemCtx,
     siftcoldef: *mut sift_abi::ffi::CSiftColDef,
@@ -177,30 +163,12 @@ pub unsafe fn unit_sb(colsegment: &SiftColSegment, in_number: u32) -> u32 {
     unsafe { sift_table_pg_unit_sb(core::ptr::from_ref(colsegment).cast_mut(), in_number, &mut output) };
     output
 }
-pg_call!(merge_segments(
-    in_relation: *mut sift_abi::HostRel,
-    siftcolschema: *mut SiftColSchema,
-    siftccpolicy: *mut SiftCcPolicy,
-    siftcpaggspec: *mut SiftCPaggSpec,
-    siftsegentry: *mut SiftSegEntry,
-    tablefinalfn: *mut c_void,
-    in_arg: *mut c_void,
-    in_number: i32,
-    in_number2: i32
-) => sift_table_pg_merge_segments);
 pg_call!(shred_create(
     in_parent: *mut sift_abi::HostMemCtx,
     in_descriptor: *mut sift_abi::PgTupleDesc,
     in_str: *mut core::ffi::c_char,
     in_number: i32
 ) -> *mut SiftColShredAdapter => sift_table_pg_shred_create);
-pg_call!(cube_damage(
-    siftcolschema: *mut SiftColSchema,
-    in_uint8: *mut u8,
-    in_parent: *mut sift_abi::HostMemCtx,
-    testdamage: *mut SiftTestDamage,
-    in_number: u32
-) => sift_table_pg_cube_damage);
 pg_call!(batch_create(
     in_parent: *mut sift_abi::HostMemCtx,
     siftcolschema: *mut SiftColSchema

@@ -3,9 +3,9 @@ use crate::abi::pg_req::{RootOptions, RootPage};
 pub(super) use crate::abi::ws::{BT_EQUAL_STRATEGY, SK_ISNULL};
 use crate::amscan::ordered::OrdRow;
 use crate::amscan::ordered::sift_col_ordered_type;
-use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS};
+use crate::amscan::{AmScan, INDEX_MAX_KEYS};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
+use crate::root::pg_callbacks::rel_meta_info;
 pub(super) use crate::scan::{
     SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
 };
@@ -13,7 +13,6 @@ use crate::store::eng_tbl::sift_col_maint_tick;
 use crate::table::col::api::SiftColDef;
 pub(super) use crate::track::SIFT_TOMB_LOCK;
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr::{self, NonNull};
 use sift_abi::HostIndexScan;
 use sift_abi::ffi::CItemPointerData;
@@ -31,22 +30,39 @@ pub fn status_from_res(res: Result<(), SiftError>, err: &mut SiftErrBuf) -> Sift
 pub(super) fn inv_err(msg: &str) -> SiftError {
     SiftError::invariant(msg)
 }
-/// The parts of a scan that `beginscan` set: its state, index, snapshot and tuple descriptor, the number of keys,
-/// whether it returns index tuples, and whether its snapshot is an MVCC one.
-#[inline]
-pub(super) fn scan_fields(
-    scan: &HostIndexScan,
-) -> (NonNull<ColScanOpaqueC>, &HostRel, &sift_abi::HostSnap, &sift_abi::PgTupleDesc, i32, bool, bool) {
-    // SAFETY: the scan is open, and its parts live as long as it does.
-    unsafe {
-        let r = pg::scan_fields(scan.as_ptr());
-        (NonNull::new_unchecked(r.0.cast()), &*r.1, &*r.2, &*r.3, r.5, r.6, r.7)
+pub(super) struct ScanFields<'a> {
+    state: *mut core::ffi::c_void,
+    pub idx: &'a HostRel,
+    snap: Option<&'a sift_abi::HostSnap>,
+    pub desc: &'a sift_abi::PgTupleDesc,
+    pub nkeys: i32,
+    pub want_itup: bool,
+    pub is_mvcc: bool,
+}
+impl<'a> ScanFields<'a> {
+    pub fn snapshot(&self) -> Result<&'a sift_abi::HostSnap, SiftError> {
+        self.snap.ok_or_else(|| inv_err("missing index scan snapshot"))
+    }
+    pub unsafe fn owner(&self) -> Result<sift_pg_base::pg::PgOwned<'a, AmScan>, SiftError> {
+        unsafe { sift_pg_base::pg::PgOwned::from_opaque(self.state) }
     }
 }
-/// The state of the scan. The caller keeps no other borrow of it.
-pub(super) unsafe fn scan_opaque<'a>(scan: &HostIndexScan) -> &'a mut ColScanOpaqueC {
-    // SAFETY: `beginscan` made the state, which lives until `endscan`.
-    unsafe { &mut *pg::scan_fields(scan.as_ptr()).0.cast() }
+pub(super) fn scan_fields(scan: &HostIndexScan) -> ScanFields<'_> {
+    unsafe {
+        let r = pg::scan_fields(scan.as_ptr());
+        ScanFields {
+            state: (*r.0.cast::<super::ColScanOpaqueC>()).state,
+            idx: &*r.1,
+            snap: r.2.as_ref(),
+            desc: &*r.3,
+            nkeys: r.5,
+            want_itup: r.6,
+            is_mvcc: r.7,
+        }
+    }
+}
+pub(super) unsafe fn scan_opaque(scan: &HostIndexScan) -> Result<&mut AmScan, SiftError> {
+    unsafe { scan_fields(scan).owner()? }.into_mut().ok_or_else(|| inv_err("index scan has ended"))
 }
 #[inline]
 pub(super) unsafe fn tdesc_attr(
@@ -153,7 +169,7 @@ impl OrdTuples {
     /// # Safety
     /// The context current now outlives the tuples.
     pub(super) unsafe fn form(scan: &HostIndexScan, pair: bool) -> Result<Self, SiftError> {
-        let (_, _, _, desc, _, _, _) = scan_fields(scan);
+        let desc = scan_fields(scan).desc;
         // SAFETY: an ordered scan has these attributes.
         let (otype, attlen, _, _) = unsafe { tdesc_attr(desc, i32::from(pair), 0) };
         let mut vals = [0usize; INDEX_MAX_KEYS];
@@ -220,7 +236,7 @@ impl OrdTuples {
         }
     }
     pub(super) fn pair_key(&self, scan: &HostIndexScan) -> Result<PairKey, SiftError> {
-        let (_, _, _, _, nkeys, _, _) = scan_fields(scan);
+        let nkeys = scan_fields(scan).nkeys;
         if nkeys <= 0 {
             return Ok(PairKey::All);
         }
@@ -235,29 +251,19 @@ impl OrdTuples {
         Ok(PairKey::Value(int_key_pg(self.gtype, arg as usize)?))
     }
 }
-pub(crate) unsafe fn ord_open_heap_first_pg_try(
-    scan: &HostIndexScan,
-    so: &mut ColScanOpaqueC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_open_heap_first_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
     unsafe {
-        let (_, idx, _, _, _, _, _) = scan_fields(scan);
+        let idx = scan_fields(scan).idx;
         let rm = rel_meta_info(idx)?;
         so.open_heap(rm.indrelid)?;
-        if so.first.is_null() {
-            let first = col_rel_scan_info(idx)?.first;
-            let n = first.len();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(so.cxt);
-            let mem_res = palloc_cur(n * size_of::<c_int>(), false);
-            drop(_old_mcxt);
-            let dst = mem_res?.cast::<c_int>();
-            sift_pg_base::guard::copy_opt(first.as_ptr(), dst, n);
-            so.first = dst;
+        if so.first.is_empty() {
+            so.first.extend_from_slice(col_rel_scan_info(idx)?.first);
         }
         Ok(())
     }
 }
 pub(super) unsafe fn fetch_heap_tuple(
-    so: &mut ColScanOpaqueC,
+    so: &mut AmScan,
     snap: &sift_abi::HostSnap,
     tid: &CItemPointerData,
 ) -> Result<bool, SiftError> {
@@ -282,27 +288,29 @@ pub(super) unsafe fn fetch_heap_tuple(
 /// The key the heap has at `tid`, `Some(None)` for NULL, or `None` when the row is not visible in the group `gcur`.
 pub(super) unsafe fn ord_heap_key_pg_try(
     scan: &HostIndexScan,
-    so: &mut ColScanOpaqueC,
+    so: &mut AmScan,
     tuples: &OrdTuples,
     gcur: i64,
     t: &CItemPointerData,
 ) -> Result<Option<Option<i64>>, SiftError> {
     // SAFETY: `so` is the state of `scan`, and the attributes are the key columns of its index.
     unsafe {
-        let (_, idx, snap, _, _, _, _) = scan_fields(scan);
+        let fields = scan_fields(scan);
+        let snap = fields.snapshot()?;
+        let idx = fields.idx;
         let rm = rel_meta_info(idx)?;
         if !fetch_heap_tuple(so, snap, t)? {
             return Ok(None);
         }
         if tuples.pair {
-            let att0 = (*rm.indkey) as i32;
+            let att0 = (rm.indkey[0]) as i32;
             let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0:  so.slot , i32s_2: att0);
             rg.try_call()?;
             if rg.b0 || int_key_pg(tuples.gtype, rg.u64s_0 as usize)? != gcur {
                 return Ok(None);
             }
         }
-        let att = (*rm.indkey.add(usize::from(tuples.pair))) as i32;
+        let att = (rm.indkey[usize::from(tuples.pair)]) as i32;
         let rg = pg_leaf!(RootPage; i32s_0: 10, p0:  so.slot , i32s_2: att).try_run()?;
         Ok(Some(if rg.b0 { None } else { Some(int_key_pg(tuples.otype, rg.u64s_0 as usize)?) }))
     }
@@ -357,7 +365,7 @@ impl OrdSort {
     }
 }
 pub(crate) unsafe fn ord_check_open_pg_try(scan: &HostIndexScan, ordpair: bool) -> Result<(), SiftError> {
-    let (_, _, _, desc, nkeys, _, _) = scan_fields(scan);
+    let crate::amscan::pg::ScanFields { desc, nkeys, .. } = scan_fields(scan);
     let (typid, _, _, _) = unsafe { tdesc_attr(desc, 0, 0) };
     if !((nkeys == 0 || (ordpair && nkeys == 1)) && sift_col_ordered_type(typid)) {
         return Err(inv_err("an ordered scan with an index condition or a column it cannot order"));
@@ -365,15 +373,15 @@ pub(crate) unsafe fn ord_check_open_pg_try(scan: &HostIndexScan, ordpair: bool) 
     Ok(())
 }
 pub(crate) fn ord_want_itup(scan: &HostIndexScan) -> bool {
-    scan_fields(scan).5
+    scan_fields(scan).want_itup
 }
 pub(crate) fn ord_index_rel(scan: &HostIndexScan) -> &HostRel {
-    scan_fields(scan).1
+    scan_fields(scan).idx
 }
-pub(crate) fn ord_snapshot(scan: &HostIndexScan) -> &sift_abi::HostSnap {
-    scan_fields(scan).2
+pub(crate) fn ord_snapshot(scan: &HostIndexScan) -> Result<&sift_abi::HostSnap, SiftError> {
+    scan_fields(scan).snapshot()
 }
-pub(crate) unsafe fn fetch_end_pg(so: &mut ColScanOpaqueC) {
+pub(crate) unsafe fn fetch_end_pg(so: &mut AmScan) {
     unsafe {
         if !so.slot.is_null() {
             let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: so.slot, b1: true);
@@ -395,11 +403,11 @@ pub(crate) unsafe fn amrescan_copy_keys(scan: &HostIndexScan, keys: &[sift_pg_ba
 }
 pub(crate) unsafe fn amendscan_finish_pg_try(
     scan: &HostIndexScan,
-    so: &mut ColScanOpaqueC,
+    so: &mut AmScan,
     dirty_rows: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (_, idx, _, _, _, _, _) = scan_fields(scan);
+        let idx = scan_fields(scan).idx;
         let rm = rel_meta_info(idx)?;
         {
             let (scx, cxt) = (so.scx, so.cxt);

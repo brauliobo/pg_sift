@@ -6,13 +6,11 @@
 static int
 summary_size(const int64 *keys, uint32 n, Size budget)
 {
-	uint64		none[SIFT_COL_NWORDS(2048)] = {0};
-	SiftCPaggCol col = {.key = keys, .nulls = none, .ovf = none, .n = n, .ready = true};
 	StringInfoData out;
 	int			size;
 
 	initStringInfo(&out);
-	size = sift_cset_build_pres(&col, budget, &out) ? out.len : -1;
+	size = sift_cset_build_pres(keys, n, budget, &out) ? out.len : -1;
 	pfree(out.data);
 	return size;
 }

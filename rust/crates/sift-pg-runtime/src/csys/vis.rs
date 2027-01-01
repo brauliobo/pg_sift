@@ -37,11 +37,10 @@ impl VmMemo {
 sift_pg_base::pg_backend_local! {
     static VM_MEMO: RefCell<VmMemo> = const { RefCell::new(VmMemo::new()) };
 }
-pub use sift_pg_base::abi::engine::{CSiftVis, SiftVisNextFn};
-pub type SiftTidTestFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::crt::host::pg_syms::sift_tbl_is_table;
 use crate::crt::vis_dsm::{self as host};
+pub use sift_pg_base::abi::engine::{CSiftVis, SiftVisNextFn};
 
 pub type RowMask = [u64; SIFT_OFFMASK_WORDS];
 
@@ -135,32 +134,6 @@ pub unsafe fn count(heap: *mut HostRel, nblocks: u32) -> Result<(u32, u32), Sift
         }
     });
     Ok((visible, clean))
-}
-
-/// Keeps the rows of a page that `test` accepts, and returns how many.
-///
-/// # Safety
-/// `test` must accept `arg`.
-pub unsafe fn filter_mask(
-    blk: u32,
-    rows: &mut RowMask,
-    test: SiftTidTestFn,
-    arg: *mut c_void,
-) -> Result<c_int, SiftError> {
-    let mut left = 0;
-    for (i, word) in rows.iter_mut().enumerate() {
-        let candidates = *word;
-        for bit in (0..64).filter(|bit| candidates >> bit & 1 != 0) {
-            let offset = i as u16 * 64 + bit as u16 + 1;
-            // SAFETY: as the caller promises.
-            if host_out(false, |out, eb| unsafe { host::sift_vis_host_tid_test(blk, offset, test, arg, out, eb) })? {
-                left += 1;
-            } else {
-                *word &= !(1 << bit);
-            }
-        }
-    }
-    Ok(left)
 }
 
 /// Starts to look at `heap` with `snapshot`. `index` is null or an index with a directory of `dir_version`; the

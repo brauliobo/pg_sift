@@ -12,12 +12,11 @@ use crate::engine::{
     F1P_AND, F1P_ANY, F1P_CAL, F1P_NOTNULL, F1P_NULL, F1P_OR, JSON_LEAF_ATTR_BASE, SAGG_COUNT_STAR, SCV_CODE, SF1O_EQ,
     SF1O_NE, SF1P_CMP, sift_agg_vatt_is_held, sift_agg_vatt_is_member, sift_agg_vatt_is_type, sift_agg_vatt_leaf,
 };
-use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_agg_spec_cubeable;
 use crate::leaf::pg;
-use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
-use crate::root::pg_callbacks::{list_pair, rel_meta_info};
+use crate::root::pg_callbacks::rel_meta_info;
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
+use crate::store_run::F1Reader;
 use crate::store_run::{reader_for, sift_f1_att_leaf};
 use core::ffi::c_int;
 use sift_abi::HostRel;
@@ -28,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::cube_approx::{CSiftAggLinear, sift_agg_linear_fits, sift_agg_linear_sum};
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
@@ -51,15 +51,9 @@ pub(crate) fn heap_att_leaf_impl<'a>(
     lay: &'a SiftSrcLayoutC,
     att: c_int,
 ) -> Result<Option<&'a SiftSrcLeafC>, SiftError> {
-    unsafe {
-        let im = rel_meta_info(index)?;
-        for (i, &k) in opt_slice(im.indkey, im.natts as usize).iter().enumerate() {
-            if i32::from(k) == att {
-                return Ok(sift_f1_att_leaf(lay, (i + 1) as c_int));
-            }
-        }
-        Ok(None)
-    }
+    Ok((0..index.column_count())
+        .find(|&i| index.index_attno(i).map(i32::from) == Some(att))
+        .and_then(|i| sift_f1_att_leaf(lay, (i + 1) as c_int)))
 }
 fn pred_qual_leaf<'a>(
     host: &HostRel,
@@ -185,7 +179,7 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
         if cells == 0 {
             return Ok(None);
         }
-        let cx = crate::root::pg_callbacks::cur_mcxt();
+        let cx = crate::pg::mcxt_current();
         let rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: cx, p1: e, u32s_0: lr.typid).try_run()?;
         let calendar = Some(CalendarTest::new(&*rop.p3.cast(), lr.typid, cells));
         Ok(Some(Pred { kind: F1P_CAL, leaf: lr.id, calendar, ..Pred::default() }))
@@ -252,17 +246,14 @@ pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: 
         o.v1 = (isum >> 64) as i64;
     }
 }
-pub(super) unsafe fn count_only_reader(
-    a: &SiftSrcFoldArgsC,
-    scan: Option<&SiftF1ScanC>,
-) -> Option<&'static SiftF1ReaderOpsC> {
+pub(super) unsafe fn count_only_reader(a: &SiftSrcFoldArgsC, scan: Option<&SiftF1ScanC>) -> Option<F1Reader> {
     unsafe {
-        let spec = &*a.spec.cast::<CSiftAggSpec>();
+        let spec = a.spec.as_ref();
         if a.is_table
             || a.emit.is_some()
-            || !a.star.is_null()
-            || !a.gate.is_null()
-            || a.stats.is_null()
+            || a.star.is_some()
+            || a.gate.is_some()
+            || a.stats.is_none()
             || !sift_agg_spec_cubeable(spec)
             || spec.keys.count() != 0
             || spec.constant_groups
@@ -285,15 +276,15 @@ pub(super) unsafe fn count_only_reader(
 }
 pub(super) unsafe fn count_clauses(a: &SiftSrcFoldArgsC) -> impl Iterator<Item = Option<PgRef<'_, Node>>> {
     unsafe {
-        let spec = &*a.spec.cast::<CSiftAggSpec>();
-        PgListRef::from_raw(spec.vqual.cast()).iter().chain(PgListRef::from_raw(a.quals.cast()))
+        let spec = a.spec.as_ref();
+        PgListRef::from_raw(spec.vqual.cast())
+            .iter()
+            .chain(PgListRef::from_raw(a.quals.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())))
     }
 }
 pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo<'_>, pg::NodeInfo<'_>) {
-    let (a0, a1) = unsafe { list_pair(sift_pg_base::pg::borrow::PgListRef::from_raw(args.as_ptr().cast())) };
-    let vi = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
-    let ki = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
-    (vi, ki)
+    let node = |i| pg::inspect_node(args.get(i)).unwrap_or_default();
+    (node(0), node(1))
 }
 fn comparison_args(args: PgListRef<'_, Node>) -> Option<(pg::NodeInfo<'_>, pg::NodeInfo<'_>)> {
     let (vi, ki) = binary_args(args);

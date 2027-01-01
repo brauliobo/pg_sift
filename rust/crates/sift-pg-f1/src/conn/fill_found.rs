@@ -1,7 +1,7 @@
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
 
 use crate::conn::pg::dispatch::StaleParent;
-use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free};
+use crate::conn::{SIFT_CONN_STAMP_CLEAN, journal_changes};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::core_exports::column_directory;
 use core::ffi::{CStr, c_int};
@@ -46,15 +46,15 @@ pub(crate) unsafe fn parent_outdates(
             return Ok(true);
         }
         let limit = parent.rows * f64::from(sift_col_connect_refresh_pct) / 100.0;
-        let (most, mut keys) = (limit.max(1.0) as u32, SiftConnKeysC::default());
-        let why = conn_changed_impl(&*parent.heap, &*parent.index, stamp, snap, most, false, 2, None, &mut keys)?;
-        if why != SIFT_CONN_OK {
-            return Ok(true);
-        }
+        let most = limit.max(1.0) as u32;
+        let heap = &parent.heap;
+        let Some(index) = &parent.index else {
+            return Err(SiftError::invariant("missing relation for a vouched connection"));
+        };
+        let Ok(keys) = journal_changes(heap, index, stamp, snap, most, false, 2, None)? else { return Ok(true) };
         let clean = (stamp.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
         let inserted = if clean { None } else { sift_r3_conn_stamp_inserted_since(stamp, parent.horizon) };
-        let changed = u64::from(keys.n) + inserted.map_or(0, |inserted| inserted.saturating_sub(keys.nkept));
-        sift_conn_keys_free(&mut keys);
+        let changed = keys.map.len() as u64 + inserted.map_or(0, |inserted| inserted.saturating_sub(keys.nkept));
         Ok(changed as f64 >= limit)
     }
 }

@@ -1,97 +1,19 @@
-use crate::abi::src::SiftVecC;
-use crate::abi::ws::SiftF1RelC;
-use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg_leaf;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, TableRel};
 pub(super) const CUBE_KEYS: usize = 2;
 pub use crate::abi::ws::{SiftSrcPresenceC, SiftSrcRollupNeedC};
-pub(super) use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
-pub(super) fn zero_vec() -> SiftVecC {
-    SiftVecC {
-        data: ptr::null_mut(),
-        valid: ptr::null_mut(),
-        sel: ptr::null_mut(),
-        len: 0,
-        all_valid: false,
-        dense: false,
-        r#type: 0,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
-    }
-}
-pub(super) fn zero_hist() -> SiftSrcHistC {
-    SiftSrcHistC {
-        ngroups: 0,
-        has_null: false,
-        key: ptr::null(),
-        dict: ptr::null(),
-        count: ptr::null(),
-        nmeas: 0,
-        meas: [0; SIFT_SRC_MAX_MEAS],
-        nn: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        sum: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        sumf: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        min: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        max: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        grain: 0,
-    }
-}
-pub(super) fn zero_rollup() -> SiftSrcRollupC {
-    SiftSrcRollupC {
-        ntuples: 0,
-        ndims: 0,
-        dim: [0; SIFT_SRC_MAX_RDIMS],
-        key: [ptr::null(); SIFT_SRC_MAX_RDIMS],
-        isnull: [ptr::null(); SIFT_SRC_MAX_RDIMS],
-        dict: [ptr::null(); SIFT_SRC_MAX_RDIMS],
-        count: ptr::null(),
-        nmeas: 0,
-        meas: [0; SIFT_SRC_MAX_MEAS],
-        nn: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        sum: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        sumf: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        min: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        max: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        minf: [ptr::null(); SIFT_SRC_MAX_MEAS],
-        maxf: [ptr::null(); SIFT_SRC_MAX_MEAS],
-    }
-}
-pub(super) fn zero_unit_agg() -> SiftSrcUnitAggC {
-    SiftSrcUnitAggC {
-        nvals: 0,
-        nnull: 0,
-        has_minmax: false,
-        min: 0,
-        max: 0,
-        min_f: 0.0,
-        max_f: 0.0,
-        has_sums: false,
-        sum: [0; 2],
-        sumsq: [0; 2],
-        sum_f: 0.0,
-        has_nan: false,
-        overflow: false,
-        is_const: false,
-        loose: false,
-    }
-}
+pub(super) use crate::consts::SIFT_SRC_MAX_RDIMS;
 pub(crate) fn with_f1_rel<T>(
     relid: u32,
     is_table: bool,
     body: impl FnOnce(&sift_abi::HostRel) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    unsafe {
-        let mut rel = SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() };
-        let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel), b0: true, u32s_0: relid, b1: is_table);
-        sift_pg_base::host_result!(request.call())?;
-        let res = body(&*rel.rel);
-        request.b0 = false;
-        let _ = sift_pg_base::host_result!(request.call());
-        res
+    if is_table {
+        let heap = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        return body(&heap);
     }
+    let index = OpenRel::<IndexRel>::open(relid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+    let oid = index.indexed_table().ok_or_else(|| SiftError::invariant("index has no table"))?;
+    let _heap = OpenRel::<TableRel>::open(oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+    body(&index)
 }

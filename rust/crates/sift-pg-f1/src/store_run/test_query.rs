@@ -1,7 +1,6 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
 use crate::col::pg_prim::sift_cpg_tid_datum;
-use crate::common::host_out;
 use crate::core::ctest::SiftColPredC;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::SiftCHistDimC;
@@ -176,7 +175,7 @@ pub fn sift_rs_test_parse_query<'a>(
 fn next_unit(src: &mut SiftColSourceC, unit: &mut SiftColUnitC, cbs: &QueryTestCbs) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!((cbs.check_holdoff)(false))?;
-        let more = host_out(false, |output, err| sift_rs_col_next(ptr::from_mut(src).cast(), unit, output, err))?;
+        let more = sift_rs_col_next(src, unit)?;
         sift_pg_base::host_result!((cbs.check_holdoff)(true))?;
         Ok(more)
     }
@@ -189,13 +188,13 @@ fn select_unit(
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_rs_col_sel_all(unit, sel))?;
+        sift_rs_col_sel_all(unit, sel)?;
         let (ok, _) = sift_rs_col_filter_points(unit, top, sel)?;
         if !ok {
             return Ok(false);
         }
         for g in grp {
-            let gok = host_out(false, |output, err| sift_rs_col_filter_group(unit, g, sel, output, err))?;
+            let gok = sift_rs_col_filter_group(unit, g, sel)?;
             if !gok {
                 return Ok(false);
             }
@@ -203,7 +202,7 @@ fn select_unit(
         if (flags & TEST_NOVET) != 0 {
             return Ok(true);
         }
-        host_out(false, |output, err| sift_rs_col_vet(unit, sel, output, err))
+        sift_rs_col_vet(unit, sel)
     }
 }
 pub unsafe fn sift_rs_test_col_tids(
@@ -246,7 +245,7 @@ pub unsafe fn sift_rs_test_col_tids(
                 continue;
             }
             let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; sel.count as usize];
-            (sift_pg_base::host_result!(sift_rs_col_tids(&unit, &sel, tids.as_mut_ptr())))?;
+            sift_rs_col_tids(&unit, &sel, &mut tids)?;
             for t in &tids {
                 let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
                 qt_put_tid(rsi, blk, t.ip_posid, unit.sb as i32)?;
@@ -307,7 +306,7 @@ pub unsafe fn sift_rs_test_col_types(
             let mut sel = SiftColSelC::default();
             let nwords = mask_words(unit.nrows as usize);
             let mut ovf = vec![0u64; nwords.max(1)];
-            (sift_pg_base::host_result!(sift_rs_col_sel_all(&unit, &mut sel)))?;
+            sift_rs_col_sel_all(&unit, &mut sel)?;
             let known = sift_rs_col_filter_types(&unit, leaf, tagmask, deftag as u8, mixed, &mut sel)?;
             sift_rs_col_ovf_bits(&unit, leaf, &mut ovf[..nwords])?;
             let novf: i64 = ovf.iter().take(nwords).map(|w| i64::from(w.count_ones())).sum();

@@ -77,7 +77,7 @@ impl OrphanSlotHandle {
     }
 
     pub(super) fn check_done(&self, seen_seq: u64, all: bool, expired: bool) -> Result<(bool, bool), SiftError> {
-        unsafe { pg::run(|eb| pg::raw::reset_latch(eb))? };
+        unsafe { pg::reset_latch()? };
         let _lock = self.shm.lock();
         let sr = unsafe { &mut *self.slot.as_ptr() };
         let rerun = sr.seq != seen_seq;
@@ -101,9 +101,7 @@ pub(super) fn scan_triggers(
 ) -> Result<Vec<TrackTriggerC>, SiftError> {
     unsafe {
         let raw_cx = mcxt.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
-        let (n, raw) = pg::run(|eb| {
-            pg::raw::host_oid_scan_begin(u64::from(funcoid), u64::from(heapoid), only_orphan, raw_cx, eb)
-        })?;
+        let (n, raw) = pg::host_oid_scan_begin(u64::from(funcoid), u64::from(heapoid), only_orphan, raw_cx)?;
         let typed: *const TrackTriggerC = raw.cast();
         let out = opt_slice(typed, n.max(0) as usize).to_vec();
         crate::c::sift_host_free(raw);
@@ -121,13 +119,13 @@ pub(crate) fn still_orphan_rs(trigger: u32, funcoid: u32) -> Result<bool, SiftEr
 }
 
 pub(super) fn drop_delete_trigger(trigger: u32) -> Result<(), SiftError> {
-    unsafe { pg::run(|eb| pg::raw::object_address_set(u64::from(trigger), eb)) }
+    unsafe { pg::object_address_set(u64::from(trigger)) }
 }
 
 pub(super) fn drop_on_dropping(indexoid: u32, heapoid: u32, concurrent: bool) -> Result<(), SiftError> {
     unsafe {
         host_result!(crate::wbuf::arena::sift_rs_cwbuf_arena_forget(indexoid))?;
-        pg::run(|eb| pg::raw::phase_visit(concurrent, u64::from(heapoid), eb))
+        pg::phase_visit(concurrent, u64::from(heapoid))
     }
 }
 
@@ -139,7 +137,7 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
             return Ok(());
         }
         let Some(shm) = OrphanTable::attach() else {
-            pg::run(|eb| pg::raw::worker_register(u64::from(xid), eb))?;
+            pg::worker_register(u64::from(xid))?;
             return Ok(());
         };
         let valid_xid = xid_is_valid(xid);
@@ -190,10 +188,10 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
             return Ok(());
         }
         if wake_procno > 0 {
-            pg::run(|eb| pg::raw::shm_wake(i64::from(wake_procno - 1), eb))?;
+            pg::shm_wake(i64::from(wake_procno - 1))?;
         }
         if need_spawn {
-            let rc = pg::run(|eb| pg::raw::worker_register(u64::from(xid), eb))?;
+            let rc = pg::worker_register(u64::from(xid))?;
             if rc == 0
                 && let Some(s) = slot
             {
@@ -259,7 +257,7 @@ pub(super) fn drop_cond_lock_delete(relid: u32, trig_oid: u32, funcoid: u32) -> 
 }
 
 pub(super) fn drop_cci() -> Result<(), SiftError> {
-    unsafe { pg::run(|eb| pg::raw::command_counter_increment(eb)) }
+    unsafe { pg::command_counter_increment() }
 }
 
 pub(super) fn drop_top_xid() -> Result<u32, SiftError> {
@@ -288,7 +286,7 @@ pub(super) fn drop_test_gate_and_mutant() -> Result<bool, SiftError> {
 }
 
 pub(super) fn drop_init_callbacks() -> Result<(bool, i64), SiftError> {
-    let c = unsafe { pg::run(|eb| pg::raw::xact_callback(eb))? };
+    let c = unsafe { pg::xact_callback()? };
     Ok((c.0 != 0, c.1))
 }
 
@@ -300,7 +298,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         let (mydb, mypid, myprocno) = (env.0 as u32, env.1 as i32, env.2 as i32);
         let shm = OrphanTable::attach();
         pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
-        let lc = pg::run(|eb| pg::raw::set_locktag_advisory(!xid_is_valid(xid), eb))?;
+        let lc = pg::set_locktag_advisory(!xid_is_valid(xid))?;
         if lc == 0 {
             let wait_claim = if let Some(s_shm) = shm {
                 s_shm.lock().find(mydb).is_some_and(|sr| sr.state != 0 && sr.worker_pid == 0)
@@ -311,9 +309,9 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
                 pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
                 return Ok(None);
             }
-            pg::run(|eb| pg::raw::set_locktag_advisory(false, eb))?;
+            pg::set_locktag_advisory(false)?;
         }
-        pg::run(|eb| pg::raw::shm_register_before_exit(eb))?;
+        pg::shm_register_before_exit()?;
         let handle = if let Some(s_shm) = shm {
             let now = sift_pg_sys::pg::GetCurrentTimestamp();
             let mut table = s_shm.lock();
@@ -334,7 +332,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx));
         if !oid_is_valid(funcoid) {
             pg::worker_cleanup();
-            let _ = pg::run(|eb| pg::raw::lock_release(eb));
+            let _ = pg::lock_release();
             return Ok(None);
         }
         Ok(Some((funcoid, handle)))

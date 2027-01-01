@@ -5,7 +5,6 @@ use crate::dml::c_prims::{default_mcxt, small_mcxt};
 use crate::dml::core_fetch::rec_tuple;
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::datum_io::row_in_rs;
-use crate::dml::heap_tuple::TupleRef;
 use crate::dml::seg_layout::TableLayout;
 use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec, tbl_col_format_rs};
 use crate::dml::stor_direct::{cbatch_reset, colw_add, colw_begin, colw_finish};
@@ -30,7 +29,7 @@ pub(crate) type RowVersion = (u32, u32);
 /// Where the values of a row come from.
 #[derive(Copy, Clone, Debug)]
 pub(crate) enum RowSource<'a> {
-    Tuple(TupleRef<'a>),
+    Tuple(&'a sift_pg_sys::pg::HeapTupleData),
     Stored { pages: &'a PgPages<'a>, rec: PageRec<'a>, generation: u64, key: u64 },
     Values(RowDatums<'a>),
 }
@@ -89,7 +88,7 @@ impl RowShredder {
         };
         let tuple = match source {
             RowSource::Tuple(tuple) => Some(tuple),
-            _ => stored.as_ref().map(|t| t.as_ref()),
+            _ => stored.as_ref().map(|t| t.as_data()),
         };
         if let Some(tuple) = tuple {
             let natts = crate::table::f2::leaf_fast::natts(desc);
@@ -98,7 +97,7 @@ impl RowShredder {
             }
             unsafe {
                 let values = sift_pg_base::guard::opt_slice_mut(self.values.as_mut_ptr().cast(), natts);
-                crate::table::f2::tuple::deform_heap(&*tuple.as_ptr(), desc, values, &mut self.nulls)
+                crate::table::f2::tuple::deform_heap(tuple, desc, values, &mut self.nulls)
             }?;
         }
         let row = match source {
@@ -259,7 +258,6 @@ impl<'a> Sealer<'a> {
         // SAFETY: the open target, policy and context outlive the writer.
         let writer =
             colw_begin(format, unsafe { target.as_ref() }, schema, &self.policy, self.cx.mcxt(), generation, budget)?;
-        let writer = NonNull::new(writer).ok_or_else(|| SiftError::invariant("missing segment writer"))?;
         let mut open = SegmentWriter { target, writer };
         let mut spec = SiftCPaggSpecC::new_zeroed();
         pagg_spec(rel, self.layout().view().schema, &mut spec)?;

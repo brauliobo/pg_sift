@@ -35,7 +35,6 @@
 8	struct	CSiftXlCdAppend
 3	struct	CmIndexFlags
 8	struct	Flip7DictKey
-6	struct	KeycolsRelInfoC
 10	struct	OrphanDbSlot
 8	struct	PieceArg
 12	struct	RelationInfo

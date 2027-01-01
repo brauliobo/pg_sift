@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rust_ratchet import TOTAL, moved, read_rows  # noqa: E402
 
 CHECK = Path("scripts/check")
-KINDS = ("extern_c", "raw_ptr", "many_args", "out_param")
 
 
 def run(script, *args):
@@ -25,14 +24,14 @@ def run(script, *args):
 def measure(crates):
     """{baseline: {column name: {crate: count}}}, the boundary counts only of `crates`"""
     audit = json.loads(run("rust-ffi-safety.py", "--audit", "--json"))["audit"]
-    report = [line.split() for line in run("rust-iface.py", "--report").splitlines()[1:]]
+    header, *report = (line.split() for line in run("rust-iface.py", "--report").splitlines())
     sites = {crate: run("rust-hygiene.py", "--boundaries", crate) for crate in crates}
     return {
         "rust-unsafe.baseline": {"blocks": audit["unsafe_blocks_by_crate"], "functions": audit["unsafe_fns_by_crate"]},
         "rust-opt-slice.baseline": {"opt_slice": audit["opt_slice_by_crate"]},
         "rust-cvoid.baseline": {"c_void": audit["c_void_by_crate"]},
         "rust-boundary.baseline": {mark: {crate: text.count(f"[{mark}]") for crate, text in sites.items()} for mark in ("av", "ax")},
-        "rust-iface.baseline": {kind: {row[0]: int(row[i]) for row in report if row[0] != "total"} for i, kind in enumerate(KINDS, 1)},
+        "rust-iface.baseline": {kind: {row[0]: int(row[i]) for row in report if row[0] != "total"} for i, kind in enumerate(header[1:], 1)},
     }
 
 

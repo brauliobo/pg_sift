@@ -8,7 +8,7 @@ pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
 use crate::engine::pg::src_docs::{
     BOOLOID, Document, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, RELKIND_INDEX, RELKIND_MATVIEW,
     RELKIND_RELATION, SIFT_SB_PAGES, SIFT_SRC_JT_PRESENT, SIFT_VEC_LEN, SiftTextQualC, TEXTOID, fetch_doc, nwords,
-    sift_f1_src_fetch_row, src_bit,
+    src_bit, src_fetch_row_impl,
 };
 use crate::engine::{
     F1_LIKE_PREFIX, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_PREFIX,
@@ -34,30 +34,29 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 /// Whether the row of `tag` is in the range of addresses that a scan asks for.
-unsafe fn in_tid_range(s: &mut SiftF1SrcC<'_>, tag: u64) -> bool {
-    unsafe {
-        let blk = tag >> 16;
-        if blk < (s.tid_lo >> 16) || blk > (s.tid_hi >> 16) {
-            return false;
-        }
-        if (blk > (s.tid_lo >> 16) && blk < (s.tid_hi >> 16)) || s.index_fetch().is_none() {
-            return tag >= s.tid_lo && tag < s.tid_hi;
-        }
-        if !sift_f1_src_fetch_row(s, tag) {
-            return false;
+fn in_tid_range(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<bool, SiftError> {
+    let blk = tag >> 16;
+    if blk < (s.tid_lo >> 16) || blk > (s.tid_hi >> 16) {
+        return Ok(false);
+    }
+    let key = if (blk > (s.tid_lo >> 16) && blk < (s.tid_hi >> 16)) || s.index_fetch().is_none() {
+        tag
+    } else {
+        if !src_fetch_row_impl(s, tag)? {
+            return Ok(false);
         }
         let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: s.fslot().as_ptr(), b4: true);
-        let _ = rs.try_call();
-        let key = (u64::from(rs.u32s_0) << 16) | u64::from(rs.u32s_1);
-        key >= s.tid_lo && key < s.tid_hi
-    }
+        unsafe { rs.try_call()? };
+        (u64::from(rs.u32s_0) << 16) | u64::from(rs.u32s_1)
+    };
+    Ok((s.tid_lo..s.tid_hi).contains(&key))
 }
 pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC<'_>) -> *const SiftFilter {
     let mut out = ptr::null();
     unsafe {
         pg_global::result(|| {
             let s = &mut *s_p;
-            let rn = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 20, p0: ptr::from_ref(s.reader()).cast_mut(), p1: s.source().as_ptr())
+            let rn = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 20, p0: ptr::from_ref(s.reader().ops()).cast_mut(), p1: s.source().as_ptr())
                 .try_run()?;
             let nblocks = u64::from(rn.u32s_0) * SIFT_SB_PAGES as u64;
             let (lo, hi) = if s.tid_lo < s.tid_hi && nblocks > 0 {
@@ -83,7 +82,14 @@ pub unsafe fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC<'_>, b: &mut SiftAggBatc
         b.mask = s.mask.as_ptr();
         let n = usize::from(b.n);
         let mut mask = s.mask;
-        let left = keep_tags(&mut mask[..n.div_ceil(64)], opt_slice(b.tag, n), |tag| in_tid_range(s, tag));
+        let left = keep_tags(&mut mask[..n.div_ceil(64)], opt_slice(b.tag, n), |tag| {
+            let mut keep = false;
+            pg_global::result(|| {
+                keep = in_tid_range(s, tag)?;
+                Ok(())
+            });
+            keep
+        });
         s.mask = mask;
         left
     }
@@ -123,13 +129,13 @@ unsafe fn src_filter_key_impl(
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast(), slen, false, 0)?;
-            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: ptr::from_ref(s.reader()).cast_mut(), p1: s.source().as_ptr(), p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits.as_mut_ptr()).try_run()?;
-            let known = rft.b1;
+            let known = s.filter_types(l.id, t.types, bits)?.is_some();
             let mut v = SiftSrcVecC::default();
             if !known {
                 bits[..nw].fill(0);
             } else if !t.rootless {
-                let _rrd = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 17, p0: ptr::from_ref(s.reader()).cast_mut(), p1: s.source().as_ptr(), p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, p3: ptr::from_mut(&mut v)).try_run()?;
+                ParallelPlanner { i32s_3: l.id, p3: ptr::from_mut(&mut v).cast(), ..s.current_unit().request(17) }
+                    .try_run()?;
             }
             let (nrow, passed) = (s.unit.nrow as usize, &mut bits[..nw]);
             let overflow = opt_slice(v.ovf, nrow.div_ceil(64));
@@ -172,13 +178,10 @@ pub unsafe fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
             let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
             drop(_old_mcxt);
-            let jt = jt?;
-            s.set_jtag(
-                idx,
-                core::ptr::NonNull::new(jt).ok_or_else(|| SiftError::invariant("missing JSON tag allocation"))?,
-            );
+            let jt = core::ptr::NonNull::from(jt?.leak()).cast::<u8>();
+            s.set_jtag(idx, jt);
             for r in 0..s.unit.nrow as usize {
-                *jt.add(r) = u8::from(src_bit(&has, r));
+                *jt.as_ptr().add(r) = u8::from(src_bit(&has, r));
             }
             Ok(())
         });
@@ -243,12 +246,11 @@ pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> bool {
                 let t_leaf = s.texts[ti].leaf;
                 let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
                 let op = text_op(q);
-                let unit = ptr::addr_of_mut!(s.unit);
-                let (reader, src) = (ptr::from_ref(s.reader()).cast_mut(), s.source().as_ptr());
-                let leaf_request = |action| pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: action, p0: reader, p1: src, p2: unit, i32s_3: t_leaf);
+                let unit = crate::engine::stored::UnitReader::new(s.reader(), s.source(), &s.unit);
+                let leaf_request = |action| ParallelPlanner { i32s_3: t_leaf, ..unit.request(action) };
                 let text_request = |action| ParallelPlanner {
                     i32s_4: op,
-                    p3: q.bytes.cast::<core::ffi::c_void>().cast_mut(),
+                    p3: q.bytes.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast()),
                     u32s_0: q.len,
                     ..leaf_request(action)
                 };
@@ -280,7 +282,7 @@ pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> bool {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.memory().as_ptr());
                     let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
                     drop(_old_mcxt);
-                    let pass = ps?.cast::<bool>();
+                    let pass = ps?.into_raw().cast::<bool>();
                     s.texts[ti].pass = pass;
                     s.texts[ti].dict = d.id;
                     let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];

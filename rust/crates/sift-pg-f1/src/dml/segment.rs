@@ -20,17 +20,11 @@ pub(crate) struct OpenSegment<'a> {
 }
 impl<'a> OpenSegment<'a> {
     pub(crate) fn open(rel: &'a HostRel, entry: &CSiftSegEntry, cx: Option<&'a HostMemCtx>) -> Result<Self, SiftError> {
-        let raw = cseg_open(rel, entry, cx)?;
-        NonNull::new(raw.cast())
-            .map(|raw| Self { raw, _scope: PhantomData })
-            .ok_or_else(|| SiftError::invariant("cseg_open returned null"))
+        Ok(Self { raw: cseg_open(rel, entry, cx)?, _scope: PhantomData })
     }
     pub(crate) fn get(&self) -> Segment<'_> {
         // SAFETY: the relation and context outlive the owner, which keeps the segment open.
-        unsafe { Segment::from_ref(&*self.as_ptr()) }
-    }
-    pub(crate) const fn as_ptr(&self) -> *mut SiftColSegmentC {
-        self.raw.as_ptr().cast()
+        unsafe { Segment::from_ref(self.raw.as_ref()) }
     }
     /// The directory of the units, one for each superblock range.
     pub(crate) fn units(&self) -> &[SiftColSBRefC] {

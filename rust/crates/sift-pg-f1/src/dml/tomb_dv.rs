@@ -90,19 +90,21 @@ impl<'a> DeletionSlots<'a> {
         if need > cur_cap {
             let new_cap = cur_cap.saturating_mul(2).max(64).max(need).min(u32::MAX as usize);
             let new_bytes = new_cap * size_of::<CSiftTomb>();
-            let new_ptr = host_alloc_in(self.cxt, new_bytes, false).cast::<CSiftTomb>();
-            if new_ptr.is_null() {
-                return Err(SiftError::oom("sift: no memory for deletion records", ""));
-            }
+            let new_ptr = core::ptr::NonNull::from(
+                host_alloc_in(self.cxt, new_bytes, false)
+                    .ok_or_else(|| SiftError::oom("sift: no memory for deletion records", ""))?
+                    .leak(),
+            )
+            .cast::<CSiftTomb>();
             if !buf.is_null() {
                 // SAFETY: the old buffer has cur_n initialized slots and is exclusively owned.
                 unsafe {
-                    sift_pg_base::guard::copy_opt(buf, new_ptr, cur_n);
+                    sift_pg_base::guard::copy_opt(buf, new_ptr.as_ptr(), cur_n);
                     sift_host_free(buf);
                 }
             }
-            buf = new_ptr;
-            self.data = ptr::NonNull::new(buf);
+            buf = new_ptr.as_ptr();
+            self.data = Some(new_ptr);
             self.cap = new_cap as u32;
         }
         for (i, tomb) in encoded.into_iter().enumerate() {

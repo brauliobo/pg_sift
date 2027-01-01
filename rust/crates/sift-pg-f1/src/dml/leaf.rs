@@ -47,7 +47,6 @@ impl Default for CSiftTblSeg {
         Self { gen_id: 0, hdr: 0, _pad0: 0, vbase: 0, vcap: 0, npages: 0, page: [0; SIFT_TBL_MAX_WBUF_PAGES] }
     }
 }
-pub use crate::abi::sift_types::CSiftTblScanState;
 pub use crate::dml::scan::reader::CSiftTblScanSeg;
 #[inline]
 pub(crate) fn tid_key(tid: CItemPointerData) -> u64 {

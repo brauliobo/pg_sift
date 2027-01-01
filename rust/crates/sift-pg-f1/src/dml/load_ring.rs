@@ -1,7 +1,6 @@
 pub(crate) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
-use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{
     LOAD_MAX_GROUPS, LOAD_MAX_UNITS, LOAD_PARALLEL_BYTES, LOAD_PUBLISH, LOAD_RING_ROOM, LOAD_RING_UNITS, LOAD_SBS,
     SIFT_SB_PAGES, SIFT_TBL_MAX_OFF, SIFT_TBL_VBLOCKS_SB,
@@ -46,25 +45,25 @@ pub(crate) use crate::common::align8 as maxalign;
 /// C-ABI `SiftParLeader` (`postgres/include/core/scan_types.h`).
 #[repr(C)]
 struct F1ParLeader {
-    pcxt: *mut ParallelContext,
+    pcxt: Option<NonNull<ParallelContext>>,
     aux_workers: c_int,
     paced: bool,
-    snapshot: *mut HostSnap,
-    shared: *mut c_void,
-    parts: *mut c_void,
-    walusage: *mut c_void,
-    bufferusage: *mut c_void,
+    snapshot: Option<NonNull<HostSnap>>,
+    shared: Option<NonNull<c_void>>,
+    parts: Option<NonNull<c_void>>,
+    walusage: Option<NonNull<c_void>>,
+    bufferusage: Option<NonNull<c_void>>,
 }
 /// C-ABI `SiftParWorker` (`postgres/include/core/scan_types.h`).
 #[repr(C)]
 struct F1ParWorker {
-    toc: *mut c_void,
-    shared: *mut c_void,
-    parts: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut c_void,
-    snapshot: *mut HostSnap,
+    toc: Option<NonNull<c_void>>,
+    shared: Option<NonNull<c_void>>,
+    parts: Option<NonNull<c_void>>,
+    heap: Option<NonNull<HostRel>>,
+    index: Option<NonNull<HostRel>>,
+    info: Option<NonNull<c_void>>,
+    snapshot: Option<NonNull<HostSnap>>,
     heaplock: c_int,
     indexlock: c_int,
     restored: bool,
@@ -155,8 +154,16 @@ pub(crate) struct CLoadSlot {
     pub claim: AtomicU64,
     pub done: AtomicU32,
     pub _pad: u32,
-    pub run: CLoadRun,
-    segs: [CSiftSegEntry; LOAD_MAX_GROUPS],
+    run: Cell<CLoadRun>,
+    segs: [Cell<CSiftSegEntry>; LOAD_MAX_GROUPS],
+}
+impl CLoadSlot {
+    fn groups(&self) -> u32 {
+        ((self.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32
+    }
+    fn ready(&self) -> bool {
+        self.done.load(Ordering::Acquire) == self.groups()
+    }
 }
 #[repr(C)]
 pub(crate) struct CLoadRing {
@@ -169,21 +176,14 @@ pub(crate) struct CLoadRing {
 }
 impl CLoadRing {
     #[inline]
-    pub(crate) fn slot_ptr(&self, idx: usize) -> *mut CLoadSlot {
-        assert!(idx < self.nslots.max(0) as usize);
-        // SAFETY: `nslots` `CLoadSlot` items immediately follow `CLoadRing` in DSM.
-        unsafe { ptr::from_ref(self).add(1).cast::<CLoadSlot>().add(idx).cast_mut() }
+    fn slot(&self, idx: usize) -> &CLoadSlot {
+        // SAFETY: the leader initializes all slots before launching the workers.
+        unsafe { &opt_slice::<CLoadSlot>(ptr::from_ref(self).add(1).cast(), self.nslots as usize)[idx] }
     }
-    #[inline]
-    pub(crate) fn slot_rows_ptr(&self, idx: usize) -> *mut u8 {
-        assert!(idx < self.nslots.max(0) as usize);
-        // SAFETY: slot `idx` row buffer sits at `data_off + idx * cap` in DSM.
-        unsafe { ptr::from_ref(self).cast::<u8>().add(self.data_off + idx * self.cap).cast_mut() }
-    }
-    #[inline]
-    pub(crate) fn slot_rows(&self, idx: usize) -> &[u8] {
-        // SAFETY: slot `idx` row buffer holds `self.cap` initialized bytes in DSM.
-        unsafe { opt_slice(self.slot_rows_ptr(idx), self.cap) }
+    fn row_buffer(&self, idx: usize) -> &[core::cell::UnsafeCell<u8>] {
+        assert!(idx < self.nslots as usize);
+        // SAFETY: each slot owns cap bytes following the slot headers in DSM.
+        unsafe { opt_slice(core::ptr::from_ref(self).byte_add(self.data_off + idx * self.cap).cast(), self.cap) }
     }
 }
 struct LoadMapping<H, P> {
@@ -209,9 +209,15 @@ impl<H, P> LoadMapping<H, P> {
         unsafe {
             let leader =
                 NonNull::new(ldr.cast::<F1ParLeader>()).ok_or_else(|| SiftError::invariant("missing leader"))?;
-            let header = NonNull::new(leader.as_ref().shared.cast::<H>())
+            let header = leader
+                .as_ref()
+                .shared
+                .map(NonNull::cast::<H>)
                 .ok_or_else(|| SiftError::invariant("missing shared header"))?;
-            let parts = NonNull::new(leader.as_ref().parts.cast())
+            let parts = leader
+                .as_ref()
+                .parts
+                .map(NonNull::cast)
                 .ok_or_else(|| SiftError::invariant("missing shared results"))?;
             header.as_ptr().write_bytes(0, 1);
             Ok(Some(Self { leader, header, parts: NonNull::slice_from_raw_parts(parts, count) }))
@@ -249,16 +255,13 @@ impl LoadRingLeader {
         if !(1..=LOAD_MAX_GROUPS as c_int).contains(&groups) || self.head - self.tail >= slots {
             return Err(SiftError::invariant("no free load slot"));
         }
-        let slot = ring.slot_ptr((self.head % slots) as usize);
+        let slot = ring.slot((self.head % slots) as usize);
         self.seq = self.seq.wrapping_add(1);
         let claim = (u64::from(self.seq) << 16) | ((groups as u64) << 8);
-        // SAFETY: the head slot is exclusively ours until the release store to claim.
-        unsafe {
-            (*slot).run = run;
-            (*slot).done.store(0, Ordering::Release);
-            fence(Ordering::Release);
-            (*slot).claim.store(claim, Ordering::Release);
-        }
+        slot.run.set(run);
+        slot.done.store(0, Ordering::Release);
+        fence(Ordering::Release);
+        slot.claim.store(claim, Ordering::Release);
         self.head += 1;
         crate::table::f2::pg::cv_broadcast(&ring.cv)?;
         Ok(())
@@ -269,9 +272,9 @@ impl LoadRingLeader {
         if self.head - self.tail >= slots || ring.cap.min(i32::MAX as usize).saturating_sub(offset) <= len {
             return None;
         }
-        let rows = ring.slot_rows_ptr((self.head % slots) as usize);
+        let rows = ring.row_buffer((self.head % slots) as usize);
         // SAFETY: the leader has exclusive use of the free head slot until publication.
-        Some(unsafe { opt_slice_mut(rows.add(offset), len) })
+        Some(unsafe { opt_slice_mut(rows.as_ptr().cast_mut().cast::<u8>().add(offset), len) })
     }
 }
 /// Adds the written groups of a load to the directory.
@@ -312,7 +315,7 @@ pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_in
                 (vblock + u64::from(n / SIFT_TBL_MAX_OFF)) as u32,
                 (n % SIFT_TBL_MAX_OFF + 1) as u16,
             );
-            let row = RowSource::Tuple(TupleRef::from_ref(&tuple));
+            let row = RowSource::Tuple(&tuple);
             out.add(rel, tid, row, r.vers.then_some((r.xid, rec_cid)))?;
             off += maxalign(rec_len as usize);
         }
@@ -322,8 +325,7 @@ pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_in
 pub(crate) fn ring_claim(rg: &CLoadRing) -> Option<(usize, c_int)> {
     let nslots = rg.nslots.max(0) as usize;
     for i in 0..nslots {
-        // SAFETY: slot `i < nslots` is live in DSM; only its atomic `claim` is touched here.
-        let claim = unsafe { &(*rg.slot_ptr(i)).claim };
+        let claim = &rg.slot(i).claim;
         let mut c = claim.load(Ordering::Acquire);
         while (c & 0xff) < ((c >> 8) & 0xff) {
             match claim.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Acquire) {
@@ -335,19 +337,12 @@ pub(crate) fn ring_claim(rg: &CLoadRing) -> Option<(usize, c_int)> {
     None
 }
 pub(crate) fn ring_write(rg: &CLoadRing, idx: usize, g: c_int, rel: &HostRel) -> Result<(), SiftError> {
-    let rows = rg.slot_rows(idx);
-    let sl_ptr = rg.slot_ptr(idx);
-    // SAFETY: `sl.run` was published before the claim was acquired; `segs[g]` is exclusively owned by claim `g`.
-    let run = unsafe { (*sl_ptr).run };
-    let seg = load_write_group(&run, rows, rel, g)?;
-    // SAFETY: `segs[g]` is exclusively owned by this worker until `done` is incremented.
-    let (done, need) = unsafe {
-        (*sl_ptr).segs[g as usize] = seg;
-        (
-            (*sl_ptr).done.fetch_add(1, Ordering::AcqRel) + 1,
-            ((*sl_ptr).claim.load(Ordering::Acquire) >> 8 & 0xff) as u32,
-        )
-    };
+    let slot = rg.slot(idx);
+    // SAFETY: the acquired claim keeps the published rows live until this worker increments done.
+    let rows = unsafe { opt_slice(rg.row_buffer(idx).as_ptr().cast::<u8>(), rg.cap) };
+    slot.segs[g as usize].set(load_write_group(&slot.run.get(), rows, rel, g)?);
+    let done = slot.done.fetch_add(1, Ordering::AcqRel) + 1;
+    let need = slot.groups();
     if done == need {
         crate::table::f2::pg::cv_broadcast(&rg.cv)?;
     }
@@ -356,20 +351,14 @@ pub(crate) fn ring_write(rg: &CLoadRing, idx: usize, g: c_int, rel: &HostRel) ->
 fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool, SiftError> {
     let rg = rl.mapping.header();
     let nslots = rg.nslots as u64;
-    let sl_ptr = rg.slot_ptr((rl.tail % nslots) as usize);
-    let is_ready = || -> bool {
-        // SAFETY: only atomic loads of `done` and `claim` occur before all workers finish.
-        unsafe {
-            (*sl_ptr).done.load(Ordering::Acquire) == ((*sl_ptr).claim.load(Ordering::Acquire) >> 8 & 0xff) as u32
-        }
-    };
-    if rl.tail == rl.head || (!wait && !is_ready()) {
+    let slot = rg.slot((rl.tail % nslots) as usize);
+    if rl.tail == rl.head || (!wait && !slot.ready()) {
         return Ok(false);
     }
     let cv = &rg.cv;
     let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
     crate::table::f2::pg::cv_prepare(cv)?;
-    while !is_ready() {
+    while !slot.ready() {
         if let Some((other_idx, g)) = ring_claim(rg) {
             crate::table::f2::pg::cv_cancel()?;
             ring_write(rg, other_idx, g, rel)?;
@@ -380,12 +369,7 @@ fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool,
     }
     crate::table::f2::pg::cv_cancel()?;
     fence(Ordering::Acquire);
-    // SAFETY: `done == need` with Acquire fence guarantees all `ng` entries in `sl.segs` are initialized.
-    let (sl, ng) = unsafe {
-        let sl = &*sl_ptr;
-        (sl, ((sl.claim.load(Ordering::Acquire) >> 8) & 0xff) as usize)
-    };
-    rl.segs.extend_from_slice(&sl.segs[..ng]);
+    rl.segs.extend(slot.segs[..slot.groups() as usize].iter().map(Cell::get));
     rl.tail += 1;
     Ok(true)
 }
@@ -398,11 +382,9 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
         let cv = &rg.cv;
         let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
         for t in rl.tail..rl.head {
-            // SAFETY: slot `(t % nslots)` is live in DSM; only atomic fields are read.
-            let late = rg.slot_ptr((t % nslots) as usize);
-            let (done, claim) = unsafe { (&(*late).done, &(*late).claim) };
+            let late = rg.slot((t % nslots) as usize);
             crate::table::f2::pg::cv_prepare(cv)?;
-            while done.load(Ordering::Acquire) != ((claim.load(Ordering::Acquire) >> 8) & 0xff) as u32 {
+            while !late.ready() {
                 crate::table::f2::pg::cv_sleep(cv, we)?;
             }
             crate::table::f2::pg::cv_cancel()?;
@@ -477,7 +459,12 @@ pub(crate) fn ring_start(
             let launched = crate::table::f2::pg::launch_workers(ldr)?;
             if launched > 0 {
                 // SAFETY: workers cannot claim slot zero until publication.
-                unsafe { sift_pg_base::guard::write_slice(mapping.header().slot_rows_ptr(0), rows_buf) };
+                unsafe {
+                    sift_pg_base::guard::write_slice(
+                        mapping.header().row_buffer(0).as_ptr().cast_mut().cast::<u8>(),
+                        rows_buf,
+                    )
+                };
                 let rl = LoadRingLeader {
                     mapping,
                     _context: Rc::clone(cxt),
@@ -607,21 +594,23 @@ pub(crate) fn worker_main_rs(toc: &F1WorkerToc, is_ring: bool) -> Result<(), Sif
     crate::table::f2::pg::worker_begin((&raw mut w).cast(), ptr::from_ref(toc).cast_mut().cast())?;
     let res = (|| -> Result<(), SiftError> {
         // SAFETY: `worker_begin` opened `w.heap` and attached `w.shared` and `w.parts` in DSM.
-        let rel = unsafe { &*w.heap };
+        let rel = unsafe { w.heap.ok_or_else(|| SiftError::invariant("missing worker heap"))?.as_ref() };
+        let shared = w.shared.ok_or_else(|| SiftError::invariant("missing worker header"))?;
         if !is_ring {
-            let sh_ptr = w.shared.cast::<CLoadShared>();
+            let sh_ptr = shared.cast::<CLoadShared>().as_ptr();
             // SAFETY: `sh_ptr` holds `CLoadShared` followed by `sh.run.uoff[units]` row bytes; `parts` holds `ngroups` entries.
             let (sh, rows, parts) = unsafe {
                 let sh = &*sh_ptr;
                 let rowsz = sh.run.uoff[sh.run.units.max(0) as usize];
                 let rows_p: *const u8 = sh_ptr.add(1).cast();
-                let parts_p: *const Cell<CSiftSegEntry> = w.parts.cast();
+                let parts_p: *const Cell<CSiftSegEntry> =
+                    w.parts.ok_or_else(|| SiftError::invariant("missing worker results"))?.as_ptr().cast();
                 (sh, opt_slice(rows_p, rowsz), opt_slice(parts_p, sh.ngroups.max(0) as usize))
             };
             take_shared_groups(sh, rows, parts, rel)?;
         } else {
             // SAFETY: `w.shared` is a live `CLoadRing` in DSM.
-            let rg = unsafe { &*w.shared.cast::<CLoadRing>() };
+            let rg = unsafe { shared.cast::<CLoadRing>().as_ref() };
             let cv = &rg.cv;
             let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
             loop {

@@ -62,6 +62,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
         tbl_pg_val(rel, || s.run_engine(Some(slot), scanstate, |eng, host| eng.sample_next_tuple(host)))
     }
 }
+#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     s: &mut SiftTblScan<'_>,
     liverows: &mut f64,

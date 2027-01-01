@@ -230,7 +230,7 @@ pub(super) struct ShreddedRow<'a> {
     tid: CItemPointerData,
     schema: crate::abi::F1SchemaView<'a>,
     values: &'a mut [SiftColValueC],
-    elements: &'a mut [*mut SiftColValueC],
+    elements: &'a mut [Option<ptr::NonNull<SiftColValueC>>],
 }
 impl ShreddedRow<'_> {
     pub(super) fn as_c(&mut self) -> SiftColRowC {
@@ -238,7 +238,7 @@ impl ShreddedRow<'_> {
             tid: self.tid,
             ncols: self.values.len() as c_int,
             val: self.values.as_mut_ptr(),
-            elem: self.elements.as_mut_ptr(),
+            elem: self.elements.as_mut_ptr().cast(),
         }
     }
     pub(super) fn column(&self, col: usize) -> &[SiftColValueC] {
@@ -248,7 +248,12 @@ impl ShreddedRow<'_> {
         }
         let count = &self.values[parent as usize];
         // SAFETY: shred_row populated each child from this same schema and parent in the row context.
-        unsafe { opt_slice(self.elements[col], if count.isnull { 0 } else { count.v }) }
+        unsafe {
+            opt_slice(
+                self.elements[col].map_or(ptr::null(), |p| p.as_ptr().cast_const()),
+                if count.isnull { 0 } else { count.v },
+            )
+        }
     }
 }
 pub(super) fn row_in_rs(
@@ -263,8 +268,8 @@ pub(super) fn row_in_rs(
     let schema = sv.raw();
     let nc = schema.ncols();
     let val_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
-    let elem_arr =
-        pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?.cast::<*mut SiftColValueC>();
+    let elem_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<Option<ptr::NonNull<SiftColValueC>>>(), true)?
+        .cast::<Option<ptr::NonNull<SiftColValueC>>>();
 
     let na = lr.leaf.len() - 1;
     // SAFETY: the new allocation contains nc zeroed column values.

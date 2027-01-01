@@ -1,6 +1,5 @@
 pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
-use crate::pagg::types::ColSlice;
 use crate::seg::dict::cseg_dict;
 use crate::seg::points::{Listing, find_row, lists_addresses, point_count};
 use crate::seg::points_stream::check_point_tids;
@@ -10,16 +9,14 @@ use crate::seg::sets::{SETS, open_set, unit_run};
 use crate::seg::sets_exports::{run_blob, unit_sketch};
 use crate::seg_write::add::unit_hll;
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
-use crate::table::col::runs::{SiftCPaggColC, sift_crun_matches};
+use crate::table::col::runs::{PaggColumn, sift_crun_matches};
 pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
 use crate::table::col::setsum::sift_cset_keys;
 use crate::table::col::setsum_query::matches_keys;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 pub(super) const VERIFY_DUP_SCAN: u32 = 16;
-pub(super) use crate::common::bit_test;
 pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bool {
     let fl = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
     if a.nvals != b.nvals
@@ -43,49 +40,43 @@ pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bo
     }
     def.store != SIFT_COLS_STR || a.set == b.set
 }
-pub(super) unsafe fn verify_set(seg: Segment<'_>, c: c_int, u: u32, col: &SiftCPaggColC) -> Result<(), SiftError> {
-    unsafe {
-        let blob = SETS.blob(seg, c, u)?;
-        if blob.is_empty() {
-            return Ok(());
-        }
-        let s = open_set(&blob, c, u)?;
-        if !col.ready {
-            return Err(seg_corrupt(format!(
-                "Leaf {c} has a small-set summary in unit {u}, whose chunk has no codes."
-            )));
-        }
-        let mut keys = Vec::new();
-        sift_cset_keys(col, &mut keys);
-        if !matches_keys(&s, &keys) {
-            return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} differs from its chunk.")));
-        }
-        Ok(())
+pub(super) fn verify_set(seg: Segment<'_>, c: c_int, u: u32, col: &PaggColumn<'_>) -> Result<(), SiftError> {
+    let blob = SETS.blob(seg, c, u)?;
+    if blob.is_empty() {
+        return Ok(());
     }
+    let s = open_set(&blob, c, u)?;
+    if !col.ready {
+        return Err(seg_corrupt(format!("Leaf {c} has a small-set summary in unit {u}, whose chunk has no codes.")));
+    }
+    let mut keys = Vec::new();
+    sift_cset_keys(col, &mut keys);
+    if !matches_keys(&s, &keys) {
+        return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} differs from its chunk.")));
+    }
+    Ok(())
 }
-pub(super) unsafe fn verify_run(
+pub(super) fn verify_run(
     seg: Segment<'_>,
     c: c_int,
     u: u32,
-    col: &SiftCPaggColC,
+    col: &PaggColumn<'_>,
     keys: &[u64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let Some((r, at)) = unit_run(seg, c, u)? else {
-            return Ok(());
-        };
-        if !col.ready {
-            return Err(seg_corrupt(format!("Leaf {c} has a sorted run in unit {u}, whose chunk has no keys.")));
-        }
-        let blob = run_blob(seg, at, &r)?;
-        let def = &seg.columns()[c as usize];
-        if !sift_crun_matches(def, col, keys, &blob) {
-            return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
-        }
-        Ok(())
+    let Some((r, at)) = unit_run(seg, c, u)? else {
+        return Ok(());
+    };
+    if !col.ready {
+        return Err(seg_corrupt(format!("Leaf {c} has a sorted run in unit {u}, whose chunk has no keys.")));
     }
+    let blob = run_blob(seg, at, &r)?;
+    let def = &seg.columns()[c as usize];
+    if !sift_crun_matches(def, col, keys, &blob) {
+        return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
+    }
+    Ok(())
 }
-pub(super) unsafe fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &SiftCPaggColC) -> Result<(), SiftError> {
+pub(super) unsafe fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &PaggColumn<'_>) -> Result<(), SiftError> {
     unsafe {
         let blob = unit_sketch(s, c, u)?;
         if blob.is_empty() {
@@ -121,96 +112,93 @@ fn verify_point_entry(
     }
     Ok(())
 }
-pub(super) unsafe fn verify_point(
+pub(super) fn verify_point(
     handle: Segment<'_>,
     c: c_int,
     u: u32,
-    col: &SiftCPaggColC,
-    grp: Option<&SiftCPaggColC>,
+    col: &PaggColumn<'_>,
+    grp: Option<&PaggColumn<'_>>,
     keys: &[u64],
     listed: &mut u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let pcnt = point_count(handle, c)?;
-        if pcnt == 0 {
-            return Ok(());
+    let pcnt = point_count(handle, c)?;
+    if pcnt == 0 {
+        return Ok(());
+    }
+    if !col.ready {
+        return Err(seg_corrupt(format!("Leaf {c} has a point directory and no keys in the unit {u}.")));
+    }
+    if col.has_ovf() {
+        return Err(seg_corrupt(format!("Leaf {c} has a point directory and an overflow value in the unit {u}.")));
+    }
+    if lists_addresses(handle, c)? {
+        let nu = col.n as usize;
+        let ok = check_point_tids(handle, c, col.keys, col.nulls.unwrap_or_default(), &keys[..nu], listed)?;
+        if !ok {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."
+            )));
         }
-        if !col.ready {
-            return Err(seg_corrupt(format!("Leaf {c} has a point directory and no keys in the unit {u}.")));
-        }
-        let view = ColSlice::from_col(col);
-        if view.ovf.unwrap_or_default().iter().any(|&w| w != 0) {
-            return Err(seg_corrupt(format!("Leaf {c} has a point directory and an overflow value in the unit {u}.")));
-        }
-        if lists_addresses(handle, c)? {
-            let nu = col.n as usize;
-            let ok = check_point_tids(handle, c, view.keys, view.nulls.unwrap_or_default(), &keys[..nu], listed)?;
-            if !ok {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."
-                )));
-            }
-            return Ok(());
-        }
-        let sbref = &handle.units()[u as usize];
-        let base = sbref.rank_base as u32;
-        let col_keys = view.keys;
-        if let Some(g) = grp {
-            let nrows = sbref.nrows;
-            let g_keys = opt_slice(g.key, nrows as usize);
-            let mut j = 0u32;
-            let mut tmp: Vec<i64> = Vec::new();
-            for r in 0..nrows {
-                let gn = if bit_test(g.nulls, r) || g_keys[r as usize] < 0 { 0 } else { g_keys[r as usize] as u32 };
-                if gn > VERIFY_DUP_SCAN {
-                    tmp.clear();
-                    for i in j..(j + gn) {
-                        if !bit_test(col.nulls, i) {
-                            tmp.push(col_keys[i as usize]);
-                        }
-                    }
-                    tmp.sort_unstable();
-                    for (i, &key) in tmp.iter().enumerate() {
-                        if i > 0 && tmp[i - 1] == key {
-                            continue;
-                        }
-                        verify_point_entry(handle, c, key, base + r, u, listed)?;
-                    }
-                } else {
-                    for i in 0..gn {
-                        if bit_test(col.nulls, j + i) {
-                            continue;
-                        }
-                        let key = col_keys[(j + i) as usize];
-                        let mut dup = false;
-                        for k in j..(j + i) {
-                            if !bit_test(col.nulls, k) && col_keys[k as usize] == key {
-                                dup = true;
-                                break;
-                            }
-                        }
-                        if dup {
-                            continue;
-                        }
-                        verify_point_entry(handle, c, key, base + r, u, listed)?;
+        return Ok(());
+    }
+    let sbref = &handle.units()[u as usize];
+    let base = sbref.rank_base as u32;
+    let col_keys = col.keys;
+    if let Some(g) = grp {
+        let nrows = sbref.nrows;
+        let g_keys = g.keys;
+        let mut j = 0u32;
+        let mut tmp: Vec<i64> = Vec::new();
+        for r in 0..nrows {
+            let gn = if g.is_null(r as usize) || g_keys[r as usize] < 0 { 0 } else { g_keys[r as usize] as u32 };
+            if gn > VERIFY_DUP_SCAN {
+                tmp.clear();
+                for i in j..(j + gn) {
+                    if !col.is_null(i as usize) {
+                        tmp.push(col_keys[i as usize]);
                     }
                 }
-                j += gn;
+                tmp.sort_unstable();
+                for (i, &key) in tmp.iter().enumerate() {
+                    if i > 0 && tmp[i - 1] == key {
+                        continue;
+                    }
+                    verify_point_entry(handle, c, key, base + r, u, listed)?;
+                }
+            } else {
+                for i in 0..gn {
+                    if col.is_null((j + i) as usize) {
+                        continue;
+                    }
+                    let key = col_keys[(j + i) as usize];
+                    let mut dup = false;
+                    for k in j..(j + i) {
+                        if !col.is_null(k as usize) && col_keys[k as usize] == key {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if dup {
+                        continue;
+                    }
+                    verify_point_entry(handle, c, key, base + r, u, listed)?;
+                }
             }
-            return Ok(());
+            j += gn;
         }
-        for (i, &key) in col_keys.iter().enumerate() {
-            if bit_test(col.nulls, i as u32) {
-                continue;
-            }
-            if find_row(handle, c, key, base + (i as u32))?.is_none() {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {c} does not list row {} of unit {u} under its key.",
-                    base + (i as u32)
-                )));
-            }
-            *listed += 1;
-        }
-        Ok(())
+        return Ok(());
     }
+    for (i, &key) in col_keys.iter().enumerate() {
+        if col.is_null(i as usize) {
+            continue;
+        }
+        if find_row(handle, c, key, base + (i as u32))?.is_none() {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {c} does not list row {} of unit {u} under its key.",
+                base + (i as u32)
+            )));
+        }
+        *listed += 1;
+    }
+    Ok(())
 }

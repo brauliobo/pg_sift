@@ -358,6 +358,47 @@ pub(crate) unsafe fn sift_rs_cunit_page_offsets(
         Ok(())
     }
 }
+/// # Safety
+/// The view is parsed as a keyed unit, and its record lives for the walk.
+pub(crate) unsafe fn keyed_walk_begin(vr: &mut SiftCUnitViewC) -> Result<SiftCKeyedWalkC, SiftError> {
+    unsafe {
+        keyed_body(vr)?;
+        let np = vr.npages;
+        let bw = [vr.kwidths & 0xFF, (vr.kwidths >> 8) & 0xFF, (vr.kwidths >> 16) & 0xFF];
+        let at = if vr.kbody_at != 0 { u64::from(vr.kbody_at) } else { 24 };
+        let dbytes = (u64::from(np.saturating_sub(1)) * u64::from(bw[0])).div_ceil(8);
+        let cbytes = (u64::from(np) * u64::from(bw[1])).div_ceil(8);
+        let obytes = (u64::from(vr.nrows) * u64::from(bw[2])).div_ceil(8);
+        if at + dbytes + cbytes + obytes > u64::from(vr.len) {
+            return Err(keyed_corrupt_err());
+        }
+        let dp = vr.rec.add(at as usize);
+        let cp = dp.add(dbytes as usize);
+        let op = cp.add(cbytes as usize);
+        let dleft = u64::from(vr.len) - at;
+        let cleft = dleft - dbytes;
+        let oleft = cleft - cbytes;
+        Ok(SiftCKeyedWalkC {
+            dp,
+            cp,
+            op,
+            dleft,
+            cleft,
+            oleft,
+            bwd: bw[0],
+            bwc: bw[1],
+            bwo: bw[2],
+            dbit: 0,
+            cbit: 0,
+            q: 0,
+            np,
+            nrows: vr.nrows,
+            row: 0,
+            blk: vr.kblk0,
+            last: vr.kblk1,
+        })
+    }
+}
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
     v: *const SiftCUnitViewC,
     w: *mut SiftCKeyedWalkC,
@@ -368,42 +409,8 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
             if v.is_null() || w.is_null() {
                 return Ok(());
             }
-            keyed_body(&mut *v.cast_mut())?;
-            let vr = &*v;
-            let np = vr.npages;
-            let bw = [vr.kwidths & 0xFF, (vr.kwidths >> 8) & 0xFF, (vr.kwidths >> 16) & 0xFF];
-            let at = if vr.kbody_at != 0 { u64::from(vr.kbody_at) } else { 24 };
-            let dbytes = (u64::from(np.saturating_sub(1)) * u64::from(bw[0])).div_ceil(8);
-            let cbytes = (u64::from(np) * u64::from(bw[1])).div_ceil(8);
-            let obytes = (u64::from(vr.nrows) * u64::from(bw[2])).div_ceil(8);
-            if at + dbytes + cbytes + obytes > u64::from(vr.len) {
-                return Err(keyed_corrupt_err());
-            }
-            let dp = vr.rec.add(at as usize);
-            let cp = dp.add(dbytes as usize);
-            let op = cp.add(cbytes as usize);
-            let dleft = u64::from(vr.len) - at;
-            let cleft = dleft - dbytes;
-            let oleft = cleft - cbytes;
-            *w = SiftCKeyedWalkC {
-                dp,
-                cp,
-                op,
-                dleft,
-                cleft,
-                oleft,
-                bwd: bw[0],
-                bwc: bw[1],
-                bwo: bw[2],
-                dbit: 0,
-                cbit: 0,
-                q: 0,
-                np,
-                nrows: vr.nrows,
-                row: 0,
-                blk: vr.kblk0,
-                last: vr.kblk1,
-            };
+            let mut view = *v;
+            *w = keyed_walk_begin(&mut view)?;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -419,6 +426,49 @@ pub(crate) fn keyed_get(p: &[u8], bitpos: u64, bits: u32) -> u32 {
     let take = tail.len().min(word.len());
     word[..take].copy_from_slice(&tail[..take]);
     ((u64::from_le_bytes(word) >> (bitpos & 7)) & ((1u64 << bits) - 1)) as u32
+}
+pub(crate) unsafe fn keyed_walk_batch(
+    wr: &mut SiftCKeyedWalkC,
+    blk_sl: &mut [u32],
+    row_sl: &mut [u32],
+    cnt_sl: &mut [u32],
+) -> Result<u32, SiftError> {
+    let n = SIFT_CKEYED_BATCH.min(wr.np - wr.q);
+    let deltas = unsafe { opt_slice(wr.dp, wr.dleft as usize) };
+    let counts = unsafe { opt_slice(wr.cp, wr.cleft as usize) };
+    let (mut dbit, mut cbit, mut b) = (wr.dbit, wr.cbit, u64::from(wr.blk));
+    let mut r = u64::from(wr.row);
+    for i in 0..n {
+        if wr.q + i > 0 {
+            let x = keyed_get(deltas, dbit, wr.bwd);
+            dbit += u64::from(wr.bwd);
+            b += u64::from(x) + 1;
+        }
+        let c = u64::from(keyed_get(counts, cbit, wr.bwc)) + 1;
+        cbit += u64::from(wr.bwc);
+        if c > u64::from(MAX_HEAP_TUPLES_PER_PAGE) {
+            return Err(keyed_corrupt_err());
+        }
+        blk_sl[i as usize] = b as u32;
+        row_sl[i as usize] = r as u32;
+        cnt_sl[i as usize] = c as u32;
+        r += c;
+    }
+    if b >= u64::from(MAX_BLOCK_NUMBER) || r > u64::from(wr.nrows) {
+        return Err(keyed_corrupt_err());
+    }
+    wr.dbit = dbit;
+    wr.cbit = cbit;
+    wr.blk = b as u32;
+    wr.row = r as u32;
+    wr.q += n;
+    Ok(n)
+}
+pub(crate) fn keyed_walk_end(wr: &SiftCKeyedWalkC) -> Result<(), SiftError> {
+    if wr.q != wr.np || wr.row != wr.nrows || (wr.np > 0 && wr.blk != wr.last) {
+        return Err(keyed_corrupt_err());
+    }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
     w: *mut SiftCKeyedWalkC,
@@ -438,33 +488,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
             let blk_sl = opt_slice_mut(blk_out, n as usize);
             let row_sl = opt_slice_mut(row_out, n as usize);
             let cnt_sl = opt_slice_mut(cnt_out, n as usize);
-            let (mut dbit, mut cbit, mut b) = (wr.dbit, wr.cbit, u64::from(wr.blk));
-            let mut r = u64::from(wr.row);
-            for i in 0..n {
-                if wr.q + i > 0 {
-                    let x = keyed_get(opt_slice(wr.dp, wr.dleft as usize), dbit, wr.bwd);
-                    dbit += u64::from(wr.bwd);
-                    b += u64::from(x) + 1;
-                }
-                let c = u64::from(keyed_get(opt_slice(wr.cp, wr.cleft as usize), cbit, wr.bwc)) + 1;
-                cbit += u64::from(wr.bwc);
-                if c > u64::from(MAX_HEAP_TUPLES_PER_PAGE) {
-                    return Err(keyed_corrupt_err());
-                }
-                blk_sl[i as usize] = b as u32;
-                row_sl[i as usize] = r as u32;
-                cnt_sl[i as usize] = c as u32;
-                r += c;
-            }
-            if b >= u64::from(MAX_BLOCK_NUMBER) || r > u64::from(wr.nrows) {
-                return Err(keyed_corrupt_err());
-            }
-            wr.dbit = dbit;
-            wr.cbit = cbit;
-            wr.blk = b as u32;
-            wr.row = r as u32;
-            wr.q += n;
-            *n_out = n;
+            *n_out = keyed_walk_batch(wr, blk_sl, row_sl, cnt_sl)?;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -476,11 +500,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_end(w: *const SiftCKeyedWalkC,
             if w.is_null() {
                 return Ok(());
             }
-            let wr = &*w;
-            if wr.q != wr.np || wr.row != wr.nrows || (wr.np > 0 && wr.blk != wr.last) {
-                return Err(keyed_corrupt_err());
-            }
-            Ok(())
+            keyed_walk_end(&*w)
         };
         crate::guard::run_ffi(err, _f)
     }

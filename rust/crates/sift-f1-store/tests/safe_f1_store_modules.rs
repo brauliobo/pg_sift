@@ -107,3 +107,19 @@ fn chunk_enc_zone_flags_match_abi_consts() {
     assert_eq!(z_nan.flags & SIFT_COLZ_NAN, SIFT_COLZ_NAN);
     assert_eq!(z_nan.flags & SIFT_COLZ_CONST, 0);
 }
+
+#[test]
+fn dictionary_distinguishes_empty_strings_from_invalid_codes_and_spans() {
+    use sift_f1_store::dict::Dictionary;
+
+    let dict = Dictionary { offsets: &[0, 1, 1, 3], bytes: b"abc" };
+    assert_eq!(dict.entry(0).unwrap(), b"a");
+    assert_eq!(dict.entry(1).unwrap(), b"");
+    assert_eq!(dict.entry(2).unwrap(), b"bc");
+    for code in [3, 4, u32::MAX] {
+        assert!(dict.entry(code).is_err());
+    }
+    for offsets in [&[][..], &[0], &[2, 1], &[0, 4]] {
+        assert!(Dictionary { offsets, bytes: b"abc" }.entry(0).is_err());
+    }
+}

@@ -54,9 +54,9 @@ extern Datum sift_rs_f1a2_col_index_choices(PG_FUNCTION_ARGS);
 extern Datum sift_rs_f1a2_help(PG_FUNCTION_ARGS);
 extern Datum sift_rs_f1a2_col_unit_aggs_sql(PG_FUNCTION_ARGS);
 extern Datum sift_rs_f1a2_col_unit_hists_sql(PG_FUNCTION_ARGS);
-#define sift_rs_f1a2_col_btree_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[72])
-#define sift_rs_col_merge_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[44])
-#define sift_rs_col_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[43])
+extern void sift_rs_f1a2_col_btree_worker(dsm_segment *seg, shm_toc *toc);
+extern void sift_rs_col_merge_worker(dsm_segment *seg, shm_toc *toc);
+extern void sift_rs_col_build_worker(dsm_segment *seg, shm_toc *toc);
 PG_FUNCTION_INFO_V1(sift_col_index_choices);
 PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS) { return sift_rs_f1a2_col_index_choices(fcinfo); }
 PG_FUNCTION_INFO_V1(sift_help);
@@ -122,11 +122,9 @@ typedef struct F1A2BtRun {
 } F1A2BtRun;
 extern int	sift_rs_f1_cops_conn(Relation h, Relation idx, AttrNumber fk, Oid p, AttrNumber k, Oid *pi);
 extern const char *sift_rs_f1_cops_proof(Relation idx, int c, SiftConnStamp *old, bool *cln);
-#define sift_rs_f1_scp_member_col ((int (*)(Relation rel, int ord)) sift_vtbl_f1_host_pg[58])
-bool f1_scope_layout(Relation rel, int ord, SiftScopeLayout *out)
+void sift_f1_scope_layout_init(SiftScopeLayout *out, int member_col)
 {
-	*out = (SiftScopeLayout) {.member_col = sift_rs_f1_scp_member_col(rel, ord)};
-	return out->member_col > 0;
+	*out = (SiftScopeLayout) {.member_col = member_col};
 }
 extern const SiftColJournalOps sift_f1_journal_ops;
 const SiftConnOps sift_f1_conn_ops = {.conn = sift_rs_f1_cops_conn, .proof = sift_rs_f1_cops_proof};

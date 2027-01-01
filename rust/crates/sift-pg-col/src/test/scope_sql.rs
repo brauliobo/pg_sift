@@ -9,7 +9,7 @@ use crate::test::scope_sql_exec::{
     dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
     lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
-use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
+use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_open_col};
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::{CallArgs, OnRelation};
@@ -44,18 +44,9 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             let first = i64::from(fcinfo.args().value::<i32>(2));
                             let n = i64::from(fcinfo.args().value::<i32>(3));
                             let busy = fcinfo.args().value::<bool>(4);
-                            let mut crossed = 0i64;
-                            sift_rs_test_wbuf_append(
-                                &*index.cast(),
-                                schema,
-                                seed,
-                                first,
-                                n,
-                                busy,
-                                cbs.cast(),
-                                &mut crossed,
-                            )?;
-                            out = crossed as usize;
+                            out =
+                                sift_rs_test_wbuf_append(&*index.cast(), &*schema, seed, first, n, busy, &*cbs.cast())?
+                                    as usize;
                             Ok(())
                         }
                         123 | 124 => {
@@ -70,68 +61,44 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             if id == 127 && fcinfo.args().value::<bool>(4) {
                                 sift_cwbuf_key_reads_reset();
                             }
-                            let (_snap, segs, nsegs, ver) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
-                            let mcxt = sift_cpg_mcxt_current();
+                            let dir = crate::ks::KeyDirectory::read(&*index.cast(), false)?;
+                            let scan = crate::host::types::WbufTestScan {
+                                rsinfo: &mut *rsi.as_ptr().cast(),
+                                index: &*index.cast(),
+                                sc: &*schema,
+                                mcxt: sift_cpg_mcxt_current().as_ref(),
+                                segs: dir.write_buffer_entries(),
+                                snap_ver: dir.version,
+                            };
                             match id {
-                                125 => sift_rs_test_wbuf_rows(
-                                    rsi.as_ptr().cast(),
-                                    &*index.cast(),
-                                    schema,
-                                    mcxt.as_ref(),
-                                    segs.cast(),
-                                    nsegs,
-                                    fcinfo.args().value::<i64>(1) as u64,
-                                    cbs.cast(),
-                                ),
+                                125 => sift_rs_test_wbuf_rows(scan, fcinfo.args().value::<i64>(1) as u64),
                                 126 => sift_rs_test_wbuf_batches(
-                                    rsi.as_ptr().cast(),
-                                    &*index.cast(),
-                                    schema,
-                                    mcxt.as_ref(),
-                                    segs.cast(),
-                                    nsegs,
-                                    ver,
+                                    scan,
                                     fcinfo.args().value::<i64>(1) as u64,
                                     fcinfo.args().value::<bool>(2),
                                     fcinfo.args().value::<i64>(3),
-                                    cbs.cast(),
                                 ),
                                 127 => {
                                     let any = !fcinfo.args().is_null(2) && !fcinfo.args().is_null(3);
                                     let lo = if any { fcinfo.args().value::<i64>(2) } else { 0 };
                                     let hi = if any { fcinfo.args().value::<i64>(3) } else { 0 };
                                     sift_rs_test_wbuf_keyed(
-                                        rsi.as_ptr().cast(),
-                                        &*index.cast(),
-                                        schema,
-                                        mcxt.as_ref(),
-                                        segs.cast(),
-                                        nsegs,
-                                        ver,
+                                        scan,
                                         fcinfo.args().value::<i64>(1) as u64,
                                         key_leaf,
                                         any,
                                         lo,
                                         hi,
-                                        cbs.cast(),
                                     )
                                 }
-                                _ => sift_rs_test_wbuf_inspect(
-                                    rsi.as_ptr().cast(),
-                                    &*index.cast(),
-                                    schema,
-                                    segs.cast(),
-                                    nsegs,
-                                    id == 128,
-                                    cbs.cast(),
-                                ),
+                                _ => sift_rs_test_wbuf_inspect(scan, id == 128, &*cbs.cast()),
                             }
                         }
                         _ => {
                             lock_maint_for_wbuf_del(&*index.cast::<sift_abi::HostRel>())?;
                             let stats = sift_cpg_palloc(None, 128, true)?;
-                            let (_snap, segs, nsegs, _) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
-                            let segs = sift_pg_base::view::slice_i32(segs.cast(), nsegs);
+                            let dir = crate::ks::KeyDirectory::read(&*index.cast(), false)?;
+                            let segs = dir.write_buffer_entries();
                             let (modulus, stats) = (
                                 fcinfo.args().value::<i32>(1),
                                 stats.cast::<sift_abi::handles::SiftAggScanStats>().as_ref(),

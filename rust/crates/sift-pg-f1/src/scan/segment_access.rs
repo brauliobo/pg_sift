@@ -1,43 +1,9 @@
 use super::*;
-use crate::seg::hooks::{seg_checked, seg_direct_result};
+use crate::seg::hooks::seg_checked;
 use crate::seg::pagg_super::{self, PageMask};
 use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
 use sift_host::SiftError;
-
-macro_rules! seg_try {
-    ($($name:ident($seg:ident $(, $arg:ident: $ty:ty)* $(,)?) => $body:expr;)*) => {
-        $(
-            #[inline]
-            #[allow(clippy::too_many_arguments)]
-            pub(crate) unsafe fn $name(
-                $seg: Segment<'_>,
-                $($arg: $ty),*
-            ) -> Result<(), SiftError> {
-                // SAFETY: caller upholds segment and pointer validity for the delegated op.
-                unsafe { seg_direct_result(&$seg, $body) }
-            }
-        )*
-    };
-}
-
-seg_try! {
-    cseg_gorder_info_try(seg, col: c_int, entries: *mut u32, values: *mut u32, out: &mut bool) => {
-        match crate::seg::gorder::core_exports::gorder_info(seg, col)? {
-            Some((e, v)) => {
-                *entries = e;
-                *values = v;
-                *out = true;
-            }
-            None => *out = false,
-        }
-        Ok(())
-    };
-    cseg_dict_view_lazy_try(seg, col: c_int, d: *mut SiftColDictC, out: &mut bool) => {
-        *out = crate::seg::dict_exports::dict_view_lazy(seg, col, &mut *d)?;
-        Ok(())
-    };
-}
 
 #[inline]
 pub(crate) fn cseg_gorder_group(seg: Segment<'_>, slot: c_int) -> c_int {
@@ -61,7 +27,6 @@ macro_rules! seg_reads {
 }
 seg_reads! {
     cseg_dirty_any_try(first: u32, n: u32) -> bool => crate::seg::core_exports::cseg_dirty_any;
-    cseg_unit_view_try(u: u32, v: &mut SiftCUnitViewC) -> bool => crate::seg::core::cseg_unit_view;
     cseg_live_try(u: u32, bits: &mut [u64]) -> () => crate::seg::core::cseg_live;
     cseg_dirty_units_try(dirty: &mut [u64]) -> () => crate::seg::core_exports::cseg_dirty_units;
     cseg_page_mask_try(u: u32) -> Option<PageMask> => pagg_super::page_mask;

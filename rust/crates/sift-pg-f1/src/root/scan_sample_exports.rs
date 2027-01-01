@@ -1,11 +1,9 @@
 use crate::bm25::SiftSegEntry;
-use crate::guard::opt_slice;
 use crate::root::c_logic_exports::RollupReqC;
 use core::ffi::{CStr, c_int};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_f1_col::engine_logic::{
-    RollupMetaRef, dict_count_cmp_op, filter_json_type_bits, init_batch_mask, pred_cmp_op_name, rollup_spec_covers,
-    scatter_json_type_tag,
+    dict_count_cmp_op, filter_json_type_bits, init_batch_mask, pred_cmp_op_name, scatter_json_type_tag,
 };
 use sift_f1_col::scan_filters::{
     rollup_count_db_reqs, rollup_drop_busy_for_db, rollup_new_gen, rollup_release_worker_slot,
@@ -66,29 +64,4 @@ pub fn sift_rs_eng_init_batch_mask(mask: &mut [u64], n: c_int, prev_mask: Option
     let nu = n.max(0) as usize;
     let words = nu.div_ceil(64).min(mask.len());
     init_batch_mask(&mut mask[..words], nu, prev_mask.map(|p| &p[..words.min(p.len())]));
-}
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRollupCoverDescC {
-    pub list: c_int,
-    pub ndims: c_int,
-    pub dims: *const c_int,
-    pub nmeas: c_int,
-    pub meas: *const c_int,
-}
-pub unsafe fn sift_rs_eng_rollup_covers(
-    rs: &[SiftRollupCoverDescC],
-    need_all: bool,
-    nml: &[c_int],
-    nmm: &[bool],
-    qls: &[c_int],
-) -> bool {
-    unsafe {
-        let mut r_refs = Vec::with_capacity(rs.len());
-        for r in rs {
-            let (ds, ms) = (opt_slice(r.dims, r.ndims.max(0) as usize), opt_slice(r.meas, r.nmeas.max(0) as usize));
-            r_refs.push(RollupMetaRef { list: r.list, dims: ds, meas: ms });
-        }
-        let need_pairs: Vec<(i32, bool)> = nml.iter().copied().zip(nmm.iter().copied()).collect();
-        rollup_spec_covers(&r_refs, need_all, &need_pairs, qls)
-    }
 }

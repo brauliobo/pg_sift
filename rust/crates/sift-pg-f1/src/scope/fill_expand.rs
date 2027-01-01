@@ -117,23 +117,32 @@ pub(super) fn expand_scope_pairs(
     res?;
     close_res
 }
+pub(crate) fn for_each_scope_entry(
+    st: &mut ScopeFillState,
+    scope: usize,
+    fk: &[i64],
+    nulls: Option<&[u64]>,
+    mut visit: impl FnMut(u32, i64) -> Result<(), SiftError>,
+) -> Result<u32, SiftError> {
+    let limit = unsafe { sift_host_limit_get(c"scope_batch_entries".as_ptr(), 1i64 << 31) } as u32;
+    let mut n = 0;
+    expand_scope_pairs(st, scope, fk, nulls, |row, key| {
+        if n >= limit {
+            sift_r3_scope_refuse_entries(limit)?;
+        }
+        visit(row, key)?;
+        n += 1;
+        Ok(())
+    })?;
+    Ok(n)
+}
 pub(super) fn expand_scope_count(
     st: &mut ScopeFillState,
     scope: usize,
     fk: &[i64],
     nulls: Option<&[u64]>,
 ) -> Result<u32, SiftError> {
-    // SAFETY: C string literal.
-    let max_entries = unsafe { sift_host_limit_get(c"scope_batch_entries".as_ptr(), 1i64 << 31) } as u32;
-    let mut n = 0u32;
-    expand_scope_pairs(st, scope, fk, nulls, |_, _| {
-        if n >= max_entries {
-            sift_r3_scope_refuse_entries(max_entries)?;
-        }
-        n += 1;
-        Ok(())
-    })?;
-    Ok(n)
+    for_each_scope_entry(st, scope, fk, nulls, |_, _| Ok(()))
 }
 pub unsafe fn sift_rs_scope_fill_expand(
     SiftRsScopeFillExpandArgs { st, scope, fk, nulls, nrows, row_out, key_out, cap_io, out_n }: SiftRsScopeFillExpandArgs<'_>,
@@ -151,10 +160,13 @@ pub unsafe fn sift_rs_scope_fill_expand(
                     sift_r3_scope_refuse_entries(max_entries)?;
                 }
                 cap = cap.saturating_mul(2).max(1024).min(max_entries);
-                let row_bytes = (cap as usize) * core::mem::size_of::<u32>();
-                let key_bytes = (cap as usize) * core::mem::size_of::<i64>();
-                *row_out = regrow_huge_in(None, (*row_out).cast(), row_bytes)?.cast();
-                *key_out = regrow_huge_in(None, (*key_out).cast(), key_bytes)?.cast();
+                let old = *cap_io as usize;
+                let rows = core::ptr::slice_from_raw_parts_mut((*row_out).cast::<core::mem::MaybeUninit<u32>>(), old);
+                let keys = core::ptr::slice_from_raw_parts_mut((*key_out).cast::<core::mem::MaybeUninit<i64>>(), old);
+                let rows = sift_pg_base::pg::PgSlice::from_raw(rows);
+                *row_out = regrow_huge_in(None, rows, cap as usize * size_of::<u32>())?.into_raw().cast();
+                let keys = sift_pg_base::pg::PgSlice::from_raw(keys);
+                *key_out = regrow_huge_in(None, keys, cap as usize * size_of::<i64>())?.into_raw().cast();
                 *cap_io = cap;
             }
             opt_slice_mut(*row_out, cap as usize)[n as usize] = r;

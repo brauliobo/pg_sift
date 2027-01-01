@@ -11,7 +11,6 @@ extern void (*const sift_vtbl_col_gran[])(void);
 extern void (*const sift_vtbl_col_host_pg[])(void);
 extern void (*const sift_vtbl_col_scope[])(void);
 extern void (*const sift_vtbl_f1_conn[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
 extern void (*const sift_vtbl_f1_leaf[])(void);
 extern void (*const sift_vtbl_f1_maint[])(void);
 extern void (*const sift_vtbl_f1_store[])(void);
@@ -70,7 +69,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define group_ht_any ((bool (*)(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn)) sift_vtbl_agg_exec_host_pg[9])
 #define group_int_datum ((Datum (*)(Oid typid, int64 x)) sift_vtbl_agg_exec_host_pg[10])
 #define key_value ((void (*)(Oid argtype, int32 typmod, Datum d, SiftColValue *v)) sift_vtbl_col_am[15])
-#define keycols_col_stats ((bool (*)(Relation heap, AttrNumber hatt, double *ndistinct, double *corr, int32 *width)) sift_vtbl_f1_host_pg[0])
 #define part_open ((bool (*)(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx)) sift_vtbl_f2_storage_storage_build_scan[0])
 #define scan_preds ((bool (*)(IndexScanDesc scan, ColKeys *k, SiftColPred *preds)) sift_vtbl_col_am[16])
 #define scan_slab ((void (*)(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, Snapshot snap)) sift_vtbl_f2_storage_storage_build_scan[3])
@@ -344,7 +342,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_col_key_preds ((bool (*)(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *preds)) sift_vtbl_col_am[25])
 #define sift_col_leaf_path ((char * (*)(TupleDesc desc, const SiftColDef *def)) sift_vtbl_runtime_root_col[15])
 #define sift_col_leaf_type ((char * (*)(TupleDesc desc, const SiftColDef *def)) sift_vtbl_runtime_root_col[16])
-#define sift_col_merge_slice ((void (*)(Relation index, const SiftSegEntry *in, int n, int i, int nslices, int nparticipants, int nmax, SiftSegEntry *out)) sift_vtbl_f1_maint[9])
 #define sift_col_meta_read ((SiftColMetaPageData (*)(Relation rel)) sift_vtbl_f2_storage_storage_root_rel[7])
 #define sift_col_meta_read_inline ((SiftColMetaPageData (*)(Relation rel, SiftPartitionEntry **inline_entries, int *n)) sift_vtbl_f2_storage_storage_root_rel[8])
 #define sift_col_meta_read_tail ((SiftColMetaPageData (*)(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out)) sift_vtbl_f2_storage_host_pg[35])
@@ -359,7 +356,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_col_plan_rel ((const SiftColRel * (*)(Relation index)) sift_vtbl_col_am[32])
 #define sift_col_rel_private ((SiftColRel * (*)(Relation index, MemoryContext mcxt)) sift_vtbl_col_am[34])
 #define sift_col_rescan ((bool (*)(SiftColSource *src)) sift_vtbl_f1_leaf[1])
-#define sift_col_scan_note ((void (*)(Relation index, const struct SiftColSource *src)) sift_vtbl_f1_maint[14])
+#define sift_col_scan_note ((void (*)(Relation index, const struct SiftColSource *src)) sift_vtbl_f1_maint[8])
 #define sift_col_shred_row ((void (*)(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt)) sift_vtbl_col_host_pg[19])
 #define sift_col_w128_numeric ((Datum (*)(sift_w128 v, int scale)) sift_vtbl_runtime_root_col[24])
 #define sift_compact_plan_chained_cut ((SiftCompactGroup * (*)(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups)) sift_vtbl_f2_storage_storage_compact_exec_core[1])
@@ -402,7 +399,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_explain_wanted ((bool (*)(ExplainState *es)) sift_vtbl_runtime_crt_host[37])
 #endif
 #define sift_f1_par_plan ((void (*)(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out)) sift_vtbl_f1_leaf[3])
-#define sift_f1_reader_of ((const struct SiftF1ReaderOps * (*)(bool is_table)) sift_vtbl_f1_host_pg[22])
 #define sift_f1_rel_close ((void (*)(const SiftF1Rel *r)) sift_vtbl_f1_store[8])
 #define sift_f1_rel_open ((SiftF1Rel (*)(Oid relid, bool is_table)) sift_vtbl_f1_store[9])
 #define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[26])

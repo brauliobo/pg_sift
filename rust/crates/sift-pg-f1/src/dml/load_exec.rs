@@ -630,6 +630,7 @@ pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     let _ = ld.close();
     res
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_worker_rs(
     _seg: Option<&sift_abi::handles::DsmSegment>,
     toc: Option<&crate::dml::load_ring::F1WorkerToc>,
@@ -642,6 +643,7 @@ pub unsafe extern "C" fn sift_tbl_load_worker_rs(
         });
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(
     _seg: Option<&sift_abi::handles::DsmSegment>,
     toc: Option<&crate::dml::load_ring::F1WorkerToc>,

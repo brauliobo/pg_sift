@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_core_host: sift_pg_base::FnTable<128> = sift_pg_base::FnTable([
+pub static sift_vtbl_core_host: sift_pg_base::FnTable<127> = sift_pg_base::FnTable([
     crate::sys::runtime::arena::sift_alloc as *const (),
     crate::sys::runtime::arena::sift_alloc0 as *const (),
     crate::sys::runtime::arena::sift_alloc_aligned as *const (),
@@ -53,7 +53,7 @@ pub static sift_vtbl_core_host: sift_pg_base::FnTable<128> = sift_pg_base::FnTab
     crate::sys::hll::sift_hll_estimate as *const (),
     crate::sys::hll::sift_hll_hash_i64 as *const (),
     crate::sys::hll::sift_hll_init as *const (),
-    crate::sys::hll::sift_hll_leaf_ok as *const (),
+    crate::sys::root::format_ux::sift_ux_vacuum_line as *const (),
     crate::sys::hll::sift_hll_merge as *const (),
     crate::sys::hll::sift_hll_merge_blob as *const (),
     crate::sys::hll::sift_hll_simd_init as *const (),
@@ -127,7 +127,6 @@ pub static sift_vtbl_core_host: sift_pg_base::FnTable<128> = sift_pg_base::FnTab
     crate::sys::root::format_ux::sift_ux_should_emit_build as *const (),
     crate::sys::root::format_ux::sift_ux_should_emit_timing as *const (),
     crate::sys::root::format_ux::sift_ux_upgrade_line as *const (),
-    crate::sys::root::format_ux::sift_ux_vacuum_line as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]

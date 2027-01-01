@@ -237,7 +237,7 @@ impl CubeState {
         Ok(true)
     }
     pub(super) fn fold_segment(&mut self, h: &Groups<'_>) -> Result<bool, SiftError> {
-        if !self.group.takes_cells() {
+        if !self.group.takes_cells()? {
             return Ok(false);
         }
         self.by_group = !self.preds.is_empty();
@@ -311,7 +311,7 @@ impl CubeState {
         Ok(done)
     }
     pub(super) fn offer(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
-        if self.group.takes_cells() {
+        if self.group.takes_cells()? {
             let rows = unit.rows()?;
             if rows >= 0 && self.fold_unit(unit, &unit.with_rows(rows))? {
                 return Ok(true);
@@ -407,13 +407,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin<'a>(
             preds,
             nprune,
             need,
-            scratch: Scratch::new(
-                match cx {
-                    Some(r) => r.as_ptr(),
-                    None => ::core::ptr::null_mut(),
-                },
-                c"sift f1 cube sketches",
-            )?,
+            scratch: Scratch::new(cx, c"sift f1 cube sketches")?,
             keys: VectorBatch::new(),
             values: VectorBatch::new(),
         };

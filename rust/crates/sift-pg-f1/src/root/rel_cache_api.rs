@@ -1,14 +1,14 @@
 use super::rel_cache::*;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::ws::SiftColLeafMemoC;
-use crate::root::pg_callbacks::dir_read_snap;
 use crate::root::relation_access::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::seg::SiftColLeafStatsC;
-use crate::seg::core::{cseg_close_impl, cseg_open_impl};
+
 use crate::seg::prune::gorder_chunks;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -21,42 +21,27 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
     unsafe {
         let RcFoldCtx { cx, .. } = rc_fold_begin_ctx(index, 0)?;
         let res: Result<f64, SiftError> = (|| {
-            let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
+            let snap = crate::seg::core_exports::column_directory(index, false, false)?;
             let mut total = 0.0f64;
-            let loop_res: Result<(), SiftError> = (|| {
-                if nsegs > 0 && !segs.is_null() {
-                    let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
-                    for e in slice {
-                        if e.kind == SIFT_SEG_IMMUTABLE {
-                            let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(cx))?;
-                            let r = gorder_chunks(seg, leaf, flags, complete_only);
-                            let cr = cseg_close_impl(seg);
-                            let c = r?;
-                            cr?;
-                            total += c;
-                        }
-                    }
-                }
-                Ok(())
-            })();
-            if !snap.is_null() {
-                crate::execution_kernels::sift_dir_free(snap.cast());
+            for e in snap.columns().iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE) {
+                total += crate::seg::with_open_seg(index, e, cx.as_ref(), |seg| {
+                    gorder_chunks(seg, leaf, flags, complete_only)
+                })?;
             }
-            loop_res?;
             Ok(total)
         })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
+        let _ = crate::pg::mcxt::host_mcxt_delete(cx.as_ptr());
         res
     }
 }
-pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<*const c_void, SiftError> {
+pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<&SiftColPreStatsC, SiftError> {
     unsafe {
         let _ = leaf_cache_entry(index, None)?;
         let (key, _, _, _) = rc_index_info(index)?;
         let cls_i = usize::from(scope);
-        let existing = with_cache_state(|st| st.entries.get(&key).map_or(ptr::null_mut(), |e| e.cls[cls_i].pre));
-        if !existing.is_null() {
-            return Ok(existing.cast_const().cast());
+        let existing = with_cache_state(|st| st.entries.get(&key).and_then(|e| e.cls[cls_i].pre));
+        if let Some(existing) = existing {
+            return Ok(existing.as_ref());
         }
         let sz = size_of::<SiftColPreStatsC>();
         let mut pre_buf = SiftColPreStatsC {
@@ -70,103 +55,70 @@ pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<*const c_void,
             sunits: 0.0,
             sgroups: 0.0,
         };
-        let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, scope, false)?;
-        let fold_r =
-            fold_segments(index, crate::guard::opt_slice(segs, nsegs.max(0) as usize), FoldTarget::Pre(&mut pre_buf));
-        if !snap.is_null() {
-            crate::execution_kernels::sift_dir_free(snap.cast());
-        }
-        fold_r?;
+        let snap = crate::seg::core_exports::column_directory(index, scope, false)?;
+        fold_segments(index, snap.columns(), FoldTarget::Pre(&mut pre_buf))?;
         let _ = leaf_cache_entry(index, None)?;
         let Some(entry_cx) = with_cache_state(|st| st.entries.get(&key).map(|e| e.cx)) else {
             return Err(SiftError::invalid("leaf cache entry missing"));
         };
         let pre_ptr = {
-            let p = crate::common::alloc_huge_in(entry_cx.as_ref(), sz, false)?;
-            p.cast::<SiftColPreStatsC>().write(pre_buf);
+            let p = NonNull::new_unchecked(
+                crate::common::alloc_huge_in(Some(entry_cx.as_ref()), sz, false)?.into_raw().cast::<SiftColPreStatsC>(),
+            );
+            p.as_ptr().write(pre_buf);
             p
         };
         with_cache_state(|st| {
             if let Some(e) = st.entries.get_mut(&key)
                 && e.cx == entry_cx
             {
-                e.cls[cls_i].pre = pre_ptr.cast();
+                e.cls[cls_i].pre = Some(pre_ptr);
             }
         });
-        Ok(pre_ptr.cast_const().cast())
+        Ok(pre_ptr.as_ref())
     }
 }
 unsafe fn col_index_meta_impl(
     index: &HostRel,
-    mut memo: Option<&mut SiftColLeafMemoC>,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let mut plan = 0u64;
-        let cx = sift_col_plan_memo(&mut plan);
-        let (key, _, _, _) = rc_index_info(index)?;
-        let has_memo = memo.is_some();
-        if cx.is_null() {
-            let (meta, snap) = rc_index_meta_read_rs(index)?;
-            let lres = if has_memo {
-                leaf_cache_entry(index, snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>().as_ref())
-                    .map(|(l0, _, l1, _)| (l0, l1))
-            } else {
-                Ok((ptr::null(), ptr::null()))
-            };
-            if !snap.is_null() {
-                crate::execution_kernels::sift_dir_free(snap.cast());
-            }
-            let (l0, l1) = lres?;
-            if let Some(m) = memo.as_deref_mut() {
-                m.leaves = l0.cast();
-                m.scope_leaves = l1.cast();
-            }
-            return Ok(meta);
-        }
-        let cached = with_cache_state(|st| {
+    memo: Option<&mut SiftColLeafMemoC>,
+) -> Result<MetaMemoEntry, SiftError> {
+    let mut plan = 0;
+    let cx =
+        NonNull::new(unsafe { crate::col::am::tramps_c::sift_col_plan_memo(&mut plan).cast::<sift_abi::HostMemCtx>() });
+    let (key, _, _, _) = rc_index_info(index)?;
+    let cached = cx.and_then(|_| {
+        with_cache_state(|st| {
             if st.meta_plan != plan {
                 st.meta_memo.clear();
                 st.meta_plan = plan;
             }
-            st.meta_memo.get(&key).map(|m| (m.meta, m.leaves, m.scope_leaves))
-        });
-        if let Some((meta, leaves, scope_leaves)) = cached {
-            if let Some(m) = memo.as_deref_mut() {
-                m.leaves = leaves.cast();
-                m.scope_leaves = scope_leaves.cast();
-            }
-            return Ok(meta);
+            st.meta_memo.get(&key).copied()
+        })
+    });
+    let entry = if let Some(hit) = cached {
+        hit
+    } else {
+        let _guard = cx.map(|p| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(p.as_ptr()) });
+        let (mut entry, dir) = rc_index_meta_read_rs(index)?;
+        if memo.is_some() {
+            let (l0, _, l1, _) = leaf_cache_entry(index, Some(dir.header()))?;
+            entry.leaves = NonNull::new(l0.cast_mut());
+            entry.scope_leaves = NonNull::new(l1.cast_mut());
         }
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let read_r = rc_index_meta_read_rs(index);
-        let (meta, lres) = match read_r {
-            Ok((meta, snap)) => {
-                let lr = if has_memo {
-                    leaf_cache_entry(index, snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>().as_ref())
-                        .map(|(l0, _, l1, _)| (l0, l1))
-                } else {
-                    Ok((ptr::null(), ptr::null()))
-                };
-                if !snap.is_null() {
-                    crate::execution_kernels::sift_dir_free(snap.cast());
+        if cx.is_some() {
+            with_cache_state(|st| {
+                if st.meta_plan == plan {
+                    st.meta_memo.insert(key, entry);
                 }
-                (meta, lr)
-            }
-            Err(e) => (ptr::null_mut(), Err(e)),
-        };
-        drop(_old_mcxt);
-        let (l0, l1) = lres?;
-        with_cache_state(|st| {
-            if st.meta_plan == plan {
-                st.meta_memo.insert(key, MetaMemoEntry { meta, leaves: l0, scope_leaves: l1 });
-            }
-        });
-        if let Some(m) = memo.as_deref_mut() {
-            m.leaves = l0.cast();
-            m.scope_leaves = l1.cast();
+            });
         }
-        Ok(meta)
+        entry
+    };
+    if let Some(m) = memo {
+        m.leaves = entry.leaves.map_or(ptr::null_mut(), NonNull::as_ptr).cast();
+        m.scope_leaves = entry.scope_leaves.map_or(ptr::null_mut(), NonNull::as_ptr).cast();
     }
+    Ok(entry)
 }
 pub unsafe extern "C" fn sift_col_leaf_stats(index: *mut HostRel, scope: bool) -> *const SiftColLeafStatsC {
     cache_value(|| {
@@ -181,21 +133,20 @@ pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *co
     })
 }
 pub unsafe extern "C" fn sift_col_index_meta(index: *mut HostRel, memo: *mut SiftColLeafMemoC) -> *mut c_void {
-    unsafe { cache_value(|| col_index_meta_impl(&*index, memo.as_mut())) }
+    unsafe {
+        cache_value(|| {
+            col_index_meta_impl(&*index, memo.as_mut()).map(|p| p.meta.map_or(ptr::null_mut(), NonNull::as_ptr))
+        })
+    }
 }
 #[cfg(feature = "testing")]
 pub fn col_leaf_fold_check_impl(index: &HostRel) -> Result<(c_int, c_int, bool), SiftError> {
-    unsafe {
-        let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
-        let n = crate::guard::opt_slice(segs, nsegs.max(0) as usize)
-            .iter()
-            .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
-            .count() as i32;
-        crate::execution_kernels::sift_dir_free(snap.cast());
-        let _ = leaf_cache_entry(index, None)?;
-        let _ = col_pre_stats_impl(index, false)?;
-        Ok((n, n, true))
-    }
+    let snap = crate::seg::core_exports::column_directory(index, false, false)?;
+    let n = snap.columns().iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).count() as i32;
+
+    let _ = leaf_cache_entry(index, None)?;
+    let _ = col_pre_stats_impl(index, false)?;
+    Ok((n, n, true))
 }
 fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();

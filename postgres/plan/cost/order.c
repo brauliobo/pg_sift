@@ -556,7 +556,6 @@ SiftStatus f2r_route_parents(Relation rel, Relation idx, bool *out, SiftErrBuf *
 		sift_conn_route_check_parents(rel, idx, SIFT_FORMAT2_MAJOR);
 		*out = OidIsValid(sift_col_ric_origin(idx));
 	); }
-SiftStatus f2r_resolve(Relation rel, Relation idx, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_conn_resolve(rel, idx)); }
 typedef struct RootJournalInfo {
 	Oid	 index_oid;
 	Oid	 heap_oid;

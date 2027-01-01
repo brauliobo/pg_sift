@@ -72,7 +72,7 @@ fn journal_cand_rank(ioid: u32, open: Option<&IndexRel>, scope_key: i16) -> Resu
             &owned
         }
     };
-    let att = host_out(0i16, |o, eb| unsafe { super::ffi::sift_sc_tagatt(index.as_ptr(), o, eb) })?;
+    let att = crate::host::f1::journal_tagatt(index)?;
     Ok(sift_scope_plan::scan_routing::journal_rank_score(att, scope_key))
 }
 pub fn sift_rs_scope_journal_index(

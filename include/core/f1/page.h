@@ -2,8 +2,6 @@
 #define SIFT_F1_PAGE_H
 extern void (*const sift_vtbl_bm25_host[])(void);
 extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
-extern void (*const sift_vtbl_f1_host_pg_testing[])(void);
 extern void (*const sift_vtbl_runtime_crt_host[])(void);
 extern void (*const sift_vtbl_runtime_host_pg[])(void);
 extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
@@ -378,7 +376,7 @@ typedef struct SiftWriteTarget SiftWriteTarget;
 extern void sift_dir_update(Relation index, const SiftDirChange *chg);
 extern void sift_wt_publish(SiftWriteTarget *wt, const SiftDirChange *chg);
 typedef bool (*SiftMetaMutator) (SiftMetaPageData *meta, void *arg);
-#define sift_meta_update ((void (*)(Relation index, SiftMetaMutator fn, void *arg)) sift_vtbl_f1_host_pg[29])
+extern void sift_meta_update(Relation index, SiftMetaMutator fn, void *arg);
 extern uint64 sift_store_new_gen(Relation index);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_space_crash;
@@ -390,12 +388,12 @@ extern PGDLLIMPORT int sift_test_crash_kind;
 extern PGDLLIMPORT bool sift_test_crash_worker;
 extern PGDLLIMPORT bool sift_test_crash_chain;
 extern PGDLLIMPORT int sift_test_dir_updates;
-#define sift_store_dir_test_point ((void (*)(bool after)) sift_vtbl_f1_host_pg_testing[3])
-#define sift_store_dir_test_chain_point ((void (*)(void)) sift_vtbl_f1_host_pg_testing[1])
+extern void sift_store_dir_test_point(bool after);
+extern void sift_store_dir_test_chain_point(void);
 #define SIFT_DIR_TEST_POINT(after) sift_store_dir_test_point(after)
 #define SIFT_DIR_TEST_CHAIN_POINT() sift_store_dir_test_chain_point()
 extern void sift_store_dir_test_enter(void);
-#define sift_store_dir_test_leave ((void (*)(bool publish)) sift_vtbl_f1_host_pg_testing[2])
+extern void sift_store_dir_test_leave(bool publish);
 extern void sift_store_dir_test_unlocked(void);
 #define SIFT_DIR_TEST_UNLOCKED() sift_store_dir_test_unlocked()
 #define SIFT_DIR_TEST_ENTER() sift_store_dir_test_enter()
@@ -446,7 +444,7 @@ typedef struct SiftFreeStats
 extern SiftFreeStats sift_store_free_stats(Relation index);
 #define sift_store_init_meta ((void (*)(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config)) sift_vtbl_runtime_crt_host[11])
 extern void sift_store_init_meta_ex(SiftWriteTarget *wt, float4 k1, float4 b, uint32 analyzer_hash, uint32 flags);
-#define sift_recycle ((int (*)(Relation index)) sift_vtbl_f1_host_pg[30])
+extern int sift_recycle(Relation index);
 typedef enum SiftWriteMode
 {
 	SIFT_WRITE_BULK,

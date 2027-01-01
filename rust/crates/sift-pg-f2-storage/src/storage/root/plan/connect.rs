@@ -12,7 +12,7 @@ unsafe fn connect_resolve_impl(heap: &HostRel, index: &HostRel) -> Result<(), Si
                 connect_each_parent(heap, index, pass)?;
             }
         }
-        sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_resolve(heap.as_ptr(), index.as_ptr().cast()))
+        sift_pg_col::host::f1::conn_resolve(heap, index)
     }
 }
 pub unsafe fn sift_f2_connect_resolve(heap: &HostRel, index: &HostRel) {

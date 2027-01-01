@@ -11,7 +11,7 @@ pub mod store_qual;
 pub mod vis;
 pub mod vis_entry;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_csys: sift_pg_base::FnTable<23> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_csys: sift_pg_base::FnTable<22> = sift_pg_base::FnTable([
     dsmreg_entry::sift_dsm_attach as *const (),
     dsmreg_entry::sift_dsm_entry as *const (),
     dsmreg_entry::sift_dsm_find as *const (),
@@ -33,6 +33,5 @@ pub static sift_vtbl_runtime_csys: sift_pg_base::FnTable<23> = sift_pg_base::FnT
     vis_entry::sift_vis_begin as *const (),
     vis_entry::sift_vis_count as *const (),
     vis_entry::sift_vis_fetch as *const (),
-    vis_entry::sift_vis_filter_mask as *const (),
     vis_entry::sift_vis_stream_begin as *const (),
 ]);

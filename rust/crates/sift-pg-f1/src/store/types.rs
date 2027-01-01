@@ -1,6 +1,7 @@
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::ffi::CSiftExtent;
 const _: () = assert!(size_of::<CSiftExtent>() == 8);
@@ -43,9 +44,9 @@ impl CSiftF1DirHeader {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF1WriteTarget {
-    pub index: *mut sift_abi::HostRel,
+    pub(super) index: Option<NonNull<sift_abi::HostRel>>,
     pub mode: c_int,
-    pub bulk: *mut sift_pg_base::sys::pg::BulkWriteState,
+    pub(super) bulk: Option<NonNull<sift_pg_base::sys::pg::BulkWriteState>>,
     pub bulk_pages: u16,
     pub bulk_taken: u16,
     pub bulk_active: u16,
@@ -53,10 +54,10 @@ pub struct CSiftF1WriteTarget {
     pub have_meta: bool,
     pub _pad_meta: [u8; 3],
     pub meta: [u8; 704],
-    pub spare: *mut CSiftExtent,
+    pub(super) spare: Option<NonNull<CSiftExtent>>,
     pub nspare: c_int,
     pub maxspare: c_int,
-    pub taken: *mut CSiftExtent,
+    pub(super) taken: Option<NonNull<CSiftExtent>>,
     pub ntaken: c_int,
 }
 const _: () = assert!(offset_of!(CSiftF1WriteTarget, nspare) == 752);
@@ -69,11 +70,11 @@ pub struct CSiftDirChain {
     pub nall: u32,
     pub ninner: u32,
     pub _pad0: u32,
-    pub inner: *mut DirInner,
+    pub(super) inner: Option<NonNull<DirInner>>,
     pub nleaves: u32,
     pub _pad1: u32,
-    pub leaf: *mut ChainRef,
-    pub blocks: *mut u32,
+    pub(super) leaf: Option<NonNull<ChainRef>>,
+    pub(super) blocks: Option<NonNull<u32>>,
     pub nblocks: i32,
     pub maxblocks: i32,
 }

@@ -3,7 +3,7 @@ use crate::abi::pg_req::{RootCache, RootDescriptor, RootOptions, RootPage};
 use crate::conn::pg::io::SIFT_TOMB_KEYS_KEY;
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
-use crate::root::pg_callbacks::{dir_read_snap, rel_meta_info, test_flag, xid_op};
+use crate::root::pg_callbacks::{rel_meta_info, test_flag, xid_op};
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
 use crate::root::tomblog::{SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl};
@@ -19,7 +19,7 @@ use sift_pg_base::pg_leaf;
 pub(super) struct VacDropCtx {
     pub frozen: u32,
     pub aged: u32,
-    pub settle: *mut c_void,
+    pub settle: Option<ptr::NonNull<c_void>>,
     pub changed: u64,
 }
 pub(super) fn drop_keep_cb_rs(d: &mut VacDropCtx, t: &mut SiftTombC, removed: bool) -> bool {
@@ -27,7 +27,7 @@ pub(super) fn drop_keep_cb_rs(d: &mut VacDropCtx, t: &mut SiftTombC, removed: bo
 }
 pub(super) fn drop_dv_cb_rs(d: &mut VacDropCtx, slots: &mut [sift_abi::ffi::CSiftTomb]) -> Result<bool, SiftError> {
     let r = unsafe {
-        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle, p1: slots.as_mut_ptr().cast::<c_void>(), u32s_0: slots.len() as u32)
+        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle.map_or(ptr::null_mut(),ptr::NonNull::as_ptr), p1: slots.as_mut_ptr().cast::<c_void>(), u32s_0: slots.len() as u32)
             .try_run()?
     };
     if r.b0 {
@@ -105,7 +105,8 @@ fn journal_horizon_rs(
                     }
                 } else if kind == 1 {
                     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    let (dir, _, _, _, _, _, _, _, meta_p) = dir_read_snap(&u, 0, false, false)?;
+                    let dir = crate::store::ops::Directory::read(&u)?;
+                    let meta_p = dir.header().meta.as_ptr();
                     for s in 0..nscopes {
                         if !ok {
                             break;
@@ -118,7 +119,6 @@ fn journal_horizon_rs(
                             &mut found,
                         );
                     }
-                    crate::execution_kernels::sift_dir_free(dir.cast());
                 }
                 Ok(())
             })();
@@ -178,7 +178,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         } else {
             ptr::null_mut()
         };
-        let mut d = VacDropCtx { frozen, aged, settle, changed: 0 };
+        let mut d = VacDropCtx { frozen, aged, settle: ptr::NonNull::new(settle), changed: 0 };
         let body_res = (|| -> Result<(), SiftError> {
             let mut each = TombEach::new(log_p.cast::<crate::tomb::abi::CSiftTombLog>().as_ref())?;
             while d.changed == 0 {
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sup_prep_rs(
         let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
         let attno = r_cr.i32s_2;
         let imeta = rel_meta_info(index)?;
-        let (hatt, is_null) = (*imeta.indkey.add((attno - 1) as usize), isnull[(attno - 1) as usize]);
+        let (hatt, is_null) = (imeta.indkey[(attno - 1) as usize], isnull[(attno - 1) as usize]);
         if is_null
             || !row_key_notnull_impl(heap, hatt)?
             || (speculative_stmt && is_speculative_impl(heap, new_blk, new_off)?)
@@ -374,6 +374,7 @@ pub(crate) fn sup_probe_rs(
                 let slot = r_sl.p1;
                 let (scan, heapfetch) =
                     super::rowkey_checks::begin_unique_scan(heap, &uidx, snap.cast::<sift_abi::HostSnap>().as_ref())?;
+                let scan = scan.as_ptr().cast::<c_void>();
                 let scan_res = (|| -> Result<(), SiftError> {
                     let _r_rs = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: 0, i32s_3: 1, u32s_0: INVALID_OID, u32s_1: coll0, u32s_2: eq, u64s_0: key).try_run()?;
                     let cur_xid = xid_op(1)?;
@@ -387,7 +388,8 @@ pub(crate) fn sup_probe_rs(
                             continue;
                         }
                         let hit = if snap.is_null() {
-                            let fetch_ref = sift_pg_base::pg::borrow::PgRef::from_raw(heapfetch)
+                            let fetch_ref = heapfetch
+                                .and_then(|p| sift_pg_base::pg::borrow::PgRef::from_raw(p.as_ptr().cast()))
                                 .ok_or_else(|| SiftError::invariant("missing heap fetch"))?;
                             find_replaced_rs(fetch_ref, eblk, eoff, &*slot.cast(), new_blk, new_off, cur_xid)?
                         } else {

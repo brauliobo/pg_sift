@@ -1,3 +1,4 @@
+use core::ptr::NonNull;
 pub(crate) mod prelude {
     pub(crate) use crate::c::sift_host_free;
     pub(crate) use crate::common::LockedBuf;
@@ -86,7 +87,7 @@ pub(crate) use crate::dml::leaf::SIFT_COL_FORMAT_WIDE_ROWS;
 pub use sift_pg_base::abi::engine::CSiftDirSnapshot;
 /// C-ABI `SiftDirChange` (56 bytes, `src/core/f1/page.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDirChange {
     pub fn_cb: Option<
         unsafe extern "C" fn(
@@ -96,8 +97,8 @@ pub struct CSiftDirChange {
             *mut c_void,
         ),
     >,
-    pub arg: *mut c_void,
-    pub release: *const CSiftExtent,
+    pub arg: Option<NonNull<c_void>>,
+    pub release: Option<NonNull<CSiftExtent>>,
     pub nrelease: c_int,
     pub extra: i32,
     pub immediate: bool,
@@ -105,23 +106,13 @@ pub struct CSiftDirChange {
     pub nadd: c_int,
     pub chain_below: u32,
     pub chain_below_mode: u32,
-    pub chain_deferred: *mut bool,
+    pub chain_deferred: Option<NonNull<bool>>,
 }
 const _: () = assert!(size_of::<CSiftDirChange>() == 56);
-impl Default for CSiftDirChange {
-    fn default() -> Self {
-        Self {
-            fn_cb: None,
-            arg: ptr::null_mut(),
-            release: ptr::null(),
-            nrelease: 0,
-            extra: INVALID_BUFFER,
-            immediate: false,
-            _pad0: [0; 3],
-            nadd: 0,
-            chain_below: 0,
-            chain_below_mode: 0,
-            chain_deferred: ptr::null_mut(),
+impl CSiftDirChange {
+    pub(super) unsafe fn released(&self) -> &[CSiftExtent] {
+        unsafe {
+            crate::guard::opt_slice(self.release.map_or(ptr::null(), |p| p.as_ptr()), self.nrelease.max(0) as usize)
         }
     }
 }
@@ -244,11 +235,11 @@ pub(crate) fn try_dir_read(
 }
 #[repr(transparent)]
 #[derive(Debug)]
-pub struct Directory(pub(crate) *mut CSiftDirSnapshot);
+pub struct Directory(pub(crate) NonNull<CSiftDirSnapshot>);
 impl Directory {
     fn copy_meta(&mut self, mb: &LockedBuf) {
         // SAFETY: this directory owns its snapshot and the guard pins the metadata page.
-        unsafe { copy_meta_into(&mut *self.0, mb.bytes(), buf_page_info(mb.buf).used) };
+        unsafe { copy_meta_into(self.0.as_mut(), mb.bytes(), buf_page_info(mb.buf).used) };
     }
     pub fn read(rel: &sift_abi::HostRel) -> Result<Self, SiftError> {
         try_dir_read(rel, true, None)
@@ -271,14 +262,15 @@ impl Directory {
     fn from_entries(version: u32, segs: &[CSiftSegEntry], blocks: &[u32], partial: bool) -> Result<Self, SiftError> {
         let size = size_of::<CSiftDirSnapshot>() + core::mem::size_of_val(segs);
         unsafe {
-            let raw = crate::common::pg_alloc_aligned(None, size, 8, true)?.cast::<CSiftDirSnapshot>();
-            let dir = Self(raw);
+            let raw = crate::common::pg_alloc_aligned(None, size, 8, true)?.into_raw().cast::<CSiftDirSnapshot>();
+            let dir = Self(NonNull::new_unchecked(raw));
             (*raw).partial = partial;
             (*raw).version = version;
             (*raw).nsegs = segs.len() as i32;
             sift_pg_base::guard::copy_opt(segs.as_ptr(), raw.add(1).cast(), segs.len());
             if !blocks.is_empty() {
-                let chain = crate::common::pg_alloc_aligned(None, core::mem::size_of_val(blocks), 4, false)?.cast();
+                let chain =
+                    crate::common::pg_alloc_aligned(None, core::mem::size_of_val(blocks), 4, false)?.into_raw().cast();
                 sift_pg_base::guard::copy_opt(blocks.as_ptr(), chain, blocks.len());
                 (*raw).chain = chain;
                 (*raw).nchain = blocks.len() as i32;
@@ -292,21 +284,24 @@ impl Directory {
         version: u32,
         segments: &[CSiftSegEntry],
     ) -> Result<Self, SiftError> {
-        let dir = Self::from_entries(version, segments, &[], partial)?;
-        unsafe { (*dir.0).meta = *meta };
+        let mut dir = Self::from_entries(version, segments, &[], partial)?;
+        unsafe { dir.0.as_mut().meta = *meta };
         Ok(dir)
     }
+    pub(crate) fn header_mut(&mut self) -> &mut CSiftDirSnapshot {
+        unsafe { self.0.as_mut() }
+    }
     pub fn header(&self) -> &CSiftDirSnapshot {
-        unsafe { &*self.0 }
+        unsafe { self.0.as_ref() }
     }
     pub fn segments(&self) -> &[CSiftSegEntry] {
-        unsafe { crate::guard::opt_slice(self.0.add(1).cast(), self.header().nsegs as usize) }
+        unsafe { self.header().segs_slice() }
     }
     pub(crate) fn retain_family(&mut self, scope: bool) {
         let n = self.segments().len();
         unsafe {
-            let entries = crate::guard::opt_slice_mut::<CSiftSegEntry>(self.0.add(1).cast(), n);
-            (*self.0).nsegs = sift_pg_base::guard::retain_prefix(entries, |e| {
+            let entries = crate::guard::opt_slice_mut::<CSiftSegEntry>(self.0.as_ptr().add(1).cast(), n);
+            self.0.as_mut().nsegs = sift_pg_base::guard::retain_prefix(entries, |e| {
                 (e.flags & crate::abi::bm::SIFT_SEG_SCOPE != 0) == scope
             }) as i32;
         }
@@ -328,15 +323,15 @@ pub(crate) unsafe fn column_entries(snapshot: &CSiftDirSnapshot) -> &[crate::bm2
 }
 impl Drop for Directory {
     fn drop(&mut self) {
-        unsafe { sift_dir_free(self.0) }
+        unsafe { sift_dir_free(self.0.as_ptr()) }
     }
 }
 pub(crate) fn try_dir_reload(
     index: &sift_abi::HostRel,
-    slot: &mut Directory,
+    slot: &mut Option<Directory>,
     cxt: &sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
-    if !slot.0.is_null() {
+    if let Some(slot) = slot {
         let mb = try_lock_meta(index, PG_BUF_SHARE as i32)?;
         let db = try_lock_dir(index, PG_BUF_SHARE as i32)?;
         let ver = sift_abi::bytes::u32_at(db.bytes(), SIFT_PAGE_DATA_OFFSET);
@@ -346,17 +341,17 @@ pub(crate) fn try_dir_reload(
         }
     }
     let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
-    let fresh = Directory::read(index)?;
+    let mut fresh = Directory::read(index)?;
     drop(guard);
     unsafe {
-        let header = &mut *fresh.0;
+        let header = fresh.0.as_mut();
         if !header.chain.is_null() {
             sift_host_free(header.chain);
             header.chain = ptr::null_mut();
         }
         header.nchain = 0;
     }
-    *slot = fresh;
+    *slot = Some(fresh);
     Ok(())
 }
 pub fn try_meta_update(

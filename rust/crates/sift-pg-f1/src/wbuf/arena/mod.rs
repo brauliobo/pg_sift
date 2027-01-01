@@ -1,10 +1,12 @@
+use crate::leaf::pg;
+use crate::pg::externs::{ConditionVariableBroadcast, ConditionVariablePrepareToSleep};
 use crate::wbuf::{
     ARENA_FULL, ARENA_GONE, ARENA_NOT_STORED, ARENA_REBUILD_NO_SLOT, ARENA_REBUILD_OWN, ARENA_REBUILD_WAITED,
-    ARENA_STORED, RefRowC, StringInfoDataC, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
-    arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap, arena_slot_alive_try,
-    arena_spin_acquire, arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_uses_local_bufs,
-    shm_log_grow_refused, ts_diff_exceeds,
+    ARENA_STORED, RefRowC, StringInfoDataC, arena_gc_seal_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap,
+    arena_slot_alive_try, db_exists_try, my_database_id, my_proc_number, rel_uses_local_bufs, shm_log_grow_refused,
+    ts_diff_exceeds,
 };
+use core::cell::UnsafeCell;
 use core::ffi::c_int;
 use core::ops::{Deref, DerefMut};
 use core::ptr::{self, NonNull};
@@ -51,6 +53,15 @@ pub(crate) struct ArenaC {
     pub mutex: u8,
     pub pad_1: [u8; 3],
     pub rebuilt: [u32; 3],
+    pub(crate) data: ArenaData,
+}
+const _: () = {
+    assert!(core::mem::offset_of!(ArenaC, rebuilt) == 4);
+    assert!(core::mem::offset_of!(ArenaC, data) == 16);
+    assert!(size_of::<ArenaC>() == 475224);
+};
+#[repr(C)]
+pub(crate) struct ArenaData {
     pub gc_wanted: bool,
     pub squeezed: bool,
     pub want_grow: bool,
@@ -82,36 +93,50 @@ struct ArenaRowC {
 struct ArenaHandle(NonNull<ArenaC>);
 struct ArenaLock(NonNull<ArenaC>);
 impl ArenaHandle {
-    #[inline]
-    fn as_ptr(self) -> *mut ArenaC {
-        self.0.as_ptr()
+    fn broadcast(self) {
+        unsafe { ConditionVariableBroadcast((&raw mut (*self.0.as_ptr()).rebuilt).cast()) };
     }
+    fn prepare(self) -> ArenaWait {
+        unsafe { ConditionVariablePrepareToSleep((&raw mut (*self.0.as_ptr()).rebuilt).cast()) };
+        ArenaWait(self)
+    }
+
     #[inline]
     fn lock(self) -> ArenaLock {
-        unsafe { arena_spin_acquire(self.0) };
+        unsafe { pg::spin_acquire(&raw mut (*self.0.as_ptr()).mutex) };
         ArenaLock(self.0)
     }
 }
 impl Deref for ArenaLock {
-    type Target = ArenaC;
-    fn deref(&self) -> &ArenaC {
-        unsafe { self.0.as_ref() }
+    type Target = ArenaData;
+    fn deref(&self) -> &ArenaData {
+        unsafe { &(*self.0.as_ptr()).data }
     }
 }
 impl DerefMut for ArenaLock {
-    fn deref_mut(&mut self) -> &mut ArenaC {
-        unsafe { self.0.as_mut() }
+    fn deref_mut(&mut self) -> &mut ArenaData {
+        unsafe { &mut (*self.0.as_ptr()).data }
     }
 }
 impl Drop for ArenaLock {
     fn drop(&mut self) {
-        unsafe { arena_spin_release(self.0) };
+        unsafe { pg::spin_release(&raw mut (*self.0.as_ptr()).mutex) };
+    }
+}
+struct ArenaWait(ArenaHandle);
+impl ArenaWait {
+    fn sleep(&self) -> Result<(), SiftError> {
+        unsafe { pg::arena_sleep(self.0.0.as_ptr().cast()) }
+    }
+}
+impl Drop for ArenaWait {
+    fn drop(&mut self) {
+        unsafe { sift_pg_sys::pg::ConditionVariableCancelSleep() };
     }
 }
 struct ArenaLocal {
     arena: Option<ArenaHandle>,
-    segmem: [*mut u8; ARENA_SEGS],
-    nmapped: c_int,
+    segmem: Vec<NonNull<[u8; ARENA_PAGE]>>,
     slot_hint: usize,
     grow_refused_at: i64,
     registered: bool,
@@ -119,15 +144,7 @@ struct ArenaLocal {
 }
 impl Default for ArenaLocal {
     fn default() -> Self {
-        Self {
-            arena: None,
-            segmem: [ptr::null_mut(); ARENA_SEGS],
-            nmapped: 0,
-            slot_hint: 0,
-            grow_refused_at: 0,
-            registered: false,
-            gc_statement: 0,
-        }
+        Self { arena: None, segmem: Vec::new(), slot_hint: 0, grow_refused_at: 0, registered: false, gc_statement: 0 }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -141,41 +158,34 @@ fn arena_get() -> Result<Option<ArenaHandle>, SiftError> {
     if let Some(a) = ALOCAL.with_data(|s| s.arena) {
         return Ok(Some(a));
     }
-    let handle = arena_get_try()?.map(ArenaHandle);
+    let raw = unsafe { pg::arena_open(size_of::<ArenaC>() as u64)? };
+    let handle = NonNull::new(raw.cast()).map(ArenaHandle);
     if let Some(a) = handle {
         ALOCAL.with_data(|s| s.arena = Some(a));
     }
     Ok(handle)
 }
-fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
-    let cur = ALOCAL.with_data(|s| s.segmem[idx as usize]);
-    if !cur.is_null() {
-        return Ok(cur);
+fn seg_map(idx: c_int) -> Result<bool, SiftError> {
+    if ALOCAL.with_data(|s| s.segmem.len()) > idx as usize {
+        return Ok(true);
     }
-    let ptr_out = arena_seg_map_try(idx)?.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<u8>());
-    if !ptr_out.is_null() {
-        ALOCAL.with_data(|s| s.segmem[idx as usize] = ptr_out);
-    }
-    Ok(ptr_out)
-}
-fn seg_unmap(idx: c_int) {
-    arena_seg_unmap(idx);
-    ALOCAL.with_data(|s| s.segmem[idx as usize] = ptr::null_mut());
+    let Some(mapped) = arena_seg_map_try(idx)? else { return Ok(false) };
+    ALOCAL.with_data(|s| s.segmem.push(mapped.cast()));
+    Ok(true)
 }
 fn arena_unmap_surplus(a: ArenaHandle) {
-    let n = a.lock().nsegs;
-    while let Some(idx) = ALOCAL.with_data(|st| {
-        if st.nmapped > n {
-            st.nmapped -= 1;
-            Some(st.nmapped)
-        } else {
-            None
+    let n = a.lock().nsegs as usize;
+    while let Some(idx) = ALOCAL.with_data(|s| {
+        if s.segmem.len() <= n {
+            return None;
         }
+        s.segmem.pop();
+        Some(s.segmem.len() as c_int)
     }) {
-        seg_unmap(idx);
+        arena_seg_unmap(idx);
     }
 }
-fn last_segment_idle(a: &ArenaC) -> bool {
+fn last_segment_idle(a: &ArenaData) -> bool {
     let target = (a.nsegs - 1) as usize;
     let (mut idle, mut p) = (0usize, a.freehead);
     while p >= 0 {
@@ -186,7 +196,7 @@ fn last_segment_idle(a: &ArenaC) -> bool {
     }
     idle == ARENA_SEG_PAGES
 }
-fn drop_last_segment(a: &mut ArenaC) {
+fn drop_last_segment(a: &mut ArenaData) {
     let target = (a.nsegs - 1) as usize;
     let (mut kept_head, mut kept_tail, mut p) = (-1i32, None::<usize>, a.freehead);
     while p >= 0 {
@@ -220,7 +230,7 @@ fn arena_trim(a: ArenaHandle) {
 }
 fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
     arena_unmap_surplus(a);
-    let (mapped, refused_at) = ALOCAL.with_data(|st| (st.nmapped, st.grow_refused_at));
+    let (mapped, refused_at) = ALOCAL.with_data(|st| (st.segmem.len() as c_int, st.grow_refused_at));
     let now = sift_pg_sys::pg::GetCurrentTimestamp();
     let retry_ok = refused_at == 0 || ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS);
     let (n, grow) = {
@@ -233,16 +243,15 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
         (n, g)
     };
     for cur_mapped in mapped..n {
-        if seg_map(cur_mapped)?.is_null() {
+        if !seg_map(cur_mapped)? {
             let why = crate::host::sift_dsm_why();
             return Err(limit_err(format!("sift: {why}")));
         }
-        ALOCAL.with_data(|s| s.nmapped = cur_mapped + 1);
     }
     if !grow {
         return Ok(n > mapped);
     }
-    if seg_map(n)?.is_null() {
+    if !seg_map(n)? {
         if refused_at == 0 {
             shm_log_grow_refused();
         }
@@ -251,9 +260,6 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
         a.lock().want_grow = false;
         return Ok(n > mapped);
     }
-    ALOCAL.with_data(|st| {
-        st.nmapped = st.nmapped.max(n + 1);
-    });
     let release = {
         let mut guard = a.lock();
         let rel = guard.nsegs != n;
@@ -276,12 +282,12 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
     Ok(true)
 }
 #[inline]
-fn page_ptr(id: u32) -> *mut u8 {
+fn page_bytes(_arena: &ArenaData, id: u32) -> &UnsafeCell<[u8; ARENA_PAGE]> {
     let (seg, pg) = ((id as usize) / ARENA_SEG_PAGES, (id as usize) % ARENA_SEG_PAGES);
     let base = ALOCAL.with_data(|s| s.segmem[seg]);
-    unsafe { base.add(pg * ARENA_PAGE) }
+    unsafe { base.add(pg).cast().as_ref() }
 }
-fn page_alloc(a: &mut ArenaC) -> Option<u32> {
+fn page_alloc(a: &mut ArenaData) -> Option<u32> {
     if a.freehead < 0 {
         a.want_grow = (a.nsegs as usize) < ARENA_SEGS;
         a.gc_wanted = true;
@@ -293,12 +299,12 @@ fn page_alloc(a: &mut ArenaC) -> Option<u32> {
     a.pages_free -= 1;
     Some(id)
 }
-fn page_free(a: &mut ArenaC, id: u32) {
+fn page_free(a: &mut ArenaData, id: u32) {
     a.freenext[id as usize] = a.freehead as u32;
     a.freehead = id as i32;
     a.pages_free += 1;
 }
-fn slot_release(a: &mut ArenaC, i: usize) {
+fn slot_release(a: &mut ArenaData, i: usize) {
     let s = a.slot[i];
     if s.used {
         for p in 0..(s.ndir as usize) {
@@ -325,14 +331,20 @@ fn slot_release(a: &mut ArenaC, i: usize) {
     };
 }
 #[inline]
-fn dir_at(a: &ArenaC, si: usize, h: u32) -> *mut u32 {
-    let pid = a.pages[si][(h as usize) / ARENA_DIR_PER_PAGE];
-    unsafe { (page_ptr(pid) as *mut u32).add((h as usize) % ARENA_DIR_PER_PAGE) }
+fn dir_at<'a>(a: &'a ArenaData, pages: &[u32], h: usize) -> &'a core::cell::Cell<u32> {
+    let page = page_bytes(a, pages[h / ARENA_DIR_PER_PAGE]);
+    unsafe { &*page.get().cast::<core::cell::Cell<u32>>().add(h % ARENA_DIR_PER_PAGE) }
 }
 #[inline]
-fn row_at(a: &ArenaC, si: usize, off: usize) -> *mut ArenaRowC {
+fn row_space(a: &ArenaData, si: usize, off: usize) -> &[UnsafeCell<u8>] {
     let pid = a.pages[si][ARENA_DIR_PAGES + (off >> ARENA_PAGE_SHIFT)];
-    unsafe { page_ptr(pid).add(off & (ARENA_PAGE - 1)) as *mut ArenaRowC }
+    let page = page_bytes(a, pid);
+    let bytes = unsafe { &*page.get().cast::<[UnsafeCell<u8>; ARENA_PAGE]>() };
+    &bytes[off & (ARENA_PAGE - 1)..]
+}
+#[inline]
+fn row_at(a: &ArenaData, si: usize, off: usize) -> ArenaRowC {
+    unsafe { row_space(a, si, off).as_ptr().cast::<ArenaRowC>().read_unaligned() }
 }
 #[inline]
 const fn row_hash(tid: CItemPointerData, xmin: u32) -> u32 {
@@ -348,7 +360,7 @@ fn slot_full(s: &ArenaSlotC, limit: usize) -> bool {
 fn slot_is(s: &ArenaSlotC, loc: CRelFileLocator, seg_gen: u64) -> bool {
     s.used && s.seg_gen == seg_gen && s.rel == loc.rel_number && s.db == loc.db_oid
 }
-fn slot_find(a: &mut ArenaC, indexoid: u32, loc: CRelFileLocator, seg_gen: u64, create: bool) -> Option<usize> {
+fn slot_find(a: &mut ArenaData, indexoid: u32, loc: CRelFileLocator, seg_gen: u64, create: bool) -> Option<usize> {
     let hint = ALOCAL.with_data(|s| s.slot_hint);
     if slot_is(&a.slot[hint], loc, seg_gen) {
         return Some(hint);
@@ -392,7 +404,7 @@ fn slot_find(a: &mut ArenaC, indexoid: u32, loc: CRelFileLocator, seg_gen: u64, 
         rebuilder: -1,
     };
     a.pages[fi][0] = pg;
-    unsafe { sift_pg_base::zero::zero_slice(page_ptr(pg), ARENA_PAGE) };
+    unsafe { (*page_bytes(a, pg).get()).fill(0) };
     Some(fi)
 }
 fn slot_enter(
@@ -403,7 +415,7 @@ fn slot_enter(
     create: bool,
 ) -> Result<Option<(ArenaLock, usize)>, SiftError> {
     loop {
-        let nmapped = ALOCAL.with_data(|s| s.nmapped);
+        let nmapped = ALOCAL.with_data(|s| s.segmem.len() as c_int);
         {
             let mut guard = a.lock();
             if guard.nsegs <= nmapped {
@@ -420,30 +432,29 @@ fn slot_enter(
         }
     }
 }
-fn slot_probe(a: &ArenaC, si: usize, tid: CItemPointerData, xmin: u32) -> (*mut u32, Option<*const ArenaRowC>) {
-    unsafe {
+fn slot_probe(a: &ArenaData, si: usize, tid: CItemPointerData, xmin: u32) -> (&core::cell::Cell<u32>, Option<usize>) {
+    {
         let mask = a.slot[si].ndir * (ARENA_DIR_PER_PAGE as u32) - 1;
         let mut h = row_hash(tid, xmin) & mask;
         loop {
-            let at = dir_at(a, si, h);
-            let e = *at;
+            let at = dir_at(a, &a.pages[si], h as usize);
+            let e = at.get();
             if e == 0 {
                 return (at, None);
             }
-            let r = row_at(a, si, (e - 1) as usize);
-            let rr = &*r;
+            let rr = row_at(a, si, (e - 1) as usize);
             if rr.tid.bi_hi == tid.bi_hi
                 && rr.tid.bi_lo == tid.bi_lo
                 && rr.tid.ip_posid == tid.ip_posid
                 && rr.xmin == xmin
             {
-                return (at, Some(r));
+                return (at, Some((e - 1) as usize));
             }
             h = (h + 1) & mask;
         }
     }
 }
-fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
+fn dir_grow(a: &mut ArenaData, si: usize) -> bool {
     unsafe {
         let ndir = a.slot[si].ndir as usize;
         let next_ndir = 2 * ndir;
@@ -466,20 +477,18 @@ fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
         let mut old = [0u32; ARENA_DIR_PAGES];
         old[..ndir].copy_from_slice(&a.pages[si][..ndir]);
         for &pg in &now[..n] {
-            sift_pg_base::zero::zero_slice(page_ptr(pg), ARENA_PAGE);
+            (*page_bytes(a, pg).get()).fill(0);
         }
         let mask = (next_ndir * ARENA_DIR_PER_PAGE - 1) as u32;
         for h in 0..(ndir * ARENA_DIR_PER_PAGE) {
-            let e =
-                ptr::read_unaligned(page_ptr(old[h / ARENA_DIR_PER_PAGE]).cast::<u32>().add(h % ARENA_DIR_PER_PAGE));
+            let e = dir_at(a, &old, h).get();
             if e != 0 {
-                let r = &*row_at(a, si, (e - 1) as usize);
+                let r = row_at(a, si, (e - 1) as usize);
                 let mut g = row_hash(r.tid, r.xmin) & mask;
                 loop {
-                    let at = (page_ptr(now[(g as usize) / ARENA_DIR_PER_PAGE]) as *mut u32)
-                        .add((g as usize) % ARENA_DIR_PER_PAGE);
-                    if *at == 0 {
-                        *at = e;
+                    let at = dir_at(a, &now, g as usize);
+                    if at.get() == 0 {
+                        at.set(e);
                         break;
                     }
                     g = (g + 1) & mask;
@@ -494,7 +503,7 @@ fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
         true
     }
 }
-fn slot_room(a: &mut ArenaC, si: usize, need: usize) -> Option<usize> {
+fn slot_room(a: &mut ArenaData, si: usize, need: usize) -> Option<usize> {
     if a.slot[si].rows >= ARENA_ROWS {
         return None;
     }

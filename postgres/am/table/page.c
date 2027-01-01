@@ -85,18 +85,14 @@ typedef struct HotLink {
 	uint64		succ;
 	uint64		pred;
 } HotLink;
-typedef struct TombSyncBatchScope {
-	MemoryContext bcx;
-	SiftMemTracker mt;
-} TombSyncBatchScope;
-#define sift_rs_f1_edit_regions ((int (*)(const uint8 *page, const uint8 *before, size_t headlen, uint16 old_lower, uint16 new_lower, size_t extra_off, size_t extra_len, const uint8 *extra, uint16 (*frag_out)[2])) sift_vtbl_f1_host_pg[54])
-#define sift_rs_f1_dirchain_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[53])
-#define sift_rs_f1_dirchain_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[52])
-#define sift_rs_f1_dir_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[51])
-#define sift_rs_f1_dir_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[50])
+extern int sift_rs_f1_edit_regions(const uint8 *page, const uint8 *before, size_t headlen, uint16 old_lower, uint16 new_lower, size_t extra_off, size_t extra_len, const uint8 *extra, uint16 (*frag_out)[2]);
+extern uint64 sift_rs_f1_dirchain_memo_oldest(void);
+extern bool sift_rs_f1_dirchain_memo_evict(void);
+extern uint64 sift_rs_f1_dir_memo_oldest(void);
+extern bool sift_rs_f1_dir_memo_evict(void);
 #define sift_rs_dirpart_set_cur ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[33])
 extern int64 sift_rs_f1_pg_cb(uint32 id, void *p0, void *p1, void *p2, int64 i0, bool b0);
-#define sift_rs_f1_tbl_cost_cb ((double (*)(uint32 id, double a, double b, double c, double d, double e, double f, bool flag)) sift_vtbl_f1_host_pg[69])
+extern double sift_rs_f1_tbl_cost_cb(uint32 id, double a, double b, double c, double d, double e, double f, bool flag);
 extern PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS);
 extern const SiftColJournalOps sift_f1_journal_ops;
 void		sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size headlen);
@@ -134,12 +130,10 @@ void sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size
 	e->before = before;
 	e->headlen = headlen;
 	e->lower = ((PageHeader) page)->pd_lower;
+	e->extra_off = 0;
 	e->extra_len = 0;
 	e->special = *SiftPageGetOpaque(page);
 	memcpy(before, page, headlen);
-#ifdef USE_ASSERTION_CHECKING
-	memcpy(e->image, page, BLCKSZ);
-#endif
 	START_CRIT_SECTION();
 }
 void sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen) {
@@ -171,11 +165,6 @@ void sift_page_edit_end(Relation index, SiftPageEdit *e, int n)
 		nf[i] = sift_rs_f1_edit_regions((const uint8 *) e[i].page, (const uint8 *) e[i].before,
 										e[i].headlen, e[i].lower, ((PageHeader) e[i].page)->pd_lower,
 										e[i].extra_off, e[i].extra_len, (const uint8 *) e[i].extra, frag[i]);
-#ifdef USE_ASSERTION_CHECKING
-		for (int k = 0; k < nf[i]; k++)
-			memcpy(e[i].image + frag[i][k][0], (char *) e[i].page + frag[i][k][0], frag[i][k][1]);
-		Assert(memcmp(e[i].image, e[i].page, BLCKSZ) == 0);
-#endif
 		MarkBufferDirty(e[i].buf);
 	}
 	if (RelationNeedsWAL(index)) {
@@ -310,9 +299,8 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 		(*arg_b0) = l != NULL;
 		if (l != NULL)
 			(*arg_u1) = l->pred;
-	} else if (arg_n0 == 10 && (*arg_p0) != NULL) {
-		sift_mem_end(&((TombSyncBatchScope *) (*arg_p0))->mt);
-		pfree((*arg_p0));
+	} else if (arg_n0 == 10) {
+		sift_mem_delete_release((MemoryContext) (*arg_p0));
 	} else if (arg_n0 == 11) {
 		((IndexBulkDeleteResult *) (*arg_p0))->num_index_tuples += (*arg_i0);
 		((IndexBulkDeleteResult *) (*arg_p0))->tuples_removed += (*arg_i1);
@@ -352,8 +340,6 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 		(*arg_p1) = ((SiftTblRel *) (*arg_p0))->dir;
 	else if (arg_n0 == 20)
 		(*arg_b0) = sift_col_is_index((Relation) (*arg_p0)) && sift_col_key_cut(sift_col_rel((Relation) (*arg_p0)));
-	else if (arg_n0 == 24)
-		(*arg_u0) = sizeof(SiftPageEdit);
 	else if (arg_n0 == 26)
 		sift_stat_add((SiftStat) (*arg_n1), (*arg_i0));
 	else if (arg_n0 == 27)

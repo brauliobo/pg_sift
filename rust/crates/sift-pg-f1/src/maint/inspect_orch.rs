@@ -16,7 +16,7 @@ use crate::seg::vers_live::{live_audit, live_repair};
 use crate::seg::with_open_seg;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -65,13 +65,13 @@ pub(crate) fn sift_rs_maint_stats_scan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
+pub(super) unsafe fn sift_rs_maint_reap_overflow_scan(
     index: &HostRel,
     scx: &mut PgMemCtx<'_>,
     segs_sl: &[SiftSegEntry],
     ord_sl: &[c_int],
     dead_fn: PgRef<'_, c_void>,
-    dead_arg: PgRef<'_, c_void>,
+    dead_arg: &mut super::maintenance_dispatch::HeapDeadRs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         for &idx in ord_sl {
@@ -81,7 +81,8 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
             }
             with_open_seg(index, e, scx.mcxt(), |seg| {
                 let _ = reap_overflow(seg, |key| {
-                    crate::leaf::pg::key_to_tid(key, dead_fn.as_ptr(), dead_arg.as_ptr()).map(|v| v != 0)
+                    crate::leaf::pg::key_to_tid(key, dead_fn.as_ptr(), core::ptr::from_mut(dead_arg).cast())
+                        .map(|v| v != 0)
                 })?;
                 Ok(())
             })?;
@@ -103,13 +104,13 @@ pub(crate) fn sift_rs_maint_repair_scan(
                 continue;
             }
             host_result!(sift_host_check_interrupts())?;
-            pg::run(|eb| pg::raw::repair_gate(15, eb))?;
+            pg::repair_gate(15)?;
             let mut a = None;
             with_open_seg(index, e, mcxt, |seg| {
                 a = Some(if dry { live_audit(seg)? } else { live_repair(seg)? });
                 Ok(())
             })?;
-            pg::run(|eb| pg::raw::repair_gate(16, eb))?;
+            pg::repair_gate(16)?;
             let Some(a) = a else {
                 continue;
             };
@@ -319,16 +320,13 @@ pub(crate) fn sift_rs_maint_leaves_emit(
         Ok(())
     }
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct ExtRowC {
-    pub what: *const c_char,
+    pub what: Vec<u8>,
     pub seg_gen: u64,
     pub start: u32,
-    pub _pad0: u32,
     pub nblocks: u64,
     pub pending: bool,
-    pub _pad1: [u8; 7],
 }
 pub(crate) unsafe fn sift_rs_maint_extents_emit(
     rsi: PgRef<'_, ReturnSetInfo>,
@@ -338,8 +336,8 @@ pub(crate) unsafe fn sift_rs_maint_extents_emit(
         if !slice.is_empty() {
             sift_host::sort::sort_by_key(&mut slice[..], |r| r.start);
             for r in slice.iter() {
-                let is_free = sift_pg_base::cstr::cstr_bytes(r.what) == b"free extent";
-                let wd = text_datum_bytes(sift_pg_base::cstr::cstr_bytes(r.what))?;
+                let is_free = r.what.as_slice() == b"free extent";
+                let wd = text_datum_bytes(r.what.as_slice())?;
                 put_row(
                     &mut *rsi.as_ptr(),
                     [wd, r.seg_gen as usize, r.start as usize, r.nblocks as usize, usize::from(r.pending)],

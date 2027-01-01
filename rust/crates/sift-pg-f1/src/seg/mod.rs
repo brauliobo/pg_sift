@@ -36,7 +36,7 @@ pub mod verify;
 pub mod verify_super;
 pub mod vers_live;
 pub mod zone_prune;
-use crate::abi::bm::{SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC};
+use crate::abi::bm::{SiftColSBRefC, SiftSegHeaderDataC};
 use crate::bm25::SiftSegEntry;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
@@ -204,10 +204,6 @@ fn segment_damage<const OPEN: bool>(seg: segment::SegmentReader<'_, OPEN>, detai
 #[inline]
 pub(crate) fn seg_corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
-}
-#[inline]
-pub(crate) fn seg_sec_ref(seg: &SiftColSegmentC, s: usize) -> &SiftSectionRefC {
-    unsafe { &(*seg.hdr).sections[s] }
 }
 #[inline]
 pub(crate) fn payload_bytes(npages: u32) -> u64 {

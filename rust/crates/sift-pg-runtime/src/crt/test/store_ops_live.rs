@@ -57,14 +57,15 @@ pub(super) fn run_live_clear(fc: &HostCallInfo, is_v2: bool) -> CtResult<u64> {
                 sift_live_clear(&l, sbidx, &[dead]);
             }
             for i in 0..l.npages {
-                let (buf, p) = try_read_buf(&idx, l.first + i, 0, PG_BUF_SHARE)?.into_raw();
+                let pin = crate::f1::store::host::try_read_page(&idx, l.first + i, 0, PG_BUF_SHARE)?;
+                let p = pin.page().get().cast::<u8>();
                 let op = p.add(SIFT_BLCKSZ - 16);
                 let bad = u32::from(ptr::read_unaligned(op.cast::<u16>())) != SIFT_PT_LIVE
                     || ptr::read_unaligned(op.add(2).cast::<u16>()) != 0
                     || ptr::read_unaligned(op.add(4).cast::<u32>()) != 0
                     || ptr::read_unaligned(op.add(8).cast::<u64>()) != l.generation;
                 damaged += i32::from(bad);
-                UnlockReleaseBuffer(buf);
+                drop(pin);
             }
             if is_v2 {
                 sift_live2_dirty(&l, &h, &mut dirty);
@@ -94,7 +95,7 @@ pub(super) fn run_test_write(fc: &HostCallInfo) -> CtResult<()> {
     if off < 0 || len < 1 || off + len > SIFT_BLCKSZ as i32 {
         return Err(ct_err("invalid write"));
     }
-    let (buf, _) = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?.into_raw();
+    let buf = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?.into_buffer();
     let r = if edit {
         let mut ed = vec![0u8; 8448];
         unsafe {
@@ -128,7 +129,7 @@ pub(super) fn run_test_seghdr(fc: &HostCallInfo) -> CtResult<u64> {
         };
         let hdr_blk = sa.n1;
         let _ = wt.finish();
-        let (buf, _) = try_read_buf(&idx, hdr_blk, 0, PG_BUF_SHARE)?.into_raw();
+        let buf = try_read_buf(&idx, hdr_blk, 0, PG_BUF_SHARE)?.into_buffer();
         let used = buf_page_info(buf).used;
         unsafe { UnlockReleaseBuffer(buf) };
         Ok(used)

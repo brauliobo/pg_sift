@@ -1,8 +1,6 @@
 #ifndef SIFT_COL_F1_PORTABLE_H
 #define SIFT_COL_F1_PORTABLE_H
 extern void (*const sift_vtbl_f1_host[])(void);
-extern void (*const sift_vtbl_f1_host_pg[])(void);
-extern void (*const sift_vtbl_f1_host_pg_testing[])(void);
 extern void (*const sift_vtbl_table_gquant[])(void);
 extern void (*const sift_vtbl_table_host[])(void);
 #include "core/host.h"
@@ -267,8 +265,6 @@ sift_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys)
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_keys(v, sb, keys, &eb), &eb);
 }
-typedef struct SiftAddrIdx SiftAddrIdx;
-#define sift_addr_idx_make ((SiftAddrIdx *(*)(const SiftKey *keys, uint32 n)) sift_vtbl_f1_host[0])
 #define sift_rs_cunit_page_block ((SiftStatus (*)(const SiftCUnitView *v, uint32 sb, uint32 p, BlockNumber *blk_out, SiftErrBuf *err)) sift_vtbl_f1_host[30])
 #define sift_rs_cunit_page_offmask ((SiftStatus (*)(const SiftCUnitView *v, uint32 p, uint64 *offmask, SiftErrBuf *err)) sift_vtbl_f1_host[31])
 #define sift_rs_cunit_row_page ((SiftStatus (*)(const SiftCUnitView *v, uint32 row, uint32 *page_out, SiftErrBuf *err)) sift_vtbl_f1_host[32])
@@ -466,16 +462,7 @@ typedef struct SiftColFill
 	void		(*end) (struct SiftColFill *f);									/* the owner is done with it (sift_conn_fill_end) */
 } SiftColFill;
 #define SIFT_COL_CUT_MAX 4	/* the leaves of a key_cut (or a scope's cut) at most */
-struct SiftColSegment;
-typedef struct SiftColDvUnit
-{
-	uint32		ndead;
-	const uint64 *bits;
-} SiftColDvUnit;
-typedef struct SiftColDv
-{
-	const SiftColDvUnit *(*unit) (struct SiftColDv *dv, const struct SiftColSegment *seg, uint32 u);	/* NULL: no record of the snapshot ends a row of the unit */
-} SiftColDv;
+typedef struct SiftColDv SiftColDv;
 typedef struct SiftColSegment
 {
 	SiftColDv  *dv;				/* the records of the scan that opened the segment, NULL for the others */
@@ -496,11 +483,10 @@ typedef struct SiftColSegment
 	int			ncut;			/* the leaves the units of a segment cut by a key (SIFT_SEG_BYKEY) are in the order of, most significant first; 0: none recorded (a segment written before SIFT_SEG_CUTREC, or not cut by a key) */
 	int			cut[SIFT_COL_CUT_MAX];
 } SiftColSegment;
-#define sift_cseg_open ((SiftColSegment *(*)(Relation index, const SiftSegEntry *entry, MemoryContext mcxt)) sift_vtbl_f1_host_pg[16])
-#define sift_cseg_close ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[15])		/* releases buffers only */
-#define sift_cseg_units_len ((uint64 (*)(const SiftColSegment *seg)) sift_vtbl_f1_host_pg[17])
+extern SiftColSegment *sift_cseg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
+extern void sift_cseg_close(SiftColSegment *seg);		/* releases buffers only */
 extern void sift_cseg_zone(SiftColSegment *seg, int col, uint32 u, SiftCZone *z);
-#define sift_cseg_verify_super ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[19])
+extern void sift_cseg_verify_super(SiftColSegment *seg);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_seg_flip_at;
 extern uint8 sift_test_seg_flip_mask;
@@ -510,10 +496,9 @@ extern bool sift_cseg_dirty(SiftColSegment *seg, uint32 u);
 extern bool sift_cseg_net_due(SiftColSegment *seg);
 extern StringInfo sift_cseg_net_build(SiftColSegment *seg);
 extern uint64 sift_col_net_write(SiftWriteTarget *wt, SiftColSegment *seg, const SiftSegEntry *entry, StringInfo net, int *nextents);
-typedef bool (*SiftColFreezeFn) (void *arg, uint32 xmin, uint32 cmin);
 extern void sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, SiftColBatch *dst);
 typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
-#define sift_cseg_verify ((uint64 (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[18])
+extern uint64 sift_cseg_verify(SiftColSegment *seg);
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);
 #ifdef SIFT_TESTING
 typedef struct SiftTestBatchColumn
@@ -523,19 +508,17 @@ typedef struct SiftTestBatchColumn
 	const uint32 *eoff;
 } SiftTestBatchColumn;
 
-typedef struct SiftTestDamage SiftTestDamage;
-#define sift_test_cube_damage ((void (*)(const SiftColSchema *sc, const SiftCPaggSpec *spec, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen, MemoryContext cx, SiftTestDamage *r)) sift_vtbl_f1_host_pg_testing[4])
-#define sift_test_chunk_valid ((bool (*)(const uint8 *raw, int32 len)) sift_vtbl_f1_host_pg_testing[6])
-#define sift_test_chunk_keys ((void (*)(const uint8 *raw, int32 len, const uint32 *codes, int32 ncodes, const uint32 *rows, int32 nrows, int64 *keys, int32 nkeys)) sift_vtbl_f1_host_pg_testing[7])
-#define sift_test_chunk_codes ((void (*)(const uint8 *raw, int32 len, uint32 entries, uint32 *codes, int32 ncodes)) sift_vtbl_f1_host_pg_testing[8])
-#define sift_test_chunk_texts ((int64 (*)(const uint8 *raw, int32 len, uint32 *ends, int32 nends, char *bytes, int32 nbytes)) sift_vtbl_f1_host_pg_testing[9])
-#define sift_test_chunk_tags ((bool (*)(const uint8 *raw, int32 len, uint8 *tags, int32 ntags)) sift_vtbl_f1_host_pg_testing[10])
-#define sift_test_chunk_rows_of_tag ((void (*)(const uint8 *raw, int32 len, uint32 tag, uint64 *bits, int32 nbits)) sift_vtbl_f1_host_pg_testing[11])
-#define sift_test_chunk_zone ((void (*)(const uint8 *raw, int32 len, uint32 store, SiftCZone *zone, int32 nzones)) sift_vtbl_f1_host_pg_testing[12])
-#define sift_test_chunk_intern ((void (*)(const uint8 *raw, int32 len, MemoryContext arena, SiftCDict **dict, int32 ndicts, uint32 **codes, int32 narrays)) sift_vtbl_f1_host_pg_testing[13])
-#define sift_test_chunk_select ((void (*)(const uint8 *raw, int32 len, const uint32 *codes, int32 ncodes, const SiftCTest *test, int32 ntests, uint64 *bits, int32 nbits)) sift_vtbl_f1_host_pg_testing[14])
-#define sift_test_unit_chunk ((bool (*)(const SiftCUnitView *view, int32 nviews, int32 col)) sift_vtbl_f1_host_pg_testing[15])
-#define sift_test_batch_column ((void (*)(const SiftColBatch *batch, int32 nbatch, int32 leaf, SiftTestBatchColumn *out, int32 nout)) sift_vtbl_f1_host_pg_testing[16])
+extern bool sift_test_chunk_valid(const uint8 *raw, int32 len);
+extern void sift_test_chunk_keys(const uint8 *raw, int32 len, const uint32 *codes, int32 ncodes, const uint32 *rows, int32 nrows, int64 *keys, int32 nkeys);
+extern void sift_test_chunk_codes(const uint8 *raw, int32 len, uint32 entries, uint32 *codes, int32 ncodes);
+extern int64 sift_test_chunk_texts(const uint8 *raw, int32 len, uint32 *ends, int32 nends, char *bytes, int32 nbytes);
+extern bool sift_test_chunk_tags(const uint8 *raw, int32 len, uint8 *tags, int32 ntags);
+extern void sift_test_chunk_rows_of_tag(const uint8 *raw, int32 len, uint32 tag, uint64 *bits, int32 nbits);
+extern void sift_test_chunk_zone(const uint8 *raw, int32 len, uint32 store, SiftCZone *zone, int32 nzones);
+extern void sift_test_chunk_intern(const uint8 *raw, int32 len, MemoryContext arena, SiftCDict **dict, int32 ndicts, uint32 **codes, int32 narrays);
+extern void sift_test_chunk_select(const uint8 *raw, int32 len, const uint32 *codes, int32 ncodes, const SiftCTest *test, int32 ntests, uint64 *bits, int32 nbits);
+extern bool sift_test_unit_chunk(const SiftCUnitView *view, int32 nviews, int32 col);
+extern void sift_test_batch_column(const SiftColBatch *batch, int32 nbatch, int32 leaf, SiftTestBatchColumn *out, int32 nout);
 #endif
 static inline bool
 sift_cseg_keyed(const SiftSegEntry *e)

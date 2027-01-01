@@ -134,10 +134,7 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(relid: u32, name: *const c_char,
             let key = OPTION_NAMES[id as usize];
             if id == SIFT_TBLOPT_KEY_ORDER {
                 let canonical = crate::host::key_order_check_rs(&rel, value)?;
-                if canonical.is_null() {
-                    return Err(SiftError::invariant("missing key order"));
-                }
-                let canonical = CStr::from_ptr(canonical);
+                let canonical = canonical.as_c_str();
                 change_option(relid, Edit::Set(key, canonical))?;
                 crate::host::key_order_notice_rs(&rel, canonical)
             } else {

@@ -11,46 +11,71 @@ use crate::leaf::pg;
 use crate::seg::SiftColSegmentC;
 use core::ffi::{c_int, c_void};
 use core::ptr::{self, NonNull};
-use sift_abi::handles::SiftConnPred;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-use sift_pg_base::pg::{LockMode, OpenRel, SnapFields, TableRel, guard};
+use sift_pg_base::pg::{IndexRel, LockMode, McxtOps, OpenRel, RegisteredSnap, SnapFields, TableRel, guard};
 use sift_pg_sys::pg::{GetActiveSnapshot, GetTransactionSnapshot, IsInParallelMode};
-pub(crate) unsafe fn conn_fill_batch_rs(f: &mut SiftConnFillC, view: &mut SiftColBatchC) -> Result<(), SiftError> {
+#[derive(Default)]
+enum Lookup<'a> {
+    #[default]
+    Unavailable,
+    Keys(&'a sift_f1_store::conn_keys_probe_records::KeySet),
+    Probe(&'a mut SiftConnProbeC),
+}
+#[derive(Default)]
+struct Connection<'a> {
+    found: usize,
+    fk_leaf: usize,
+    stamp: SiftConnStampC,
+    lookup: Lookup<'a>,
+    orphans: bool,
+}
+#[repr(C)]
+struct Fill<'a> {
+    hook: SiftColFillC,
+    snap: Option<RegisteredSnap>,
+    connections: &'a mut [Connection<'a>],
+}
+unsafe extern "C" fn fill_batch(hook: *mut SiftColFillC, batch: *mut SiftColBatchC) {
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| {
+            let fill = &mut *hook.cast::<Fill<'_>>();
+            let view = &mut *batch.cast();
+            fill_rows(fill.connections, view)
+        });
+    }
+}
+unsafe fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC) -> Result<(), SiftError> {
     let nrows = view.nrows as usize;
-    let connections = &mut f.c[..f.nconn.max(0) as usize];
-    let mut answers = Vec::with_capacity(connections.len());
-    for fc in connections.iter() {
-        let mut one = Vec::new();
-        if let Some(probe) = unsafe { fc.probe.as_mut() } {
-            one.resize(nrows, false);
-            let kv = unsafe { &*view.col.add(fc.fk_leaf as usize) };
-            unsafe {
+    let mut answers = vec![false; nrows];
+    for fc in connections {
+        let batch = unsafe { crate::abi::views::F1BatchView::from_ref(view) };
+        let nulls = &batch.cols()[fc.fk_leaf].nulls;
+        match &mut fc.lookup {
+            Lookup::Unavailable => answers.fill(false),
+            Lookup::Keys(keys) => {
+                let values = batch.column_keys(fc.fk_leaf);
+                for (row, answer) in answers.iter_mut().enumerate() {
+                    *answer = !nulls.get(row as u32) && keys.has_one(values[row]);
+                }
+            }
+            Lookup::Probe(probe) => unsafe {
                 probe_batch(
                     probe,
-                    crate::guard::opt_slice(kv.key, nrows),
-                    kv.nulls.words(view.nrows).unwrap_or_default(),
-                    &mut one,
-                )?
-            };
+                    batch.column_keys(fc.fk_leaf),
+                    nulls.words(view.nrows).unwrap_or_default(),
+                    &mut answers,
+                )?;
+            },
         }
-        answers.push(one);
-    }
-    for row in 0..nrows {
-        for (fc, answers) in connections.iter_mut().zip(&answers) {
-            let kv = unsafe { &*view.col.add(fc.fk_leaf as usize) };
-            let null = kv.nulls.get(row as u32);
-            let mut one = false;
-            if !null && !fc.keys.is_null() {
-                one = unsafe { (&*fc.keys).has_one(*kv.key.add(row)) };
-                fc.orphans |= !one;
-            } else if !null && !fc.probe.is_null() {
-                one = answers[row];
-                fc.orphans |= !one;
-            }
-            let value = crate::table::col::dict::SiftColValueC { v: 1, isnull: !one, ..crate::core::rows::NULL_VALUE };
-            crate::core::batch::put_value_inner(view, fc.found as usize, &value)?;
+        if !matches!(fc.lookup, Lookup::Unavailable) {
+            fc.orphans |= answers.iter().enumerate().any(|(r, &found)| !found && !nulls.get(r as u32));
+        }
+        for &found in &answers {
+            let value =
+                crate::table::col::dict::SiftColValueC { v: 1, isnull: !found, ..crate::core::rows::NULL_VALUE };
+            crate::core::batch::put_value_inner(view, fc.found, &value)?;
         }
     }
     Ok(())
@@ -68,21 +93,20 @@ unsafe fn probe_batch(
     unsafe {
         conn_probe_reads_rs(&mut *probe, 0, 0);
         let mut scan = conn_probe_open_rs(&*probe)?;
-        let probed = crate::conn::keys_probe::probe_rows(&*probe, &mut scan, keys, nulls, one);
-        let _ = conn_probe_close_rs(&mut scan);
-        probed
+        let probed = crate::conn::keys_probe::probe_rows(probe, &mut scan, keys, nulls, one);
+        probed.and(conn_probe_close_rs(&mut scan))
     }
 }
-pub unsafe extern "C" fn sift_rs_conn_fill_stamp_cb(hook: *const SiftColFillC, i: c_int) -> SiftConnStampC {
+unsafe extern "C" fn fill_stamp(hook: *const SiftColFillC, i: c_int) -> SiftConnStampC {
     sift_pg_base::ffi_catch_or!(SiftConnStampC { lineage: 0, xmin: 0, reserved: 0 }, {
-        let fc = unsafe { &(*hook.cast::<SiftConnFillC>()).c[i as usize] };
+        let fc = unsafe { &(*hook.cast::<Fill<'_>>()).connections[i as usize] };
         crate::conn::driver::finished_stamp(fc.stamp, fc.orphans)
     })
 }
-pub(crate) fn conn_fill_end_rs(f: &mut SiftConnFillC) {
-    f.snap = None;
+unsafe extern "C" fn fill_end(hook: *mut SiftColFillC) {
+    unsafe { (*hook.cast::<Fill<'_>>()).snap = None };
 }
-unsafe fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
+fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
     let c = unsafe {
         sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::rowkey::sift_col_row_key_unique(parent.as_ptr(), key)))
     }?;
@@ -93,13 +117,14 @@ unsafe fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// The backend is in a transaction.
-unsafe fn open_child(indrelid: u32) -> Result<(OpenRel<TableRel>, NonNull<HostSnap>), SiftError> {
+unsafe fn open_child(indrelid: u32) -> Result<(OpenRel<TableRel>, RegisteredSnap), SiftError> {
     let heap = OpenRel::<TableRel>::open(indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
     // SAFETY: the backend is in a transaction, and the body owns no value.
     let snapshot =
         guard(|| unsafe { if IsInParallelMode() { GetActiveSnapshot() } else { GetTransactionSnapshot() } })?;
-    let snapshot = NonNull::new(snapshot.cast()).ok_or_else(|| SiftError::invariant("sift: no statement snapshot"))?;
-    Ok((heap, snapshot))
+    let snapshot =
+        NonNull::<HostSnap>::new(snapshot.cast()).ok_or_else(|| SiftError::invariant("sift: no statement snapshot"))?;
+    Ok((heap, unsafe { snapshot.as_ref() }.register()?))
 }
 pub(crate) unsafe fn conn_fill_begin_rs<'a>(
     index: &HostRel,
@@ -112,131 +137,86 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
         return Ok(None);
     }
     let (rel_p, specs, indrelid) = (c.1, c.2, c.3 as u32);
-    let f = sift_pg_base::pg::mem::alloc_typed_in::<SiftConnFillC>(mcxt.as_ptr(), 1, true)?;
     let (heap, snap) = unsafe { open_child(indrelid)? };
-    // SAFETY: the snapshot of the statement is live.
-    let snap = unsafe { snap.as_ref() }.register()?;
-    unsafe {
-        (&raw mut (*f).snap).write(None);
-        pg::conn_fill_begin_rs(f.cast());
-        (*f).cx = mcxt.as_ptr();
-        (*f).nconn = nconn;
-    }
-    let mut probing = false;
-    let res = (|| -> Result<(), SiftError> {
-        for i in 0..(nconn as usize) {
-            let rc = pg::run(|err| unsafe {
-                pg::raw::conn_index_column(heap.as_ptr(), index.as_ptr().cast(), rel_p, specs, i as i64, err)
-            })?;
-            let pidx = rc.0 as u32;
-            let parent = unsafe { OpenRel::from_open(rc.1.cast()) };
-            let fc = unsafe { &mut (*f).c[i] };
-            fc.found = rc.2 as c_int;
-            fc.fk_leaf = rc.3 as c_int;
-            let step = (|| -> Result<(), SiftError> {
-                if pidx == 0 {
-                    return Ok(());
-                }
-                let parent = parent.as_deref().ok_or_else(|| SiftError::invariant("serving index has no parent"))?;
-                let (key, parent_rows) = (rc.4 as i16, rc.5);
-                let pindex = unsafe {
-                    sift_pg_base::pg::pg_try_call(|| {
-                        sift_pg_base::pg::server::index_open(pidx, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
-                    })
-                }?;
-                let inner = (|| -> Result<(), SiftError> {
-                    let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.as_ptr().cast(), err) })? != 0;
-                    let filled = unsafe {
-                        fill_connection(
-                            mcxt,
-                            rows,
-                            sift_pg_base::pg::held(parent.as_ptr().cast::<sift_abi::HostRel>()),
-                            &*pindex.cast::<sift_abi::HostRel>(),
-                            Some(&snap),
-                            key,
-                            parent_rows,
-                            no_hz,
-                        )?
-                    };
-                    let Some((stamp, keys)) = filled else { return Ok(()) };
-                    (fc.stamp, fc.keys) = (stamp, keys.map_or(ptr::null(), ptr::from_ref));
-                    if keys.is_none() {
-                        let u0 = unsafe { conn_probe_oid(key, parent)? };
-                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, &snap)? };
-                        probing = true;
-                    }
-                    Ok(())
-                })();
-                let mut eb2 = SiftErrBuf::default();
-                unsafe { pg::raw::index_close(pindex.cast(), &mut eb2) };
-                inner
-            })();
-            drop(parent);
-            step?;
+    let entries = mcxt.alloc(core::array::from_fn::<_, { crate::abi::bm::SIFT_CONN_MAX_CONNECTIONS }, _>(|_| {
+        Connection::default()
+    }))?;
+    let connections = &mut entries[..nconn as usize];
+    for (i, fc) in connections.iter_mut().enumerate() {
+        let rc = pg::run(|err| unsafe {
+            pg::raw::conn_index_column(heap.as_ptr(), index.as_ptr(), rel_p, specs, i as i64, err)
+        })?;
+        let parent = unsafe { OpenRel::from_open(rc.1.cast()) };
+        fc.found = rc.2 as usize;
+        fc.fk_leaf = rc.3 as usize;
+        let pidx = rc.0 as u32;
+        if pidx == 0 {
+            continue;
         }
-        Ok(())
-    })();
-    if probing && res.is_ok() {
-        unsafe { (*f).snap = Some(snap) };
-    } else {
-        drop(snap);
+        let parent = parent.as_deref().ok_or_else(|| SiftError::invariant("serving index has no parent"))?;
+        let (key, parent_rows) = (rc.4 as i16, rc.5);
+        let pindex = OpenRel::<IndexRel>::open(pidx, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.as_ptr(), err) })? != 0;
+        let filled = unsafe { fill_connection(mcxt, rows, parent, &pindex, Some(&snap), key, parent_rows, no_hz)? };
+        let Some((stamp, keys)) = filled else { continue };
+        fc.stamp = stamp;
+        fc.lookup = if let Some(keys) = keys {
+            Lookup::Keys(keys)
+        } else {
+            let u0 = conn_probe_oid(key, parent)?;
+            Lookup::Probe(unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, &snap)? })
+        };
     }
-    drop(heap);
-    res?;
-    Ok(Some(unsafe { &mut (*f).hook }))
+    let snap = connections.iter().any(|fc| matches!(fc.lookup, Lookup::Probe(_))).then_some(snap);
+    let hook = SiftColFillC {
+        batch: Some(fill_batch),
+        stamp: Some(fill_stamp),
+        scope_journals: None,
+        scope_stamp: None,
+        end: Some(fill_end),
+    };
+    let fill = sift_pg_base::pg::mem::alloc_typed_in::<Fill<'a>>(mcxt.as_ptr(), 1, false)?;
+    unsafe {
+        fill.write(Fill { hook, snap, connections });
+        Ok(Some(&mut (*fill).hook))
+    }
 }
 impl StaleParents {
     /// The parents of `index`, or none when it has no connection.
     ///
     /// # Safety
     /// `index` is open, and `mcxt` a live context.
-    pub(crate) unsafe fn open(index: &HostRel, mcxt: &HostMemCtx) -> Result<Option<Box<Self>>, SiftError> {
+    pub(crate) unsafe fn open(index: &HostRel, mcxt: &HostMemCtx) -> Result<Option<Self>, SiftError> {
         let c = pg::run(|err| unsafe { pg::raw::col_is_index(index.as_ptr(), mcxt.as_ptr(), err) })?;
         if c.0 as c_int == 0 {
             return Ok(None);
         }
         let (heap, snap) = unsafe { open_child(c.3 as u32)? };
-        let snap = snap.as_ptr();
         let parents = (0..c.0 as c_int)
             .map(|i| {
                 let rc = pg::run(|err| unsafe {
-                    pg::raw::conn_route_serving(index.as_ptr(), heap.as_ptr(), c.2, i64::from(i), snap, err)
+                    pg::raw::conn_route_serving(index.as_ptr(), heap.as_ptr(), c.2, i64::from(i), snap.as_ptr(), err)
                 })?;
-                let (heap, index, vouches) = (rc.1.cast(), rc.2.cast(), rc.0 != 0);
+                let heap = unsafe { OpenRel::from_open(rc.1.cast()) }
+                    .ok_or_else(|| SiftError::invariant("missing parent relation"))?;
+                let index = unsafe { OpenRel::from_open(rc.2.cast()) };
+                let vouches = rc.0 != 0;
                 Ok(StaleParent { heap, index, vouches, lineage: rc.3, horizon: rc.4 as u32, rows: rc.5 })
             })
             .collect::<Result<_, SiftError>>();
         drop(heap);
-        Ok(Some(Box::new(Self { snap, parents: parents? })))
+        Ok(Some(Self { snap, parents: parents? }))
     }
     /// Whether so many keys of a parent changed since `segment` was written that its found flags are worth a rewrite.
     pub(crate) fn outdate(&self, segment: &SiftColSegmentC) -> Result<bool, SiftError> {
         let stamps = segment.conn.get(..segment.nconn.max(0) as usize).unwrap_or(&segment.conn);
         for (i, parent) in self.parents.iter().enumerate().filter(|(_, parent)| parent.vouches) {
             let stamp = stamps.get(i).copied().unwrap_or_default();
-            if unsafe {
-                parent_outdates(
-                    parent,
-                    {
-                        let _h: *const sift_abi::HostSnap = self.snap;
-                        _h.as_ref()
-                    },
-                    &stamp,
-                )?
-            } {
+            if unsafe { parent_outdates(parent, Some(&self.snap), &stamp)? } {
                 return Ok(true);
             }
         }
         Ok(false)
-    }
-    pub(crate) fn close(self) -> Result<(), SiftError> {
-        for parent in self.parents {
-            if !parent.index.is_null() {
-                pg::run(|err| unsafe { pg::raw::index_close(parent.index.cast(), err) })?;
-            }
-            pg::run(|err| unsafe { pg::raw::table_close(parent.heap, err) })?;
-        }
-        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_conn_slot_word(slot: *mut sift_abi::HostSlot, att: i16, w: *mut i64) -> bool {
@@ -307,7 +287,7 @@ pub unsafe extern "C" fn sift_conn_probe_key(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            conn_probe_key_rs(&*p, &mut *s, key, &mut |slot| Ok(each(arg, slot)))
+            conn_probe_key_rs(&*p, &mut *s, key, &mut |slot| Ok(each(arg, ptr::from_mut(slot).cast())))
         });
     }
 }
@@ -332,27 +312,6 @@ pub unsafe fn sift_conn_fill_end(fill: Option<&mut SiftColFillC>) {
         unsafe { end(fill) }
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_pred_begin(pr: *mut SiftConnPred, btree: u32) {
-    unsafe {
-        pg_result(ptr::null_mut(), || pg::run(|eb| pg::raw::expression_index_open(pr, u64::from(btree), eb)));
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_pred_test(pr: *const SiftConnPred, slot: *mut sift_abi::HostSlot) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |ok| {
-            *ok = pg::run(|eb| pg::raw::get_per_tuple_expr_context(pr.cast_mut(), slot, eb))? != 0;
-            Ok(())
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_pred_end(pr: *mut SiftConnPred) {
-    unsafe {
-        pg_result(ptr::null_mut(), || pg::run(|eb| pg::raw::free_executor_state(pr, eb)));
-    }
-}
 pub unsafe extern "C" fn sift_conn_probe_keys(
     p: *mut SiftConnProbeC,
     s: *mut SiftConnProbeScanC,
@@ -364,16 +323,11 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             conn_probe_keys_rs(&*p, &mut *s, sift_pg_base::guard::opt_slice(keys, n as usize), &mut |slot| {
-                Ok(each(arg, slot))
+                Ok(each(arg, ptr::from_mut(slot).cast()))
             })
         });
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_21_pg_fill: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_conn_probe_codec as *const (),
-    sift_conn_pred_begin as *const (),
-    sift_conn_pred_test as *const (),
-    sift_conn_pred_end as *const (),
-    sift_conn_probe_keys as *const (),
-]);
+pub static sift_fn_tbl_21_pg_fill: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([sift_conn_probe_codec as *const (), sift_conn_probe_keys as *const ()]);

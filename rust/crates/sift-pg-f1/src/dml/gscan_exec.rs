@@ -1,9 +1,7 @@
 use crate::abi::F1SchemaView;
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::abi::src::SiftDirSnapshotC;
-use crate::dml::c_prims::{
-    CSiftColVisibility, CSiftTblScanState, ChildCtx, box_in_mcxt, child_ctx, mcxt_create_small, mcxt_delete,
-};
+use crate::dml::c_prims::{ChildCtx, box_in_mcxt, child_ctx, mcxt_create_small, mcxt_delete};
 use crate::dml::core_gscan::{sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::leaf::{SIFT_COL_IDXPAD, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, tid_key};
@@ -11,37 +9,46 @@ use crate::dml::mvcc::{CSiftTblRowVer, unit_inserts};
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::CSiftTblBlockRow;
 use crate::dml::scan::exec::filter_page_vers_rs;
-use crate::dml::scan::reader::{sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_win_rows};
+use crate::dml::scan::reader::sift_rs_f1_gscan_win_rows;
 use crate::dml::versions::SegmentVersions;
 use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
 use crate::table::col::api::SiftColSchema;
 use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::SiftColVecC;
 use sift_table_f1::mvcc::{VerState, VerSum};
 use sift_table_f1::promote_gscan_engine::{F1GScanNav, F1GScanNavHost};
 use sift_table_f1::read_plan::find_exception;
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
 #[inline]
-fn bit_is_set(words: &[u64], i: u32) -> bool {
+pub(super) fn bit_is_set(words: &[u64], i: u32) -> bool {
     let w = (i >> 6) as usize;
     w < words.len() && ((words[w] >> (i & 63)) & 1) != 0
 }
-#[inline]
-fn schema_ncols(schema: &SiftColSchema) -> usize {
-    schema.ncols()
+pub(super) struct VisArg<'a> {
+    pub rel: &'a HostRel,
+    pub st: &'a F1TblRel,
+    pub snapshot: Option<&'a HostSnap>,
+    pub pages: core::cell::RefCell<super::versions::PageState<'a>>,
+    pub buffered: core::ops::RangeInclusive<u32>,
 }
-#[repr(C)]
-struct VisArg {
-    rel: *mut HostRel,
-    ss: CSiftTblScanState,
+impl VisArg<'_> {
+    pub(super) fn callbacks(&self) -> crate::scan::SiftColVisibilityC {
+        crate::scan::SiftColVisibilityC {
+            sb_mask: gscan_vis_sb as *const _,
+            filter_page: gscan_vis_pg as *const _,
+            counters: ptr::null(),
+            arg: ptr::from_ref(self).cast_mut().cast(),
+            stream: ptr::null(),
+        }
+    }
 }
 struct GroupSrc<'a> {
     src: super::stor_direct::F1Source<'a>,
@@ -70,7 +77,7 @@ pub(crate) struct GscanState<'a> {
     unitcxt: ChildCtx<'a>,
     wincxt: ChildCtx<'a>,
     nav: F1GScanNav,
-    _vis_arg: Box<VisArg>,
+    _vis_arg: Box<VisArg<'a>>,
     sources: Vec<GroupSrc<'a>>,
     cur: usize,
     unit: crate::abi::ws::SiftColUnitC,
@@ -102,17 +109,14 @@ pub(crate) struct GscanState<'a> {
     xm: Vec<u32>,
     cm: Vec<u32>,
 }
-unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
+unsafe extern "C" fn gscan_vis_sb(v: &VisArg<'_>, sb: u32, pm: &mut [u64; SIFT_PAGEMASK_WORDS]) {
     // SAFETY: column source passes back `VisArg` and `SIFT_PAGEMASK_WORDS` words.
     unsafe {
-        let v = &*arg.cast::<VisArg>();
-        tbl_pg_void(v.rel, || {
-            let (table, versions) = (
-                F1Table::with_state(&*v.rel, F1TblRel::from_host(&*v.ss.st.cast())),
-                &*v.ss.vers.cast::<SegmentVersions<'_>>(),
-            );
-            let pl = sb_is_plain(table, versions, v.ss.snapshot.as_ref(), sb)?;
-            opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
+        tbl_pg_void(v.rel.as_ptr(), || {
+            let pages = v.pages.try_borrow().map_err(|_| SiftError::invariant("table visibility is in use"))?;
+            let pl = !v.buffered.contains(&sb)
+                && sb_is_plain(F1Table::with_state(v.rel, v.st), &pages.versions, v.snapshot, sb)?;
+            pm.fill(if pl { u64::MAX } else { 0 });
             Ok(())
         });
     }
@@ -127,11 +131,18 @@ pub(crate) fn sb_is_plain(
     let lo = u64::from(sb) * SB_KEYS;
     Ok(!table.log().any(lo, lo + SB_KEYS - 1)? && versions.superblock_state(snap, sb)? == VerState::All)
 }
-unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
+unsafe extern "C" fn gscan_vis_pg(
+    v: &VisArg<'_>,
+    blk: u32,
+    om: &mut [u64; crate::dml::leaf::SIFT_OFFMASK_WORDS],
+) -> c_int {
     // SAFETY: column source passes back `VisArg` and `SIFT_OFFMASK_WORDS` words.
     unsafe {
-        let v = &*arg.cast::<VisArg>();
-        tbl_pg_val(v.rel, || filter_page_vers_rs(&*v.rel, &v.ss, blk, &mut *om.cast(), false))
+        tbl_pg_val(v.rel.as_ptr(), || {
+            let snap = v.snapshot.ok_or_else(|| SiftError::invariant("page visibility requires a snapshot"))?;
+            let mut pages = v.pages.try_borrow_mut().map_err(|_| SiftError::invariant("table visibility is in use"))?;
+            filter_page_vers_rs(F1Table::with_state(v.rel, v.st), snap, &mut pages, blk, om, false)
+        })
     }
 }
 fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32, SiftError> {
@@ -319,8 +330,8 @@ pub(crate) fn find_tid_rs(g: &mut GscanState<'_>, tid: CItemPointerData) -> Resu
             }
             continue;
         }
-        let start = sift_rs_f1_gscan_block_start(&u.tid[..u.n as usize], u.n, vb);
-        for j in start as usize..u.n as usize {
+        let start = u.tid[..u.n as usize].partition_point(|t| t.block() < vb);
+        for j in start..u.n as usize {
             if u.tid[j].block() != vb {
                 break;
             }
@@ -343,9 +354,6 @@ pub(super) fn gscan_begin_rs(
     dir: GroupDirectory<'_>,
     snapshot: Option<&HostSnap>,
 ) -> Result<ScanOwner, SiftError> {
-    let rel_ptr = rel.as_ptr();
-    let st_raw = st.as_host();
-    let snap_ptr = snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr);
     let point = matches!(dir, GroupDirectory::Point(_));
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
     // SAFETY: `cxt` is newly allocated and owned by the new `GscanState`.
@@ -361,26 +369,16 @@ pub(super) fn gscan_begin_rs(
                 }
             };
             let entries = opt_slice(own.segs().as_ptr().cast(), own.segs().len());
-            (own, entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?.cast())
+            (own, entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?)
         };
-        let mut vis_arg = Box::new(VisArg {
-            rel: rel_ptr,
-            ss: CSiftTblScanState {
-                st: st_raw.cast(),
-                wbuf: ptr::null_mut(),
-                nwbuf: 0,
-                _pad: 0,
-                vers,
-                snapshot: snap_ptr,
-            },
+        let vis_arg = Box::new(VisArg {
+            rel,
+            buffered: u32::MAX..=0,
+            st,
+            snapshot,
+            pages: core::cell::RefCell::new(super::versions::PageState { wbuf: Vec::new(), versions: vers }),
         });
-        let vis = CSiftColVisibility {
-            sb: gscan_vis_sb,
-            page: gscan_vis_pg,
-            rows: ptr::null(),
-            arg: (&raw mut *vis_arg).cast(),
-            stream: ptr::null(),
-        };
+        let vis = vis_arg.callbacks();
         // SAFETY: `cxt` is the owning context of this `GscanState`.
         let small = |name| unsafe { mcxt_create_small(cxt.cast(), name) };
         let rowcxt = small(c"sift_table group row")?;
@@ -402,7 +400,7 @@ pub(super) fn gscan_begin_rs(
             if !schemas.iter().any(|other| ptr::eq(*other, sc_ref)) {
                 schemas.push(sc_ref);
             }
-            ncols = ncols.max(schema_ncols(sc_ref));
+            ncols = ncols.max(sc_ref.ncols());
         }
         let sbs = (own.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
         let mut sources = Vec::with_capacity(schemas.len());
@@ -428,7 +426,9 @@ pub(super) fn gscan_begin_rs(
         // SAFETY: these contexts were just created for the scan and are deleted together.
         let cxt = unsafe { &*cxt.cast::<HostMemCtx>() };
         // SAFETY: the three are new children of `cxt`, which holds this state.
-        let (rowcxt, unitcxt, wincxt) = unsafe { (child_ctx(rowcxt)?, child_ctx(unitcxt)?, child_ctx(wincxt)?) };
+        let [rowcxt, unitcxt, wincxt] =
+            [rowcxt, unitcxt, wincxt].map(|cx| child_ctx(unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }));
+        let (rowcxt, unitcxt, wincxt) = (rowcxt?, unitcxt?, wincxt?);
         let gs = GscanState {
             rel,
             st,
@@ -472,8 +472,7 @@ pub(super) fn gscan_begin_rs(
             cm: Vec::new(),
         };
         // SAFETY: the new context owns the scan until the owner and its last slot release it.
-        let raw = box_in_mcxt(Some(cxt), gs)?;
-        ptr::NonNull::new(raw.cast()).map(ScanOwner).ok_or_else(|| SiftError::invariant("missing group scan"))
+        Ok(ScanOwner(core::ptr::NonNull::from(box_in_mcxt(cxt, gs)?).cast()))
     })();
     drop(_old_mcxt);
     res
@@ -484,7 +483,7 @@ impl GscanState<'_> {
         unsafe {
             let mut total = crate::dml::c_prims::MemoryContextMemAllocated(self.cxt.as_ptr(), true) as u64;
             for s in &self.sources {
-                total += crate::scan::source::ops::sift_col_unit_bytes(&*s.src.as_ptr()) as u64;
+                total += crate::scan::source::ops::sift_col_unit_bytes(&*s.src.raw.as_ptr()) as u64;
             }
             total
         }
@@ -612,7 +611,7 @@ pub(crate) fn gscan_block_rs(
     let mut nout = 0usize;
     for k in 0..gs.cu.len() {
         let n = gs.cu[k].n as usize;
-        let first = sift_rs_f1_gscan_block_start(&gs.cu[k].tid[..n], n as u32, vblock) as usize;
+        let first = gs.cu[k].tid[..n].partition_point(|t| t.block() < vblock);
         let last = first + gs.cu[k].tid[first..n].iter().take_while(|t| t.block() == vblock).count();
         for j in first..last {
             let tid = gs.cu[k].tid[j];

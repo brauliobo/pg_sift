@@ -5,7 +5,6 @@ use crate::dml::c_prims::default_mcxt;
 use crate::dml::core::{load_wbuf_rs, read_wbuf_page_copy_rs, rec_version, refresh, wbuf_page_rs};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gscan_exec::schema_of_rs;
-use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{BLCKSZ, CSiftTblSeg, SIFT_COL_FORMAT_KINDS, SIFT_DIR_POLICY_MAX, SIFT_SB_PAGES, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::seal::{RowShredder, RowSource, SealSpec, Sealer};
@@ -60,7 +59,7 @@ impl<'r> BulkWriter<'r> {
         }
         Ok(CItemPointerData::new(vblock, off))
     }
-    pub(crate) fn add_tuple(&mut self, tuple: TupleRef<'_>) -> Result<(), SiftError> {
+    pub(crate) fn add_tuple(&mut self, tuple: &sift_pg_sys::pg::HeapTupleData) -> Result<(), SiftError> {
         self.add(RowSource::Tuple(tuple))
     }
     fn add(&mut self, source: RowSource<'_>) -> Result<(), SiftError> {

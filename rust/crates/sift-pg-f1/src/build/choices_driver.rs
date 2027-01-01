@@ -4,7 +4,6 @@ use crate::abi::bm::{
 use crate::build::choices::sift_rs_bld_minor_lib;
 use crate::build::choices_orch::{SiftMsgRowC, key_overflow, order_arrays, order_layout, sift_rs_ch_help_run};
 use crate::build::pg::choices_par;
-use crate::build::pg::choices_par::sift_cpg_ch_help_row;
 use crate::build::ranges::volatile_name;
 use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::host::sift_agg_refusal_row;
@@ -18,7 +17,6 @@ use sift_f1_col::choices_logic::{
     split_auto_paths,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::cstr_or_empty;
 use std::ffi::CString;
 fn to_cstring(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
@@ -40,16 +38,15 @@ struct DeriveState<'a> {
 }
 impl DeriveState<'_> {
     fn msg_row(&self, id: &CStr) -> Result<SiftMsgRowC, SiftError> {
-        let want = id.to_str().unwrap_or("");
         self.rows
             .iter()
-            .find(|r| unsafe { cstr_or_empty(r.id) == want })
+            .find(|r| r.id.get() == id)
             .copied()
             .ok_or_else(|| SiftError::invariant(format!("docs/messages.tsv has no row \"{}\"", id.to_string_lossy())))
     }
     fn add(&mut self, id: &CStr, value: CString, cost: Option<CString>) -> Result<(), SiftError> {
         let row = self.msg_row(id)?;
-        let kbit = choice_kind_bit(unsafe { cstr_or_empty(row.kind) });
+        let kbit = choice_kind_bit(text(row.kind.get()));
         if (self.kinds & kbit) != 0 {
             self.out.push(FoundItem { row, value, cost });
         }
@@ -65,7 +62,7 @@ impl DeriveState<'_> {
         if m > self.minor {
             self.minor = m;
             let row = self.msg_row(id)?;
-            self.minor_choice = unsafe { cstr_or_empty(row.choice) }.to_owned();
+            self.minor_choice = text(row.choice.get()).to_owned();
         }
         Ok(())
     }
@@ -155,13 +152,13 @@ fn derive_all(
         let oa_opt = text(oa_p);
         if (!oa_opt.is_empty() || al) && oa_opt != "off" {
             let group = ga.then(|| text(gl));
-            if let Some(choice) = order_arrays(index, heap, defs, d.stats()?, group) {
+            if let Some(choice) = order_arrays(index, heap, defs, d.stats()?, group)? {
                 let id = if al { c"order-array-auto" } else { c"order-array-listed" };
                 d.need_minor(choice.minor, id)?;
                 d.add(id, to_cstring(&choice.value), choice.cost.as_deref().map(to_cstring))?;
             }
             if !oa_opt.is_empty()
-                && let Some(choice) = order_layout(index, defs, d.stats()?, explicit_layout)
+                && let Some(choice) = order_layout(index, defs, d.stats()?, explicit_layout)?
             {
                 d.need_minor(choice.minor, c"order-layout")?;
                 d.add(c"order-layout", to_cstring(&choice.value), choice.cost.as_deref().map(to_cstring))?;
@@ -186,9 +183,8 @@ fn derive_all(
             d.add(c"sift-col-index-does-not-track-changes", why.to_owned(), None)?;
         }
         if heap.is_some() {
-            let note = crate::root::cluster::col_key_cut_note_impl(index)?;
-            if !note.is_null() {
-                d.add(c"key-cut-advised", to_cstring(cstr_or_empty(note)), None)?;
+            if let Some(note) = crate::root::cluster::col_key_cut_note_impl(index)? {
+                d.add(c"key-cut-advised", note, None)?;
             }
         }
         let has_wk = defs
@@ -225,42 +221,40 @@ fn derive_all(
     }
 }
 pub(crate) fn choices_say_impl(heap: Option<&HostRel>, index: &HostRel, kinds: c_int) -> Result<(), SiftError> {
-    unsafe {
-        let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
-        if let Some(heap) = heap {
-            choices_par::say_same_layout(heap, index)?;
-        }
-        if found.is_empty() {
-            return Ok(());
-        }
-        let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index)?;
-        let items: Vec<ChoiceSummaryItem<'_>> = found
-            .iter()
-            .map(|f| ChoiceSummaryItem {
-                kind_bit: choice_kind_bit(cstr_or_empty(f.row.kind)),
-                choice: cstr_or_empty(f.row.choice),
-                value: f.value.to_str().unwrap_or(""),
-            })
-            .collect();
-        if let Some((head, detail)) = format_choices_notice(text(&name), &items) {
-            let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { c"" };
-            choices_par::say_final_layout(
-                index,
-                text(&name),
-                &head,
-                &detail,
-                &minor_choice,
-                text(lib),
-                minor,
-                cur_minor,
-                SIFT_COL_FORMAT_MINOR,
-                i32::from(SIFT_COL_FORMAT_SCOPE),
-                heap.is_some() && has_scope,
-                (kinds & SIFT_CHOICE_AUTO) != 0,
-            )?;
-        }
-        Ok(())
+    let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
+    if let Some(heap) = heap {
+        choices_par::say_same_layout(heap, index)?;
     }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index)?;
+    let items: Vec<ChoiceSummaryItem<'_>> = found
+        .iter()
+        .map(|f| ChoiceSummaryItem {
+            kind_bit: choice_kind_bit(text(f.row.kind.get())),
+            choice: text(f.row.choice.get()),
+            value: f.value.to_str().unwrap_or(""),
+        })
+        .collect();
+    if let Some((head, detail)) = format_choices_notice(text(&name), &items) {
+        let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { c"" };
+        choices_par::say_final_layout(
+            index,
+            text(&name),
+            &head,
+            &detail,
+            &minor_choice,
+            text(lib),
+            minor,
+            cur_minor,
+            SIFT_COL_FORMAT_MINOR,
+            i32::from(SIFT_COL_FORMAT_SCOPE),
+            heap.is_some() && has_scope,
+            (kinds & SIFT_CHOICE_AUTO) != 0,
+        )?;
+    }
+    Ok(())
 }
 pub(crate) fn index_choices_impl(fc: &HostCallInfo) -> Result<(), SiftError> {
     let (index, heap, qname) = choices_par::open_choices_srf(fc)?;
@@ -272,7 +266,5 @@ pub(crate) fn index_choices_impl(fc: &HostCallInfo) -> Result<(), SiftError> {
 }
 pub(crate) fn help_impl(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     let call = choices_par::explain_options_srf(fcinfo)?;
-    unsafe {
-        sift_rs_ch_help_run(call.rsi, call.rows, call.all, text(call.slug), sift_agg_refusal_row, sift_cpg_ch_help_row)
-    }
+    sift_rs_ch_help_run(call.rsi, call.rows, call.all, text(call.slug), sift_agg_refusal_row)
 }

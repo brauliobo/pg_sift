@@ -5,20 +5,16 @@ use crate::abi::ws::{
 };
 pub use crate::consts::INDEX_MAX_KEYS;
 use crate::core::SiftColBatchC;
-use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
-use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
+use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::scan::{
-    COL_TEST_CACHE, ColCursorC, ColGOrdMemC, ColMemC, ColTestC, SIFT_GORD_PIN_MAX, SiftColCountersC, SiftColVisibilityC,
-};
+use crate::scan::{ColCursor, DictionaryTest, SIFT_GORD_PIN_MAX, ScanBatch, SiftColCountersC, SiftColVisibilityC};
 use crate::store_run::member::SiftF1MemberC;
 use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 use core::ptr::NonNull;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
@@ -81,7 +77,7 @@ pub struct SiftF1TextTestC {
 }
 /// C-ABI mirror of `SiftVec` (`src/agg/vec.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftVecC {
     pub data: *mut u8,
     pub valid: *mut u64,
@@ -121,7 +117,7 @@ pub struct SiftF1SrcC<'a> {
     lay: &'a SiftSrcLayoutC,
     col_leaf: [Option<&'a SiftSrcLeafC>; SIFT_AGG_MAX_COLS],
     pub col_read: [c_int; SIFT_AGG_MAX_COLS],
-    col_mem: [Option<NonNull<SiftF1MemberC>>; SIFT_AGG_MAX_COLS],
+    col_mem: [Option<NonNull<SiftF1MemberC<'a>>>; SIFT_AGG_MAX_COLS],
     pub mem_att: [i16; SIFT_AGG_MAX_COLS],
     pub jkind: [u8; SIFT_AGG_MAX_COLS],
     jleaf: [Option<&'a SiftSrcLeafC>; SIFT_AGG_MAX_COLS],
@@ -152,7 +148,7 @@ pub struct SiftF1SrcC<'a> {
     prune: Option<NonNull<SiftSrcPruneC>>,
     nprune: c_int,
     view: Option<PgRef<'a, c_void>>,
-    bridge: Option<NonNull<sift_abi::handles::SiftTidBridge>>,
+    bridge: Option<&'a sift_abi::handles::SiftTidBridge>,
     hot: Option<PgRef<'a, sift_abi::handles::SiftTombLog>>,
     cube: Option<PgRef<'a, sift_abi::handles::SiftF1UnitSink>>,
     pub tid_range: bool,
@@ -196,16 +192,16 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn set_elem_batch(&mut self, i: usize, batch: &SiftF1ElemBatchC) {
         self.elem_batch[i] = Some(NonNull::from(batch));
     }
-    pub(crate) fn set_member(&mut self, i: usize, member: &'a mut SiftF1MemberC) {
+    pub(crate) fn set_member(&mut self, i: usize, member: &'a mut SiftF1MemberC<'a>) {
         self.col_mem[i] = Some(NonNull::from(member));
     }
     pub(crate) fn allocate_source(
         cx: McxtRef<'a>,
-        reader: &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC,
+        reader: crate::store_run::F1Reader,
         layout: &'a SiftSrcLayoutC,
     ) -> Result<sift_pg_base::pg::PgBox<'a, Self>, SiftError> {
-        let unit = crate::common::allocset_create(Some(cx), c"sift f1 source unit")?;
-        let batch = crate::common::allocset_create(Some(cx), c"sift f1 source batch")?;
+        let unit = crate::common::allocset_create(Some(cx), c"sift f1 source unit")?.into_raw();
+        let batch = crate::common::allocset_create(Some(cx), c"sift f1 source batch")?.into_raw();
         let source = sift_pg_base::pg::mem::alloc_typed_in::<Self>(cx.as_ptr(), 1, true)?;
         // SAFETY: initialize all mandatory references in the zeroed allocation before borrowing it.
         unsafe {
@@ -214,14 +210,14 @@ impl<'a> SiftF1SrcC<'a> {
                 .write(NonNull::new(unit).ok_or_else(|| SiftError::invariant("missing unit context"))?);
             (&raw mut (*source).batch_cx)
                 .write(NonNull::new(batch).ok_or_else(|| SiftError::invariant("missing batch context"))?);
-            (&raw mut (*source).rd).write(reader);
+            (&raw mut (*source).rd).write(reader.ops());
             (&raw mut (*source).lay).write(layout);
             sift_pg_base::pg::PgBox::from_raw(source).ok_or_else(|| SiftError::invariant("missing scan source"))
         }
     }
     pub(crate) fn allocate_doc_exprs(&mut self) -> Result<(), sift_host::SiftError> {
         let bytes = self.layout().natts as usize * size_of::<Option<NonNull<sift_pg_base::sys::pg::ExprState>>>();
-        self.doc_expr = NonNull::new(crate::root::pg_callbacks::palloc_cur(bytes, true)?.cast());
+        self.doc_expr = NonNull::new(unsafe { crate::root::pg_callbacks::palloc_cur(bytes, true)? }.into_raw().cast());
         Ok(())
     }
     pub(crate) fn doc_exprs(&mut self) -> Result<&mut [Option<NonNull<sift_pg_base::sys::pg::ExprState>>], SiftError> {
@@ -233,8 +229,12 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn layout(&self) -> &'a SiftSrcLayoutC {
         self.lay
     }
-    pub(crate) fn reader(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
-        self.rd
+    pub(crate) fn reader(&self) -> crate::store_run::F1Reader {
+        if core::ptr::eq(self.rd, &crate::leaf::reader_vtables::sift_f1_idx_reader) {
+            crate::store_run::F1Reader::Index
+        } else {
+            crate::store_run::F1Reader::Table
+        }
     }
     pub(crate) fn column_leaf(&self, i: usize) -> Option<&'a SiftSrcLeafC> {
         self.col_leaf[i]
@@ -340,6 +340,9 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn set_snap(&mut self, value: Option<PgRef<'a, sift_abi::HostSnap>>) {
         self.snap = value;
     }
+    pub(crate) fn reader_source(&self) -> Result<PgRef<'a, u8>, sift_host::SiftError> {
+        self.src.ok_or_else(|| sift_host::SiftError::invariant("reader is not open"))
+    }
     pub(crate) fn source(&self) -> Option<PgRef<'a, u8>> {
         self.src
     }
@@ -349,7 +352,7 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn set_col_leaf(&mut self, i: usize, leaf: &'a SiftSrcLeafC) {
         self.col_leaf[i] = Some(leaf);
     }
-    pub(crate) fn member(&self, i: usize) -> Option<NonNull<SiftF1MemberC>> {
+    pub(crate) fn member(&self, i: usize) -> Option<NonNull<SiftF1MemberC<'a>>> {
         self.col_mem[i]
     }
     pub(crate) fn set_jleaf(&mut self, i: usize, leaf: &'a SiftSrcLeafC) {
@@ -392,11 +395,11 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn set_view(&mut self, value: Option<PgRef<'a, c_void>>) {
         self.view = value;
     }
-    pub(crate) fn has_bridge(&self) -> bool {
-        self.bridge.is_some()
+    pub(crate) fn bridge(&self) -> Option<&'a sift_abi::handles::SiftTidBridge> {
+        self.bridge
     }
-    pub(crate) fn set_bridge(&mut self, bridge: Option<&sift_abi::handles::SiftTidBridge>) {
-        self.bridge = bridge.map(NonNull::from);
+    pub(crate) fn set_bridge(&mut self, bridge: Option<&'a sift_abi::handles::SiftTidBridge>) {
+        self.bridge = bridge;
     }
     pub(crate) fn set_hot(&mut self, value: Option<PgRef<'a, sift_abi::handles::SiftTombLog>>) {
         self.hot = value;
@@ -438,13 +441,12 @@ pub struct SiftTombMemoC {
     pub verdict: [u8; SIFT_TOMB_MEMO],
     pub ring: SiftRingC,
 }
-#[repr(C)]
 #[derive(Debug)]
 pub struct SiftColSourceC {
     heap: *mut HostRel,
     index: *mut HostRel,
     pub mcxt: *mut HostMemCtx,
-    pub arena: *mut HostMemCtx,
+    pub(crate) unit: crate::scan::unit::OpenUnit,
     pub scan: *mut HostMemCtx,
     pub snap: *mut sift_abi::HostSnap,
     pub flags: u32,
@@ -458,35 +460,29 @@ pub struct SiftColSourceC {
     pub hflog: *mut sift_abi::HostF1Log,
     pub hfmemo: SiftTombMemoC,
     pub hfgen: u64,
-    pub hfblocks: *mut c_void,
+    pub(crate) hfblocks: sift_f1_store::scan_cache::HeapBlocks,
     pub dvov: *mut c_void,
     pub hf: c_int,
     pub begun: bool,
     pub super_flag: bool,
     pub gxcx: *mut HostMemCtx,
     pub gcx: *mut HostMemCtx,
-    pub chunk_units: *mut u32,
+    pub(crate) chunk_units: Vec<u32>,
     pub units_loaded: u32,
-    pub plan_want: *mut u8,
+    pub(crate) plan_want: Vec<u8>,
     pub plan_cold: bool,
-    pub nseg: c_int,
-    pub seg: *mut ColCursorC,
-    pub chead: *mut u64,
-    pub nchead: c_int,
+    pub(crate) cursors: Vec<ColCursor>,
+    pub(crate) chead: Vec<u64>,
     pub hvalid: bool,
     pub hstale: bool,
-    pub bound: *const c_void,
-    pub bound_col: c_int,
+    pub(crate) bound: Option<(c_int, NonNull<crate::scan::source::SiftF2BoundC>)>,
     pub back: bool,
-    pub mem: *mut ColMemC,
-    pub nmem: c_int,
+    pub(crate) mem: Vec<ScanBatch>,
     pub memseq: u32,
-    pub capmem: c_int,
     pub mem_loaded: bool,
     pub mem_partial: bool,
     pub mem_keys: SiftCWbufKeysC,
-    pub gb: *mut *mut SiftColBatchC,
-    pub ngb: c_int,
+    pub(crate) gb: Vec<NonNull<SiftColBatchC>>,
     pub gb_leaf: c_int,
     pub gb_gleaf: c_int,
     pub gfsrc: bool,
@@ -494,29 +490,19 @@ pub struct SiftColSourceC {
     pub gf_gleaf: c_int,
     pub gf_n: c_int,
     pub gf_vals: [i64; SIFT_GORD_PIN_MAX],
-    pub gfmem: [*mut ColGOrdMemC; SIFT_GORD_PIN_MAX],
-    pub wtok: *mut SiftCWbufTokenC,
-    pub nwtok: c_int,
-    pub order: *mut *mut ColMemC,
-    pub norder: c_int,
-    pub ocur: c_int,
+    pub(crate) gfmem: [Option<crate::scan::gmem::OrderPin>; SIFT_GORD_PIN_MAX],
+    pub(crate) wtok: Option<Vec<SiftCWbufTokenC>>,
+    pub(crate) order: Vec<usize>,
+    pub ocur: usize,
     pub heap_sbs: u32,
-    pub unit_seg: *mut c_void,
     pub inl_seq: u64,
     pub sigcx: *mut HostMemCtx,
-    pub sig: *mut SiftColPredC,
-    pub nsig: c_int,
-    pub sigsrc: *mut *const SiftColValueC,
-    pub sigtest: *mut *mut SiftCTestC,
-    pub sigzone: *const SiftColPruneC,
+    pub(crate) sig: crate::scan::prune::ZoneKey,
     pub sig_gen: u32,
-    pub ntests: c_int,
-    pub test_ring: SiftRingC,
+    pub(crate) next_test: usize,
     pub cnt: SiftColCountersC,
-    pub ptid: *mut u64,
+    pub(crate) ptid: Vec<u64>,
     pub ptid_unsorted: bool,
-    pub nptid: u32,
-    pub capptid: u32,
     pub pstream: c_int,
     pub gpin_leaf: c_int,
     pub galeaf1: c_int,
@@ -524,8 +510,8 @@ pub struct SiftColSourceC {
     pub gpin_vals: [i64; SIFT_GORD_PIN_MAX],
     pub dir: *mut SiftDirSnapshotC,
     pub gper: c_int,
-    pub gmem: [*mut ColGOrdMemC; SIFT_GORD_PIN_MAX],
-    pub tests: [core::mem::MaybeUninit<ColTestC>; COL_TEST_CACHE],
+    pub(crate) gmem: [Option<crate::scan::gmem::OrderPin>; SIFT_GORD_PIN_MAX],
+    pub(crate) tests: Vec<DictionaryTest>,
 }
 impl SiftColSourceC {
     /// # Safety
@@ -538,21 +524,94 @@ impl SiftColSourceC {
         mcxt: &HostMemCtx,
         flags: u32,
     ) -> Result<&'a mut Self, sift_host::SiftError> {
-        // SAFETY: the context is alive, the new block has room for a source, and its zeroed fields are valid.
-        unsafe {
-            let parent = McxtRef::from_raw(mcxt.as_ptr());
-            let src = crate::common::pg_alloc_aligned(Some(mcxt), size_of::<Self>(), 128, false)?;
-            sift_pg_base::zero::zero_slice(src, offset_of!(Self, tests));
-            let src = src.cast::<Self>();
-            (*src).heap = heap.as_ptr();
-            (*src).index = index.as_ptr();
-            (*src).mcxt = mcxt.as_ptr();
-            (*src).flags = flags;
-            (*src).schema = schema;
-            (*src).arena = PgMemCtx::growing(parent, c"sift_col arena")?.into_raw();
-            (*src).scan = PgMemCtx::growing(parent, c"sift_col scan")?.into_raw();
-            Ok(&mut *src)
-        }
+        use sift_pg_base::zero::FromZeros;
+        let parent = unsafe { McxtRef::from_raw(mcxt.as_ptr()) };
+        parent.hold(Self {
+            heap: heap.as_ptr(),
+            index: index.as_ptr(),
+            mcxt: mcxt.as_ptr(),
+            unit: unsafe { crate::scan::unit::OpenUnit::new(parent)? },
+            scan: PgMemCtx::growing(parent, c"sift_col scan")?.into_raw(),
+            snap: core::ptr::null_mut(),
+            flags,
+            schema,
+            dir_checked: 0,
+            dir_current: false,
+            keys: SiftKeyRangeC::new_zeroed(),
+            dirbuf: 0,
+            vis: CSiftVis::new_zeroed(),
+            visibility: Default::default(),
+            hflog: core::ptr::null_mut(),
+            hfmemo: Default::default(),
+            hfgen: 0,
+            hfblocks: Default::default(),
+            dvov: core::ptr::null_mut(),
+            hf: 0,
+            begun: false,
+            super_flag: false,
+            gxcx: core::ptr::null_mut(),
+            gcx: core::ptr::null_mut(),
+            chunk_units: Vec::new(),
+            units_loaded: 0,
+            plan_want: Vec::new(),
+            plan_cold: false,
+            cursors: Vec::new(),
+            chead: Vec::new(),
+            hvalid: false,
+            hstale: false,
+            bound: None,
+            back: false,
+            mem: Vec::new(),
+            memseq: 0,
+            mem_loaded: false,
+            mem_partial: false,
+            mem_keys: SiftCWbufKeysC { leaf: 0, lo: 0, hi: 0 },
+            gb: Vec::new(),
+            gb_leaf: 0,
+            gb_gleaf: 0,
+            gfsrc: false,
+            gf_leaf: 0,
+            gf_gleaf: 0,
+            gf_n: 0,
+            gf_vals: Default::default(),
+            gfmem: Default::default(),
+            wtok: Some(Vec::new()),
+            order: Vec::new(),
+            ocur: 0,
+            heap_sbs: 0,
+            inl_seq: 0,
+            sigcx: core::ptr::null_mut(),
+            sig: Default::default(),
+            sig_gen: 0,
+            next_test: 0,
+            cnt: Default::default(),
+            ptid: Vec::new(),
+            ptid_unsorted: false,
+            pstream: 0,
+            gpin_leaf: 0,
+            galeaf1: 0,
+            gpin_n: 0,
+            gpin_vals: Default::default(),
+            dir: core::ptr::null_mut(),
+            gper: 0,
+            gmem: Default::default(),
+            tests: Vec::new(),
+        })
+    }
+
+    pub(crate) fn directory(&self) -> &SiftDirSnapshotC {
+        // SAFETY: scan open attaches the snapshot before publishing the source.
+        unsafe { &*self.dir }
+    }
+
+    pub(crate) fn entries(&self) -> &[SiftSegEntryC] {
+        // SAFETY: the scan attaches a whole snapshot with trailing entries.
+        unsafe { self.directory().segs() }
+    }
+
+    pub(crate) fn schema(&self) -> &SiftColSchema {
+        // SAFETY: the schema outlives the source.
+        unsafe { &*self.schema }
     }
 
     pub(crate) fn storage(&self) -> &HostRel {

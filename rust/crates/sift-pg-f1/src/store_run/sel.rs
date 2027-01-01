@@ -6,9 +6,9 @@ use crate::abi::ws::{
     sift_rs_col_read_idx, sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc,
     sift_rs_col_unit_allvisible, sift_rs_cwbuf_invalidate_plans,
 };
+use crate::common::err_from_buf;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::unsupported_err;
-use crate::common::{err_from_buf, host_out};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::scan::filter::sift_rs_col_filter_types;
 use crate::table::col::dict::SiftColDictC;
@@ -24,7 +24,6 @@ use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
-use sift_pg_base::zero::FromZeros;
 const SEL_SPARSE: u64 = 8;
 #[unsafe(no_mangle)]
 pub static sift_src_vtype_size: [usize; 4] = [size_of::<i32>(), size_of::<i64>(), size_of::<f64>(), size_of::<u32>()];
@@ -106,7 +105,7 @@ pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC<'_>, cu: &SiftColUnitC
             a.compact = false;
             return Ok(Some(a.nrow));
         };
-        sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel))?;
+        sift_rs_col_sel_all(cu, &mut a.sel)?;
         a.nrow = a.sel.n;
         let kept = sift_rs_col_filter_tids(cu, filter, &mut a.sel)?;
         if !kept {
@@ -127,11 +126,7 @@ pub(crate) unsafe fn srcsel_read_impl(
     vec: &mut SiftColVecC,
 ) -> Result<(), SiftError> {
     unsafe {
-        if a.compact {
-            sift_rs_col_read_idx(cu, col, a.idx(), vec)
-        } else {
-            sift_pg_base::host_result!(sift_rs_col_read(cu, col, ptr::null(), vec))
-        }
+        if a.compact { sift_rs_col_read_idx(cu, col, a.idx(), vec) } else { sift_rs_col_read(cu, col, None, vec) }
     }
 }
 fn stored_rows(a: &SiftSrcSelC<'_>, cu: &SiftColUnitC) -> u32 {
@@ -159,7 +154,7 @@ pub(crate) unsafe fn srcsel_live_impl(
     unsafe {
         let mut all = SiftColSelC::default();
         let sel = if !a.has_keep() {
-            sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut all))?;
+            sift_rs_col_sel_all(cu, &mut all)?;
             sift_rs_col_point_narrow(cu, &mut all)?;
             &all
         } else {
@@ -223,10 +218,7 @@ pub(crate) unsafe fn srcsel_vet_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         if srcsel_vet_needed_impl(cu)? {
-            srcsel_stored(a, cu, bits, |vs| {
-                let mut passed = false;
-                sift_pg_base::host_result!(crate::scan::filter::sift_rs_col_vet(cu, vs, &mut passed))
-            })?;
+            srcsel_stored(a, cu, bits, |vs| crate::scan::filter::sift_rs_col_vet(cu, vs).map(|_| ()))?;
         }
         Ok(())
     }
@@ -249,8 +241,8 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         b.ovf = ptr::null_mut();
         b.cap = 0;
         let new_cap = need.max(4096);
-        b.data = pg_alloc(cxt.as_ptr().as_ref(), new_cap * 8, 8, false)?.cast();
-        b.isnull = pg_alloc(cxt.as_ptr().as_ref(), new_cap, 8, false)?.cast();
+        b.data = pg_alloc(cxt.as_ptr().as_ref(), new_cap * 8, 8, false)?.into_raw().cast();
+        b.isnull = pg_alloc(cxt.as_ptr().as_ref(), new_cap, 8, false)?.into_raw().cast();
         b.ovf = alloc_typed_in::<u64>(cxt.as_ptr(), mask_words(new_cap), false)?;
         b.cap = new_cap;
         Ok(())
@@ -355,8 +347,8 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         sift_rs_col_read_lane(cu, col, VTYPE_LANE[l.vtype as usize], buf, &mut info)?;
         vec.ovf = ptr::null();
         if info.ovf && !buf.ovf.is_null() {
-            let v: SiftColVecC =
-                host_out(FromZeros::new_zeroed(), |output, eb| sift_rs_col_read(cu, col, ptr::null(), output, eb))?;
+            let mut v = SiftColVecC::default();
+            sift_rs_col_read(cu, col, None, &mut v)?;
             let nw = mask_words(info.n as usize);
             write_slice(buf.ovf, opt_slice(v.ovf, nw));
             vec.ovf = buf.ovf;

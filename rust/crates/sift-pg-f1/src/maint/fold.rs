@@ -30,10 +30,10 @@ fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
     }
     #[cfg(feature = "testing")]
     super::SIFT_COL_FOLD_COUNTS.fetch_add(1, Ordering::Relaxed);
-    let (mut marks, horizon) = unsafe { due_marks(&*log)? };
+    let (mut marks, horizon) = unsafe { due_marks(log.as_ref())? };
     let (foldable, foldable_dv) = count_foldable(&mut marks, horizon)?;
     let due = foldable + foldable_dv > 0 && fold_pays(paid, foldable, foldable_dv, rows);
-    unsafe { crate::leaf::pg::fold_due(log, foldable, foldable_dv, due) };
+    unsafe { crate::leaf::pg::fold_due(log.as_ptr(), foldable, foldable_dv, due) };
     Ok(due)
 }
 fn dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {

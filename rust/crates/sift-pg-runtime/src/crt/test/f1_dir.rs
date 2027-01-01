@@ -27,7 +27,6 @@ pub(super) mod prelude {
     };
     pub(crate) use crate::f1::store::dirchain::read_directory_chain;
     pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
-    pub(crate) use crate::f1::store::host::try_read_buf;
     pub(crate) use crate::f1::store::host::{
         FIRST_DATA_BLKNO, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_ROW_EXCLUSIVE_LOCK, rel_name_string,
     };
@@ -329,7 +328,7 @@ pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
     } else {
         let chg = CSiftDirChange {
             fn_cb: Some(edit_entries_cb),
-            arg: ptr::from_mut(&mut arg).cast(),
+            arg: core::ptr::NonNull::new(ptr::from_mut(&mut arg).cast()),
             nadd: n,
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
@@ -448,7 +447,7 @@ pub(super) fn run_dir_nest(fc: &HostCallInfo) -> CtResult<u64> {
     maint_lock(&idx, false)?;
     let chg = CSiftDirChange {
         fn_cb: Some(edit_entries_cb),
-        arg: ptr::from_mut(&mut arg).cast(),
+        arg: core::ptr::NonNull::new(ptr::from_mut(&mut arg).cast()),
         nadd: arg.nnew,
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()

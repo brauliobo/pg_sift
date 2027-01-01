@@ -126,7 +126,7 @@ pub(super) fn scope_floor_get(
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
         host_result!(sift_cpg_dir_read(&arg_index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
         let mut stamps = super::journal::ScopeStamps::default();
-        ffi::sift_sc_floor(meta.cast(), scope, stamps.as_mut_ptr().cast());
+        crate::host::f1::sift_r3_meta_floor_get(&*meta.cast(), scope, &mut stamps);
         sift_cpg_dir_free(snap.cast());
         Ok(stamps)
     }

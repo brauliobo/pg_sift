@@ -154,7 +154,6 @@ rust/crates/sift-pg-col/src/host/types/f2_abi.rs	1
 rust/crates/sift-pg-f1/src/build/pg/ops.rs	1
 rust/crates/sift-pg-f1/src/dml/datum_io.rs	2
 rust/crates/sift-pg-f1/src/engine/pg/src_docs.rs	1
-rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs	1
 rust/crates/sift-pg-f1/src/leaf/segment_callbacks.rs	3
 rust/crates/sift-pg-f2-agg/src/leaf/ops/scan_filters.rs	1
 rust/crates/sift-pg-f2-agg/src/preagg/core/granule.rs	1

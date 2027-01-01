@@ -10,13 +10,13 @@ use crate::engine::{
 };
 use crate::host::sift_agg_class;
 use crate::leaf::predicate_hooks::rd_layout_try;
-use crate::root::pg_callbacks::{cur_mcxt, pg_error};
+use crate::root::pg_callbacks::pg_error;
 use crate::store_run::batch::{sift_rs_f1_granules, sift_rs_f1_next};
 use crate::store_run::elem::{elements_in_layout, sift_f1_source_elems};
 use crate::store_run::open::{f1_source_open_impl, sift_rs_f1_close};
 use crate::store_run::reader_for;
-use core::ffi::c_void;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, NUMERICOID};
 use sift_abi::{HostRel, HostSnap};
@@ -32,9 +32,9 @@ use sift_pg_base::zero::FromZeros;
 #[derive(Debug)]
 pub struct ElementScanSpec<'a> {
     pub input: &'a SiftAggInputC,
-    pub quals: *const CSiftAggVexpr,
+    pub quals: Option<&'a CSiftAggVexpr>,
     pub elems: &'a [SiftF1ElemSpecC],
-    pub required: *const SiftColPruneC,
+    pub required: Option<&'a SiftColPruneC>,
     pub cells: Option<&'a sift_abi::handles::SiftF1UnitSink>,
     pub range: Option<&'a SiftF1RangeC>,
     pub tids: Option<(u64, u64)>,
@@ -68,7 +68,7 @@ impl<'a> ElementBatch<'a> {
 /// An open scan. PostgreSQL frees its memory on an error, [`ElementScan::close`] ends it on success.
 #[derive(Debug)]
 pub struct ElementScan {
-    base: *mut c_void,
+    base: NonNull<sift_abi::handles::SiftAggSource>,
     batch: SiftAggBatchC,
     ncols: usize,
     nelems: usize,
@@ -77,41 +77,48 @@ pub struct ElementScan {
 impl ElementScan {
     /// # Safety
     /// `snap` and the pointers of `spec` are live until the scan is closed.
-    pub unsafe fn open(snap: *mut HostSnap, spec: &ElementScanSpec<'_>) -> Result<Self, SiftError> {
+    pub unsafe fn open(snap: Option<&HostSnap>, spec: &ElementScanSpec<'_>) -> Result<Self, SiftError> {
         let mut scan: SiftF1ScanC = FromZeros::new_zeroed();
         scan.range = spec.range.map_or(ptr::null(), ptr::from_ref);
         scan.elem = spec.elems.as_ptr();
         scan.nelem = spec.elems.len() as i32;
         scan.cube = spec.cells.map_or(ptr::null(), |cells| ptr::from_ref(cells).cast());
-        scan.elems = spec.required;
+        scan.elems = spec.required.map_or(ptr::null(), ptr::from_ref);
         scan.tid_range = spec.tids.is_some();
         (scan.tid_lo, scan.tid_hi) = spec.tids.unwrap_or_default();
         // SAFETY: the caller keeps what `scan` points to alive.
         let base = unsafe {
             f1_source_open_impl(
-                McxtRef::from_raw(cur_mcxt()),
-                snap.as_ref(),
+                McxtRef::from_raw(crate::pg::mcxt_current()),
+                snap,
                 spec.input,
-                spec.quals.as_ref(),
+                spec.quals,
                 Some(&scan),
             )?
             .into_raw()
             .cast()
         };
         let ncols = spec.input.ncols.max(0) as usize;
-        Ok(Self { base, batch: FromZeros::new_zeroed(), ncols, nelems: spec.elems.len() })
+        Ok(Self {
+            base: NonNull::new(base).ok_or_else(|| SiftError::invariant("missing element scan source"))?,
+            batch: FromZeros::new_zeroed(),
+            ncols,
+            nelems: spec.elems.len(),
+        })
     }
 
     pub fn next(&mut self) -> Result<Option<ElementBatch<'_>>, SiftError> {
         // SAFETY: `base` is the open source of this scan.
-        let more = host_out(false, |more, err| unsafe { sift_rs_f1_next(self.base, &mut self.batch, more, err) })?;
+        let more = host_out(false, |more, err| unsafe {
+            sift_rs_f1_next(self.base.as_ptr().cast(), &mut self.batch, more, err)
+        })?;
         if !more {
             return Ok(None);
         }
         let raises = ptr::with_exposed_provenance(self.batch.pad_40 as usize);
         // SAFETY: the source keeps a batch, its raise maps and its elements until the next call.
         let (elems, raises) = unsafe {
-            let elems = if self.nelems == 0 { ptr::null() } else { sift_f1_source_elems(self.base) };
+            let elems = if self.nelems == 0 { ptr::null() } else { sift_f1_source_elems(self.base.as_ptr().cast()) };
             (opt_slice(elems.cast(), self.nelems), opt_slice(raises, self.ncols))
         };
         Ok(Some(ElementBatch { rows: &self.batch, elems, raises }))
@@ -119,15 +126,15 @@ impl ElementScan {
 
     pub fn units_read(&self) -> u64 {
         // SAFETY: `base` is the open source of this scan.
-        unsafe { (*self.base.cast::<crate::abi::src::SiftF1SrcC<'_>>()).units_read }
+        unsafe { (*self.base.as_ptr().cast::<crate::abi::src::SiftF1SrcC<'_>>()).units_read }
     }
 
     pub fn close(self) -> Result<SiftAggGranCountsC, SiftError> {
         let mut counts = SiftAggGranCountsC::default();
         // SAFETY: `base` is the open source of this scan, which ends here.
         unsafe {
-            sift_rs_f1_granules(&*self.base.cast(), &mut counts)?;
-            let source = sift_pg_base::pg::PgBox::from_raw(self.base.cast())
+            sift_rs_f1_granules(&*self.base.as_ptr().cast(), &mut counts)?;
+            let source = sift_pg_base::pg::PgBox::from_raw(self.base.as_ptr().cast())
                 .ok_or_else(|| SiftError::invariant("an open element scan has a source"))?;
             sift_rs_f1_close(source)?;
         }
@@ -141,7 +148,7 @@ impl ElementScan {
 /// `rel` is an open Format 1 relation.
 pub unsafe fn elements_stored(rel: &HostRel, is_table: bool, spec: &SiftF1ElemSpecC) -> Result<bool, SiftError> {
     // SAFETY: the layout of an open relation lives as long as the relation.
-    unsafe { Ok(elements_in_layout(&*rd_layout_try(reader_for(is_table), rel.as_ptr())?, spec)) }
+    unsafe { Ok(elements_in_layout(&*rd_layout_try(reader_for(is_table), rel)?.as_ptr(), spec)) }
 }
 
 /// The input column that a Format 1 scan reads for `col`.

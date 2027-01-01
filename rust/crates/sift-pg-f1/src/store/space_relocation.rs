@@ -1,3 +1,4 @@
+use core::ptr::NonNull;
 pub(crate) mod prelude {
 
     pub(crate) use crate::consts::SIFT_BLCKSZ;
@@ -7,19 +8,15 @@ pub(crate) mod prelude {
     pub(crate) use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
     pub(crate) use crate::host::{sift_mem_budget_bytes, sift_mem_init_sub};
     pub(crate) use crate::host::{sift_mops_of, sift_mops_rewrite_ex, sift_rs_mops_promote_locked};
-    pub(crate) use crate::host::{
-        sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans, sift_rs_r3_store_segment_blocks_since,
-    };
+    pub(crate) use crate::host::{sift_rs_r3_store_orphans, sift_rs_r3_store_segment_blocks_since};
     pub(crate) use crate::leaf::segment_exports::{sift_cseg_live_rows, sift_cseg_preagg_bytes, sift_cseg_ver_range};
     pub(crate) use crate::seg::core_exports::sift_cseg_dir_units;
-    pub(crate) use crate::store::eng::tbl_seg_load_rs;
     pub(crate) use crate::store::fl::try_store_free_stats;
     pub(crate) use crate::store::host::{
         GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_ACTIVE_LOCK_BLKNO,
-        SIFT_LOAD_LOCK_BLKNO, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnregisterSnapshot, bms_free, rel_info,
-        rel_name_string, sift_maint_standby_info, sift_maint_unlock, sift_maintenance_busy, sift_tbl_seg_unfrozen,
-        unlock_page,
+        SIFT_LOAD_LOCK_BLKNO, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnregisterSnapshot, rel_info, rel_name_string,
+        sift_maint_standby_info, sift_maint_unlock, sift_maintenance_busy, sift_tbl_seg_unfrozen, unlock_page,
     };
     pub(crate) use crate::store::host::{
         try_check_interrupts, try_cond_lock_page, try_lock_page, try_raise_ereport, try_rel_nblocks,
@@ -30,7 +27,6 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
-    pub(crate) use crate::store::ops::sift_dir_free;
     pub(crate) use crate::store::ops::{Directory, try_meta_update};
     pub(crate) use crate::store::relocate::{sift_rs_f1_store_relocate, sift_rs_f1_store_shift};
     pub(crate) use crate::store::shrink_layout::sift_rs_f1_store_shrink;
@@ -85,37 +81,26 @@ unsafe extern "C" {
     );
 }
 #[repr(C)]
-pub(crate) struct SiftMaintSwitch {
+pub(crate) struct SiftMaintSwitch<'a> {
     pub(crate) part_first: c_int,
     pub(crate) part_n: c_int,
-    pub(crate) part_lo: *const c_void,
-    pub(crate) old: *const u64,
+    pub(crate) part_lo: Option<NonNull<c_void>>,
+    pub(crate) old: &'a u64,
     pub(crate) nold: c_int,
     pub(crate) _pad: u32,
-    pub(crate) neu: *const CSiftSegEntry,
-    pub(crate) more: *const CSiftSegEntry,
+    pub(crate) neu: Option<&'a CSiftSegEntry>,
+    pub(crate) more: Option<NonNull<CSiftSegEntry>>,
     pub(crate) nmore: c_int,
     pub(crate) inserted: u32,
 }
-impl SiftMaintSwitch {
-    pub(crate) fn one(old: &u64, neu: Option<&CSiftSegEntry>) -> Self {
-        Self {
-            part_first: 0,
-            part_n: 0,
-            part_lo: ptr::null(),
-            old,
-            nold: 1,
-            _pad: 0,
-            neu: neu.map_or(ptr::null(), ptr::from_ref),
-            more: ptr::null(),
-            nmore: 0,
-            inserted: 0,
-        }
+impl<'a> SiftMaintSwitch<'a> {
+    pub(crate) fn one(old: &'a u64, neu: Option<&'a CSiftSegEntry>) -> Self {
+        Self { part_first: 0, part_n: 0, part_lo: None, old, nold: 1, _pad: 0, neu, more: None, nmore: 0, inserted: 0 }
     }
 }
 #[repr(C)]
-pub(crate) struct InspectRelation {
-    pub(crate) rel: *mut sift_abi::HostRel,
+pub(crate) struct InspectRelation<'a> {
+    pub(crate) rel: &'a sift_abi::HostRel,
     pub(crate) am: u32,
     pub(crate) peek_status: u32,
     pub(crate) peek_major: u16,
@@ -123,7 +108,7 @@ pub(crate) struct InspectRelation {
     pub(crate) peek_flags: u32,
     pub(crate) peek_magic: u32,
     pub(crate) peek_used: u32,
-    pub(crate) inspect: *const c_void,
+    pub(crate) inspect: Option<NonNull<c_void>>,
 }
 pub(crate) use crate::abi::engine::CApiSpace;
 const _: () = assert!(size_of::<CApiSpace>() == 208);
@@ -134,7 +119,7 @@ pub use crate::dml::leaf::CSiftTblMaintain;
 const _: () = assert!(size_of::<CSiftTblMaintain>() == 32);
 #[repr(C)]
 pub(crate) struct SegmentPartRow {
-    pub(crate) rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    pub(crate) rsi: Option<NonNull<sift_pg_base::sys::pg::ReturnSetInfo>>,
     pub(crate) v: [u64; PC_NCOLS],
     pub(crate) nulls: [bool; PC_NCOLS],
 }
@@ -143,17 +128,18 @@ pub(crate) struct StoreStatusRow {
     pub(crate) v: [u64; ST_NCOLS],
     pub(crate) nulls: [bool; ST_NCOLS],
 }
+pub(super) type VerifyStep = unsafe extern "C" fn(*mut c_void);
 #[repr(C)]
 pub(crate) struct CSiftF1VerifyOps {
-    pub(crate) tracker_name: *const c_char,
-    pub(crate) cxt_name: *const c_char,
-    pub(crate) step_store: *const c_void,
-    pub(crate) after_store: *const c_void,
-    pub(crate) step_segment: *const c_void,
-    pub(crate) step_totals: *const c_void,
-    pub(crate) step_extra: *const c_void,
-    pub(crate) step_heap: *const c_void,
-    pub(crate) cleanup: *const c_void,
+    pub(crate) tracker_name: Option<NonNull<c_char>>,
+    pub(crate) cxt_name: Option<NonNull<c_char>>,
+    pub(crate) step_store: VerifyStep,
+    pub(crate) after_store: Option<VerifyStep>,
+    pub(crate) step_segment: VerifyStep,
+    pub(crate) step_totals: VerifyStep,
+    pub(crate) step_extra: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftCheck, *mut c_void) -> bool>,
+    pub(crate) step_heap: VerifyStep,
+    pub(crate) cleanup: Option<VerifyStep>,
     pub(crate) seg_test_gate: c_int,
     pub(crate) _pad: u32,
 }

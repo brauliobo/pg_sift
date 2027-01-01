@@ -4,132 +4,136 @@ use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 use crate::host::RefusalRow;
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::fmt::Write;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug)]
+pub struct GeneratedText(core::ptr::NonNull<c_char>);
+impl GeneratedText {
+    pub(crate) fn get(self) -> &'static CStr {
+        // SAFETY: these fields point into the static generated message table.
+        unsafe { CStr::from_ptr(self.0.as_ptr()) }
+    }
+}
 /// C-ABI mirror of `SiftMsgRow` (`src/col/f1/build/choices_gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftMsgRowC {
-    pub id: *const c_char,
-    pub kind: *const c_char,
-    pub choice: *const c_char,
-    pub level: *const c_char,
-    pub message: *const c_char,
-    pub detail: *const c_char,
-    pub hint: *const c_char,
-    pub decision: *const c_char,
-    pub why: *const c_char,
-    pub off: *const c_char,
-    pub typical: *const c_char,
-    pub doc: *const c_char,
+    pub id: GeneratedText,
+    pub kind: GeneratedText,
+    pub choice: GeneratedText,
+    pub level: GeneratedText,
+    pub message: GeneratedText,
+    pub detail: GeneratedText,
+    pub hint: GeneratedText,
+    pub decision: GeneratedText,
+    pub why: GeneratedText,
+    pub off: GeneratedText,
+    pub typical: GeneratedText,
+    pub doc: GeneratedText,
 }
 use crate::table::col::dict_ser::SiftCcScanSumC;
 use sift_f1_store::build_pg_ops_records::{SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS};
-use sift_pg_base::guard::cstr_or_empty;
 pub(crate) type ScanSums = [[[SiftCcScanSumC; 2]; SIFT_COL_SCAN_LEAVES as usize]; SIFT_SCAN_KINDS as usize];
 pub(crate) struct OrderChoice {
     pub value: String,
     pub cost: Option<String>,
     pub minor: c_int,
 }
-pub(crate) unsafe fn order_arrays(
+pub(crate) fn order_arrays(
     index: &HostRel,
     heap: Option<&HostRel>,
     defs: &[SiftColDef],
     stats: &[SiftColLeafStatsC],
     group: Option<&str>,
-) -> Option<OrderChoice> {
-    unsafe {
-        let mut nm = String::new();
-        let (mut rows, mut bytes) = (0.0f64, 0.0f64);
-        let (mut n, mut ne) = (0usize, 0usize);
-        let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
-        for (c, s) in stats.iter().enumerate() {
-            if s.gord_rows > 0.0 {
-                rows += s.gord_rows;
-                bytes += s.gord_bytes;
-                n += 1;
+) -> Result<Option<OrderChoice>, SiftError> {
+    let mut nm = String::new();
+    let (mut rows, mut bytes) = (0.0f64, 0.0f64);
+    let (mut n, mut ne) = (0usize, 0usize);
+    let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
+    for (c, s) in stats.iter().enumerate() {
+        if s.gord_rows > 0.0 {
+            rows += s.gord_rows;
+            bytes += s.gord_bytes;
+            n += 1;
+        }
+        if s.gord_rows > 0.0 || s.gord_ends_rows > 0.0 {
+            if !nm.is_empty() {
+                nm.push_str(", ");
             }
-            if s.gord_rows > 0.0 || s.gord_ends_rows > 0.0 {
-                if !nm.is_empty() {
-                    nm.push_str(", ");
-                }
-                let lname = sift_cpg_ch_leaf_name(index, &defs[c]);
-                let lname = lname.to_str().unwrap_or("");
-                nm.push_str(lname);
-                if s.gord_rows <= s.gord_grp_rows {
-                    if s.gord_ends_rows > 0.0 {
-                        nm.push_str(" (ends only)");
-                    } else {
-                        nm.push_str(" (second order only)");
-                    }
-                }
-                if sift_cpg_ch_chunks(index, c as i32, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) > 0 {
-                    has_seek = true;
+            let lname = sift_cpg_ch_leaf_name(index, &defs[c])?;
+            let lname = lname.to_str().unwrap_or("");
+            nm.push_str(lname);
+            if s.gord_rows <= s.gord_grp_rows {
+                if s.gord_ends_rows > 0.0 {
+                    nm.push_str(" (ends only)");
+                } else {
+                    nm.push_str(" (second order only)");
                 }
             }
-            if s.gord_ends_rows > 0.0 {
-                ne += 1;
+            if sift_cpg_ch_chunks(index, c as i32, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false)? > 0.0 {
+                has_seek = true;
             }
-            has_perm |= s.gord_perm > 0.0;
-            has_compact |= s.gord_compact_blocks > 0.0;
         }
-        if n + ne == 0 {
-            return None;
+        if s.gord_ends_rows > 0.0 {
+            ne += 1;
         }
-        let minor = sift_f1_col::choices_logic::select_order_minor(has_seek, has_perm, has_compact, ne > 0);
-        if let Some(gl) = group.map(|s| s.trim_start_matches(' ')).filter(|s| !s.is_empty()) {
-            let tok = gl.split([',', ';']).next().unwrap_or("");
-            let reason = if let Some(heap) = heap {
-                crate::keycols::point_auto::sift_rs_col_group_reason(heap, index, tok).unwrap_or_default()
-            } else {
-                "hint".to_owned()
-            };
-            let _ = write!(nm, " (second order by {tok}: {reason})");
-        }
-        let cost =
-            (n > 0).then(|| format!("{:.1} bytes a row, {:.1} MB together", bytes / rows, bytes / (1024.0 * 1024.0)));
-        Some(OrderChoice { value: nm, cost, minor })
+        has_perm |= s.gord_perm > 0.0;
+        has_compact |= s.gord_compact_blocks > 0.0;
     }
+    if n + ne == 0 {
+        return Ok(None);
+    }
+    let minor = sift_f1_col::choices_logic::select_order_minor(has_seek, has_perm, has_compact, ne > 0);
+    if let Some(gl) = group.map(|s| s.trim_start_matches(' ')).filter(|s| !s.is_empty()) {
+        let tok = gl.split([',', ';']).next().unwrap_or("");
+        let reason = if let Some(heap) = heap {
+            crate::keycols::point_auto::sift_rs_col_group_reason(heap, index, tok)?
+        } else {
+            "hint".to_owned()
+        };
+        let _ = write!(nm, " (second order by {tok}: {reason})");
+    }
+    let cost =
+        (n > 0).then(|| format!("{:.1} bytes a row, {:.1} MB together", bytes / rows, bytes / (1024.0 * 1024.0)));
+    Ok(Some(OrderChoice { value: nm, cost, minor }))
 }
-pub(crate) unsafe fn order_layout(
+pub(crate) fn order_layout(
     index: &HostRel,
     defs: &[SiftColDef],
     stats: &[SiftColLeafStatsC],
     explicit_opt: bool,
-) -> Option<OrderChoice> {
-    unsafe {
-        let (mut out, mut cost, mut any) = (String::new(), String::new(), false);
-        for (c, s) in stats.iter().enumerate() {
-            if s.gord_rows <= 0.0 {
-                continue;
-            }
-            let nm = sift_cpg_ch_leaf_name(index, &defs[c]);
-            let nm = nm.to_str().unwrap_or("");
-            if !out.is_empty() {
-                out.push_str(", ");
-            }
-            if !cost.is_empty() {
-                cost.push_str(", ");
-            }
-            if s.gord_compact_blocks > 0.0 {
-                any = true;
-                let cc = sift_cpg_ch_chunks(index, c as i32, SIFT_CGORD_COMPACT, true) as f64;
-                let _ = write!(out, "{nm} compact in {:.0}% of chunks", 100.0 * cc / s.gord_chunks);
-            } else {
-                let _ = write!(out, "{nm} exact");
-            }
-            let _ = write!(cost, "{nm} {:.1} bytes a row", s.gord_bytes / s.gord_rows);
+) -> Result<Option<OrderChoice>, SiftError> {
+    let (mut out, mut cost, mut any) = (String::new(), String::new(), false);
+    for (c, s) in stats.iter().enumerate() {
+        if s.gord_rows <= 0.0 {
+            continue;
         }
-        if out.is_empty() || !(any || explicit_opt) {
-            return None;
+        let nm = sift_cpg_ch_leaf_name(index, &defs[c])?;
+        let nm = nm.to_str().unwrap_or("");
+        if !out.is_empty() {
+            out.push_str(", ");
         }
-        let minor = if any { SIFT_COL_FORMAT_ORDLAYOUT as i32 } else { 0 };
-        Some(OrderChoice { value: out, cost: Some(cost), minor })
+        if !cost.is_empty() {
+            cost.push_str(", ");
+        }
+        if s.gord_compact_blocks > 0.0 {
+            any = true;
+            let cc = sift_cpg_ch_chunks(index, c as i32, SIFT_CGORD_COMPACT, true)?;
+            let _ = write!(out, "{nm} compact in {:.0}% of chunks", 100.0 * cc / s.gord_chunks);
+        } else {
+            let _ = write!(out, "{nm} exact");
+        }
+        let _ = write!(cost, "{nm} {:.1} bytes a row", s.gord_bytes / s.gord_rows);
     }
+    if out.is_empty() || !(any || explicit_opt) {
+        return Ok(None);
+    }
+    let minor = if any { SIFT_COL_FORMAT_ORDLAYOUT as i32 } else { 0 };
+    Ok(Some(OrderChoice { value: out, cost: Some(cost), minor }))
 }
 pub(crate) unsafe fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStatsC]) -> Option<String> {
     unsafe {
@@ -155,67 +159,68 @@ pub(crate) unsafe fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStats
         (!nm.is_empty()).then_some(nm)
     }
 }
-pub(crate) unsafe fn sift_rs_ch_help_run(
+pub(crate) fn sift_rs_ch_help_run(
     rsi: Option<PgRef<'_, sift_pg_base::sys::pg::ReturnSetInfo>>,
     rows: &[SiftMsgRowC],
     all: bool,
     slug: &str,
     refusal: fn(c_int) -> Option<RefusalRow>,
-    put_row_cb: unsafe fn(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
-    unsafe {
-        let want = slug;
-        let mut found = all;
-        for r in rows {
-            if !all && cstr_or_empty(r.id) != want {
+    let want = slug;
+    let mut found = all;
+    for r in rows {
+        if !all && r.id.get().to_str().unwrap_or("") != want {
+            continue;
+        }
+        let off = std::ffi::CString::new(r.off.get().to_string_lossy().replace("%s", "<index>"))
+            .map_err(|_| SiftError::invariant("invalid generated option"))?;
+        let cells = [
+            r.id.get(),
+            r.kind.get(),
+            r.level.get(),
+            r.message.get(),
+            r.detail.get(),
+            r.hint.get(),
+            r.decision.get(),
+            r.why.get(),
+            &off,
+            r.doc.get(),
+        ];
+        found = true;
+        crate::build::pg::choices_par::sift_cpg_ch_help_row(rsi, cells)?;
+    }
+    if !all {
+        let mut i: c_int = 1;
+        while let Some(row) = refusal(i) {
+            i += 1;
+            if row.slug.to_str().unwrap_or("") != want {
                 continue;
             }
-            let off_s = cstr_or_empty(r.off);
-            let off_replaced = if off_s.is_empty() {
-                String::new()
+            let why = if row.limit {
+                c"The query has more of something than a fixed limit of the scan."
             } else {
-                let mut tmp = off_s.replace("%s", "<index>");
-                tmp.push('\0');
-                tmp
+                c"The scan does not answer this shape of query."
             };
-            let off_ptr = if off_replaced.is_empty() { c"".as_ptr() } else { off_replaced.as_ptr().cast::<c_char>() };
-            let cells = [r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr, r.doc];
+            let cells = [
+                row.slug,
+                c"refusal",
+                c"",
+                row.text,
+                c"",
+                row.action,
+                c"",
+                why,
+                c"",
+                c"USAGE.md#why-a-query-kept-the-normal-plan",
+            ];
             found = true;
-            put_row_cb(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), cells.as_ptr(), cells.len() as i32);
+            crate::build::pg::choices_par::sift_cpg_ch_help_row(rsi, cells)?;
         }
-        if !all {
-            let mut i: c_int = 1;
-            while let Some(row) = refusal(i) {
-                i += 1;
-                if cstr_or_empty(row.slug.as_ptr()) != want {
-                    continue;
-                }
-                let why = if row.limit {
-                    c"The query has more of something than a fixed limit of the scan.".as_ptr()
-                } else {
-                    c"The scan does not answer this shape of query.".as_ptr()
-                };
-                let cells = [
-                    row.slug.as_ptr(),
-                    c"refusal".as_ptr(),
-                    c"".as_ptr(),
-                    row.text.as_ptr(),
-                    c"".as_ptr(),
-                    row.action.as_ptr(),
-                    c"".as_ptr(),
-                    why,
-                    c"".as_ptr(),
-                    c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
-                ];
-                found = true;
-                put_row_cb(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), cells.as_ptr(), cells.len() as i32);
-            }
-        }
-        if !found {
-            return Err(SiftError::host_sqlstate(crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE, format!("no message, choice or refusal \"{want}\"")).with_hint("SELECT id FROM sift.help() lists the messages and choices, SELECT slug FROM sift.refusal_slugs() the refusals."));
-        }
-        Ok(())
     }
+    if !found {
+        return Err(SiftError::host_sqlstate(crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE, format!("no message, choice or refusal \"{want}\"")).with_hint("SELECT id FROM sift.help() lists the messages and choices, SELECT slug FROM sift.refusal_slugs() the refusals."));
+    }
+    Ok(())
 }
 fn scan_bytes_fmt(b: f64) -> String {
     if b >= 1e6 {
@@ -229,8 +234,8 @@ fn scan_bytes_fmt(b: f64) -> String {
 pub(crate) fn scan_report(
     nleaves: c_int,
     sums: &ScanSums,
-    leaf_name: impl Fn(c_int) -> String,
-) -> Option<(c_int, c_int, String)> {
+    leaf_name: impl Fn(c_int) -> Result<String, SiftError>,
+) -> Result<Option<(c_int, c_int, String)>, SiftError> {
     let mut detail = String::new();
     let (mut nlz4, mut nkept) = (0, 0);
     let mut dict = false;
@@ -250,7 +255,7 @@ pub(crate) fn scan_report(
                 nkept += 1;
             }
             dict |= kind == 1 && lz4.n > 0;
-            let name = leaf_name(leaf as i32);
+            let name = leaf_name(leaf as i32)?;
             let kname = if kind == 1 { "dictionary" } else { "long strings" };
             let status = if lz4.n == 0 {
                 "zstd kept".to_string()
@@ -276,10 +281,10 @@ pub(crate) fn scan_report(
         }
     }
     if detail.is_empty() {
-        return None;
+        return Ok(None);
     }
     if dict {
         detail.push_str("\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.");
     }
-    Some((nlz4, nkept, detail))
+    Ok(Some((nlz4, nkept, detail)))
 }

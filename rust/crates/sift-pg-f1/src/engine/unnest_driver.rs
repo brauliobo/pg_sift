@@ -1,5 +1,4 @@
 use crate::abi::src::SiftVecC;
-use crate::engine::cube_abi::zero_vec;
 use crate::engine::cube_sinks::{GroupRef, SegCountState};
 use crate::engine::pg::unnest::{CellSinkSpec, ElementEmitter};
 use crate::engine::pred::{Pred, could_leave_out, zone_tests_net};
@@ -7,15 +6,13 @@ use crate::engine::sink::{self, UnitSink};
 use crate::engine::stored::{Rollup, ScanStats, Scratch, UnitReader, Value, VectorBatch};
 use crate::engine::unnest_orch::{RollupBinding, TupleSink, bind_rollup, fold_tuples};
 use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggPipe};
-use crate::root::pg_callbacks::cur_mcxt;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SVEC_I64};
 use sift_abi::handles::SiftF1UnitSink;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::McxtRef;
 const SIFT_F1_ZONE_READ: c_int = -2;
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ElementAggregate {
@@ -53,13 +50,12 @@ impl TupleSink for ElementSink<'_, '_> {
             batch.put(row, Some(Value::Int(code)));
             return Ok(());
         };
-        *batch.text_slot(row) = unsafe {
-            crate::store_run::elem::f1_strview_impl(McxtRef::from_raw(self.scratch.as_ptr()), dict.raw(), code as u32)?
-        };
+        *batch.text_slot(row) =
+            crate::store_run::elem::f1_strview_impl(self.scratch.context(), dict.raw(), code as u32)?;
         Ok(())
     }
     fn flush(&mut self, states: &[Acc], n: usize) -> Result<(), SiftError> {
-        let mut vectors = [zero_vec(); SIFT_AGG_XELEM_COLS];
+        let mut vectors = [SiftVecC::default(); SIFT_AGG_XELEM_COLS];
         for ((vector, batch), &kind) in vectors.iter_mut().zip(self.columns.iter_mut()).zip(self.types) {
             *vector = SiftVecC { r#type: kind, ..batch.column(n, false).vector };
         }
@@ -81,9 +77,9 @@ impl UnCubeState {
         let columns = ext.elem.ncols.max(0) as usize;
         let emitter = unsafe { ElementEmitter::new(run.emitter, run.elem_eval) };
         Ok(Self {
-            group: GroupRef::Pipe(emitter.pipe()),
+            group: GroupRef::Pipe(core::ptr::NonNull::from(emitter.pipe())),
             emitter,
-            stats: unsafe { ScanStats::new(ptr::from_mut(run.stats).cast()) },
+            stats: unsafe { ScanStats::new(&mut *run.stats) },
             list: run.elems.group_leaf,
             dims,
             leaves: ext.elem.col_leaf[..columns].to_vec(),
@@ -91,7 +87,7 @@ impl UnCubeState {
             states: vec![Acc::default(); SIFT_VEC_LEN * aggregates.len().max(1)],
             aggregates,
             row_preds,
-            scratch: unsafe { Scratch::new(cur_mcxt(), c"sift f1 unnest rollup") }?,
+            scratch: unsafe { Scratch::new(crate::pg::mcxt_current().as_ref(), c"sift f1 unnest rollup") }?,
             columns: (0..columns).map(|_| VectorBatch::new()).collect(),
         })
     }
@@ -101,7 +97,7 @@ impl UnCubeState {
                 return Ok(false);
             }
         }
-        Ok(unit.summaries() == 0 && unit.stores_rollups() && self.group.get().takes_cells() && unit.rows()? >= 0)
+        Ok(unit.summaries() == 0 && unit.stores_rollups()? && self.group.get().takes_cells()? && unit.rows()? >= 0)
     }
     fn bind(&self, rollup: &Rollup<'_>) -> Option<RollupBinding> {
         bind_rollup(rollup, self.dims, &self.leaves, &self.types, &self.aggregates)
@@ -157,7 +153,7 @@ impl UnCubeState {
 #[allow(missing_debug_implementations)]
 pub(crate) struct UnCountState<'a> {
     seg: SegCountState<'a>,
-    test: *const crate::core::ctest::SiftColPredC,
+    test: &'a crate::core::ctest::SiftColPredC,
 }
 impl UnitSink for UnCubeState {
     fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
@@ -167,7 +163,7 @@ impl UnitSink for UnCubeState {
 impl UnitSink for UnCountState<'_> {
     fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
         let test = self.test;
-        self.seg.offer(unit, || unsafe { unit.segment_elements(&*test) })
+        self.seg.offer(unit, || unsafe { unit.segment_elements(test) })
     }
 }
 /// # Safety
@@ -177,12 +173,12 @@ pub(crate) unsafe fn register_count<'a>(
     next: Option<&'a mut SiftF1UnitSink>,
     pipe: &CSiftAggPipe,
     stats: &mut crate::execution_kernels::agg_abi::CSiftAggScanStats,
-    test: &crate::core::ctest::SiftColPredC,
+    test: &'a crate::core::ctest::SiftColPredC,
 ) -> Result<&'a mut SiftF1UnitSink, SiftError> {
     unsafe {
         let next = next.map(|next| sink::from_handle(next));
-        let stats = ScanStats::new(ptr::from_mut(stats).cast());
-        let seg = SegCountState::new(next, GroupRef::Pipe(pipe), stats);
+        let stats = ScanStats::new(stats);
+        let seg = SegCountState::new(next, GroupRef::Pipe(core::ptr::NonNull::from(pipe)), stats);
         sink::hold(cx, UnCountState { seg, test })
     }
 }

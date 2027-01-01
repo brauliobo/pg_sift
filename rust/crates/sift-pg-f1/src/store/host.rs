@@ -62,6 +62,30 @@ pub(crate) use crate::pg::externs::{ReadNextFullTransactionId, UnlockRelation, U
 #[cfg(feature = "testing")]
 pub use sift_pg_base::pg::server::sift_page_edit_end;
 pub use sift_pg_table::types::CSiftF1Xlog as CSiftXlog;
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PageEdit {
+    buf: i32,
+    pub(crate) page: *mut u8,
+    before: *const u8,
+    headlen: usize,
+    lower: u16,
+    extra_off: usize,
+    extra_len: usize,
+    special: sift_page::page::SiftPageOpaque,
+    head: [u8; 96],
+    extra: [u8; 64],
+}
+const _: () = {
+    assert!(size_of::<CSiftXlog>() == 80);
+    assert!(core::mem::offset_of!(CSiftXlog, page) == 40);
+    assert!(core::mem::offset_of!(crate::tomb::ops::CSiftTombAppend, count) == 8);
+    assert!(size_of::<PageEdit>() == 232);
+    assert!(core::mem::offset_of!(PageEdit, page) == 8);
+    assert!(core::mem::offset_of!(PageEdit, special) == 56);
+    assert!(core::mem::offset_of!(PageEdit, head) == 72);
+    assert!(core::mem::offset_of!(PageEdit, extra) == 168);
+};
 unsafe extern "C" {
     /* Direct non-throwing PostgreSQL server symbols */
     /* Direct non-throwing sift C helpers in other shards */
@@ -122,16 +146,27 @@ pub fn rel_locator(rel: &HostRel) -> CRelFileLocator {
 }
 #[derive(Copy, Clone, Debug)]
 pub struct BufPageInfo {
-    pub page: *mut u8,
+    pub(crate) page: core::ptr::NonNull<PageBytes>,
     pub blk: u32,
     pub used: u32,
     pub layout_ok: bool,
     pub is_new: bool,
 }
+impl BufPageInfo {
+    pub(crate) unsafe fn pinned_bytes(&self) -> &PageBytes {
+        unsafe { self.page.as_ref() }
+    }
+}
 pub fn buf_page_info(buf: i32) -> BufPageInfo {
     let mut a = pg_leaf!(InspectPage; i0: i64::from(buf));
     unsafe { a.read() };
-    BufPageInfo { page: a.p0.cast(), blk: a.n0, used: a.n1, layout_ok: a.b0, is_new: a.b1 }
+    BufPageInfo {
+        page: unsafe { core::ptr::NonNull::new_unchecked(a.p0.cast()) },
+        blk: a.n0,
+        used: a.n1,
+        layout_ok: a.b0,
+        is_new: a.b1,
+    }
 }
 pub(crate) fn try_read_buf_full(
     rel: Option<&HostRel>,
@@ -145,9 +180,31 @@ pub(crate) fn try_read_buf_full(
     }
 }
 pub fn try_read_buf(rel: &HostRel, blk: u32, read_kind: i64, lock_mode: u32) -> Result<LockedBuf, SiftError> {
+    Ok(try_read_page(rel, blk, read_kind, lock_mode)?.pin)
+}
+#[derive(Debug)]
+pub struct PinnedPage {
+    pin: LockedBuf,
+    address: core::ptr::NonNull<core::cell::UnsafeCell<PageBytes>>,
+}
+impl PinnedPage {
+    pub fn page(&self) -> &core::cell::UnsafeCell<PageBytes> {
+        unsafe { self.address.as_ref() }
+    }
+    pub fn buf(&self) -> i32 {
+        self.pin.buf()
+    }
+    #[cfg(feature = "testing")]
+    pub fn lock_exclusive(&mut self) -> Result<(), SiftError> {
+        self.pin.lock_exclusive()
+    }
+}
+pub fn try_read_page(rel: &HostRel, blk: u32, read_kind: i64, lock_mode: u32) -> Result<PinnedPage, SiftError> {
     let a = try_read_buf_full(Some(rel), blk, read_kind, INVALID_BUFFER, lock_mode)?;
     let locked = read_kind == 2 || matches!(lock_mode, PG_BUF_SHARE | PG_BUF_EXCL) || a.b0;
-    Ok(LockedBuf { buf: a.i0 as i32, page: a.p1.cast(), locked })
+    let guard = LockedBuf { buf: a.i0 as i32, locked };
+    let page = core::ptr::NonNull::new(a.p1.cast()).ok_or_else(|| SiftError::invariant("buffer has no page"))?;
+    Ok(PinnedPage { pin: guard, address: page })
 }
 pub fn try_lock_buf(buf: i32, lock_mode: u32) -> Result<bool, SiftError> {
     Ok(try_read_buf_full(None, INVALID_BLOCK_NUMBER, 0, buf, lock_mode)?.b0)
@@ -187,10 +244,7 @@ pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> 
 }
 pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIFT_BLCKSZ]) {
     let info = buf_page_info(buf);
-    if !info.page.is_null() {
-        // SAFETY: a page of a pinned buffer spans SIFT_BLCKSZ bytes and never overlaps `dst`.
-        dst.copy_from_slice(unsafe { &*info.page.cast::<PageBytes>() });
-    }
+    dst.copy_from_slice(unsafe { info.pinned_bytes() });
 }
 pub(crate) fn sift_f1c_dirchain_cache_register() {
     let mut a = InspectCache { n0: 0 };
@@ -220,16 +274,16 @@ pub(crate) fn with_index<T>(
 pub(crate) fn close_idx_op(idx: &HostRel, lock: i64) -> Result<(), SiftError> {
     unsafe { pg_leaf!(StoreCatalog; n0: 13, p0: idx.as_ptr(), i0: lock).try_call() }
 }
-pub(crate) fn col_rel_key_info(index: &HostRel) -> &[c_int] {
+pub(crate) fn col_rel_key_info(index: &HostRel) -> (&[c_int], &[crate::table::col::api::SiftColDef]) {
     unsafe {
-        let rel = index.as_ptr();
-        let r = sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
-            *out = pg_leaf!(StoreCatalog; n0: 19, p0: rel).try_run()?.p1;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), (&[][..], &[][..]), |out| {
+            let rel = crate::build::pg::ops::col_rel_info(index, None)?;
+            *out = (
+                sift_pg_base::guard::opt_slice(rel.cut.as_ptr(), rel.ncut.max(0) as usize),
+                (*rel.schema.as_ptr()).cols(),
+            );
             Ok(())
-        });
-        let mut ca = pg_leaf!(InspectRuntime; n0: 18, p0: r);
-        ca.read();
-        sift_pg_base::guard::opt_slice(ca.p1.cast(), ca.i0.max(0) as usize)
+        })
     }
 }
 pub(crate) fn with_segment<T>(
@@ -250,7 +304,7 @@ pub(crate) fn tbl_refresh_dir_op<'a>(
     full: bool,
 ) -> Result<&'a super::ops::CSiftDirSnapshot, SiftError> {
     unsafe {
-        let st_rel = state.as_host();
+        let st_rel = state.as_host().as_ptr();
         pg_leaf!(StoreCatalog; n0: if full { 8 } else { 7 }, p0: rel.as_ptr(), p1: st_rel).try_call()?;
         let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: st_rel);
         da.read();
@@ -385,11 +439,9 @@ pub(crate) fn try_xlog_edit_two(
     f(unsafe { &mut *p0 }, p1);
     update.finish()
 }
-pub(crate) fn try_check_page_loop_bound(rel: &HostRel, vis: u32, buf: i32, msg: &str) -> Result<(), SiftError> {
+pub(crate) fn try_check_page_loop_bound(rel: &HostRel, vis: u32, msg: &str) -> Result<(), SiftError> {
     if vis > 4096 {
-        let nblks = try_rel_nblocks(rel).inspect_err(|_| unsafe { UnlockReleaseBuffer(buf) })?;
-        if vis > nblks {
-            unsafe { UnlockReleaseBuffer(buf) };
+        if vis > try_rel_nblocks(rel)? {
             return try_raise_store_corrupt(rel, msg);
         }
     }

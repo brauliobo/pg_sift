@@ -77,6 +77,7 @@ pub unsafe fn context<'a>(cx: *mut HostMemCtx) -> McxtRef<'a> {
 
 /// Owner of a PostgreSQL `MemoryContext` whose parent outlives `'p`. Drop deletes the context.
 #[derive(Debug)]
+#[repr(transparent)]
 pub struct PgMemCtx<'p> {
     cx: NonNull<HostMemCtx>,
     parent: PhantomData<&'p HostMemCtx>,

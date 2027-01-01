@@ -1,6 +1,4 @@
-pub(crate) use crate::ks::run::{
-    sift_rs_ks_close as sift_r3_keystore_close, sift_rs_ks_string as sift_r3_keystore_string,
-};
+pub(crate) use crate::ks::run::sift_rs_ks_string as sift_r3_keystore_string;
 use crate::seg::SiftColSegmentC;
 use crate::seg::segment::Segment;
 use sift_abi::SiftStatus;

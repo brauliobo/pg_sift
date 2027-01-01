@@ -79,24 +79,17 @@ pub(crate) fn sift_agg_vatt_col(
     }
 }
 #[inline]
-pub(crate) fn sift_agg_key_bin_ptr(
+pub(crate) fn sift_agg_key_bin(
     spec: &crate::execution_kernels::agg_abi::CSiftAggSpec,
     key: c_int,
-) -> *const crate::execution_kernels::agg_abi::CSiftAggBin {
-    for b in 0..spec.nbins as usize {
-        if spec.bin[b].key == key {
-            return core::ptr::addr_of!(spec.bin[b]);
-        }
-    }
-    core::ptr::null()
+) -> Option<&crate::execution_kernels::agg_abi::CSiftAggBin> {
+    spec.bin[..spec.nbins as usize].iter().find(|b| b.key == key)
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     pg::cube::sift_f1_cube_begin as *const (),
     pg::cube::sift_f1_cube_set_group as *const (),
-    pg::cube::sift_f1_dict_count_begin as *const (),
-    pg::cube::sift_f1_ktab_begin as *const (),
-    pg::cube::sift_f1_range_count_begin as *const (),
+    pg::cube::sift_f1_sinks_begin as *const (),
     pg::src_docs::sift_f1_src_fetch_row as *const (),
     pg::src_jsonb::sift_f1_src_bind_tests as *const (),
     pg::src_jsonb::sift_f1_src_tid_pages as *const (),

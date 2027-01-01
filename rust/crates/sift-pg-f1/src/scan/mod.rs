@@ -1,6 +1,6 @@
-use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
-use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
+use crate::core::ctest::SiftCTestC;
+use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftColBatchC};
+use crate::table::col::dict::SiftCDictC;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -23,7 +23,7 @@ pub(crate) mod tid_visibility;
 pub mod unit;
 pub mod view_mem;
 pub use crate::abi::bm::{SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE};
-pub use crate::common::{bit_clear, bit_set, bit_test};
+pub(crate) use crate::common::bit_test;
 pub use crate::consts::SIFT_COLO_POINT_ROWS;
 pub(crate) use crate::consts::SIFT_CPOINT_TID_MAXOFF;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
@@ -37,15 +37,8 @@ pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 pub(crate) use crate::core::unit::SIFT_CKEYED_BATCH;
 pub use crate::table::col::gorder::read::SIFT_CGORD_ROWS;
 pub use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX};
+use sift_f1_store::scan_cache::{UnitMasks, set_ones};
 pub use sift_f1_store::wire::SIFT_BLK_PAGES;
-#[inline]
-pub(crate) fn set_ones(bits: &mut [u64], n: u32) {
-    let full = (n / 64) as usize;
-    bits[..full].fill(u64::MAX);
-    if n % 64 != 0 {
-        bits[full] = (1u64 << (n % 64)) - 1;
-    }
-}
 /// C-ABI mirror of `SiftCGOrdCuts` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -71,176 +64,123 @@ pub struct SiftCGOrdWantC {
     pub pad_25: [u8; 7],
 }
 pub use crate::abi::bm::SiftColSBRefC;
-/// C-ABI mirror of `GExact` (48 bytes on default sb-shift).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct GExactC {
-    pub state: u8,
-    pub ndead: u32,
-    pub dead: *mut u64,
-    pub av: [u64; SIFT_PAGEMASK_WORDS],
+#[derive(Clone, Debug, Default)]
+pub(crate) enum GExact {
+    #[default]
+    Unchecked,
+    Unknown,
+    Known {
+        dead: core::ptr::NonNull<[u64]>,
+        av: [u64; SIFT_PAGEMASK_WORDS],
+    },
 }
-#[repr(C)]
 #[derive(Debug)]
-pub struct ColCursorC {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub keep: *mut u64,
-    pub setcut: *mut u64,
-    pub ckeep: *mut u64,
-    pub csetcut: *mut u64,
-    pub cdone: *mut u64,
+pub(crate) struct ColCursor {
+    segment: core::ptr::NonNull<crate::seg::SiftColSegmentC>,
+    pub(crate) cached: bool,
+    pub(crate) cache: UnitMasks,
+    pub(crate) scan: UnitMasks,
+    pub(crate) done: Vec<u64>,
     pub cgen: u32,
-    pub cseg: *const sift_pg_col::host::types::SiftColSegmentC,
     pub cseg_gen: u64,
     pub cur: u32,
     pub end: u32,
     pub nosuper_to: u32,
-    pub prow: *mut u32,
-    pub nprow: u32,
+    pub ahead: Cell<Ahead>,
+    pub prow: Option<Vec<u32>>,
     pub ppred: c_int,
     pub ptids: bool,
     pub gends: bool,
     pub gwin: [u32; 4],
     pub gcuts: SiftCGOrdCutsC,
     pub gfree: bool,
-    pub gclean: i8,
-    pub gexact: *mut GExactC,
+    pub gclean: Option<bool>,
+    pub(crate) gexact: Vec<GExact>,
     pub rhint: u32,
-    pub prun: u32,
+    pub prun: usize,
     pub others: bool,
-    pub ptidv: *mut u64,
-    pub nptidv: u32,
-    pub pc_gen: u64,
-    pub pc_col: c_int,
-    pub pc_nkeys: c_int,
-    pub pc_keys: *mut i64,
-    pub pc_tids: *mut u64,
-    pub pc_n: u32,
-    pub pc_keep: *mut u64,
-    pub ps: *mut c_void,
-    pub pkept: *mut u64,
-    pub ppend: *mut u64,
-    pub ahead: Cell<Ahead>,
+    pub ptidv: Option<std::rc::Rc<[u64]>>,
+    pub(crate) points: Option<PointCache>,
+    lazy: Option<LazyPoints>,
 }
-/// C-ABI mirror of `ColMem` (24 bytes).
-#[repr(C)]
+#[derive(Debug)]
+struct LazyPoints {
+    stream: core::ptr::NonNull<crate::seg::points_stream::PointStream<'static>>,
+    kept: Vec<u64>,
+    pending: Vec<u64>,
+}
 #[derive(Copy, Clone, Debug)]
-pub struct ColMemC {
-    pub b: *mut SiftColBatchC,
+pub struct ScanBatch {
+    pub(crate) b: core::ptr::NonNull<SiftColBatchC>,
     pub id: u32,
     pub lane: bool,
     pub xstamp: u32,
-    pub roots: bool,
 }
-/// C-ABI mirror of `ColGroup` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColGroupC {
-    pub ready: bool,
-    pub nelems: u32,
-    pub counts: *mut u32,
-    pub eoff: *mut u32,
-    pub parent: *mut u32,
-    pub nulls: *const u64,
-    pub ovf: *const u64,
-    pub selgen: u32,
-    pub selne: u32,
-    pub selpos: *mut u32,
-    pub seloff: *mut u32,
+#[derive(Debug)]
+pub(crate) struct DictionaryTest {
+    segment: core::ptr::NonNull<crate::seg::SiftColSegmentC>,
+    key: prune::PredicateKey,
+    test: SiftCTestC,
 }
-/// C-ABI mirror of `ColSelCache` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColSelCacheC {
-    pub gen_id: u32,
-    pub n: u32,
-    pub count: u32,
-    pub bits: *const u64,
-    pub idx: *const u32,
-}
-/// The inline texts of a leaf as codes in a dictionary, of all rows or of those in `have`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColInlineC {
-    pub dict: *mut SiftCDictC,
-    pub codes: *mut u32,
-    pub id: u64,
-    pub have: *mut u64,
-}
-/// C-ABI mirror of `ColUnit.run` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColUnitRunC {
+#[derive(Debug)]
+pub(crate) struct PointCache {
+    pub generation: u64,
     pub col: c_int,
-    pub known: bool,
-    pub found: bool,
-    pub r: crate::table::col::runs::SiftCRunC,
-    pub at: u64,
+    pub keys: Vec<i64>,
+    pub tids: std::rc::Rc<[u64]>,
+    pub keep: Vec<u64>,
 }
-const _: () = {
-    assert!(core::mem::size_of::<ColUnitRunC>() == 40);
-    assert!(core::mem::offset_of!(ColUnitRunC, r) == 8);
-    assert!(core::mem::offset_of!(ColUnitRunC, at) == 32);
-};
-/// Open unit state allocated in the source's per-unit arena.
-#[derive(Copy, Clone, Debug)]
-pub struct ColUnitC {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub u: u32,
-    pub nsu: u32,
-    pub sb: u32,
-    pub memid: u32,
-    pub loaded: *mut u8,
-    pub istr: *mut ColInlineC,
-    pub batch: *mut SiftColBatchC,
-    pub v: SiftCUnitViewC,
-    pub mzones: *mut SiftCZoneC,
-    pub dict_lazy: bool,
-    pub prow: *const u32,
-    pub nprow: u32,
-    pub ppred: c_int,
-    pub ptid: *const u64,
-    pub nptid: u32,
-    pub lane: bool,
-    pub xstamp: u32,
-    pub roots: bool,
-    pub clean: bool,
-    pub clean_ready: bool,
-    pub net_dead: u32,
-    pub live: *mut u64,
-    pub keys: *mut u64,
-    pub sparse: u8,
-    pub av_ready: bool,
-    pub av: [u64; SIFT_PAGEMASK_WORDS],
-    pub avvm_ready: bool,
-    pub avvm: [u64; SIFT_PAGEMASK_WORDS],
-    pub avk: *mut u64,
-    pub marked: bool,
-    pub grp: *mut ColGroupC,
-    pub selc: ColSelCacheC,
-    pub run: ColUnitRunC,
+
+impl ColCursor {
+    /// # Safety
+    /// The open segment must outlive the source that stores this cursor.
+    pub(crate) unsafe fn new(seg: crate::seg::segment::Segment<'_>) -> Self {
+        Self {
+            segment: core::ptr::NonNull::from(seg.record()),
+            cached: false,
+            cache: UnitMasks::default(),
+            scan: UnitMasks::default(),
+            done: Vec::new(),
+            cgen: 0,
+            cseg_gen: 0,
+            cur: 0,
+            end: 0,
+            nosuper_to: 0,
+            ahead: Cell::default(),
+            prow: None,
+            ppred: 0,
+            ptids: false,
+            gends: false,
+            gwin: [0; 4],
+            gcuts: Default::default(),
+            gfree: false,
+            gclean: None,
+            gexact: Vec::new(),
+            rhint: 0,
+            prun: 0,
+            others: false,
+            ptidv: None,
+            points: None,
+            lazy: None,
+        }
+    }
+    pub(crate) fn segment(&self) -> crate::seg::segment::Segment<'_> {
+        unsafe { crate::seg::segment::Segment::from_ref(self.segment.as_ref()) }
+    }
+
+    fn masks(&self) -> &UnitMasks {
+        if self.cached { &self.cache } else { &self.scan }
+    }
 }
-/// C-ABI mirror of `ColTest` (192 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColTestC {
-    pub seg: *const sift_pg_col::host::types::SiftColSegmentC,
-    pub pred: SiftColPredC,
-    pub vals: *mut SiftColValueC,
-    pub t: SiftCTestC,
-}
-/// C-ABI mirror of `PruneRange` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct PruneRangeC {
+#[derive(Debug)]
+pub struct PruneRange<'a> {
     pub ulo: u32,
     pub uhi: u32,
-    pub setcut: *mut u64,
-    pub top: *mut ColCursorC,
+    pub setcut: &'a mut [u64],
 }
 /// C-ABI mirror of `SiftColVisibility` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColVisibilityC {
     pub sb_mask: *const c_void,
     pub filter_page: *const c_void,
@@ -290,18 +230,11 @@ pub struct GFreeTokC {
     pub live: u64,
 }
 pub(crate) use gorder::ColGOrdMemC;
-/// C-ABI mirror of `SiftColDvUnit` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColDvUnitC {
-    pub ndead: u32,
-    pub bits: *const u64,
-}
+pub(crate) use unit::ColUnit;
 #[inline]
 pub const fn sb_pages() -> u32 {
     SIFT_SB_PAGES as u32
 }
-pub(crate) use sift_pg_base::guard::{result_to_status, status_out};
 #[cold]
 #[inline(never)]
 pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_host::SiftError {
@@ -313,4 +246,4 @@ pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_h
 mod hooks;
 pub(crate) use hooks::*;
 pub(crate) use pg_filter::filter_inline_text;
-pub(crate) use tid_visibility::{filter_tids_pg_try, vet_pg_try};
+pub(crate) use tid_visibility::filter_tids_pg_try;

@@ -5,10 +5,8 @@ use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 use crate::scan::source::{seg_test_impl, sift_rs_col_sel_alloc};
 use crate::scan::unit::ScanUnit;
 use crate::scan::{
-    COL_TEST_IS_NULL, COL_TEST_RANGE, ColUnitC, SiftColGroupPredC, bit_clear, bit_test, bits_count, host_fail,
-    pred_is_bound, set_ones, status_out,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, ColUnit, SiftColGroupPredC, bits_count, host_fail, pred_is_bound, set_ones,
 };
-use crate::seg::segment::Segment;
 use crate::store_run::widescan::{colw_filter_impl, sift_colw_is_wide_pred};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
@@ -19,10 +17,9 @@ use sift_abi::col::{
     SIFT_COLTAG_MAX, SIFT_COLTAG_NONE, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
 };
 use sift_abi::handles::SiftTidBridge;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 const TYPES_VALS: u32 = (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
@@ -47,15 +44,13 @@ pub(crate) unsafe fn make_test_impl(
         host_result!(ctest_make_try(def, dict, p, t))
     }
 }
-impl ScanUnit<'_> {
+impl ScanUnit<'_, '_> {
     fn unit_kinds(&self) -> bool {
         let cu = self.cu();
-        unsafe {
-            if cu.seg.is_null() {
-                crate::core::batch_copy::sift_cbatch_kinds_exact(cu.batch.as_ref())
-            } else {
-                u16::from((*cu.seg).entry.format) >= SIFT_COL_FORMAT_KINDS
-            }
+        match cu.seg {
+            // SAFETY: the batch of an open unit is alive.
+            None => unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(cu.batch) },
+            Some(seg) => u16::from(seg.entry.format) >= SIFT_COL_FORMAT_KINDS,
         }
     }
     fn types_known(&self, c: &Chunk<'_>, mask: u32, mixed: bool, sel: &[u64]) -> bool {
@@ -88,19 +83,24 @@ impl ScanUnit<'_> {
             let def = &(*schema).cols()[p.col as usize];
             let nulltest = (p.op as u32) == SIFT_COL_CMP_ISNULL || (p.op as u32) == SIFT_COL_CMP_NOTNULL;
             let inl = !nulltest && self.is_inline(p.col)?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.src().arena);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.arena.as_ptr());
             let body = (|| -> Result<bool, SiftError> {
                 let mut t = <SiftCTestC as FromZeros>::new_zeroed();
                 if inl {
                     crate::core::ctest::sift_ctest_make_strs(p, &raw mut t);
-                } else if !self.cu().seg.is_null() && !nulltest && (*def).store == SIFT_COLS_STR {
-                    let (src, cu) = self.parts_mut();
-                    seg_test_impl(src, Segment::from_ref(&*cu.seg), def, p, &mut t)?;
+                } else if !nulltest
+                    && (*def).store == SIFT_COLS_STR
+                    && let Some(seg) = self.cu().seg
+                {
+                    seg_test_impl(self.src_mut(), seg, def, p, &mut t)?;
                 } else {
-                    let d = if nulltest { None } else { self.dict(p.col)? };
+                    let d = if nulltest { None } else { self.interned_dict(p.col)? };
                     make_test_impl(&mut self.src_mut().cnt.tests_made, def, d, p, &mut t)?;
                 }
-                let bits = opt_slice_mut(sel.bits, sel.nwords as usize);
+                let bits = &mut *crate::common::row_mask(
+                    crate::guard::opt_slice_mut(sel.bits, sel.nwords as usize),
+                    sel.n as usize,
+                )?;
                 let chunk = if inl { self.chunk_raw(p.col)? } else { self.chunk(p.col)? };
                 if let Some(c) = chunk {
                     if c.n != sel.n {
@@ -109,10 +109,10 @@ impl ScanUnit<'_> {
                     let undecided = bits.iter().zip(c.ovf.words()).map(|(bits, ovf)| bits & ovf).collect::<Vec<_>>();
                     let mut m = t;
                     let mut window = false;
-                    if t.kind == COL_TEST_RANGE && !self.cu().seg.is_null() && c.ovf.is_empty() {
+                    if t.kind == COL_TEST_RANGE && self.cu().seg.is_some() && c.ovf.is_empty() {
                         if let Some(p2) = p2.filter(|_| !inl) {
                             let mut t2 = <SiftCTestC as FromZeros>::new_zeroed();
-                            let d2 = self.dict(p2.col)?;
+                            let d2 = self.interned_dict(p2.col)?;
                             make_test_impl(&mut self.src_mut().cnt.tests_made, def, d2, p2, &mut t2)?;
                             if t2.kind == COL_TEST_RANGE {
                                 m.lo = t.lo.max(t2.lo);
@@ -151,10 +151,8 @@ impl ScanUnit<'_> {
         bits: &mut [u64],
         n: u32,
     ) -> Result<(u32, bool), SiftError> {
-        unsafe {
-            if (*(*self.src().schema).cols_ptr().add(col as usize)).parent >= 0 {
-                return Err(host_fail(|eb| invariant_fail_try(c"sift_col: element column types not read per row", eb)));
-            }
+        if self.src().schema().cols()[col as usize].parent >= 0 {
+            return Err(host_fail(|eb| invariant_fail_try(c"sift_col: element column types not read per row", eb)));
         }
         let mut known = true;
         let rows = n.div_ceil(64) as usize;
@@ -258,16 +256,13 @@ pub unsafe fn sift_rs_col_filter_points(
     sel: &mut SiftColSelC,
 ) -> Result<(bool, bool), SiftError> {
     unsafe {
-        let skip = {
-            let r = ScanUnit::from_unit(unit);
-            if r.cu().prow.is_null() {
-                None
-            } else {
-                r.select_point_rows(opt_slice_mut(sel.bits, sel.nwords as usize), sel.n)?;
-                crate::scan::source::sift_col_sel_count(sel);
-                usize::try_from(r.cu().ppred).ok()
-            }
-        };
+        let mut bits =
+            crate::common::row_mask(crate::guard::opt_slice_mut(sel.bits, sel.nwords as usize), sel.n as usize)?;
+        let point = ScanUnit::from_unit(unit).select_point_rows(&mut bits, sel.n);
+        if point.is_some() {
+            sel.count = bits.iter().map(|w| w.count_ones()).sum();
+        }
+        let skip = point.and_then(|i| usize::try_from(i).ok());
         Ok((filter_impl(unit, preds, sel, skip)?, skip.is_some()))
     }
 }
@@ -289,7 +284,8 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
-        let bits = opt_slice_mut(sel.bits, sel.nwords as usize);
+        let bits =
+            &mut *crate::common::row_mask(crate::guard::opt_slice_mut(sel.bits, sel.nwords as usize), sel.n as usize)?;
         let (count, known) = r.filter_types(col, tagmask, deftag, mixed, bits, sel.n)?;
         sel.count = count;
         Ok(known)
@@ -302,60 +298,53 @@ pub(crate) unsafe fn sift_rs_col_ovf_bits(unit: &SiftColUnitC, col: c_int, bits:
         r.ovf_bits(col, bits, unit.nrows).map(|_| ())
     }
 }
-pub unsafe extern "C" fn sift_rs_col_filter_group(
-    unit: *const SiftColUnitC,
-    gp: *const SiftColGroupPredC,
-    sel: *mut SiftColSelC,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_filter_group(
+    unit: &SiftColUnitC,
+    gp: &SiftColGroupPredC,
+    sel: &mut SiftColSelC,
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut r = ScanUnit::from_unit(&*unit);
-        status_out(
-            (|| -> Result<bool, SiftError> {
-                if !(*r.cu().grp.add((*gp).group as usize)).ready {
-                    r.ensure_group_loaded((*gp).group)?;
+        let mut r = ScanUnit::from_unit(unit);
+        if r.cu().groups[gp.group as usize].elements.is_none() {
+            r.ensure_group_loaded(gp.group)?;
+        }
+        let elements = r.cu().groups[gp.group as usize].elements;
+        let g = elements.ok_or_else(|| SiftError::invariant("a group without its elements"))?;
+        let mut el = sift_rs_col_sel_alloc(r.src_mut(), g.nelems)?;
+        set_ones(
+            &mut *crate::common::row_mask(crate::guard::opt_slice_mut(el.bits, el.nwords as usize), el.n as usize)?,
+            el.n,
+        );
+        let mut unknown = vec![0u64; el.nwords as usize];
+        let cols = (*r.src().schema).cols();
+        for pi in opt_slice(gp.preds, gp.npreds as usize) {
+            if i32::from(cols[pi.col as usize].parent) != gp.group {
+                return Err(host_fail(|eb| invariant_fail_try(c"sift_col: leaf is not an element of group", eb)));
+            }
+            let mut merged = false;
+            if !r.chunk_filter(pi, None, &mut el, Some(&mut unknown), &mut merged)? {
+                break;
+            }
+        }
+        let el_bits = opt_slice(el.bits, el.nwords as usize);
+        let unk_bits = &unknown;
+        let mut bits =
+            crate::common::row_mask(crate::guard::opt_slice_mut(sel.bits, sel.nwords as usize), sel.n as usize)?;
+        for (w, word) in bits.iter_mut().enumerate() {
+            let mut x = *word;
+            while x != 0 {
+                let row = w * 64 + x.trailing_zeros() as usize;
+                let (lo, hi) = (g.starts[row], g.starts[row + 1]);
+                let any = range_any(el_bits, lo, hi);
+                let maybe = range_any(unk_bits, lo, hi) || g.ovf.is_some_and(|ovf| sift_abi::bits::bit_test(ovf, row));
+                if !maybe && any == gp.negate {
+                    *word &= !(1u64 << (row % 64));
                 }
-                let g = r.cu().grp.add((*gp).group as usize);
-                let mut el = sift_rs_col_sel_alloc(r.src_mut(), (*g).nelems)?;
-                set_ones(crate::guard::opt_slice_mut(el.bits, el.nwords as usize), el.n);
-                let mut unknown = vec![0u64; el.nwords as usize];
-                let schema: *const SiftColSchema = r.src().schema;
-                for i in 0..(*gp).npreds {
-                    let pi = (*gp).preds.add(i as usize);
-                    if i32::from((*(*schema).cols_ptr().add((*pi).col as usize)).parent) != (*gp).group {
-                        return Err(host_fail(|eb| {
-                            invariant_fail_try(c"sift_col: leaf is not an element of group", eb)
-                        }));
-                    }
-                    let mut merged = false;
-                    if !r.chunk_filter(&*pi, None, &mut el, Some(&mut unknown), &mut merged)? {
-                        break;
-                    }
-                }
-                let el_bits = opt_slice(el.bits, el.nwords as usize);
-                let unk_bits = &unknown;
-                let nw = (*sel).n.div_ceil(64);
-                for w in 0..nw {
-                    let mut x = *(*sel).bits.add(w as usize);
-                    while x != 0 {
-                        let row = w * 64 + x.trailing_zeros();
-                        let lo = *(*g).eoff.add(row as usize);
-                        let hi = *(*g).eoff.add(row as usize + 1);
-                        let any = range_any(el_bits, lo, hi);
-                        let maybe = range_any(unk_bits, lo, hi) || (!(*g).ovf.is_null() && bit_test((*g).ovf, row));
-                        if !maybe && any == (*gp).negate {
-                            bit_clear((*sel).bits, row);
-                        }
-                        x &= x - 1;
-                    }
-                }
-                (*sel).count = bits_count(&*sel);
-                Ok((*sel).count > 0)
-            })(),
-            out,
-            err,
-        )
+                x &= x - 1;
+            }
+        }
+        sel.count = bits_count(sel);
+        Ok(sel.count > 0)
     }
 }
 pub unsafe fn sift_rs_col_filter_tids(
@@ -365,21 +354,14 @@ pub unsafe fn sift_rs_col_filter_tids(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { crate::scan::filter_tids_pg_try(unit, filter, sel) }
 }
-pub unsafe extern "C" fn sift_rs_col_vet(
-    unit: *const SiftColUnitC,
-    sel: *mut SiftColSelC,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { status_out(crate::scan::vet_pg_try(&*unit, &mut *sel), &mut *out, &mut *err) }
-}
+pub use crate::scan::tid_visibility::vet_pg_try as sift_rs_col_vet;
 pub unsafe fn sift_col_unit_bridge_may(unit: &SiftColUnitC, bridge: Option<&SiftTidBridge>) -> bool {
     unsafe {
-        let cu = unit.priv_ptr as *const ColUnitC;
-        (*cu).v.keyed
+        let cu = ColUnit::borrow(unit);
+        cu.v.keyed()
             || bridge.is_some_and(|bridge| {
                 let bridge = core::ptr::from_ref(bridge).cast();
-                !sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge, (*cu).sb).is_null()
+                !sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge, cu.sb).is_null()
             })
     }
 }

@@ -1,18 +1,17 @@
 use super::transaction_hooks::*;
 use crate::abi::bm::SiftMemTrackerC;
-use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_mem_budget, sift_cpg_tomb_find_seg, sift_cpg_xid_state};
+use crate::col::pg_prim::{sift_cpg_mem_budget, sift_cpg_tomb_find_seg, sift_cpg_xid_state};
 use crate::col::track::hear::{
     sift_rs_col_hear_all_ok, sift_rs_col_hear_find, sift_rs_col_hear_plan, sift_rs_col_hear_witness,
 };
 use crate::col::track::swap::{sift_rs_col_hear_apply, sift_rs_col_hear_remove, sift_rs_col_track_trigger_index};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
-use crate::store::ops::CSiftDirSnapshot;
 use crate::store::ops::try_dir_reload;
-use crate::track::{SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, TrackSegInfoC};
+use crate::store::ops::{Directory, try_dir_read};
+use crate::track::{SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr::{self, NonNull};
-use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostF1Log, HostRel, HostSlot, HostSnap, PgBitmapset};
 use sift_host::SiftError;
 
@@ -38,28 +37,8 @@ pub(super) struct DvCutInitC {
     pub(super) cut_leaf: c_int,
     pub(super) cut_att: i16,
     pub(super) cut_name: bool,
-    cut_def_ptr: *const c_void,
+    pub(super) cut_def: Option<core::ptr::NonNull<c_void>>,
 }
-impl DvCutInitC {
-    pub(super) fn cut_def_ptr(&self) -> *const c_void {
-        self.cut_def_ptr
-    }
-}
-
-/// Owned directory snapshot paired with its decoded `TrackSegInfoC` metadata.
-pub(super) struct TrackDirSnap {
-    snap: *mut SiftDirSnapshot,
-    pub(super) partial: bool,
-    pub(super) segs: Vec<TrackSegInfoC>,
-}
-impl Drop for TrackDirSnap {
-    fn drop(&mut self) {
-        if !self.snap.is_null() {
-            unsafe { sift_cpg_dir_free(self.snap) };
-        }
-    }
-}
-
 /// RAII share-lock guard on the tombstone lock page.
 pub(super) struct TombLockGuard<'a>(&'a HostRel);
 impl Drop for TombLockGuard<'_> {
@@ -97,16 +76,13 @@ impl Drop for OpenTableGuard {
 pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
     unsafe {
         let mut tbls = [0u32; 512];
-        let lc = pg::run(|eb| {
-            pg::raw::maint_relation_get_index_list(
-                false,
-                ptr::null_mut(),
-                u64::from(relid),
-                tbls.as_mut_ptr().cast(),
-                tbls.len() as i64,
-                eb,
-            )
-        })?;
+        let lc = pg::maint_relation_get_index_list(
+            false,
+            ptr::null_mut(),
+            u64::from(relid),
+            tbls.as_mut_ptr().cast(),
+            tbls.len() as i64,
+        )?;
         for &tbl in &tbls[..(lc as usize)] {
             let heap =
                 sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(tbl, ACCESS_SHARE_LOCK))?;
@@ -118,16 +94,13 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                     return Ok(());
                 }
                 let mut idx_oids = [0u32; 256];
-                let ilc = pg::run(|eb| {
-                    pg::raw::maint_relation_get_index_list(
-                        true,
-                        heap_r.as_ptr().cast(),
-                        0,
-                        idx_oids.as_mut_ptr().cast(),
-                        idx_oids.len() as i64,
-                        eb,
-                    )
-                })?;
+                let ilc = pg::maint_relation_get_index_list(
+                    true,
+                    heap_r.as_ptr().cast(),
+                    0,
+                    idx_oids.as_mut_ptr().cast(),
+                    idx_oids.len() as i64,
+                )?;
                 for &ioid in &idx_oids[..(ilc as usize)] {
                     let idx_g = trk_index_open(ioid, ROW_EXCLUSIVE_LOCK)?;
                     let idx_r = idx_g.rel();
@@ -151,7 +124,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                             nch = chan;
                             nch.witness = [sift_rs_col_hear_witness(&tr2, 0), sift_rs_col_hear_witness(&tr2, 1)];
                         }
-                        trk_log_set_chan(idx_r, &*log_p, &nch)?;
+                        trk_log_set_chan(idx_r, log_p, &nch)?;
                     }
                 }
                 Ok(())
@@ -171,7 +144,7 @@ pub(super) fn trk_reconcile_remove(index: &HostRel) -> Result<(), SiftError> {
         && chan.flags != 0
     {
         let zero = SiftTombChanC::default();
-        trk_log_set_chan(index, unsafe { &*log_p }, &zero)?;
+        trk_log_set_chan(index, log_p, &zero)?;
     }
     Ok(())
 }
@@ -227,9 +200,7 @@ pub(super) fn trk_snap_check(
         if crate::root::am::ends_rows_impl(heapoid)? {
             return Ok(false);
         }
-        let c = pg::run(|eb| {
-            pg::raw::col_track_made_before(snap.as_ptr(), own, u64::from(indexoid), u64::from(base_xid), eb)
-        })?;
+        let c = pg::col_track_made_before(snap, own, u64::from(indexoid), u64::from(base_xid))?;
         Ok(c != 0 && (own || sift_cpg_xid_state(base_xid) == 1))
     }
 }
@@ -263,7 +234,7 @@ pub(super) fn dv_init(index: &HostRel, old_rel: &HostRel) -> Result<DvCutInitC, 
     unsafe {
         let xid = guard(|| GetCurrentTransactionId())?;
         let cid = trk_stmt_cid()?;
-        let c = pg::run(|eb| pg::raw::relation_info(index.as_ptr().cast(), old_rel.as_ptr().cast(), eb))?;
+        let c = pg::relation_info(index, old_rel)?;
         let wb = sift_cpg_mem_budget(0, 1, 1);
         let flush_at = ((wb / 4).min(4 * 1024 * 1024) / 8).max(64) as u32;
         let mut cut_leaf = c.0 as c_int;
@@ -271,7 +242,15 @@ pub(super) fn dv_init(index: &HostRel, old_rel: &HostRel) -> Result<DvCutInitC, 
         if cut_leaf >= 0 && cut_att == 0 {
             cut_leaf = -1;
         }
-        Ok(DvCutInitC { flush_at, xid, cid, cut_leaf, cut_att, cut_name: c.2, cut_def_ptr: c.1.cast() })
+        Ok(DvCutInitC {
+            flush_at,
+            xid,
+            cid,
+            cut_leaf,
+            cut_att,
+            cut_name: c.2,
+            cut_def: core::ptr::NonNull::new(c.1.cast()),
+        })
     }
 }
 
@@ -279,20 +258,17 @@ pub(super) unsafe fn dv_slot_cut_val(
     slot: &HostSlot,
     upto: i16,
     cut_att: i16,
-    cut_def: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    cut_def: Option<&crate::table::col::api::SiftColDef>,
     cut_name: bool,
 ) -> Result<Option<i64>, SiftError> {
     let c = unsafe {
-        pg::run(|eb| {
-            pg::raw::slot_getsomeattrs(
-                slot.as_ptr().cast(),
-                i64::from(upto),
-                i64::from(cut_att),
-                cut_def.map_or(ptr::null(), |r| r.as_ptr().cast_const().cast()),
-                cut_name,
-                eb,
-            )
-        })?
+        pg::slot_getsomeattrs(
+            slot,
+            i64::from(upto),
+            i64::from(cut_att),
+            cut_def.map_or(ptr::null(), |r| ptr::from_ref(r).cast()),
+            cut_name,
+        )?
     };
     Ok((!c.0).then_some(c.1))
 }
@@ -304,20 +280,23 @@ pub(super) fn dv_dir_read(
     has_null: bool,
     lo: i64,
     hi: i64,
-) -> Result<TrackDirSnap, SiftError> {
-    unsafe {
-        let snap = pg::run(|eb| {
-            pg::raw::col_key_range_by(i64::from(cut_leaf), has_val, has_null, lo, hi, index.as_ptr().cast(), eb)
-        })?;
-        let mut guard =
-            TrackDirSnap { snap: snap.cast(), partial: (*snap.cast::<CSiftDirSnapshot>()).partial, segs: Vec::new() };
-        let slice = crate::store::ops::column_entries(&*snap.cast());
-        guard.segs.reserve(slice.len());
-        for e in slice {
-            guard.segs.push(TrackSegInfoC::from_entry(e));
-        }
-        Ok(guard)
+) -> Result<Directory, SiftError> {
+    if cut_leaf < 0 || !(has_val || has_null) {
+        return Directory::read(index);
     }
+    let (range, bounded) = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let (cuts, _) = crate::store::host::col_rel_key_info(index);
+            crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
+                (leaf == cut_leaf).then_some((
+                    if has_val { lo } else { i64::MIN },
+                    if has_val && !has_null { hi } else { i64::MAX },
+                    !has_val,
+                ))
+            })
+        })?
+    };
+    try_dir_read(index, true, bounded.then_some(&range))
 }
 
 pub(super) fn dv_append_many(index: &HostRel, log: &HostF1Log, ents: &[SiftTombC]) -> Result<(), SiftError> {
@@ -346,10 +325,6 @@ pub(super) fn dv_stamp_format(index: &HostRel, log: &HostF1Log, fmt: u8) -> Resu
     }
 }
 
-pub(super) fn dv_addr_idx_make(keys: &[u64], mcxt: McxtRef<'_>) -> Result<*mut c_void, SiftError> {
-    unsafe { pg::maint_memory_context_switch_to(mcxt.as_ptr(), keys.as_ptr().cast(), keys.len() as u64) }
-}
-
 pub(super) fn dv_mem_begin(mcxt: McxtRef<'_>) -> Result<SiftMemTrackerC, SiftError> {
     let mut mt = SiftMemTrackerC::default();
     pg_mem_init_sub(&mut mt, c"col_dead_keys", mcxt, unsafe { sift_cpg_mem_budget(0, 1, 1) })?;
@@ -361,11 +336,11 @@ pub(super) fn dv_mem_check(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
 }
 
 pub(super) fn dv_test_phase_wait() -> Result<(), SiftError> {
-    unsafe { pg::run(|eb| pg::raw::delete_wait(eb)) }
+    unsafe { pg::delete_wait() }
 }
 
 pub(super) fn rows_register_hooks() -> Result<(), SiftError> {
-    unsafe { pg::run(|eb| pg::raw::rowmemo_reset(eb)) }
+    unsafe { pg::rowmemo_reset() }
 }
 
 pub(super) fn rows_test_no_track() -> bool {
@@ -379,7 +354,7 @@ pub(super) fn rows_test_no_supersede() -> bool {
 pub(super) fn rows_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {
     unsafe {
         let idx = sift_rs_col_track_trigger_index(tg_oid)?;
-        let c = pg::run(|eb| pg::raw::track_hash(u64::from(idx), eb))?;
+        let c = pg::track_hash(u64::from(idx))?;
         Ok((idx, [c.1 as u32, c.2 as u32], c.0 != 0))
     }
 }
@@ -393,7 +368,7 @@ pub(super) fn rows_index_live(indexoid: u32) -> Result<bool, SiftError> {
 }
 
 pub(super) fn rows_quarantine_skips(index: &HostRel) -> bool {
-    unsafe { pg::quarantine_skips(index.as_ptr().cast()) != 0 }
+    unsafe { pg::quarantine_skips(index) != 0 }
 }
 
 pub(super) fn rows_finish_row_trigger(
@@ -406,18 +381,8 @@ pub(super) fn rows_finish_row_trigger(
     off: u16,
 ) -> Result<(), SiftError> {
     let tup_p = tg_tuple.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut());
-    unsafe {
-        pg::item_pointer_set(
-            index.as_ptr().cast(),
-            tg_rel.as_ptr().cast(),
-            hot,
-            u64::from(blk),
-            u64::from(off),
-            trig_is_heap_only,
-            tup_p.cast(),
-        )
-    }
-    .map(|_| ())
+    unsafe { pg::item_pointer_set(index, tg_rel, hot, u64::from(blk), u64::from(off), trig_is_heap_only, tup_p.cast()) }
+        .map(|_| ())
 }
 
 pub(super) fn rows_stmt_superseded(
@@ -428,15 +393,7 @@ pub(super) fn rows_stmt_superseded(
     fired_by_update: bool,
 ) -> Result<bool, SiftError> {
     let ucols_p = updatedcols.map_or(ptr::null_mut(), PgBitmapset::as_ptr);
-    let c = unsafe {
-        pg::col_row_key_attno(
-            index.as_ptr().cast(),
-            heap.as_ptr().cast(),
-            old_rel.as_ptr().cast(),
-            ucols_p.cast(),
-            fired_by_update,
-        )?
-    };
+    let c = unsafe { pg::col_row_key_attno(index, heap, old_rel, ucols_p.cast(), fired_by_update)? };
     Ok(c != 0)
 }
 

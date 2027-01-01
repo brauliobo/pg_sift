@@ -3,6 +3,15 @@
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::pg_consts::SIFT_LANES;
 
+/// The open write buffer of an index, as a writer keeps it.
+#[derive(Debug, Default)]
+pub struct OpenLanes {
+    pub generation: u64,
+    pub header_blk: u32,
+    pub format: u16,
+    pub tails: [u32; SIFT_LANES],
+}
+
 /// Where a reader is in the lanes of a write buffer, one lane after the other.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

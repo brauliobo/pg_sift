@@ -2,10 +2,9 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::core::SIFT_COLZ_OVERFLOW;
-use crate::guard::opt_slice;
 use crate::pagg::read::{decode_dim, element_range};
 use crate::pagg::rollup_read::{rollup_dim, sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need};
-use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
+use crate::pagg::types::{DecodedRollup, SiftCAggC, SiftCHistDimC, SiftCRollupNeedC};
 use crate::root::c_logic_exports::{sift_rs_col_hist_subtract, sift_rs_col_rollup_subtract};
 use crate::scan::unit::seg::{sift_col_unit_stored, sift_col_unit_super, sift_rs_col_unit_allvisible};
 use crate::scan::unit::sift_col_unit_net_dead;
@@ -56,12 +55,12 @@ fn x_cube(seg: Segment<'_>, u: u32) -> Result<Option<(c_int, Blob<'_>)>, SiftErr
     let end = blob.len();
     Ok(Some((v as i32, blob.into_range(used..end))))
 }
-unsafe fn x_rollup(
+unsafe fn x_rollup<'a>(
     seg: Segment<'_>,
     u: u32,
     list: c_int,
-    mcxt: &HostMemCtx,
-    x: &mut SiftCRollupC,
+    mcxt: &'a HostMemCtx,
+    x: &mut DecodedRollup<'a>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let cubes = seg_checked(seg, |seg| unit_xecube(seg, u))?;
@@ -103,7 +102,7 @@ unsafe fn hist_except(
             let found = decode_dim_or_corrupt(seg, u, &blob, mcxt, dim, need, &mut x)?;
             return Ok(found > 0 && sift_rs_col_hist_subtract(h, &x));
         }
-        let mut r: SiftCRollupC = FromZeros::new_zeroed();
+        let mut r: DecodedRollup<'_> = Default::default();
         let parent = c_int::from(cols[dim as usize].parent);
         if !x_rollup(seg, u, parent, mcxt, &mut r)? {
             return Ok(false);
@@ -139,7 +138,7 @@ unsafe fn seg_hist(
         if list < 0 {
             return Ok(decode_dim_or_corrupt(seg, u, &blob, mcxt, dim, need, out)? > 0);
         }
-        let mut r: SiftCRollupC = FromZeros::new_zeroed();
+        let mut r: DecodedRollup<'_> = Default::default();
         if !sift_cpagg_rollup_decode(Some(F1SchemaView::from_ref(schema)), &blob, mcxt, &mut r) {
             return Err(corrupt_cube(seg, u));
         }
@@ -331,12 +330,12 @@ unsafe fn attach_seg_dict_view(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_unit_rollup(
+pub unsafe fn sift_rs_col_unit_rollup<'a>(
     unit: &SiftColUnitC,
     list: c_int,
-    mcxt: &HostMemCtx,
+    mcxt: &'a HostMemCtx,
     need: Option<&SiftCRollupNeedC>,
-    r: &mut SiftCRollupC,
+    r: &mut DecodedRollup<'a>,
     dicts: &mut [SiftColDictC],
     out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -361,12 +360,12 @@ pub unsafe fn sift_rs_col_unit_rollup(
         {
             return Err(corrupt_cube(seg, u));
         }
-        let rows: u64 = opt_slice(r.count, r.ntuples as usize).iter().map(|&c| u64::from(c)).sum();
+        let rows: u64 = r.count.iter().map(|&c| u64::from(c)).sum();
         if list < 0 && rows != u64::from(unit.nrows - net_dead) {
             return Err(corrupt_cube(seg, u));
         }
         if unit.except >= 0 {
-            let mut x: SiftCRollupC = FromZeros::new_zeroed();
+            let mut x: DecodedRollup<'_> = Default::default();
             if !(x_rollup(seg, u, list, mcxt, &mut x)? && sift_rs_col_rollup_subtract(r, &x)) {
                 *out = false;
                 return Ok(());

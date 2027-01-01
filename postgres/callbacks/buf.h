@@ -166,7 +166,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_conn_is_consumer_edge ((bool (*)(const struct SiftDependEdge *e, Oid parent_heap)) sift_vtbl_f1_conn[11])
 #define sift_conn_probe_begin_on ((SiftConnProbe * (*)(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap)) sift_vtbl_f1_conn[26])
 #define sift_conn_probe_close ((void (*)(SiftConnProbeScan *s)) sift_vtbl_f1_conn[27])
-#define sift_conn_probe_open ((void (*)(SiftConnProbe *p, SiftConnProbeScan *s)) sift_vtbl_f1_conn[29])
+#define sift_conn_probe_open ((void (*)(SiftConnProbe *p, SiftConnProbeScan *s)) sift_vtbl_f1_conn[22])
 #define sift_conn_relation_oid ((Oid (*)(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok)) sift_vtbl_f1_conn[3])
 #define sift_default_btree_opfamily ((Oid (*)(Oid type)) sift_vtbl_runtime_crt_host[32])
 #define sift_depend ((void (*)(const ObjectAddress *dependent, const ObjectAddress *referenced, DependencyType type)) sift_vtbl_runtime_crt[8])

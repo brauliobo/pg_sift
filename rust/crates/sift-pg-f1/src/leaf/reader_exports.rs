@@ -6,7 +6,7 @@ use crate::leaf::scope_pairs;
 use crate::reader::meta::sift_rs_f1_idx_scope_stats;
 use crate::scan::filter::sift_rs_col_filter;
 use crate::scan::read::ops::sift_rs_col_read;
-use crate::scan::source::ops::{SiftRsColBeginZonesArgs, sift_rs_col_begin_zones, sift_rs_col_rescan};
+use crate::scan::source::ops::sift_rs_col_rescan;
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
 use crate::store_run::prune::f1_source_range_impl;
@@ -107,7 +107,14 @@ pub unsafe extern "C" fn sift_scope_members(
     }
 }
 pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *const SiftColSelC, v: *mut SiftColVecC) {
-    unsafe { pg_global::call(|eb| sift_rs_col_read(u, c, s, v, eb)) };
+    unsafe {
+        pg_global::result(|| {
+            let mut vec = SiftColVecC::default();
+            sift_rs_col_read(&*u, c, s.as_ref(), &mut vec)?;
+            v.write(vec);
+            Ok(())
+        })
+    };
 }
 pub unsafe fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut SiftColSelC) -> bool {
     unsafe { pg_global::result_out(false, |o| sift_rs_col_filter(u, p, s).map(|keep| *o = keep)) }
@@ -117,22 +124,6 @@ pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC
         pg_global::result_out(false, |o| {
             *o = sift_rs_col_rescan(&mut *s)?;
             Ok(())
-        })
-    }
-}
-pub(crate) unsafe fn sift_col_begin(src: &mut crate::abi::src::SiftColSourceC, preds: &[SiftColPredC]) {
-    unsafe {
-        pg_global::call(|err| {
-            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src,
-                preds: preds.as_ptr(),
-                npreds: preds.len() as c_int,
-                zones: ptr::null(),
-                nzones: 0,
-                sb_lo: 0,
-                sb_hi: u32::MAX,
-                err,
-            })
         })
     }
 }

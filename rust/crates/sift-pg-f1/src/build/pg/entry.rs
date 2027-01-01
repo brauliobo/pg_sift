@@ -18,7 +18,7 @@ use crate::keycols::point_auto::{sift_rs_col_auto_gorder, sift_rs_col_auto_point
 use crate::keycols::report::sift_rs_col_auto_keys_report;
 use crate::keycols::sift_rs_col_auto_keys;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{pg_error, rel_meta_info};
+use crate::root::pg_callbacks::pg_error;
 use crate::root::rowkey::{row_key_prepare_impl, sift_col_track_on};
 use crate::root::tomblog::sift_rs_col_log_create;
 use crate::scope::floor_sample::{sift_rs_scope_floor_after_build, sift_rs_scope_precheck};
@@ -29,6 +29,7 @@ use crate::wbuf::batches::cache::sift_cwbuf_batches_forget;
 use crate::wbuf::lookup::sift_cwbuf_lookup_forget;
 use crate::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
 use core::ffi::c_int;
+use sift_pg_base::pg::RelFields;
 
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -52,17 +53,16 @@ impl F1IndexBuild {
         index: &HostRel,
         info: &sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
-        let im = rel_meta_info(index)?;
         let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
         #[cfg(feature = "testing")]
         {
             self.initial_buffers = rh.0;
         }
         let mut eb2 = SiftErrBuf::default();
-        self.heap_only = sift_rs_cwbuf_pending()? == Some(im.oid);
+        self.heap_only = sift_rs_cwbuf_pending()? == Some(index.oid());
         unsafe {
-            sift_cwbuf_discard(im.oid);
-            check_host_st(sift_rs_cwbuf_arena_forget(im.oid, &mut eb2), &eb2)?;
+            sift_cwbuf_discard(index.oid());
+            check_host_st(sift_rs_cwbuf_arena_forget(index.oid(), &mut eb2), &eb2)?;
             sift_cwbuf_batches_forget({
                 let _h: *const sift_abi::HostRel = index.as_ptr();
                 _h.as_ref()

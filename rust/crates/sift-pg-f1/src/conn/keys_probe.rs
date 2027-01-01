@@ -53,14 +53,15 @@ pub(crate) type SeenKeys = HashMap<i64, bool>;
 /// # Safety
 /// `scan` is open on the live probe `probe`; `keys` and `nulls`, when it is not null, have a value for each row of `one`.
 pub(crate) unsafe fn probe_rows(
-    probe: &SiftConnProbeC,
+    probe: &mut SiftConnProbeC,
     scan: &mut SiftConnProbeScanC,
     keys: &[i64],
     nulls: &[u64],
     one: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
-        let seen = &mut *probe.seen.cast::<SeenKeys>();
+        let mut cache = probe.seen;
+        let seen = cache.as_mut();
         for (row, (&key, one)) in keys.iter().zip(one).enumerate() {
             *one = if nulls.get(row / 64).is_some_and(|word| (word >> (row % 64)) & 1 != 0) {
                 false

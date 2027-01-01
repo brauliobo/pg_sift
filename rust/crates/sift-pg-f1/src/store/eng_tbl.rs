@@ -1,8 +1,8 @@
 use crate::store::eng::prelude::*;
 use crate::store::eng::{
-    COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET, CSiftTblSeg, PredKeys, SIFT_SEG_DIRTY, SIFT_STAT_ROWS_DIRTY,
-    SIFT_WRITE_SHARED, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN, STORE_MAINTENANCE_REQUESTS, XST_ABORTED,
-    XST_COMMITTED, XST_NONE, XST_OPEN,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET, SIFT_SEG_DIRTY, SIFT_STAT_ROWS_DIRTY, SIFT_WRITE_SHARED,
+    SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN, STORE_MAINTENANCE_REQUESTS, XST_ABORTED, XST_COMMITTED,
+    XST_NONE, XST_OPEN,
 };
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn, StoreLock};
 use core::ffi::c_void;
@@ -10,40 +10,6 @@ use sift_abi::handles::{SiftCardStatsView, SiftKeyRange, SiftTblRel, SiftTidBrid
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
-pub(crate) fn tbl_seg_load_rs(rel: &sift_abi::HostRel, seg: &mut CSiftTblSeg) -> Result<(), sift_host::SiftError> {
-    seg.npages = 0;
-    unsafe { pg_leaf!(StoreCatalog; n0: 9, p0: rel.as_ptr(), p1: ptr::from_mut(seg), n2: 0).try_call() }
-}
-#[pg_entry(abi = "C", relation = rel, slice(segs, nsegs))]
-pub fn sift_tbl_load_vblock_in(
-    rel: &sift_abi::HostRel,
-    segs: &mut [CSiftTblSeg],
-    vblock: u32,
-    copy: &mut core::mem::MaybeUninit<[u8; SIFT_BLCKSZ]>,
-    gen_out: &mut u64,
-    held: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    *held = false;
-    for seg in segs {
-        let vbase = seg.vbase as u32;
-        if vblock < vbase || vblock >= vbase + seg.vcap {
-            continue;
-        }
-        *held = true;
-        let blk = unsafe {
-            pg_leaf!(StoreCatalog; n0: 9, p0: rel.as_ptr(), p1: ptr::from_mut(seg), n2: vblock - vbase).try_run()?.n2
-        };
-        if blk == INVALID_BLOCK_NUMBER {
-            return Ok(false);
-        }
-        let guard =
-            crate::store::host::try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, seg.gen_id)?;
-        copy.write(*guard.bytes());
-        *gen_out = seg.gen_id;
-        return Ok(true);
-    }
-    Ok(false)
-}
 #[pg_entry(abi = "C", relation = rel)]
 pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) -> Result<(), sift_host::SiftError> {
     if unsafe { RecoveryInProgress() } || rel_info(rel).is_temp {
@@ -107,7 +73,7 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
         }
         MemoryContextDelete(segcx.cast());
         if res.is_ok() && wrote {
-            res = pg_leaf!(StoreCatalog; n0: 7, p0: rel.as_ptr(), p1: st_rel.as_host()).try_call();
+            res = pg_leaf!(StoreCatalog; n0: 7, p0: rel.as_ptr(), p1: st_rel.as_host().as_ptr()).try_call();
         }
         sift_dir_free(snap);
         res
@@ -115,12 +81,12 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
 }
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
 pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *mut c_void) {
-    let mut spec = [0u8; 4096];
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            pg_leaf!(StoreColumn; n0: 17, p0: index, p1: spec.as_mut_ptr()).try_call()
+            let spec = crate::engine::pg::pagg_rc::index_preagg(&*index)?;
+            sift_src_preagg_spec(&spec, &mut *pa.cast());
+            Ok(())
         });
-        sift_src_preagg_spec(&*spec.as_ptr().cast(), &mut *pa.cast());
     }
 }
 pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> c_int {
@@ -130,7 +96,7 @@ pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> 
         if !qa.b0 {
             return -1;
         }
-        crate::store::host::col_rel_key_info(&*index)[0]
+        crate::store::host::col_rel_key_info(&*index).0[0]
     }
 }
 fn with_open_card_idx<T>(
@@ -225,113 +191,65 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
         });
     }
 }
-pub(crate) unsafe extern "C" fn pred_keys_cb(
-    leaf: c_int,
-    arg: *const c_void,
-    lo: *mut i64,
-    hi: *mut i64,
-    null_out: *mut bool,
-) -> bool {
-    unsafe {
-        let pk = &*(arg.cast::<PredKeys>());
-        let mut r = ptr::null_mut();
-        pg_rs_call(pk.index, |eb| {
-            let mut a = pg_leaf!(StoreCatalog; n0: 19, p0: pk.index);
-            let st = a.call(eb);
-            if st.is_ok() {
-                r = a.p1;
-            }
-            st
-        });
-        let mut ca = pg_leaf!(InspectRuntime; n0: 18, p0: r);
-        ca.read();
-        let def = ca.p2.cast::<u8>().add(leaf as usize * ca.i1 as usize);
-        *lo = i64::MIN;
-        *hi = i64::MAX;
-        *null_out = false;
-        let mut found = false;
-        let pred_sz = size_of::<crate::core::ctest::SiftColPredC>();
-        for i in 0..pk.npreds.max(0) as usize {
-            let p = pk.preds.add(i * pred_sz).cast::<crate::core::ctest::SiftColPredC>();
-            if (*p).col != leaf {
-                continue;
-            }
-            let mut t = SiftCTestC::default();
-            sift_ctest_make(def.cast(), ptr::null_mut(), p, &mut t);
-            if t.kind == COL_TEST_RANGE || t.kind == COL_TEST_SET {
-                *lo = (*lo).max(t.lo);
-                *hi = (*hi).min(t.hi);
-                found = true;
-            } else if t.kind == COL_TEST_IS_NULL {
-                *null_out = true;
-                found = true;
-            }
-        }
-        found
-    }
-}
-pub unsafe extern "C" fn sift_col_key_range_by(
-    index: *mut sift_abi::HostRel,
-    leaf_keys: unsafe extern "C" fn(c_int, *const c_void, *mut i64, *mut i64, *mut bool) -> bool,
-    arg: *const c_void,
-    out: *mut c_void,
-) -> bool {
-    let keys = crate::store::host::col_rel_key_info(unsafe { &*index });
-    unsafe {
-        if out.is_null() {
-            return false;
-        }
-        let (range, bounded) = sift_rs_f1_key_range_build(keys, |leaf| {
-            let (mut lo, mut hi, mut null) = (i64::MIN, i64::MAX, false);
-            leaf_keys(leaf, arg, &mut lo, &mut hi, &mut null).then_some((lo, hi, null))
-        });
-        out.cast::<crate::core::misc_state::SiftKeyRangeC>().write(range);
-        bounded
-    }
-}
 pub unsafe extern "C" fn sift_col_key_range(
     index: *mut sift_abi::HostRel,
     preds: *const u8,
     npreds: c_int,
     out: *mut SiftKeyRange,
 ) -> bool {
-    let pk = PredKeys { index, preds, npreds };
-    unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out.cast()) }
-}
-pub unsafe fn sift_f1_src_bridge_begin(s: &mut SiftF1SrcC<'_>, bridge: Option<&SiftTidBridge>) {
-    s.set_bridge(bridge);
-    if bridge.is_some() && s.r#in.is_table {
-        unsafe {
-            pg_global::call(|eb| {
-                let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap);
-                let st = a.call(eb);
-                if st.is_ok() {
-                    s.set_hot(sift_pg_base::pg::borrow::PgRef::from_raw(a.p1.cast()));
+    if out.is_null() {
+        return false;
+    }
+    unsafe {
+        let preds =
+            sift_pg_base::guard::opt_slice(preds.cast::<crate::core::ctest::SiftColPredC>(), npreds.max(0) as usize);
+        let (keys, columns) = crate::store::host::col_rel_key_info(&*index);
+        let (range, bounded) = sift_rs_f1_key_range_build(keys, |leaf| {
+            let def = &columns[leaf as usize];
+            let (mut lo, mut hi, mut null_out) = (i64::MIN, i64::MAX, false);
+            let mut found = false;
+            for p in preds.iter().filter(|p| p.col == leaf) {
+                let mut t = SiftCTestC::default();
+                sift_ctest_make(def, ptr::null_mut(), p, &mut t);
+                if t.kind == COL_TEST_RANGE || t.kind == COL_TEST_SET {
+                    lo = lo.max(t.lo);
+                    hi = hi.min(t.hi);
+                    found = true;
+                } else if t.kind == COL_TEST_IS_NULL {
+                    null_out = true;
+                    found = true;
                 }
-                st
-            });
+            }
+            found.then_some((lo, hi, null_out))
+        });
+        out.cast::<sift_abi::range::SiftKeyRange>().write(range);
+        bounded
+    }
+}
+pub(crate) unsafe fn sift_f1_src_bridge_begin<'a>(
+    s: &mut SiftF1SrcC<'a>,
+    bridge: Option<&'a SiftTidBridge>,
+) -> Result<(), sift_host::SiftError> {
+    s.set_bridge(bridge);
+    let hot = if bridge.is_some() && s.r#in.is_table {
+        unsafe {
+            let a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap).try_run()?;
+            sift_pg_base::pg::borrow::PgRef::from_raw(a.p1.cast())
         }
     } else {
-        s.set_hot(None);
-    }
+        None
+    };
+    s.set_hot(hot);
+    Ok(())
 }
-pub unsafe fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC<'_>) -> bool {
-    let mut ok = true;
-    unsafe {
-        pg_global::call(|eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 16, p0: ptr::from_mut(s));
-            let st = a.call(eb);
-            if st.is_ok() {
-                ok = a.b0;
-            }
-            st
-        });
-        if !ok {
-            s.units_search += 1;
-        }
+pub(crate) fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
+    let ok = unsafe { pg_leaf!(StoreColumn; n0: 16, p0: ptr::from_mut(s)).try_run()?.b0 };
+    if !ok {
+        s.units_search += 1;
     }
-    ok
+    Ok(ok)
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_cost_cb(id: u32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, flag: bool) -> f64 {
     match id {
         0 => sift_rs_f1_tbl_window_distinct(a, b, flag),

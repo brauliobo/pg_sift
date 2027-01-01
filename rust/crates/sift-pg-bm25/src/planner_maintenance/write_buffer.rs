@@ -36,7 +36,7 @@ use crate::index_access::ranges_exec::check_st;
 use crate::index_access::unique::{Prober, release_key};
 use crate::index_access::{pack_tid, with_current};
 use crate::pg::server::sift_page_edit_end;
-use crate::planner_maintenance::exports::{bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, sift_wbuf_has_docs};
+use crate::planner_maintenance::exports::{bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb};
 use crate::planner_maintenance::pg_syms::{
     GetCurrentSubTransactionId, pg_try, sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote,
 };
@@ -46,8 +46,7 @@ use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 use crate::posting_tf_api::sift_post_group_tf;
 use crate::seg_abi::CItemPointerData;
 use crate::text_index::TextIndex;
-
-pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
+pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail};
 use sift_pg_base::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_NO};
 use sift_pg_base::pg::McxtRef;
@@ -71,39 +70,29 @@ pub(super) fn seal_lane(
     pages: u32,
     force: bool,
 ) -> Result<u64, SiftError> {
-    let (has_docs, sealed) = ((sift_wbuf_has_docs as *const u8).cast(), ptr::from_mut(sealed).cast());
-    // SAFETY: the index is open, and the function describes the buffer in `sealed`.
-    pg_try(|| unsafe { sift_lane_seal_ex(index.as_ptr(), force, hdr_size(format), format, 0, pages, has_docs, sealed) })
+    let entry = sift_lane_seal_ex(index, force, hdr_size(format), format, 0, pages, &|act| {
+        super::wread::wbuf_has_docs(index, &(*act).into())
+    })?;
+    if entry.generation != 0 {
+        *sealed = entry.into();
+    }
+    Ok(entry.generation)
 }
 #[cfg(feature = "testing")]
 pub(super) fn rotate_lane(index: &TextIndex, sealed: &mut SiftSegEntry, format: u16) -> Result<u64, SiftError> {
-    let sealed = ptr::from_mut(sealed).cast::<sift_pg_base::abi::engine::CSiftSegEntry>();
-    // SAFETY: as in `seal_lane`.
-    pg_try(|| unsafe { crate::bm25::sift_lane_rotate_ex(index, hdr_size(format), format, 0, &mut *sealed) })
+    let entry = crate::bm25::sift_lane_rotate_ex(index, hdr_size(format), format, 0)?;
+    if entry.generation != 0 {
+        *sealed = entry.into();
+    }
+    Ok(entry.generation)
 }
 pub(super) fn open_lane(
     index: &TextIndex,
-    tail: &mut [u32; SIFT_LANES],
-    block: u64,
-    size: u64,
-    format: u64,
-) -> Result<OpenLane, SiftError> {
-    pg_try(|| unsafe {
-        let (mut g, mut h, mut rf) = (0u64, u32::MAX, 0u16);
-        sift_lane_refresh(
-            index.as_ptr(),
-            block as u32,
-            c"analyzer options".as_ptr(),
-            size as usize,
-            format as u16,
-            0,
-            (sift_maint_make_room as *const u8).cast(),
-            &mut g,
-            &mut h,
-            &mut rf,
-            tail.as_mut_ptr().cast(),
-        );
-        OpenLane { generation: g, header: u64::from(h), format: u64::from(rf) }
+    hash: u32,
+    format: u16,
+) -> Result<sift_f1_store::lane::OpenLanes, SiftError> {
+    sift_lane_refresh(index, hash, "analyzer options", hdr_size(format), format, 0, &|| {
+        pg_try(|| unsafe { sift_maint_make_room(index.as_ptr()) })
     })
 }
 pub(super) fn lock_tail(

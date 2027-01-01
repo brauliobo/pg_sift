@@ -64,20 +64,6 @@ impl BlockBitset {
             self.words[b >> 6] |= 1u64 << (b & 63);
         }
     }
-    fn to_pg_bms(&self) -> Result<*mut c_void, SiftError> {
-        let mut bms = core::ptr::null_mut();
-        for (wi, &word) in self.words.iter().enumerate() {
-            let mut w = word;
-            while w != 0 {
-                let bit = w.trailing_zeros();
-                let b = (wi as u32) * 64 + bit;
-                // SAFETY: the set is null or one that PostgreSQL made here.
-                bms = unsafe { crate::crt::host::pg::sift_crt_pg_bms_add(bms, u64::from(b))? };
-                w &= w - 1;
-            }
-        }
-        Ok(bms.cast())
-    }
 }
 struct BlockMap<'a> {
     index: &'a HostRel,
@@ -238,72 +224,29 @@ pub(crate) unsafe fn sift_rs_r3_store_extent_map(
         }
     }
 }
-pub unsafe fn sift_rs_r3_store_segment_blocks_since(
+pub fn sift_rs_r3_store_segment_blocks_since(
     index: &HostRel,
-    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
-    before: *const c_void,
-    out_bms: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let index = &*index;
-        let hwm = match sift_r3_host_verify_hwm(index) {
-            Ok(v) => v,
-            Err(e) => return write_error(err, &e),
-        };
-        let (before, now) = (snap_info(&*before.cast()), snap_info(&*snap));
-        let listed: HashSet<u64> = before.segs.iter().map(|s| s.gen_id).collect();
-        let mut m = BlockMap {
-            index,
-            hwm,
-            set: BlockBitset::new(),
-            visit: ExtentVisit { f: None, arg: core::ptr::null_mut() },
-            pending: false,
-            err: None,
-        };
-        for s in now.segs {
-            if !listed.contains(&s.gen_id) {
-                let res = if s.kind == SIFT_SEG_IMMUTABLE { mark_immutable(&mut m, s) } else { mark_wbuf(&mut m, s) };
-                if let Err(e) = res {
-                    return write_error(err, &e);
-                }
-            }
-        }
-        match m.set.to_pg_bms() {
-            Ok(bms) => {
-                *out_bms = bms;
-                SiftStatus::Ok
-            }
-            Err(e) => write_error(err, &e),
+    snap: &crate::f1::store::ops::Directory,
+    before: &HashSet<u64>,
+) -> Result<Vec<u64>, SiftError> {
+    let mut m = BlockMap {
+        index,
+        hwm: sift_r3_host_verify_hwm(index)?,
+        set: BlockBitset::new(),
+        visit: ExtentVisit { f: None, arg: core::ptr::null_mut() },
+        pending: false,
+        err: None,
+    };
+    for s in snap_info(snap.header()).segs {
+        if !before.contains(&s.gen_id) {
+            if s.kind == SIFT_SEG_IMMUTABLE { mark_immutable(&mut m, s)? } else { mark_wbuf(&mut m, s)? }
         }
     }
+    Ok(m.set.words)
 }
-pub unsafe fn sift_rs_r3_store_orphans(
-    index: &HostRel,
-    seen: *mut *mut c_void,
-    out_bms: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let index = &*index;
-        match orphans(index) {
-            Ok((view, set)) => match set.to_pg_bms() {
-                Ok(bms) => {
-                    let any = set.words.iter().any(|&w| w != 0);
-                    if !seen.is_null() {
-                        *seen = if any { view.into_raw().cast() } else { core::ptr::null_mut() };
-                    }
-                    *out_bms = bms;
-                    SiftStatus::Ok
-                }
-                Err(e) => write_error(err, &e),
-            },
-            Err(e) => write_error(err, &e),
-        }
-    }
-}
+use crate::f1::store::inspect::OrphanBlocks;
 /// The blocks that no segment, directory or free list names and that no writer is filling.
-fn orphans(index: &HostRel) -> Result<(DirView<'_>, BlockBitset), SiftError> {
+pub fn sift_rs_r3_store_orphans(index: &HostRel) -> Result<Option<OrphanBlocks>, SiftError> {
     let view = DirView::copy(index)?;
     let mut set = BlockBitset::new();
     {
@@ -328,35 +271,8 @@ fn orphans(index: &HostRel) -> Result<(DirView<'_>, BlockBitset), SiftError> {
             }
         }
     }
-    Ok((view, set))
-}
-pub unsafe fn sift_rs_r3_store_block_extents(
-    set: *const c_void,
-    out_n: *mut i32,
-    out_ext: *mut *mut CExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut exts: Vec<CExtent> = Vec::new();
-        for x in sift_pg_base::pg::ast::bms_iter(set.cast()) {
-            let blk = x as u32;
-            if let Some(last) = exts.last_mut()
-                && last.start + last.nblocks == blk
-            {
-                last.nblocks += 1;
-                continue;
-            }
-            exts.push(CExtent { start: blk, nblocks: 1 });
-        }
-        match palloc_extents(&exts, 1) {
-            Ok(copy) => {
-                *out_n = exts.len() as i32;
-                *out_ext = copy;
-                SiftStatus::Ok
-            }
-            Err(e) => write_error(err, &e),
-        }
-    }
+    Ok((!set.words.is_empty())
+        .then(|| OrphanBlocks { generations: view.info().segs.iter().map(|s| s.gen_id).collect(), words: set.words }))
 }
 pub(crate) unsafe fn sift_rs_r3_store_verify(index: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {

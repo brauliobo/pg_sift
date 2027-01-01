@@ -8,17 +8,15 @@ use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::SiftCHistDimC;
 use crate::pagg::unit::{sift_rs_pagg_seg_hist, sift_rs_pagg_unit_preagg_ok};
 use crate::scan::source::ops::{
-    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, sift_rs_col_begin_zones, sift_rs_col_check_access, sift_rs_col_close,
-    sift_rs_col_next, sift_rs_col_open,
+    sift_rs_col_begin_zones, sift_rs_col_check_access, sift_rs_col_close, sift_rs_col_next, sift_rs_col_open,
 };
 use crate::scan::unit::seg::sift_col_unit_stored;
-use crate::seg::dict::cseg_dict;
+use crate::seg::dict_exports::with_entry;
 use crate::seg::pagg::unit_agg;
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
 use core::ffi::c_int;
 use core::ptr;
-use core::ptr::NonNull;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -33,7 +31,7 @@ pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::common::put_row;
 use crate::engine::pg::pagg_rc::{key_text, preagg_schema, sift_cpg_pagg_attname, w128_numeric};
 fn next_unit(src: &mut crate::abi::src::SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
-    host_out(false, |output, err| unsafe { sift_rs_col_next(ptr::from_mut(src).cast(), unit, output, err) })
+    unsafe { sift_rs_col_next(src, unit) }
 }
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: Rows<'_>,
@@ -112,25 +110,15 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             };
             let mut hd: SiftCHistDimC = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut ok = false;
-            sift_rs_pagg_seg_hist(
-                crate::seg::segment::Segment::from_ref(seg),
-                u,
-                dim,
-                &*mcxt.as_ptr(),
-                &mut hd,
-                &mut ok,
-            )?;
+            let seg = Segment::from_ref(seg);
+            sift_rs_pagg_seg_hist(seg, u, dim, &*mcxt.as_ptr(), &mut hd, &mut ok)?;
             if !ok {
                 continue;
             }
             let slot = if meas >= 0 { sift_cpagg_meas_slot(&hd, meas) } else { -1 };
             let mut exact = false;
             sift_rs_pagg_unit_preagg_ok(&unit, &mut exact)?;
-            let seg_gen = (&*seg).entry.seg_gen as usize;
-            let mut dict = ptr::null_mut();
-            if dd.store == SIFT_COLS_STR {
-                dict = cseg_dict(Segment::from_ref(&*seg), dim)?.map_or(ptr::null_mut(), core::cell::Cell::as_ptr);
-            }
+            let seg_gen = seg.entry.seg_gen as usize;
             let ng = hd.ngroups as usize;
             let keys_sl = opt_slice(hd.key, ng);
             let counts_sl = opt_slice(hd.count, ng);
@@ -145,12 +133,10 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                 if !is_null_group {
                     let kg = keys_sl[g];
                     if dd.store == SIFT_COLS_STR {
-                        let dr = &*dict;
-                        let cu = kg as u32 as usize;
-                        let offs = opt_slice(dr.off, (dr.n as usize) + 1);
-                        let (off0, off1) = (offs[cu], offs[cu + 1]);
-                        let sp = dr.bytes.add(off0 as usize);
-                        v[3] = text_datum_bytes(opt_slice(sp.cast::<u8>(), (off1 - off0) as usize))?;
+                        let code = u32::try_from(kg).map_err(|_| {
+                            crate::seg::seg_corrupt(format!("Invalid histogram code {kg} for leaf {dim}."))
+                        })?;
+                        v[3] = with_entry(seg, dim, code, text_datum_bytes)??;
                     } else {
                         v[3] = key_text(index, dd, kg)?;
                     }
@@ -219,38 +205,15 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
             let Some(sc) = preagg_schema(index)? else {
                 return host_result!(sift_rs_col_check_access(&*heap, 0));
             };
-            let snap = active_snapshot()?.map_or(ptr::null_mut(), NonNull::as_ptr);
+            let snap = active_snapshot()?.ok_or_else(|| SiftError::invariant("column scan requires a snapshot"))?;
             let mcxt = sift_cpg_mcxt_current();
-            let src = host_out(ptr::null_mut(), |output, err| {
-                sift_rs_col_open(SiftRsColOpenArgs {
-                    heap: &*heap,
-                    index,
-                    snapshot: snap.cast(),
-                    mcxt,
-                    flags: 0,
-                    view: ptr::null(),
-                    keys: ptr::null(),
-                    out: output,
-                    err,
-                })
-            })?;
+            let src = sift_rs_col_open(&*heap, index, snap.as_ref(), &*mcxt, 0, None, None)?;
             let run = (|| -> Result<(), SiftError> {
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                        src: &mut *src.cast(),
-                        preds: ptr::null(),
-                        npreds: 0,
-                        zones: ptr::null(),
-                        nzones: 0,
-                        sb_lo: 0,
-                        sb_hi: u32::MAX,
-                        err: __err,
-                    })
-                })?;
+                sift_rs_col_begin_zones(src, &[], &[], 0, u32::MAX)?;
                 let n1 = sift_cpg_arg_cstr(fcinfo, 1)?;
                 if !is_hist {
                     let leaf = find_leaf_rs(index, sc, n1.as_bytes(), false)?;
-                    sift_rs_col_unit_aggs_sql(rsi, index, &mut *src.cast(), sc, leaf)
+                    sift_rs_col_unit_aggs_sql(rsi, index, src, sc, leaf)
                 } else {
                     let dim = find_leaf_rs(index, sc, n1.as_bytes(), true)?;
                     let meas = if !fcinfo.args().is_null(2) {
@@ -259,18 +222,10 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
                     } else {
                         -1
                     };
-                    sift_rs_col_unit_hists_sql(
-                        rsi,
-                        index,
-                        &mut *src.cast(),
-                        sift_pg_base::pg::context(mcxt),
-                        sc,
-                        dim,
-                        meas,
-                    )
+                    sift_rs_col_unit_hists_sql(rsi, index, src, sift_pg_base::pg::context(mcxt), sc, dim, meas)
                 }
             })();
-            let cr = host_result!(sift_rs_col_close(src));
+            let cr = host_result!(sift_rs_col_close(core::ptr::from_mut(src).cast()));
             run.and(cr)
         })();
         table_close(heap, ACCESS_SHARE_I);

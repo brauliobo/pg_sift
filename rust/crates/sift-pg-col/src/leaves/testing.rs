@@ -4,7 +4,6 @@ unsafe extern "C" {
     pub fn visibilitymap_get_status(rel: *mut sift_abi::HostRel, heap_blk: u32, vmbuf: *mut c_int) -> u8;
     pub fn sift_cm_test_wait(i1: i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_clear_floor(idx: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_connect(ch: Handle, heap: Handle, pa: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_damage_switch(u0: u64, raw: Handle, p3: Handle, idx: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_dir_parts(
         p0: Handle,

@@ -225,11 +225,11 @@ pub(super) fn lock_open_tail(index: &TextIndex, h: &mut WbufHint) -> Result<Lock
             // SAFETY: the caller holds the index open.
             let cfg = unsafe { index_analyzer_config(index) }?;
             let fmt = new_format(index)?;
-            let r =
-                write_buffer::open_lane(index, &mut h.tail, u64::from(cfg.hash), hdr_size(fmt) as u64, u64::from(fmt))?;
+            let r = write_buffer::open_lane(index, cfg.hash, fmt)?;
             h.seg_gen = r.generation;
-            h.hdr = r.header as u32;
-            h.format = r.format as u16;
+            h.hdr = r.header_blk;
+            h.format = r.format;
+            h.tail = r.tails;
         }
         let r = write_buffer::lock_tail(index, &mut h.tail, h.seg_gen)?;
         if r.buffer != 0 {

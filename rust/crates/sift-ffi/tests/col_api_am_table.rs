@@ -35,7 +35,7 @@ use sift_pg_table::col::ktab::{
 use sift_pg_table::col::live::{SiftSegEntryC, dir_clear_order_rs};
 use sift_pg_table::col::point::{sift_cpoint_hash, sift_cpoint_syntax};
 use sift_pg_table::col::runs::{
-    SiftCPaggColC, sift_crun_build, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_syntax,
+    PaggColumn, sift_crun_build, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_syntax,
 };
 use sift_pg_table::col::setsum::{sift_cset_build, sift_cset_keys_syntax, sift_cset_leaf_ok, sift_cset_pres_leaf_ok};
 use sift_pg_table::col::setsum_query::{matches_keys, open_set, sift_cset_may_hold};
@@ -435,17 +435,8 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     def.attno = 1;
     def.col_type = SIFT_COLT_INT4;
     let rkeys = [30i64, 10, 20, 10];
-    let rcol = SiftCPaggColC {
-        key: rkeys.as_ptr(),
-        nulls: ptr::null(),
-        ovf: ptr::null(),
-        n: 4,
-        ready: true,
-        ranged: false,
-        lo: 0,
-        hi: 0,
-    };
-    let run_blob = unsafe { sift_crun_build(&def, &rcol, &[]) }.unwrap();
+    let rcol = PaggColumn { keys: &rkeys, nulls: None, ovf: None, n: 4, ready: true, ranged: false, lo: 0, hi: 0 };
+    let run_blob = sift_crun_build(&def, &rcol, &[]).unwrap();
     let run = sift_crun_head(&run_blob, run_blob.len() as u32, 4).unwrap();
     let mut ords = [0u32; 4];
     assert!(sift_crun_entries(&run, &run_blob[16..], 0, &mut ords));
@@ -453,7 +444,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     assert!(sift_crun_entries(&run, &run_blob[16..], 1, &mut ords[..2]));
     assert_eq!(ords[..2], [3, 2]);
     assert!(!sift_crun_entries(&run, &run_blob[16..18], 1, &mut ords[..2]));
-    assert!(unsafe { sift_crun_matches(&def, &rcol, &[], &run_blob) });
+    assert!(sift_crun_matches(&def, &rcol, &[], &run_blob));
     // SAFETY: valid syntax string.
     assert!(unsafe { sift_crun_syntax(c"a, b".as_ptr()) }.is_null());
 
@@ -571,10 +562,10 @@ fn key_table_growth_error() {
     let defs = [integer_key()];
     let mut eb = SiftErrBuf::default();
     let keys: Vec<i64> = (0..257).collect();
-    let col = SiftCPaggColC {
-        key: keys.as_ptr(),
-        nulls: ptr::null(),
-        ovf: ptr::null(),
+    let col = PaggColumn {
+        keys: &keys,
+        nulls: None,
+        ovf: None,
         n: keys.len() as u32,
         ready: true,
         ranged: false,
@@ -591,7 +582,7 @@ fn key_table_growth_error() {
             FAIL_REALLOC.set(failure);
             let error = sift_ktab_add(kt, &[col], col.n).unwrap_err();
             assert_eq!(error.status(), SiftStatus::ErrOom);
-            let last = SiftCPaggColC { key: keys[256..].as_ptr(), n: 1, ..col };
+            let last = PaggColumn { keys: &keys[256..], n: 1, ..col };
             sift_ktab_add(kt, &[last], 1).unwrap();
             let mut dim = SiftCHistDimC::new_zeroed();
             dim.ngroups = col.n;
@@ -666,4 +657,22 @@ fn result_columns_check_width_before_reading_types() {
     assert!(check_columns([23, 25].into_iter(), &expected, 2, 3).is_ok());
     assert!(check_columns(expected.into_iter(), &expected, 2, 3).is_ok());
     assert!(check_columns([23, 20].into_iter(), &expected, 2, 3).is_err());
+}
+#[test]
+fn summary_masks_stop_at_the_last_row() {
+    let keys: Vec<_> = (0..65i64).collect();
+    let mut kept = Vec::new();
+    for width in [2, 8] {
+        let mut nulls = vec![u64::MAX; width];
+        nulls[0] = 1 << 63;
+        let mut ovf = vec![u64::MAX; width];
+        ovf[0] = 0;
+        ovf[1] = !1;
+        let col =
+            PaggColumn { keys: &keys, n: 65, ready: true, nulls: Some(&nulls), ovf: Some(&ovf), ..Default::default() };
+        assert!(col.has_nulls());
+        assert!(!col.has_ovf());
+        sift_pg_table::col::setsum::sift_cset_keys(&col, &mut kept);
+        assert_eq!(kept, &keys[..63]);
+    }
 }

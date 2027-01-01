@@ -24,19 +24,16 @@ impl<'a> VacOracle<'a> {
     pub(crate) const fn new(st: &'a F1TblRel) -> Self {
         Self { st }
     }
-    pub(crate) fn tomb_log(&self) -> *mut CSiftTombLog {
-        self.st.tomb_ptr()
-    }
-    fn log(&mut self) -> &mut CSiftTombLog {
+    pub(super) fn log(&mut self) -> &mut CSiftTombLog {
         // SAFETY: `self.st` is a live `F1TblRel` with an initialized tombstone log, and the borrow ends before the next lookup.
-        unsafe { &mut *self.st.tomb_ptr() }
+        unsafe { &mut *self.st.tomb.get() }
     }
     pub(crate) fn chain_root(&mut self, key: u64) -> Result<u64, SiftError> {
         self.log().hot_root(key)
     }
     pub(crate) fn walk(&self) -> Result<TombWalk<'a>, SiftError> {
         // SAFETY: `self.st` holds a live initialized tombstone log.
-        unsafe { TombWalk::new(self.st.tomb_ptr().as_mut()) }
+        unsafe { TombWalk::new(self.st.tomb.get().as_mut()) }
     }
 }
 impl F1VacOracle for VacOracle<'_> {

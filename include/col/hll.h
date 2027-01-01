@@ -166,7 +166,6 @@ sift_hll_encode(SiftHll *h, StringInfo out)
 }
 #define sift_hll_check ((bool (*)(const uint8 *blob, uint32 len)) sift_vtbl_core_host[48])
 #define sift_hll_hash_i64 ((uint64 (*)(int64 v)) sift_vtbl_core_host[51])
-#define sift_hll_leaf_ok ((bool (*)(const SiftColSchema *s, const SiftColDef *d)) sift_vtbl_core_host[53])
 #define SIFT_SHRED_MAX_SPEC_BYTES	(64 * 1024)
 #define SIFT_SHRED_MAX_COLS			SIFT_F2_MAX_COLS
 #define SIFT_SHRED_MAX_GROUPS		256

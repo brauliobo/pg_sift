@@ -41,6 +41,10 @@ fn read_group(rel: &HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftEr
     let sums = (0..sbs.len() as u32).map(|u| seg.version_summary(u)).collect::<Result<_, _>>()?;
     Ok(F1VerGroup { gen_id: entry.generation, sbs, sums })
 }
+pub(crate) struct PageState<'a> {
+    pub(super) wbuf: Vec<super::leaf::CSiftTblSeg>,
+    pub(super) versions: SegmentVersions<'a>,
+}
 impl<'a> SegmentVersions<'a> {
     /// The versions of the segments of `dir`, kept in `cxt`.
     pub(crate) fn build(
@@ -48,7 +52,7 @@ impl<'a> SegmentVersions<'a> {
         st: &F1TblRel,
         segs: &[CSiftSegEntry],
         cxt: &'a HostMemCtx,
-    ) -> Result<*mut Self, SiftError> {
+    ) -> Result<Self, SiftError> {
         let current = st.dir_segs_copy();
         let mut groups = Vec::new();
         for entry in segs.iter().filter(|s| is_unfrozen(s)) {
@@ -60,9 +64,7 @@ impl<'a> SegmentVersions<'a> {
         }
         let live: Vec<u64> = segs.iter().chain(&current).map(|s| s.generation).collect();
         gcache_retain_ver_groups(st, &live);
-        let versions = Self { rel, cxt, groups, open: None, unit: None, xmin: Vec::new(), cmin: Vec::new() };
-        // SAFETY: the context drops the value before its memory goes.
-        unsafe { Ok(crate::pg::mcxt::pg_own_box(cxt.as_ptr(), versions)?.0) }
+        Ok(Self { rel, cxt, groups, open: None, unit: None, xmin: Vec::new(), cmin: Vec::new() })
     }
     fn find(&self, sb: u32) -> Option<(usize, u32)> {
         let unit = |g: &VersionGroup| g.units.sbs.binary_search(&sb).ok();

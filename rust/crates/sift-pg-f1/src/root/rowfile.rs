@@ -133,11 +133,11 @@ impl<'c> PackedRowFile<'c> {
         schema: &'c crate::table::col::api::SiftColSchema,
         sink: Sink,
         block: usize,
-    ) -> Result<*mut Self, SiftError> {
+    ) -> Result<&'c mut Self, SiftError> {
         unsafe {
             let file = Self::new(cx, Columns::of(schema), sink, block, false)?;
             let (file, _) = crate::pg::mcxt::pg_own_box(cx.as_ptr(), file)?;
-            Ok(file)
+            file.as_mut().ok_or_else(|| SiftError::invariant("missing packed row file"))
         }
     }
 

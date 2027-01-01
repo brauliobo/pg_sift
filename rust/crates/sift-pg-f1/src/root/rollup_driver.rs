@@ -1,32 +1,23 @@
 use crate::leaf::rollup_callbacks::{
     begin_refresh, finish_refresh, finish_request, open_index_for_rollup, pop_request, read_snapshot,
-    refresh_segment_op, register_rollup, remember_done_req, run_request, unlock_snapshot,
+    refresh_segment_op, register_rollup, remember_done_req, run_request, with_refresh_snapshot,
 };
 use crate::root::c_logic_exports::RollupReqC;
-use crate::root::rollup_orch::{IsDoneFn, sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs};
+use crate::root::rollup_orch::{sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs};
 use core::ffi::{CStr, c_char, c_void};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 fn refresh_segment(index: &HostRel, rgen: u64) -> Result<u64, SiftError> {
-    let s = unsafe { read_snapshot(index, false, true)? };
-    let mut seg_gen = 0u64;
-    let res = (|| -> Result<(), SiftError> {
-        let segs = unsafe { crate::guard::opt_slice(s.segs, s.nsegs.max(0) as usize) };
-        for seg in segs {
-            if seg.seg_gen == rgen && seg.kind == SIFT_SEG_IMMUTABLE {
-                let entry = *seg;
-                seg_gen = unsafe { refresh_segment_op(index, &s, &entry)? };
-                break;
-            }
-        }
-        Ok(())
-    })();
-    let unl = unsafe { unlock_snapshot(index, s) };
-    res?;
-    unl?;
-    Ok(seg_gen)
+    with_refresh_snapshot(index, |s| {
+        s.dir
+            .columns()
+            .iter()
+            .find(|seg| seg.seg_gen == rgen && seg.kind == SIFT_SEG_IMMUTABLE)
+            .map_or(Ok(0), |seg| refresh_segment_op(index, s, seg))
+    })
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_rollup_tx_body(
     req: *const RollupReqC,
     name_slot: *mut *const c_char,
@@ -60,11 +51,12 @@ pub fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
         return Ok(());
     };
     while let Some(req) = pop_request(db, 0)? {
-        let (done, failed, newgen) = unsafe { run_request(&req)? };
-        unsafe { finish_request(&req, !failed && done, if failed { 0 } else { newgen })? };
+        let (done, failed, newgen) = run_request(&req)?;
+        finish_request(&req, !failed && done, if failed { 0 } else { newgen })?;
     }
     Ok(())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
     index_oid: u32,
     out_n: *mut i32,
@@ -88,27 +80,19 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
         })
     }
 }
-pub unsafe fn sift_rs_col_f1_refresh(
-    index_oid: u32,
-    limit: i32,
-    is_done_fn: IsDoneFn,
-    done_out: &mut i32,
-    left_out: &mut i32,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_col_f1_refresh(index_oid: u32, limit: i32) -> Result<(i32, i32), SiftError> {
     unsafe {
         let (index, _, hash, relid) = open_index_for_rollup(c"sift.col_refresh()", index_oid, Some(limit))?;
-        let s = read_snapshot(&index, false, false)?;
-        let segs = crate::guard::opt_slice(s.segs, s.nsegs.max(0) as usize);
-        let st_res = sift_rs_col_rollup_stale_segs(&index, &*s.pagg, segs, s.minor, hash, is_done_fn);
-        crate::col::pg_prim::sift_cpg_dir_free(s.snap);
-        let gens = st_res?;
+        let s = read_snapshot(&index, false)?;
+        let gens = sift_rs_col_rollup_stale_segs(&index, s.pagg, s.dir.columns(), s.minor, hash)?;
+        drop(s);
         let n = gens.len() as i32;
         let (mut visited, mut done) = (0i32, 0i32);
         for &g in &gens {
             if done >= limit {
                 break;
             }
-            crate::leaf::pg::run(|eb| crate::leaf::pg::raw::reader_check_for_interrupts(eb))?;
+            crate::leaf::pg::reader_check_for_interrupts()?;
             let seg_gen = refresh_segment(&index, g)?;
             if seg_gen != 0 {
                 remember_done_req(relid, seg_gen, hash)?;
@@ -117,18 +101,13 @@ pub unsafe fn sift_rs_col_f1_refresh(
             visited += 1;
         }
         sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_choices_say(&index))?;
-        *done_out = done;
-        *left_out = n - visited;
-        Ok(())
+        Ok((done, n - visited))
     }
 }
 pub fn sift_rs_col_caps_entry(index: &HostRel, mut add_fn: impl FnMut(&CStr, &CStr)) -> Result<(), SiftError> {
     unsafe {
-        let s = read_snapshot(index, true, false)?;
-        let schema = crate::abi::F1SchemaView::from_ref(&*s.schema);
-        let segs = crate::guard::opt_slice(s.segs, s.nsegs.max(0) as usize);
-        let res = sift_rs_col_caps_run(index, schema, &*s.pagg, segs, s.minor, &mut add_fn);
-        crate::col::pg_prim::sift_cpg_dir_free(s.snap);
-        res
+        let s = read_snapshot(index, true)?;
+        let schema = crate::abi::F1SchemaView::from_ref(s.schema);
+        sift_rs_col_caps_run(index, schema, s.pagg, s.dir.columns(), s.minor, &mut add_fn)
     }
 }

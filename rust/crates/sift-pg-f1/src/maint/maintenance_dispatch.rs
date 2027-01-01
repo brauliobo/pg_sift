@@ -1,12 +1,7 @@
 use super::maintenance_hooks::*;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::sift_cpg_palloc;
-use crate::col::pg_prim::{
-    sift_cpg_dir_free, sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_current,
-    sift_cpg_xid_state,
-};
+use crate::col::pg_prim::{sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_xid_state};
 use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_rekey_slots};
-use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 
 use crate::maint::MAINT_PART_KB;
@@ -19,105 +14,73 @@ use crate::seg::core_exports::column_directory;
 use crate::tomb::iter::TombWalk;
 use crate::track::SiftTombC;
 use crate::wbuf::pending::sift_rs_cwbuf_seal;
-use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostRel};
 use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::dv_rekey_lookup;
 use sift_host::SiftError;
 
+use crate::store::ops::Directory;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::ExecDropSingleTupleTableSlot;
 use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
 use sift_pg_base::pg::server::table_slot_create;
+use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::LockPage;
-use sift_pg_sys::pg::pfree;
 use std::ffi::{c_char, c_int, c_void};
 #[repr(C)]
-struct HeapDeadRs {
-    scan: *mut c_void,
-    slot: *mut sift_abi::HostSlot,
+pub(super) struct HeapDeadRs<'a> {
+    scan: PgRef<'a, c_void>,
+    slot: PgRef<'a, sift_abi::HostSlot>,
     nblocks: u32,
-    _pad: u32,
-    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-    ord: *mut c_int,
+    snap: &'a sift_pg_base::abi::engine::CSiftDirSnapshot,
+    ord: Option<&'a c_int>,
+    scx: &'a sift_abi::HostMemCtx,
 }
-pub(crate) struct AdoptPrepOut {
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) guard: sift_pg_base::pg::PgMcxtGuard,
-    pub(crate) scx: Option<PgMemCtx<'static>>,
-    pub(crate) ready: bool,
-    pub(crate) segs: *mut SiftSegEntry,
-    pub(crate) nsegs: c_int,
-    pub(crate) snap: *mut c_void,
-    pub(crate) oid: u32,
-    pub(crate) ver: u64,
-}
-pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u64) -> Result<AdoptPrepOut, SiftError> {
+pub(crate) unsafe fn adopt_prep(
+    relation: &HostRel,
+    tried_idx: u32,
+    tried_ver: u64,
+) -> Result<Option<Directory>, SiftError> {
     let index = relation.as_ptr();
     unsafe {
-        let cur = sift_cpg_mcxt_current();
-        let cx = sift_pg_base::pg::mcxt::mcxt_create_small(cur, c"sift_col adopt partitions")?;
-        let guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let mut out = AdoptPrepOut {
-            cx,
-            guard,
-            scx: None,
-            ready: false,
-            segs: ptr::null_mut(),
-            nsegs: 0,
-            snap: ptr::null_mut(),
-            oid: 0,
-            ver: 0,
-        };
         let q = crate::leaf::helpers::maintenance_index_info(relation);
         if q.8 && q.9 && pg::rows_test_no_track().3 {
             let dir = column_directory(&*relation, false, false)?;
-            let snap = dir.0;
-            maint_use_partitions_rs(&*snap);
+            let snap = core::ptr::from_ref(dir.header()).cast_mut();
+            maint_use_partitions_rs(dir.header());
             let ver = dir.header().version;
             let myoid = (*index).oid();
             if MAINT_PART_KB.load(core::sync::atomic::Ordering::Relaxed) != 0
                 && !(tried_idx == myoid && tried_ver == u64::from(ver))
-                && pg::run(|eb| pg::raw::dir_parts_read(index.cast(), snap.cast(), eb))?.0 == 0
+                && pg::dir_parts_read(index.cast(), snap.cast())?.0 == 0
             {
-                out.scx = Some(segment_context()?);
-                out.segs = snap.add(1).cast();
-                out.nsegs = dir.header().nsegs;
-                out.snap = core::mem::ManuallyDrop::new(dir).0.cast();
-                out.oid = myoid;
-                out.ver = u64::from(ver);
-                out.ready = true;
+                return Ok(Some(dir));
             }
         }
-        Ok(out)
+        Ok(None)
     }
 }
 pub(crate) unsafe fn adopt_commit(
     index: &HostRel,
-    snap: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    segs: &[SiftSegEntry],
     parts: &[(usize, SiftBound)],
 ) -> Result<(), SiftError> {
-    let snap = snap.as_ptr();
     unsafe {
-        let segs = crate::store::ops::column_entries(&*snap.cast());
-        let mut neu: Vec<SiftSegEntry> = parts.iter().map(|&(at, _)| segs[at]).collect();
-        let mut gens: Vec<u64> = neu.iter().map(|e| e.seg_gen).collect();
+        let neu: Vec<SiftSegEntry> = parts.iter().map(|&(at, _)| segs[at]).collect();
+        let gens: Vec<u64> = neu.iter().map(|e| e.seg_gen).collect();
         let mut lo_buf = vec![[0u8; 40]; parts.len()];
         let mut open_end = SiftBound::default();
         sift_bound_clear(&mut open_end);
         for (k, ((_, lo), packed)) in parts.iter().zip(&mut lo_buf).enumerate() {
             sift_bound_pack(if k == 0 { &open_end } else { lo }, packed.as_mut_ptr());
         }
-        let mut a =
-            Adopt { n: parts.len() as i32, gens: gens.as_mut_ptr(), neu: neu.as_mut_ptr(), lo: lo_buf.as_mut_ptr() };
-        let mut ma = DirMutArg { kind: 0, data: (&raw mut a).cast() };
+        let mut ma = DirMutArg::Adopt(Adopt { gens: &gens, neu: &neu, lo: &lo_buf });
         host_result!(ma.apply(index))
     }
 }
@@ -130,27 +93,27 @@ pub(super) fn committed(xid: u32) -> bool {
 pub(super) fn aborted(xid: u32) -> bool {
     xid >= 3 && xid_state(xid) == SIFT_XID_ABORTED as i32
 }
-impl DvWalkState<'_> {
-    fn open(index: &HostRel, log: &HostF1Log, hz: u32) -> Result<Self, SiftError> {
-        let (index_p, log_p) = (index.as_ptr(), log.as_ptr());
+impl<'a> DvWalkState<'a> {
+    fn open(index: &'a HostRel, log: &'a HostF1Log, hz: u32) -> Result<Self, SiftError> {
+        let log_p = log.as_ptr();
         unsafe {
             let st = dv_settle_begin_rs(index)?;
             match TombWalk::new(log_p.cast::<crate::tomb::abi::CSiftTombLog>().as_mut()) {
-                Ok(walk) => Ok(Self { index: index_p, log: log_p, st, walk, cur: Vec::new(), hz }),
+                Ok(walk) => Ok(Self { index, log, st, walk, cur: Vec::new(), hz }),
                 Err(e) => {
-                    let _ = dv_settle_end_rs(&*st);
+                    let _ = dv_settle_end_rs(st);
                     Err(e)
                 }
             }
         }
     }
     /// Takes the rows that committed transactions before `horizon` deleted out of the segments. `newest` is the newest of these transactions.
-    pub(super) fn fold(index: &HostRel, log: &HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
-        pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest), eb) })?;
+    pub(super) fn fold(index: &'a HostRel, log: &'a HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
+        unsafe { pg::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest)) }?;
         let mut walk = Self::open(index, log, horizon)?;
         let mut cleared = 0;
         let walked = walk.clear_settled(&mut cleared);
-        walk.end();
+        let closed = walk.end();
         let changed = if cleared == 0 {
             Ok(())
         } else {
@@ -160,33 +123,33 @@ impl DvWalkState<'_> {
             .map(drop)
         };
         walked?;
+        closed?;
         changed?;
         Ok(cleared)
     }
     /// Writes the records of the segments `old` again: for the unit of `moves` that has their rows, or as one mark for each live row.
-    pub(super) fn rekey(index: &HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
+    pub(super) fn rekey(index: &'a HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
         let mut old = old.to_vec();
         old.sort_unstable();
         let log = unsafe {
             guard(|| LockPage(index.as_ptr().cast(), SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
-            let log: *mut HostF1Log = crate::root::tomblog::col_log_impl(index, true)?.cast();
+            let Some(log) = crate::root::tomblog::col_log_impl(index, true)? else { return Ok(()) };
             let mut ch = crate::track::SiftTombChanC::default();
-            if log.is_null() || pg::dvecs(log, (&raw mut ch).cast()).0 == 0 {
+            if pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 {
                 return Ok(());
             }
             log
         };
-        let mut walk = unsafe { Self::open(index, &*log, 0) }?;
+        let mut walk = Self::open(index, log, 0)?;
         let walked = walk.write_again(&old, moves);
-        walk.end();
-        walked
+        walked.and(walk.end())
     }
-    fn end(self) {
-        let _ = unsafe { dv_settle_end_rs(&*self.st) };
+    fn end(self) -> Result<(), SiftError> {
+        dv_settle_end_rs(self.st)
     }
-    fn record(&mut self) -> (&mut DvSettleRs, &CSiftDvRec) {
+    fn record(&mut self) -> (&mut DvSettleRs<'a>, &CSiftDvRec) {
         // SAFETY: `open` made `st`, and `end` takes this value.
-        unsafe { &mut *self.st }.parts()
+        self.st.parts()
     }
     fn clear_settled(&mut self, cleared: &mut u64) -> Result<(), SiftError> {
         while self.advance(|xid, horizon| xid >= 3 && xid_precedes(xid, horizon) && committed(xid))? {
@@ -221,96 +184,80 @@ impl DvWalkState<'_> {
                 self.cur.clear();
                 self.cur.extend_from_slice(slots);
                 // SAFETY: as in `record`.
-                unsafe { &mut *self.st }.decode(&self.cur);
+                self.st.decode(&self.cur);
                 return Ok(true);
             }
         }
     }
     fn append_moved(&mut self, generation: u64, unit: u32) -> Result<(), SiftError> {
         sift_dv_rekey_slots(&mut self.cur, generation, unit);
-        unsafe { pg::tomb_append_many(&*self.index, &*self.log, &self.cur) }
+        unsafe { pg::tomb_append_many(self.index, self.log, &self.cur) }
     }
     fn append_deletes(&mut self, keys: &[u64]) -> Result<(), SiftError> {
         let (_, &CSiftDvRec { xid, cid, .. }) = self.record();
         let mark = |&key| SiftTombC { key, xid, cid, succ: 0, kind: SIFT_TOMB_DELETE as u16, flags: 0, seq: 0 };
         let marks: Vec<SiftTombC> = keys.iter().map(mark).collect();
-        unsafe { pg::tomb_append_many(&*self.index, &*self.log, &marks) }
+        unsafe { pg::tomb_append_many(self.index, self.log, &marks) }
     }
 }
-pub(crate) fn net_refresh_begin(
-    relation: &HostRel,
-) -> Result<Option<(PgMemCtx<'static>, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
+pub fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(&*relation) || !pg::rows_test_no_track().4
-        {
-            return Ok(None);
+        if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) || !pg::rows_test_no_track().4 {
+            return Ok(());
         }
-        let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
-        Ok(Some((segment_context()?, segs, nsegs, snap)))
+        super::dv_net_orch::sift_rs_maint_net_refresh_scan(
+            index,
+            &mut segment_context()?,
+            Directory::read(index)?.columns(),
+        )
     }
 }
-pub(crate) fn reap_overflow_begin(
-    relation: &HostRel,
-    heap: &HostRel,
-) -> Result<Option<(PgMemCtx<'static>, *mut SiftSegEntry, *mut c_int, c_int, *mut c_void, *mut c_void)>, SiftError> {
-    let (index, heap) = (relation.as_ptr(), heap.as_ptr());
+pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        if pg::run(|eb| pg::raw::col_leaf_stats(index.cast(), eb))? == 0 {
-            return Ok(None);
+        if pg::col_leaf_stats(index.as_ptr().cast())? == 0 {
+            return Ok(());
         }
-        let fc = pg::run(|eb| pg::raw::table_index_fetch_begin(heap.cast(), eb))?;
-        let scan = ptr::with_exposed_provenance_mut(fc.0 as usize);
-        let slot = guard(|| table_slot_create(heap, ptr::null_mut()))?;
+        let dir = Directory::read(index)?;
+        let order: Vec<_> = crate::table::col::live::dir_clear_order_rs(sift_pg_base::guard::opt_slice(
+            dir.columns().as_ptr().cast(),
+            dir.columns().len(),
+        ))
+        .collect();
+        let mut scx = segment_context()?;
+        let heap = heap.as_ptr();
         let nblocks = guard(|| RelationGetNumberOfBlocksInFork(heap, 0))?;
-        let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
-        let ord_p = sift_cpg_palloc(None, (nsegs.max(1) as usize) * size_of::<c_int>(), false)?;
-        let scx = segment_context()?;
-        let h = Box::into_raw(Box::new(HeapDeadRs {
-            scan,
-            slot: slot.cast(),
-            nblocks,
-            _pad: 0,
-            snap: snap.cast(),
-            ord: ord_p.cast(),
-        }));
-        let order = crate::table::col::live::dir_clear_order_rs(sift_pg_base::guard::opt_slice(
-            segs.cast(),
-            nsegs.max(0) as usize,
-        ));
-        let mut n = 0;
-        for i in order {
-            ord_p.cast::<c_int>().add(n).write(i);
-            n += 1;
-        }
-        let n = n as c_int;
-        Ok(Some((scx, segs, ord_p.cast(), n, fc.1, h.cast())))
-    }
-}
-pub(crate) unsafe fn reap_overflow_end(state: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>) {
-    let Some(state) = state else {
-        return;
-    };
-    unsafe {
-        let Some(h) = sift_pg_base::guard::take_raw_box(state.as_ptr().cast::<HeapDeadRs>()) else {
-            return;
-        };
-        if !h.slot.is_null() {
-            ExecDropSingleTupleTableSlot(h.slot);
-        }
-        let _ = pg::run(|eb| pg::raw::table_index_fetch_end(h.scan.cast(), eb));
-        pfree(h.ord.cast());
-        sift_cpg_dir_free(h.snap.cast());
+        let fc = pg::table_index_fetch_begin(heap.cast())?;
+        let scan = PgRef::from_raw(ptr::with_exposed_provenance_mut(fc.0 as usize))
+            .ok_or_else(|| SiftError::invariant("missing heap scan"))?;
+        let result = (|| {
+            let callback = PgRef::from_raw(fc.1).ok_or_else(|| SiftError::invariant("missing heap callback"))?;
+            let slot = PgRef::from_raw(guard(|| table_slot_create(heap, ptr::null_mut()))?.cast())
+                .ok_or_else(|| SiftError::invariant("missing heap slot"))?;
+            let mut state =
+                HeapDeadRs { scan, slot, nblocks, snap: dir.header(), ord: order.first(), scx: &*scx.mcxt().as_ptr() };
+
+            let res = super::inspect_orch::sift_rs_maint_reap_overflow_scan(
+                index,
+                &mut scx,
+                dir.columns(),
+                &order,
+                callback,
+                &mut state,
+            );
+            ExecDropSingleTupleTableSlot(slot.as_ptr());
+            res
+        })();
+        let end = pg::table_index_fetch_end(scan.as_ptr().cast());
+        result.and(end.map(|_| ()))
     }
 }
 pub(crate) fn roots_check_commit(index: &HostRel, heap: &HostRel, gens: &mut [u64], nd: u64) -> Result<(), SiftError> {
     let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let st_ts = GetCurrentTimestamp();
-        let found = pg::maint_atttypid(index.cast()) != 0
-            && pg::run(|eb| pg::raw::run_in_subxact(index.cast(), heap.cast(), eb))? != 0;
+        let found = pg::maint_atttypid(index.cast()) != 0 && pg::run_in_subxact(index.cast(), heap.cast())? != 0;
         if !found {
-            let mut rg = RootsG { gens: gens.as_mut_ptr(), n: gens.len() as c_int };
-            let mut ma = DirMutArg { kind: 3, data: (&raw mut rg).cast() };
+            let mut ma = DirMutArg::Roots(&gens);
             host_result!(ma.apply(&*index))?;
             host_result!(sift_cpg_log_maint(&*index, c"flagged the string roots of".as_ptr(), st_ts, nd as i64, 0,))?;
         }
@@ -326,9 +273,14 @@ pub(crate) unsafe fn run_worker_body_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let name = name_slot.as_ptr().cast::<*const c_char>();
-        let open_rx = || -> Result<*mut c_void, SiftError> {
+        let open_rx = || -> Result<Option<OpenRel>, SiftError> {
             pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
-            Ok(pg::run(|eb| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?.cast())
+            let rel = pg::run(|eb| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?;
+            Ok(OpenRel::from_raw(rel.cast(), LockMode::ROW_EXCLUSIVE))
+        };
+        let save_name = |src| -> Result<(), SiftError> {
+            *name = guard(|| sift_pg_base::pg::externs::MemoryContextStrdup(cx.as_ptr().cast(), src))?;
+            Ok(())
         };
         if mode == 2 || mode == 0 || mode == 1 {
             if rebaseline_step_rs(indexoid, cx, name_slot)? {
@@ -339,101 +291,65 @@ pub(crate) unsafe fn run_worker_body_rs(
             }
             let start_pass = if mode == 1 { 0 } else { 1 };
             for pass in start_pass..2 {
-                let idx = open_rx()?;
-                if !idx.is_null() {
-                    let qc = pg::index_state(idx.cast());
-                    let mut eb = SiftErrBuf::default();
-                    let (_, dup) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null_mut(), || {
-                        sift_pg_base::pg::externs::MemoryContextStrdup(cx.as_ptr().cast(), qc.3)
-                    });
-                    *name = dup as *const c_char;
-                    if qc.1 {
-                        if pass == 0 {
-                            let mut sd = false;
-                            let rd = sift_rs_maint_wbuf_read_due_idx(&*idx.cast()).unwrap_or(false);
-                            if !rd {
-                                let _ = sift_rs_maint_wbuf_share_due_idx(&*idx.cast::<sift_abi::HostRel>(), &mut sd);
-                            }
-                            if rd || sd {
-                                let _ = sift_rs_cwbuf_seal(&*idx.cast(), true);
-                            }
-                        } else {
-                            if sift_rs_col_fold_due(&*idx.cast()).unwrap_or(false) {
-                                let fs = GetCurrentTimestamp();
-                                let rem = match sift_rs_col_fold_marks(&*idx.cast()) {
-                                    Ok(rem) => rem,
-                                    Err(e) => {
-                                        index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                                        return Err(e);
-                                    }
-                                };
-                                if rem > 0 {
-                                    let _ = sift_cpg_log_maint(
-                                        &*idx.cast(),
-                                        c"folded the marks of the log into".as_ptr(),
-                                        fs,
-                                        rem as i64,
-                                        -1,
-                                        &mut eb,
-                                    );
-                                    pg::raw::worker_ok(idx.cast(), 3, fs, &mut eb);
-                                }
-                            }
+                if let Some(idx) = open_rx()? {
+                    let qc = pg::index_state(idx.as_ptr().cast());
+                    save_name(qc.3)?;
+                    if qc.1 && pass == 0 {
+                        let mut due = sift_rs_maint_wbuf_read_due_idx(&idx)?;
+                        if !due {
+                            sift_rs_maint_wbuf_share_due_idx(&idx, &mut due)?;
+                        }
+                        if due {
+                            sift_rs_cwbuf_seal(&idx, true)?;
+                        }
+                    } else if qc.1 && sift_rs_col_fold_due(&idx)? {
+                        let fs = GetCurrentTimestamp();
+                        let rem = sift_rs_col_fold_marks(&idx)?;
+                        if rem > 0 {
+                            host_result!(sift_cpg_log_maint(
+                                &idx,
+                                c"folded the marks of the log into".as_ptr(),
+                                fs,
+                                rem as i64,
+                                -1
+                            ))?;
+                            pg::run(|eb| pg::raw::worker_ok(idx.as_ptr(), 3, fs, eb))?;
                         }
                     }
-                    index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
                 }
                 pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
             }
             return Ok(());
         }
         let ws = arg.ok_or_else(|| SiftError::invariant("missing worker step"))?;
-        let idx = open_rx()?;
-        if !idx.is_null() {
-            let qc = pg::index_state(idx.cast());
-            let mut eb = SiftErrBuf::default();
+        if let Some(idx) = open_rx()? {
+            let qc = pg::index_state(idx.as_ptr().cast());
             if qc.1 {
                 let began = GetCurrentTimestamp();
-                let (_, dup) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null_mut(), || {
-                    sift_pg_base::pg::externs::MemoryContextStrdup(cx.as_ptr().cast(), qc.3)
-                });
-                *name = dup as *const c_char;
-                let pc = match pg::run(|eb| pg::raw::mops_promote(idx.cast(), eb)) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                        return Err(e);
-                    }
-                };
-                if (pc as i64) > 0 {
-                    ws.res = 1;
-                    pg::raw::worker_ok(idx.cast(), sift_abi::engine::JOB_PROMOTE.into(), began, &mut eb);
+                save_name(qc.3)?;
+                let job = if (pg::mops_promote(idx.as_ptr())? as i64) > 0 {
+                    Some(sift_abi::engine::JOB_PROMOTE)
+                } else if pg::mops_merge_step(idx.as_ptr())? != 0 {
+                    Some(sift_abi::engine::JOB_MERGE)
                 } else {
-                    let mc = match pg::run(|eb| pg::raw::mops_merge_step(idx.cast(), eb)) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                            return Err(e);
+                    None
+                };
+                if let Some(job) = job {
+                    pg::run(|eb| pg::raw::worker_ok(idx.as_ptr(), job.into(), began, eb))?;
+                    ws.res = 1;
+                } else {
+                    let mut got = false;
+                    host_result!(sift_cpg_maint_lock(&idx, false, &mut got))?;
+                    if got {
+                        host_result!(sift_cpg_maint_unlock(&idx))?;
+                        if ws.last && ws.worked {
+                            pg::run(|eb| pg::raw::mops_cut_free_end(idx.as_ptr(), eb))?;
                         }
-                    };
-                    if mc != 0 {
-                        ws.res = 1;
-                        pg::raw::worker_ok(idx.cast(), sift_abi::engine::JOB_MERGE.into(), began, &mut eb);
                     } else {
-                        let mut got = false;
-                        let st_lk = sift_cpg_maint_lock(&*idx.cast(), false, &mut got, &mut eb);
-                        if st_lk != SiftStatus::Ok || !got {
-                            ws.res = 3;
-                        } else {
-                            let _ = sift_cpg_maint_unlock(&*idx.cast(), &mut eb);
-                            if ws.last && ws.worked {
-                                pg::raw::mops_cut_free_end(idx.cast(), &mut eb);
-                            }
-                        }
+                        ws.res = 3;
                     }
                 }
             }
-            index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
         }
         pg::run(|eb| pg::raw::commit_transaction_command(eb))
     }

@@ -245,38 +245,32 @@ c_unsafe fn sift_lane_extents(index: *mut sift_abi::HostRel, entry: *const CSift
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_flag_sealed(index: &sift_abi::HostRel, entry: &CSiftSegEntry, whole: bool);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_refresh(
-    index: *mut sift_abi::HostRel,
+rs_safe fn sift_lane_refresh(
+    index: &sift_abi::HostRel,
     hash: u32,
-    what: *const c_char,
+    what: &str,
     hdrsize: usize,
     format: u16,
     flags: u16,
-    make_room: *const c_void,
-    gen_out: *mut u64,
-    hdr_blk_out: *mut u32,
-    seg_format_out: *mut u16,
-    tail_out: *mut u32,
-);
+    make_room: &dyn Fn() -> Result<bool, SiftError>,
+) -> Result<sift_f1_store::lane::OpenLanes, SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_rotate_ex(
+rs_safe fn sift_lane_rotate_ex(
     index: &sift_abi::HostRel,
     hdrsize: usize,
     format: u16,
     flags: u16,
-    sealed_out: &mut CSiftSegEntry,
-) -> u64;
+) -> Result<CSiftSegEntry, SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_seal_ex(
-    index: *mut sift_abi::HostRel,
+rs_safe fn sift_lane_seal_ex(
+    index: &sift_abi::HostRel,
     force: bool,
     hdrsize: usize,
     format: u16,
     flags: u16,
     limit: u32,
-    has_records: *const c_void,
-    sealed_out: *mut CSiftSegEntry,
-) -> u64;
+    has_records: &dyn Fn(&CSiftSegEntry) -> Result<bool, SiftError>,
+) -> Result<CSiftSegEntry, SiftError>;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_lane_open(index: &sift_abi::HostRel, entry: &CSiftSegEntry) -> Result<LaneCursor, SiftError>;
 #[cfg(feature = "host-pg")]

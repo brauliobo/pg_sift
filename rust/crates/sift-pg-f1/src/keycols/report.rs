@@ -35,42 +35,43 @@ pub fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEntry]) ->
         if !try_lock_for_report(index)? {
             return Ok(false);
         }
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let pagg = &*rel.pagg;
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        let pagg = rel.aggregates()?;
         if !crate::col::am::tramps::sift_col_options_key_columns(index.as_ptr()).is_null() && !pagg.keyauto {
             return Ok(false);
         }
-        let cx = crate::scope::floor_sample::create_temp_mcxt(c"sift_col auto keys merge")?;
         let mut units = 0u32;
         let mut cubed = [0u32; SIFT_COL_MAX_COLS];
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-        let scan_res = (|| -> Result<(), SiftError> {
+        {
+            let mut cx = sift_pg_base::pg::PgMemCtx::growing(
+                sift_pg_base::pg::context(sift_pg_base::pg::mcxt::mcxt_current()),
+                c"sift_col auto keys merge",
+            )?;
             for entry in in_segs {
-                let seg = cseg_open_impl(index, entry, sift_pg_base::pg::context(cx))?;
+                let seg = cseg_open_impl(index, entry, cx.mcxt())?;
                 units += (*seg).nsb;
-                let census = pre_census(seg, &*rel.pagg, minor, 0)?;
+                let census = pre_census(seg, rel.aggregates()?, minor, 0)?;
                 for d in 0..(pagg.ndims as usize) {
                     if !pagg.dim[d].cal {
                         cubed[pagg.dim[d].leaf as usize] += census.dim[d];
                     }
                 }
                 cseg_close_impl(seg)?;
-                host_mcxt_reset(cx)?;
+                cx.reset()?;
             }
-            Ok(())
-        })();
-        pg_mcxt_delete(cx);
-        scan_res?;
+        }
         let heap = KcHeap::open(index, false)?;
         let mut list = String::new();
-        let (mut added, ncols) = (false, (*rel.schema).ncols());
+        let (mut added, ncols) = (false, key_schema.ncols());
         for (c, &cubed_c) in cubed.iter().enumerate().take(ncols) {
-            let d = &(*rel.schema).cols()[c];
+            let d = &key_schema.cols()[c];
             if pagg.set[c] {
                 append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
             } else if units > 0
                 && u64::from(cubed_c) * 100 < u64::from(units) * SIFT_COL_AUTO_ADD_PCT
-                && key_shaped_impl(&heap, index, &*rel.schema, d)?
+                && key_shaped_impl(&heap, index, key_schema, d)?
             {
                 append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
                 added = true;
@@ -89,8 +90,9 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
     sr: &mut SiftCPaggSpecC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        *sr = *rel.pagg;
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        *sr = *rel.aggregates()?;
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || (!crate::col::am::tramps::sift_col_options_key_columns(index.as_ptr()).is_null() && !sr.keyauto)
         {
@@ -98,14 +100,14 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         }
         let dl_auto = super::kc_opt_flags(index).dl_auto;
         let cur = sift_r3_mcxt_current();
-        let cx: *mut HostMemCtx = crate::common::allocset_create(cur.as_ref(), c"sift_col rewrite keys")?;
-        let (ncols, mut kept) = ((*rel.schema).ncols(), false);
+        let cx: *mut HostMemCtx = crate::common::allocset_create(cur.as_ref(), c"sift_col rewrite keys")?.into_raw();
+        let (ncols, mut kept) = (key_schema.ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for entry in in_segs {
                 let seg = cseg_open_impl(index, entry, sift_pg_base::pg::context(cx))?;
                 for l in 0..ncols {
-                    let def = &(*rel.schema).cols()[l];
-                    if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema.as_ref(), def) {
+                    let def = &key_schema.cols()[l];
+                    if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(Some(key_schema), def) {
                         if SETS.kinds(seg, l as i32)? != 0 {
                             sr.set[l] = true;
                             sr.pres[l] = true;
@@ -124,7 +126,10 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         if kept {
             sr.keyauto = true;
             sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_table::col::ktab::sift_ktab_spec(&*rel.schema.cast(), &mut *ptr::from_mut(sr).cast())
+                sift_pg_table::col::ktab::sift_ktab_spec(
+                    &*ptr::from_ref(key_schema).cast(),
+                    &mut *ptr::from_mut(sr).cast(),
+                )
             })?;
         }
         Ok(())
@@ -132,10 +137,11 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
 }
 pub fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
-        let spec = &*rel.pagg;
+        let rel = crate::keycols::key_columns(index)?;
+        let key_schema = rel.schema;
+        let spec = rel.aggregates()?;
         let cur = sift_r3_mcxt_current();
-        let cx: *mut HostMemCtx = crate::common::allocset_create(cur.as_ref(), c"sift_col auto keys")?;
+        let cx: *mut HostMemCtx = crate::common::allocset_create(cur.as_ref(), c"sift_col auto keys")?.into_raw();
         let snap = column_directory(index, false, false)?;
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let mut units = 0u32;
@@ -149,7 +155,7 @@ pub fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftError> {
                 let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(cx))?;
                 let (nsb, ncols) = ((*seg).nsb, (*(*seg).schema).ncols());
                 units += nsb;
-                let census = pre_census(seg, &*rel.pagg, minor, 0)?;
+                let census = pre_census(seg, rel.aggregates()?, minor, 0)?;
                 for d in 0..(spec.ndims as usize) {
                     if !spec.dim[d].cal {
                         cubed[spec.dim[d].leaf as usize] += census.dim[d];
@@ -174,13 +180,13 @@ pub fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftError> {
         pg_mcxt_delete(cx);
         drop(snap);
         scan_res?;
-        let (ncols, mut kept) = ((*rel.schema).ncols(), String::new());
+        let (ncols, mut kept) = (key_schema.ncols(), String::new());
         let mut left = String::new();
         for l in 0..ncols {
             if !spec.pres[l] {
                 continue;
             }
-            let d = &(*rel.schema).cols()[l];
+            let d = &key_schema.cols()[l];
             let name = sift_r3_kc_leaf_name(index, d.attno);
             if units > 0
                 && (u64::from(cubed[l]) * 100 >= u64::from(units) * SIFT_COL_AUTO_KEEP_PCT

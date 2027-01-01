@@ -237,7 +237,6 @@ SiftStatus sift_r3_lock_child_relid_try(const void *stmt, int mode, uint32 *out_
 													 RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL)));
 }
 SiftStatus sift_r3_conn_specs_try(void *index, void **out_specs, SiftErrBuf *err) { CF_TRY(err, (*out_specs = sift_conn_specs(index))); }
-SiftStatus sift_cm_connection_text(void *p0, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = (void *) sift_conn_text(p0))); }
 SiftStatus sift_r3_pred_date_midnight_try(Oid type, DateADT day, int64 *ts, SiftErrBuf *eb) {
 	CF_TRY(eb, int overflow = 0;
 		*ts = type == TIMESTAMPOID ? sift_date_to_ts(day, &overflow) : sift_date_to_tz(day, &overflow));
@@ -341,7 +340,6 @@ SiftStatus sift_cm_diagnostic_major(void *idx, uint16 *major, SiftErrBuf *eb) {
 }
 SiftStatus sift_cm_major(void *p0, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_meta_resolve_major(p0))); }
 SiftStatus sift_cm_not_null(uint64 u0, int64 key, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_att_notnull_validated((Oid) u0, (AttrNumber) key))); }
-SiftStatus sift_cm_open_inspect(uint64 oid, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_col_open_inspect((Oid) oid, NULL))); }
 SiftStatus sift_cm_option_notice(const void *new_name, const void *old_name, SiftErrBuf *eb) { CF_TRY(eb, (void) (new_name ? sift_relopt_alias_notice(old_name, new_name) : sift_relopt_removed_notice(old_name), 0)); }
 SiftStatus sift_cm_or_constant(void *p0, void **out_p2, bool *out_b0, uint64 *out_u0, uint64 *out_u1, SiftErrBuf *eb) {
 	CF_TRY(eb, const Node *q = p0;

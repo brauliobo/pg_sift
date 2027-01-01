@@ -113,3 +113,7 @@ installcheck-col/f2/scope_build_tight_mem_temp
 installcheck-col/proj/delta_limit
 # Format 2 derived sift_proj zero-copy carry across whole-part base compaction.
 installcheck-col/f2/proj_compact_carry
+# Format 1 has no INCLUDE columns; sift.check of part contents is a Format 2 layout.
+installcheck-col/check_index_contents
+# Format 2 only: the test turns sift.test_create_format1 off and asserts the Format 2 admission budget.
+installcheck-col/scope/build_admission_denied

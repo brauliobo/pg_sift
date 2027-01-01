@@ -58,7 +58,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) relation_uses_local_buffers(rel: &HostRel) -> bool => pg_sys::pg_pg_class_persistence(pg_sys::pg_relation_class(rel.as_ptr().cast())) == b't';
     #[cfg(feature = "testing")]
     pub(crate) scan_get_current_statement_start_timestamp() -> (i64, usize) => { let top = pg_externs::TopMemoryContext; (sift_pg_sys::pg::GetCurrentStatementStartTimestamp(), pg_externs::MemoryContextMemAllocated(top, true)) };
-    pub(crate) pg_prng_uint64_range(state: &mut [u64;2], lo: u64, hi: u64) -> u64 => pg_externs::pg_prng_uint64_range(state.as_mut_ptr().cast(), lo, hi);
     pub(crate) recovery_in_progress() -> u64 => u64::from(pg_externs::RecoveryInProgress());
     pub(crate) indisvalid(rel: &HostRel) -> bool => pg_sys::pg_pg_index_isvalid(pg_sys::pg_relation_index(rel.as_ptr().cast()));
     pub(crate) get_top_transaction_id_if_any() -> u64 => sift_pg_sys::pg::GetTopTransactionIdIfAny() as u64;

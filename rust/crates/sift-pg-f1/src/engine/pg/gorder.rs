@@ -9,13 +9,13 @@ pub(crate) use crate::abi::ws::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SI
 use crate::amscan::SiftOrdBoundC;
 use crate::core::store_card::SiftSrcLayoutC;
 pub(crate) use crate::engine::BT_EQUAL;
+use crate::engine::pg::preagg_pred::binary_args;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_pair, rel_meta_info};
 pub(crate) use crate::scan::SIFT_CORDER_MAX_ROWS;
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
 use crate::store_run::indexed_leaf;
 use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI64, Ordering};
 use sift_abi::ffi::CItemPointerData;
@@ -27,7 +27,8 @@ pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::SIFT_CMP_GT;
 pub(crate) use sift_pg_agg_exec::compat::agg1_exec_ffi::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 pub(crate) const GORD_ZONE_TESTS: usize = 8;
@@ -79,13 +80,13 @@ impl Winners {
 }
 /// A slot for rows of a table. Dropping it gives it back.
 #[derive(Debug)]
-pub(crate) struct HeapRowSlot(*mut HostSlot);
+pub(crate) struct HeapRowSlot(NonNull<HostSlot>);
 impl HeapRowSlot {
     /// # Safety
     /// `heap` is open and stays so, like the current context, until the slot is dropped.
     pub(crate) unsafe fn for_table(heap: &HostRel) -> Result<Self, SiftError> {
         let slot = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run() }?;
-        Ok(Self(slot.p1.cast()))
+        Ok(Self(NonNull::new(slot.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row slot"))?))
     }
     /// A slot for values that no heap row holds.
     ///
@@ -93,75 +94,77 @@ impl HeapRowSlot {
     /// As for `for_table`.
     pub(crate) unsafe fn for_values(heap: &HostRel) -> Result<Self, SiftError> {
         let slot = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap.as_ptr(), b0: true).try_run() }?;
-        Ok(Self(slot.p1.cast()))
+        Ok(Self(NonNull::new(slot.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row slot"))?))
     }
     /// The value of a column of the row in the slot, none when it is null.
     pub(crate) fn attribute(&self, att: i16) -> Result<Option<u64>, SiftError> {
-        let value = unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: self.0, i32s_2: i32::from(att)).try_run() }?;
+        let value = unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: self.0.as_ptr(), i32s_2: i32::from(att)).try_run() }?;
         Ok((!value.b0).then_some(value.u64s_0))
     }
     /// Stores a row whose columns are null but for those that `fill` sets. Only for a slot for values.
     fn store(&self, fill: impl FnOnce(&mut [usize], &mut [bool])) -> Result<(), SiftError> {
         unsafe {
-            let row = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0).try_run()?;
+            let row = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0.as_ptr()).try_run()?;
             let columns = row.i32s_2 as usize;
             let nulls = opt_slice_mut(row.p2.cast::<bool>(), columns);
             nulls.fill(true);
             let values: *mut usize = row.p1.cast();
             fill(opt_slice_mut(values, columns), nulls);
-            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0, b2: true).try_run()?;
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0.as_ptr(), b2: true).try_run()?;
         }
         Ok(())
     }
 }
 impl Drop for HeapRowSlot {
     fn drop(&mut self) {
-        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.0, b1: true).try_run() };
+        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.0.as_ptr(), b1: true).try_run() };
     }
 }
 /// Reads rows of a table by their address. Dropping it ends the reads.
 #[derive(Debug)]
-pub(crate) struct RowReader {
-    fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
-    snapshot: *mut sift_abi::HostSnap,
+pub(crate) struct RowReader<'a> {
+    fetch: NonNull<sift_pg_base::sys::pg::IndexFetchTableData>,
+    snapshot: Option<&'a sift_abi::HostSnap>,
 }
-impl RowReader {
+impl<'a> RowReader<'a> {
     /// # Safety
     /// `heap` is open and `snapshot` live, like the current context, until the reader is dropped.
-    pub(crate) unsafe fn open(heap: &HostRel, snapshot: Option<&sift_abi::HostSnap>) -> Result<Self, SiftError> {
+    pub(crate) unsafe fn open(heap: &HostRel, snapshot: Option<&'a sift_abi::HostSnap>) -> Result<Self, SiftError> {
         let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()).try_run() }?;
-        Ok(Self { fetch: fetch.p1.cast(), snapshot: snapshot.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr) })
+        Ok(Self {
+            fetch: NonNull::new(fetch.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row reader"))?,
+            snapshot,
+        })
     }
     /// Puts the row at `tid` into `slot`. False when the snapshot sees none there.
     pub(crate) fn read(&self, tid: &CItemPointerData, slot: &HeapRowSlot) -> Result<bool, SiftError> {
         let (block, offset) = (entry_block(tid), u32::from(tid.ip_posid));
-        let read =
-            pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot.0, u32s_0: block, u32s_1: offset);
+        let read = pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch.as_ptr(), p1: self.snapshot.map_or(ptr::null_mut(),sift_abi::HostSnap::as_ptr), p2: slot.0.as_ptr(), u32s_0: block, u32s_1: offset);
         Ok(unsafe { read.try_run() }?.b0)
     }
 }
-impl Drop for RowReader {
+impl Drop for RowReader<'_> {
     fn drop(&mut self) {
-        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch, b0: true).try_run() };
+        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch.as_ptr(), b0: true).try_run() };
     }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRowsKeepC {
-    pub cx: *mut HostMemCtx,
-    pub state: *mut c_void,
+    pub cx: NonNull<HostMemCtx>,
+    pub(crate) state: Option<NonNull<SiftF1GOrdKeepC>>,
 }
 #[repr(C)]
 pub(crate) struct SiftF1GOrdKeepC {
-    pub cx: *mut HostMemCtx,
-    pub reader: *mut c_void,
+    pub cx: NonNull<HostMemCtx>,
+    pub reader: Option<NonNull<c_void>>,
     pub index: u32,
-    pub snapshot: *mut sift_abi::HostSnap,
+    pub snapshot: Option<NonNull<sift_abi::HostSnap>>,
 }
 #[repr(C)]
 pub(crate) struct SiftStoreQualsC {
-    pub clauses: *mut sift_abi::PgList,
-    pub estate: *mut sift_abi::PgExecutorState,
+    pub clauses: Option<NonNull<sift_abi::PgList>>,
+    pub estate: Option<NonNull<sift_abi::PgExecutorState>>,
 }
 pub(crate) struct WalkHost<'a> {
     pub sh: WalkShape<'a>,
@@ -182,15 +185,15 @@ pub(crate) struct WalkHost<'a> {
     pub ucol: UnitColumns,
     pub ukeys: bool,
     pub uquals: bool,
-    pub quals: *mut sift_abi::PgList,
-    pub econtext: *mut sift_abi::PgExprContext,
+    pub quals: Option<PgRef<'a, sift_abi::PgList>>,
+    pub econtext: Option<PgRef<'a, sift_abi::PgExprContext>>,
     /// The row of a unit, made of stored values.
     pub stored: HeapRowSlot,
     /// The row that was read to confirm an entry.
     pub confirmed: HeapRowSlot,
     /// The row of an exact entry.
     pub exact: HeapRowSlot,
-    pub reader: RowReader,
+    pub reader: RowReader<'a>,
     pub nblocks: u32,
 }
 #[inline]
@@ -220,17 +223,12 @@ fn bt_commute(strat: i32) -> i32 {
         _ => 0,
     }
 }
-pub(crate) unsafe fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> Result<c_int, SiftError> {
-    let im = rel_meta_info(index)?;
-    for (c, &k) in unsafe { opt_slice(im.indkey, im.natts as usize) }.iter().enumerate() {
-        if k == att {
-            if let Some((idx, _)) = indexed_leaf(lay, (c + 1) as i32, false).filter(|(_, l)| int_key_type(l.typid)) {
-                return Ok(idx);
-            }
-            return Ok(-1);
-        }
-    }
-    Ok(-1)
+pub(crate) fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> c_int {
+    (0..index.column_count())
+        .find(|&c| index.index_attno(c) == Some(att))
+        .and_then(|c| indexed_leaf(lay, (c + 1) as i32, false))
+        .filter(|(_, l)| int_key_type(l.typid))
+        .map_or(-1, |(idx, _)| idx)
 }
 pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
     let r = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()? };
@@ -238,19 +236,12 @@ pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
     let rs = unsafe { pg::get_op_opfamily_strategy(opno, opf) }?;
     Ok(rs as i32)
 }
-pub(crate) unsafe fn cmp_clause(
-    n: PgRef<'_, Node>,
-    relid: u32,
-    att: &mut i16,
-    val: &mut i64,
-) -> Result<i32, SiftError> {
+pub(crate) fn cmp_clause(n: PgRef<'_, Node>, relid: u32, att: &mut i16, val: &mut i64) -> Result<i32, SiftError> {
     let ni = pg::inspect_node(Some(n)).unwrap_or_default();
     if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
         return Ok(0);
     }
-    let (a0, a1) = list_pair(ni.args());
-    let i0 = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
-    let i1 = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
+    let (i0, i1) = binary_args(ni.args());
     let swap = i0.0 == TAG_CONST;
     let (vi, ci) = if swap { (&i1, &i0) } else { (&i0, &i1) };
     if vi.0 != TAG_VAR
@@ -268,7 +259,7 @@ pub(crate) unsafe fn cmp_clause(
     *val = key_of(ci.1, ci.6);
     Ok(if strat != 0 && swap { bt_commute(strat) } else { strat })
 }
-pub(crate) unsafe fn pin_values(
+pub(crate) fn pin_values(
     n: PgRef<'_, Node>,
     relid: u32,
     strat: i32,
@@ -279,9 +270,7 @@ pub(crate) unsafe fn pin_values(
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let (a0, a1) = list_pair(ni.args());
-    let vi = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
-    let ci = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
+    let (vi, ci) = binary_args(ni.args());
     if !ni.4 || vi.0 != TAG_VAR || ci.0 != TAG_CONST || vi.7 != relid as i32 || vi.9 != 0 || ci.4 || !int_key_type(vi.1)
     {
         return Ok(0);
@@ -306,9 +295,9 @@ pub(crate) unsafe fn pin_values(
     *att = vi.8 as i16;
     Ok(nel)
 }
-pub(crate) unsafe fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, SiftError> {
+pub(crate) fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, SiftError> {
     p.ucol.add(att, || {
-        let leaf = unsafe { int_leaf(p.lay, p.index, att)? };
+        let leaf = int_leaf(p.lay, p.index, att);
         if leaf < 0 {
             return Ok(None);
         }
@@ -316,7 +305,7 @@ pub(crate) unsafe fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, Si
         Ok(Some((leaf, rtd.u32s_0)))
     })
 }
-pub(crate) unsafe fn walk_shape_init<'a>(
+pub(crate) fn walk_shape_init<'a>(
     sh: &WalkShape<'_>,
     index: &'a HostRel,
 ) -> Result<Option<(&'a SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
@@ -332,14 +321,12 @@ pub(crate) unsafe fn walk_shape_init<'a>(
     if rnh.b0 {
         return Ok(None);
     }
-    let im = rel_meta_info(index)?;
-    let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
     for k in sh.keys {
-        if k.attno > im.natts
+        if k.attno <= 0
             || k.jleaf != 0
             || k.jmember != 0
             || k.derive != 0
-            || indkey_sl[(k.attno - 1) as usize] == 0
+            || matches!(index.index_attno((k.attno - 1) as usize), None | Some(0))
         {
             return Ok(None);
         }
@@ -348,7 +335,7 @@ pub(crate) unsafe fn walk_shape_init<'a>(
         unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.as_ptr(), b0: false).try_run()? };
     let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
     let Some((leaf, _)) = indexed_leaf(lay, lead.attno, false) else { return Ok(None) };
-    let hatt = indkey_sl[(lead.attno - 1) as usize];
+    let Some(hatt) = index.index_attno((lead.attno - 1) as usize) else { return Ok(None) };
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
 }
@@ -375,12 +362,12 @@ impl WalkHost<'_> {
             for a in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) } {
                 let att = (a + FIRST_LOW_INVALID_ATTNO) as i16;
                 if att != self.heap_att {
-                    self.uquals &= unsafe { ucol_add(self, att)? };
+                    self.uquals &= ucol_add(self, att)?;
                 }
             }
             let req = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest).try_run()? };
-            self.quals = req.p1.cast();
-            self.econtext = req.p2.cast();
+            self.quals = unsafe { PgRef::from_raw(req.p1.cast()) };
+            self.econtext = unsafe { PgRef::from_raw(req.p2.cast()) };
         }
         Ok(())
     }
@@ -413,7 +400,7 @@ impl WalkHost<'_> {
         if self.read(t, &self.exact)? {
             return Ok(&self.exact);
         }
-        let index = rel_meta_info(self.index)?.oid;
+        let index = self.index.oid();
         Err(SiftError::invariant(format!(
             "the heap holds no row at the address ({},{}) of an exact entry of index {index}",
             entry_block(t),
@@ -421,8 +408,7 @@ impl WalkHost<'_> {
         )))
     }
     pub(crate) fn passes(&self, row: &HeapRowSlot) -> Result<bool, SiftError> {
-        let test =
-            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals, p1: self.econtext, p2: row.0);
+        let test = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals.as_ptr(), p1: self.econtext.as_ptr(), p2: row.0.as_ptr());
         Ok(unsafe { test.try_run() }?.b0)
     }
     /// The row of a unit from the lead value and the stored value of each other column, none for null.

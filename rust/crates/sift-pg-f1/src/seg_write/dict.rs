@@ -24,13 +24,13 @@ const CDICT_BLOCKS_BUDGET_DENOM: usize = 33;
 const CDICT_BLOCKS_CLEAR_DENOM: usize = 6;
 pub(crate) fn segw_dict_uncached(w: &ColSegWriter, c: usize, pct: i32) -> bool {
     let cache = sift_cdict_cache_budget();
-    let d = unsafe { &**w.dict.add(c) };
+    let Some(d) = w.dictionary(c) else { return false };
     let parsed = sift_cdict_parsed_bytes(d.nbytes, d.n);
     let scale = ((w.index_rows as f64) / (w.rows.max(1) as f64)).max(1.0);
     parsed > cache / 2 || (parsed as f64) * scale * 100.0 > (cache as f64) * f64::from(pct)
 }
 fn tsig_wanted(w: &ColSegWriter, c: usize) -> bool {
-    let d = unsafe { &**w.dict.add(c) };
+    let Some(d) = w.dictionary(c) else { return false };
     let min_bytes = (f1_limit(c"dict_tsig_min", CDICT_TSIG_MIN_KB).max(0) as usize) * 1024;
     if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 || d.nbytes < min_bytes || d.nbytes < 5 * (d.n as usize) {
         return false;
@@ -51,9 +51,9 @@ fn serialize_dict(
     one: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut form = if w.dform.is_null() { 0u32 } else { u32::from(*w.dform.add(c)) };
-        let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
-        let d = &mut **w.dict.add(c);
+        let mut form = if w.dform.is_empty() { 0u32 } else { u32::from(w.dform[c]) };
+        let pol = w.policy(c).map_or(ptr::null(), ptr::from_ref);
+        let d = w.dict[c].ok_or_else(|| SiftError::invariant("missing column dictionary"))?.as_mut();
         if plan.extra[c] != usize::MAX && plan.blocks && !plan.asked[c] {
             if plan.extra[c] <= plan.budget || tsig_wanted(w, c) {
                 form = DICT_BLOCKS;
@@ -104,23 +104,26 @@ fn serialize_dict(
 }
 struct DictSpool {
     mem: Vec<u8>,
-    file: *mut HostBufFile,
+    file: Option<ptr::NonNull<HostBufFile>>,
     limit: usize,
     total: u64,
 }
 impl DictSpool {
     fn write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         unsafe {
-            if self.file.is_null() && self.mem.len() + data.len() > self.limit {
-                host_result!(sift_host_buffile_create_temp(false, &mut self.file))?;
+            if self.file.is_none() && self.mem.len() + data.len() > self.limit {
+                let mut raw = ptr::null_mut();
+                host_result!(sift_host_buffile_create_temp(false, &mut raw))?;
+                self.file =
+                    Some(ptr::NonNull::new(raw).ok_or_else(|| SiftError::invariant("missing dictionary spool"))?);
                 if !self.mem.is_empty() {
-                    sift_pg_base::c::buffile_write(self.file, self.mem.as_ptr(), self.mem.len())?;
+                    sift_pg_base::c::buffile_write(raw, self.mem.as_ptr(), self.mem.len())?;
                     self.mem.clear();
                 }
             }
-            if !self.file.is_null() {
+            if let Some(file) = self.file {
                 if !data.is_empty() {
-                    sift_pg_base::c::buffile_write(self.file, data.as_ptr(), data.len())?;
+                    sift_pg_base::c::buffile_write(file.as_ptr(), data.as_ptr(), data.len())?;
                 }
             } else {
                 self.mem.extend_from_slice(data);
@@ -129,15 +132,10 @@ impl DictSpool {
             Ok(())
         }
     }
-    unsafe fn flush(mut self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
+    unsafe fn flush(self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
         unsafe {
-            if !self.file.is_null() {
-                let st = crate::leaf::pg::run(|err| {
-                    crate::leaf::pg::raw::sw_write_file(ptr::from_mut(sw).cast(), self.file, self.total, err)
-                });
-                let f = self.file;
-                self.file = ptr::null_mut();
-                sift_host_buffile_close(f);
+            if let Some(file) = self.file {
+                let st = crate::leaf::pg::sw_write_file(ptr::from_mut(sw).cast(), file.as_ptr(), self.total);
                 st?;
             } else if !self.mem.is_empty() {
                 sift_r3_sw_write(sw, &self.mem)?;
@@ -148,20 +146,19 @@ impl DictSpool {
 }
 impl Drop for DictSpool {
     fn drop(&mut self) {
-        if !self.file.is_null() {
-            unsafe { sift_host_buffile_close(self.file) };
-            self.file = ptr::null_mut();
+        if let Some(file) = self.file {
+            unsafe { sift_host_buffile_close(file.as_ptr()) };
         }
     }
 }
 pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (*w.schema).ncols();
+        let ncols = w.schema.ncols();
         let hdr_bytes_len = 2 * size_of::<u32>() + ncols * size_of::<u64>();
         let mut offs = vec![0u8; hdr_bytes_len];
         offs[0..4].copy_from_slice(&DICTS_MAGIC.to_ne_bytes());
         offs[4..8].copy_from_slice(&(ncols as u32).to_ne_bytes());
-        segw_sw_pad8(&mut *w.sw)?;
+        segw_sw_pad8(&mut *w.sw.as_ptr())?;
         let start_off = sift_colw_bytes(w);
         sec.off = start_off;
         let mut plan = DictPlan {
@@ -172,35 +169,36 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
             blocks: w.setting >= SIFT_COL_FORMAT_DICTIDX && !w.inexact,
         };
         let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-        for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols).iter().enumerate() {
-            if !dptr.is_null() {
+        for (c, &dptr) in w.dict.as_slice().iter().enumerate() {
+            if let Some(mut dptr) = dptr {
                 let uncached = segw_dict_uncached(w, c, 100);
-                (*dptr).scan = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && uncached;
-                (*dptr).leaf1 = (c + 1) as i32;
+                dptr.as_mut().scan = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && uncached;
+                dptr.as_mut().leaf1 = (c + 1) as i32;
             }
         }
         if plan.blocks {
-            for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols).iter().enumerate() {
-                if dptr.is_null() || (*dptr).n < min_lookup {
+            for (c, &dptr) in w.dict.as_slice().iter().enumerate() {
+                let Some(dptr) = dptr else { continue };
+                if dptr.as_ref().n < min_lookup {
                     plan.extra[c] = usize::MAX;
                 } else {
-                    let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
-                    (plan.extra[c], plan.compact[c]) = sift_cdict_blocks_extra(&*dptr, pol.as_ref());
+                    let pol = w.policy(c).map_or(ptr::null(), ptr::from_ref);
+                    (plan.extra[c], plan.compact[c]) = sift_cdict_blocks_extra(dptr.as_ref(), pol.as_ref());
                 }
-                plan.asked[c] = !w.dform.is_null() && *w.dform.add(c) != 0;
+                plan.asked[c] = !w.dform.is_empty() && w.dform[c] != 0;
                 plan.budget += plan.compact[c];
             }
         }
         plan.budget /= CDICT_BLOCKS_BUDGET_DENOM;
         let spool_limit = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1) / 4;
-        let mut spool = DictSpool { mem: Vec::new(), file: ptr::null_mut(), limit: spool_limit, total: 0 };
+        let mut spool = DictSpool { mem: Vec::new(), file: None, limit: spool_limit, total: 0 };
         let mut one = zero_si();
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(sift_pg_base::pg::context(cur), &mut one)?;
         let zeros = [0u8; 8];
         let loop_res = (|| -> Result<(), SiftError> {
             for c in 0..ncols {
-                if (*w.dict.add(c)).is_null() {
+                if w.dict[c].is_none() {
                     continue;
                 }
                 let rem = (spool.total % 8) as usize;
@@ -220,9 +218,9 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         })();
         host_free(one.data);
         loop_res?;
-        sift_r3_sw_write(&mut *w.sw, &offs)?;
-        spool.flush(&mut *w.sw)?;
-        segw_sw_pad8(&mut *w.sw)?;
+        sift_r3_sw_write(&mut *w.sw.as_ptr(), &offs)?;
+        spool.flush(&mut *w.sw.as_ptr())?;
+        segw_sw_pad8(&mut *w.sw.as_ptr())?;
         segw_write_points(w, sec)?;
         sec.len = sift_colw_bytes(w) - sec.off;
         Ok(())

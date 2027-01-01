@@ -4,48 +4,43 @@ use crate::pagg::read::mirror_inner;
 use crate::pagg::rollup_build::build_rollup_vec;
 use crate::pagg::rollup_read::leaves_inner;
 use crate::pagg::types::{
-    ColSlice, PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_CAL_DAY, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
-    SIFT_PAGG_CAL_GROUPS, SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET,
-    SIFT_PAGG_EXC_DIV, SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_PERMILLE,
-    SiftCLeafAggC, SiftCPaggDimC, SiftCPaggSpecC, cal_cells_inner, cal_days_inner, col_usable, has_ovf, put_zz,
-    put_zz128,
+    PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_CAL_DAY, SIFT_CAL_YEAR, SIFT_PAGG_CAL, SIFT_PAGG_CAL_GROUPS,
+    SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET, SIFT_PAGG_EXC_DIV,
+    SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_PERMILLE, SiftCLeafAggC,
+    SiftCPaggDimC, SiftCPaggSpecC, cal_cells_inner, cal_days_inner, col_usable, put_zz, put_zz128,
 };
-use crate::table::col::runs::SiftCPaggColC;
+use crate::table::col::runs::PaggColumn;
 use crate::table::host_helpers::si_append;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
 use sift_host::SiftError;
-pub unsafe fn sift_cpagg_leaf_in(cr: &SiftCPaggColC, _lo: i64, _hi: i64, out: &mut SiftCLeafAggC) {
-    // SAFETY: caller passes live `SiftCPaggColC` and `SiftCLeafAggC`.
-    unsafe {
-        let col = ColSlice::from_col(cr);
-        let (mut sum, mut sumsq, mut flags) = (0i128, 0i128, 0u32);
-        for (i, &kv) in col.keys.iter().enumerate() {
-            if col.is_null(i) {
-                continue;
-            }
-            let k = i128::from(kv);
-            sum += k;
-            let (v, ovf) = sumsq.overflowing_add(k * k);
-            sumsq = v;
-            if ovf {
-                flags |= SIFT_CAGG_SUMSQ_OVF;
-            }
+pub fn sift_cpagg_leaf_in(cr: &PaggColumn<'_>, _lo: i64, _hi: i64, out: &mut SiftCLeafAggC) {
+    let col = *cr;
+    let (mut sum, mut sumsq, mut flags) = (0i128, 0i128, 0u32);
+    for (i, &kv) in col.keys.iter().enumerate() {
+        if col.is_null(i) {
+            continue;
         }
-        *out = SiftCLeafAggC {
-            sum: crate::core::wide::SiftW128C::from_i128(sum),
-            sumsq: crate::core::wide::SiftW128C::from_i128(sumsq),
-            flags,
-            _pad: 0,
-        };
+        let k = i128::from(kv);
+        sum += k;
+        let (v, ovf) = sumsq.overflowing_add(k * k);
+        sumsq = v;
+        if ovf {
+            flags |= SIFT_CAGG_SUMSQ_OVF;
+        }
     }
+    *out = SiftCLeafAggC {
+        sum: crate::core::wide::SiftW128C::from_i128(sum),
+        sumsq: crate::core::wide::SiftW128C::from_i128(sumsq),
+        flags,
+        _pad: 0,
+    };
 }
-pub unsafe fn sift_cpagg_leaf(c: &SiftCPaggColC, a: &mut SiftCLeafAggC) {
-    unsafe { sift_cpagg_leaf_in(c, i64::MIN, i64::MAX, a) };
+pub fn sift_cpagg_leaf(c: &PaggColumn<'_>, a: &mut SiftCLeafAggC) {
+    sift_cpagg_leaf_in(c, i64::MIN, i64::MAX, a);
 }
 pub fn sift_cpagg_spec_keep(sp: &mut SiftCPaggSpecC, s: Option<F1SchemaView<'_>>, ks: &[bool]) {
     let Some(sr) = s else { return };
@@ -118,7 +113,7 @@ pub(crate) fn group_rows(gid: &[u32], cnt: &[u32], ng: usize, perm: &mut [u32], 
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_int_groups(
-    mc: ColSlice<'_>,
+    mc: PaggColumn<'_>,
     perm: &[u32],
     gstart: &[u32],
     ng: usize,
@@ -165,8 +160,8 @@ struct DimBuild {
 fn build_dim_vec(
     s: F1SchemaView<'_>,
     sd: &SiftCPaggDimC,
-    dc: &SiftCPaggColC,
-    cols: &[SiftCPaggColC],
+    dc: &PaggColumn<'_>,
+    cols: &[PaggColumn<'_>],
     nrows: u32,
     maxg: u32,
     minmax: bool,
@@ -174,8 +169,7 @@ fn build_dim_vec(
     if !col_usable(dc, nrows) || nrows == 0 {
         return None;
     }
-    // SAFETY: `dc` is ready with `nrows` entries.
-    let dcol = unsafe { ColSlice::from_col(dc) };
+    let dcol = *dc;
     let nr = nrows as usize;
     let hsize = (2 * ((maxg as usize) + 1)).next_power_of_two().max(16);
     let mask = hsize - 1;
@@ -268,8 +262,7 @@ fn build_dim_vec(
     let mut mn = vec![0i64; ng];
     let mut mx = vec![0i64; ng];
     for &ml in &mm {
-        // SAFETY: `ml` passed `col_usable` so `cols[ml]` has `nrows` readable entries.
-        let mcol = unsafe { ColSlice::from_col(&cols[ml as usize]) };
+        let mcol = cols[ml as usize];
         let store = s.col(ml as usize).map_or(0, |d| d.store);
         let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
         nn.fill(0);
@@ -316,7 +309,7 @@ fn build_dim_vec(
 pub(crate) fn build_cube_vecs(
     s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
-    cols: &[SiftCPaggColC],
+    cols: &[PaggColumn<'_>],
     nrows: u32,
     unit_bytes: usize,
     want_eout: bool,
@@ -349,8 +342,7 @@ pub(crate) fn build_cube_vecs(
             if sd.cal {
                 let dc = &cols[sd.leaf as usize];
                 if col_usable(dc, nrows) {
-                    // SAFETY: `dc` passed `col_usable` so it holds `nrows` entries.
-                    let dcol = unsafe { ColSlice::from_col(dc) };
+                    let dcol = *dc;
                     let mut days = vec![0i64; nrows as usize];
                     let mut cells = vec![0i64; nrows as usize];
                     let is_date = s.col(sd.leaf as usize).is_some_and(|d| d.col_type == SIFT_COLT_DATE);
@@ -359,10 +351,10 @@ pub(crate) fn build_cube_vecs(
                         let g1 = if sd.grain != 0 { i32::from(sd.grain) } else { SIFT_CAL_YEAR };
                         for g in g0..=g1 {
                             cal_cells_inner(dcol, nrows, g, &days, &mut cells);
-                            let mc = SiftCPaggColC {
-                                key: cells.as_ptr(),
+                            let mc = PaggColumn {
+                                keys: &cells,
                                 nulls: dc.nulls,
-                                ovf: ptr::null(),
+                                ovf: None,
                                 n: nrows,
                                 ready: true,
                                 ranged: false,
@@ -481,7 +473,7 @@ pub(crate) fn build_cube_vecs(
 pub unsafe fn sift_cpagg_cube(
     s: Option<F1SchemaView<'_>>,
     sp: &SiftCPaggSpecC,
-    cslice: &[SiftCPaggColC],
+    cslice: &[PaggColumn<'_>],
     nrows: u32,
     unit_bytes: usize,
     out: &mut sift_pg_sys::pg::StringInfoData,
@@ -503,128 +495,117 @@ pub unsafe fn sift_cpagg_cube(
 pub(crate) fn build_excepts_vecs(
     s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
-    cols: &[SiftCPaggColC],
+    cols: &[PaggColumn<'_>],
     eoff: &[Option<&[u32]>],
     nrows: u32,
     leaf: i32,
     cube: &[u8],
     ecube: &[u8],
 ) -> Option<(Vec<u8>, Vec<u8>)> {
-    unsafe {
-        let ncols = s.ncols();
-        let mut need = vec![false; ncols];
-        if (cube.len() + ecube.len()) == 0 || !leaves_inner(s, cube, ecube, &mut need) {
-            return None;
+    let ncols = s.ncols();
+    let mut need = vec![false; ncols];
+    if (cube.len() + ecube.len()) == 0 || !leaves_inner(s, cube, ecube, &mut need) {
+        return None;
+    }
+    let limit = (nrows / SIFT_PAGG_EXC_DIV).max(1);
+    let mut xleaf: Option<usize> = None;
+    let mut best = u32::MAX;
+    let cdefs = s.cols();
+    for c in 0..ncols {
+        if cdefs[c].store != SIFT_COLS_INT
+            || cdefs[c].parent >= 0
+            || !cols[c].ready
+            || cols[c].n != nrows
+            || (leaf < 0 && cols[c].nulls.is_none())
+            || cols[c].has_ovf()
+            || (leaf >= 0 && (c as i32) != leaf)
+        {
+            continue;
         }
-        let limit = (nrows / SIFT_PAGG_EXC_DIV).max(1);
-        let mut xleaf: Option<usize> = None;
-        let mut best = u32::MAX;
-        let cdefs = s.cols();
-        for c in 0..ncols {
-            if cdefs[c].store != SIFT_COLS_INT
-                || cdefs[c].parent >= 0
-                || !cols[c].ready
-                || cols[c].n != nrows
-                || (leaf < 0 && cols[c].nulls.is_null())
-                || has_ovf(&cols[c])
-                || (leaf >= 0 && (c as i32) != leaf)
-            {
-                continue;
-            }
-            let mut k = 0u32;
-            let col = ColSlice::from_col(&cols[c]);
-            for i in 0..nrows as usize {
-                if !col.is_null(i) {
-                    k += 1;
-                }
-            }
-            if k > 0 && k <= limit && k < best {
-                best = k;
-                xleaf = Some(c);
-            }
-        }
-        let xl = xleaf?;
-        let mirror = mirror_inner(s, spec, cube, ecube)?;
-        let xl_col = ColSlice::from_col(&cols[xl]);
-        let mut xrow = Vec::with_capacity(best as usize);
+        let mut k = 0u32;
+        let col = cols[c];
         for i in 0..nrows as usize {
-            if !xl_col.is_null(i) {
-                xrow.push(i as u32);
+            if !col.is_null(i) {
+                k += 1;
             }
         }
-        let nx = xrow.len() as u32;
-        let mut tk: Vec<Vec<i64>> = vec![Vec::new(); ncols];
-        let mut tn: Vec<Vec<u64>> = vec![Vec::new(); ncols];
-        let mut to: Vec<Vec<u64>> = vec![Vec::new(); ncols];
-        let mut xc: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
-        for c in 0..ncols {
-            let src = &cols[c];
-            let off_sl = eoff.get(c).copied().flatten();
-            if !need[c] || !src.ready || src.key.is_null() || (cdefs[c].parent >= 0 && off_sl.is_none()) {
-                xc.push(SiftCPaggColC {
-                    key: ptr::null(),
-                    nulls: ptr::null(),
-                    ovf: ptr::null(),
-                    n: 0,
-                    ready: false,
-                    ranged: false,
-                    lo: 0,
-                    hi: 0,
-                });
-                continue;
-            }
-            let src_col = ColSlice::from_col(src);
-            let mut n = 0usize;
-            for &xr in &xrow {
-                n += off_sl.map_or(1, |o| (o[xr as usize + 1] - o[xr as usize]) as usize);
-            }
-            tk[c].resize(n.max(1), 0);
-            tn[c].resize(n.div_ceil(64) + 1, 0);
-            if !src.ovf.is_null() {
-                to[c].resize(n.div_ceil(64) + 1, 0);
-            }
-            let mut out_i = 0usize;
-            for &xr in &xrow {
-                let (e0, e1) = off_sl.map_or((xr, xr + 1), |o| (o[xr as usize], o[xr as usize + 1]));
-                for e in e0 as usize..e1 as usize {
-                    tk[c][out_i] = src_col.keys[e];
-                    if src_col.is_null(e) {
-                        tn[c][out_i / 64] |= 1u64 << (out_i % 64);
-                    }
-                    if src_col.is_ovf(e) {
-                        to[c][out_i / 64] |= 1u64 << (out_i % 64);
-                    }
-                    out_i += 1;
+        if k > 0 && k <= limit && k < best {
+            best = k;
+            xleaf = Some(c);
+        }
+    }
+    let xl = xleaf?;
+    let mirror = mirror_inner(s, spec, cube, ecube)?;
+    let xl_col = cols[xl];
+    let mut xrow = Vec::with_capacity(best as usize);
+    for i in 0..nrows as usize {
+        if !xl_col.is_null(i) {
+            xrow.push(i as u32);
+        }
+    }
+    let nx = xrow.len() as u32;
+    let mut tk: Vec<Vec<i64>> = vec![Vec::new(); ncols];
+    let mut tn: Vec<Vec<u64>> = vec![Vec::new(); ncols];
+    let mut to: Vec<Vec<u64>> = vec![Vec::new(); ncols];
+    let mut xc: Vec<PaggColumn<'_>> = Vec::with_capacity(ncols);
+    for (c, ((tk, tn), to)) in tk.iter_mut().zip(&mut tn).zip(&mut to).enumerate() {
+        let src = &cols[c];
+        let off_sl = eoff.get(c).copied().flatten();
+        if !need[c] || !src.ready || src.keys.is_empty() || (cdefs[c].parent >= 0 && off_sl.is_none()) {
+            xc.push(PaggColumn::default());
+            continue;
+        }
+        let src_col = *src;
+        let mut n = 0usize;
+        for &xr in &xrow {
+            n += off_sl.map_or(1, |o| (o[xr as usize + 1] - o[xr as usize]) as usize);
+        }
+        tk.resize(n.max(1), 0);
+        tn.resize(n.div_ceil(64) + 1, 0);
+        if src.ovf.is_some() {
+            to.resize(n.div_ceil(64) + 1, 0);
+        }
+        let mut out_i = 0usize;
+        for &xr in &xrow {
+            let (e0, e1) = off_sl.map_or((xr, xr + 1), |o| (o[xr as usize], o[xr as usize + 1]));
+            for e in e0 as usize..e1 as usize {
+                tk[out_i] = src_col.keys[e];
+                if src_col.is_null(e) {
+                    tn[out_i / 64] |= 1u64 << (out_i % 64);
                 }
+                if src_col.is_ovf(e) {
+                    to[out_i / 64] |= 1u64 << (out_i % 64);
+                }
+                out_i += 1;
             }
-            xc.push(SiftCPaggColC {
-                key: tk[c].as_ptr(),
-                nulls: if src.nulls.is_null() { ptr::null() } else { tn[c].as_ptr() },
-                ovf: if src.ovf.is_null() { ptr::null() } else { to[c].as_ptr() },
-                n: out_i as u32,
-                ready: true,
-                ranged: false,
-                lo: 0,
-                hi: 0,
-            });
         }
-        let (xb, xe) = build_cube_vecs(s, &mirror, &xc, nx, 0, true);
-        let max_bytes = ((cube.len() + ecube.len()) / SIFT_PAGG_EXC_SHARE).max((nrows as usize) / SIFT_PAGG_EXC_ROWS);
-        if xb.len() + xe.len() > 0 && xb.len() + xe.len() <= max_bytes {
-            let mut xcube_out = Vec::with_capacity(xb.len() + 4);
-            put_varint(&mut xcube_out, xl as u64);
-            xcube_out.extend_from_slice(&xb);
-            Some((xcube_out, xe))
-        } else {
-            None
-        }
+        xc.push(PaggColumn {
+            keys: &tk[..out_i],
+            nulls: src.nulls.map(|_| tn.as_slice()),
+            ovf: src.ovf.map(|_| to.as_slice()),
+            n: out_i as u32,
+            ready: true,
+            ranged: false,
+            lo: 0,
+            hi: 0,
+        });
+    }
+    let (xb, xe) = build_cube_vecs(s, &mirror, &xc, nx, 0, true);
+    let max_bytes = ((cube.len() + ecube.len()) / SIFT_PAGG_EXC_SHARE).max((nrows as usize) / SIFT_PAGG_EXC_ROWS);
+    if xb.len() + xe.len() > 0 && xb.len() + xe.len() <= max_bytes {
+        let mut xcube_out = Vec::with_capacity(xb.len() + 4);
+        put_varint(&mut xcube_out, xl as u64);
+        xcube_out.extend_from_slice(&xb);
+        Some((xcube_out, xe))
+    } else {
+        None
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_excepts(
     s: Option<F1SchemaView<'_>>,
     sp: &SiftCPaggSpecC,
-    cslice: &[SiftCPaggColC],
+    cslice: &[PaggColumn<'_>],
     eoff: &[Option<&[u32]>],
     nrows: u32,
     leaf: c_int,

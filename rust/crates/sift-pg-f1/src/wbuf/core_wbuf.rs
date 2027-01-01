@@ -13,7 +13,7 @@ use crate::wbuf::{
     WbufKeyC, flag_overflow_try, flag_ref_try, get_varint_slice, invalidate_plans_try, lane_lock_tail_try,
     lane_refresh_try, recsize, unzigzag, wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, wbuf_write_row_impl,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{c_int, c_void};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
@@ -28,7 +28,7 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 pub(crate) fn wbuf_limit_pages(index: &HostRel) -> u32 {
-    let kb = unsafe { crate::leaf::pg::write_buffer_limit(index.as_ptr().cast()) };
+    let kb = unsafe { crate::leaf::pg::write_buffer_limit(index) };
     ((kb * 1024) / (BLCKSZ as u64)).max((2 * SIFT_LANES) as u64) as u32
 }
 fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {
@@ -151,18 +151,20 @@ fn page_note_key(h: &mut SiftColPageHeadC, key: &WbufKeyC) {
         h.kmax = h.kmax.max(key.v);
     }
 }
-pub unsafe extern "C" fn wbuf_put_piece(
-    page: *mut u8,
-    tid: *const CItemPointerData,
-    flags: u16,
-    payload: *const c_char,
-    len: usize,
-    key: *const WbufKeyC,
-) {
-    // SAFETY: the caller passes a write-buffer page with room for the piece, its address and `len` payload bytes.
-    let (page, tid, payload, key) =
-        unsafe { (&mut *page.cast::<[u8; BLCKSZ]>(), *tid, opt_slice(payload.cast::<u8>(), len), key.as_ref()) };
-    put_piece(page, tid, flags, payload, key);
+pub(crate) struct WritePiece<'a> {
+    pub(crate) tid: CItemPointerData,
+    pub(crate) flags: u16,
+    pub(crate) payload: &'a [u8],
+    pub(crate) key: Option<WbufKeyC>,
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wbuf_put_piece(page: *mut u8, pieces: *const c_void, count: usize) {
+    // SAFETY: page edits and lane growth synchronously return the borrowed pieces with room for all of them.
+    let (page, pieces) =
+        unsafe { (&mut *page.cast::<[u8; BLCKSZ]>(), opt_slice(pieces.cast::<WritePiece<'_>>(), count)) };
+    for piece in pieces {
+        put_piece(page, piece.tid, piece.flags, piece.payload, piece.key.as_ref());
+    }
 }
 fn put_piece(page: &mut [u8; BLCKSZ], tid: CItemPointerData, flags: u16, payload: &[u8], key: Option<&WbufKeyC>) {
     let used = page_used(page);

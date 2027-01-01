@@ -124,46 +124,11 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_lane_flag_sealed: crate::f1::tomb::entry::sift_lane_flag_sealed,
     #[cfg(feature = "host-pg")]
-    sift_lane_refresh: |index,
-                        hash,
-                        what,
-                        hdrsize,
-                        format,
-                        flags,
-                        make_room,
-                        gen_out,
-                        hdr_blk_out,
-                        seg_format_out,
-                        tail_out| unsafe {
-        crate::f1::tomb::entry::sift_lane_refresh(crate::f1::tomb::entry::SiftLaneRefreshArgs {
-            index,
-            hash,
-            what,
-            hdrsize,
-            format,
-            flags,
-            make_room,
-            gen_out,
-            hdr_blk_out,
-            seg_format_out,
-            tail_out,
-        })
-    },
+    sift_lane_refresh: crate::f1::tomb::entry::sift_lane_refresh,
     #[cfg(feature = "host-pg")]
     sift_lane_rotate_ex: crate::f1::tomb::entry::sift_lane_rotate_ex,
     #[cfg(feature = "host-pg")]
-    sift_lane_seal_ex: |index, force, hdrsize, format, flags, limit, has_records, sealed_out| unsafe {
-        crate::f1::tomb::entry::sift_lane_seal_ex(crate::f1::tomb::entry::SiftLaneSealExArgs {
-            index,
-            force,
-            hdrsize,
-            format,
-            flags,
-            limit,
-            has_records,
-            sealed_out,
-        })
-    },
+    sift_lane_seal_ex: crate::f1::tomb::entry::sift_lane_seal_ex,
     #[cfg(feature = "host-pg")]
     sift_lane_open: crate::f1::lane::ops::sift_lane_open,
     #[cfg(feature = "host-pg")]

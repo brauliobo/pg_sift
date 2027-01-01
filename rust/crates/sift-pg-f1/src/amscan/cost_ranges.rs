@@ -403,6 +403,7 @@ pub(crate) unsafe fn sift_rs_col_amcostestimate(
         Ok(CostOut { startup, total, selectivity, correlation, pages: (kept * inp.index_pages).max(1.0) })
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_init() {
     scan_init_pg()
 }

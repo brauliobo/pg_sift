@@ -52,3 +52,29 @@ pub fn sift_rs_f1_inspect_status_bytes(
     *meta_out = meta;
     *used_out = used;
 }
+
+#[derive(Debug)]
+pub struct OrphanBlocks {
+    pub generations: std::collections::HashSet<u64>,
+    pub words: Vec<u64>,
+}
+impl OrphanBlocks {
+    pub fn extents(&self, referenced: &[u64]) -> Vec<sift_abi::ffi::CSiftExtent> {
+        let mut runs: Vec<sift_abi::ffi::CSiftExtent> = Vec::new();
+        for (i, &word) in self.words.iter().enumerate() {
+            let mut bits = word & !referenced.get(i).copied().unwrap_or_default();
+            while bits != 0 {
+                let block = i as u32 * 64 + bits.trailing_zeros();
+                if let Some(last) = runs.last_mut()
+                    && last.start + last.nblocks == block
+                {
+                    last.nblocks += 1;
+                } else {
+                    runs.push(sift_abi::ffi::CSiftExtent { start: block, nblocks: 1 });
+                }
+                bits &= bits - 1;
+            }
+        }
+        runs
+    }
+}

@@ -47,7 +47,7 @@ use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicPtr, Ordering};
 pub(super) struct TestScan<'a> {
-    pub(super) src: PgRef<'a, sift_abi::HostColSource>,
+    pub(super) src: core::ptr::NonNull<sift_abi::HostColSource>,
     pub(super) schema: PgRef<'a, SiftColSchema>,
     pub(super) pagg: Option<PgRef<'a, SiftCPaggSpecC>>,
     pub(super) callbacks: PgRef<'a, QueryTestCbs>,
@@ -233,9 +233,16 @@ pub(super) fn with_test_scan<R>(
                 keys_ptr = ptr::from_ref(&keys_buf);
             }
         }
-        let mut src = ptr::null_mut();
-        sift_rs_col_open(&*heap, &*idx, snap, &*mcxt, oflags, ptr::null(), keys_ptr, &mut src)?;
-        sift_rs_col_begin_zones(src, top, ntop, ptr::null(), 0, 0, u32::MAX)?;
+        let src = sift_rs_col_open(
+            &*heap,
+            &*idx,
+            snap.ok_or_else(|| SiftError::invariant("missing test snapshot"))?,
+            &*mcxt,
+            oflags,
+            keys_ptr.as_ref(),
+        )?;
+        let top = sift_pg_base::guard::opt_slice(top, ntop as usize);
+        sift_rs_col_begin_zones(src, top, &[], 0, u32::MAX)?;
         if (flags & 4) != 0 {
             host_result!(testing::sift_cm_test_wait_scan())?;
         }
@@ -245,19 +252,19 @@ pub(super) fn with_test_scan<R>(
         }
         let result = (|| {
             visit(&TestScan {
-                src: PgRef::from_raw(src).ok_or_else(|| SiftError::invariant("missing open column source"))?,
+                src,
                 schema: PgRef::from_raw(schema.cast()).ok_or_else(|| SiftError::invariant("missing column schema"))?,
                 pagg: PgRef::from_raw(pagg.cast()),
                 callbacks: PgRef::from_raw(qtcbs.cast())
                     .ok_or_else(|| SiftError::invariant("missing query callbacks"))?,
                 unit: unitcx.as_ref(),
                 ncols: ncols as i32,
-                top: sift_pg_base::guard::opt_slice(top, ntop as usize),
+                top,
                 groups: sift_pg_base::guard::opt_slice(grp, ngrp as usize),
                 sb_shift: sb_shift as u32,
             })
         })();
-        let closed = host_result!(sift_rs_col_close(src));
+        let closed = host_result!(sift_rs_col_close(src.as_ptr()));
         table_close(heap, ACCESS_SHARE);
         index_close(idx, ACCESS_SHARE);
         let out = result?;
@@ -266,9 +273,7 @@ pub(super) fn with_test_scan<R>(
     }
 }
 pub(super) fn next_unit(ts: &TestScan<'_>, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
-    let mut more = false;
-    unsafe { host_result!(sift_rs_col_next(ts.src.as_ptr(), unit, &mut more)) }?;
-    Ok(more)
+    unsafe { sift_rs_col_next(ts.src, unit) }
 }
 pub(super) fn select_unit(
     ts: &TestScan<'_>,
@@ -277,24 +282,20 @@ pub(super) fn select_unit(
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        host_result!(sift_rs_col_sel_all(unit, sel))?;
+        sift_rs_col_sel_all(unit, sel)?;
         let (ok, _) = sift_rs_col_filter_points(unit, ts.top, sel)?;
         if !ok {
             return Ok(false);
         }
         for group in ts.groups {
-            let mut gok = false;
-            (host_result!(sift_rs_col_filter_group(unit, group, sel, &mut gok)))?;
-            if !gok {
+            if !sift_rs_col_filter_group(unit, group, sel)? {
                 return Ok(false);
             }
         }
         if (flags & 2) != 0 {
             return Ok(true);
         }
-        let mut vok = false;
-        (host_result!(sift_rs_col_vet(unit, sel, &mut vok)))?;
-        Ok(vok)
+        sift_rs_col_vet(unit, sel)
     }
 }
 fn col_is_null(vec: &SiftColVecC, k: usize) -> bool {
@@ -345,12 +346,12 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 };
                 let cnt = sref.count as usize;
                 let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; cnt.max(1)];
-                host_result!(sift_rs_col_tids(uref, sref, tids.as_mut_ptr()))?;
+                sift_rs_col_tids(uref, sref, &mut tids)?;
                 let ncols = sift_col_ncols(&*ts.src.as_ptr());
                 let mut vec: SiftColVecC = FromZeros::new_zeroed();
                 for col in 0..ncols {
                     if col != leaf {
-                        host_result!(sift_rs_col_read(uref, col, sref, &raw mut vec))?;
+                        sift_rs_col_read(uref, col, Some(sref), &mut vec)?;
                     }
                 }
                 if cnt > 1 {
@@ -363,9 +364,9 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                     let f0 = first[0] as usize;
                     bits[f0 >> 6] &= !(1u64 << (f0 & 63));
                     let _ = crate::host::f1::sift_col_sel_count(&mut less);
-                    host_result!(sift_rs_col_read(uref, leaf, &less, &raw mut vec))?;
+                    sift_rs_col_read(uref, leaf, Some(&less), &mut vec)?;
                 }
-                host_result!(sift_rs_col_read(uref, leaf, sref, &raw mut vec))?;
+                sift_rs_col_read(uref, leaf, Some(sref), &mut vec)?;
                 let vref = &vec;
                 let def = sift_col_def(ts.src.as_ptr(), leaf);
                 let vlanes = {
@@ -381,7 +382,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 let mut lanes = [<SiftColVecC as FromZeros>::new_zeroed(); 4];
                 if vlanes > 1 {
                     for (i, lane) in lanes[..vlanes as usize].iter_mut().enumerate() {
-                        host_result!(sift_rs_col_read(uref, leaf + i as i32, sref, lane))?;
+                        sift_rs_col_read(uref, leaf + i as i32, Some(sref), lane)?;
                     }
                 }
                 for r in 0..cnt {

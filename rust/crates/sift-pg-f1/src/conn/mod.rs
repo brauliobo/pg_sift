@@ -6,9 +6,9 @@ pub mod pg;
 use crate::abi::bm::{SiftConnStampC, sift_r3_mcxt_current};
 pub use crate::abi::consts_shared::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OVERFLOW};
 pub use crate::consts::SIFT_CONN_OK;
-use crate::table::host_helpers::{host_alloc, host_free};
+use crate::table::host_helpers::host_free;
 use crate::tomb::abi::CSiftTombLog;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_abi::{HostRel, HostSnap};
 use sift_col_api::ConnWhy;
@@ -80,8 +80,12 @@ pub(crate) unsafe fn conn_vouch_impl<'a>(
     }
     Ok(info)
 }
+struct JournalKeyChanges {
+    map: BTreeMap<i64, (bool, bool)>,
+    nkept: u64,
+}
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn conn_changed_impl(
+unsafe fn journal_changes(
     heap: &HostRel,
     index: &HostRel,
     stamp: &SiftConnStampC,
@@ -90,13 +94,11 @@ pub unsafe fn conn_changed_impl(
     adds: bool,
     mode: c_int,
     mut tags: Option<&mut SiftConnTagsC>,
-    out: &mut SiftConnKeysC,
-) -> Result<c_int, SiftError> {
+) -> Result<Result<JournalKeyChanges, c_int>, SiftError> {
     unsafe {
-        *out = SiftConnKeysC::default();
         let ConnJournalInfo { why, log, tagatt, .. } = conn_vouch_impl(heap, index, stamp, snap)?;
         if why != SIFT_CONN_OK {
-            return Ok(why);
+            return Ok(Err(why));
         }
         use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
         let cx = PgMemCtx::small(McxtRef::from_raw(sift_r3_mcxt_current()), c"sift key journal walk")?;
@@ -113,7 +115,6 @@ pub unsafe fn conn_changed_impl(
         let mut nkept = 0u64;
         let mut last_xid = 0u32;
         let mut last_void = false;
-        let mut overflow = false;
         while let Some(rec) = walk.next_entry()? {
             let witness = (rec.flags & SIFT_TOMB_KEY_WITNESS) != 0;
             let keeps = (rec.flags & SIFT_TOMB_KEPT) != 0;
@@ -157,17 +158,34 @@ pub unsafe fn conn_changed_impl(
                 e.1 |= is_add;
             } else {
                 if map.len() as u32 >= cap {
-                    overflow = true;
-                    break;
+                    return Ok(Err(SIFT_CONN_OVERFLOW));
                 }
                 map.insert(key, (kept_flag, is_add));
             }
         }
-        drop(walk);
-        drop(cx);
-        if overflow {
-            return Ok(SIFT_CONN_OVERFLOW);
-        }
+        Ok(Ok(JournalKeyChanges { map, nkept }))
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn conn_changed_impl(
+    heap: &HostRel,
+    index: &HostRel,
+    stamp: &SiftConnStampC,
+    snap: Option<&HostSnap>,
+    cap: u32,
+    adds: bool,
+    mode: c_int,
+    tags: Option<&mut SiftConnTagsC>,
+    out: &mut SiftConnKeysC,
+) -> Result<c_int, SiftError> {
+    unsafe {
+        *out = SiftConnKeysC::default();
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let changes = journal_changes(heap, index, stamp, snap, cap, adds, mode, tags)?;
+        let JournalKeyChanges { map, nkept } = match changes {
+            Ok(changes) => changes,
+            Err(why) => return Ok(why),
+        };
         let nk = map.len();
         out.nkept = nkept;
         if nk != 0 {
@@ -228,20 +246,6 @@ pub fn sift_conn_tags_add(tr: &mut SiftConnTagsC, keys: &[i64]) {
         journal_tag_set(&mut tr.page_tags, tag);
     }
 }
-pub unsafe extern "C" fn sift_conn_tags_lazy(
-    att: i16,
-    fill: Option<unsafe extern "C" fn(*mut SiftConnTagsC, *mut c_void)>,
-    arg: *mut c_void,
-) -> *mut SiftConnTagsC {
-    unsafe {
-        let cur = sift_r3_mcxt_current();
-        let t: *mut SiftConnTagsC = host_alloc(cur, size_of::<SiftConnTagsC>(), 8, true).cast();
-        (*t).att = att;
-        (*t).fill = fill;
-        (*t).arg = arg;
-        t
-    }
-}
 pub unsafe fn sift_rs_conn_take(
     heap: &HostRel,
     index: &HostRel,
@@ -260,12 +264,12 @@ pub unsafe fn sift_rs_conn_take(
 }
 pub use pg::walk::connection_generation as sift_rs_conn_gen;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<33> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<28> = sift_pg_base::FnTable([
     decl::sift_conn_integer_type as *const (),
     decl::sift_conn_specs_free as *const (),
-    pg::cpg::sift_conn_connect as *const (),
+    pg::fill::sift_conn_slot_word as *const (),
     pg::cpg::sift_conn_relation_oid as *const (),
-    pg::cpg::sift_conn_text as *const (),
+    pg::fill::sift_conn_rows_of as *const (),
     pg::io::sift_conn_added_row as *const (),
     pg::io::sift_conn_build_children as *const (),
     pg::io::sift_conn_children as *const (),
@@ -274,7 +278,7 @@ pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<33> = sift_pg_base::FnTable(
     pg::io::sift_conn_index_column as *const (),
     pg::io::sift_conn_is_consumer_edge as *const (),
     pg::io::sift_conn_journal_on as *const (),
-    pg::io::sift_conn_journal_tagatt as *const (),
+    pg::fill::sift_conn_probe_reads as *const (),
     pg::io::sift_conn_parent_key as *const (),
     pg::io::sift_conn_record as *const (),
     pg::io::sift_conn_specs as *const (),
@@ -283,15 +287,10 @@ pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<33> = sift_pg_base::FnTable(
     pg::walk::sift_conn_enable as *const (),
     pg::walk::sift_conn_horizon as *const (),
     pg::walk::sift_conn_leaves as *const (),
-    pg::walk::sift_conn_resolve as *const (),
-    pg::walk::sift_conn_tags as *const (),
+    pg::fill::sift_conn_probe_open as *const (),
+    pg::fill::sift_conn_probe_key as *const (),
     pg::walk::sift_conn_take as *const (),
     pg::walk::sift_conn_vouches as *const (),
     pg::fill::sift_conn_probe_begin_on as *const (),
     pg::fill::sift_conn_probe_close as *const (),
-    pg::fill::sift_conn_probe_key as *const (),
-    pg::fill::sift_conn_probe_open as *const (),
-    pg::fill::sift_conn_probe_reads as *const (),
-    pg::fill::sift_conn_rows_of as *const (),
-    pg::fill::sift_conn_slot_word as *const (),
 ]);

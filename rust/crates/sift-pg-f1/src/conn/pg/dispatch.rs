@@ -1,4 +1,5 @@
-use crate::abi::bm::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftColFillC, SiftConnStampC};
+use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
+use core::ptr::NonNull;
 use sift_abi::handles::{SiftColRel, SiftMetaPageData};
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, borrow::PgRef};
@@ -7,7 +8,7 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::maintenance_work_mem;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ops::Range;
 use core::ptr;
@@ -21,21 +22,21 @@ pub struct SiftConnProbeC {
     pub index: u32,
     pub keytype: u32,
     pub _pad0: u32,
-    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub km: Option<NonNull<sift_pg_base::abi::engine::CSiftKeyMap>>,
     pub pos: i16,
     pub reads: [i16; 2],
     pub _pad1: i16,
     pub nreads: c_int,
     pub _pad2: u32,
-    pub snap: *mut HostSnap,
-    pub cx: *mut HostMemCtx,
-    pub seen: *mut sift_pg_base::sys::pg::HTAB,
+    pub snap: NonNull<HostSnap>,
+    pub cx: NonNull<HostMemCtx>,
+    pub seen: NonNull<crate::conn::keys_probe::SeenKeys>,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftConnProbeScanC {
-    pub heap: *mut HostRel,
-    pub idx: *mut HostRel,
+    pub heap: NonNull<HostRel>,
+    pub idx: NonNull<HostRel>,
     pub ix: sift_pg_col::admin::CSiftIxScan,
 }
 const _: () = {
@@ -44,29 +45,11 @@ const _: () = {
     assert!(core::mem::offset_of!(SiftConnProbeScanC, idx) == 8);
     assert!(core::mem::offset_of!(SiftConnProbeScanC, ix) == 16);
 };
-#[repr(C)]
-pub(crate) struct FillConnC {
-    pub(crate) found: c_int,
-    pub(crate) fk_leaf: c_int,
-    pub(crate) stamp: SiftConnStampC,
-    pub(crate) keys: *const sift_f1_store::conn_keys_probe_records::KeySet,
-    pub(crate) probe: *mut SiftConnProbeC,
-    pub(crate) orphans: bool,
-}
-#[repr(C)]
-pub(crate) struct SiftConnFillC {
-    pub(crate) hook: SiftColFillC,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) nconn: c_int,
-    pub(crate) _pad0: u32,
-    pub(crate) snap: Option<RegisteredSnap>,
-    pub(crate) c: [FillConnC; SIFT_CONN_MAX_CONNECTIONS],
-}
 /// A parent whose changes can make the found flags of a segment stale.
 #[derive(Debug)]
 pub(crate) struct StaleParent {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
+    pub(crate) heap: sift_pg_base::pg::OpenRel,
+    pub(crate) index: Option<sift_pg_base::pg::OpenRel>,
     /// Its journal covers every change up to the snapshot.
     pub(crate) vouches: bool,
     pub(crate) lineage: u64,
@@ -74,9 +57,8 @@ pub(crate) struct StaleParent {
     pub(crate) rows: f64,
 }
 /// The open parents of an index, in the order of its connections.
-#[derive(Debug)]
 pub(crate) struct StaleParents {
-    pub(crate) snap: *mut HostSnap,
+    pub(crate) snap: RegisteredSnap,
     pub(crate) parents: Vec<StaleParent>,
 }
 pub(crate) unsafe fn sift_r3_scope_cut_info(
@@ -121,68 +103,66 @@ pub(crate) fn sift_r3_scope_open_all(
             return Ok(());
         }
         let (n, specs, rel_p, indrelid) = (c.1 as usize, c.2, c.3, c.4 as u32);
-        let heap = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::table_open(indrelid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
-        })?;
+        let heap = sift_pg_base::pg::OpenRel::<sift_pg_base::pg::TableRel>::open(
+            indrelid,
+            sift_pg_base::pg::LockMode::ACCESS_SHARE,
+        )?
+        .locked_to_commit();
         let snap_xmin = sift_pg_base::sys::pg_snap_xmin(snap.as_ptr().cast()) as u32;
         *n_out = n as c_int;
-        let res = (|| -> Result<(), SiftError> {
-            for i in 0..n {
-                let sources = &mut srcs_out[i * 3..][..3];
-                let stamps = &mut stamps_out[i * SIFT_SCOPE_JOURNALS..][..SIFT_SCOPE_JOURNALS];
-                let s0 = pg::run(|err| {
+        for i in 0..n {
+            let sources = &mut srcs_out[i * 3..][..3];
+            let stamps = &mut stamps_out[i * SIFT_SCOPE_JOURNALS..][..SIFT_SCOPE_JOURNALS];
+            let s0 = pg::run(|err| {
+                pg::raw::scope_relation(
+                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                    specs,
+                    i as i64,
+                    sources.as_mut_ptr().cast(),
+                    0,
+                    rel_p,
+                    heap.as_ptr().cast(),
+                    mcxt.as_ptr(),
+                    err,
+                )
+            })?;
+            let nsrc = s0.0 as usize;
+            nsrc_out[i] = nsrc as c_int;
+            fk_leaves_out[i] = s0.1 as c_int;
+            for h in 1..nsrc {
+                let km = if h == 1 { sources[0].km } else { sources[0].kma };
+                let srch = &mut sources[h];
+                pg::run(|err| {
                     pg::raw::scope_relation(
                         index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
                         specs,
                         i as i64,
-                        sources.as_mut_ptr().cast(),
-                        0,
-                        rel_p,
-                        heap.cast(),
-                        mcxt.as_ptr(),
+                        ptr::from_mut(srch).cast(),
+                        h as i64,
+                        ptr::null_mut(),
+                        heap.as_ptr().cast(),
+                        ptr::null_mut(),
                         err,
                     )
                 })?;
-                let nsrc = s0.0 as usize;
-                nsrc_out[i] = nsrc as c_int;
-                fk_leaves_out[i] = s0.1 as c_int;
-                for h in 1..nsrc {
-                    let km = if h == 1 { sources[0].km } else { sources[0].kma };
-                    let srch = &mut sources[h];
-                    pg::run(|err| {
-                        pg::raw::scope_relation(
-                            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                            specs,
-                            i as i64,
-                            ptr::from_mut(srch).cast(),
-                            h as i64,
-                            ptr::null_mut(),
-                            heap.cast(),
-                            ptr::null_mut(),
-                            err,
-                        )
-                    })?;
-                    srch.km = km;
-                    srch.kma = ptr::null_mut();
-                }
-                let tc = sift_pg_base::pg::pg_try_call(|| {
-                    i64::from(sift_pg_col::scope::tramps::sift_scope_take(
-                        index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                        i as i32,
-                        snap.as_ptr(),
-                        stamps.as_mut_ptr().cast(),
-                    )) as u64
-                })?;
-                if (tc as i64) != 0 {
-                    for stamp in &mut stamps[..nsrc] {
-                        stamp.xmin = snap_xmin;
-                    }
+                srch.km = km;
+                srch.kma = ptr::null_mut();
+            }
+            let tc = sift_pg_base::pg::pg_try_call(|| {
+                i64::from(sift_pg_col::scope::tramps::sift_scope_take(
+                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                    i as i32,
+                    snap.as_ptr(),
+                    stamps.as_mut_ptr().cast(),
+                )) as u64
+            })?;
+            if (tc as i64) != 0 {
+                for stamp in &mut stamps[..nsrc] {
+                    stamp.xmin = snap_xmin;
                 }
             }
-            Ok(())
-        })();
-        let _ = pg::run(|err| pg::raw::table_close(heap.cast(), err));
-        res
+        }
+        Ok(())
     }
 }
 pub(crate) use pg::table_close as sift_r3_scope_close_rel;
@@ -194,7 +174,7 @@ pub(crate) fn sift_r3_scope_carry_info(
     Ok(c as c_int)
 }
 pub(crate) unsafe fn sift_r3_scope_parent_rows(rel: &HostRel) -> Result<f64, SiftError> {
-    Ok(pg::run(|err| unsafe { pg::raw::table_relation_estimate_size(rel.as_ptr().cast(), true, err) })?.2)
+    Ok(unsafe { pg::table_relation_estimate_size(rel.as_ptr().cast(), true) }?.2)
 }
 #[inline]
 pub(crate) fn sift_r3_scope_maint_work_mem_kb() -> usize {
@@ -254,9 +234,12 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run<'a>(
     km: Option<PgRef<'_, CSiftKeyMap>>,
 ) -> Result<PgBox<'a, SiftConnProbeScanC>, SiftError> {
     unsafe {
-        let scan = McxtRef::from_raw(sift_pg_base::pg::mcxt_current()).boxed(conn_probe_open_rs(probe)?)?;
-        if let Some(km) = km {
-            sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(&mut *km.as_ptr()))?
+        let mut scan = McxtRef::from_raw(sift_pg_base::pg::mcxt_current()).boxed(conn_probe_open_rs(probe)?)?;
+        if let Some(km) = km
+            && let Err(e) = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(&mut *km.as_ptr()))
+        {
+            conn_probe_close_rs(&mut scan)?;
+            return Err(e);
         }
         Ok(scan)
     }
@@ -269,8 +252,8 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
     val: i64,
     keys: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-    let mut collect = |slot: *mut c_void| unsafe {
-        keys.extend(conn_slot_code_rs(TableRow::new(&mut *slot.cast()), out_att, km)?);
+    let mut collect = |slot: &mut sift_pg_sys::pg::TupleTableSlot| unsafe {
+        keys.extend(conn_slot_code_rs(TableRow::new(slot), out_att, km)?);
         Ok(true)
     };
     unsafe { conn_probe_key_rs(probe, run, val, &mut collect) }
@@ -280,10 +263,10 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     km: Option<PgRef<'_, CSiftKeyMap>>,
 ) -> Result<(), SiftError> {
     unsafe {
-        if let Some(km) = km {
-            sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr()))?;
-        }
-        conn_probe_close_rs(&mut run)
+        let released = km
+            .map(|km| sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr())))
+            .transpose();
+        released.and(conn_probe_close_rs(&mut run))
     }
 }
 pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
@@ -300,7 +283,7 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_meta_floor_get(
+pub unsafe fn sift_r3_meta_floor_get(
     meta: &SiftMetaPageData,
     scope: c_int,
     out: &mut [SiftConnStampC; SIFT_SCOPE_JOURNALS],

@@ -1,18 +1,18 @@
 use super::row_changes::{
-    DvCutInitC, TrackDirSnap, dv_addr_idx_make, dv_append_many, dv_dir_read, dv_init, dv_lock_tomb, dv_mem_begin,
-    dv_mem_check, dv_slot_cut_val, dv_stamp_format, dv_test_phase_wait,
+    DvCutInitC, dv_append_many, dv_dir_read, dv_init, dv_lock_tomb, dv_mem_begin, dv_mem_check, dv_slot_cut_val,
+    dv_stamp_format, dv_test_phase_wait,
 };
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE};
 use crate::dml::tomb_dv::DeletionSlots;
-use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint_exports::find_live;
+use crate::store::ops::Directory;
 use crate::table::host_helpers::{host_alloc, host_realloc};
 use crate::track::{SIFT_COL_FORMAT_TOMBDV, SIFT_TOMB_DELETE, SiftTombC};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::{HostF1Log, HostMemCtx, HostRel, HostSlot};
+use sift_abi::{HostF1Log, HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
@@ -35,7 +35,7 @@ pub struct SiftColDeadRs {
     flush_at: usize,
     cut_leaf: c_int,
     cut_att: i16,
-    cut_def_ptr: *const c_void,
+    cut_def: Option<core::ptr::NonNull<c_void>>,
     cut_name: bool,
     cut_value: bool,
     cut_null: bool,
@@ -88,7 +88,7 @@ impl SiftColDeadRs {
             flush_at: (init.flush_at as usize).max(DV_MIN_ROWS as usize),
             cut_leaf: init.cut_leaf,
             cut_att: init.cut_att,
-            cut_def_ptr: init.cut_def_ptr(),
+            cut_def: init.cut_def,
             cut_name: init.cut_name,
             cut_value: false,
             cut_null: false,
@@ -109,7 +109,7 @@ impl SiftColDeadRs {
     fn keys_slice(&self) -> &[u64] {
         if self.n == 0 || self.keys.is_null() { &[] } else { unsafe { opt_slice(self.keys, self.n) } }
     }
-    fn dir_read(&self) -> Result<TrackDirSnap, SiftError> {
+    fn dir_read(&self) -> Result<Directory, SiftError> {
         dv_dir_read(self.index(), self.cut_leaf, self.cut_value, self.cut_null, self.cut_lo, self.cut_hi)
     }
     fn append_marks(&self, keys: &[u64]) -> Result<(), SiftError> {
@@ -139,21 +139,21 @@ impl SiftColDeadRs {
             return Ok(false);
         }
         let dir = self.dir_read()?;
-        let rows: u64 =
-            dir.segs.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).fold(0u64, |acc, s| acc.saturating_add(s.ndocs));
+        let rows: u64 = dir
+            .columns()
+            .iter()
+            .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
+            .fold(0u64, |acc, s| acc.saturating_add(s.ndocs));
         let thresh = rows.saturating_mul(DV_ROW_INSTR) / DV_GAIN_INSTR;
         Ok((self.n as u64) >= thresh)
     }
     fn write_records(&self) -> Result<Option<Vec<u64>>, SiftError> {
         let parent_cx = self.cxt_ref()?;
-        let tmp_raw: *mut HostMemCtx =
-            crate::common::allocset_create(Some(&*parent_cx), c"sift dead addresses lookup")?;
-        let tmp_guard = unsafe { PgMemCtx::from_owned(tmp_raw) }
-            .ok_or_else(|| SiftError::invariant("null dead-address lookup context"))?;
+        let tmp_guard = PgMemCtx::growing(parent_cx, c"sift dead addresses lookup")?;
         let tmp_mcxt = tmp_guard.mcxt();
         let _lock = dv_lock_tomb(self.index())?;
         let dir = self.dir_read()?;
-        let has_scope = dir.segs.iter().any(|s| s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) != 0);
+        let has_scope = dir.columns().iter().any(|s| s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) != 0);
         let keys = self.keys_slice();
         let nwords = keys.len().div_ceil(64);
         let mut found = FoundState {
@@ -165,25 +165,16 @@ impl SiftColDeadRs {
             resolved: vec![0u64; nwords],
         };
         if !has_scope {
-            let addr_idx = dv_addr_idx_make(keys, tmp_mcxt)?;
-            for s in &dir.segs {
+            let addr_idx = crate::core::unit_find::AddrIndex::build(keys, tmp_mcxt)?;
+            for s in dir.columns() {
                 if s.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
                 SIFT_COL_DEAD_SEGMENTS.fetch_add(1, Ordering::Relaxed);
                 found.seg_gen = s.seg_gen;
-                let (find_res, close_res) = unsafe {
-                    let seg =
-                        cseg_open_impl(&*self.index, &*s.entry_ptr(), sift_pg_base::pg::context(tmp_mcxt.as_ptr()))?;
-                    let fr =
-                        find_live(seg, keys, addr_idx.cast::<crate::core::SiftAddrIdxC>().as_ref(), |u, rows, at| {
-                            record_found_unit(&mut found, u, rows, at)
-                        });
-                    let cr = cseg_close_impl(seg);
-                    (fr, cr)
-                };
-                find_res?;
-                close_res?;
+                crate::seg::with_open_seg(self.index(), s, &tmp_mcxt, |seg| unsafe {
+                    find_live(seg, keys, addr_idx.as_ref(), |u, rows, at| record_found_unit(&mut found, u, rows, at))
+                })?;
             }
         }
         dv_test_phase_wait()?;
@@ -233,15 +224,9 @@ impl SiftColDeadRs {
         if self.cut_leaf < 0 {
             return Ok(());
         }
-        if let Some(val) = unsafe {
-            dv_slot_cut_val(
-                old,
-                upto,
-                self.cut_att,
-                sift_pg_base::pg::borrow::PgRef::from_raw(self.cut_def_ptr.cast_mut()),
-                self.cut_name,
-            )?
-        } {
+        if let Some(val) =
+            unsafe { dv_slot_cut_val(old, upto, self.cut_att, self.cut_def.map(|p| p.cast().as_ref()), self.cut_name)? }
+        {
             if self.cut_value {
                 self.cut_lo = self.cut_lo.min(val);
                 self.cut_hi = self.cut_hi.max(val);
@@ -256,7 +241,7 @@ impl SiftColDeadRs {
         self.cut_rows += 1;
         if self.cut_rows == DV_ROUTE_PROBE {
             let dir = self.dir_read()?;
-            if !dir.partial {
+            if !dir.header().partial {
                 self.cut_leaf = -1;
             }
         }
@@ -296,7 +281,8 @@ pub fn sift_rs_col_dead_begin(
         let cxt_raw = crate::common::allocset_create(
             sift_pg_agg_exec::sift_host_current_mcxt().as_ref(),
             c"sift dead addresses",
-        )?;
+        )?
+        .into_raw();
         Ok(Box::new(SiftColDeadRs::new(index, log, init, PgMemCtx::from_owned(cxt_raw))))
     }
 }

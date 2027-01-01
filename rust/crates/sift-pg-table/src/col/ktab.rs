@@ -1,6 +1,5 @@
 use crate::col::api::{SiftColDef, SiftColSchema};
-use crate::col::runs::SiftCPaggColC;
-use crate::col::setsum::bit_test;
+use crate::col::runs::PaggColumn;
 use crate::host_helpers::{host_alloc, le_i64, si_append};
 use core::ffi::c_int;
 use core::ptr;
@@ -156,8 +155,8 @@ fn slot_of(k: i64, mask: u32) -> u32 {
     ((sift_fib64(k as u64) >> 40) as u32) & mask
 }
 #[inline]
-unsafe fn usable(c: &SiftCPaggColC, nrows: u32) -> bool {
-    c.ready && c.n == nrows && unsafe { opt_slice(c.ovf, (nrows as usize).div_ceil(64)) }.iter().all(|&w| w == 0)
+fn usable(c: &PaggColumn<'_>, nrows: u32) -> bool {
+    c.ready && c.n == nrows && !c.has_ovf()
 }
 unsafe fn resize<T>(cx: &HostMemCtx, old: *mut T, count: usize) -> Result<*mut T, SiftError> {
     let mut err = SiftErrBuf::default();
@@ -344,7 +343,7 @@ pub unsafe fn sift_ktab_begin<'a>(
         Ok(Some(t))
     }
 }
-pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[SiftCPaggColC], nrows: u32) -> Result<(), SiftError> {
+pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[PaggColumn<'_>], nrows: u32) -> Result<(), SiftError> {
     unsafe {
         let sr = &*tr.s;
         let ncols = sr.ncols().min(SIFT_COL_MAX_COLS);
@@ -362,11 +361,11 @@ pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[SiftCPaggColC], nrows
             if l.dead {
                 continue;
             }
-            let kc_keys = opt_slice(kc.key, nrows as usize);
+            let kc_keys = kc.keys;
             let meas = l.meas;
             for (r_idx, &key) in kc_keys.iter().enumerate() {
                 let r = r_idx as u32;
-                let isnull = bit_test(kc.nulls, r);
+                let isnull = kc.is_null(r as usize);
                 let Some(g) = group_of(&*tr.cx, l, isnull, key)? else {
                     l.dead = true;
                     break;
@@ -374,10 +373,10 @@ pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[SiftCPaggColC], nrows
                 g.cnt += 1;
                 for j in 0..(nm as usize) {
                     let mc = &cols_in[meas[j] as usize];
-                    if bit_test(mc.nulls, r) {
+                    if mc.is_null(r as usize) {
                         continue;
                     }
-                    let v = opt_slice(mc.key, nrows as usize)[r_idx];
+                    let v = mc.keys[r_idx];
                     let x = &mut g.m[j];
                     let lo = x.sum[0];
                     x.sum[0] = lo.wrapping_add(v as u64);

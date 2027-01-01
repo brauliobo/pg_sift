@@ -22,7 +22,6 @@ use crate::table::f2::leaf::pfree;
 use crate::table::f2::leaf_fast::table_cache;
 use crate::table::f2::pg as host;
 use crate::tomb::abi::CSiftTombLog;
-use crate::tomb::entry::{sift_tomb_sync, sift_tomb_sync_all};
 use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_tomb_xact_end};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_int, c_void};
@@ -51,13 +50,13 @@ pub(crate) struct F1TblRel {
     wbuf: Cell<Option<NonNull<CSiftTblSeg>>>,
     pub(crate) wbuf_version: Cell<u32>,
     pub(crate) tomb: UnsafeCell<CSiftTombLog>,
-    hops: Cell<*mut c_void>,
+    hops: Cell<Option<NonNull<c_void>>>,
     pub(crate) hops_gen: Cell<u64>,
     pub(crate) tgt_gen: Cell<u64>,
     pub(crate) tgt_blk: Cell<u32>,
     pub(crate) tgt_room: Cell<usize>,
     layout: Cell<Option<NonNull<super::seg_layout::TableLayout>>>,
-    gcache: Cell<*mut c_void>,
+    gcache: Cell<Option<NonNull<c_void>>>,
     pub(crate) fresh: Cell<bool>,
     pub(crate) defrag_tombs: Cell<u64>,
     pub(crate) defrag_scans: Cell<u64>,
@@ -111,21 +110,13 @@ impl F1TblRel {
         self.layout.set(Some(NonNull::from(layout)));
         Ok(layout)
     }
-    pub(crate) fn as_host(&self) -> *mut HostTableState {
-        ptr::from_ref(self).cast_mut().cast()
-    }
-    #[inline]
-    pub(crate) fn tomb_ptr(&self) -> *mut CSiftTombLog {
-        self.tomb.get()
-    }
-    #[inline]
-    fn dir_slot(&self) -> *mut *mut SiftDirSnapshotC {
-        self.dir.as_ptr().cast()
+    pub(crate) fn as_host(&self) -> &HostTableState {
+        unsafe { &*ptr::from_ref(self).cast() }
     }
     #[inline]
     pub(crate) fn reload_dir(&self, rel: &HostRel) {
-        // SAFETY: `rel` is open; `self.dir_slot()` and `self.cxt` belong to this live table state.
-        unsafe { sift_dir_reload(rel, &mut *self.dir_slot().cast(), self.context()) };
+        // SAFETY: `rel` is open; `self.dir.as_ptr()` and `self.cxt` belong to this live table state.
+        unsafe { sift_dir_reload(rel, &mut *self.dir.as_ptr().cast(), self.context()) };
     }
     #[inline]
     fn dir_ref(&self) -> &SiftDirSnapshotC {
@@ -156,16 +147,12 @@ impl F1TblRel {
     #[inline]
     pub(crate) fn dir_meta_flags(&self) -> u32 {
         // SAFETY: `self.dir` points to a live `SiftDirSnapshotC`; `meta.flags` sits at byte offset 20.
-        unsafe { rd_at(self.dir_meta_ptr(), 20) }
+        unsafe { rd_at(self.dir.get().as_ptr(), 20) }
     }
     #[inline]
-    pub(crate) fn dir_meta_ptr(&self) -> *mut c_void {
-        self.dir.get().as_ptr().cast()
-    }
-    #[inline]
-    pub(crate) fn dir_meta_reads_ptr(&self) -> *mut c_void {
-        // SAFETY: `dir_off::META_READS` (624) lies inside `SiftMetaPageData` (704 bytes).
-        unsafe { self.dir_meta_ptr().cast::<u8>().add(dir_off::META_READS).cast() }
+    pub(crate) fn directory(&self) -> sift_pg_base::pg::borrow::PgRef<'_, SiftDirSnapshotC> {
+        // SAFETY: the table state holds a NonNull directory and owns its allocation.
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.dir.get().as_ptr()).unwrap_unchecked() }
     }
     #[inline]
     pub(crate) fn clear_directory(&self) {
@@ -196,6 +183,9 @@ impl F1TblRel {
             Ok(&*out)
         }
     }
+    pub(super) fn merge_candidates(&self) -> &[crate::bm25::SiftSegEntry] {
+        unsafe { crate::store::ops::column_entries(&*self.directory().as_ptr().cast()) }
+    }
     pub(crate) fn dir_segs_copy(&self) -> Vec<CSiftSegEntry> {
         self.dir_segs().to_vec()
     }
@@ -221,15 +211,43 @@ impl F1TblRel {
         // SAFETY: replace_wbuf publishes the initialized length with the allocation.
         unsafe { opt_slice(buf.as_ptr(), self.nwbuf.get() as usize) }
     }
-    pub(super) fn copy_wbufs_in<'a>(&self, cx: &'a HostMemCtx) -> Result<&'a mut [CSiftTblSeg], SiftError> {
-        // SAFETY: the independent copy belongs to cx for the returned borrow.
-        unsafe { McxtRef::from_raw(cx.as_ptr()) }.alloc_slice(self.wbufs())
+    pub(super) fn wbuf_page(
+        &self,
+        pages: &sift_pg_base::pg::pages::PgPages<'_>,
+        vb: u64,
+    ) -> Result<Option<(u32, u64)>, SiftError> {
+        let Some((i, seg)) = self.wbufs().iter().enumerate().find(|(_, seg)| seg.holds(vb)) else { return Ok(None) };
+        let idx = (vb - seg.vbase) as u32;
+        if idx < seg.npages {
+            return Ok(Some((seg.page[idx as usize], seg.gen_id)));
+        }
+        let mut fresh = *seg;
+        let block = super::core::wbuf_page_rs(pages, &mut fresh, idx)?;
+        if self.wbufs().get(i).is_some_and(|old| old.gen_id == fresh.gen_id && old.hdr == fresh.hdr) {
+            if let Some(buf) = self.wbuf.get() {
+                // SAFETY: the directory still has the same entry. No slice is held across this write.
+                unsafe { buf.as_ptr().add(i).write(fresh) };
+            }
+        }
+        Ok(Some((block, fresh.gen_id)))
     }
-    #[inline]
-    pub(crate) fn wbufs_mut(&self) -> &mut [CSiftTblSeg] {
-        let Some(buf) = self.wbuf.get() else { return &mut [] };
-        // SAFETY: the caller has exclusive access to the initialized buffer.
-        unsafe { opt_slice_mut(buf.as_ptr(), self.nwbuf.get() as usize) }
+    pub(super) fn scan_buffers(&self, rel: &HostRel) -> Result<Vec<super::leaf::CSiftTblScanSeg>, SiftError> {
+        let mut segments: Vec<_> = self
+            .wbufs()
+            .iter()
+            .map(|w| super::leaf::CSiftTblScanSeg {
+                generation: w.gen_id,
+                hdr: w.hdr,
+                vbase: w.vbase,
+                vcap: w.vcap as u16,
+                npages: 0,
+            })
+            .collect();
+        let pages = crate::store::pages::f1_pages(rel);
+        for seg in segments.iter_mut().rev() {
+            seg.npages = super::core::buffer_pages(&pages, seg.hdr, seg.generation)? as u16;
+        }
+        Ok(segments)
     }
     pub(crate) fn replace_wbuf(&self, segs: &[CSiftTblSeg], ver: u32) -> Result<(), SiftError> {
         let count = c_int::try_from(segs.len()).map_err(|_| SiftError::invariant("too many write buffers"))?;
@@ -286,28 +304,20 @@ impl F1TblRel {
     }
     #[inline]
     pub(crate) fn tomb_sync_all_res(&self, rel: &HostRel, full: bool) -> Result<(), SiftError> {
-        let tomb = self.tomb_ptr();
+        let tomb = self.tomb.get();
         // SAFETY: `rel` is open and `tomb` points to its initialized log and directory slot.
         unsafe {
             sift_rs_f1_tomb_sync(
                 rel,
                 &mut *tomb,
-                self.dir_meta_ptr().cast::<crate::store::ops::CSiftDirSnapshot>().as_ref(),
+                self.directory().as_ptr().cast::<crate::store::ops::CSiftDirSnapshot>().as_ref(),
                 full,
             )
         }
     }
-    #[inline]
-    pub(crate) fn tomb_sync_void(&self, rel: &HostRel, all: bool) {
-        let tomb = self.tomb_ptr();
-        // SAFETY: `rel` is open and `tomb` is this state's initialized tombstone log.
-        unsafe {
-            if all {
-                sift_tomb_sync_all(rel, &mut *tomb);
-            } else {
-                sift_tomb_sync(rel.as_ptr(), tomb);
-            }
-        }
+    pub(super) fn sync_view(&self, rel: &HostRel, dir: &SiftDirSnapshotC) -> Result<(), SiftError> {
+        // SAFETY: the open relation owns the log, the scan owns the directory image.
+        unsafe { sift_rs_f1_tomb_sync(rel, &mut *self.tomb.get(), Some(&*ptr::from_ref(dir).cast()), false) }
     }
 }
 const F1_TBL_STATE_BYTES: usize = 544;
@@ -338,7 +348,7 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: Option<core::ptr::NonNull<c_v
 fn end_transaction(st: &F1TblRel) -> Result<(), SiftError> {
     fetch_trim_rs(st)?;
     // SAFETY: `st` has an initialized tombstone log.
-    unsafe { sift_tomb_xact_end(&mut *st.tomb_ptr()) };
+    unsafe { sift_tomb_xact_end(&mut *st.tomb.get()) };
     Ok(())
 }
 fn register_callbacks() {
@@ -375,7 +385,7 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     st.relid.set(relid);
     st.relnumber.set(relnumber);
     st.tgt_blk.set(INVALID_BLOCK_NUMBER);
-    host::tomb_init(st.tomb_ptr().cast(), cxt, st.dir_slot().cast())?;
+    host::tomb_init(st.tomb.get().cast(), cxt, st.dir.as_ptr().cast())?;
     // SAFETY: `tomb_init` just initialized `st.tomb`.
     unsafe { (*st.tomb.get()).enable_spill() };
     relcache_install(relid, relnumber, tick, st, cxt_ref);

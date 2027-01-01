@@ -93,7 +93,7 @@ pub(crate) fn sift_f1c_read_locked_try(
     blk: u32,
     mode: i32,
 ) -> Result<i32, sift_host::SiftError> {
-    Ok(crate::store::host::try_read_buf(index, blk, 1, mode as u32)?.into_raw().0)
+    Ok(crate::store::host::try_read_buf(index, blk, 1, mode as u32)?.into_buffer())
 }
 pub(crate) use crate::store::shims::prelude::f1c_meta_set_fl_hwm_rs as sift_f1c_meta_set_fl_hwm_try;
 pub(crate) fn sift_f1c_rel_truncate_inval_try(

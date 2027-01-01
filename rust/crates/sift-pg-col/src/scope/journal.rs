@@ -410,6 +410,7 @@ pub(super) fn journals_changed(
             }
             // The third hop may synchronously request the groups changed by the second.
             let mut group_tags;
+            let mut eager_tags;
             let mut tags = ptr::null_mut();
             if let Some(keys) = keys
                 && j.skey[idx] != 0
@@ -428,16 +429,8 @@ pub(super) fn journals_changed(
                         super::ffi::sift_sc_lazy_tags(att, ptr::from_mut(&mut group_tags).cast(), out, eb)
                     })?;
                 } else {
-                    tags = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-                        super::ffi::sift_sc_tags(
-                            att,
-                            keys.as_ptr().cast_mut(),
-                            keys.len() as u32,
-                            km.map_or(ptr::null_mut(), SiftKeyMap::as_ptr),
-                            out,
-                            eb,
-                        )
-                    })?;
+                    eager_tags = crate::host::f1::conn_tags(att, keys, km)?;
+                    tags = eager_tags.as_mut().map_or(ptr::null_mut(), |t| ptr::from_mut(t).cast());
                 }
             }
             let pair = j.pair(idx)?;
@@ -683,10 +676,7 @@ pub(super) fn take_journals_loop(
     let mut why = SIFT_CONN_OK;
     for i in 0..j.n {
         let pair = j.pair(i)?;
-        let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            super::ffi::sift_sc_take(pair.table.as_ptr(), pair.index.as_ptr(), snap.as_ptr(), &mut stamp[i], output, eb)
-        })?;
-        let jwhy = c_why;
+        let jwhy = unsafe { crate::host::f1::sift_rs_conn_take(&pair.table, &pair.index, Some(snap), &mut stamp[i]) }?;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {
             why = jwhy;
         }

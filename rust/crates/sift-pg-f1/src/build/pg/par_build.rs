@@ -13,14 +13,14 @@ use crate::build::pg::ops::{
     colb_scan_watch, pg_build_heap_total, pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_progress_update,
     pg_rel_nblocks, pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
 };
-use crate::build::pg::run::{colb_begin, colb_end, colb_free, colb_scan_sb};
+use crate::build::pg::run::{colb_begin, colb_end, colb_scan_sb};
 use crate::build::ranges::sift_rs_colb_publish;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::sift_r3_bld_init_meta;
 use crate::keycols::point_auto::sift_rs_col_build_gap;
 use crate::leaf::pg;
 use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
-use crate::root::pg_callbacks::{f1_limit_get, opt_str, palloc_cur, pg_error, rel_meta_info};
+use crate::root::pg_callbacks::{f1_limit_get, opt_cstr, pg_error, rel_meta_info};
 use crate::root::rowkey::sift_col_track_on;
 use crate::store::freelist_ops::sift_rs_f1_alloc_extent;
 use core::ffi::{c_int, c_void};
@@ -31,6 +31,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, HostSnap, PgIndexInfo};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
@@ -49,96 +50,125 @@ pub(crate) fn colp_part_size(segcap: c_int) -> usize {
     let seg_off = maxalign(size_of::<c_int>());
     maxalign(seg_off + (segcap as usize) * size_of::<SiftSegEntry>())
 }
-pub(crate) unsafe fn colp_part(parts: *mut u8, segcap: c_int, slot: c_int) -> (*mut c_int, *mut SiftSegEntry) {
-    unsafe {
-        let base = parts.add((slot as usize) * colp_part_size(segcap));
-        let seg_off = maxalign(size_of::<c_int>());
-        (base.cast::<c_int>(), base.add(seg_off).cast())
+use super::ops::BuildResult;
+use core::ptr::NonNull;
+use sift_abi::handles::SiftColParGate;
+fn worker_build(r: &ParallelWorker) -> Result<ParallelColumnBuild, SiftError> {
+    Ok(ParallelColumnBuild {
+        state: NonNull::new(r.p2).ok_or_else(|| SiftError::invariant("missing build state"))?,
+        parts: NonNull::new(r.p3.cast()).ok_or_else(|| SiftError::invariant("missing build output"))?,
+        snapshot: NonNull::new(r.p7.cast()).ok_or_else(|| SiftError::invariant("missing build snapshot"))?,
+    })
+}
+struct ParallelBuildParts {
+    base: NonNull<u8>,
+    cap: usize,
+}
+impl ParallelBuildParts {
+    fn offset(&self, slot: usize) -> usize {
+        slot * colp_part_size(self.cap as i32)
+    }
+    unsafe fn publish(&self, slot: usize, entries: &[SiftSegEntry]) {
+        unsafe {
+            let base = self.base.add(self.offset(slot));
+            sift_pg_base::guard::copy_opt(
+                entries.as_ptr(),
+                base.add(maxalign(size_of::<c_int>())).cast().as_ptr(),
+                entries.len(),
+            );
+            base.cast::<c_int>().write(entries.len() as i32);
+        }
+    }
+    unsafe fn collect(&self, slots: c_int) -> Result<Vec<SiftSegEntry>, SiftError> {
+        let mut segs = Vec::new();
+        for i in 0..slots as usize {
+            unsafe {
+                let base = self.base.add(self.offset(i));
+                let n = base.cast::<c_int>().read() as usize;
+                if n > self.cap {
+                    return Err(SiftError::invariant("invalid parallel build segment count"));
+                }
+                if segs.len() + n > SIFT_DIR_WIDE_MAX_I32 as usize {
+                    pg_error(
+                        ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                        &format!("sift_col build needs more than {SIFT_DIR_WIDE_MAX_I32} segments"),
+                        None,
+                        Some("Raise maintenance_work_mem: each segment holds up to half of it."),
+                    )?;
+                }
+                segs.extend_from_slice(opt_slice(base.add(maxalign(size_of::<c_int>())).cast().as_ptr(), n));
+            }
+        }
+        Ok(segs)
     }
 }
-pub(crate) unsafe fn colp_collect(
-    parts: *mut u8,
-    segcap: c_int,
-    nslots: c_int,
-) -> Result<(*mut SiftSegEntry, c_int), SiftError> {
-    unsafe {
-        let mut total = 0i32;
-        for slot in 0..nslots {
-            let (ns, _) = colp_part(parts, segcap, slot);
-            total += *ns;
-        }
-        if total > SIFT_DIR_WIDE_MAX_I32 {
-            return (pg_error(
-                ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                &format!("sift_col build needs more than {SIFT_DIR_WIDE_MAX_I32} segments"),
-                None,
-                Some("Raise maintenance_work_mem: each segment holds up to half of it."),
-            ))
-            .map(|()| (ptr::null_mut(), 0));
-        }
-        let segs = (palloc_cur((total.max(1) as usize) * size_of::<SiftSegEntry>(), false)?).cast::<SiftSegEntry>();
-        let mut pos = 0usize;
-        for slot in 0..nslots {
-            let (ns_p, src) = colp_part(parts, segcap, slot);
-            let ns = (*ns_p) as usize;
-            sift_pg_base::guard::copy_opt(src, segs.add(pos), ns);
-            pos += ns;
-        }
-        Ok((segs, total))
+struct BuildGate<'a>(sift_pg_base::pg::borrow::PgRef<'a, SiftColParGate>);
+impl BuildGate<'_> {
+    unsafe fn from_worker(worker: &ParallelWorker) -> Result<Self, SiftError> {
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(worker.p3) }
+            .map(Self)
+            .ok_or_else(|| SiftError::invariant("missing worker gate"))
     }
-}
-pub(crate) unsafe fn colp_gate_init(g: *mut c_void) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 0, p0: g);
-    unsafe { r.try_call() }
-}
-pub(crate) unsafe fn colp_gate_open(g: *mut c_void) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 1, p0: g);
-    unsafe { r.try_call() }
-}
-pub(crate) unsafe fn colp_gate_await(g: *mut c_void) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 2, p0: g);
-    unsafe { r.try_call() }
-}
-pub(crate) unsafe fn colp_gate_counts(g: *mut c_void) -> (f64, f64) {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 4, p0: g);
-    let _ = unsafe { r.try_call() };
-    (r.f64s_0, r.f64s_1)
+    fn call(&self, op: i32, heap: f64, index: f64) -> Result<(f64, f64), SiftError> {
+        let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: op, p0: self.0.as_ptr(), f64s_0: heap, f64s_1: index);
+        unsafe { r.try_call()? };
+        Ok((r.f64s_0, r.f64s_1))
+    }
+    fn init(&self) -> Result<(), SiftError> {
+        self.call(0, 0., 0.).map(drop)
+    }
+    fn open(&self) -> Result<(), SiftError> {
+        self.call(1, 0., 0.).map(drop)
+    }
+    fn wait(&self) -> Result<(), SiftError> {
+        self.call(2, 0., 0.).map(drop)
+    }
+    fn publish(&self, heap: f64, index: f64) -> Result<(), SiftError> {
+        self.call(3, heap, index).map(drop)
+    }
+    fn counts(&self) -> Result<(f64, f64), SiftError> {
+        self.call(4, 0., 0.)
+    }
 }
 unsafe fn colp_finish_part(
-    b: Box<ColBuild>,
-    wt: *mut c_void,
-    gate: *mut c_void,
-    reltuples: f64,
+    mut b: Box<ColBuild<'_>>,
+    output: ParallelBuildParts,
+    slot: c_int,
+    wt: &sift_abi::HostWriteTarget,
+    gate: BuildGate<'_>,
+    result: Result<f64, SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_wt_finish(wt.cast())?;
-        let indexed = b.indexed;
-        let _r =
-            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 3, p0: gate, f64s_0: reltuples, f64s_1: indexed)
-                .try_run()?;
-        colb_free(b);
+        let result = result.and_then(|tuples| {
+            colb_end(&mut b)?;
+            output.publish(slot as usize, &b.segs);
+            Ok(tuples)
+        });
+        colb_scan_watch(None);
+        let reltuples = result?;
+        pg_wt_finish(wt.as_ptr().cast())?;
+        gate.publish(reltuples, b.indexed)?;
+        drop(b);
         Ok(())
     }
 }
 unsafe fn participate(
-    sh: *mut c_void,
-    parts: *mut u8,
+    build: &ParallelColumnBuild,
     slot: c_int,
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
-    snapshot: *mut HostSnap,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh).try_run()?;
+        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0:build.state.as_ptr()).try_run()?;
         let (nblocks, nsbs, budget, segcap, nlaunched, is_conc) =
             (rs.u32s_0, rs.u32s_1, rs.u64s_0 as usize, rs.i32s_3, rs.i32s_4, rs.b3);
-        let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
-        let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
+        let (next_p, scan_p, gate) = (rs.p1, rs.p2, BuildGate::from_worker(&rs)?);
+        let output = ParallelBuildParts { base: build.parts, cap: segcap as usize };
         let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-        let mut b = colb_begin(index, wt, budget, part_segs, segcap, true, nlaunched + 1, !is_conc)?;
+        let mut b = colb_begin(index, wt, budget, segcap, true, nlaunched + 1, !is_conc)?;
         let run_res = (|| -> Result<f64, SiftError> {
-            colb_scan_watch(scan_p);
+            colb_scan_watch(scan_p.cast::<sift_abi::handles::ColScanAcc>().as_ref());
             let (mut reltuples, mut sb) = (0.0f64, slot as u32);
             loop {
                 if sb >= nsbs {
@@ -154,51 +184,41 @@ unsafe fn participate(
                     ))
                     .map(|()| 0.0);
                 }
-                reltuples += colb_scan_sb(&mut b, heap, info, &*snapshot, sb, nblocks)?;
+                reltuples += colb_scan_sb(&mut b, heap, info, build.snapshot.as_ref(), sb, nblocks)?;
                 let rf = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p).try_run()?;
                 sb = rf.u32s_0;
             }
-            let ns = colb_end(&mut b)?;
-            *part_nsegs = ns;
             Ok(reltuples)
         })();
-        colb_scan_watch(ptr::null_mut());
-        let reltuples = run_res?;
-        colp_finish_part(b, wt, gate_p.cast(), reltuples)
+        colp_finish_part(b, output, slot, wt, gate, run_res)
     }
 }
-unsafe fn merge_slices(sh: *mut c_void, out: *mut SiftSegEntry, index: &HostRel) -> Result<(), SiftError> {
+struct SharedMerge {
+    state: NonNull<c_void>,
+    output: NonNull<SiftSegEntry>,
+}
+unsafe fn merge_slices(merge: &SharedMerge, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh).try_run()?;
+        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0:merge.state.as_ptr()).try_run()?;
         let (n, nslices, npart, nmax) = (rs.i32s_3, rs.i32s_4, rs.i32s_5, rs.u64s_0 as i32);
-        let (next_p, in_p) = (rs.p1, rs.p2);
+        let next_p = rs.p1;
+        let input = crate::guard::opt_slice(rs.p2.cast(), n as usize);
         loop {
             let rf = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p).try_run()?;
             let i = rf.u32s_0;
             if i >= nslices as u32 {
                 break;
             }
-            let dst = out.add((i as usize) * (nmax as usize));
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::maint::maintenance_exports::sift_col_merge_slice(
-                    index.as_ptr(),
-                    in_p.cast(),
-                    n,
-                    i as i32,
-                    nslices,
-                    npart,
-                    nmax,
-                    dst.cast(),
-                )
-            })?;
+            let dst = merge.output.as_ptr().add((i as usize) * (nmax as usize));
+            let output = crate::guard::opt_slice_mut(dst, nmax as usize);
+            crate::maint::maintenance_exports::merge_slice(index, input, i as i32, nslices, npart, output)?;
         }
         Ok(())
     }
 }
-unsafe fn colp_merge_impl(
+pub(crate) unsafe fn sift_colp_merge(
     index: &HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
+    in_segs: &[SiftSegEntry],
     nworkers: c_int,
     nslices: c_int,
     start: i64,
@@ -206,56 +226,55 @@ unsafe fn colp_merge_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: false).try_run()?;
-        let ldr = rent.p0;
-        let rwb = (pg::col_merge_writer_budget(nworkers + 1))?;
-        let nmax = sift_rs_col_merge_slice_room(
-            opt_slice(in_segs, n.max(0) as usize),
-            rwb,
-            nslices,
-            SIFT_DIR_WIDE_MAX_I32 as u64,
-        );
+        let ldr = rent
+            .p0
+            .cast::<sift_abi::HostParallelLeader>()
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing parallel leader"))?;
+        let n = in_segs.len() as i32;
+        let rwb = pg::col_merge_writer_budget(nworkers + 1)?;
+        let nmax = sift_rs_col_merge_slice_room(in_segs, rwb, nslices, SIFT_DIR_WIDE_MAX_I32 as u64);
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let sh_sz = rsz.u64s_2 as usize + (n as usize) * size_of::<SiftSegEntry>();
         let out_sz = (nslices as usize) * (nmax as usize) * size_of::<SiftSegEntry>();
         let rsup =
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_merge_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: out_sz as u64, b1: false).try_run()?
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0:ldr.as_ptr(), p1: c"sift_col_merge_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: out_sz as u64, b1: false).try_run()?
     ;
         if !rsup.b0 {
             return Ok(false);
         }
-        let (sh, out) = (rsup.p3, rsup.p4.cast::<SiftSegEntry>());
-        let im = rel_meta_info(index)?;
+        let merge = SharedMerge {
+            state: NonNull::new(rsup.p3.cast()).ok_or_else(|| SiftError::invariant("missing merge state"))?,
+            output: NonNull::new(rsup.p4.cast::<SiftSegEntry>())
+                .ok_or_else(|| SiftError::invariant("missing merge output"))?,
+        };
         let rinit =
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh, u32s_0: im.oid, i32s_3: n, i32s_4: nslices, i32s_5: nworkers + 1, u64s_0: nmax as u64, b0: true).try_run()?
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0:merge.state.as_ptr(), u32s_0: index.oid(), i32s_3: n, i32s_4: nslices, i32s_5: nworkers + 1, u64s_0: nmax as u64, b0: true).try_run()?
     ;
         let (next_p, in_dst) = (rinit.p1, rinit.p2.cast::<SiftSegEntry>());
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0).try_run()?;
-        sift_pg_base::guard::copy_opt(in_segs, in_dst, n.max(0) as usize);
-        sift_pg_base::zero::zero_slice(out.cast::<u8>(), out_sz);
-        let rln =
-            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0: ldr, p1: index.as_ptr(), i32s_2: nworkers).try_run()?;
+        sift_pg_base::guard::copy_opt(in_segs.as_ptr(), in_dst, in_segs.len());
+        sift_pg_base::zero::zero_slice(merge.output.as_ptr().cast::<u8>(), out_sz);
+        let rln = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0:ldr.as_ptr(), p1: index.as_ptr(), i32s_2: nworkers)
+            .try_run()?;
         if !rln.b0 {
             return Ok(false);
         }
-        merge_slices(sh.cast(), out, index)?;
-        let _rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true).try_run()?;
-        let made = palloc_cur(out_sz.max(1), false)?.cast::<SiftSegEntry>();
-        let mut nout = 0i32;
-        for i in 0..(nslices as usize * nmax as usize) {
-            let e = *out.add(i);
-            if e.ndocs > 0 {
-                *made.add(nout as usize) = e;
-                nout += 1;
-            }
-        }
-        let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
+        merge_slices(&merge, index)?;
+        let _rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: true).try_run()?;
+        let made: Vec<_> = opt_slice(merge.output.as_ptr(), nslices as usize * nmax as usize)
+            .iter()
+            .copied()
+            .filter(|e| e.ndocs > 0)
+            .collect();
+        let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: false).try_run()?;
         crate::maint::merge::driver::merge_switch_impl(
             index,
-            opt_slice(in_segs, n.max(0) as usize),
-            opt_slice(made, nout.max(0) as usize),
+            in_segs,
+            &made,
             start,
             0,
-            if partitions { nout } else { 0 },
+            if partitions { made.len() as i32 } else { 0 },
             None,
             None,
         )?;
@@ -266,7 +285,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<BuildResult>, SiftError> {
     unsafe {
         let max_w = f1_limit_get(c"par_build_workers", PAR_MAX_WORKERS) as i32;
         let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
@@ -278,7 +297,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         #[cfg(not(feature = "testing"))]
         let par_always = false;
         if cr.key_cut && !par_always {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let rpw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 4, p0: heap.as_ptr()).try_run()?;
         if rpw.i32s_3 < 0 {
@@ -292,37 +311,40 @@ pub(crate) unsafe fn sift_colp_build_impl(
                 nworkers = nworkers.min(cap);
             } else {
                 let im = rel_meta_info(index)?;
-                let pt = opt_str(index, 1);
-                let has_pt = !pt.is_null() && *pt != 0;
+                let has_pt = opt_cstr(index, 1).is_some_and(|s| !s.is_empty());
                 nworkers = sift_rs_col_par_participants(tuples, im.natts, has_pt, nworkers.min(max_w) + 1) - 1;
             }
         }
         if nworkers < 1 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: is_conc).try_run()?;
-        let ldr = rent.p0;
+        let ldr = rent
+            .p0
+            .cast::<sift_abi::HostParallelLeader>()
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing parallel leader"))?;
         let nblocks = pg_rel_nblocks(heap)?;
         let nsbs = ((u64::from(nblocks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
-        let segcap = sift_r3_bld_segs_bound(index, nsbs);
+        let segcap = sift_r3_bld_segs_bound(index, nsbs)?;
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let parts_sz = colp_part_size(segcap) * (nworkers as usize + 1);
-        let rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_build_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: rsz.u64s_1, u64s_1: parts_sz as u64, b1: is_conc);
-        let Some((sh, parts, ldr_snap)) = setup_build(rsup)? else {
-            return Ok(ptr::null_mut());
+        let rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0:ldr.as_ptr(), p1: c"sift_col_build_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: rsz.u64s_1, u64s_1: parts_sz as u64, b1: is_conc);
+        let Some(build) = setup_build(rsup)? else {
+            return Ok(None);
         };
         let im = rel_meta_info(index)?;
         let rinit =
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_0: im.indrelid, u32s_1: im.oid, u32s_2: nblocks, u32s_3: nsbs, i32s_3: nworkers + 1, i32s_4: segcap, u64s_0:  sift_rs_colb_budget(nworkers + 1)  as u64, b0: true, b1: is_conc).try_run()?
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0:build.state.as_ptr(), u32s_0: im.indrelid, u32s_1: im.oid, u32s_2: nblocks, u32s_3: nsbs, i32s_3: nworkers + 1, i32s_4: segcap, u64s_0:  sift_rs_colb_budget(nworkers + 1)  as u64, b0: true, b1: is_conc).try_run()?
     ;
-        let (next_p, scan_p, gate_p) = (rinit.p1, rinit.p2, rinit.p3);
+        let (next_p, scan_p, gate) = (rinit.p1, rinit.p2, BuildGate::from_worker(&rinit)?);
         {
-            colp_gate_init(gate_p.cast())?;
+            gate.init()?;
 
             pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0).try_run()?;
         }
         let Some(nlaunched) = launch_build(ldr, index, nworkers)? else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
 
         let gapn = if nlaunched > 0 { sift_rs_col_build_gap(heap, index)? } else { 0 };
@@ -333,68 +355,69 @@ pub(crate) unsafe fn sift_colp_build_impl(
         };
         let gap = if gapn > 0 { sift_rs_f1_alloc_extent(index, gapn, SIFT_PT_FREE, 0, None)? } else { 0 };
         let eff_budget = sift_rs_colb_budget(nlaunched + 1);
-        let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_2: gap, u32s_3: gapn, i32s_3: nlaunched, u64s_0: eff_budget as u64, b2: true);
+        let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0:build.state.as_ptr(), u32s_2: gap, u32s_3: gapn, i32s_3: nlaunched, u64s_0: eff_budget as u64, b2: true);
         {
             rset.try_call()?;
             let _rnw =
                 pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 1, p0: next_p, u32s_0: (nlaunched + 1) as u32)
                     .try_run()?;
-            colp_gate_open(gate_p.cast())?;
+            gate.open()?;
             pg_build_heap_total(heap.as_ptr())?;
-            pg_progress_update(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(nblocks));
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
-            participate(sh, parts, nlaunched, heap, index, info, ldr_snap.cast())?;
-            let _rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true).try_run()?;
-            colb_scan_report(index, scan_p)?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
+            pg_progress_update(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(nblocks))?;
+            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
+            participate(&build, nlaunched, heap, index, info)?;
+            let _rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: true).try_run()?;
+            colb_scan_report(
+                index,
+                scan_p
+                    .cast::<sift_abi::handles::ColScanAcc>()
+                    .as_ref()
+                    .ok_or_else(|| SiftError::invariant("missing scan stats"))?,
+            )?;
+            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
             pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
         }
-        let (heap_tuples, index_tuples) = colp_gate_counts(gate_p.cast());
+        let (heap_tuples, index_tuples) = gate.counts()?;
         #[cfg(feature = "testing")]
         sift_test_col_workers.store(nlaunched, Ordering::Relaxed);
-        let (segs, nsegs) = colp_collect(parts, segcap, nlaunched + 1)?;
+        let mut segs = ParallelBuildParts { base: build.parts, cap: segcap as usize }.collect(nlaunched + 1)?;
         let nmerge = if is_conc { 0 } else { nlaunched };
-        let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
+        let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: false).try_run()?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize), stamped)?;
+        sift_rs_colb_publish(index, &mut segs, stamped)?;
         crate::maint::sql_worker::build_merge_impl(sift_pg_base::pg::held(index.as_ptr()), gap, gapn, nmerge)?;
         build_result(heap_tuples, index_tuples)
     }
 }
-pub unsafe fn sift_colp_merge(
-    index: &HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
-    nworkers: c_int,
-    nslices: c_int,
-    start: i64,
-    partitions: bool,
-) -> bool {
-    let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            out = colp_merge_impl(&*index.as_ptr(), in_segs, n, nworkers, nslices, start, partitions)?;
-            Ok(())
-        });
-    }
-    out
-}
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c_void) {
-    unsafe { run_worker(toc, |rwb| merge_slices(rwb.p2, rwb.p3.cast(), &*rwb.p5.cast())) }
-}
-pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c_void) {
     unsafe {
-        run_worker(toc, |rwb| {
-            let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: rwb.p2).try_run()?;
-            colp_gate_await(rs.p3.cast())?;
-            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
-            participate(rwb.p2, rwb.p3.cast(), rwb.i32s_2, &*rwb.p4.cast(), &*rwb.p5.cast(), &*rwb.p6, rwb.p7.cast())
+        run_worker(toc.cast::<sift_pg_sys::pg::shm_toc>().as_ref(), |rwb| {
+            merge_slices(
+                &SharedMerge {
+                    state: NonNull::new(rwb.p2).ok_or_else(|| SiftError::invariant("missing merge state"))?,
+                    output: NonNull::new(rwb.p3.cast()).ok_or_else(|| SiftError::invariant("missing merge output"))?,
+                },
+                &*rwb.p5.cast(),
+            )
         })
     }
 }
-unsafe fn bt_range_of(sh: *mut c_void, i: u32) -> Result<BtRange, SiftError> {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c_void) {
     unsafe {
-        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh).try_run()?;
+        run_worker(toc.cast::<sift_pg_sys::pg::shm_toc>().as_ref(), |rwb| {
+            let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: rwb.p2).try_run()?;
+            BuildGate::from_worker(&rs)?.wait()?;
+            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
+            let build = worker_build(rwb)?;
+            participate(&build, rwb.i32s_2, &*rwb.p4.cast(), &*rwb.p5.cast(), &*rwb.p6)
+        })
+    }
+}
+unsafe fn bt_range_of(build: &ParallelColumnBuild, i: u32) -> Result<BtRange, SiftError> {
+    unsafe {
+        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr()).try_run()?;
         let nbound = rs.u64s_2 as u32;
         let ubase = rs.p4.cast::<u32>();
         let mut p = rs.p5;
@@ -427,35 +450,33 @@ unsafe fn bt_range_of(sh: *mut c_void, i: u32) -> Result<BtRange, SiftError> {
         })
     }
 }
-pub(crate) unsafe fn bt_participate(
-    sh: *mut c_void,
-    parts: *mut u8,
+unsafe fn bt_participate(
+    build: &ParallelColumnBuild,
     slot: c_int,
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
-    snap: &HostSnap,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh).try_run()?;
+        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr()).try_run()?;
         let (btree, budget, segcap, nslots, nranges) =
             (rs.u32s_2, rs.u64s_0 as usize, rs.i32s_3, rs.i32s_4, rs.u64s_1 as u32);
-        let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
-        let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
+        let (next_p, scan_p, gate) = (rs.p1, rs.p2, BuildGate::from_worker(&rs)?);
+        let output = ParallelBuildParts { base: build.parts, cap: segcap as usize };
         let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-        let mut b = colb_begin(index, wt, budget, part_segs, segcap, true, nslots, false)?;
+        let mut b = colb_begin(index, wt, budget, segcap, true, nslots, false)?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(
             &mut mt,
             c"col_build",
             {
                 use sift_pg_base::pg::McxtOps as _;
-                sift_pg_base::pg::McxtRef::from_raw(b.cxt)
+                sift_pg_base::pg::McxtRef::from_raw(b.cxt.mcxt().as_ptr())
             },
-            pg_mem_budget(nslots),
+            pg_mem_budget(nslots)?,
         )?;
         let run_res = (|| -> Result<f64, SiftError> {
-            colb_scan_watch(scan_p);
+            colb_scan_watch(scan_p.cast::<sift_abi::handles::ColScanAcc>().as_ref());
             let mut reltuples = 0.0f64;
             loop {
                 let rf = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p).try_run()?;
@@ -463,17 +484,13 @@ pub(crate) unsafe fn bt_participate(
                 if i >= nranges {
                     break;
                 }
-                let rg = bt_range_of(sh, i)?;
-                reltuples += colb_btree_scan(&mut b, heap, info, snap, btree, Some(&rg))?;
+                let rg = bt_range_of(build, i)?;
+                reltuples += colb_btree_scan(&mut b, heap, info, build.snapshot.as_ref(), btree, Some(&rg))?;
                 pg_mem_assert_within(&mut mt)?;
             }
-            let ns = colb_end(&mut b)?;
-            *part_nsegs = ns;
             Ok(reltuples)
         })();
-        colb_scan_watch(ptr::null_mut());
-        let reltuples = run_res?;
-        colp_finish_part(b, wt, gate_p.cast(), reltuples)
+        colp_finish_part(b, output, slot, wt, gate, run_res)
     }
 }
 pub(crate) unsafe fn colb_btree_build_par(
@@ -482,7 +499,7 @@ pub(crate) unsafe fn colb_btree_build_par(
     info: &PgIndexInfo,
     plan: &BtPlan,
     nworkers: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<BuildResult>, SiftError> {
     unsafe {
         let bt = OpenRel::<IndexRel>::open(plan.btree, LockMode::ACCESS_SHARE)?.locked_to_commit();
         let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt.as_ptr());
@@ -491,7 +508,7 @@ pub(crate) unsafe fn colb_btree_build_par(
         td_res?;
         let (attlen, attbyval) = (rtd.i32s_3, rtd.b3);
         if plan.bound.len() < 2 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut kb = 0usize;
         for bd in &plan.bound {
@@ -500,29 +517,31 @@ pub(crate) unsafe fn colb_btree_build_par(
         }
         let nblks = pg_rel_nblocks(heap)?;
         let nsbs = ((u64::from(nblks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
-        let segcap = sift_r3_bld_segs_bound(index, nsbs);
+        let segcap = sift_r3_bld_segs_bound(index, nsbs)?;
         let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
         let is_conc = rii.0;
         let snap = if is_conc { ptr::null_mut() } else { pg::scan_register_snapshot(false)? };
         let rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: is_conc).try_run()?;
-        let ldr = rent.p0;
+        let ldr = rent
+            .p0
+            .cast::<sift_abi::HostParallelLeader>()
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing parallel leader"))?;
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let sh_sz = rsz.u64s_0 as usize + kb;
         let parts_sz = colp_part_size(segcap) * (nworkers as usize + 1);
-        let rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_btree_worker".as_ptr().cast_mut(), p2: snap, i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: parts_sz as u64, b1: true);
-        let Some((sh, parts, ldr_snap)) = setup_build(rsup)? else {
-            return Ok(ptr::null_mut());
+        let rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0:ldr.as_ptr(), p1: c"sift_col_btree_worker".as_ptr().cast_mut(), p2: snap, i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: parts_sz as u64, b1: true);
+        let Some(build) = setup_build(rsup)? else {
+            return Ok(None);
         };
-        let hm = rel_meta_info(heap)?;
-        let im = rel_meta_info(index)?;
         let nb = plan.bound.len().min((nworkers as usize + 1) * 4 - 1);
-        let mut rinit = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh, u32s_0: hm.oid, u32s_1: im.oid, u32s_2: plan.btree, b0: true, b1: is_conc, u64s_0: ( sift_rs_colb_budget(nworkers + 1) ) as u64, i32s_3: segcap, i32s_4: nworkers + 1, i32s_5: (nb + 2) as i32, u64s_1: nb as u64);
+        let mut rinit = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr(), u32s_0: heap.oid(), u32s_1: index.oid(), u32s_2: plan.btree, b0: true, b1: is_conc, u64s_0: ( sift_rs_colb_budget(nworkers + 1) ) as u64, i32s_3: segcap, i32s_4: nworkers + 1, i32s_5: (nb + 2) as i32, u64s_1: nb as u64);
         rinit.try_call()?;
-        let (next_p, scan_p, gate_p) = (rinit.p1, rinit.p2, rinit.p3);
+        let (next_p, scan_p, gate) = (rinit.p1, rinit.p2, BuildGate::from_worker(&rinit)?);
         let ubase = rinit.p4.cast::<u32>();
         let mut kp = rinit.p5;
         {
-            colp_gate_init(gate_p.cast())?;
+            gate.init()?;
 
             pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0).try_run()?;
             *ubase = 0;
@@ -537,76 +556,83 @@ pub(crate) unsafe fn colb_btree_build_par(
         }
         let _ = pg::ii_broken_hot_chain(info.as_ptr(), false, true);
         let Some(nlaunched) = launch_build(ldr, index, nworkers)? else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
-        let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh, i32s_3: nlaunched, b2: true);
+        let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr(), i32s_3: nlaunched, b2: true);
         {
             rset.try_call()?;
-            colp_gate_open(gate_p.cast())?;
+            gate.open()?;
             pg_build_heap_total(heap.as_ptr())?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
-            bt_participate(sh, parts, nlaunched, heap, index, info, &*ldr_snap.cast::<sift_abi::HostSnap>())?;
-            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true).try_run()?;
-            colb_scan_report(index, scan_p)?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
+            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
+            bt_participate(&build, nlaunched, heap, index, info)?;
+            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: true).try_run()?;
+            colb_scan_report(
+                index,
+                scan_p
+                    .cast::<sift_abi::handles::ColScanAcc>()
+                    .as_ref()
+                    .ok_or_else(|| SiftError::invariant("missing scan stats"))?,
+            )?;
+            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
         }
-        let (heap_tuples, index_tuples) = colp_gate_counts(gate_p.cast());
+        let (heap_tuples, index_tuples) = gate.counts()?;
         #[cfg(feature = "testing")]
         sift_test_col_workers.store(nlaunched, Ordering::Relaxed);
-        let (segs, nsegs) = colp_collect(parts, segcap, nlaunched + 1)?;
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
+        let mut segs = ParallelBuildParts { base: build.parts, cap: segcap as usize }.collect(nlaunched + 1)?;
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: false).try_run()?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize), stamped)?;
+        sift_rs_colb_publish(index, &mut segs, stamped)?;
         build_result(heap_tuples, index_tuples)
     }
 }
-pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(_seg: *mut c_void, toc: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn btree_worker(rwb: &ParallelWorker) -> Result<(), SiftError> {
     unsafe {
-        let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
-        let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
-        let mut rwb = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1: toc, b0: true);
-        rwb.try_call()?;
-        let (sh, parts, heap, index, info, snap, wnum) =
-            (rwb.p2, rwb.p3.cast::<u8>(), rwb.p4, rwb.p5, rwb.p6, rwb.p7, rwb.i32s_2);
-        let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh).try_run()?;
-        {
-            colp_gate_await(rs.p3.cast())?;
-            bt_participate(
-                sh,
-                parts,
-                wnum,
-                &*heap.cast(),
-                &*index.cast(),
-                &*info,
-                sift_pg_base::pg::held(snap.cast::<sift_abi::HostSnap>()),
-            )?;
-            let mut rwe = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), b0: false);
-            rwe.try_call()?;
-        }
-        Ok(())
+        let build = worker_build(rwb)?;
+        let rs = pg_leaf!(ParallelWorker;i32s_0:0,i32s_1:8,i32s_2:2,p0:build.state.as_ptr()).try_run()?;
+        BuildGate::from_worker(&rs)?.wait()?;
+        bt_participate(&build, rwb.i32s_2, &*rwb.p4.cast(), &*rwb.p5.cast(), &*rwb.p6)
     }
 }
-unsafe fn run_worker(toc: *mut c_void, work: impl FnOnce(&ParallelWorker) -> Result<(), SiftError>) {
+pub(super) unsafe fn run_worker(
+    toc: Option<&sift_pg_sys::pg::shm_toc>,
+    work: impl FnOnce(&ParallelWorker) -> Result<(), SiftError>,
+) {
     unsafe {
         pg_global::result(|| {
             let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
             let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
             let rwb =
-                pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1: toc, b0: true).try_run()?;
-            work(&rwb)?;
+                pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1:toc.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut()), b0: true).try_run()?;
+            let result = work(&rwb);
             let mut rwe = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), b0: false);
-            rwe.try_call()
+            result.and(rwe.try_call())
         });
     }
 }
-fn setup_build(mut rsup: ParallelWorker) -> Result<Option<(*mut c_void, *mut u8, *mut c_void)>, SiftError> {
-    unsafe { rsup.try_call()? };
-    Ok(rsup.b0.then_some((rsup.p3.cast(), rsup.p4.cast(), rsup.p5)))
+struct ParallelColumnBuild {
+    state: NonNull<c_void>,
+    parts: NonNull<u8>,
+    snapshot: NonNull<HostSnap>,
 }
-unsafe fn launch_build(ldr: *mut c_void, index: &HostRel, nworkers: i32) -> Result<Option<i32>, SiftError> {
+fn setup_build(mut rsup: ParallelWorker) -> Result<Option<ParallelColumnBuild>, SiftError> {
+    unsafe { rsup.try_call()? };
+    if !rsup.b0 {
+        return Ok(None);
+    }
+    Ok(Some(ParallelColumnBuild {
+        state: NonNull::new(rsup.p3.cast()).ok_or_else(|| SiftError::invariant("missing build state"))?,
+        parts: NonNull::new(rsup.p4.cast()).ok_or_else(|| SiftError::invariant("missing build output"))?,
+        snapshot: NonNull::new(rsup.p5.cast()).ok_or_else(|| SiftError::invariant("missing build snapshot"))?,
+    }))
+}
+unsafe fn launch_build(
+    ldr: &sift_abi::HostParallelLeader,
+    index: &HostRel,
+    nworkers: i32,
+) -> Result<Option<i32>, SiftError> {
     unsafe {
-        let rln =
-            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0: ldr, p1: index.as_ptr(), i32s_2: nworkers).try_run()?;
+        let rln = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0:ldr.as_ptr(), p1: index.as_ptr(), i32s_2: nworkers)
+            .try_run()?;
         if !rln.b0 {
             return Ok(None);
         }
@@ -615,7 +641,7 @@ unsafe fn launch_build(ldr: *mut c_void, index: &HostRel, nworkers: i32) -> Resu
         Ok(Some(nlaunched))
     }
 }
-fn build_result(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
+fn build_result(heap_tuples: f64, index_tuples: f64) -> Result<Option<BuildResult>, SiftError> {
     let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
-    Ok(rres.cast())
+    NonNull::new(rres.cast()).map(Some).ok_or_else(|| SiftError::invariant("missing parallel build result"))
 }

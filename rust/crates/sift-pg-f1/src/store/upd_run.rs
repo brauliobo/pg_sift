@@ -8,7 +8,7 @@ use crate::store::ops::{
     dir_is_chained, dir_used, meta_extended, try_inval_mapping, try_lock_dir, try_lock_meta,
 };
 use crate::store::types::{CSiftF1DirHeader, CSiftF1MetaPage};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg_leaf;
 pub(crate) fn try_store_update(
@@ -19,13 +19,14 @@ pub(crate) fn try_store_update(
     published: Option<&sift_abi::HostWriteTarget>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pin = try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
+        let page = crate::store::host::try_read_page(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
-        let peek_chained = ptr::read_volatile(pin.page.add(SIFT_PAGE_DATA_OFFSET + 6).cast::<u16>())
-            & crate::store::ops::SIFT_DIR_CHAINED
-            != 0;
-        drop(pin);
+        let peek_chained =
+            ptr::read_volatile(page.page().get().cast::<u8>().add(SIFT_PAGE_DATA_OFFSET + 6).cast::<u16>())
+                & crate::store::ops::SIFT_DIR_CHAINED
+                != 0;
+        drop(page);
         let sp_excl = SPACE_EXCLUSIVE.load(Ordering::Relaxed);
         let pending = publish && !chg.immediate && !sp_excl && (chg.nrelease > 0 || peek_chained);
         let mut qa = InspectLimits::default();
@@ -53,18 +54,13 @@ pub(crate) fn try_store_update(
         }
         let mut plan = CFreePlan::default();
         if !publish && chg.nrelease > 0 {
-            sift_rs_f1_prepare_free(
-                index,
-                mb,
-                opt_slice(chg.release, chg.nrelease.max(0) as usize),
-                safexid,
-                &mut plan,
-            )?;
+            sift_rs_f1_prepare_free(index, mb, chg.released(), safexid, &mut plan)?;
         }
-        let mut fl_guard = LockedBuf::new(plan.flbuf, ptr::null_mut());
+        let mut fl_guard = LockedBuf::new(plan.flbuf);
         let mut update = PendingUpdate::start(index)?;
         let mp = try_xlog_register(&mut update.wal, mb, 0)?.as_mut_ptr();
-        let dp = if publish { try_xlog_register(&mut update.wal, db, 0)?.as_mut_ptr() } else { ptr::null_mut() };
+        let directory =
+            publish.then(|| try_xlog_register(&mut update.wal, db, 0).map(core::ptr::NonNull::from)).transpose()?;
         let mut fp = if plan.flbuf != INVALID_BUFFER {
             try_xlog_register(&mut update.wal, plan.flbuf, 0)?.as_mut_ptr()
         } else {
@@ -82,11 +78,12 @@ pub(crate) fn try_store_update(
                 SIFT_META_SIZE - SIFT_META_BASE_SIZE,
             );
         }
-        if publish {
+        if let Some(mut directory) = directory {
+            let dp = directory.as_mut();
             let meta = mp.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftF1MetaPage>();
             let before = *meta;
-            let dpage = dp.add(SIFT_PAGE_DATA_OFFSET);
-            let data = &(&*dp.cast::<sift_abi::bytes::PageBytes>())[SIFT_PAGE_DATA_OFFSET..];
+            let dpage = dp.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
+            let data = &dp[SIFT_PAGE_DATA_OFFSET..];
             let d_ver = sift_abi::bytes::u32_at(data, 0);
             let chain = if dir_is_chained(data) {
                 let root = sift_abi::bytes::u32_at(data, 8);
@@ -135,11 +132,11 @@ pub(crate) fn try_store_update(
             let max_fmt =
                 SIFT_FORMAT_MINOR.max(SIFT_COL_FORMAT_MAX_READ as u16).max(SIFT_COL_FORMAT_WIDE_ROWS as u16) as u8;
             check_dir_result(index, &before, &*meta, segs, SIFT_DIR_WIDE_MAX as usize, max_fmt)?;
-            let mut release = opt_slice(chg.release, chg.nrelease.max(0) as usize).to_vec();
+            let mut release = chg.released().to_vec();
             if chain.is_none() && dparts.is_empty() && count <= sift_dir_flat_max() as usize {
                 ptr::write_unaligned(dpage.add(4).cast::<u16>(), count as u16);
                 sift_pg_base::guard::write_slice(dpage.add(8).cast::<CSiftSegEntry>(), segs);
-                page_set_used(&mut *dp.cast::<sift_abi::bytes::PageBytes>(), dir_used(count));
+                page_set_used(dp, dir_used(count));
             } else {
                 let below = if chg.chain_below != 0 { chg.chain_below } else { INVALID_BLOCK_NUMBER };
                 let root = write_directory_chain(
@@ -154,8 +151,8 @@ pub(crate) fn try_store_update(
                     &mut release,
                 )?;
                 if root == INVALID_BLOCK_NUMBER {
-                    if !chg.chain_deferred.is_null() {
-                        *chg.chain_deferred = true;
+                    if let Some(mut deferred) = chg.chain_deferred {
+                        *deferred.as_mut() = true;
                     }
                     drop(update);
                     drop(fl_guard);
@@ -170,7 +167,7 @@ pub(crate) fn try_store_update(
                 ptr::write_unaligned(dpage.add(4).cast::<u16>(), 0u16);
                 ptr::write_unaligned(dpage.add(6).cast::<u16>(), SIFT_DIR_CHAINED);
                 ptr::write_unaligned(dpage.add(8).cast::<u32>(), root);
-                page_set_used(&mut *dp.cast::<sift_abi::bytes::PageBytes>(), SIFT_DIR_CHAINED_USED as usize);
+                page_set_used(dp, SIFT_DIR_CHAINED_USED as usize);
                 (*meta).format_minor = (*meta).format_minor.max(SIFT_FORMAT_MINOR_DIRCHAIN);
             }
             ptr::write_unaligned(dpage.cast::<u32>(), ver as u32);

@@ -89,7 +89,7 @@ impl Step<'_> {
                 let chg = CSiftDirChange {
                     chain_below: sc.keep,
                     chain_below_mode: SIFT_CHAIN_BELOW_DEFER,
-                    chain_deferred: &mut sc.deferred,
+                    chain_deferred: Some(core::ptr::NonNull::from(&mut sc.deferred)),
                     extra: INVALID_BUFFER,
                     ..CSiftDirChange::default()
                 };
@@ -99,7 +99,7 @@ impl Step<'_> {
         Ok(())
     }
 }
-pub(super) unsafe fn space_step_cb_dispatch(rel: &HostRel, wt: &HostWriteTarget, arg: &mut Step<'_>) {
+pub(super) fn space_step_cb_dispatch(rel: &HostRel, wt: &HostWriteTarget, arg: &mut Step<'_>) {
     unsafe { pg_result(rel.as_ptr(), || arg.execute(rel, wt)) };
 }
 fn publish_change(wt: &HostWriteTarget, chg: &CSiftDirChange) -> Result<(), SiftError> {
@@ -118,9 +118,9 @@ fn publish(
     let mut sw = SiftMaintSwitch::one(&entry.generation, Some(fresh));
     let chg = CSiftDirChange {
         fn_cb: Some(sift_maint_switch_segments),
-        arg: ptr::from_mut(&mut sw).cast(),
+        arg: core::ptr::NonNull::new(ptr::from_mut(&mut sw).cast()),
         nadd,
-        release: release.as_ptr(),
+        release: release.first().map(core::ptr::NonNull::from),
         nrelease: release.len() as i32,
         chain_below,
         chain_below_mode,

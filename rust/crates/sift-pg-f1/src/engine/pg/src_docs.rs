@@ -38,7 +38,7 @@ pub(crate) struct SiftTextQualC {
     pub like: bool,
     pub negate: bool,
     pub shape: u32,
-    pub bytes: *const u8,
+    pub bytes: Option<core::ptr::NonNull<u8>>,
     pub len: u32,
     pub needle: SiftLikeNeedleC,
 }
@@ -54,7 +54,22 @@ pub(crate) fn src_bit(bits: &[u64], r: usize) -> bool {
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
-fn src_fetch_row_impl(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<bool, SiftError> {
+impl SiftF1SrcC<'_> {
+    pub(super) fn current_unit(&self) -> crate::engine::stored::UnitReader<'_> {
+        unsafe { crate::engine::stored::UnitReader::new(self.reader(), self.source(), &self.unit) }
+    }
+    pub(super) fn filter_types(&self, leaf: c_int, mask: u32, bits: &mut [u64]) -> Result<Option<bool>, SiftError> {
+        let r = ParallelPlanner {
+            i32s_3: leaf,
+            u32s_0: mask,
+            p3: bits.as_mut_ptr().cast(),
+            ..self.current_unit().request(16)
+        };
+        let result = unsafe { r.try_run()? };
+        Ok(result.b1.then_some(result.b0))
+    }
+}
+pub(super) fn src_fetch_row_impl(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<bool, SiftError> {
     unsafe {
         let blk = (tag >> 16) as u32;
         let off = (tag & 0xFFFF) as u32;
@@ -85,7 +100,7 @@ pub(super) enum Document {
     Null,
     Value(usize),
 }
-unsafe fn fetch_columns<const N: usize>(
+fn fetch_columns<const N: usize>(
     s: &mut SiftF1SrcC<'_>,
     tag: u64,
     atts: &[i16],
@@ -102,9 +117,9 @@ unsafe fn fetch_columns<const N: usize>(
     };
     Ok(r.b3)
 }
-unsafe fn heap_column(s: &mut SiftF1SrcC<'_>, tag: u64, att: i16) -> Result<Document, SiftError> {
+fn heap_column(s: &mut SiftF1SrcC<'_>, tag: u64, att: i16) -> Result<Document, SiftError> {
     let (mut vals, mut nulls) = ([0], [false]);
-    Ok(if !unsafe { fetch_columns(s, tag, &[att], &mut vals, &mut nulls)? } {
+    Ok(if !fetch_columns(s, tag, &[att], &mut vals, &mut nulls)? {
         Document::Missing
     } else if nulls[0] {
         Document::Null
@@ -112,10 +127,10 @@ unsafe fn heap_column(s: &mut SiftF1SrcC<'_>, tag: u64, att: i16) -> Result<Docu
         Document::Value(vals[0])
     })
 }
-pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<Document, SiftError> {
+pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<Document, SiftError> {
     let heapatt = sift_f1_att_heap_column(s.layout(), att);
     if heapatt != 0 {
-        return unsafe { heap_column(s, tag, heapatt) };
+        return heap_column(s, tag, heapatt);
     }
     if !src_fetch_row_impl(s, tag)? {
         return Ok(Document::Missing);
@@ -148,7 +163,7 @@ pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> 
         unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate().as_ptr()).try_run()? };
     let ec = res_es.p3;
 
-    let _ = unsafe { pg::reset_expr_context(ec.cast()) };
+    unsafe { pg::reset_expr_context(ec.cast()) }?;
 
     let rev = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: s.doc_exprs()?[idx].map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), p1: ec, p2: s.fslot().as_ptr()).try_run()?
@@ -214,9 +229,8 @@ pub unsafe fn sift_f1_src_filter_types(
     unsafe {
         pg_global::result(|| {
             let given = bits.to_vec();
-            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: ptr::from_ref(s.reader()).cast_mut(), p1: s.source().as_ptr(), p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits.as_mut_ptr()).try_run()?;
-            if rft.b1 {
-                out = rft.b0;
+            if let Some(found) = s.filter_types(l.id, types, bits)? {
+                out = found;
                 return Ok(());
             }
             bits.copy_from_slice(&given);
@@ -235,12 +249,9 @@ pub unsafe fn sift_f1_src_read_types(s: &mut SiftF1SrcC<'_>, i: c_int) {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
             let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
             drop(_old_mcxt);
-            let jtag = jtag_res?;
-            s.set_jtag(
-                i as usize,
-                core::ptr::NonNull::new(jtag).ok_or_else(|| SiftError::invariant("missing JSON tag allocation"))?,
-            );
-            let tags = opt_slice_mut(jtag, s.unit.nrow as usize);
+            let jtag = core::ptr::NonNull::from(jtag_res?.leak()).cast::<u8>();
+            s.set_jtag(i as usize, jtag);
+            let tags = opt_slice_mut(jtag.as_ptr(), s.unit.nrow as usize);
             let jl = s.json_leaf(i as usize)?;
             let mut bits = vec![0u64; mask_words(s.unit.nrow as usize)];
             for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
@@ -248,19 +259,17 @@ pub unsafe fn sift_f1_src_read_types(s: &mut SiftF1SrcC<'_>, i: c_int) {
                     s.unit_bits().map_or(core::ptr::null(), |p| p.as_ptr().cast_const()),
                     nw,
                 ));
-                let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: ptr::from_ref(s.reader()).cast_mut(), p1: s.source().as_ptr(), p2: ptr::addr_of_mut!(s.unit), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr()).try_run()?;
-                if !rft.b0 && rft.b1 {
-                    continue;
-                }
-                if !rft.b1 {
+                let Some(found) = s.filter_types(jl.id, mask, &mut bits)? else {
                     return heap_types(
                         s,
                         jl,
                         opt_slice_mut(s.unit_bits().map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr), nw),
                         tags,
                     );
+                };
+                if found {
+                    sift_rs_eng_scatter_json_tag(&bits[..nw], tags, t as u8);
                 }
-                sift_rs_eng_scatter_json_tag(&bits[..nw], tags, t as u8);
             }
             Ok(())
         });
@@ -415,26 +424,25 @@ pub unsafe fn sift_f1_src_put_f8_int(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int,
     }
     Ok(())
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAggSource, col: c_int, tag: u64) {
     unsafe {
-        pg_global::result(|| {
-            let s = &mut *base.cast::<SiftF1SrcC<'_>>();
-            let c = col as usize;
-            if let Some(member) = s.member(c) {
-                if let Document::Value(doc) = fetch_doc(s, tag, i32::from(s.mem_att[c]))? {
-                    sift_rs_f1_member_raise(member.as_ref(), doc, McxtRef::from_raw(s.batch_cx().as_ptr()))?;
-                }
-            } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
-                let (typid, cx, cast) = (exception_type(s, c), s.batch_cx().as_ptr(), s.r#in.col[c].jsonb_cast);
-                if let Some(m) = exception_member(s, c, tag)? {
-                    let _rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: m.len() as u32, p1: m.as_ptr().cast_mut(), p2: cx, b0: true, b1: cast).try_run()?;
-                }
+        pg_global::result(|| raise_column(&mut *base.cast(), col as usize, tag));
+    }
+}
+fn raise_column(s: &mut SiftF1SrcC<'_>, c: usize, tag: u64) -> Result<(), SiftError> {
+    unsafe {
+        if let Some(member) = s.member(c) {
+            if let Document::Value(doc) = fetch_doc(s, tag, i32::from(s.mem_att[c]))? {
+                sift_rs_f1_member_raise(member.as_ref(), doc, McxtRef::from_raw(s.batch_cx().as_ptr()))?;
             }
-            Err(SiftError::invariant(format!(
-                "row {tag} of relation {} has a value whose cast raises",
-                s.r#in.indexoid
-            )))
-        });
+        } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
+            let (typid, cx, cast) = (exception_type(s, c), s.batch_cx().as_ptr(), s.r#in.col[c].jsonb_cast);
+            if let Some(m) = exception_member(s, c, tag)? {
+                let _rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: m.len() as u32, p1: m.as_ptr().cast_mut(), p2: cx, b0: true, b1: cast).try_run()?;
+            }
+        }
+        Err(SiftError::invariant(format!("row {tag} of relation {} has a value whose cast raises", s.r#in.indexoid)))
     }
 }
 pub unsafe fn sift_f1_src_fill_docs(s: Option<&mut SiftF1SrcC<'_>>, b: Option<&SiftAggBatchC>) {
@@ -537,17 +545,18 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         Ok(())
     }
 }
-pub(super) unsafe fn row_tags(
-    s: &mut SiftF1SrcC<'_>,
-    rows: &[u32],
-) -> Result<impl Iterator<Item = u64> + use<>, SiftError> {
+pub(super) fn row_tags(s: &mut SiftF1SrcC<'_>, rows: &[u32]) -> Result<impl Iterator<Item = u64> + use<>, SiftError> {
     if rows.len() > SIFT_VEC_LEN {
         return Err(SiftError::invariant("row selection exceeds one vector"));
     }
     let mut tids = [CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; SIFT_VEC_LEN];
-    let _rt = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 15, p0: ptr::from_ref(s.reader()).cast_mut(), p1: s.source().as_ptr(), p2: ptr::addr_of_mut!(s.unit), p3: rows.as_ptr().cast_mut(), i32s_3: rows.len() as i32, p4: tids.as_mut_ptr()).try_run()?
+    let mut r = ParallelPlanner {
+        p3: rows.as_ptr().cast_mut().cast(),
+        i32s_3: rows.len() as i32,
+        p4: tids.as_mut_ptr().cast(),
+        ..s.current_unit().request(15)
     };
+    unsafe { r.try_call()? };
     Ok(tids
         .into_iter()
         .take(rows.len())

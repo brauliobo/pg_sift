@@ -164,8 +164,8 @@ fn decode_dim_into(
             let Some((nn_ptr, nnz_read)) = r.read_nn_array(mcxt, ng) else {
                 return false;
             };
-            hr.nn[m] = nn_ptr;
-            let nns = crate::guard::opt_slice(nn_ptr, ng);
+            hr.nn[m] = nn_ptr.as_mut_ptr();
+            let nns = &*nn_ptr;
             nnz = nnz_read;
             if fl_m {
                 if r.rem() < ng * 8 {

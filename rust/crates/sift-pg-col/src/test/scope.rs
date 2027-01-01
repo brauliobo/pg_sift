@@ -182,7 +182,8 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
-            let log = unsafe { sift_rs_col_log(&*idx.cast(), true) }?;
+            let log = unsafe { sift_rs_col_log(&*idx.cast(), true) }?
+                .map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
             if log.is_null() {
                 return Ok(());
             }
@@ -340,7 +341,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         let idx = crate::test::misc::open_arg_relation(fcinfo, ROW_EXCL)?;
         let r = (|| -> Result<usize, SiftError> {
             let log = if unsafe { crate::am::tramps::sift_col_is_index(idx) } {
-                unsafe { sift_rs_col_log(&*idx, true) }?
+                unsafe { sift_rs_col_log(&*idx, true) }?.map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr)
             } else {
                 ptr::null_mut()
             };
@@ -390,7 +391,8 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         let hoid = unsafe { (*idx.cast::<sift_abi::HostRel>()).indexed_table().unwrap_or_default() };
         let heap = unsafe { guard(|| table_open(hoid, ACCESS_SHARE)) }?;
         let r = (|| -> Result<(), SiftError> {
-            let log = unsafe { sift_rs_col_log(&*idx.cast(), true) }?;
+            let log = unsafe { sift_rs_col_log(&*idx.cast(), true) }?
+                .map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
             let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log.cast()) };
             let (ents, recent, nents, nrec) = (
                 test_tomb_info.entries.cast(),
@@ -398,24 +400,19 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                 test_tomb_info.nentries as u32,
                 test_tomb_info.nrecent as u32,
             );
-            let src = unsafe { open_test_col_source(&*heap, &*idx.cast::<sift_abi::HostRel>()) }?;
+            let src = unsafe {
+                let snap = active_snapshot()?.ok_or_else(|| SiftError::invariant("missing test snapshot"))?;
+                sift_rs_col_open(&*heap, &*idx.cast(), snap.as_ref(), &*sift_cpg_mcxt_current(), 0, None)?
+            };
             let lr = (|| -> Result<(), SiftError> {
-                unsafe { sift_rs_col_begin_zones(src.cast(), ptr::null(), 0, ptr::null(), 0, 0, u32::MAX) }?;
+                unsafe { sift_rs_col_begin_zones(src, &[], &[], 0, u32::MAX) }?;
                 let (mut unit, mut uv) =
                     (<SiftColUnitC as FromZeros>::new_zeroed(), <SiftCUnitViewC as FromZeros>::new_zeroed());
-                while {
-                    let mut more = false;
-                    unsafe { host_result!(sift_rs_col_next(src.cast(), &mut unit, &mut more)) }?;
-                    more
-                } {
+                while unsafe { sift_rs_col_next(src, &mut unit) }? {
                     let Some((seg, u)) = (unsafe { sift_col_unit_stored(&unit) }) else {
                         continue;
                     };
-                    let mut ok = false;
-                    unsafe {
-                        host_result!(sift_rs_cseg_unit_view(ptr::from_ref(seg).cast_mut(), u, &mut uv, &mut ok))
-                    }?;
-                    if !ok {
+                    if !unsafe { sift_rs_cseg_unit_view(seg, u, &mut uv) }? {
                         continue;
                     }
                     unsafe { host_result!(testing::sift_cm_test_keyed_load((&raw mut uv).cast())) }?;
@@ -473,7 +470,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                 }
                 Ok(())
             })();
-            let cr = unsafe { host_result!(sift_rs_col_close(src.cast())) };
+            let cr = unsafe { host_result!(sift_rs_col_close(src.as_ptr())) };
             lr.and(cr)
         })();
         unsafe {
@@ -521,15 +518,6 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
                 }
             }
         }
-    }
-}
-unsafe fn open_test_col_source(heap: &sift_abi::HostRel, idx: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let (mut src, nil) = (ptr::null_mut(), ptr::null());
-        let snap = active_snapshot()?.map(|snap| snap.as_ref());
-        let cx = sift_cpg_mcxt_current();
-        (sift_rs_col_open(heap, idx, snap, &*cx, 0, nil, ptr::null(), &mut src))?;
-        Ok(src.cast())
     }
 }
 pub(crate) fn sift_cm_scope_hash(fcinfo: &sift_abi::HostCallInfo, result_out: &mut u64) -> Result<(), SiftError> {
@@ -707,7 +695,7 @@ pub(crate) fn sift_cm_scope_connect(fcinfo: &sift_abi::HostCallInfo) -> Result<(
         let pa = open_col(fcinfo.args().value::<u32>(1), SHARE_UPDATE_EXCL, 0)?;
         let hoid = (*pa.cast::<sift_abi::HostRel>()).indexed_table().unwrap_or_default();
         let heap = guard(|| table_open(hoid, SHARE_LOCK))?;
-        let r = host_result!(testing::sift_cm_test_connect(ch, heap.cast(), pa));
+        let r = crate::host::f1::conn_connect(&*ch.cast(), &*heap.cast(), &*pa.cast());
         table_close(heap, NO_LOCK);
         index_close(pa.cast(), NO_LOCK);
         index_close(ch.cast(), NO_LOCK);

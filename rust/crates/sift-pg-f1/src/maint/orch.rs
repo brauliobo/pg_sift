@@ -4,11 +4,11 @@ use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN};
 use crate::consts::{MAINT_HALF, SIFT_SEG_BYKEY, SIFT_SEG_UNIT, SIFT_SEG_VERS};
 use crate::core::SiftColBatchC;
 use crate::core::batch::{sift_cbatch_bytes, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
-use crate::core::batch_copy::sift_rs_cbatch_merge;
+use crate::core::batch_copy::merge_batches;
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::maint::maintenance_hooks::segment_bound;
 use crate::maint::merge::hooks::{seg_spans_rs, sift_cpg_mrg_wbuf_decoded_cb};
-use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
+use crate::maint::pick::{SbSpansC, sift_rs_maint_spans_apart};
 use crate::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
 use crate::maint::sift_rs_maint_is_partition;
 use crate::root::verify_orch::SiftDirPartC;
@@ -16,139 +16,92 @@ use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::net_exports::net_uncovered;
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
-use crate::table::host_helpers::host_alloc;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::{opt_slice_mut, retain_prefix};
-use sift_pg_base::host_result;
+use sift_pg_base::guard::retain_prefix;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_core::sys::root::range::{SiftBound, SiftRange, sift_range_apart};
-#[derive(Debug)]
-pub struct MergeWindowRs {
-    cx: *mut HostMemCtx,
-    schema: *const SiftColSchema,
+pub(crate) struct MergeWindowRs<'a> {
+    cx: &'a HostMemCtx,
+    schema: &'a SiftColSchema,
     budget: usize,
-    peak: usize,
-    used: Vec<*mut SiftColBatchC>,
-    idle: Vec<*mut SiftColBatchC>,
+    pub(super) peak: usize,
+    used: Vec<&'a mut SiftColBatchC>,
+    idle: Vec<&'a mut SiftColBatchC>,
 }
-impl MergeWindowRs {
-    fn take(&mut self) -> Result<*mut SiftColBatchC, SiftError> {
+impl<'a> MergeWindowRs<'a> {
+    pub(super) fn new(cx: &'a HostMemCtx, schema: &'a SiftColSchema, inputs: c_int, budget: usize) -> Self {
+        let cap = inputs.max(0) as usize + 1;
+        Self { cx, schema, budget, peak: 0, used: Vec::with_capacity(cap), idle: Vec::with_capacity(2 * cap) }
+    }
+    pub(super) fn take(&mut self) -> Result<&'a mut SiftColBatchC, SiftError> {
         if let Some(b) = self.idle.pop() {
             return Ok(b);
         }
-        Ok(unsafe { sift_cbatch_create(self.cx, self.schema) })
+        unsafe { sift_cbatch_create(self.cx.as_ptr(), self.schema).as_mut() }
+            .ok_or_else(|| SiftError::invariant("missing merge batch"))
     }
-    fn give(&mut self, b: &mut SiftColBatchC) -> Result<(), SiftError> {
-        let bp: *mut SiftColBatchC = b;
+    pub(super) fn give(&mut self, b: &'a mut SiftColBatchC) -> Result<(), SiftError> {
         unsafe { sift_cbatch_release(Some(b))? };
-        self.idle.push(bp);
+        self.idle.push(b);
         Ok(())
     }
     fn bytes(&self) -> usize {
-        self.used.iter().map(|&b| unsafe { sift_cbatch_bytes(b.as_ref()) }).sum()
+        self.used.iter().map(|b| unsafe { sift_cbatch_bytes(Some(b)) }).sum()
     }
     fn fold(&mut self, sb: u32) -> Result<(), SiftError> {
         let done = self.take()?;
-        let rows: u32 = self.used.iter().map(|&b| unsafe { (&*b).nrows }).sum();
+        let rows = self.used.iter().map(|b| b.nrows).sum();
         unsafe {
             sift_cbatch_reset(done, sb);
-            sift_cbatch_reserve(done.as_mut(), rows)?;
+            sift_cbatch_reserve(Some(done), rows)?;
+            merge_batches(done, self.used.iter().map(|batch| &**batch))?;
+            self.peak = self.peak.max(self.bytes() + sift_cbatch_bytes(Some(done)));
         }
-        let n = self.used.len() as i32;
-        unsafe { host_result!(sift_rs_cbatch_merge(done, self.used.as_ptr(), n)) }?;
-        let now = self.bytes() + unsafe { sift_cbatch_bytes(done.as_ref()) };
-        if now > self.peak {
-            self.peak = now;
-        }
-        let old = core::mem::take(&mut self.used);
-        for b in old {
-            self.give(unsafe { &mut *b })?;
-        }
+        self.recycle()?;
         self.used.push(done);
         Ok(())
     }
-}
-pub(crate) fn sift_rs_mw_begin(
-    win_cx: &HostMemCtx,
-    schema: &SiftColSchema,
-    inputs: c_int,
-    budget: usize,
-) -> *mut MergeWindowRs {
-    let win_cx = win_cx.as_ptr();
-    let cap = (inputs.max(0) as usize) + 1;
-    let w = Box::new(MergeWindowRs {
-        cx: win_cx,
-        schema,
-        budget,
-        peak: 0,
-        used: Vec::with_capacity(cap),
-        idle: Vec::with_capacity(cap * 2),
-    });
-    Box::into_raw(w)
-}
-pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(w.cast::<MergeWindowRs>()) };
-}
-pub(crate) fn sift_rs_mw_take(wr: &mut MergeWindowRs) -> Result<*mut SiftColBatchC, SiftError> {
-    wr.take()
-}
-pub(crate) unsafe fn sift_rs_mw_add(wr: &mut MergeWindowRs, b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
-    unsafe {
-        if wr.used.len() >= 2 && wr.bytes() + sift_cbatch_bytes(Some(b)) > wr.budget {
-            wr.fold(sb)?;
+    pub(super) fn add(&mut self, b: &'a mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
+        if self.used.len() >= 2 && self.bytes() + unsafe { sift_cbatch_bytes(Some(b)) } > self.budget {
+            self.fold(sb)?;
         }
-        wr.used.push(b);
+        self.used.push(b);
         Ok(())
     }
-}
-pub(crate) fn sift_rs_mw_rows(wr: &mut MergeWindowRs, sb: u32) -> Result<*mut SiftColBatchC, SiftError> {
-    if wr.used.len() > 1 {
-        wr.fold(sb)?;
-    }
-    Ok(if wr.used.len() == 1 { wr.used[0] } else { ptr::null_mut() })
-}
-pub(crate) fn sift_rs_mw_written(wr: &mut MergeWindowRs) -> Result<(), SiftError> {
-    wr.peak = wr.peak.max(wr.bytes());
-    let old = core::mem::take(&mut wr.used);
-    for b in old {
-        wr.give(unsafe { &mut *b })?;
-    }
-    Ok(())
-}
-pub(crate) fn sift_rs_mw_discard(wr: &mut MergeWindowRs, b: &mut SiftColBatchC) -> Result<(), SiftError> {
-    wr.give(b)
-}
-pub(crate) fn sift_rs_mw_peak(wr: &MergeWindowRs) -> usize {
-    wr.peak
-}
-pub(crate) fn sift_rs_mw_context(wr: &MergeWindowRs) -> *mut HostMemCtx {
-    wr.cx
-}
-pub(crate) unsafe fn sift_rs_maint_keycut_spans(seg: Segment<'_>, mcxt: &HostMemCtx, out: &mut SbSpansC) {
-    let mcxt = mcxt.as_ptr();
-    unsafe {
-        let nsb = seg.nsb as usize;
-        let r = (host_alloc(mcxt, nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false)).cast::<SiftCSbSpanC>();
-        let r_sl = opt_slice_mut(r, nsb);
-        let mut n = 0usize;
-        for sb_ent in opt_slice(seg.sbdir, nsb) {
-            let id = sb_ent.id;
-            if n > 0 && id <= r_sl[n - 1].hi.saturating_add(1) {
-                r_sl[n - 1].hi = r_sl[n - 1].hi.max(id);
-            } else {
-                r_sl[n] = SiftCSbSpanC { lo: id, hi: id };
-                n += 1;
-            }
+    pub(super) fn rows(&mut self, sb: u32) -> Result<Option<(&SiftColBatchC, usize)>, SiftError> {
+        if self.used.len() > 1 {
+            self.fold(sb)?;
         }
-        *out = SbSpansC { n: n as u32, _pad0: 0, r, by_tid: false, _pad1: [0; 7] };
+        Ok(self.used.first().map(|b| (&**b, self.peak)))
     }
+    fn recycle(&mut self) -> Result<(), SiftError> {
+        while let Some(b) = self.used.pop() {
+            self.give(b)?;
+        }
+        Ok(())
+    }
+    pub(super) fn written(&mut self) -> Result<(), SiftError> {
+        self.peak = self.peak.max(self.bytes());
+        self.recycle()
+    }
+}
+pub(crate) fn sift_rs_maint_keycut_spans(seg: Segment<'_>) -> SbSpansC {
+    let mut spans = SbSpansC::default();
+    for sb in seg.units() {
+        if let Some((_, hi)) = spans.ranges.last_mut()
+            && sb.id <= hi.saturating_add(1)
+        {
+            *hi = (*hi).max(sb.id);
+        } else {
+            spans.ranges.push((sb.id, sb.id));
+        }
+    }
+    spans
 }
 /// The segments of a scope that a merge would take.
 #[derive(Default)]
@@ -226,7 +179,7 @@ pub(super) fn clean_apart(
     let spans: Result<Vec<SbSpansC>, SiftError> = sel
         .iter()
         .map(|e| {
-            let mut spans = SbSpansC { n: 0, _pad0: 0, r: ptr::null(), by_tid: false, _pad1: [0; 7] };
+            let mut spans = SbSpansC::default();
             unsafe {
                 let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
                 open.push(seg);
@@ -235,7 +188,7 @@ pub(super) fn clean_apart(
             Ok(spans)
         })
         .collect();
-    let apart = spans.map(|spans| unsafe { sift_rs_maint_spans_apart(&spans, 1) });
+    let apart = spans.map(|spans| sift_rs_maint_spans_apart(&spans, 1));
     for seg in open {
         let _ = cseg_close_impl(seg);
     }
@@ -285,15 +238,14 @@ pub(super) unsafe fn adoptable_partitions(
 }
 
 pub(crate) unsafe fn sift_rs_maint_view_match_parts(
-    vr: &mut RewriteViewC,
+    vr: &mut RewriteViewC<'_>,
     entries_sl: &[SiftSegEntry],
     parts: &[SiftDirPartC],
     bad_lineage_out: &mut u64,
 ) -> bool {
     unsafe {
-        let n = vr.n.max(0) as usize;
-        let imm_sl = opt_slice(vr.imm, n);
-        let part_sl = opt_slice_mut(vr.part, n);
+        let imm_sl = &vr.imm;
+        let part_sl = &mut vr.part;
         for pk in parts {
             let mut sized = false;
             for e in &entries_sl[pk.first as usize..(pk.first + pk.n) as usize] {
@@ -302,8 +254,8 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
             if !sized {
                 continue;
             }
-            let dst = vr.lo.add(vr.np as usize);
-            if !sift_pg_core::sys::root::range::sift_bound_unpack(pk.lo.as_ptr(), dst) {
+            let mut bound = SiftBound::default();
+            if !sift_pg_core::sys::root::range::sift_bound_unpack(pk.lo.as_ptr(), &mut bound) {
                 *bad_lineage_out = pk.lineage;
                 return false;
             }
@@ -311,11 +263,11 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
                 let egen = e.seg_gen;
                 for (i, imm_e) in imm_sl.iter().enumerate() {
                     if imm_e.seg_gen == egen {
-                        part_sl[i] = vr.np;
+                        part_sl[i] = vr.lo.len() as i32;
                     }
                 }
             }
-            vr.np += 1;
+            vr.lo.push(bound);
         }
         true
     }
@@ -383,26 +335,17 @@ pub(super) struct RewriteTally {
 ///
 /// # Safety
 /// `view` is an open view, and its segments are not used again.
-pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> Result<RewriteTally, SiftError> {
+pub(super) fn rewrite_tally(view: &RewriteViewC<'_>, by_partition: bool) -> Result<RewriteTally, SiftError> {
     let mut tally = RewriteTally::default();
-    let n = view.n.max(0) as usize;
-    let (entries, segs, stale, over, key_over) = unsafe {
-        (
-            opt_slice(view.imm, n),
-            opt_slice(view.seg, n),
-            opt_slice(view.stale, n),
-            opt_slice(view.over, n),
-            opt_slice(view.kover, n),
-        )
-    };
+    let (entries, segs, stale, over, key_over) = (&view.imm, &view.seg, &view.stale, &view.over, &view.kover);
     for (i, (e, &seg)) in entries.iter().zip(segs).enumerate() {
         tally.rows += e.ndocs;
         if e.flags & SIFT_SEG_UNIT == 0 {
-            let units = u64::from(unsafe { (*seg).nsb });
+            let units = u64::from(seg.nsb);
             tally.listed += units;
             tally.stale |= stale[i];
             if e.flags & SIFT_SEG_DIRTY != 0 {
-                let uncovered = net_uncovered(unsafe { Segment::from_ref(&*seg) })?;
+                let uncovered = net_uncovered(seg)?;
                 tally.dirty += u64::from(uncovered);
             }
             let in_place = if by_partition { sift_rs_maint_is_partition(e) } else { !over[i] && !key_over[i] };
@@ -410,7 +353,7 @@ pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> R
                 tally.over_listed += units;
             }
         }
-        unsafe { cseg_close_impl(Segment::from_ref(&*seg)) }?;
+        cseg_close_impl(seg)?;
     }
     Ok(tally)
 }

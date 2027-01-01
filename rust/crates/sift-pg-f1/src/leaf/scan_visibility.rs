@@ -4,14 +4,13 @@ use crate::abi::src::SiftColSourceC;
 use crate::bm25::SiftSegEntry;
 use crate::core::ctest::SiftColPredC;
 
-use crate::core::SiftColBatchC;
 use crate::dml::tomb_dv::CSiftDvRec;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
 pub(crate) use crate::scan::{
     COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_SNAP_HELD,
 };
-use crate::scan::{COLO_TABLE, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC, sb_pages};
+use crate::scan::{COLO_TABLE, SiftColRangeC, SiftColVisibilityC, sb_pages};
 use crate::seg::gorder::scan::{gorder_each, gorder_strkeys};
 use crate::seg::segment::Segment;
 use crate::store::ops::CSiftDirSnapshot;
@@ -21,36 +20,31 @@ pub(crate) use crate::track::SIFT_TOMB_DELETE;
 use crate::track::sift_col_track_on;
 use crate::track::track::{sift_rs_col_track_ask, sift_rs_col_track_ok};
 pub(crate) use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 pub(crate) const B3_TOMB_DELETES: i32 = 1;
 pub(crate) const SIFT_TOMB_UNKNOWN: i32 = 2;
 pub(crate) const SIFT_XID_UNKNOWN: c_int = 0;
 pub(crate) const SIFT_COL_NWORDS_MAX: usize = (SIFT_COL_UNIT_MAX_ROWS as usize).div_ceil(512) * 8;
-#[repr(C)]
-pub(crate) struct ColDvOvC {
-    pub(crate) unit_fn: *const c_void,
-    pub(crate) log: *mut sift_abi::HostF1Log,
+pub(crate) struct ColDvOvC<'a> {
+    pub(crate) log: sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostF1Log>,
     pub(crate) generation: u64,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) index: &'a sift_abi::HostRel,
+    pub(crate) snap: &'a sift_abi::HostSnap,
     pub(crate) stale: bool,
     pub(crate) mt: SiftMemTrackerC,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) rec: *mut CSiftDvRec,
-    pub(crate) scratch: *mut u64,
+    pub(crate) rec: &'a mut CSiftDvRec,
+    pub(crate) scratch: &'a mut [u64],
     pub(crate) cur_gen: u64,
     pub(crate) cur_unit: u32,
-    pub(crate) _pad0: u32,
-    pub(crate) cur_val: SiftColDvUnitC,
+    pub(crate) has_deletions: bool,
     pub(crate) memo_xid: u32,
     pub(crate) memo_deletes: bool,
-    pub(crate) _pad1: [u8; 3],
 }
 pub(crate) use crate::dml::tomb_dv::sift_dv_or_bits;
 pub(crate) use crate::host::sift_col_marks_note;
@@ -102,10 +96,6 @@ pub(crate) fn vis_has_heap(src: &SiftColSourceC) -> bool {
 #[inline]
 pub(crate) fn pred_is_bound(p: &SiftColPredC) -> bool {
     matches!(p.op, 3..=6)
-}
-#[inline]
-pub(crate) unsafe fn cbatch_dead(br: &SiftColBatchC, r: u32) -> bool {
-    unsafe { br.ndead > 0 && r < br.deadrows && ((*br.dead.add((r >> 6) as usize) >> (r & 63)) & 1) != 0 }
 }
 #[inline]
 pub(crate) fn collate_is_c(collid: u32) -> bool {
@@ -162,12 +152,11 @@ pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), Sift
         && xid_is_normal(xmin)
         && unsafe { sift_col_track_on(src.storage().as_ptr()) }
     {
-        let log = crate::root::tomblog::col_log_impl(src.storage(), true)?.cast();
+        let log = crate::root::tomblog::col_log_impl(src.storage(), true)?
+            .map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
         src.hflog = log;
         if !log.is_null() {
-            let mut ch = [0u8; 64];
-            let lq = unsafe { pg::dvecs(log, ch.as_mut_ptr().cast()) };
-            src.hfgen = lq.2;
+            src.hfgen = unsafe { (*log.cast::<CSiftTombLog>()).generation };
         }
     }
     Ok(())
@@ -192,7 +181,7 @@ pub(crate) unsafe fn hf_deleted_pg_try(
 }
 pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
     unsafe {
-        if src.hflog.is_null() || (!src.dvov.is_null() && (*src.dvov.cast::<ColDvOvC>()).stale) {
+        if src.hflog.is_null() || (!src.dvov.is_null() && (*src.dvov.cast::<ColDvOvC<'_>>()).stale) {
             return Ok(false);
         }
         if src.hf == 0 {
@@ -208,9 +197,7 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, Sift
                 sift_pg_base::host_result!(sift_rs_col_track_ask(Some(src.storage()), Some(src.heap())))?;
             }
         }
-        let mut ch = [0u8; 64];
-        let lq = pg::dvecs(src.hflog, ch.as_mut_ptr().cast());
-        Ok(src.hf > 0 && lq.2 == src.hfgen)
+        Ok(src.hf > 0 && (*src.hflog.cast::<CSiftTombLog>()).generation == src.hfgen)
     }
 }
 pub(crate) unsafe fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {

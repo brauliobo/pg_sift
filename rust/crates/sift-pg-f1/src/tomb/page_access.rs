@@ -1,4 +1,4 @@
-use crate::store::host::InspectRuntime;
+use crate::store::host::PageEdit;
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
@@ -7,7 +7,7 @@ use crate::tomb::ops::{
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
-use sift_pg_base::pg_leaf;
+
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub unsafe extern "C" fn sift_tomb_init(
     t: *mut CSiftTombLog,
@@ -16,8 +16,8 @@ pub unsafe extern "C" fn sift_tomb_init(
 ) {
     unsafe {
         let tl = &mut *t;
-        tl.cxt = cxt;
-        tl.dir = dir.cast();
+        tl.cxt = core::ptr::NonNull::new(cxt);
+        tl.dir = core::ptr::NonNull::new(dir.cast());
         tl.last = INVALID_BLOCK_NUMBER;
         tl.runs = Default::default();
     }
@@ -127,8 +127,8 @@ pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind
     unsafe {
         pg_result_out(rel, CSiftSegEntry::default(), |out| {
             let generation = try_store_new_gen(&*rel)?;
-            let hb = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFHEADER, generation)?, core::ptr::null_mut());
-            let db = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFDATA, generation)?, core::ptr::null_mut());
+            let hb = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFHEADER, generation)?);
+            let db = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFDATA, generation)?);
             let hb_blk = buf_page_info(hb.buf).blk;
             let db_blk = buf_page_info(db.buf).blk;
             try_xlog_edit_two(&*rel, hb.buf, db.buf, |hp, dp| {
@@ -158,14 +158,13 @@ pub unsafe extern "C" fn sift_tomb_edit(
 ) {
     unsafe {
         let a = &*ap;
-        let stride = size_of_page_edit();
-        let ed0 = ed.cast::<u8>();
-        let ed1 = ed0.add(stride);
+        let ed0 = ed.cast::<PageEdit>();
+        let ed1 = ed0.add(1);
         crate::store::host::sift_page_edit_begin(ed0.cast(), a.head, SIFT_PAGE_DATA_OFFSET);
         crate::store::host::sift_page_edit_extra(ed0.cast(), TOMB_TOTAL, 8);
         crate::store::host::sift_page_edit_begin(ed1.cast(), a.tail, TOMB_ENTRIES);
-        let hp = ptr::read_unaligned(ed0.add(8).cast::<*mut u8>());
-        let tp = ptr::read_unaligned(ed1.add(8).cast::<*mut u8>());
+        let hp = (*ed0).page;
+        let tp = (*ed1).page;
         let count = AtomicU32::from_ptr(tp.add(TOMB_COUNT).cast());
         let cur_nent = count.load(AOrd::Relaxed);
         let cnt = a.count as u32;
@@ -182,12 +181,6 @@ pub unsafe extern "C" fn sift_tomb_edit(
         let old_n = h_nent.load(AOrd::Relaxed);
         h_nent.store(old_n + u64::from(cnt), AOrd::Release);
     }
-}
-#[inline]
-pub(crate) fn size_of_page_edit() -> usize {
-    let mut a = pg_leaf!(InspectRuntime; n0: 24);
-    unsafe { a.read() };
-    a.u0 as usize
 }
 pub unsafe extern "C" fn sift_tomb_prepare_update(
     rel: *mut sift_abi::HostRel,

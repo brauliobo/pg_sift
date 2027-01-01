@@ -14,6 +14,7 @@ pub unsafe fn sift_dir_publish(
 ) {
     unsafe { pg_result(index.as_ptr(), || crate::store::upd_run::try_store_update(index, chg, None, true, wt)) };
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_update(
     index: *mut sift_abi::HostRel,
     fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
@@ -34,7 +35,7 @@ pub fn sift_wal_flush_inserted() {
     unsafe { pg_global::result(|| pg_leaf!(StoreWal; n0: 5).try_call()) };
 }
 pub(crate) fn dir_pin_rs(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
-    Ok(try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?.into_raw().0)
+    Ok(try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?.into_buffer())
 }
 #[pg_entry(abi = "C", relation = index)]
 pub fn sift_dir_pin(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
@@ -44,7 +45,7 @@ pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
     let mut ba = pg_leaf!(InspectRuntime; n0: 2);
     unsafe {
         ba.read();
-        ptr::read_volatile(buf_page_info(dirbuf).page.add(SIFT_PAGE_DATA_OFFSET).cast::<u32>())
+        ptr::read_volatile(buf_page_info(dirbuf).pinned_bytes().as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>())
     }
 }
 #[pg_entry(abi = "C", relation = index)]
@@ -76,7 +77,7 @@ pub unsafe extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
     let sz = size_of::<CSiftDirSnapshot>() + n.max(0) as usize * size_of::<CSiftSegEntry>();
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = crate::common::pg_alloc_aligned(None, sz, 8, true)?.cast();
+            *out = crate::common::pg_alloc_aligned(None, sz, 8, true)?.into_raw().cast();
             Ok(())
         })
     }
@@ -86,7 +87,7 @@ pub unsafe extern "C" fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CS
     unsafe {
         let sz = (*snap).total_bytes();
         pg_global::result_out(ptr::null_mut(), |out| {
-            let p = crate::common::pg_alloc_aligned(None, sz, 8, false)?;
+            let p = crate::common::pg_alloc_aligned(None, sz, 8, false)?.into_raw().cast::<u8>();
             sift_pg_base::guard::copy_opt(snap.cast::<u8>(), p, sz);
             let c = &mut *(p.cast::<CSiftDirSnapshot>());
             c.chain = ptr::null_mut();
@@ -114,14 +115,10 @@ pub unsafe extern "C" fn sift_freelist_walk(
 ) {
     unsafe {
         pg_result(index, || {
-            try_freelist_walk(&*index, metabuf, |blk, exts| {
-                let mut empty_fl = [0u32; 2];
-                let fl_ptr: *mut u8 = if exts.is_empty() {
-                    empty_fl.as_mut_ptr().cast()
-                } else {
-                    exts.as_ptr().byte_sub(8).cast::<u8>().cast_mut()
-                };
-                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut(), p1: fl_ptr, p2: arg).try_run()?.b0)
+            try_freelist_walk(&*index, metabuf, |blk, fl, _| {
+                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut(), p1: fl.as_ptr().cast_mut(), p2: arg)
+                    .try_run()?
+                    .b0)
             })
         });
     }
@@ -189,6 +186,7 @@ pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {
     }
 }
 #[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_dir_test_chain_point() {
     let mut kind = 0;
     let mut updates = 0;
@@ -197,12 +195,14 @@ pub extern "C" fn sift_store_dir_test_chain_point() {
     }
 }
 #[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_dir_test_leave(publish: bool) {
     if let Some(updates) = sift_rs_f1_dir_test_leave(publish) {
         f1c_test_fault_error(true, updates);
     }
 }
 #[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_dir_test_point(after: bool) {
     let mut kind = 0;
     let mut msg_kind = 0;

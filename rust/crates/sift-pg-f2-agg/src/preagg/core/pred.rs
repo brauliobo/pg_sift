@@ -1,6 +1,5 @@
 use super::abi::{
-    CPartBind, CPgNodeView, SIFT_AGG_BQ_RELID, SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT,
-    SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
+    CPartBind, CPgNodeView, SIFT_AGG_BQ_RELID, SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JTEXT_VATT,
 };
 use super::host::{
     GranuleHeader, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, pp_expr_array_values, pp_expr_btree_strategy,
@@ -40,18 +39,7 @@ use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const fn int_pair(a: u32, b: u32) -> bool {
     matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID)
 }
-#[inline]
-pub(crate) const fn vatt_is_json(att: c_int) -> bool {
-    att >= SIFT_AGG_JVIRT_VATT
-}
-#[inline]
-pub(crate) const fn vatt_is_member(att: c_int) -> bool {
-    att >= SIFT_AGG_JMEMBER_VATT
-}
-#[inline]
-pub(crate) const fn vatt_leaf(att: c_int) -> c_int {
-    (att - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN
-}
+pub(crate) use sift_pg_base::abi::consts_shared::{vatt_is_json, vatt_is_member, vatt_leaf};
 #[inline]
 const fn col_has_kinds(d: &SiftColDef) -> bool {
     d.lanes > 1

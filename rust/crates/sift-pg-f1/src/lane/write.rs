@@ -94,14 +94,7 @@ fn swap_open_wbuf(
     }
     Ok(open)
 }
-/// The open write buffer of an index, as a writer keeps it.
-#[derive(Default)]
-pub(crate) struct OpenLanes {
-    pub(crate) generation: u64,
-    pub(crate) header_blk: u32,
-    pub(crate) format: u16,
-    pub(crate) tails: [u32; SIFT_LANES],
-}
+pub(crate) use sift_f1_store::lane::OpenLanes;
 /// Finds the open write buffer, or makes one with room for it, and writes it to `open`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn f1lt_lane_refresh_rs(
@@ -172,11 +165,11 @@ pub(crate) fn f1lt_lane_refresh_rs(
 }
 pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
     let info = buf_page_info(buf);
-    if info.is_new || info.page.is_null() {
+    if info.is_new {
         return false;
     }
     // SAFETY: a buffer that is not new holds a page.
-    let page: &PageBytes = unsafe { &*info.page.cast() };
+    let page: &PageBytes = unsafe { info.pinned_bytes() };
     let opaque = &page[SIFT_BLCKSZ - 16..];
     let ptype = u16::from_ne_bytes([opaque[0], opaque[1]]);
     let pgen = u64::from_ne_bytes(opaque[8..16].try_into().unwrap_or([0; 8]));
@@ -186,7 +179,8 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
 /// The next block of the lane page in `buf`.
 fn next_of(buf: i32) -> u32 {
     // SAFETY: the caller holds the pin and the lock of the page.
-    lane_head(unsafe { &*buf_page_info(buf).page.cast() }).next
+    let info = buf_page_info(buf);
+    lane_head(unsafe { info.pinned_bytes() }).next
 }
 /// Pins and locks the open tail page of one of the lanes `tails`, and returns its buffer and lane.
 pub(crate) fn lane_lock_tail_rs(
@@ -201,7 +195,7 @@ pub(crate) fn lane_lock_tail_rs(
         let start = (qa.n1 as usize) % nl;
         for i in 0..=nl {
             let l = (start + i) % nl;
-            let (mut buf, _) = try_read_buf(index, tails[l], 0, 0)?.into_raw();
+            let mut buf = try_read_buf(index, tails[l], 0, 0)?.into_buffer();
             loop {
                 if nl == 1 || i == nl {
                     if let Err(e) = try_lock_buf(buf, PG_BUF_EXCL) {
@@ -264,14 +258,14 @@ fn alloc_lane_page_and_hdr(
     hdr_blk: u32,
     cond_lock: bool,
 ) -> Result<(i32, i32, bool), SiftError> {
-    let nb_guard = LockedBuf::new(try_alloc_page(index, SIFT_PT_WBUFDATA, generation)?, ptr::null_mut());
+    let nb_guard = LockedBuf::new(try_alloc_page(index, SIFT_PT_WBUFDATA, generation)?);
     let (hb, counted) = if cond_lock {
         let read = try_read_buf_full(Some(index), hdr_blk, 0, INVALID_BUFFER, PG_BUF_COND)?;
         (read.i0 as i32, read.b0)
     } else {
-        (lane_read_locked(index, hdr_blk, PG_BUF_EXCL as i32)?.into_raw().0, false)
+        (lane_read_locked(index, hdr_blk, PG_BUF_EXCL as i32)?.into_buffer(), false)
     };
-    Ok((nb_guard.into_raw().0, hb, counted))
+    Ok((nb_guard.into_buffer(), hb, counted))
 }
 /// The function of C that moves a record to the page that a lane gets, and what it takes.
 #[derive(Copy, Clone)]
@@ -296,8 +290,8 @@ pub(crate) struct LaneGrow {
 pub(crate) fn lane_grow_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFill) -> Result<(i32, bool), SiftError> {
     let LaneGrow { generation, hdr_blk, lane, cur, hdrsize, limit } = at;
     let (nb, hb, _) = alloc_lane_page_and_hdr(index, generation, hdr_blk, false)?;
-    let nb_guard = LockedBuf::new(nb, ptr::null_mut());
-    let hb_guard = LockedBuf::new(hb, ptr::null_mut());
+    let nb_guard = LockedBuf::new(nb);
+    let hb_guard = LockedBuf::new(hb);
     try_check_page(index, cur, SIFT_PT_WBUFDATA, generation)?;
     try_check_page(index, hb, SIFT_PT_WBUFHEADER, generation)?;
     // SAFETY: the buffers are pinned and locked, and `fill` came with this call of C.
@@ -309,13 +303,13 @@ pub(crate) fn lane_grow_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFi
     // SAFETY: `cur` is the pinned and locked page that the caller gave up.
     unsafe { UnlockReleaseBuffer(cur) };
     let crossed = res?.b0;
-    Ok((nb_guard.into_raw().0, crossed))
+    Ok((nb_guard.into_buffer(), crossed))
 }
 pub(crate) fn lane_link_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFill) -> Result<(i32, bool), SiftError> {
     let LaneGrow { generation, hdr_blk, lane, cur, hdrsize, limit } = at;
     unsafe {
         let (nb, hb, counted) = alloc_lane_page_and_hdr(index, generation, hdr_blk, true)?;
-        let nb_guard = LockedBuf::new(nb, ptr::null_mut());
+        let nb_guard = LockedBuf::new(nb);
         let release_hb = || {
             if counted {
                 UnlockReleaseBuffer(hb);
@@ -354,14 +348,14 @@ pub(crate) fn lane_link_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFi
             UnlockReleaseBuffer(cur);
         }
         let crossed = step?;
-        Ok((nb_guard.into_raw().0, crossed))
+        Ok((nb_guard.into_buffer(), crossed))
     }
 }
 /* ---- Direct C-ABI exports (via `pg_result`) ---- */
 pub unsafe extern "C" fn sift_lane_read_locked(index: *mut sift_abi::HostRel, blk: u32, mode: c_int) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |out| {
-            *out = lane_read_locked(&*index, blk, mode)?.into_raw().0;
+            *out = lane_read_locked(&*index, blk, mode)?.into_buffer();
             Ok(())
         })
     }

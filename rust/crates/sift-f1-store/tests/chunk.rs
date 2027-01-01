@@ -93,3 +93,17 @@ fn a_code_past_its_table_is_refused() {
     assert!(codes_below(&[0, 3, 7], 8).is_ok());
     assert!(codes_below(&[0, 3, 7], 7).is_err());
 }
+
+#[test]
+fn missing_ordered_chunk_replaces_previous_values_with_nulls() {
+    use sift_f1_store::gorder::unit_values;
+    let raw = with_overflow();
+    let chunk = Chunk::parse(&raw).expect("valid chunk");
+    let host = MemHost::default();
+    let mut val = [0; 4];
+    let mut state = [0; 4];
+    assert!(unit_values(&host, Some(chunk), ROWS, &[1, 2, 5, 6], &mut val, &mut state).expect("first unit"));
+    assert_eq!((val, state), ([101, 0, 0, 106], [1, 2, 0, 1]));
+    assert!(unit_values(&host, None, ROWS, &[0, 1, 2], &mut val, &mut state).expect("second unit"));
+    assert_eq!((val, state), ([0, 0, 0, 106], [2, 2, 2, 1]));
+}
