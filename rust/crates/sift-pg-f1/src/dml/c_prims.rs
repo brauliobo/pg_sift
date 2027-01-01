@@ -129,82 +129,9 @@ pub mod dir_off {
     pub const SEGS: usize = 736;
 }
 pub mod scan_off {
-    pub const BASE_RS_RD: usize = 0;
-    pub const BASE_RS_SNAPSHOT: usize = 8;
-    pub const BASE_RS_NKEYS: usize = 16;
-    pub const BASE_RS_KEY: usize = 24;
-    pub const SCAN_OPS: usize = 64;
-    pub const SCAN_ST: usize = 72;
-    pub const SCAN_RS: usize = 80;
-    pub const SCAN_RS_BOX: usize = 88;
-    pub const SCAN_ROWCXT: usize = 96;
-    pub const SCAN_DESC: usize = 104;
-    pub const SCAN_SNAP_REG: usize = 112;
-    pub const SCAN_NSEG: usize = 116;
-    pub const SCAN_SEG: usize = 120;
-    pub const SCAN_CURSOR: usize = 128;
-    pub const SCAN_MAP: usize = 176;
-    pub const SCAN_NDPAGES: usize = 4304;
-    pub const SCAN_CUR: usize = 4312;
-    pub const SCAN_CURV: usize = 4320;
-    pub const SCAN_COPY: usize = 4328;
-    pub const SCAN_NROWS: usize = 4336;
-    pub const SCAN_DIR: usize = 4352;
-    pub const SCAN_G: usize = 4360;
-    pub const SCAN_WANT: usize = 4368;
-    pub const SCAN_PAR: usize = 4376;
-    pub const SCAN_AN_P: usize = 4384;
-    pub const SCAN_AN_M: usize = 4392;
-    pub const SCAN_AN_V: usize = 4400;
-    pub const SCAN_AN_RANGES: usize = 4408;
-    pub const SCAN_AN_NRANGES: usize = 4416;
-    pub const SCAN_AN_KEEP: usize = 4420;
-    pub const SCAN_AN_MASK: usize = 4424;
-    pub const PAR_NEXT: usize = 24;
-    pub const PAR_NUNITS: usize = 32;
-    pub const PAR_NWBUF: usize = 40;
-    pub const PAR_NSEGS: usize = 48;
-    pub const PAR_DIR_LEN: usize = 56;
-    pub const PAR_DATA: usize = 64;
-    pub const SLOT_FLAGS: usize = 4;
-    pub const SLOT_NVALID: usize = 6;
-    pub const SLOT_OPS: usize = 8;
-    pub const SLOT_DESC: usize = 16;
-    pub const SLOT_VALUES: usize = 24;
-    pub const SLOT_ISNULL: usize = 32;
-    pub use sift_pg_table::types::HTUP_SELF;
-    pub use sift_pg_table::types::HTUP_TABLE_OID;
-    #[inline]
-    pub fn base_rs_flags() -> usize {
-        super::pg_off(0)
-    }
-    #[inline]
-    pub fn base_rs_parallel() -> usize {
-        super::pg_off(1)
-    }
-    #[inline]
-    pub fn scan(o: usize) -> usize {
-        o - 64 + super::pg_off(2)
-    }
-    #[inline]
-    pub fn scan_size() -> usize {
-        super::pg_off(3)
-    }
-    #[inline]
-    pub fn par(o: usize) -> usize {
-        o - 24 + super::pg_off(4)
-    }
-    #[inline]
-    pub fn slot_mcxt() -> usize {
-        super::pg_off(5)
-    }
     #[inline]
     pub fn slot_tid() -> usize {
         super::pg_off(6)
-    }
-    #[inline]
-    pub fn slot_table_oid() -> usize {
-        super::pg_off(7)
     }
     #[inline]
     pub fn slot_tail() -> usize {
