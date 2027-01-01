@@ -1,15 +1,14 @@
 //! What an open scope holds for one key, read into cubes that free themselves.
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::cube::extrema::shape_bin_ord;
+use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_find, sift_rs_f2a_scope_dict_get};
 use crate::f2::scope::common::{ScopeRecView, check_interrupts_rs, ci128_to_i128, scope_rec_size, scope_rec_view};
 use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
 use crate::f2::scope::exec::run::abi::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::scope::exec::run::cube::OwnedCube;
 use crate::f2::scope::exec::run::dim_fetch::read_cube;
 use crate::f2::scope::exec::run::exec::mm_test;
-use crate::f2::scope::exec::run::pg::{
-    pg_pfree, scope_dict_find, scope_dict_get_raw, scope_entity_month_cube, scope_l2_find, scube_dset_ids,
-};
+use crate::f2::scope::exec::run::pg::{scope_entity_month_cube, scope_l2_find, scube_dset_ids};
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::store::structs::ScopeHandle;
@@ -131,13 +130,7 @@ impl LevelGroup<'_> {
 
 /// The text of a code in the dictionary of the summary.
 pub(crate) fn scope_text(scope: &ScopeHandle, code: u32) -> Result<Option<Vec<u8>>, SiftError> {
-    // SAFETY: the summary is open; the text found is copied before it is freed.
-    unsafe {
-        let Some((text, len, owned)) = scope_dict_get_raw(scope.meta(), code)? else { return Ok(None) };
-        let text = opt_slice(text.cast(), len as usize).to_vec();
-        pg_pfree(owned);
-        Ok(Some(text))
-    }
+    Ok(sift_rs_f2a_scope_dict_get(scope.meta(), code)?.map(|text| text.to_vec()))
 }
 
 /// A key of an open scope.
@@ -190,9 +183,7 @@ impl<'s> OpenKey<'s> {
     }
     /// The code of a text in the dictionary of the summary.
     pub(crate) fn code_of(&self, text: &[u8]) -> Result<Option<i64>, SiftError> {
-        // SAFETY: the summary is open and the text is borrowed for the call.
-        let code = unsafe { scope_dict_find(self.scope.meta(), text.as_ptr().cast(), text.len() as u32)? };
-        Ok((code >= 0).then_some(code))
+        Ok(sift_rs_f2a_scope_dict_find(self.scope.meta(), text)?.map(i64::from))
     }
     /// Whether the months of each member of `cube` are stored and hold every live row.
     pub(crate) fn has_member_months(&self, cube: &ScopeCube<'_>) -> bool {
