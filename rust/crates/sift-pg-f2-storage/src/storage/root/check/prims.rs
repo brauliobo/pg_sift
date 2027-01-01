@@ -41,7 +41,7 @@ pub(crate) unsafe fn read_open_granule_inner(
         Ok(())
     }
 }
-pub(crate) use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2s3_chk_chunk_open_try;
+pub(crate) use crate::f2::storage::granule::dec::chunk_open_impl as sift_f2s3_chk_chunk_open_try;
 pub(super) enum DecodedChunk {
     Ints(Vec<i64>),
     Floats(Vec<f64>),
@@ -58,7 +58,7 @@ fn decode_numeric<T: Copy + Default>(
     Ok(values)
 }
 pub(super) fn decode_chunk(ck: &CChunk, vclass: c_int) -> Result<DecodedChunk, SiftError> {
-    use crate::f2::storage::granule::dec::{chunk_f8_impl, chunk_ints_impl, exports};
+    use crate::f2::storage::granule::dec::{chunk_f8_impl, chunk_ints_impl, chunk_strs_own_impl};
     let nn = ck.nnonnull;
     let n = nn.max(0) as usize;
     unsafe {
@@ -66,15 +66,15 @@ pub(super) fn decode_chunk(ck: &CChunk, vclass: c_int) -> Result<DecodedChunk, S
             1 => DecodedChunk::Ints(decode_numeric(n, |v| chunk_ints_impl(ck, 0, nn, v))?),
             2 => DecodedChunk::Floats(decode_numeric(n, |v| chunk_f8_impl(ck, 0, nn, v))?),
             3 => {
-                let mut strings = vec![ptr::null(); n.max(1)];
-                let mut lengths = vec![0; n.max(1)];
-                exports::sift_r3_chunk_strs_own(
+                let mut strings = vec![core::mem::MaybeUninit::new(ptr::null()); n.max(1)];
+                let mut lengths = vec![0u32; n.max(1)];
+                chunk_strs_own_impl(
                     ck,
                     0,
                     nn,
-                    strings.as_mut_ptr(),
-                    lengths.as_mut_ptr(),
-                    ptr::null_mut(),
+                    &mut strings,
+                    sift_pg_base::guard::opt_slice_mut(lengths.as_mut_ptr().cast(), n.max(1)),
+                    None,
                 )?;
                 lengths.truncate(n);
                 DecodedChunk::Lengths(lengths)
@@ -89,11 +89,8 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ok = false;
-        let res =
-            sift_pg_base::host_result!(crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok));
+        let ok = crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(&*ck, f)?;
         *ok_out = ok;
-        res?;
         if ok {
             let nn = ck.nnonnull as u32;
             crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)?;
@@ -144,18 +141,10 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
                 core::slice::from_mut(&mut kv.isnull),
             )
         } else {
-            let (mut p, mut valid) = (ptr::null(), false);
-            let res = crate::f2::storage::granule::codes::sift_rs_granule_point_str(
-                v,
-                col,
-                row,
-                &mut p,
-                &mut kv.len,
-                &mut valid,
-            );
-            kv.isnull = !valid;
-            kv.p = p.cast();
-            res
+            let cell = crate::f2::storage::granule::codes::sift_rs_granule_point_str(&*v, col, row)?;
+            kv.isnull = cell.is_none();
+            (kv.p, kv.len) = cell.map_or((ptr::null(), 0), |cell| (cell.p.cast(), cell.len));
+            Ok(())
         }
     }
 }

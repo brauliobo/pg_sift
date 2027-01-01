@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_preagg_summary_open(
         if sec.is_null() {
             return sift_preagg_part_open(rel, part);
         }
-        if sift_part_section_length(rel, part, sec) < size_of::<CDerivedListHdr>() as u64 {
+        if sift_part_section_length(&*rel, &*part, (*sec).tag) < size_of::<CDerivedListHdr>() as u64 {
             sift_host_derived_seg_corrupt(
                 rel,
                 sift_part_gen_of(&*part),

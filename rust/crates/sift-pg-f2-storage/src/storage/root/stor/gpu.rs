@@ -593,14 +593,10 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     };
                 }
             }
-            let zs = if ok { sift_part_section(part.cast(), SEC_ZONES) } else { ptr::null() };
             let p_ncols = part_ncols(&*part.cast());
-            if ok && (zs.is_null() || { (*zs).len } != u64::from(p_ncols) * u64::from(ng) * (size_of::<CZone>() as u64))
-            {
-                *why_out = c"the part keeps no zones".as_ptr();
-                ok = false;
-            }
-            if ok {
+            let zone_len = u64::from(p_ncols) * u64::from(ng) * size_of::<CZone>() as u64;
+            let zones = ok.then(|| sift_part_section(part.cast(), SEC_ZONES).as_ref()).flatten();
+            if let Some(zs) = zones.filter(|section| section.len == zone_len) {
                 for c in 0..ncols {
                     let zbytes = (ng as usize) * size_of::<CZone>();
                     let zbuf = { stor_mcxt_alloc_zero(plan_cx.as_ref(), zbytes.max(1))? }.cast::<CZone>();
@@ -608,7 +604,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     sift_r3_part_read_section_bytes(
                         &*rel,
                         sift_pg_col::host::types::OpenPart::borrow(part.cast())?,
-                        &*zs,
+                        zs,
                         u64::from(o.phys[c]) * (zbytes as u64),
                         sift_pg_base::guard::opt_slice_mut(zbuf.cast(), (zbytes) as usize),
                     )?;
@@ -663,6 +659,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 o.has_col_map = !map.is_null();
                 *ok_out = true;
             } else {
+                if ok {
+                    *why_out = c"the part keeps no zones".as_ptr();
+                }
                 sift_f2_pin_unhold(pin);
             }
             Ok(())

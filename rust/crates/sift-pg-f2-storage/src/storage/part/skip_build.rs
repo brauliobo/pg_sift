@@ -383,25 +383,21 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
 }
 
 pub unsafe fn sift_rs_skip_build(
-    rows: *const CSiftRows,
-    gstart: *const c_int,
-    ng_in: c_int,
-    dicts: *const *const CDictEnc,
-    promos: *const CColPromo,
+    r: &CSiftRows,
+    gs: &[c_int],
+    dicts: &[*const CDictEnc],
+    promos: &[CColPromo],
     aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
-    out: *mut CPartBuf,
-    built_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    out: &mut CPartBuf,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *built_out = false;
-        if rows.is_null() || gstart.is_null() || ng_in <= 0 {
-            return Ok(());
+        if gs.len() < 2 {
+            return Ok(false);
         }
-        let r = &*rows.cast::<CSiftRows>();
         let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
         let cols_ptr = r.cols.cast::<CColIn>();
         let (sort_cols, nsort, skip_decl) = (r.sort_cols, r.nsort, r.skip_decl);
-        let ng = ng_in as usize;
+        let ng = gs.len() - 1;
         let budget = sift_f2d_aux_skip_budget(aux);
         let off_max = sift_f2d_limit_skip_off_max();
         let (mut auto_cap, mut exp_cap) = (0u64, 0u64);
@@ -415,10 +411,10 @@ pub unsafe fn sift_rs_skip_build(
             }
         }
         if budget == 0 && !has_explicit {
-            return Ok(());
+            return Ok(false);
         }
         let cols = if ncols == 0 { &[] } else { sift_pg_base::guard::opt_slice(cols_ptr, ncols) };
-        let gs = sift_pg_base::guard::opt_slice(gstart, ng + 1);
+
         let lead = if nsort > 0 && !sort_cols.is_null() { usize::from(*sort_cols) } else { usize::MAX };
         let meta = stream_meta_bytes(ng);
         let mut exact_used = core::mem::size_of::<SkipIndexHeader>() as u64;
@@ -443,7 +439,7 @@ pub unsafe fn sift_rs_skip_build(
             if !col_eligible(col) || (budget == 0 && !exp_bloom && !exp_trigram) {
                 continue;
             }
-            let dict = if dicts.is_null() { core::ptr::null() } else { *dicts.add(c) };
+            let dict = dicts.get(c).copied().unwrap_or(core::ptr::null());
             let dictionary = dict.as_ref();
             let small_dict = dictionary.is_some_and(|d| d.n as usize <= SKIP_DICT_MAX);
             let view = SkipColumn::from_col(col, nrows);
@@ -459,11 +455,7 @@ pub unsafe fn sift_rs_skip_build(
                 let d = &*core::ptr::from_ref(d).cast::<crate::f2::storage::abi::granule_gp::CR3DictEnc>();
                 (d.n as usize, move |s: &[u8]| {
                     sift_pg_col::gran::tramps::gran_result_out(None, 0, |out| {
-                        *out = crate::storage::granule::enc_str::dict::dict_code_impl(
-                            d,
-                            s.as_ptr().cast(),
-                            s.len() as u32,
-                        )?;
+                        *out = crate::storage::granule::enc_str::dict::dict_code_impl(d, s)?;
                         Ok(())
                     })
                 })
@@ -505,7 +497,7 @@ pub unsafe fn sift_rs_skip_build(
             {
                 cands.push(Candidate { col: c, kind: SkipKind::BloomSb, want: wide, weight: 0, is_explicit: false });
             }
-            let promoted = !promos.is_null() && (*promos.add(c)).kind != 0;
+            let promoted = promos.get(c).is_some_and(|promo| promo.kind != 0);
             if exp_trigram && col.kind == (SIFT_CELL_STR as i32) {
                 cands.push(Candidate { col: c, kind: SkipKind::TrigramSb, want: text, weight: 0, is_explicit: true });
             } else if budget > 0
@@ -581,10 +573,9 @@ pub unsafe fn sift_rs_skip_build(
         }
         let caps = SectionCaps { auto: auto_cap, explicit: exp_cap, offset: off_max };
         let Some(section) = encode_section(&mut b.streams, ng, caps) else {
-            return Ok(());
+            return Ok(false);
         };
         sift_f2d_part_buf_append_try(out, section.as_ptr(), section.len() as u64)?;
-        *built_out = true;
-        Ok(())
+        Ok(true)
     }
 }

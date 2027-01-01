@@ -403,7 +403,8 @@ pub(super) fn scan_part_open_desc<'a>(
     unsafe { p.as_mut() }.ok_or_else(|| SiftError::corrupt_data("part_open_desc returned null"))
 }
 pub(super) fn scan_part_read_gdesc(rel: &HostRel, part: &CSiftPart, g: u32) -> Result<CGranuleDesc, SiftError> {
-    unsafe { pg_try(move || host::sift_part_read_gdesc(rel, part, g)) }
+    let part = unsafe { sift_pg_col::host::types::OpenPart::borrow(part)? };
+    crate::storage::granule::part::read::part_read_gdesc(rel, part.into(), g)
 }
 pub(super) fn scan_pin_is_cached(rel: &HostRel, desc: &CSiftPartDesc) -> Result<bool, SiftError> {
     unsafe {

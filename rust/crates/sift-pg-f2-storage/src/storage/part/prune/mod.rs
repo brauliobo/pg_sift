@@ -10,7 +10,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::oom_err;
 use crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
@@ -291,20 +291,27 @@ fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
     if (ks.n as usize) > SIFT_F2_MAX_RANGES { unsafe { &*ks.extra.overflow.add(i) } } else { &ks.range[i] }
 }
 pub unsafe fn sift_rs_f2_row_key_range(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    cells: *const c_void,
+    spec: &crate::abi::sift_types::CSiftPartSpec,
+    cells: &[crate::abi::sift_types::CSiftCell],
     rr: &mut CF2KeyRange,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let mut has_hi = false;
     let mut ok = false;
-    unsafe { sift_f2d_row_key_prefix_next(spec, cells, rr.lo.as_mut_ptr(), rr.hi.as_mut_ptr(), &mut has_hi, &mut ok) }?;
+    unsafe {
+        sift_f2d_row_key_prefix_next(
+            core::ptr::from_ref(spec).cast(),
+            cells.as_ptr().cast(),
+            rr.lo.as_mut_ptr(),
+            rr.hi.as_mut_ptr(),
+            &mut has_hi,
+            &mut ok,
+        )
+    }?;
     if ok {
         rr.has_lo = true;
         rr.has_hi = has_hi;
     }
-    *ok_out = ok;
-    Ok(())
+    Ok(ok)
 }
 pub fn sift_f2_key_partitions(entries: &[CSiftPartitionEntry], range: Option<&CF2KeyRange>, end: &mut c_int) -> c_int {
     let n = entries.len() as c_int;

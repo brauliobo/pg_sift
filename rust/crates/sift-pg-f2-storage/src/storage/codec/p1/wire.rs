@@ -45,7 +45,7 @@ pub(crate) unsafe fn shared_dict_code_impl(
                 return Ok(id);
             }
         }
-        dict_code_impl(d, target.as_ptr().cast(), len)
+        dict_code_impl(d, target)
     }
 }
 pub(crate) unsafe fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) -> Result<(*mut u8, usize), SiftError> {

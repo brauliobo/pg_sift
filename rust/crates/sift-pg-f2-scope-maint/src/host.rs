@@ -155,9 +155,7 @@ pub use sift_pg_f2_storage::storage::part::base::api::{
 pub use sift_pg_f2_storage::storage::part::base::format_exports::{sift_part_write_cost, sift_r3_part_write};
 pub use sift_pg_f2_storage::storage::part::base::sift_part_open;
 pub use sift_pg_f2_storage::storage::part::granule_state::cd_att_bit as granule_cd_att_bit;
-pub use sift_pg_f2_storage::storage::part::granule_state::{
-    sift_granule_state_digest_col_patch, sift_granule_state_digest_finish,
-};
+pub use sift_pg_f2_storage::storage::part::granule_state::sift_granule_state_digest_col_patch;
 pub use sift_pg_f2_storage::storage::part::marks::sift_f2_key_plan;
 pub use sift_pg_f2_storage::storage::part::prune::{
     sift_f2_entry_overlaps, sift_f2_granule_spans, sift_f2_key_set, sift_f2_part_meets_time, sift_f2_part_overlaps,
@@ -320,9 +318,9 @@ pub use sift_pg_col::compress::sift_colz_cctx_release;
 pub use sift_pg_col::gran::tramps_b::{
     sift_granule_array_layout, sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_nonnull_rows,
     sift_granule_open_part, sift_granule_point_f8, sift_granule_point_ints, sift_granule_point_strs,
-    sift_granule_str_codes, sift_granule_strs, sift_granule_strs_range, sift_granule_tags, sift_part_dict_load,
-    sift_part_dicts_verify, sift_part_granule_dir, sift_part_read_granule, sift_part_read_granule_into,
-    sift_part_read_nonnull_rows, sift_part_read_tstride,
+    sift_granule_str_codes, sift_granule_strs, sift_granule_tags, sift_part_dict_load, sift_part_dicts_verify,
+    sift_part_granule_dir, sift_part_read_granule, sift_part_read_granule_into, sift_part_read_nonnull_rows,
+    sift_part_read_tstride,
 };
 pub use sift_pg_col::scope::tramps::{sift_scope_pairs_multiset, sift_scope_time_leaf};
 pub use sift_pg_table::cd::api_io::{sift_col_delta_part_att_bloom, sift_col_delta_read_captured_chain};

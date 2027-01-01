@@ -305,8 +305,7 @@ unsafe fn fsst_dense(
         let invert = p.op == (SIFT_COL_CMP_NE as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let set = (p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32)) && p.nvals > FSST_SET_MIN;
         let mut f = fsst_chunk_zeroed();
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| sift_rs_fsst_chunk_open(c, &mut f, output, eb))?;
-        if !ok {
+        if !sift_rs_fsst_chunk_open(c, &mut f)? {
             return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
         dense[..SIFT_CFILT_DENSE_WORDS].fill(0);

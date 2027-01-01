@@ -51,7 +51,10 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_f2_store_cached: crate::f2::storage::store::sift_f2_store_cached,
     sift_f2_store_cut: crate::f2::storage::part::prune::ext::sift_f2_store_cut,
     sift_f2_store_morsel_stream: |s, lookup, arg| unsafe {
-        crate::f2::storage::store::scan::sift_f2_store_morsel_stream(s.cast(), lookup, arg)
+        crate::f2::storage::store::scan::sift_f2_store_morsel_stream(
+            &mut *s.cast(),
+            sift_pg_f2_storage::storage::store::types_scan::PendingLookup::from_raw(lookup, arg),
+        )
     },
     sift_f2_store_pack_row: |rel, store, row_cx, tid, values, isnull, spill_wide_blobs, cells, elem, key| unsafe {
         crate::f2::storage::store::sift_f2_store_pack_row(crate::f2::storage::store::SiftF2StorePackRowArgs {
@@ -70,7 +73,13 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_f2_store_rel: crate::f2::storage::part::marks::sift_f2_store_rel,
     sift_f2_store_scan_close: |s| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_close(s.cast()) },
     sift_f2_store_scan_morsel: |s, refp, first, n, sink, arg| unsafe {
-        crate::f2::storage::store::scan::sift_f2_store_scan_morsel(s.cast(), refp.cast(), first, n, sink, arg)
+        crate::f2::storage::store::scan::sift_f2_store_scan_morsel(
+            &mut *s.cast(),
+            &*refp.cast(),
+            first,
+            n,
+            sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(sink, arg),
+        )
     },
     sift_f2_store_scan_open: |o| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(&*o).cast() },
     sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude,
@@ -80,7 +89,6 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_f2d_pdel_idx_has: crate::f2::storage::build::hooks_c::sift_f2d_pdel_idx_has,
     sift_f2d_read_next_fxid: crate::f2::storage::build::hooks::sift_f2d_read_next_fxid,
     sift_granule_state_digest_col_patch: crate::f2::storage::part::granule_state::sift_granule_state_digest_col_patch,
-    sift_granule_state_digest_finish: crate::f2::storage::part::granule_state::sift_granule_state_digest_finish,
     sift_part_open: crate::f2::storage::part::base::format::format_exports::tail::sift_part_open,
     sift_part_read_section: crate::f2::storage::part::base::api::sift_part_read_section,
     sift_part_section: crate::f2::storage::part::base::api::sift_part_section,

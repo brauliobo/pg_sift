@@ -434,15 +434,14 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(s: *mut F2KeyMarksStream, ng: 
         sift_f2d_key_marks_sound(blob.cast(), *len, &sb.spec, ng)
     }
 }
-pub unsafe fn sift_part_key_marks(
-    p_0: &HostRel,
-    p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *const SiftF2Rel,
-) -> *const c_void {
+pub unsafe fn sift_part_key_marks<'a>(
+    rel: &HostRel,
+    part: &'a sift_pg_col::host::types::CSiftPart,
+    f: &CSiftF2Rel,
+) -> Option<&'a HeldKeyMarks> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null(), |out| {
-            *out = sift_rs_part_key_marks(p_0, &*p_1, &*p_2.cast())?
-                .map_or(ptr::null(), |marks| ptr::from_ref(marks).cast());
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |out| {
+            *out = sift_rs_part_key_marks(rel, part, f)?;
             Ok(())
         })
     }

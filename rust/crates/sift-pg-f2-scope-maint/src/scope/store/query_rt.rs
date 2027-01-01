@@ -28,7 +28,8 @@ use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use std::ffi::CString;
 #[inline]
 pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(d: *const c_void, xmin: u64) -> bool {
-    unsafe { crate::host::sift_vis_part_inserts_settled(d.cast(), xmin) }
+    unsafe { d.cast::<sift_pg_col::host::types::CPartDesc>().as_ref() }
+        .is_some_and(|d| crate::host::sift_vis_part_inserts_settled(d, xmin))
 }
 pub(crate) use crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable as sift_pg_over_snap_cacheable;
 pub(crate) use crate::scope::store::over::rt::sift_f2s_overlay_cap as sift_pg_over_overlay_cap;

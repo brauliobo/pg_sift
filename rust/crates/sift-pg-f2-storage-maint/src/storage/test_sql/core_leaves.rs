@@ -189,12 +189,12 @@ fn leaves_of_granule(
                     if dead[row] {
                         return Ok(());
                     }
-                    let mut pay_ptr = ptr::null();
-                    let mut plen = 0u32;
+                    let (mut pay_ptr, mut plen) = (ptr::null::<c_char>(), 0u32);
                     if tags[k] != 0 {
-                        unsafe {
-                            sift_rs_granule_exc_payload_in(&v, c as c_int, k as c_int, &mut er, &mut plen, &mut pay_ptr)
-                        }?;
+                        let found = unsafe { sift_rs_granule_exc_payload_in(&v, c as c_int, k as c_int, &mut er) }?;
+                        if let Some(pay) = found {
+                            (pay_ptr, plen) = (pay.as_ptr().cast(), pay.len() as u32);
+                        }
                     }
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(row_cx.cast()) };
                     let put_res = (|| -> Result<(), SiftError> {

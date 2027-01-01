@@ -646,7 +646,7 @@ pub(crate) fn sift_cm_scope_evaluate(
             let (mut elems, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0);
             (host_result!(sift_cpg_arg_i64_array(fcinfo, 3, &mut elems, &mut nulls, &mut n)))?;
             let mut keys = Vec::with_capacity(n.max(0) as usize);
-            for (i, &null) in sift_pg_base::guard::opt_slice(nulls, n.max(0) as usize).iter().enumerate() {
+            for (i, &null) in sift_pg_base::view::slice_i32(nulls, n).iter().enumerate() {
                 if null {
                     (*out_b0) = true;
                     return Ok(());

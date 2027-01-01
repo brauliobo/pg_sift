@@ -423,8 +423,7 @@ pub unsafe fn open_embedded(
     nvirtual: c_int,
 ) -> Result<*mut CPreaggPart, SiftError> {
     unsafe {
-        let sec = sift_f2d_part_section(part, tag);
-        let sec_total = pg_try_call(|| sift_part_section_length(rel.as_ptr(), part, sec.cast()))?;
+        let sec_total = pg_try_call(|| sift_part_section_length(rel, &*part, tag))?;
         let raw_pp = pg_alloc_cur(size_of::<CPreaggPart>(), true)?.cast::<CPreaggPart>();
         let pp = &mut *raw_pp;
         pp.part = part;

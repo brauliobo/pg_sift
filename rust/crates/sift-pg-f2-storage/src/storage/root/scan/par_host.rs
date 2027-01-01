@@ -441,7 +441,7 @@ impl ParPlanAcc {
                 return Ok(());
             };
             r.desc = *desc;
-            let settled = sift_vis_part_inserts_settled(ptr::from_ref(desc).cast(), self.heard_xmin);
+            let settled = sift_vis_part_inserts_settled(&*ptr::from_ref(desc).cast(), self.heard_xmin);
             r.hdr.flags |= sift_f2rs_par_part_flags(
                 settled,
                 desc.dv_blk != INVALID_BLOCK_NUMBER,

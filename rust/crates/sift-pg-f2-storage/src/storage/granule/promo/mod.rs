@@ -13,7 +13,6 @@ use crate::f2::storage::common::corrupt_data;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::promo_codec::{
     PromoShape, SIFT_PROMO_ARENA_ROW, SIFT_PROMO_FMT_MAX, SIFT_PROMO_GRANULE_PERCENT, SIFT_PROMO_MIN_ROWS,
     SIFT_PROMO_NSLOTS, SIFT_PROMO_PART_PERMILLE, SIFT_PROMO_SAMPLE, format_non_float_value, key_f64, pick_slot,
@@ -178,38 +177,25 @@ pub unsafe extern "C" fn sift_promo_zone(pm: *const CPromoSpec, col: *const CCol
             SIFT_ZONE_PROMO | (u32::from(pmr.kind) << 8) | (u32::from(pmr.param) << 12) | (u32::from(pmr.flags) << 16);
     }
 }
-pub unsafe fn sift_rs_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool {
-    unsafe {
-        let l = len as usize;
-        if l == 0 || l >= SIFT_PROMO_FMT_MAX || s.is_null() || v.is_null() {
-            return false;
-        }
-        let pm = CPromoSpec {
-            col: 0,
-            kind: ((zone_flags >> 8) & 0xF) as u8,
-            flags: ((zone_flags >> 16) & 0xFF) as u8,
-            param: ((zone_flags >> 12) & 0xF) as u8,
-            orig_tag: 0,
-            _pad: 0,
-        };
-        if !promo_valid(pm) {
-            return false;
-        }
-        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), l);
-        let Some(val) = promo_value(pm, bytes) else {
-            return false;
-        };
-        let mut back = [0u8; SIFT_PROMO_FMT_MAX];
-        let Ok(blen) = format_value(pm, val, &mut back) else {
-            return false;
-        };
-        if blen == l && &back[..blen] == bytes {
-            *v = val;
-            true
-        } else {
-            false
-        }
+pub fn sift_rs_promo_literal(zone_flags: u32, bytes: &[u8]) -> Option<i64> {
+    if bytes.is_empty() || bytes.len() >= SIFT_PROMO_FMT_MAX {
+        return None;
     }
+    let pm = CPromoSpec {
+        col: 0,
+        kind: ((zone_flags >> 8) & 0xF) as u8,
+        flags: ((zone_flags >> 16) & 0xFF) as u8,
+        param: ((zone_flags >> 12) & 0xF) as u8,
+        orig_tag: 0,
+        _pad: 0,
+    };
+    if !promo_valid(pm) {
+        return None;
+    }
+    let val = promo_value(pm, bytes)?;
+    let mut back = [0u8; SIFT_PROMO_FMT_MAX];
+    let blen = format_value(pm, val, &mut back).ok()?;
+    (&back[..blen] == bytes).then_some(val)
 }
 pub mod strings;
 pub use strings as ext;

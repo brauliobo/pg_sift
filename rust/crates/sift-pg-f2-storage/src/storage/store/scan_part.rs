@@ -310,7 +310,7 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
             phys: pv.read.phys,
             rows_pass: false,
         };
-        super::op_dispatch_scan::offer_granule(o.gran_sink, o.gran_arg, &offer)
+        super::op_dispatch_scan::offer_granule(o, &offer)
     }
 }
 pub(crate) unsafe fn part_give_back_pin(p: &mut CSiftStorePart) {
@@ -446,7 +446,7 @@ unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: 
             }
             let mut b = CScanBatchView::default();
             while store_part_next_impl(handle, &mut b)? {
-                pg_invoke_sink((*s).sink, (*s).sink_arg, &b)?;
+                pg_invoke_sink((*s).sink, &b)?;
             }
             (*s).replaying = false;
             part_close(handle);
@@ -476,8 +476,8 @@ unsafe fn part_handed_over(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError
         }
         if eligible {
             let frozen = (pin_gdir(pv.pin()?, g).flags & SIFT_GDESC_ALL_FROZEN) != 0;
-            let settled = pv.scan.tvis.snap_xmin != 0
-                && sift_vis_part_inserts_settled(&raw const pv.pin()?.desc, pv.scan.tvis.snap_xmin);
+            let settled =
+                pv.scan.tvis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pv.pin()?.desc, pv.scan.tvis.snap_xmin);
             eligible = frozen || settled;
         }
         super::op_dispatch_scan::take_pin(
@@ -571,7 +571,8 @@ pub(crate) unsafe fn granule_load(p: &CSiftStorePart, g: u32) -> Result<bool, Si
         if mask.is_null() && part_handed_over(p, g)? {
             return Ok(false);
         }
-        let gb = super::op_dispatch_scan::open_buffer(pv.sv.rel, pv.sv.store, p.pin_mut()?, &*(*p.r).gcx, u64::from(g))?;
+        let gb =
+            super::op_dispatch_scan::open_buffer(pv.sv.rel, pv.sv.store, p.pin_mut()?, &*(*p.r).gcx, u64::from(g))?;
         p.read_mut().gb = gb;
         (*gb).ext_holds += 1;
         if let Some(delta) = pv.sv.delta {
@@ -609,7 +610,7 @@ unsafe fn part_load_granule(part: PgRef<'_, CSiftStorePart>) -> Result<bool, Sif
         }
         let o = (*(*p).s).view().opts;
         if !o.gran_flush.is_null() {
-            super::op_dispatch_scan::finish_sink(o.gran_flush, o.gran_arg)?;
+            super::op_dispatch_scan::finish_sink(super::types_scan::Flush::from_raw(o.gran_flush, o.gran_arg))?;
         }
         if !loaded {
             part_release_pin(&mut *p);

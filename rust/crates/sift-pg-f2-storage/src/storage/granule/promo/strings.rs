@@ -126,22 +126,12 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         res
     }
 }
-pub unsafe fn sift_rs_promo_strs(
-    c: *const CChunk,
-    k0: c_int,
-    k1: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || decode_promoted_strings(&*c, k0, k1, p, len)) }
-}
-pub(crate) unsafe fn decode_promoted_strings(
+pub unsafe fn decode_promoted_strings(
     cr: &CChunk,
     k0: c_int,
     k1: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
+    pointers: &mut [core::mem::MaybeUninit<*const c_char>],
+    lengths: &mut [core::mem::MaybeUninit<u32>],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if (cr.body_len as usize) < 16 {
@@ -223,10 +213,6 @@ pub(crate) unsafe fn decode_promoted_strings(
         let x0 = xrank.partition_point(|&r| c_int::from(r) < k0);
         let x1 = x0 + xrank[x0..].partition_point(|&r| c_int::from(r) < k1);
         let span = (k1 - k0).max(0) as usize;
-        let p = p.cast::<core::mem::MaybeUninit<*const c_char>>();
-        let len = len.cast::<core::mem::MaybeUninit<u32>>();
-        let pointers = sift_pg_base::guard::opt_slice_mut(p, span);
-        let lengths = sift_pg_base::guard::opt_slice_mut(len, span);
         let mut tv = vec![0i64; span.max(1)];
         let arena = crate::f2::storage::common::scope_alloc(span.max(1) * SIFT_PROMO_ARENA_ROW, false)?.cast::<u8>();
         sift_f2d_gran_chunk_ints_try(&ic, k0 - (x0 as i32), k1 - (x1 as i32), tv.as_mut_ptr())?;

@@ -5,16 +5,14 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::granule::core::{
-    SiftRsGranuleVisitWideArgs, sift_rs_granule_open_part, sift_rs_granule_visit_wide,
-};
+use crate::f2::storage::granule::core::{SiftRsGranuleVisitWideArgs, sift_rs_granule_visit_wide};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::delvec::CDvHeaderData;
 use crate::f2::storage::part::base::api::sift_part_page_block;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs, part_read_granule_rs,
-    part_section_rs, part_write_rs, read_all_partitions,
+    col_meta_read, manifest_new_gen, open_part_granule_rs, part_l0_head_rs, part_open_desc_rs, part_open_rs,
+    part_read_granule_rs, part_section_rs, part_write_rs, read_all_partitions,
 };
 use crate::f2::storage::test_sql::core::read_scope_refs;
 use crate::f2::storage::test_sql::host::{
@@ -166,12 +164,7 @@ unsafe extern "C" fn first_wide_block_cb(
 }
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
-        let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-        let v = sift_rs_granule_open_part(
-            sift_pg_col::host::types::PartReader::borrow(&*rel, part)?,
-            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), gd.data_len as usize),
-            Some(&gd),
-        )?;
+        let (rec, gd, v) = open_part_granule_rs(rel, part, 0)?;
         let nchunks = i32::from((&*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
         sift_rs_granule_visit_wide(SiftRsGranuleVisitWideArgs {
@@ -185,6 +178,7 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
             arg: (&raw mut blk).cast(),
             stopped_out: &mut stopped,
         })?;
+        pg_free(rec);
         if stopped { Ok(blk) } else { Err(err_msg("the first granule holds no wide value in an extent")) }
     }
 }

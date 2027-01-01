@@ -78,7 +78,8 @@ pub(crate) unsafe fn hyb_adopt_codecs(
     dicts: &mut HybridDicts,
 ) -> Result<(), SiftError> {
     unsafe {
-        let Some(ds) = pg_try(move || crate::host::sift_part_codec_dicts(rel, &*dom_part))? else {
+        let part = sift_pg_col::host::types::OpenPart::borrow(dom_part.cast())?;
+        let Some(ds) = crate::storage::granule::part::read_exports::part_codec_dicts(rel, part.into())? else {
             return Ok(());
         };
         let nc = dicts.ncols();
@@ -94,8 +95,8 @@ pub(crate) unsafe fn hyb_adopt_codecs(
         })?;
         dicts.codecs = pc;
         let sec = sift_f2d_part_section(dom_part, SEC_DICTS);
-        let n = ds.n.max(0) as usize;
-        for (e, di) in opt_slice(ds.dir, n).iter().zip(opt_slice(ds.d, n)) {
+        for (i, e) in ds.entries().iter().enumerate() {
+            let di = ds.get(i);
             let c = usize::from(e.col);
             if c >= nc {
                 return Err(corrupt_err(format!("A dictionary names column {c} of {nc}.")));

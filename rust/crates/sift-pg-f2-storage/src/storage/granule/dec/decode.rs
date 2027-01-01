@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::storage::granule::ScopeSlice;
 use crate::storage::granule::frame::Frames;
 use core::mem::MaybeUninit;
 fn fill_str_range(
@@ -19,7 +20,7 @@ fn fill_str_range(
 unsafe fn chunk_body(c: &CChunk) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize) }
 }
-pub(crate) fn chunk_strs_own_impl(
+pub fn chunk_strs_own_impl(
     c: &CChunk,
     k0: c_int,
     k1: c_int,
@@ -27,15 +28,13 @@ pub(crate) fn chunk_strs_own_impl(
     lens: &mut [MaybeUninit<u32>],
     own: Option<&mut CStrOwn>,
 ) -> Result<(), SiftError> {
-    let p = ptrs.as_mut_ptr().cast::<*const c_char>();
-    let len = lens.as_mut_ptr().cast::<u32>();
     unsafe {
         let nn = c.nnonnull;
         let _ = values_hold(c, k0 as i64, k1 as i64)?;
         let rf_enc = chunk_ref_enc(c);
         match c.enc {
             SIFT_CENC_ALL_NULL => Ok(()),
-            SIFT_CENC_STR_PROMO => decode_promoted_strings(c, k0, k1, p, len),
+            SIFT_CENC_STR_PROMO => decode_promoted_strings(c, k0, k1, ptrs, lens),
             SIFT_CENC_STR_INLINE => {
                 body_holds(c, inline_table(c))?;
                 fill_str_range(k0, k1, ptrs, lens, |k| {
@@ -45,8 +44,11 @@ pub(crate) fn chunk_strs_own_impl(
             }
             SIFT_CENC_STR_BLOCK => {
                 if chunk_framed(c) {
-                    let b_out = own.map_or(ptr::null_mut(), |o| o.a.as_mut_ptr());
-                    sift_rs_frames_strs(Frames::open(c), k0, k1, p, len, b_out)
+                    let bytes = sift_rs_frames_strs(Frames::open(c), k0, k1, ptrs, lens)?.map(ScopeSlice::into_raw);
+                    if let (Some(own), Some(bytes)) = (own, bytes) {
+                        own.a[0] = bytes.cast();
+                    }
+                    Ok(())
                 } else {
                     let ddict = if (rf_enc & SIFT_ENC_PART_DICT) != 0 {
                         part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?).as_ref()
@@ -67,13 +69,15 @@ pub(crate) fn chunk_strs_own_impl(
                 }
             }
             SIFT_CENC_STR_FSST => {
-                let b_out = own.map_or(ptr::null_mut(), |o| o.a.as_mut_ptr());
-                sift_rs_fsst_chunk_range(c, k0, k1, p, len, b_out)
+                let bytes = sift_rs_fsst_chunk_range(c, k0, k1, ptrs, lens)?;
+                if let Some(own) = own.filter(|_| !bytes.is_null()) {
+                    own.a[0] = bytes.cast();
+                }
+                Ok(())
             }
             SIFT_CENC_DICT_CODE => {
                 let mut d = granule_dict_zeroed();
-                let (mut codes, mut codes_len) = (ptr::null(), 0u32);
-                chunk_dict_impl(c, &mut d, &mut codes, &mut codes_len)?;
+                let codes = chunk_dict_impl(c, &mut d)?;
                 if let Some(own) = own.filter(|_| !d.part) {
                     own.a[0] = d.off.cast::<c_void>().cast_mut();
                     own.a[1] = d.bytes.cast::<c_void>().cast_mut();
@@ -96,17 +100,11 @@ pub(crate) fn chunk_strs_own_impl(
                         heap_buf.resize(cap, 0);
                         &mut heap_buf
                     };
-                    sift_rs_cc_blob_u32(
-                        sift_pg_base::guard::opt_slice(codes.cast::<u8>(), codes_len as usize),
-                        nn as u32,
-                        d.n,
-                        code,
-                    )?;
+                    sift_rs_cc_blob_u32(codes, nn as u32, d.n, code)?;
                     fill_str_range(k0, k1, ptrs, lens, |k| lookup(u64::from(code[k as usize])))
                 } else {
                     let mut code = vec![0i64; (k1 - k0) as usize];
-                    let raw = sift_pg_base::guard::opt_slice(codes.cast::<u8>(), codes_len as usize);
-                    cc_blob_ints_impl(raw, nn as u32, k0, k1, &mut code)?;
+                    cc_blob_ints_impl(codes, nn as u32, k0, k1, &mut code)?;
                     fill_str_range(k0, k1, ptrs, lens, |k| lookup(code[k as usize - k0 as usize] as u64))
                 }
             }
@@ -150,26 +148,20 @@ pub(crate) fn chunk_strs_own_impl(
         }
     }
 }
-pub(crate) fn chunk_block_strs_own_impl(
-    c: &CChunk,
-    offs: &mut *mut u32,
-    bytes: &mut *mut c_char,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_block_strs_own_impl(c: &CChunk) -> Result<(ScopeSlice<u32>, ScopeSlice<u8>), SiftError> {
     unsafe {
         if chunk_framed(c) {
-            sift_rs_frames_block_strs(Frames::open(c), offs, bytes)?;
-            return Ok(());
+            return sift_rs_frames_block_strs(Frames::open(c));
         }
         let ddict = if (chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0 {
             part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?).as_ref()
         } else {
             None
         };
-        let body = chunk_body(c);
-        let (o, b, _) = block_strs(body, c.nnonnull as u32, ddict)?;
-        *offs = o;
-        *bytes = b;
-        Ok(())
+        let (offs, bytes, _) = block_strs(chunk_body(c), c.nnonnull as u32, ddict)?;
+        let offs = ScopeSlice::adopt(offs, c.nnonnull as usize + 1)?;
+        let len = offs[c.nnonnull as usize] as usize;
+        Ok((offs, ScopeSlice::adopt(bytes.cast(), len)?))
     }
 }
 pub(crate) fn chunk_fixed16_sel_impl(

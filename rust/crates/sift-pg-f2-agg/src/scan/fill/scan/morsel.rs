@@ -172,12 +172,11 @@ pub(crate) unsafe fn read_unit(
             pg_try(|eb| leaf::preaggregate::agg_preagg_try_granule(&mut sink_fn, 1, eb))?;
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
-                    opt_ptr(sr.store_scan).cast(),
-                    hdr.cast(),
+                    &mut *opt_ptr(sr.store_scan).cast(),
+                    &*hdr.cast(),
                     first,
                     n,
-                    sink_fn.cast(),
-                    s.cast(),
+                    sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(sink_fn.cast(), s.cast()),
                 )
             })?;
             sr.flush_grans();

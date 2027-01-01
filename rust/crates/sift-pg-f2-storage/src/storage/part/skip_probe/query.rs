@@ -1,19 +1,13 @@
 use super::*;
-pub unsafe fn sift_rs_skip_query(
-    r: *const CSkipReader,
-    def: *const sift_pg_base::abi::sift_types::SiftColDef,
-    p: *const CColPred,
-    dict: *const CDictPredCache,
-    ps: *mut sift_pg_sys::pg::PlanState,
-    out_q: *mut *mut CSkipQuery,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_skip_query<'a>(
+    rr: &'a CSkipReader,
+    def: &sift_pg_base::abi::sift_types::SiftColDef,
+    pr: &CColPred,
+    dict: Option<&'a CDictPredCache>,
+    ps: Option<&'a sift_abi::handles::SiftPredSet>,
+) -> Result<Option<sift_pg_base::pg::PgBox<'a, CSkipQuery>>, sift_host::SiftError> {
     unsafe {
-        *out_q = ptr::null_mut();
-        if r.is_null() || def.is_null() || p.is_null() {
-            return Ok(());
-        }
-        let pr = &*p;
-        if !sift_f2d_col_def_is_net_or_usable(def.cast())
+        if !sift_f2d_col_def_is_net_or_usable(ptr::from_ref(def).cast())
             || matches!(
                 pr.op as u32,
                 SIFT_COL_CMP_ISNULL
@@ -23,26 +17,25 @@ pub unsafe fn sift_rs_skip_query(
                     | SIFT_COL_CMP_JSON_TYPE
             )
         {
-            return Ok(());
+            return Ok(None);
         }
-        let rr = &*r;
+
         let q = pg_alloc(None, core::mem::size_of::<CSkipQuery>(), true).cast::<CSkipQuery>();
-        if q.is_null() {
-            return Err(oom_err());
-        }
-        let qr = &mut *q;
+
+        let mut query = sift_pg_base::pg::PgBox::from_raw(q).ok_or_else(oom_err)?;
+        let qr = &mut *query;
         qr.ent = [-1; SKIP_NKINDS + 1];
         let point = pr.op == (SIFT_COL_CMP_EQ as i32) || pr.op == (SIFT_COL_CMP_IN as i32);
-        let store = sift_f2d_col_def_store(def.cast());
+        let store = sift_f2d_col_def_store(ptr::from_ref(def).cast());
         if store == (SIFT_COLS_INT as i32) {
             if pr.op < (SIFT_COL_CMP_EQ as i32) || pr.op > (SIFT_COL_CMP_NOTIN as i32) {
-                return Ok(());
+                return Ok(None);
             }
             qr.is_int = true;
             qr.op = pr.op as u32;
             if qr.op < SIFT_COL_CMP_IN {
                 let Some(value) = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals.max(0) as usize).first() else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 qr.scalar = value.v_bits as i64;
             }
@@ -51,9 +44,8 @@ pub unsafe fn sift_rs_skip_query(
             if (pr.op == (SIFT_COL_CMP_IN as i32) || pr.op == (SIFT_COL_CMP_NOTIN as i32))
                 && (qr.ent[SkipKind::IntBitset64 as usize] >= 0 || qr.ent[SkipKind::ExactSet as usize] >= 0)
             {
-                let Some(values) = sift_f2d_pred_i64_set_try(ps.cast::<sift_abi::handles::SiftPredSet>().as_ref(), pr)?
-                else {
-                    return Ok(());
+                let Some(values) = sift_f2d_pred_i64_set_try(ps, pr)? else {
+                    return Ok(None);
                 };
                 qr.ivals = values.as_ptr();
                 qr.nivals = values.len() as u32;
@@ -75,8 +67,8 @@ pub unsafe fn sift_rs_skip_query(
                 }
             }
         } else if store == (SIFT_COLS_STR as i32) {
-            let undecided = (crate::host::bindings().agg.sift_f2_undecided)(def, p.cast());
-            if !dict.is_null()
+            let undecided = (crate::host::bindings().agg.sift_f2_undecided)(def, ptr::from_ref(pr).cast());
+            if let Some(dict) = dict
                 && (pr.op <= (SIFT_COL_CMP_NOTIN as i32)
                     || pr.op == (SIFT_COL_CMP_IPREFIX as i32)
                     || pr.op == (SIFT_COL_CMP_IEQ as i32)
@@ -114,7 +106,7 @@ pub unsafe fn sift_rs_skip_query(
                 qr.nhashes = nv as u32;
             }
             let tri_ok = if pr.op == (SIFT_COL_CMP_ICONTAINS as i32) {
-                pr.nvals == 1 && !(crate::host::bindings().agg.sift_f2_collation_undecided)(p.cast())
+                pr.nvals == 1 && !(crate::host::bindings().agg.sift_f2_collation_undecided)(ptr::from_ref(pr).cast())
             } else {
                 matches!(
                     pr.op as u32,
@@ -143,9 +135,9 @@ pub unsafe fn sift_rs_skip_query(
             hs.sort_unstable();
         }
         if qr.ent[1..=SKIP_NKINDS].iter().any(|&e| e >= 0) {
-            *out_q = q;
+            return Ok(Some(query));
         }
-        Ok(())
+        Ok(None)
     }
 }
 

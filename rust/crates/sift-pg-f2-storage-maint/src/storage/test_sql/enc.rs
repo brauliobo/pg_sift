@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule_gp::{CArrayLayout, CSiftVec};
 use crate::f2::storage::granule::core::{
     sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_strs_range, sift_rs_granule_tags,
 };
-use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open;
+use crate::f2::storage::granule::dec::chunk_open_impl as sift_r3_chunk_open;
 use crate::f2::storage::granule::put::sift_rs_granule_encode;
 use crate::f2::storage::granule::vec::layout::{sift_r3_granule_array_layout_valid, sift_r3_granule_decode_vec};
 use crate::f2::storage::test_sql::common::{enc_label, lcg_rnd};
@@ -168,12 +168,7 @@ pub(super) fn encode_and_open_one(
         }
         v
     };
-    let view = unsafe {
-        sift_rs_granule_open(
-            sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u8>(), desc.data_len as usize),
-            Some(&desc),
-        )
-    }?;
+    let view = unsafe { sift_rs_granule_open(&raw[..desc.data_len as usize], Some(&desc)) }?;
     Ok((raw, desc, view))
 }
 pub(super) fn shuffled_rows(rows: usize, mut seed: u64) -> Vec<usize> {

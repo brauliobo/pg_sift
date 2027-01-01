@@ -441,19 +441,13 @@ pub(super) fn block_strs(
     let (off, bytes) = unsafe { sift_r3_cc_decode_strs_dict_try(&raw[8..8 + len as usize], i64::from(n), ddict) }?;
     Ok((off, bytes, 8 + maxalign(len as usize) as u32))
 }
-pub fn chunk_dict_impl(
-    c: &CChunk,
-    d: &mut CGranuleDict,
-    codes: &mut *const c_char,
-    codes_len: &mut u32,
-) -> Result<(), SiftError> {
+/// Fills `d` with the dictionary of the chunk and returns the codes of its rows.
+pub fn chunk_dict_impl<'a>(c: &'a CChunk, d: &mut CGranuleDict) -> Result<&'a [u8], SiftError> {
     unsafe {
         if (chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0 {
             let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
             *d = CGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 };
-            *codes = c.body;
-            *codes_len = c.body_len;
-            return Ok(());
+            return Ok(opt_slice(c.body.cast::<u8>(), c.body_len as usize));
         }
         if c.body_len < 8 {
             return Err(corrupt_err("sift: a dictionary chunk is shorter than its header"));
@@ -465,8 +459,6 @@ pub fn chunk_dict_impl(
         }
         let (off, bytes, whole) = block_strs(&body[8..], nd, None)?;
         *d = CGranuleDict { n: nd, off: off.cast_const(), bytes: bytes.cast_const(), part: false, gcx_gen: 0 };
-        *codes = c.body.add(8 + whole as usize);
-        *codes_len = c.body_len - 8 - whole;
-        Ok(())
+        Ok(&body[8 + whole as usize..])
     }
 }

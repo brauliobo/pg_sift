@@ -715,7 +715,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool,
             return Ok(false);
         };
         if o.part_dict_sink.is_null()
-            || pv.scan.sink.is_null()
+            || pv.scan.sink.function.is_none()
             || !pv.sv.preds.is_empty()
             || o.nzones != 0
             || !pv.sv.dyn_preds.is_empty()
@@ -732,7 +732,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool,
             || !is_mvcc
             || pv.desc.ndead != 0
             || sift_vis_part_class(
-                ptr::from_ref(pv.desc).cast(),
+                &*ptr::from_ref(pv.desc).cast(),
                 pv.px.is_some() || pv.sv.staged_px.is_some(),
                 pv.scan.tvis.snap_xmin,
             ) != SIFT_VIS_PART_CLEAN
@@ -778,7 +778,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool,
                 dicts[j].part = true;
             }
         }
-        super::op_dispatch_scan::offer_dicts(o.part_dict_sink, pv.scan.sink_arg, pv.desc, &dicts)
+        super::op_dispatch_scan::offer_dicts(pv.scan, pv.desc, &dicts)
     }
 }
 pub(crate) unsafe fn store_scan_refuse_unsure(p: &CSiftStorePart) -> Result<(), SiftError> {

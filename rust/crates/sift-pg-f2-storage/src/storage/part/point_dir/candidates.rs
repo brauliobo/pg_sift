@@ -1,15 +1,14 @@
 use super::*;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
-pub unsafe fn sift_point_dir_open(
-    p_0: &sift_abi::HostRel,
-    p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *mut HostMemCtx,
-) -> *mut CPointDir {
+pub unsafe fn sift_point_dir_open<'a>(
+    rel: &'a sift_abi::HostRel,
+    part: &'a sift_pg_col::host::types::CSiftPart,
+    cx: Option<&HostMemCtx>,
+) -> Option<sift_pg_base::pg::PgBox<'a, CPointDir>> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            let found = sift_rs_point_dir_open(sift_pg_col::host::types::PartReader::borrow(p_0, p_1)?, p_2.as_ref())?;
-            *out = found.map_or(core::ptr::null_mut(), |dir| dir.into_raw());
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |out| {
+            *out = sift_rs_point_dir_open(sift_pg_col::host::types::PartReader::borrow(rel, part)?, cx)?;
             Ok(())
         })
     }

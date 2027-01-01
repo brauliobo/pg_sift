@@ -228,14 +228,10 @@ pub(crate) fn pg_decode_payloads(
         })
     }
 }
-pub(crate) unsafe fn pg_invoke_sink(sink: *mut c_void, arg: *mut c_void, b: &CScanBatchView) -> Result<(), SiftError> {
+pub(crate) unsafe fn pg_invoke_sink(sink: super::types_scan::BatchSink, b: &CScanBatchView) -> Result<(), SiftError> {
+    let emit = sift_pg_base::guard::require_cb(sink.function, "scan batch")?;
     let b = ptr::from_ref(b).cast();
-    unsafe {
-        pg_try(move || {
-            let f: unsafe extern "C" fn(*mut c_void, *const c_void) = *(&raw const sink).cast();
-            f(arg, b);
-        })
-    }
+    pg_try(move || unsafe { emit(sink.argument, b) })
 }
 pub unsafe fn pg_list_ptrs<T>(list: Option<&sift_abi::PgList>) -> Result<Vec<*mut T>, SiftError> {
     let list = list.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut());

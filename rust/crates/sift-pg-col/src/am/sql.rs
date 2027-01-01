@@ -332,7 +332,7 @@ unsafe fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> 
                 leaves.push(&[]);
             } else {
                 let (data, len) = crate::am::index_options::sift_r3_pred_text_datum_bytes_try(*elems.add(i))?;
-                let bytes = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len.max(0) as usize);
+                let bytes = sift_pg_base::view::slice_i32(data.cast::<u8>(), len);
                 leaves.push(bytes);
             }
         }

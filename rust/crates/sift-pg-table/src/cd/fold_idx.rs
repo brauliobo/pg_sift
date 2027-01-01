@@ -1,11 +1,10 @@
 use super::fold_orch::Trail;
 use crate::common::init_page_recs;
 use crate::host::sift_col_delta_recs_next;
+use crate::host::sift_granule_state_digest_col_patch;
 use crate::host::{pg_mcxt_reset, sift_col_delta_collect_record};
 use crate::host::{sift_col_delta_collector_set_cut, sift_col_delta_patches_all};
 use crate::host::{sift_col_delta_gran_map, sift_rs_col_delta_part_map_take};
-use crate::host::{sift_granule_state_digest_col_patch, sift_granule_state_digest_finish};
-use crate::host_helpers::host_free;
 use crate::types::CSiftColDeltaPartMap;
 use crate::types::SIFT_CDCOL_KIND_SHIFT;
 use crate::types::{CSiftColDeltaCollector, CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
@@ -20,7 +19,6 @@ use sift_pg_base::abi::consts_shared::{SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MA
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_table_f2::col_delta::watch_exec::{cd_cell_digest, cd_record_cut};
 use sift_table_f2::col_delta::{FoldIdxState, FoldWinProbe, finalize_gran_col_digests};
@@ -234,37 +232,31 @@ pub struct FoldDigest {
     pub cut: u64,
     pub lo: u64,
     pub hi: u64,
-    pub cols: *mut GranuleColDigest,
-    pub count: u32,
+    pub cols: Vec<GranuleColDigest>,
 }
 pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(gm: &CSiftColDeltaGranMap) -> Option<FoldDigest> {
     unsafe {
         let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_all(&mut it, gm);
-        let (mut cols, mut ncols, mut cap, mut any) = (ptr::null_mut(), 0u32, 0u32, false);
+        let mut cols = Vec::new();
         while let Some(p) = next_patch_from_iter(&mut it) {
             if p.attnum == SIFT_CD_ATT_TID_REMAP {
                 continue;
             }
-            any = true;
-            sift_granule_state_digest_col_patch(&mut cols, &mut ncols, &mut cap, p as *const FmPatch);
+            sift_granule_state_digest_col_patch(&mut cols, p);
         }
-        if !any {
-            if !cols.is_null() {
-                host_free(cols);
-            }
+        if cols.is_empty() {
             return None;
         }
-        let col_slice = opt_slice_mut(cols, ncols as usize);
         let (h0, h1) = finalize_gran_col_digests(
-            col_slice,
+            &mut cols,
             |c| {
-                sift_granule_state_digest_finish(true, &mut c.hash_lo, &mut c.hash_hi);
+                (c.hash_lo, c.hash_hi) = sift_f2_part::granule_state::finish_digest((c.hash_lo, c.hash_hi));
                 (c.hash_lo, c.hash_hi)
             },
             |c| c.attnum,
         );
-        Some(FoldDigest { cut: gm.delta_cut, lo: h0, hi: h1, cols, count: ncols })
+        Some(FoldDigest { cut: gm.delta_cut, lo: h0, hi: h1, cols })
     }
 }
 pub unsafe fn sift_rs_fold_apply_row_tids(gm: &CSiftColDeltaGranMap, dst: &mut [u64]) {

@@ -86,7 +86,7 @@ unsafe fn read_dl_hdr_checked(
     check_len: bool,
 ) -> (CDerivedListHdr, u64) {
     unsafe {
-        let len = sift_part_section_length(rel.as_ptr(), part, sec);
+        let len = sift_part_section_length(rel, &*part, (*sec).tag);
         if check_len && len < (size_of::<CDerivedListHdr>() as u64) {
             sift_host_lookup_seg_corrupt(
                 rel.as_ptr(),
@@ -199,7 +199,7 @@ unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
             list.set_section(None);
             return;
         }
-        let len = sift_part_section_length(list.source, list.part, sec);
+        let len = sift_part_section_length(&*list.source, &*list.part, (*sec).tag);
         let bytes = opt_slice(sift_part_view_section(list.source, list.part, sec).cast::<u8>(), len as usize);
         let open = if check_all { check_deps_section } else { open_deps_section };
         match open(bytes, (*list.part).hdr().ngranules, list.lookup_spec()) {

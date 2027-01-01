@@ -12,7 +12,8 @@ use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionE
 use crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc;
 use crate::f2::storage::compact::runner::f2cv_vac_op::sift_f2c_hyb_put_cc_ints;
 use crate::f2::storage::compact::runner::hybrid::dict_api::remap_dict_chunk;
-use crate::f2::storage::granule::dec::exports::{sift_chunk_close, sift_r3_chunk_open, sift_r3_chunk_strs_own};
+use crate::f2::storage::granule::dec::exports::sift_chunk_close;
+use crate::f2::storage::granule::dec::{chunk_open_impl as sift_r3_chunk_open, chunk_strs_own_impl};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::part::tid::sift_rs_tid_hash_find;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
@@ -279,7 +280,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                     nnonnull: 2,
                 };
                 let (_buf, v) = view_of(&payload, cref, 2);
-                { sift_r3_chunk_open(&v, 1, &mut ck) }?;
+                sift_r3_chunk_open(&v, 1, &mut ck)?;
                 sift_chunk_close(&mut ck);
                 Ok(())
             }
@@ -295,10 +296,10 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                     nnonnull: 2,
                 };
                 let (_buf, v) = view_of(&payload, cref, 2);
-                { sift_r3_chunk_open(&v, 1, &mut ck) }?;
-                let mut p: [*const c_char; 4] = [ptr::null(); 4];
-                let mut len = [0u32; 4];
-                let res = sift_r3_chunk_strs_own(&ck, 0, 2, p.as_mut_ptr(), len.as_mut_ptr(), ptr::null_mut());
+                sift_r3_chunk_open(&v, 1, &mut ck)?;
+                let mut p = [core::mem::MaybeUninit::new(ptr::null::<c_char>()); 4];
+                let mut len = [core::mem::MaybeUninit::new(0u32); 4];
+                let res = chunk_strs_own_impl(&ck, 0, 2, &mut p[..2], &mut len[..2], None);
                 sift_chunk_close(&mut ck);
                 res
             }
@@ -307,7 +308,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 let cref =
                     CChunkRef { off: 0, len: payload.len() as u32, enc: F2T_CENC_INT_CONST, flags: 0, nnonnull: 16 };
                 let (_buf, v) = view_of(&payload, cref, 60000);
-                { sift_r3_chunk_open(&v, 1, &mut ck) }?;
+                sift_r3_chunk_open(&v, 1, &mut ck)?;
                 sift_chunk_close(&mut ck);
                 Ok(())
             }

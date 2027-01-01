@@ -11,7 +11,7 @@ use sift_abi::HostRel;
 use sift_f2_part::granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, LEGACY_ENTRY_SIZE, SIFT_GRANULE_STATE_MAGIC,
     SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_HASH_SEED0, SIFT_GSTATE_HASH_SEED1,
-    SIFT_GSTATE_HDR_KNOWN, decode_legacy_entry, finish_digest, project_digest, reserve_digest_slot, valid_entries,
+    SIFT_GSTATE_HDR_KNOWN, decode_legacy_entry, project_digest, valid_entries,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, write_slice};
@@ -44,36 +44,17 @@ fn digest_patch(slot: &mut GranuleColDigest, patch: &CColDeltaPatch, value: Opti
         mix_bytes(lo, hi, &patch.val_bits.to_ne_bytes());
     }
 }
-pub unsafe fn sift_granule_state_digest_col_patch(
-    cols: *mut *mut GranuleColDigest,
-    ncols: *mut u32,
-    cap: *mut u32,
-    p: *const CColDeltaPatch,
-) {
+pub unsafe fn sift_granule_state_digest_col_patch(cols: &mut Vec<GranuleColDigest>, patch: &CColDeltaPatch) {
     unsafe {
-        if cols.is_null() || ncols.is_null() || cap.is_null() || p.is_null() {
-            return;
-        }
-        let patch = &*p;
-        let entries = sift_pg_base::guard::opt_slice_mut(*cols, *ncols as usize);
-        let slot = if let Some(slot) = entries.iter_mut().find(|c| c.attnum == patch.attnum) {
+        let slot = if let Some(slot) = cols.iter_mut().find(|c| c.attnum == patch.attnum) {
             slot
         } else {
-            if let Err(err) = reserve_digest_slot(*ncols, &mut *cap, |next| {
-                *cols = sift_pg_base::pg::mem::grow_typed(*cols, next)?;
-                Ok(())
-            }) {
-                return sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || Err(err));
-            }
-            let slot = (*cols).add(*ncols as usize);
-            slot.write(GranuleColDigest {
+            cols.push_mut(GranuleColDigest {
                 attnum: patch.attnum,
                 reserved: [0; 3],
                 hash_lo: SIFT_GSTATE_HASH_SEED0,
                 hash_hi: SIFT_GSTATE_HASH_SEED1,
-            });
-            *ncols += 1;
-            &mut *slot
+            })
         };
         let kind = (patch.flags >> 1) & 3;
         let value =
@@ -86,15 +67,7 @@ pub unsafe fn sift_granule_state_digest_col_patch(
         digest_patch(slot, patch, value);
     }
 }
-pub unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64) {
-    if h0.is_null() || h1.is_null() {
-        return;
-    }
-    unsafe {
-        let digest = if any { finish_digest((*h0, *h1)) } else { (0, 0) };
-        (*h0, *h1) = digest;
-    }
-}
+
 /// The states of the granules of a part, in the order of their numbers, with the digests of their changed columns.
 #[derive(Copy, Clone, Debug)]
 pub struct GranuleStates<'a> {

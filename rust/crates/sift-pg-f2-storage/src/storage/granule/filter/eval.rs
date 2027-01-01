@@ -187,9 +187,7 @@ pub(super) unsafe fn dict_dense(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut d = granule_dict_zeroed();
-        let mut codes = ptr::null();
-        let mut codes_len = 0u32;
-        chunk_dict_impl(c, &mut d, &mut codes, &mut codes_len)?;
+        let codes = chunk_dict_impl(c, &mut d)?;
         let is_part = (crate::storage::granule::dec::chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0;
         let use_part = is_part && !cp.part.is_null() && (&*cp.part).dict_n == d.n;
         let mut own: *mut CR3DictPredCache = ptr::null_mut();
@@ -207,7 +205,7 @@ pub(super) unsafe fn dict_dense(
             if dc.n_maybe == 0 && (dc.n_matches == 0 || dc.is_all) {
                 return Ok(if dc.n_matches == 0 { SIFT_CFILT_ALL_FALSE } else { SIFT_CFILT_ALL_TRUE });
             }
-            let handle = &cc_blob_open_stack(opt_slice(codes.cast(), codes_len as usize), nn)?;
+            let handle = &cc_blob_open_stack(codes, nn)?;
             if dc.n_maybe > 0 {
                 let mut local_mb = [0u64; SIFT_CFILT_DENSE_WORDS];
                 let has_recheck_dst = recheck_dense.is_some();

@@ -165,7 +165,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                 let res = (|| -> Result<(), SiftError> {
                     let (legs, n) =
                         sift_rs_scope_legs_find(&*idx.cast::<sift_abi::HostRel>(), fcinfo.args().value::<i32>(1))?;
-                    let legs = opt_slice(legs.as_ptr(), n.max(0) as usize);
+                    let legs = sift_pg_base::view::slice_i32(legs.as_ptr(), n);
                     sift_rs_test_scope_legs_emit(&mut *rsi.as_ptr(), legs, sift_cpg_f1t_pred_text_cb)
                 })();
                 index_close(idx.cast(), NO_LOCK);
@@ -546,7 +546,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: &HostCallInfo) -> Result<u
                 let r = (|| -> Result<usize, SiftError> {
                     let (_, segs, nsegs, _, meta) = dir_read_all(&*idx.cast::<sift_abi::HostRel>())?;
                     let mut v = [0usize; 3];
-                    for e in opt_slice(segs, nsegs.max(0) as usize) {
+                    for e in sift_pg_base::view::slice_i32(segs, nsegs) {
                         if e.kind == SIFT_SEG_WBUF_OPEN {
                             let entry = &*ptr::from_ref::<SiftSegEntry>(e).cast();
                             let (nr, _) = sift_rs_cwbuf_summary(&*idx.cast(), entry)?;
@@ -572,7 +572,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: &HostCallInfo) -> Result<u
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
                 let r = dir_read_all(&*idx.cast::<sift_abi::HostRel>()).map(|(_, segs, nsegs, _, _)| {
                     let mut fmt = 0usize;
-                    for e in opt_slice(segs, nsegs.max(0) as usize) {
+                    for e in sift_pg_base::view::slice_i32(segs, nsegs) {
                         if e.kind == SIFT_SEG_WBUF_OPEN {
                             fmt = usize::from(e.format);
                         }

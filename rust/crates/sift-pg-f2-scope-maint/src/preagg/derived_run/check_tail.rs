@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_host_derived_check_route_sec(
             );
         }
         *data_out = sift_part_view_section(index.as_ptr(), part, rsec);
-        *len_out = sift_part_section_length(index.as_ptr(), part, rsec);
+        *len_out = sift_part_section_length(index, &*part, (*rsec).tag);
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_preagg_part(

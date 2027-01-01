@@ -229,17 +229,12 @@ unsafe fn stage_for_target(
             |(_, by)| by.unchanged,
         );
         let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
-        let mut has_range = false;
-        if held {
-            unsafe {
-                crate::f2::storage::part::prune::sift_rs_f2_row_key_range(
-                    spec.cast(),
-                    t.cells,
-                    &mut range,
-                    &mut has_range,
-                )
-            }?;
-        }
+        let has_range = held
+            && unsafe {
+                let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
+                let cells = sift_pg_base::guard::opt_slice(t.cells.cast(), spec.ncols.max(0) as usize);
+                crate::f2::storage::part::prune::sift_rs_f2_row_key_range(spec, cells, &mut range)?
+            };
         let mut uc = false;
         unsafe {
             crate::guard::call_host(|eb| {

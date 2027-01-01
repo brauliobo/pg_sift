@@ -59,7 +59,7 @@ pub unsafe fn open_section(rel: *mut HostRel, part: *const CSiftPart, tag: u16) 
         if section.is_null() {
             return Ok(ptr::null_mut());
         }
-        let len = guard(|| part_section_length(rel, part, section.cast()))?;
+        let len = guard(|| part_section_length(&*rel, &*part, tag))?;
         open_within(rel, part, tag, 0, len, 0)
     }
 }

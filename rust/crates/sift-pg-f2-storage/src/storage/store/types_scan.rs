@@ -59,6 +59,30 @@ pub struct CRowVis {
     pub row: Option<unsafe fn(&CSiftStorePart, u16) -> bool>,
 }
 pub use sift_pg_table::types::CSiftStoreScanOpts;
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct ScanCallback<F> {
+    pub(super) function: Option<F>,
+    pub(super) argument: *mut c_void,
+}
+pub type BatchSink = ScanCallback<unsafe extern "C" fn(*mut c_void, *const c_void)>;
+pub type DeltaReader = ScanCallback<unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void>;
+pub type PendingLookup = ScanCallback<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
+pub(super) type Flush = ScanCallback<unsafe extern "C" fn(*mut c_void)>;
+macro_rules! scan_callback {
+    ($callback:ty) => {
+        impl $callback {
+            pub unsafe fn from_raw(function: *const c_void, argument: *mut c_void) -> Self {
+                Self { function: unsafe { *(&raw const function).cast() }, argument }
+            }
+        }
+    };
+}
+scan_callback!(BatchSink);
+scan_callback!(DeltaReader);
+scan_callback!(PendingLookup);
+scan_callback!(Flush);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftStoreScan {
@@ -87,8 +111,7 @@ pub struct CSiftStoreScan {
     pub ncheck: c_int,
     pub possible: bool,
     pub _pad0: [u8; 3],
-    pub sink: *mut c_void,
-    pub sink_arg: *mut c_void,
+    pub sink: BatchSink,
     pub replaying: bool,
     pub _pad1: [u8; 7],
     pub offer_decided: *mut bool,
@@ -195,8 +218,7 @@ const _: () = assert!(offset_of!(CSiftParPartRef, cd_view_off) == 452);
 pub struct CMorselPart {
     pub part: *mut CSiftStorePart,
     pub view: *const u64,
-    pub cdview_read: *mut c_void,
-    pub cdview_arg: *mut c_void,
+    pub cdview: DeltaReader,
     pub cdview_buf: *mut c_void,
     pub e: CSiftPartitionEntry,
     pub px: *mut sift_abi::HostPendingIndex,

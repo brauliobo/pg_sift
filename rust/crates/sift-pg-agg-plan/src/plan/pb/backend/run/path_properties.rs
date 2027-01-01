@@ -453,11 +453,11 @@ pub(crate) enum ScopeText {
 pub(crate) fn scope_text(index: &sift_abi::HostRel, from: ScopeText) -> Result<Option<&core::ffi::CStr>, SiftError> {
     let raw = index.as_ptr();
     unsafe {
-        let text: *const core::ffi::c_char = pg_try_call(|| match from {
-            ScopeText::ScopeIndex => sift_scope_am_pairs(raw).cast(),
-            ScopeText::ColumnIndex => sift_col_options_scope(raw.cast()).cast(),
-            ScopeText::Table => crate::hooks::sift_table_scope_option(raw).cast(),
-        })?;
+        let text: *const core::ffi::c_char = match from {
+            ScopeText::ScopeIndex => pg_try_call(|| sift_scope_am_pairs(raw).cast())?,
+            ScopeText::ColumnIndex => pg_try_call(|| sift_col_options_scope(raw.cast()).cast())?,
+            ScopeText::Table => return crate::hooks::sift_table_scope_option(index),
+        };
         Ok((!text.is_null()).then(|| core::ffi::CStr::from_ptr(text)))
     }
 }

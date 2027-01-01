@@ -23,7 +23,7 @@ use self::types::{
 };
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
@@ -441,11 +441,13 @@ pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
 pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut CSiftF2Store {
     run_store(rel, ptr::null_mut(), || store_open_impl(rel))
 }
-pub unsafe extern "C" fn sift_table_scope_option(rel: *mut sift_abi::HostRel) -> *const c_char {
-    run_store(rel, ptr::null(), || {
-        let s = store_open_impl(rel)?;
-        Ok(unsafe { (*s).opts.scope })
-    })
+pub unsafe fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<&core::ffi::CStr>, SiftError> {
+    let store = store_open_impl(rel.as_ptr())?;
+    let scope = unsafe { (*store).opts.scope };
+    if scope.is_null() {
+        return Ok(None);
+    }
+    unsafe { crate::storage::root::required_cstr(scope).map(Some) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {

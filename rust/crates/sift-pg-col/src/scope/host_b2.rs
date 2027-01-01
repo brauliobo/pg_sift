@@ -91,7 +91,7 @@ pub(super) unsafe fn dir_summary(idx: &sift_abi::HostRel, arg_count: i64, mask: 
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
         host_result!(sift_cpg_dir_read(&idx, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
         let res = (|| -> Result<DirSummary, SiftError> {
-            let seg_slice = sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize);
+            let seg_slice = sift_pg_base::view::slice_i32(segs, nsegs);
             let (mut paid, mut rows, mut entries, mut ecol, mut stored) = (0u64, 0u64, 0u64, 0.0f64, false);
             for s in seg_slice {
                 if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {

@@ -24,7 +24,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CChunk;
 use sift_pg_f2_storage::storage::abi::granule::exc_entries;
 use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;
-use sift_pg_f2_storage::storage::granule::dec::exports::{sift_chunk_close, sift_r3_chunk_open};
+use sift_pg_f2_storage::storage::granule::dec::{chunk_open_impl as sift_r3_chunk_open, exports::sift_chunk_close};
 use sift_pg_sys::pg::ExprState;
 use sift_pg_table::types::CColDef;
 /// The place of a table column among the `natts` columns of an index.
@@ -413,8 +413,7 @@ impl OpenChunk {
     /// The granule is a complete record.
     unsafe fn of(granule: &CGranuleView, column: i32) -> Result<Self, SiftError> {
         let mut chunk = CChunk::default();
-        // SAFETY: the caller answers for the granule; the function checks the chunk number.
-        unsafe { sift_r3_chunk_open(granule, column + 1, &mut chunk) }?;
+        sift_r3_chunk_open(granule, column + 1, &mut chunk)?;
         Ok(Self(chunk))
     }
     fn validity(&self) -> Validity<'_> {

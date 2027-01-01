@@ -369,12 +369,16 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
         hl.write(d.lo);
         hh.write(d.hi);
         if !co.is_null() && !nc.is_null() {
-            co.write(d.cols.cast());
-            nc.write(d.count);
+            nc.write(d.cols.len() as u32);
+            co.write(if d.cols.is_empty() {
+                ptr::null_mut()
+            } else {
+                sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), move |out| {
+                    *out = sift_pg_base::pg::mem::alloc_slice_current(&d.cols)?.cast();
+                    Ok(())
+                })
+            });
         } else {
-            if !d.cols.is_null() {
-                crate::host_helpers::host_free(d.cols);
-            }
             sift_pg_base::guard::write_opt(co, ptr::null_mut());
             sift_pg_base::guard::write_opt(nc, 0);
         }

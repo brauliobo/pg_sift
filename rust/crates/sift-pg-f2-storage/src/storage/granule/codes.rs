@@ -101,79 +101,51 @@ unsafe fn open_dict_codes_chunk<'a>(
     }
 }
 pub unsafe fn sift_rs_granule_str_codes_cap(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
-    codes: *mut u32,
-    cap: u32,
-    isnull: *mut bool,
-    dict: *mut CGranuleDict,
-    coded_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    codes: &mut [u32],
+    isnull: &mut [bool],
+    dict: &mut CGranuleDict,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *coded_out = false;
         let mut c = <CChunk as FromZeros>::new_zeroed();
-        let Some((cr, blob)) = open_dict_codes_chunk(&*v, col, &mut c, &mut *dict)? else {
-            return Ok(());
+        let Some((cr, blob)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
+            return Ok(false);
         };
         let (nrows, nn) = (cr.nrows as usize, cr.nnonnull as usize);
-        let res = (|| -> Result<(), sift_host::SiftError> {
+        let res = (|| {
+            let isnull = &mut isnull[..nrows];
             if nn == 0 {
-                if nrows > 0 {
-                    sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(true);
-                    sift_pg_base::guard::opt_slice_mut(codes, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-                }
-                return Ok(());
+                isnull.fill(true);
+                codes[..nrows].fill(0);
+                return Ok(true);
             }
-            let dn = (&*dict).n;
-            let need0 = cc_cap32(0) as u32;
-            let need_nn = cc_cap32(nn) as u32;
-            if cap >= need_nn && cap >= need0 {
-                sift_rs_cc_blob_u32(blob, nn as u32, dn, sift_pg_base::guard::opt_slice_mut(codes, cap as usize))?;
-                if nn == nrows {
-                    sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-                } else {
-                    let codes = sift_pg_base::guard::opt_slice_mut(codes, nrows);
-                    let isnull = sift_pg_base::guard::opt_slice_mut(isnull, nrows);
-                    let mut k = nn;
-                    for r in (0..nrows).rev() {
-                        let valid = chunk_row_valid(cr, r as i32);
-                        isnull[r] = !valid;
-                        if valid {
-                            k -= 1;
-                            codes[r] = codes[k];
-                        } else {
-                            codes[r] = 0;
-                        }
-                    }
-                }
+            let need = cc_cap32(nn);
+            if codes.len() >= need {
+                sift_rs_cc_blob_u32(blob, nn as u32, dict.n, codes)?;
             } else {
-                let mut vals = vec![0u32; cc_cap32(nn)];
-                sift_rs_cc_blob_u32(blob, nn as u32, dn, &mut vals)?;
-                if nn == nrows {
-                    sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-                    sift_pg_base::guard::copy_opt(vals.as_ptr(), codes, nrows);
-                } else {
-                    let codes = sift_pg_base::guard::opt_slice_mut(codes, nrows);
-                    let isnull = sift_pg_base::guard::opt_slice_mut(isnull, nrows);
-                    let mut k = 0usize;
-                    for r in 0..nrows {
-                        let valid = chunk_row_valid(cr, r as i32);
-                        isnull[r] = !valid;
-                        if valid {
-                            codes[r] = vals[k];
-                            k += 1;
-                        } else {
-                            codes[r] = 0;
-                        }
-                    }
+                let mut vals = vec![0u32; need];
+                sift_rs_cc_blob_u32(blob, nn as u32, dict.n, &mut vals)?;
+                codes[..nn].copy_from_slice(&vals[..nn]);
+            }
+            if nn == nrows {
+                isnull.fill(false);
+            } else {
+                let mut k = nn;
+                for r in (0..nrows).rev() {
+                    isnull[r] = !chunk_row_valid(cr, r as i32);
+                    codes[r] = if isnull[r] {
+                        0
+                    } else {
+                        k -= 1;
+                        codes[k]
+                    };
                 }
             }
-            Ok(())
+            Ok(true)
         })();
         sift_chunk_close(cr);
-        res?;
-        *coded_out = true;
-        Ok(())
+        res
     }
 }
 #[derive(Debug)]
@@ -295,29 +267,27 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
         })
     }
 }
+/// The string that the row of the column holds; `None` when it is null.
 pub unsafe fn sift_rs_granule_point_str(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     row: u16,
-    p: *mut *const c_char,
-    len: *mut u32,
-    valid_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<CStrCell>, sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
+        let mut cell = CStrCell { p: ptr::null(), len: 0, isnull: false };
         let valid = chunk_row_valid(cr, c_int::from(row));
         let res = if valid {
             let rank = sift_chunk_rank(&*cr, c_int::from(row));
-            sift_f2d_gran_chunk_str_one_try(cr, rank, p, len)
+            sift_f2d_gran_chunk_str_one_try(cr, rank, &mut cell.p, &mut cell.len)
         } else {
             Ok(())
         };
         sift_chunk_release_strs(cr);
         res?;
-        *valid_out = valid;
-        Ok(())
+        Ok(valid.then_some(cell))
     }
 }
 pub unsafe fn sift_rs_granule_point_strs(
@@ -328,7 +298,7 @@ pub unsafe fn sift_rs_granule_point_strs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let nr = rows.len();
         let mut k = Vec::with_capacity(nr);
@@ -356,14 +326,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                 let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
                 let mut l_arr: Vec<u32> = vec![0u32; span];
                 if sparse && cr.enc == SIFT_CENC_STR_FSST {
-                    sift_rs_fsst_chunk_select(
-                        cr,
-                        k.as_ptr(),
-                        m as i32,
-                        p_arr.as_mut_ptr(),
-                        l_arr.as_mut_ptr(),
-                        ptr::null_mut(),
-                    )?;
+                    sift_rs_fsst_chunk_select(cr, &k, &mut p_arr, &mut l_arr)?.into_raw();
                 } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
                     sift_rs_frames_strs_sel(Frames::open(cr), &k[..m], &mut p_arr[..m], &mut l_arr[..m])?;
                 } else if sparse {
@@ -486,7 +449,7 @@ pub unsafe fn sift_rs_granule_frame_ref(
 ) -> Result<Option<CFrameRef>, sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
         let entry = framed.then(|| {
@@ -504,7 +467,7 @@ pub unsafe fn sift_rs_granule_frame_str(
 ) -> Result<(*mut u32, *mut c_char, c_int), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let result = sift_rs_frame_strs(Frames::open(cr), frame);
         sift_chunk_release_strs(cr);
@@ -519,7 +482,7 @@ pub unsafe fn sift_rs_granule_frame_f8(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let k0 = (frame * GRANULE_FRAME_ROWS) as i32;
         let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as i32).min(cr.nnonnull);

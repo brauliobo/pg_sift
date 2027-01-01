@@ -252,11 +252,10 @@ fn adopted_str_dict(adopt: Option<&CPartDicts>, col: c_int) -> *const CGranulePa
         .find(|pd| i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0)
         .map_or(ptr::null(), |pd| ptr::from_ref(pd).cast())
 }
-fn part_dict_encs(rows: &CRows) -> Result<*mut *mut CR3DictEnc, SiftError> {
+fn part_dict_encs(rows: &CRows) -> Result<Option<crate::storage::granule::ScopeSlice<*mut CR3DictEnc>>, SiftError> {
     unsafe {
         let cols = opt_slice(rows.cols, rows.ncols as usize);
-        let dicts = crate::f2::storage::common::scope_alloc_t::<*mut CR3DictEnc>(cols.len().max(1), true)?;
-        let slots = opt_slice_mut(dicts, cols.len());
+        let mut slots = crate::storage::granule::ScopeSlice::zeroed(cols.len())?;
         for (c, col) in cols.iter().enumerate() {
             let mut d = col.pdict.cast::<CR3DictEnc>().cast_mut();
             if d.is_null() {
@@ -271,34 +270,33 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut CR3DictEnc, SiftError> {
                     d = crate::f2::storage::granule::enc_str::dict::dict_enc_adopt_impl(col, count, adopted.as_ref())?;
                 }
                 if d.is_null() {
-                    crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(col, count, &mut d)?;
+                    d = crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(col, count)?;
                 }
             }
             slots[c] = d;
         }
         if slots.iter().all(|d| d.is_null()) {
-            scope_free(dicts);
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        Ok(dicts)
+        Ok(Some(slots))
     }
 }
 pub(crate) unsafe fn part_put_str_dict_impl(
-    sec: *mut CPartBuf,
+    sec: &mut CPartBuf,
     c: c_int,
-    d: *const c_void,
-    pol: *const CCcPolicy,
+    d: &CR3DictEnc,
+    pol: &CCcPolicy,
 ) -> Result<CDictsEntry, SiftError> {
     unsafe {
-        let dn = (*d.cast::<CR3DictEnc>()).n;
+        let dn = d.n;
         let nchunks = dn.div_ceil(SIFT_DICTS_CHUNK);
-        let sec = &mut *sec;
+
         let off = sec.len;
         let mut ent =
             CDictsEntry { col: c as u16, nchunks: dict_pack_nc(SIFT_DICT_KIND_STR, nchunks), n: dn, off, len: 0 };
         for from in (0..dn).step_by(SIFT_DICTS_CHUNK as usize) {
             let cnt = SIFT_DICTS_CHUNK.min(dn - from);
-            host_result!(sift_r3_gpw_put_str_dict_chunk_try(sec, &*d.cast(), from, cnt, pol.as_ref()))?;
+            host_result!(sift_r3_gpw_put_str_dict_chunk_try(sec, d, from, cnt, Some(pol)))?;
         }
         ent.len = sec.len - ent.off;
         Ok(ent)
@@ -315,7 +313,7 @@ fn put_dicts(
         let nc = rows.ncols as usize;
         let nd = pc.nentries as usize + dicts.iter().filter(|d| !d.is_null()).count();
         let mut pol = CCcPolicy::default();
-        sift_cc_policy_tier((&raw mut pol).cast(), tier, rows.compress_alg);
+        crate::f2::storage::granule::enc::cc_policy_tier_impl(&mut *(&raw mut pol).cast(), tier, rows.compress_alg);
         let mut entries = Vec::with_capacity(nd);
         let hdr = [nd as u32, 0u32];
         host_result!(sift_r3_gpw_buf_append_try(sec, &hdr))?;
@@ -327,7 +325,7 @@ fn put_dicts(
         let fsst = opt_slice(pc.fsst, nc);
         for c in 0..nc {
             if !dicts.is_empty() && !dicts[c].is_null() {
-                entries.push(part_put_str_dict_impl(sec, c as i32, dicts[c].cast(), &pol)?);
+                entries.push(part_put_str_dict_impl(sec, c as i32, &*dicts[c], &pol)?);
             } else if !raw[c].is_null() {
                 let is_zstd = !cdict[c].is_null();
                 let kind = if is_zstd { SIFT_DICT_KIND_ZSTD } else { SIFT_DICT_KIND_FSST };

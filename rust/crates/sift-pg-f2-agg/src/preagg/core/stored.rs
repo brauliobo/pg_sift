@@ -436,7 +436,7 @@ pub(crate) unsafe fn try_stored_inner(pa: *mut CSiftAggPreagg, o: &GranuleOffer<
             && desc.dv_blk != INVALID_BLOCK_NUMBER
             && ((u32::from(desc.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
                 || o.snap().is_null()
-                || sift_vis_part_class(ptr::from_ref(desc).cast(), false, sift_vis_snap_xmin(o.snap()))
+                || sift_vis_part_class(&*ptr::from_ref(desc).cast(), false, sift_vis_snap_xmin(o.snap()))
                     > SIFT_VIS_PART_SETTLED_DV);
         let gran_vis = preagg_granule_visible_inner(par, o)?;
         let live_ins_vis = if !gran_vis && par_view.stored().live && par_view.has_heard_xmin() {

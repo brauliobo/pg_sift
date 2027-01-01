@@ -202,10 +202,9 @@ fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mu
                 )
             }?;
         } else {
-            let (mut present, mut p, mut len) = (false, ptr::null(), 0u32);
-            sift_rs_granule_point_str(&raw const gb.view, phys, row, &mut p, &mut len, &mut present)?;
-            c.isnull = !present;
-            c.s = CStrCell { p, len, isnull: c.isnull };
+            let cell = sift_rs_granule_point_str(&gb.view, phys, row)?;
+            c.isnull = cell.is_none();
+            c.s = cell.unwrap_or(CStrCell { p: ptr::null(), len: 0, isnull: true });
         }
         if column_has_tags(gb, phys) {
             let mut tg = 0u8;

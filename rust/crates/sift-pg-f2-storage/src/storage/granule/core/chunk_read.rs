@@ -10,7 +10,7 @@ pub unsafe fn sift_rs_granule_strs_range(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let to = if all_rows { cr.nrows } else { to_in };
         let k0 = sift_chunk_rank(&*cr, from);
@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_granule_chunk_len(
             return Ok(());
         }
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let nrows = cr.nrows;
         sift_chunk_close(cr);
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_granule_tags(
             return Ok(n);
         }
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
         let n = cr.nrows;
         let tags = tag_slots(tag, n)?;
@@ -161,28 +161,23 @@ pub unsafe fn sift_rs_exc_reader_open(
 }
 pub fn exc_payload_one(v: &CGranuleView, col: c_int, i: c_int) -> Result<(*const c_char, u32), SiftError> {
     let mut er = CExcReader::default();
-    let mut len = 0u32;
-    let mut p = ptr::null();
-    let res = unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p) };
+    let found = unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er) }
+        .map(|pay| pay.map_or((ptr::null(), 0), |pay| (pay.as_ptr().cast(), pay.len() as u32)));
     unsafe { sift_exc_reader_close(&mut er) };
-    res?;
-    Ok((p, len))
+    found
 }
-pub unsafe fn sift_rs_granule_exc_payload_in(
-    v: &CGranuleView,
+/// The payload of the exception that the row of the column holds, if any.
+pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
+    v: &'a CGranuleView,
     col: c_int,
     row: c_int,
-    er: &mut CExcReader,
-    len_out: &mut u32,
-    pay_out: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+    er: &'a mut CExcReader,
+) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
     unsafe {
-        *len_out = 0;
-        *pay_out = ptr::null();
         let view = GranuleViewRef::from_ref(v);
         let cref = column(view.chunk_refs(), col)?;
         if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 {
-            return Ok(());
+            return Ok(None);
         }
         if (cref.flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ELEMS)) == 0 {
             let nrows = c_int::from(view.nrows());
@@ -199,14 +194,14 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
                 return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
             }
             if (hr.flags & SIFT_EXC_KINDS_PACKED) != 0 || !exc_row_maybe(exc_mask_of(&*h, hr.flags), row as u32) {
-                return Ok(());
+                return Ok(None);
             }
             let nent = usize::from(hr.n_entries);
             let ents_ptr = exc_entries(h);
             let ents = sift_pg_base::guard::opt_slice(ents_ptr, nent + 1);
             let pos = ents[..nent].partition_point(|e| c_int::from(e.row_idx) < row);
             if pos >= nent || c_int::from(ents[pos].row_idx) != row {
-                return Ok(());
+                return Ok(None);
             }
             let p0 = ents[pos].payload_off;
             let p1 = ents[pos + 1].payload_off;
@@ -216,12 +211,8 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
                     hr.payload_bytes
                 )));
             }
-            let plen = p1 - p0;
-            *len_out = plen;
-            if plen > 0 {
-                *pay_out = ents_ptr.add(nent + 1).cast::<c_char>().add(p0 as usize);
-            }
-            return Ok(());
+            let payloads = ents_ptr.add(nent + 1).cast::<u8>().add(p0 as usize);
+            return Ok(Some(opt_slice(payloads, (p1 - p0) as usize)));
         }
         if !er.open {
             sift_rs_exc_reader_open(v, col, er)?;
@@ -229,22 +220,17 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
         let mask = opt_slice(er.mask, SIFT_GRANULE_ROWS.div_ceil(64));
         let entries = opt_slice(er.entries, er.n_entries as usize + 1);
         let Some(entries) = exc_seek(entries, &mut er.cursor, mask, row as u32) else {
-            return Ok(());
+            return Ok(None);
         };
         let (p0, p1) = (entries[0].payload_off, entries[1].payload_off);
-        let plen = p1 - p0;
-        *len_out = plen;
-        if plen == 0 {
-            return Ok(());
+        let plen = (p1 - p0) as usize;
+        let mut pay = er.payloads.add(p0 as usize).cast::<u8>();
+        if plen > 0 && (er.chunk.owned & SIFT_CHUNK_OWN_RAW) != 0 {
+            let copy = crate::f2::storage::common::scope_alloc(plen, false)?.cast::<u8>();
+            sift_pg_base::guard::copy_opt(pay, copy, plen);
+            pay = copy;
         }
-        let mut pay = er.payloads.add(p0 as usize);
-        if (er.chunk.owned & SIFT_CHUNK_OWN_RAW) != 0 {
-            let copy = crate::f2::storage::common::scope_alloc(plen as usize, false)?.cast::<u8>();
-            sift_pg_base::guard::copy_opt(pay.cast::<u8>(), copy, plen as usize);
-            pay = copy.cast::<c_char>();
-        }
-        *pay_out = pay;
-        Ok(())
+        Ok(Some(opt_slice(pay, plen)))
     }
 }
 #[derive(Debug)]
@@ -310,8 +296,8 @@ pub unsafe fn sift_rs_granule_visit_wide(
             let visit_res = (|| -> Result<(), sift_host::SiftError> {
                 for r in r0..r1 {
                     if tag[r as usize] == SIFT_COLTAG_WIDE_BLOB {
-                        let (mut plen, mut pay) = (0u32, ptr::null());
-                        sift_rs_granule_exc_payload_in(vr, c, r, er_ref, &mut plen, &mut pay)?;
+                        let pay = sift_rs_granule_exc_payload_in(vr, c, r, er_ref)?;
+                        let (pay, plen) = pay.map_or((ptr::null(), 0), |p| (p.as_ptr().cast(), p.len() as u32));
                         if visit(v, c, r as u16, pay, plen, arg) {
                             stopped = true;
                             break;

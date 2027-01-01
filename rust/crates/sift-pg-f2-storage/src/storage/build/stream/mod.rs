@@ -199,7 +199,10 @@ pub unsafe fn sift_r3_saux_point_col_put(
     col: *mut CPointCol,
 ) -> Result<(), SiftError> {
     unsafe {
-        crate::f2::storage::part::point_dir::sift_point_col_put(hashes, refs, n, out.cast(), col);
+        let n = n as usize;
+        let hashes = sift_pg_base::guard::opt_slice(hashes, n);
+        let refs = sift_pg_base::guard::opt_slice(refs, n);
+        crate::f2::storage::part::point_dir::sift_rs_point_col_put(hashes, refs, &mut *out.cast(), &mut *col)?;
     }
     Ok(())
 }

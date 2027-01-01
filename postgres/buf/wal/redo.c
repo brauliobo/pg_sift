@@ -22,17 +22,17 @@ extern uint64 sift_test_manifest_full_reads, sift_test_manifest_dir_visits, sift
 uint64		sift_test_manifest_full_reads, sift_test_manifest_dir_visits, sift_test_manifest_partlist_reads;
 static uint64 plan_tail_hydrations;
 #endif
-#define sift_rs_f2_crc32c ((uint32_t (*)(const uint8_t *data, size_t len)) sift_vtbl_f2_storage_host_pg[236])
-#define sift_rs_col_delta_part_map_free ((SiftStatus (*)(SiftColDeltaPartMap *m, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[233])
-#define sift_rs_manifest_read_range_impl ((SiftManifestRead (*)(Relation rel, const uint8 *lo, const uint8 *hi)) sift_vtbl_f2_storage_host_pg[243])
-#define sift_rs_manifest_read_parts_impl ((SiftPartDesc *(*)(Relation rel, const SiftPartitionEntry *entry, int *nparts)) sift_vtbl_f2_storage_host_pg[242])
-#define sift_rs_manifest_new_gen_impl ((uint64 (*)(Relation rel, uint32 n)) sift_vtbl_f2_storage_host_pg[241])
+#define sift_rs_f2_crc32c ((uint32_t (*)(const uint8_t *data, size_t len)) sift_vtbl_f2_storage_host_pg[235])
+#define sift_rs_col_delta_part_map_free ((SiftStatus (*)(SiftColDeltaPartMap *m, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[232])
+#define sift_rs_manifest_read_range_impl ((SiftManifestRead (*)(Relation rel, const uint8 *lo, const uint8 *hi)) sift_vtbl_f2_storage_host_pg[242])
+#define sift_rs_manifest_read_parts_impl ((SiftPartDesc *(*)(Relation rel, const SiftPartitionEntry *entry, int *nparts)) sift_vtbl_f2_storage_host_pg[241])
+#define sift_rs_manifest_new_gen_impl ((uint64 (*)(Relation rel, uint32 n)) sift_vtbl_f2_storage_host_pg[240])
 extern const char *sift_rs_vm_identify(uint8_t info);
-#define sift_rs_cf2_vm_redo ((void (*)(XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[232])
-#define sift_rs_cf2_vm_desc ((void (*)(StringInfo buf, XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[231])
-#define sift_rs_swept_clean_oldest ((uint64 (*)(void)) sift_vtbl_f2_storage_host_pg[249])
-#define sift_rs_swept_clean_evict ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[248])
-#define sift_rs_orphan_hints_failed ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[244])
+#define sift_rs_cf2_vm_redo ((void (*)(XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[231])
+#define sift_rs_cf2_vm_desc ((void (*)(StringInfo buf, XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[230])
+#define sift_rs_swept_clean_oldest ((uint64 (*)(void)) sift_vtbl_f2_storage_host_pg[248])
+#define sift_rs_swept_clean_evict ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[247])
+#define sift_rs_orphan_hints_failed ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[243])
 #ifdef SIFT_TESTING
 #define sift_rs_cf2_test_sql ((SiftStatus (*)(uint32 which, Oid relid, int64 arg1, int64 *out_val, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg_testing[7])
 #endif

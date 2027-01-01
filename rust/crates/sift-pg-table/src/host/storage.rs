@@ -113,12 +113,9 @@ rs_unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> Result<u64, s
 rs_unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
 rs_safe fn sift_f2d_read_next_fxid() -> u64;
 rs_unsafe fn sift_granule_state_digest_col_patch(
-    cols: *mut *mut sift_f2_part::granule_state::GranuleColDigest,
-    ncols: *mut u32,
-    cap: *mut u32,
-    p: *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
+ cols: &mut Vec<sift_f2_part::granule_state::GranuleColDigest>,
+ patch: &sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
 );
-rs_unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut u64);
 c_unsafe fn sift_part_open(p_0: *mut HostRel, p_1: u32, p_2: u64, p_3: u32) -> *mut sift_pg_col::host::types::CSiftPart;
 c_unsafe fn sift_part_read_section(
     rel: *mut HostRel,
@@ -176,7 +173,7 @@ rs_unsafe fn sift_tier_pf_table_step(
 rs_unsafe fn sift_ttl_policy_of(rel: &HostRel, out: *mut CSiftTtlPolicy) -> bool;
 rs_unsafe fn sift_ttl_rearm_rocompat(rel: *mut HostRel) -> bool;
 c_unsafe fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const HostSnap) -> bool;
-c_unsafe fn sift_vis_part_inserts_settled(d: *const CPartDesc, snap_xmin: u64) -> bool;
+rs_safe fn sift_vis_part_inserts_settled(d: &CPartDesc, snap_xmin: u64) -> bool;
 c_unsafe fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64;
 rs_safe fn store_open_impl(rel: *mut HostRel) -> Result<*mut CSiftF2Store, sift_host::SiftError>;
 }

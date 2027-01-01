@@ -49,6 +49,7 @@ use crate::f2::storage::granule::vec::key_present_check_impl;
 pub use chunks::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+pub use decode::chunk_strs_own_impl;
 pub(crate) use decode::*;
 pub use exports::*;
 use sift_abi::agg::SiftStrView;
@@ -348,7 +349,7 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
     }
     Ok(total)
 }
-pub(crate) fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(), SiftError> {
+pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(), SiftError> {
     let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
     let Some(rf) = gv.chunk_ref(idx as usize) else {
         return Err(corrupt_err(format!("sift: chunk {idx} is out of range")));

@@ -226,6 +226,7 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartWriter<'_>) ->
             let mut has_row_pack = false;
             let mut skipsec = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             if let Some(input) = batch {
+                let starts = unsafe { opt_slice(w.gstart, w.ng as usize + 1) };
                 let mut explicit_skip = false;
                 let sdecl = input.skip_decl;
                 if !sdecl.is_null() {
@@ -237,17 +238,14 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartWriter<'_>) ->
                     }
                 }
                 if w.tier >= SIFT_TIER_WARM_L1 || (w.level > 0 && explicit_skip) {
-                    let mut ok = false;
-                    unsafe {
+                    let ok = unsafe {
                         crate::f2::storage::part::skip_build::sift_rs_skip_build(
-                            rows.cast(),
-                            w.gstart,
-                            w.ng,
-                            w.dicts.cast(),
-                            w.promos,
+                            &*rows.cast(),
+                            starts,
+                            opt_slice(w.dicts.cast(), w.nc as usize),
+                            opt_slice(w.promos, w.nc as usize),
                             Some(&aux),
                             &mut skipsec,
-                            &mut ok,
                         )
                     }?;
                     if ok {
@@ -261,15 +259,12 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartWriter<'_>) ->
                 }
                 if w.level > 0 {
                     let mut dir = sift_pg_col::common::init_strinfo()?;
-                    let mut built = false;
                     unsafe {
-                        crate::storage::part::point_dir::sift_rs_point_dir_build(
-                            rows,
-                            w.gstart,
-                            w.ng,
+                        let built = crate::storage::part::point_dir::sift_rs_point_dir_build(
+                            &*rows.cast(),
+                            starts,
                             w.gdata.len,
-                            (&raw mut dir).cast(),
-                            &mut built,
+                            &mut dir,
                         )?;
                         if built {
                             add_sec(&mut secs, &mut nsec, SEC_POINT, dir.data.cast(), dir.len as u64);

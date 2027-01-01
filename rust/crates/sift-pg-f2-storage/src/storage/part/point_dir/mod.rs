@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftRows};
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{
@@ -16,7 +16,6 @@ use sift_f2_part::point_dir::{
     SIFT_POINT_MAX_VALUES, SIFT_POINT_MIN_ROWS, SIFT_POINT_NO_LEAF, SIFT_POINT_ROW_BITS, SIFT_POINT_VERSION,
     point_bucket, point_column_buckets, point_hash_bytes, point_hash_combine, point_hash_i64,
 };
-use sift_pg_base::pg::frame::global as pg_global;
 const POINT_POOL: usize = 6;
 use crate::f2::consts::{SEC_POINT, SIFT_POINT_SAMPLE};
 use crate::f2::storage::abi::consts::{SIFT_PK_INT64, SIFT_PK_TEXT, SIFT_PK_UUID16, SIFT_POINT_ROWS_MAX};
@@ -187,14 +186,6 @@ fn append_bytes_strinfo(
     // SAFETY: the reference is to an initialized buffer.
     unsafe { string_info::append(ptr::from_mut(out).cast(), data) }
 }
-pub unsafe fn sift_point_col_put(p_0: *const u64, p_1: *const u32, p_2: u32, p_3: *mut c_void, p_4: *mut CPointCol) {
-    unsafe {
-        let n = p_2 as usize;
-        let hslice = if n == 0 { &[] } else { sift_pg_base::guard::opt_slice(p_0, n) };
-        let rslice = if n == 0 { &[] } else { sift_pg_base::guard::opt_slice(p_1, n) };
-        pg_global::result(|| sift_rs_point_col_put(hslice, rslice, &mut *p_3.cast(), &mut *p_4));
-    }
-}
 pub fn sift_rs_point_col_put(
     hashes: &[u64],
     refs: &[u32],
@@ -234,19 +225,16 @@ pub fn sift_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_in
         && (out_len as u64).saturating_add(spent).saturating_add(cost) <= max_sec
 }
 pub unsafe fn sift_rs_point_dir_build(
-    rows: *const c_void,
-    gstart: *const c_int,
-    ng: c_int,
+    rr: &CSiftRows,
+    gs: &[c_int],
     part_bytes: u64,
-    out: *mut c_void,
-    built_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    out: &mut crate::f2::storage::abi::granule::CStringInfoData,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *built_out = false;
-        let rr = &*rows.cast::<CSiftRows>();
+        let ng = gs.len().saturating_sub(1);
         let (nrows, ncols) = (rr.nrows, rr.ncols as usize);
-        if nrows < (SIFT_POINT_MIN_ROWS as i32) || ng <= 0 || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS)) {
-            return Ok(());
+        if nrows < (SIFT_POINT_MIN_ROWS as i32) || ng == 0 || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS)) {
+            return Ok(false);
         }
         let view = PointRowsView::from_rows(rr);
         let cap = 4 * SIFT_POINT_MAX_COLS;
@@ -308,7 +296,7 @@ pub unsafe fn sift_rs_point_dir_build(
         let mut kept = Vec::with_capacity(SIFT_POINT_MAX_COLS);
         let mut nnz = Vec::with_capacity(SIFT_POINT_MAX_COLS);
         let mut spent = core::mem::size_of::<CPointHdr>() as u64;
-        let init_len = sift_f2d_strinfo_len(out.cast());
+        let init_len = out.len;
         for k in &keys {
             if kept.len() >= max_cols.min(SIFT_POINT_MAX_COLS) {
                 break;
@@ -322,15 +310,15 @@ pub unsafe fn sift_rs_point_dir_build(
             }
         }
         if kept.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let hdr = CPointHdr { magic: SIFT_POINT_MAGIC, version: SIFT_POINT_VERSION, ncols: kept.len() as u16 };
         let hdr_bytes =
             sift_pg_base::guard::opt_slice(ptr::from_ref(&hdr).cast::<u8>(), core::mem::size_of::<CPointHdr>());
-        append_bytes_strinfo(&mut *out.cast(), hdr_bytes)?;
+        append_bytes_strinfo(out, hdr_bytes)?;
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
-        string_info::append(out.cast(), &vec![0; cols_bytes])?;
-        let gs = sift_pg_base::guard::opt_slice(gstart, (ng.max(0) as usize) + 1);
+        append_bytes_strinfo(out, &vec![0; cols_bytes])?;
+
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {
             let c0 = &view.cols[k.leaf[0]];
@@ -349,7 +337,7 @@ pub unsafe fn sift_rs_point_dir_build(
             }
             let mut raw_h = Vec::with_capacity(n);
             let mut raw_r = Vec::with_capacity(n);
-            for g in 0..(ng as usize) {
+            for g in 0..ng {
                 for r in gs[g]..gs[g + 1] {
                     if let Some(h) = view.row_hash(k, r as usize) {
                         raw_h.push(h);
@@ -357,12 +345,11 @@ pub unsafe fn sift_rs_point_dir_build(
                     }
                 }
             }
-            sift_rs_point_col_put(&raw_h, &raw_r, &mut *out.cast(), &mut cols[idx])?;
+            sift_rs_point_col_put(&raw_h, &raw_r, out, &mut cols[idx])?;
         }
-        let base = (*out.cast::<*mut u8>()).add((init_len as usize) + 8);
+        let base = out.data.cast::<u8>().add((init_len as usize) + 8);
         sift_pg_base::guard::copy_opt(cols.as_ptr().cast::<u8>(), base, cols_bytes);
-        *built_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub mod candidates;

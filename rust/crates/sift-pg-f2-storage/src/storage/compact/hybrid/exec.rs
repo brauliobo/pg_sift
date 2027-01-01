@@ -297,12 +297,12 @@ unsafe fn dicts_section(ds: &[*const CDictEnc], compress_alg: c_int, plan: &Hybr
                 for c in 0..ncols {
                     if !ds[c].is_null() {
                         let mut pol: crate::codec_policy::SiftCcPolicy = FromZeros::new_zeroed();
-                        crate::f2::storage::granule::enc::f8::sift_cc_policy_tier(&mut pol, 2, compress_alg);
+                        crate::f2::storage::granule::enc::cc_policy_tier_impl(&mut pol, 2, compress_alg);
                         let ent_struct = crate::f2::storage::granule::part::write::part_put_str_dict_impl(
                             sec_out,
                             c as i32,
-                            ds[c].cast(),
-                            (&raw const pol).cast(),
+                            &*ds[c].cast(),
+                            &*(&raw const pol).cast(),
                         )?;
                         let mut ent = [0u8; 24];
                         sift_pg_base::guard::copy_opt((&raw const ent_struct).cast::<u8>(), ent.as_mut_ptr(), 24);

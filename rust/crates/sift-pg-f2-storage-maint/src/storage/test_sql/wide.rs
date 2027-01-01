@@ -95,9 +95,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let mut residual_bytes = 0i64;
         let mut recon_ok = true;
         for_each_part_rs(rel.raw(), |e, pd| {
-            let raw_pin = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-                sift_rs_f2_scan_pin(&*rel.raw(), (&raw const *pd).cast::<CPartDesc>(), e.part_id as u32, out, eb)
-            })?;
+            let raw_pin = sift_rs_f2_scan_pin(&*rel.raw(), &*(&raw const *pd).cast::<CPartDesc>(), e.part_id as u32)?;
             let mut hc = requests::HoldPin::default();
             hc.part = raw_pin.cast();
             hc.call()?;

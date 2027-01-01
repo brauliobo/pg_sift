@@ -54,19 +54,13 @@ pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64 {
     let next = sift_f2d_read_next_fxid();
     sift_f2d_xid_fxid_at(next, xmin)
 }
-pub unsafe extern "C" fn sift_vis_part_inserts_settled(d: *const CPartDesc, snap_xmin: u64) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    let dr = unsafe { &*d };
+pub fn sift_vis_part_inserts_settled(dr: &CPartDesc, snap_xmin: u64) -> bool {
     fxid_is_valid(snap_xmin) && (dr.flags & (SIFT_PART_FLAG_ALL_VISIBLE as u16)) != 0 && older(dr.max_xid, snap_xmin)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_part_class(d: *const CPartDesc, has_pend_del: bool, snap_xmin: u64) -> c_int {
-    if has_pend_del || !unsafe { sift_vis_part_inserts_settled(d, snap_xmin) } {
+pub fn sift_vis_part_class(dr: &CPartDesc, has_pend_del: bool, snap_xmin: u64) -> c_int {
+    if has_pend_del || !sift_vis_part_inserts_settled(dr, snap_xmin) {
         return SIFT_VIS_PER_ROW;
     }
-    let dr = unsafe { &*d };
     if dr.dv_blk == INVALID_BLOCK_NUMBER {
         return SIFT_VIS_PART_CLEAN;
     }
@@ -79,19 +73,17 @@ pub unsafe extern "C" fn sift_vis_part_class(d: *const CPartDesc, has_pend_del: 
 pub fn sift_vis_granule_inserts_settled(d: &CPartDesc, g: &CGranuleDesc, snap_xmin: u64) -> bool {
     granule_inserts_settled(d, g, snap_xmin)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_granule_class(
-    d: *const CPartDesc,
-    g: *const CGranuleDesc,
+pub fn sift_vis_granule_class(
+    d: &CPartDesc,
+    g: &CGranuleDesc,
     dv_xid_max: u64,
     pend_hit: bool,
     snap_xmin: u64,
 ) -> c_int {
-    if d.is_null() || g.is_null() || pend_hit {
+    if pend_hit {
         return SIFT_VIS_PER_ROW;
     }
-    let (dr, gr) = unsafe { (&*d, &*g) };
-    if !granule_inserts_settled(dr, gr, snap_xmin) || !granule_dv_settled(dr, dv_xid_max, snap_xmin) {
+    if !granule_inserts_settled(d, g, snap_xmin) || !granule_dv_settled(d, dv_xid_max, snap_xmin) {
         SIFT_VIS_PER_ROW
     } else {
         SIFT_VIS_GRANULE_SETTLED

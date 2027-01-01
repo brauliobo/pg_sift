@@ -440,7 +440,7 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                     seen = vr2.result_code != 0;
                 }
                 if !seen && heard_xmin != 0 {
-                    if unsafe { sift_vis_part_inserts_settled(core::ptr::from_ref(d).cast(), heard_xmin) } {
+                    if sift_vis_part_inserts_settled(unsafe { &*core::ptr::from_ref(d).cast() }, heard_xmin) {
                         seen = true;
                     } else if d.min_xid == d.max_xid {
                         let xid = d.max_xid as u32;

@@ -8,9 +8,8 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed, fsst_chunk_zeroed, sift_cfstr_memo_active,
     sift_r3_arena_scoped, sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
-use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free,
-};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, raw_slice, raw_slice_mut};
+use crate::f2::storage::granule::ScopeSlice;
 use crate::f2::storage::granule::dec::{
     chunk_block_strs_own_impl, chunk_close_impl, chunk_framed, chunk_open_impl, chunk_open_str_inline_impl,
     chunk_open_str_view_impl, chunk_rank_advance_impl, chunk_row_valid,
@@ -29,31 +28,31 @@ use sift_host::SiftError;
 fn chunk_is_slab(enc: u16) -> bool {
     matches!(enc, SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW)
 }
-unsafe fn memo_keep(m: Option<&mut CStrMemo>, c: &CChunk, offs: *mut u32, bytes: *mut c_char, live: *const u64) {
+/// Keeps the decoded strings for a later predicate on the same chunk, or frees them.
+unsafe fn memo_keep(
+    m: Option<&mut CStrMemo>,
+    c: &CChunk,
+    offs: ScopeSlice<u32>,
+    bytes: ScopeSlice<u8>,
+    live: Option<ScopeSlice<u64>>,
+) {
     unsafe {
-        if let Some(mr) = m {
-            let m_ptr = ptr::from_mut(mr);
-            if (mr.n as usize) < SIFT_STR_MEMO_MAX
-                && sift_r3_memo_owns(m_ptr, offs.cast())
-                && sift_r3_memo_owns(m_ptr, bytes.cast())
-            {
-                let rec = (&*c.view).rec;
-                mr.e[mr.n as usize] = CStrMemoEnt {
-                    rec,
-                    col: c.idx - 1,
-                    _pad0: 0,
-                    offs: offs.cast_const(),
-                    bytes: bytes.cast_const(),
-                    live,
-                };
-                mr.n += 1;
-                return;
-            }
-        }
-        scope_free(offs);
-        scope_free(bytes);
-        if !live.is_null() {
-            scope_free(live.cast_mut());
+        let Some(mr) = m else { return };
+        let m_ptr = ptr::from_mut(mr);
+        if (mr.n as usize) < SIFT_STR_MEMO_MAX
+            && sift_r3_memo_owns(m_ptr, offs.as_ptr().cast_mut().cast())
+            && sift_r3_memo_owns(m_ptr, bytes.as_ptr().cast_mut().cast())
+        {
+            let rec = (&*c.view).rec;
+            mr.e[mr.n as usize] = CStrMemoEnt {
+                rec,
+                col: c.idx - 1,
+                _pad0: 0,
+                offs: offs.into_raw(),
+                bytes: bytes.into_raw().cast(),
+                live: live.map_or(ptr::null(), |live| live.into_raw().cast_const()),
+            };
+            mr.n += 1;
         }
     }
 }
@@ -132,12 +131,6 @@ enum StrSrc<'a> {
     Views(&'a [[u8; 16]], &'a [u8]),
 }
 impl<'a> StrSrc<'a> {
-    unsafe fn offsets(offs: *const u32, bytes: *const u8, n: usize) -> Self {
-        unsafe {
-            let offsets = raw_slice(offs, n + 1);
-            Self::Offsets(offsets, raw_slice(bytes, offsets[n] as usize))
-        }
-    }
     fn row(&self, k: usize) -> &[u8] {
         match self {
             Self::Offsets(offs, bytes) => &bytes[offs[k] as usize..offs[k + 1] as usize],
@@ -250,42 +243,21 @@ unsafe fn fsst_live(
     unsafe {
         let nn = c.nnonnull as u32;
         let words = (nn as usize).div_ceil(64);
-        let outoff = scope_alloc_t::<u32>(nn as usize + 1, false)?;
-        let kept = match scope_alloc_t::<u64>(words.max(1), false) {
-            Ok(p) => p,
-            Err(e) => {
-                scope_free(outoff);
-                return Err(e);
-            }
-        };
-        let cap = {
-            if words > 0 {
-                sift_pg_base::guard::copy_opt(live.as_ptr(), kept, words);
-            }
-            let clen_s = raw_slice(f.clen, nn as usize);
-            fsst_live_decode_cap(live, clen_s, f.raw_bytes as u64, SIFT_FSST_SLACK)
-        };
+        let mut offsets = ScopeSlice::<u32>::zeroed(nn as usize + 1)?;
+        let mut kept = ScopeSlice::<u64>::zeroed(words.max(1))?;
+        kept[..words].copy_from_slice(&live[..words]);
+        let cap = fsst_live_decode_cap(live, raw_slice(f.clen, nn as usize), f.raw_bytes as u64, SIFT_FSST_SLACK);
         if cap > MAX_ALLOC_SIZE as u64 {
-            scope_free(outoff);
-            scope_free(kept);
             return Err(corrupt_err(format!("sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes")));
         }
-        let out = match scope_alloc(cap as usize, false) {
-            Ok(p) => p.cast::<u8>(),
-            Err(e) => {
-                scope_free(outoff);
-                scope_free(kept);
-                return Err(e);
-            }
-        };
+        let mut out = ScopeSlice::<u8>::zeroed(cap as usize)?;
         dense.fill(0);
-        let offsets = raw_slice_mut(outoff.cast::<MaybeUninit<u32>>(), nn as usize + 1);
         let (mut at, mut next) = (0u64, 0u32);
         let res: Result<(), SiftError> = (|| {
             for (w, mut bits) in live.iter().copied().enumerate() {
                 while bits != 0 {
                     let k = ((w as u32) << 6) + bits.trailing_zeros();
-                    offsets[next as usize..=k as usize].fill(MaybeUninit::new(at as u32));
+                    offsets[next as usize..=k as usize].fill(at as u32);
                     next = k + 1;
                     let mut decoded = [0u32; 2];
                     let ok = sift_fsst_decode_strs(
@@ -293,30 +265,25 @@ unsafe fn fsst_live(
                         f.coded,
                         f.off.add(k as usize),
                         1,
-                        out.add(at as usize),
+                        out.as_mut_ptr().add(at as usize),
                         cap - at,
                         decoded.as_mut_ptr(),
                     );
                     if !ok {
                         return Err(corrupt_err("sift: a coded string does not decode"));
                     }
-                    if row_hit(o, raw_slice(out.add(at as usize), decoded[1] as usize))? {
+                    if row_hit(o, &out[at as usize..][..decoded[1] as usize])? {
                         dense[w] |= 1u64 << (k & 63);
                     }
                     at += decoded[1] as u64;
                     bits &= bits - 1;
                 }
             }
-            offsets[next as usize..].fill(MaybeUninit::new(at as u32));
+            offsets[next as usize..].fill(at as u32);
             Ok(())
         })();
-        if let Err(e) = res {
-            scope_free(outoff);
-            scope_free(kept);
-            scope_free(out);
-            return Err(e);
-        }
-        memo_keep(m, c, outoff, out.cast::<c_char>(), kept.cast_const());
+        res?;
+        memo_keep(m, c, offsets, out, Some(kept));
         Ok(())
     }
 }
@@ -330,9 +297,7 @@ unsafe fn fsst_bits(
     unsafe {
         let nn = c.nnonnull as u32;
         let mut f = fsst_chunk_zeroed();
-        let mut ok = false;
-        sift_pg_base::host_result!(sift_rs_fsst_chunk_open(c, &mut f, &mut ok))?;
-        if !ok {
+        if !sift_rs_fsst_chunk_open(c, &mut f)? {
             return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
         let res: Result<(), SiftError> = (|| {
@@ -347,28 +312,14 @@ unsafe fn fsst_bits(
                         "sift: the strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
                     )));
                 }
-                let outoff = scope_alloc_t::<u32>(nn as usize + 1, false)?;
-                let out = match scope_alloc(cap as usize, false) {
-                    Ok(p) => p.cast::<u8>(),
-                    Err(e) => {
-                        scope_free(outoff);
-                        return Err(e);
-                    }
-                };
-                let dec_ok = sift_fsst_decode_strs(f.t.cast(), f.coded, f.off, nn, out, cap, outoff);
-                if !dec_ok {
-                    scope_free(outoff);
-                    scope_free(out);
+                let mut offsets = ScopeSlice::<u32>::zeroed(nn as usize + 1)?;
+                let mut out = ScopeSlice::<u8>::zeroed(cap as usize)?;
+                let offs = offsets.as_mut_ptr();
+                if !sift_fsst_decode_strs(f.t.cast(), f.coded, f.off, nn, out.as_mut_ptr(), cap, offs) {
                     return Err(corrupt_err("sift: a coded string does not decode"));
                 }
-                let src = StrSrc::offsets(outoff, out, nn as usize);
-                let sb_res = src_bits(o, &src, nn, None, dense);
-                if let Err(e) = sb_res {
-                    scope_free(outoff);
-                    scope_free(out);
-                    return Err(e);
-                }
-                memo_keep(m, c, outoff, out.cast::<c_char>(), ptr::null());
+                src_bits(o, &StrSrc::Offsets(&offsets, &out), nn, None, dense)?;
+                memo_keep(m, c, offsets, out, None);
                 Ok(())
             }
         })();
@@ -384,11 +335,9 @@ unsafe fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense
             output.fill(0);
             if input.iter().any(|&word| word != 0) {
                 let (offs, bytes, cnt) = sift_rs_frame_strs(frames, frame as u32)?;
-                let src = StrSrc::offsets(offs, bytes.cast(), cnt as usize);
-                let r = src_bits(o, &src, cnt as u32, Some(input), output);
-                scope_free(offs);
-                scope_free(bytes);
-                r?;
+                let offs = ScopeSlice::adopt(offs, cnt as usize + 1)?;
+                let bytes = ScopeSlice::adopt(bytes.cast::<u8>(), offs[cnt as usize] as usize)?;
+                src_bits(o, &StrSrc::Offsets(&offs, &bytes), cnt as u32, Some(input), output)?;
             }
         }
         Ok(())
@@ -451,17 +400,9 @@ pub(crate) unsafe fn cfstr_bits_live_in_impl(
                 {
                     framed_live(&mut o, Frames::open(c), mask, dense)?;
                 } else {
-                    let mut offs = ptr::null_mut();
-                    let mut bytes = ptr::null_mut();
-                    chunk_block_strs_own_impl(c, &mut offs, &mut bytes)?;
-                    let src = StrSrc::offsets(offs, bytes.cast(), nn as usize);
-                    let r = src_bits(&mut o, &src, nn, live, dense);
-                    if let Err(e) = r {
-                        scope_free(offs);
-                        scope_free(bytes);
-                        return Err(e);
-                    }
-                    memo_keep(m, c, offs, bytes, ptr::null());
+                    let (offs, bytes) = chunk_block_strs_own_impl(c)?;
+                    src_bits(&mut o, &StrSrc::Offsets(&offs, &bytes), nn, live, dense)?;
+                    memo_keep(m, c, offs, bytes, None);
                 }
             }
             _ => {

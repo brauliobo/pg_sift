@@ -1,4 +1,3 @@
-use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_col_am::am_orch::{
     bpchar_pad_spaces, classify_parent_resolve_err, expand_key_order_offsets, rekey_hash_matches_any, sqlstate_for_tag,
@@ -21,7 +20,7 @@ pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
     key_out: *mut c_int,
 ) {
     unsafe {
-        let sl = opt_slice(ko_names, n.max(0) as usize);
+        let sl = sift_pg_base::view::slice_i32(ko_names, n);
         let (lead, last, grp, key) = expand_key_order_offsets(sl, autochosen);
         if let Some(o) = lead_out.as_mut() {
             *o = lead;

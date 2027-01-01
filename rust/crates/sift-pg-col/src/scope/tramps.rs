@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_scope_journals_validate() {
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColDef, n: c_int) -> c_int {
     unsafe {
         pg_result_out(ptr::null_mut(), -1, |o| {
-            *o = super::decl::time_leaf(crate::guard::opt_slice(d.cast(), n.max(0) as usize));
+            *o = super::decl::time_leaf(sift_pg_base::view::slice_i32(d.cast(), n));
             Ok(())
         })
     }

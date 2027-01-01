@@ -19,7 +19,7 @@ use crate::f2::storage::preagg::v2_add::sift_preagg_v2_finish;
 use crate::f2::storage::root::trampolines::sift_skip_build;
 use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_encode_col_dcodes;
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_encode;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -28,29 +28,7 @@ pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
-/// C-ABI mirror of `SiftGranuleIn` (`src/col/granule/granule.h`, 96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CSiftGranuleIn {
-    nrows: c_int,
-    ncols: c_int,
-    tid: *const u64,
-    cols: *const CColIn,
-    min_xid: u64,
-    max_xid: u64,
-    row_base: u64,
-    all_frozen: bool,
-    _pad0: [u8; 3],
-    compress_alg: c_int,
-    tier: c_int,
-    _pad1: u32,
-    dicts: *const *const c_void,
-    part_fsst: *const *const c_void,
-    part_cdict: *const *mut sift_abi::handles::ZstdCDict,
-    framed: bool,
-    framed_large: bool,
-    _pad2: [u8; 6],
-}
+use sift_pg_col::host::types::CGranuleIn;
 /// C-ABI mirror of `SiftPreaggBudget` (`src/col/f2/preagg/v2.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -73,7 +51,7 @@ struct CSiftAuxBudget {
     level: c_int,
     _pad: u32,
 }
-const _: () = assert!(size_of::<CSiftGranuleIn>() == 96);
+const _: () = assert!(size_of::<CGranuleIn>() == 96);
 const _: () = assert!(size_of::<CSiftPreaggBudget>() == 64);
 const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
 use crate::host::sift_granule_encode_buf;
@@ -195,7 +173,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(h.rel.as_ptr()))?)
         });
         let codecs = h.dp.codecs;
-        let gi = CSiftGranuleIn {
+        let gi = CGranuleIn {
             nrows: cnt,
             ncols: nc,
             tid: rows.tid.add(from as usize),
@@ -210,7 +188,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             _pad1: 0,
             dicts: h.dp.encoders().as_ptr().cast(),
             part_fsst: if codecs.is_null() { ptr::null() } else { (*codecs).fsst.cast() },
-            part_cdict: if codecs.is_null() { ptr::null() } else { (*codecs).cdict },
+            part_cdict: if codecs.is_null() { ptr::null() } else { (*codecs).cdict.cast() },
             framed: rows.ncol_ids > 0,
             framed_large: rows.ncol_ids == 0 && format_24 && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
@@ -219,7 +197,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             ogr.out_col_digests = sift_col_digest_cols(h.rel, gcols.cast(), nc, cnt).cast();
         }
         let mut gbuf: CPartBuf = FromZeros::new_zeroed();
-        ogr.gd = sift_granule_encode_buf((&raw mut gbuf).cast(), (&raw const gi).cast());
+        ogr.gd = sift_granule_encode_buf(&mut gbuf, &gi);
         if xinfo.single_xact {
             ogr.gd.flags |= SIFT_GDESC_SINGLE_XACT;
             ogr.gd.single_cmin = xinfo.single_cmin;

@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
     CSecDirEntry, CVariantExcSummary,
 };
 use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
-use crate::f2::storage::common::pg_rs_call_out;
+
 use crate::f2::storage::part::pin_scan::{
     sift_rs_f2_exc_blocks_part_pred, sift_rs_f2_exc_has_wide_blob, sift_rs_f2_pin_daymask, sift_rs_f2_pin_exc,
     sift_rs_f2_pin_point, sift_rs_f2_pin_range_zone, sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
@@ -51,8 +51,9 @@ pub unsafe fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: &mut CPartDesc,
 }
 pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc, part_id: u32) -> *mut SiftF2PartPin {
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_f2_scan_pin(&*rel, d, part_id, core::ptr::from_mut(out).cast(), eb)
+        pg_result_out(rel, ptr::null_mut(), |out| {
+            *out = sift_rs_f2_scan_pin(&*rel, &*d, part_id)?;
+            Ok(())
         })
     }
 }
@@ -197,16 +198,17 @@ pub unsafe extern "C" fn sift_skip_build(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            sift_rs_skip_build(
-                rows.cast(),
-                gstart,
-                ng,
-                dicts.cast(),
-                promos.cast(),
-                aux.cast::<crate::f2::storage::meta::aux_budget::SiftAuxBudget>().as_ref(),
-                out_buf,
-                out,
-            )
+            let Some(rows) = rows.cast::<crate::storage::abi::structs::CSiftRows>().as_ref() else { return Ok(()) };
+            let ncols = rows.ncols as usize;
+            *out = sift_rs_skip_build(
+                rows,
+                sift_pg_base::guard::opt_slice(gstart, ng.max(0) as usize + 1),
+                sift_pg_base::guard::opt_slice(dicts.cast(), ncols),
+                sift_pg_base::guard::opt_slice(promos.cast(), ncols),
+                aux.cast::<crate::storage::meta::aux_budget::SiftAuxBudget>().as_ref(),
+                &mut *out_buf,
+            )?;
+            Ok(())
         })
     }
 }
@@ -234,7 +236,20 @@ pub unsafe extern "C" fn sift_skip_query(
 ) -> *mut CSkipQuery {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_skip_query(r.cast(), def.cast(), p, dict.cast(), ps.cast(), out)
+            let (Some(reader), Some(def), Some(pred)) =
+                (r.as_ref(), def.cast::<sift_pg_base::abi::sift_types::SiftColDef>().as_ref(), p.as_ref())
+            else {
+                return Ok(());
+            };
+            *out = sift_rs_skip_query(
+                reader,
+                def,
+                pred,
+                dict.cast::<crate::storage::abi::base::CDictPredCache>().as_ref(),
+                ps.as_ref(),
+            )?
+            .map_or(ptr::null_mut(), |q| q.into_raw());
+            Ok(())
         })
     }
 }

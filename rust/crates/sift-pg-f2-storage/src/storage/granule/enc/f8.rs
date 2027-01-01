@@ -1,5 +1,5 @@
 use super::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_granule::enc::{F8Pick, choose_f8_picks};
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
@@ -160,7 +160,7 @@ pub(super) fn put_f8(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    let vals = unsafe { super::pack_nonnull_col(col.f, col.isnull, n, nn)? };
+    let vals = unsafe { super::pack_nonnull_col(opt_slice(col.f, n as usize), opt_slice(col.isnull, n as usize), nn)? };
     let is_f4 = col.hint == SIFT_CHINT_F4;
     let plan = if vals.len() >= 8 {
         f8_select_plan(&vals, opt, is_f4)
@@ -324,7 +324,7 @@ pub(crate) unsafe fn chunk_put_unwrapped_impl(
     }
     Ok(())
 }
-pub(crate) fn chunk_put_impl(
+pub fn chunk_put_impl(
     body: &mut CStringInfoData,
     col: &CColIn,
     n: c_int,
@@ -344,29 +344,10 @@ pub(crate) fn chunk_put_impl(
     r
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_policy_tier(pol: *mut SiftCcPolicy, tier: c_int, alg: c_int) {
-    cc_policy_tier_impl(unsafe { &mut *pol }, tier, alg);
-}
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_key_row_present(isnull: bool, tag: u8) -> bool {
     !isnull || (tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE)
 }
-pub unsafe fn sift_r3_put_cc_ints(
-    s: *mut CStringInfoData,
-    vals: *const i64,
-    n: c_int,
-    opt: *const CChunkOpts,
-    out_enc: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let e = put_cc_ints_impl(&mut *s, opt_slice(vals, n.max(0) as usize), &*opt)?;
-            *out_enc = e;
-            Ok(())
-        })
-    }
-}
+
 pub(crate) fn sift_r3_chunk_put_int(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -376,13 +357,4 @@ pub(crate) fn sift_r3_chunk_put_int(
     opt: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
     chunk_put_int_impl(s, col, n, nn, rf, opt)
-}
-pub unsafe fn sift_r3_chunk_put(
-    body: *mut CStringInfoData,
-    col: *const CColIn,
-    n: c_int,
-    rf: *mut CChunkRef,
-    opt: *const CChunkOpts,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { chunk_put_impl(&mut *body, &*col, n, &mut *rf, &*opt) }
 }

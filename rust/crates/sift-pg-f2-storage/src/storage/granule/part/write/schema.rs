@@ -190,23 +190,25 @@ pub unsafe fn sift_r3_part_write_rows(
             *writer.gstart.add(ng as usize) = n;
             let summarize = level > 0 && !(input.defer_preagg && ng < 16);
             if tier >= SIFT_TIER_WARM_L1 {
-                let dicts = part_dict_encs(input)?;
+                let mut owned = part_dict_encs(input)?;
+                let dicts = owned.as_deref_mut().unwrap_or_default();
                 let count = input.ncols.max(0) as usize;
-                let (promos, npromo) = part_promos(input, opt_slice_mut(dicts, count))?;
+                let (promos, npromo) = part_promos(input, dicts)?;
                 let codecs = crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train(
                     input,
                     tier,
-                    opt_slice(dicts.cast(), count),
+                    opt_slice(dicts.as_ptr().cast(), dicts.len()),
                     opt_slice(promos, count),
                     input.adopt_dicts.cast::<CPartDicts>().as_ref(),
                 )?;
-                writer.dicts = dicts.cast();
+
                 writer.promos = promos;
                 writer.npromo = npromo;
                 writer.codecs = codecs;
-                if !dicts.is_null() || (&*codecs).nentries > 0 {
-                    put_dicts(input, tier, opt_slice(dicts, count), &*codecs, &mut writer.dictsec)?;
+                if !dicts.is_empty() || (&*codecs).nentries > 0 {
+                    put_dicts(input, tier, dicts, &*codecs, &mut writer.dictsec)?;
                 }
+                writer.dicts = owned.map_or(ptr::null_mut(), |d| d.into_raw().cast());
             }
             if summarize && writer.single_memory.is_null() {
                 let mut dl = ptr::null_mut();

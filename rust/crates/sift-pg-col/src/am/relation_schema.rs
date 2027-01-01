@@ -173,7 +173,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         }
         r.schema = schema;
         let names: *mut *mut c_char = crate::common::palloc_array(n as usize, false)?;
-        for (i, d) in sift_pg_base::guard::opt_slice(defs, n.max(0) as usize).iter().enumerate() {
+        for (i, d) in sift_pg_base::view::slice_i32(defs, n).iter().enumerate() {
             let src = if let Some(path) = d.path().filter(|p| !p.is_empty()) {
                 path
             } else {

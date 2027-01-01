@@ -316,12 +316,7 @@ pub(crate) unsafe fn gc_f_inflate_try(
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 f8 = ptr_f.cast();
-                sift_rs_granule_frame_f8(
-                    &gb.view,
-                    col as i32,
-                    fr,
-                    sift_pg_base::guard::opt_slice_mut(ptr_f.cast(), SIFT_FRAME_ROWS),
-                )?;
+                sift_rs_granule_frame_f8(&gb.view, col as i32, fr, &mut *ptr_f.cast::<[f64; SIFT_FRAME_ROWS]>())?;
                 entry_bytes = 96 + SIFT_FRAME_ROWS * 8;
             } else {
                 let (o, b, nstr_i) = sift_rs_granule_frame_str(&gb.view, col as i32, fr)?;
@@ -370,7 +365,7 @@ pub(crate) unsafe fn gc_f_install_unkept_try(slot: HostFSlot) -> Result<HostFSlo
 pub(crate) unsafe fn gc_f_copy_keep_try(cx: McxtRef<'_>, slot: HostFSlot) -> Result<HostFSlot, SiftError> {
     unsafe {
         if !slot.f8.is_null() {
-            let f8 = cx.alloc_slice(sift_pg_base::guard::opt_slice(slot.f8, SIFT_FRAME_ROWS))?.as_mut_ptr();
+            let f8 = cx.alloc_slice(&*slot.f8.cast::<[f64; SIFT_FRAME_ROWS]>())?.as_mut_ptr();
             return Ok(HostFSlot { f8, ..slot });
         }
         let count = slot.nstr as usize;

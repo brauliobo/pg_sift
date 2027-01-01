@@ -192,7 +192,7 @@ pub unsafe fn ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u6
 
 /// Whether the snapshot of `vet` sees every row of `part`, as told by the part alone.
 pub fn part_settled(vet: &CSiftAggVet, part: Option<&CSiftPartDesc>) -> bool {
-    part.is_some_and(|part| unsafe { sift_vis_part_inserts_settled(ptr::from_ref(part).cast(), vet.heard_xmin) })
+    part.is_some_and(|part| sift_vis_part_inserts_settled(unsafe { &*ptr::from_ref(part).cast() }, vet.heard_xmin))
 }
 
 /// The page of the visibility map that [`vet_row`] read last.

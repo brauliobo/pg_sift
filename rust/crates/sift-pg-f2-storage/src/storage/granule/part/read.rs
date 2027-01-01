@@ -55,7 +55,7 @@ impl<'a> Dicts<'a> {
         // SAFETY: as in `entries`.
         unsafe { self.raw.d.add(i) }
     }
-    pub(super) fn get(&self, i: usize) -> CPartDict {
+    pub(crate) fn get(&self, i: usize) -> CPartDict {
         // SAFETY: the slot was filled by `part_dicts`; no reference to it exists.
         unsafe { self.slot(i).read() }
     }

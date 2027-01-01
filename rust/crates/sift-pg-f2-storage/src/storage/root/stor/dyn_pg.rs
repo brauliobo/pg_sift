@@ -315,10 +315,9 @@ impl<'a> DynColumns<'a> {
         row: usize,
         read: impl FnOnce(&[u8]) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
-        let (mut reader, mut len, mut bytes) = (CExcReader::default(), 0, ptr::null());
-        let found =
-            unsafe { sift_rs_granule_exc_payload_in(&self.view, col, row as c_int, &mut reader, &mut len, &mut bytes) };
-        let read = found.and_then(|()| read(unsafe { opt_slice(bytes.cast(), len as usize) }));
+        let mut reader = CExcReader::default();
+        let found = unsafe { sift_rs_granule_exc_payload_in(&self.view, col, row as c_int, &mut reader) };
+        let read = found.and_then(|bytes| read(bytes.unwrap_or_default()));
         unsafe { sift_exc_reader_close(&mut reader) };
         read
     }

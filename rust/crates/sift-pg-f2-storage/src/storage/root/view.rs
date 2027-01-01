@@ -145,15 +145,14 @@ unsafe fn strs_view(
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_pg_col::gran::tramps::gran_result_out(None, false, |out| {
-                crate::storage::granule::codes::sift_rs_granule_str_codes_cap(
-                    v,
+                *out = crate::storage::granule::codes::sift_rs_granule_str_codes_cap(
+                    &*v,
                     c,
-                    dc,
-                    cap as u32,
-                    nl.as_mut_ptr(),
-                    d.cast(),
-                    out,
-                )
+                    opt_slice_mut(dc, cap),
+                    nl,
+                    &mut *d.cast(),
+                )?;
+                Ok(())
             }) {
                 opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
                 cv.dcode = dc.cast_const();

@@ -60,7 +60,6 @@ typedef struct SiftPlanStream SiftPlanStream;
 typedef void (*SiftPlanVisit) (void *, SiftPlanStream *, const SiftPartitionEntry *, const SiftPartTailView *, uint64, const SiftPartDesc *);
 extern Size sift_f2_plan_window(void);
 extern Size sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg);
-#define sift_f2_store_morsel_stream ((void (*)(struct SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg)) sift_vtbl_f2_storage_host_pg[119])
 #define sift_f2_schema_hash_forget ((void (*)(Relation index)) sift_vtbl_f2_storage_host_pg[114])
 typedef struct SiftAuxPart
 {
@@ -105,7 +104,7 @@ typedef struct SiftHotWalk
 } SiftHotWalk;
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
-#define sift_heap_probe_ended ((bool (*)(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)) sift_vtbl_f2_storage_host_pg[171])
+#define sift_heap_probe_ended ((bool (*)(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)) sift_vtbl_f2_storage_host_pg[170])
 extern uint32 sift_f2_spec_key_sig(const SiftPartSpec *spec);
 extern uint64 sift_f2_key_trusted_gen(Relation rel, uint32 sig);
 #define sift_f2_decode_view ((ColView (*)(const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows)) sift_vtbl_f2_storage_host_pg[68])
@@ -139,7 +138,7 @@ struct SiftPinSlot
 	char	   *slab;
 	Size		slab_cap;
 };
-#define sift_pin_win_take ((bool (*)(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap)) sift_vtbl_f2_storage_host_pg[202])
+#define sift_pin_win_take ((bool (*)(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap)) sift_vtbl_f2_storage_host_pg[201])
 extern SiftPinWin *sift_pin_win_json(Relation rel, Snapshot snap, const int *leaves, int nleaves, const SiftColDef *defs, SiftPinPartOk part_ok, void *part_arg);
 typedef void (*SiftPinReplay) (void *arg, const void *host, SiftF2PartPin *pin, uint32 granule);
 typedef struct SiftPlanScopeMap
@@ -334,14 +333,14 @@ typedef struct SiftDropResult
 struct SiftF2Store;
 struct SiftF2PartPin;
 struct SiftExtVec;
-#define sift_part_wide_extents ((void (*)(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v)) sift_vtbl_f2_storage_host_pg[195])
+#define sift_part_wide_extents ((void (*)(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v)) sift_vtbl_f2_storage_host_pg[194])
 #include "access/transam.h"
 #include "storage/itemptr.h"
 #include "access/tableam.h"
 #include "nodes/execnodes.h"
 #include "utils/tuplesort.h"
 #include "utils/memutils.h"
-#define sift_f2_unique_insert ((bool (*)(Relation index, Relation heap, Datum *values, bool *isnull, ItemPointer heap_tid, IndexUniqueCheck check, IndexInfo *info)) sift_vtbl_f2_storage_host_pg[133])
+#define sift_f2_unique_insert ((bool (*)(Relation index, Relation heap, Datum *values, bool *isnull, ItemPointer heap_tid, IndexUniqueCheck check, IndexInfo *info)) sift_vtbl_f2_storage_host_pg[132])
 typedef struct SiftUniqFilterBuild SiftUniqFilterBuild;
 #include "col/col.h"
 #include "miscadmin.h"

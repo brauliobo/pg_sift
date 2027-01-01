@@ -228,18 +228,12 @@ fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int, n: usize) -> Result<&[
     unsafe {
         if !cur.prepared {
             want_enc(&cur.chunk, cur.chunk.enc == SIFT_CENC_DICT_CODE)?;
-            let (mut codes, mut codes_len) = (ptr::null(), 0u32);
-            chunk_dict_impl(&cur.chunk, &mut cur.dict, &mut codes, &mut codes_len)?;
+            let codes = chunk_dict_impl(&cur.chunk, &mut cur.dict)?;
             cur.dict_ready = true;
             if cur.chunk.nnonnull > 0 {
                 let cap = cc_cap32(cur.chunk.nnonnull as u32);
                 cur.dict_codes = scope_alloc_t::<u32>(cap, false)?;
-                sift_rs_cc_blob_u32(
-                    opt_slice(codes.cast::<u8>(), codes_len as usize),
-                    cur.chunk.nnonnull as u32,
-                    cur.dict.n,
-                    opt_slice_mut(cur.dict_codes, cap),
-                )?;
+                sift_rs_cc_blob_u32(codes, cur.chunk.nnonnull as u32, cur.dict.n, opt_slice_mut(cur.dict_codes, cap))?;
             }
             cur.prepared = true;
         }

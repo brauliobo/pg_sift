@@ -217,11 +217,6 @@ sift_ios_wide_note_disk(uint64 bytes)
 	UNREACHED("sift_ios_wide_note_disk");
 }
 
-void
-sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst)
-{
-	UNREACHED("sift_wide_read_bytes");
-}
 
 SiftWidePart *
 sift_wide_open(Relation rel, const SiftPart *part)

@@ -129,28 +129,19 @@ pub(crate) fn cc_encode_to_sb(
 pub(crate) fn sb_zeroed() -> CStringInfoData {
     CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 }
 }
-pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
-    src: *const T,
-    isnull: *const bool,
-    n: c_int,
-    nn: c_int,
-) -> Result<Vec<T>, SiftError> {
-    unsafe {
-        let cap = nn.max(0) as usize;
-        let mut vals = Vec::with_capacity(cap);
-        let nulls = opt_slice(isnull, n as usize);
-        for (i, &value) in opt_slice(src, n as usize).iter().enumerate() {
-            if nulls.is_empty() || !nulls[i] {
-                if vals.len() >= cap {
-                    return Err(invalid_err("a column holds as many values as the rows it says have one"));
-                }
-                vals.push(value);
-            }
+fn pack_nonnull_col<T: Copy>(src: &[T], nulls: &[bool], nn: c_int) -> Result<Vec<T>, SiftError> {
+    let mut vals = Vec::with_capacity(nn.max(0) as usize);
+    for (i, &value) in src.iter().enumerate() {
+        if nulls.is_empty() || !nulls[i] {
+            vals.push(value);
         }
-        Ok(vals)
     }
+    if vals.len() != nn as usize {
+        return Err(invalid_err("a column holds as many values as the rows it says have one"));
+    }
+    Ok(vals)
 }
-pub(crate) fn put_cc_ints_impl(s: &mut CStringInfoData, vals: &[i64], opt: &CChunkOpts) -> Result<c_int, SiftError> {
+pub fn put_cc_ints_impl(s: &mut CStringInfoData, vals: &[i64], opt: &CChunkOpts) -> Result<c_int, SiftError> {
     let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
     cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
     let mut info = CCcInfo::default();
@@ -324,7 +315,7 @@ pub(crate) fn chunk_put_int_impl(
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vals = pack_nonnull_col(col.i, col.isnull, n, nn)?;
+        let vals = pack_nonnull_col(opt_slice(col.i, n as usize), opt_slice(col.isnull, n as usize), nn)?;
         let (mut min_v, mut max_v) = (vals[0], vals[0]);
         for &v in &vals[1..] {
             min_v = min_v.min(v);

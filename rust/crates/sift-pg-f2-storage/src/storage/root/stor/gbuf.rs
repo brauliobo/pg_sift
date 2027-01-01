@@ -601,11 +601,11 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
 ) -> *mut SiftF2GranuleBuf {
     unsafe {
         let gb = pg_rs_call_result(rel.as_ref(), ptr::null_mut(), || {
-            gbuf_make_inner(&*rel, None, &*pin, g, parent.as_ref(), true, false)
-        });
-        let tid_chunk = SIFT_COL_TID_IDX;
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_lazy_granule_load(&*rel, &mut *(*gb).lazy, &[tid_chunk]).map(drop)
+            let rel = sift_pg_base::view::require_ref(rel, "relation")?;
+            let pin = sift_pg_base::view::require_ref(pin, "part pin")?;
+            let gb = gbuf_make_inner(rel, None, pin, g, parent.as_ref(), true, false)?;
+            sift_r3_lazy_granule_load(rel, &mut *(*gb).lazy, &[SIFT_COL_TID_IDX])?;
+            Ok(gb)
         });
         let _ = sift_f2_gbuf_tids(gb.cast());
         gb.cast()

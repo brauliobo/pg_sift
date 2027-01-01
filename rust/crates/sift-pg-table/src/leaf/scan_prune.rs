@@ -176,29 +176,27 @@ pub(crate) unsafe fn pr_granule_try(
     if gm.is_some_and(|gm| (gm.attnum_bloom & pm.attnum_bloom) != 0) {
         return Ok(false);
     }
+    let np = pm.npreds.max(0) as usize;
+    let preds;
     if unsafe {
-        let np = pm.npreds.max(0) as usize;
-        let preds = sift_pg_base::guard::opt_slice(pm.preds.cast(), np);
+        preds = sift_pg_base::guard::opt_slice(pm.preds, np);
         let sets = (!pm.psets.is_null())
             .then(|| sift_pg_base::guard::opt_slice_mut(pm.psets.cast(), np * size_of::<CSiftPredSet>()));
         sift_f2_store_zones_exclude(&*rel, &*ptr::from_ref(st).cast(), &mut *pin_raw.cast(), preds, g, sets)
     } {
         return Ok(true);
     }
-    let (part, map, np, schema_cols, st_kinds, preds, psets) = unsafe {
+    let (part, map, schema_cols, st_kinds, psets) = unsafe {
         let pin = &*pin_raw;
         let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
-        let np = pm.npreds.max(0) as usize;
         let ncols = st.ncols.max(0) as usize;
         let schema = &*st.schema;
         let psets_ptr = pm.psets;
         (
             pin.part_ptr(),
             map,
-            np,
             schema.cols(),
             sift_pg_base::guard::opt_slice(st.kinds, ncols),
-            sift_pg_base::guard::opt_slice(pm.preds, np),
             sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
         )
     };

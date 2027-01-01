@@ -267,7 +267,7 @@ impl Pull {
                 }
                 self.place.reading = self.place.unit_open;
                 sift_f2_pull_prune_range(
-                    ptr::from_mut(&mut self.prune).cast(),
+                    &mut *ptr::from_mut(&mut self.prune).cast(),
                     part_ref.g_base + first,
                     part_ref.g_base + first + n,
                 );
@@ -416,18 +416,12 @@ impl Pull {
         unsafe {
             if self.place.ahead_at == self.place.ahead_n {
                 self.place.reset_ahead();
-                let mut g = 0u32;
                 while self.place.ahead_n < SIFT_PF_WINDOW_GRANULES {
-                    let mut has_next = false;
-                    sift_rs_f2_pull_prune_next(
-                        ptr::from_mut(&mut self.prune).cast(),
-                        &mut g,
-                        ptr::from_mut(&mut self.stats).cast(),
-                        &mut has_next,
-                    )?;
-                    if !has_next {
+                    let prune = &mut *ptr::from_mut(&mut self.prune).cast();
+                    let stats = &mut *ptr::from_mut(&mut self.stats).cast();
+                    let Some(g) = sift_rs_f2_pull_prune_next(prune, stats)? else {
                         break;
-                    }
+                    };
                     if !self.granule_answered(g)? {
                         let idx = self.place.ahead_n;
                         self.place.ahead[idx] = g;

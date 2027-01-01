@@ -41,25 +41,6 @@ pub fn sift_r3_gp_fsst_read_table<'a>(
     })?;
     Ok(decoded)
 }
-#[inline]
-pub unsafe fn sift_r3_gp_visit_tids_cb_try(
-    visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
-    arg: *mut c_void,
-    g: u32,
-    tids: &[u64],
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        granules::sift_cm_gp_visit_tids_cb(
-            (visit as *mut u8).cast(),
-            arg,
-            u64::from(g),
-            tids.as_ptr().cast_mut().cast(),
-            tids.len() as u64,
-            err,
-        )
-    }
-}
 fn ranges_fit(ranges: &[CByteRange], capacity: usize) -> bool {
     ranges.iter().all(|r| {
         u64::from(r.dst_off) + u64::from(r.len) <= capacity as u64 && r.off.checked_add(u64::from(r.len)).is_some()

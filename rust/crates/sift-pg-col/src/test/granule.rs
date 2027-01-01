@@ -36,19 +36,14 @@ fn splitmix_next47(state: &mut u64) -> u64 {
     (z ^ (z >> 31)) >> 17
 }
 fn cell_same(a: &CStrCell, b: &CStrCell) -> bool {
-    if a.isnull != b.isnull {
-        return false;
+    match (a.isnull, b.isnull) {
+        (true, true) => true,
+        (false, false) => cell_bytes(a) == cell_bytes(b),
+        _ => false,
     }
-    if a.isnull {
-        return true;
-    }
-    if a.len != b.len {
-        return false;
-    }
-    unsafe {
-        sift_pg_base::guard::opt_slice(a.p.cast::<u8>(), a.len as usize)
-            == sift_pg_base::guard::opt_slice(b.p.cast::<u8>(), b.len as usize)
-    }
+}
+fn cell_bytes(cell: &CStrCell) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(cell.p.cast(), cell.len as usize) }
 }
 struct EncodedGranule {
     raw: Vec<u8>,
@@ -81,15 +76,12 @@ fn encode_and_open(
         })?;
         let bytes = out.len as u32;
         let raw = {
-            let slice = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), bytes as usize);
+            let slice = sift_pg_base::view::slice_i32(out.data.cast::<u8>(), out.len);
             let v = slice.to_vec();
             pfree(out.data.cast());
             v
         };
-        let view: CGranuleView = sift_rs_granule_open(
-            sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u8>(), desc_val.data_len as usize),
-            Some(&desc_val),
-        )?;
+        let view: CGranuleView = sift_rs_granule_open(&raw[..desc_val.data_len as usize], Some(&desc_val))?;
         Ok(EncodedGranule { raw, view, bytes })
     }
 }
@@ -112,7 +104,7 @@ fn framed_case_failures(
                 if ws[r].isnull != nl[r] {
                     failures += 1;
                 } else if !nl[r] {
-                    let got = sift_pg_base::guard::opt_slice(ws[r].p.cast::<u8>(), ws[r].len as usize);
+                    let got = cell_bytes(&ws[r]);
                     if got != strs[r].as_bytes() {
                         failures += 1;
                     }
@@ -153,11 +145,8 @@ fn framed_case_failures(
                     }
                 }
                 for j in 0..m.min(4) {
-                    let mut p = ptr::null();
-                    let mut len = 0u32;
-                    let mut valid = false;
-                    sift_rs_granule_point_str(v, 0, rows[j], &mut p, &mut len, &mut valid)?;
-                    let one = CStrCell { p, len, isnull: !valid };
+                    let cell = sift_rs_granule_point_str(&*v, 0, rows[j])?;
+                    let one = cell.unwrap_or(CStrCell { p: ptr::null(), len: 0, isnull: true });
                     if !cell_same(&one, &ws[rows[j] as usize]) {
                         failures += 1;
                     }
@@ -363,17 +352,8 @@ fn point_case_failures(kind: i32, pattern: i32, n: usize, nulls: bool, rs: &mut 
                 let mut pn = vec![false; k.max(1)];
                 let mut fd: CGranuleDict = FromZeros::new_zeroed();
                 let mut pd: CGranuleDict = FromZeros::new_zeroed();
-                let mut fcoded = false;
                 let mut pcoded = false;
-                sift_rs_granule_str_codes_cap(
-                    v,
-                    0,
-                    fc.as_mut_ptr(),
-                    u32::MAX,
-                    fn_arr.as_mut_ptr(),
-                    &raw mut fd,
-                    &mut fcoded,
-                )?;
+                let fcoded = sift_rs_granule_str_codes_cap(&*v, 0, &mut fc, &mut fn_arr, &mut fd)?;
                 sift_rs_granule_point_str_codes(
                     v,
                     0,

@@ -98,7 +98,11 @@ pub unsafe fn sift_f2d_gran_chunk_dict_try(
     codes: *mut *const c_char,
     codes_len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::granule::dec::chunk_dict_impl(&*c, &mut *d, &mut *codes, &mut *codes_len) }
+    unsafe {
+        let found = crate::f2::storage::granule::dec::chunk_dict_impl(&*c, &mut *d)?;
+        (*codes, *codes_len) = (found.as_ptr().cast(), found.len() as u32);
+        Ok(())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_gran_chunk_f8_try(
@@ -145,7 +149,7 @@ pub fn sift_f2d_gran_chunk_ints_try(
     let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize) };
     crate::f2::storage::granule::dec::chunk_ints_impl(c, k0, k1, dst)
 }
-pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2d_gran_chunk_open_try;
+pub use crate::f2::storage::granule::dec::chunk_open_impl as sift_f2d_gran_chunk_open_try;
 pub use crate::f2::storage::granule::dec::exports::{
     sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance, sift_chunk_release_strs,
 };
@@ -175,7 +179,16 @@ pub unsafe fn sift_f2d_gran_chunk_strs_try(
     len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_strs_own(c, k0, k1, p, len, core::ptr::null_mut())
+        let n = (k1 - k0).max(0) as usize;
+        let (p, len) = (p.cast(), len.cast());
+        crate::f2::storage::granule::dec::chunk_strs_own_impl(
+            c,
+            k0,
+            k1,
+            sift_pg_base::guard::opt_slice_mut(p, n),
+            sift_pg_base::guard::opt_slice_mut(len, n),
+            None,
+        )
     }
 }
 #[inline]
@@ -212,7 +225,7 @@ pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
         )
     }
 }
-pub use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put as sift_f2d_gran_chunk_put_try;
+pub use crate::f2::storage::granule::enc::f8::chunk_put_impl as sift_f2d_gran_chunk_put_try;
 pub(crate) use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int as sift_f2d_gran_chunk_put_int_try;
 #[inline]
 pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(

@@ -8,14 +8,14 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::part::base::api::section_of;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COLS_F4,
     SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER,
     SIFT_COLTAG_UNKNOWN,
 };
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
@@ -115,18 +115,10 @@ pub unsafe extern "C" fn sift_f2_exc_has(ex: *const CVariantExcSummary, nex: c_i
 }
 pub unsafe fn sift_rs_f2_scan_pin(
     rel: &HostRel,
-    d: *const CPartDesc,
+    d: &CPartDesc,
     part_id: u32,
-    out_pin: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out_pin = ptr::null_mut();
-            *out_pin = sift_f2d_pin_open_scan_try(rel, d, part_id)?;
-            Ok(())
-        })
-    }
+) -> Result<*mut sift_abi::handles::SiftF2PartPin, sift_host::SiftError> {
+    unsafe { sift_f2d_pin_open_scan_try(rel, d, part_id).map(|pin| pin.cast()) }
 }
 #[derive(Debug)]
 pub struct SiftF2ExcBlocksPredArgs {

@@ -440,8 +440,7 @@ impl CSiftPart {
 
     #[inline]
     pub fn inline_payload(&self) -> Option<&[u8]> {
-        (!self.inline_payload.is_null())
-            .then(|| unsafe { opt_slice(self.inline_payload.cast::<u8>(), self.inline_len as usize) })
+        unsafe { sift_pg_base::guard::some_slice(self.inline_payload.cast(), self.inline_len as usize) }
     }
 
     #[inline]

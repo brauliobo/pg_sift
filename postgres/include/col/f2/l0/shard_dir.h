@@ -66,7 +66,7 @@ extern void sift_f2_build_unique_stats_error(const SiftF2StageStats *stage);
 #endif
 struct SiftF2ScopeFuse;
 typedef struct SiftPartStreamWriter SiftPartStreamWriter;
-#define sift_part_stream_abort ((void (*)(SiftPartStreamWriter *w)) sift_vtbl_f2_storage_host_pg[194])
+#define sift_part_stream_abort ((void (*)(SiftPartStreamWriter *w)) sift_vtbl_f2_storage_host_pg[193])
 typedef struct SkipStreamCol
 {
 	uint16		col;
@@ -199,8 +199,8 @@ struct SiftPartStreamWriter
 	int			ended_cap;
 };
 #define SKIP_TAB_N				16384
-#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[271])
-#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[272])
+#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[270])
+#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[271])
 #include "access/transam.h"
 #include "storage/bufpage.h"
 #define SIFT_L0_SHARD_ABS_MAX		SIFT_L0_GC_MAX_SHARDS
@@ -242,14 +242,14 @@ typedef struct SiftL0HotTable
 	SiftShmLock claim_lock;
 	SiftL0ShardShm shm[SIFT_L0_HOT_SLOTS];
 } SiftL0HotTable;
-#define sift_l0_hot_init ((void (*)(SiftL0HotTable *t, int tranche)) sift_vtbl_f2_storage_host_pg[174])
+#define sift_l0_hot_init ((void (*)(SiftL0HotTable *t, int tranche)) sift_vtbl_f2_storage_host_pg[173])
 typedef struct SiftL0Totals
 {
 	uint64		rows;
 	uint32		pages;
 } SiftL0Totals;
 #ifndef SIFT_HREF_STANDALONE
-#define sift_l0_dir_pages ((void (*)(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx)) sift_vtbl_f2_storage_host_pg[172])
+#define sift_l0_dir_pages ((void (*)(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx)) sift_vtbl_f2_storage_host_pg[171])
 typedef enum SiftL0Event
 {
 	SIFT_L0_EV_SLAB_FLUSH,		/* a slab or directory written out as a part */

@@ -253,7 +253,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
         }
         if dead != 0
             && (rr.link.src_dv_gen != desc.dv_gen
-                || sift_vis_part_class(o.desc_ptr(), false, sift_vis_snap_xmin(o.snap())) > SIFT_VIS_PART_SETTLED_DV)
+                || sift_vis_part_class(&*o.desc_ptr(), false, sift_vis_snap_xmin(o.snap())) > SIFT_VIS_PART_SETTLED_DV)
         {
             return Ok((ptr::null(), SIFT_PREAGG_FB_DV_UNSETTLED));
         }

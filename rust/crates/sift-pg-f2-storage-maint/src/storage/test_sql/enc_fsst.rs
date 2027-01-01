@@ -8,7 +8,7 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::abi::granule_gp::CSiftVec;
 use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tags};
-use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open;
+use crate::f2::storage::granule::dec::chunk_open_impl as sift_r3_chunk_open;
 use crate::f2::storage::granule::dec::{chunk_validity_len_impl, granule_nonnull_rows_impl};
 use crate::f2::storage::granule::vec::layout::sift_r3_granule_decode_key_present;
 use crate::f2::storage::test_sql::common::{

@@ -6,7 +6,6 @@ use crate::f2::storage::abi::base::{CExtent, CSecDirEntry};
 use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::gbuf::CByteRange;
-use crate::f2::storage::part::base::wide::wide_read_bytes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -58,15 +57,10 @@ pub unsafe extern "C" fn sift_part_read_ranges(
         pg_result(rel, || open_part(part)?.read_ranges(&*rel, ranges, ranges_dst(ranges, dst_base), mode));
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_section_length(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    sec: *const CSecDirEntry,
-) -> u64 {
+pub unsafe fn sift_part_section_length(rel: &HostRel, part: &CSiftPart, tag: u16) -> u64 {
     unsafe {
-        pg_result_out(rel, 0u64, |len| {
-            *len = section_of(open_part(part)?, (*sec).tag)?.size(&*rel)?;
+        pg_result_out(rel.as_ptr(), 0u64, |len| {
+            *len = section_of(open_part(part)?, tag)?.size(rel)?;
             Ok(())
         })
     }
@@ -146,16 +140,6 @@ pub unsafe extern "C" fn sift_part_blocks(part: *const CSiftPart, n: *mut c_int)
             Ok(())
         })
     }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wide_read_bytes(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) {
-    unsafe { pg_result(rel, || wide_read_bytes(&*rel, open_part(part)?, off, opt_slice_mut(dst, len as usize))) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_write(

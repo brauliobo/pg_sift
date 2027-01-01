@@ -98,10 +98,7 @@ unsafe fn hook_dist_packed(ref_bytes: *const u8, set: *const u8, _len: u32) -> b
     unsafe { sift_preagg_distinct_unpack(ref_bytes.cast(), set, ptr::null_mut(), ptr::null_mut(), 0) != u32::MAX }
 }
 unsafe fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool {
-    let b = unsafe { crate::guard::opt_slice(spec_bytes, 8) };
-    if b.len() < 8 {
-        return false;
-    }
+    let Some(b) = (unsafe { spec_bytes.cast::<[u8; 8]>().as_ref() }) else { return false };
     let leaf = u16::from_ne_bytes([b[0], b[1]]);
     let kind = u16::from_ne_bytes([b[2], b[3]]);
     let k = u16::from_ne_bytes([b[4], b[5]]);
@@ -126,20 +123,16 @@ unsafe fn hook_preagg_compat(version: u16, ngranules: u32, cd_raw: *const u8, sk
 unsafe fn hook_unpack_group_hdr(version: u16, raw: *const u8, null_mask_out: *mut u16, keys_out: *mut i64) {
     unsafe {
         let is_legacy = (SIFT_PREAGG_V2_VERSION..=SIFT_PREAGG_V2_PACKED_VERSION).contains(&version);
-        if !is_legacy {
-            {
-                let b = sift_pg_base::guard::opt_slice(raw, 144);
-                *null_mask_out = u16::from_ne_bytes([b[8], b[9]]);
-                sift_pg_base::guard::copy_opt(raw.add(16), keys_out.cast::<u8>(), 16 * 8);
-            }
+        let mut keys = [0i64; 16];
+        let count = if is_legacy {
+            *null_mask_out = u16::from(*raw.add(8));
+            4
         } else {
-            {
-                let b = sift_pg_base::guard::opt_slice(raw, 48);
-                *null_mask_out = u16::from(b[8]);
-                sift_pg_base::guard::opt_slice_mut(keys_out, 16).fill(0);
-                sift_pg_base::guard::copy_opt(raw.add(16), keys_out.cast::<u8>(), 4 * 8);
-            }
-        }
+            *null_mask_out = raw.add(8).cast::<u16>().read_unaligned();
+            keys.len()
+        };
+        sift_pg_base::guard::copy_opt(raw.add(16), keys.as_mut_ptr().cast::<u8>(), count * size_of::<i64>());
+        keys_out.cast::<[i64; 16]>().write(keys);
     }
 }
 unsafe fn hook_sketch_blob(is_hll: bool, blob: *const u8, len: u32) -> bool {
@@ -369,7 +362,10 @@ pub unsafe extern "C" fn sift_aux_check(
                 let mut ms = SiftMStatsC::default();
                 sift_mstats_open(sec, len, part.ncols, part.ngranules, &raw mut ms)
             }
-            SEC_AGG_TOTALS => sift_agg_totals_check(sec, len, part.ngranules, part.ncols),
+            SEC_AGG_TOTALS => {
+                let bytes = sift_pg_base::guard::opt_slice(sec.cast(), len as usize);
+                sift_agg_totals_check(bytes, part.ngranules, part.ncols).map_or(ptr::null(), core::ffi::CStr::as_ptr)
+            }
             SEC_SCHEMA_DEFAULTS => {
                 let mut d = ptr::null_mut();
                 let st = sift_defaults_decode(bytes, len, &mut d);

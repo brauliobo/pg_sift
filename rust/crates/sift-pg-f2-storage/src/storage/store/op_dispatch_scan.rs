@@ -341,9 +341,10 @@ pub(super) unsafe fn init_scan(scan: &mut CSiftStoreScan) -> Result<bool, SiftEr
 }
 pub(super) unsafe fn run_scan(
     options: &CSiftStoreScanOpts,
-    sink: *mut c_void,
-    arg: *mut c_void,
+    sink: super::types_scan::BatchSink,
 ) -> Result<(), SiftError> {
+    let arg = sink.argument;
+    let sink = sink.function.map_or(ptr::null(), |emit| emit as *const c_void);
     let options = ptr::from_ref(options);
     unsafe {
         pg_try(move || {
@@ -403,10 +404,10 @@ pub(super) unsafe fn parallel_entry(
     }
 }
 pub(super) unsafe fn offer_granule(
-    sink: *mut c_void,
-    arg: *mut c_void,
+    options: &CSiftStoreScanOpts,
     offer: &crate::f2::storage::build::scan::types::CSiftF2GranOffer,
 ) -> Result<bool, SiftError> {
+    let (sink, arg) = (options.gran_sink, options.gran_arg);
     let offer = ptr::from_ref(offer).cast();
     unsafe {
         pg_try(move || {
@@ -415,13 +416,9 @@ pub(super) unsafe fn offer_granule(
         })
     }
 }
-pub(super) unsafe fn finish_sink(sink: *mut c_void, arg: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            let f: unsafe extern "C" fn(*mut c_void) = *(&raw const sink).cast();
-            f(arg);
-        })
-    }
+pub(super) unsafe fn finish_sink(sink: super::types_scan::Flush) -> Result<(), SiftError> {
+    let finish = sift_pg_base::guard::require_cb(sink.function, "scan flush")?;
+    pg_try(move || unsafe { finish(sink.argument) })
 }
 pub(super) unsafe fn row_mask(
     mask: &CSiftScanRowMask,
@@ -437,11 +434,11 @@ pub(super) unsafe fn row_mask(
     }
 }
 pub(super) unsafe fn offer_dicts(
-    sink: *mut c_void,
-    arg: *mut c_void,
+    scan: &CSiftStoreScan,
     desc: &CSiftPartDesc,
     dicts: &[super::types::CSiftGranuleDict],
 ) -> Result<bool, SiftError> {
+    let (sink, arg) = (unsafe { (*scan.o).part_dict_sink }, scan.sink.argument);
     let (desc, dicts) = (ptr::from_ref(desc).cast(), dicts.as_ptr().cast());
     unsafe {
         pg_try(move || {
@@ -451,32 +448,24 @@ pub(super) unsafe fn offer_dicts(
     }
 }
 pub(super) unsafe fn read_delta(
-    read: *mut c_void,
-    arg: *mut c_void,
+    reader: super::types_scan::DeltaReader,
     cx: McxtRef<'_>,
     offset: u64,
 ) -> Result<*mut c_void, SiftError> {
     let cx = cx.as_ptr();
-    unsafe {
-        pg_try(move || {
-            let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void = *(&raw const read).cast();
-            f(arg, offset as u32, cx.cast())
-        })
-    }
+    let read = sift_pg_base::guard::require_cb(reader.function, "column delta reader")?;
+    pg_try(move || unsafe { read(reader.argument, offset as u32, cx.cast()) })
 }
 pub(super) unsafe fn lookup_index(
-    lookup: *mut c_void,
-    arg: *mut c_void,
+    lookup: super::types_scan::PendingLookup,
 ) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
     unsafe {
         sift_f2st_phase_visit(1);
-        if lookup.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let Some(fn_ptr) = lookup.function else { return Ok(ptr::null_mut()) };
         let px = pg_alloc0(ptr::null_mut(), size_of::<CSiftPendDelIndex>())?.cast::<CSiftPendDelIndex>();
-        let fn_ptr: unsafe extern "C" fn(*mut c_void, u64) -> bool = *(&raw const lookup).cast();
+
         (*px).lookup = Some(fn_ptr);
-        (*px).arg = arg;
+        (*px).arg = lookup.argument;
         (*px).tid_max = u64::MAX;
         (*px).blk_bloom = u64::MAX;
         Ok(px.cast())

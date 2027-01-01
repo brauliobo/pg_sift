@@ -290,7 +290,7 @@ pub(crate) unsafe fn plan_granules(
                                     p.cpu_rest = true;
                                     continue;
                                 }
-                                let (cls, mut why) = (sift_vis_part_class(desc, false, xmin), ptr::null());
+                                let (cls, mut why) = (sift_vis_part_class(&*desc, false, xmin), ptr::null());
                                 let leaf_ok = q
                                     .columns
                                     .iter()
@@ -330,7 +330,7 @@ pub(crate) unsafe fn plan_granules(
                                 }
                                 if cls == SIFT_VIS_PER_ROW {
                                     let settled = (0..adm.ng as usize).all(|g| {
-                                        let class = sift_vis_granule_class(desc, adm.gdir.add(g), 0, false, xmin);
+                                        let class = sift_vis_granule_class(&*desc, &*adm.gdir.add(g), 0, false, xmin);
                                         class == SIFT_VIS_GRANULE_SETTLED
                                     });
                                     if !settled {

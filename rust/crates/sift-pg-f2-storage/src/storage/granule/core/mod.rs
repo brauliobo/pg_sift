@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_granule_open_part(
 pub unsafe fn sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
-        sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, &raw mut c)?;
+        sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, &mut c)?;
         let cr = &mut c;
         let nrows = c_int::from((*v.hdr).nrows);
         let tst = sift_pg_base::host_result!(sift_f2d_gran_chunk_tids_head_try(

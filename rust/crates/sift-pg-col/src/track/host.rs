@@ -17,7 +17,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{host_out, opt_slice};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::table_close;
@@ -73,7 +73,7 @@ pub fn th_depend_index(trigger: u32, legacy: bool) -> Result<u32, SiftError> {
         ))?;
         let mut found = 0u32;
         let res = (|| -> Result<(), SiftError> {
-            for &oid in opt_slice(arr, n.max(0) as usize) {
+            for &oid in sift_pg_base::view::slice_i32(arr, n) {
                 let mut qk = crate::ks::KsRelation::default();
                 host_result!(crate::ks::sift_ks_relation(oid, &mut qk))?;
                 if qk.found && qk.kind == b'i' {

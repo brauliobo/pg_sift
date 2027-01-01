@@ -50,16 +50,22 @@ unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
 }
 unsafe fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
-    off: *const u32,
-    bytes: *const c_char,
-    n: u32,
+    off: &[u32],
+    bytes: &[u8],
     pol: &SiftCcPolicy,
-    cdict: *const sift_abi::handles::ZstdCDict,
+    cdict: Option<&sift_abi::handles::ZstdCDict>,
 ) -> Result<bool, SiftError> {
-    let args = SiftRsCcEncodeStrsArgs { off, bytes, n, pol, scan: ptr::null_mut(), cdict };
+    let args = SiftRsCcEncodeStrsArgs {
+        off: off.as_ptr(),
+        bytes: bytes.as_ptr().cast(),
+        n: (off.len() - 1) as u32,
+        pol,
+        scan: ptr::null_mut(),
+        cdict: cdict.map_or(ptr::null(), ptr::from_ref),
+    };
     let blob = unsafe { sift_rs_cc_encode_strs(args) }?;
-    crate::f2::storage::granule::enc::sb_append_raw(out, blob.as_ptr(), blob.len())?;
-    Ok(!cdict.is_null() && !blob.is_empty())
+    sb_append(out, &blob)?;
+    Ok(cdict.is_some() && !blob.is_empty())
 }
 
 #[derive(Clone, Copy)]
@@ -148,7 +154,8 @@ unsafe fn put_dict(
             }
             let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
             cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-            let _ = cc_encode_strs_to_sb(&mut blob, off.as_ptr(), bytes.data, nd as u32, &pol, ptr::null())?;
+            let _ =
+                cc_encode_strs_to_sb(&mut blob, &off, opt_slice(bytes.data.cast(), bytes.len as usize), &pol, None)?;
             let hdr: [u32; 2] = [nd as u32, 0];
             sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
             let _ = cc_blob_put_impl(s, &blob)?;
@@ -195,11 +202,10 @@ unsafe fn put_block_frames(
             sb_init(&mut blob)?;
             let result = cc_encode_strs_to_sb(
                 &mut blob,
-                off.as_ptr(),
-                bytes[base as usize..].as_ptr().cast(),
-                count as u32,
+                &off,
+                &bytes[base as usize..offsets[start + count as usize] as usize],
                 pol,
-                ptr::null(),
+                None,
             )
             .and_then(|_| cc_blob_put_impl(frame, &blob).map(|_| ()));
             sb_free(&mut blob);
@@ -245,13 +251,11 @@ unsafe fn put_block(
             sb_init(&mut blob)?;
             let mut mods = 0u16;
             let r2: Result<u16, SiftError> = (|| {
-                let _ =
-                    cc_encode_strs_to_sb(&mut blob, off.as_ptr(), bytes.cast_const(), nn as u32, &pol, ptr::null())?;
+                let _ = cc_encode_strs_to_sb(&mut blob, &off, data, &pol, None)?;
                 if !opt.cdict.is_null() {
                     let mut zblob = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
                     sb_init(&mut zblob)?;
-                    let zr =
-                        cc_encode_strs_to_sb(&mut zblob, off.as_ptr(), bytes.cast_const(), nn as u32, &pol, opt.cdict);
+                    let zr = cc_encode_strs_to_sb(&mut zblob, &off, data, &pol, opt.cdict.as_ref());
                     match zr {
                         Ok(used) if used && zblob.len < blob.len => {
                             sb_free(&mut blob);

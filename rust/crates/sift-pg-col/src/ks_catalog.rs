@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::handles::{SiftCDict, SiftCcPolicy, SiftKeyStore};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{host_out, opt_slice};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields, TableRel};
@@ -57,7 +57,7 @@ pub fn ks_dep_scan(oid: u32, rev: bool, deptype: u8, zsub: bool, zrsub: bool) ->
     // SAFETY: `sift_ks_scan_dependencies` allocates `arr` of `n` OIDs in the current context.
     unsafe {
         host_result!(crate::ks::sift_ks_scan_dependencies(1259, oid, rev, deptype, zsub, zrsub, &mut arr, &mut n,))?;
-        let out = opt_slice(arr, n.max(0) as usize).to_vec();
+        let out = sift_pg_base::view::slice_i32(arr, n).to_vec();
         if !arr.is_null() {
             pfree(arr.cast());
         }

@@ -8,7 +8,6 @@ use crate::abi::consts::{
 use crate::common::{SIFT_CHINT_NUM64, SIFT_ENC_FRAMED, SIFT_ENC_MASK};
 use crate::gran::chunk_api::sift_chunk_validity_len;
 use crate::host::types::{CGranuleView, CPartDesc, CZone};
-use core::ptr;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
 use sift_gpu::job::Chunk;
@@ -164,7 +163,7 @@ pub(crate) unsafe fn read_chunk<'a>(
         SIFT_VK_CF_ALL_NULL => (0, 0),
         SIFT_VK_CF_ALL_VALID => (0, nrows),
         // SAFETY: the reference is one of the granule, which has this many rows.
-        _ => (unsafe { sift_chunk_validity_len(ptr::from_ref(&chunk).cast(), nrows as i32) }, chunk.nnonnull),
+        _ => (unsafe { sift_chunk_validity_len(&chunk, nrows as i32) }, chunk.nnonnull),
     };
     let (flags, rawlen, bytes) = if chunk.flags & SIFT_CHUNK_COMPRESSED != 0 {
         if bytes.len() < 8 {

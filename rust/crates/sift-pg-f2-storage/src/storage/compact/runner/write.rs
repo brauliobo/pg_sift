@@ -192,13 +192,11 @@ impl WriteHost for PgCompact<'_> {
         res.stripped = (0..inputs.len()).map(|i| inputs.dead(i).stripped).fold(res.stripped, u64::max);
         let adopted = match dominant.map(|input| inputs.part(input).0) {
             // SAFETY: the part stays open until `end_sink`, and its dictionaries as long.
-            Some(part) => pg_try(|| unsafe {
-                AdoptedDicts::new(
-                    crate::host::sift_part_codec_dicts(rel, &*part.cast())
-                        .map_or(ptr::null(), |ds| ptr::from_ref(ds).cast()),
-                    ptr::null_mut(),
-                )
-            })?,
+            Some(part) => unsafe {
+                let part = sift_pg_col::host::types::OpenPart::borrow(part.cast())?;
+                let dicts = crate::storage::granule::part::read_exports::part_codec_dicts(rel, part.into())?;
+                AdoptedDicts::new(dicts.map_or(ptr::null(), |ds| ds.as_ptr().cast()), ptr::null_mut())
+            },
             None => AdoptedDicts::NONE,
         };
         let folded = if fold.is_none() {

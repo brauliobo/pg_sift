@@ -147,7 +147,7 @@ unsafe fn open_route_sec(index: &sift_abi::HostRel, rr: &SiftDerivedRecord) -> O
         if sec.is_null() {
             return None;
         }
-        let len = sift_part_section_length(index.as_ptr(), part, sec);
+        let len = sift_part_section_length(index, &*part, (*sec).tag);
         let data = sift_part_view_section(index.as_ptr(), part, sec);
         let bytes = opt_slice(data.cast::<u8>(), len as usize);
         let is_v2 = bytes.len() >= 6 && u16::from_le_bytes([bytes[4], bytes[5]]) == SIFT_LOOKUP_ROUTE_VERSION_V2;
@@ -313,7 +313,7 @@ unsafe fn load_fresh_rdep(index: &sift_abi::HostRel, part_desc: &SiftPartDesc, s
         if deps_sec.is_null() {
             return out;
         }
-        let dlen = sift_part_section_length(index.as_ptr(), part, deps_sec);
+        let dlen = sift_part_section_length(index, &*part, (*deps_sec).tag);
         let ddata = sift_part_view_section(index.as_ptr(), part, deps_sec);
         let ng = (*part).hdr().ngranules;
         let bytes = opt_slice(ddata.cast::<u8>(), dlen as usize);

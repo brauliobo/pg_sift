@@ -116,7 +116,7 @@ pub(crate) unsafe fn dict_enc_adopt_impl(
         Ok(d)
     }
 }
-unsafe fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftError> {
+pub unsafe fn sift_r3_dict_enc_build(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftError> {
     unsafe {
         if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO {
             return Ok(ptr::null_mut());
@@ -237,17 +237,7 @@ pub fn sift_chunk_payload(c: &CColIn, n: c_int) -> u64 {
     }
     total
 }
-pub unsafe fn sift_r3_dict_enc_build(
-    col: *const CColIn,
-    n: c_int,
-    out: *mut *mut CR3DictEnc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let d = dict_enc_build_impl(&*col, n)?;
-        *out = d;
-        Ok(())
-    }
-}
+
 pub(crate) fn sift_r3_chunk_put_spliced(
     body: &mut CPartBuf,
     col: &CColIn,
@@ -265,8 +255,8 @@ unsafe fn dict_find_impl(d: &CR3DictEnc, needle: &[u8]) -> u32 {
         .map_or(u32::MAX, |mid| mid as u32)
     }
 }
-pub(crate) unsafe fn dict_code_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> Result<u32, SiftError> {
-    let code = unsafe { dict_find_impl(d, slice_of(s, len)) };
+pub(crate) unsafe fn dict_code_impl(d: &CR3DictEnc, value: &[u8]) -> Result<u32, SiftError> {
+    let code = unsafe { dict_find_impl(d, value) };
     if code == u32::MAX {
         return Err(invalid_err("a string of a column is in the dictionary of its part"));
     }
@@ -283,14 +273,8 @@ pub(crate) unsafe fn chunk_put_str_impl(
     unsafe {
         let cold = tier_is_cold(opt.tier);
         let strings = Strings::borrow(col, n);
-        let mut fixed = matches!(col.hint, SIFT_CHINT_UUID | SIFT_CHINT_NUM128 | SIFT_CHINT_INTERVAL);
-        for i in 0..n as usize {
-            if !fixed {
-                break;
-            }
-            let is_null = !col.isnull.is_null() && *col.isnull.add(i);
-            fixed = is_null || *col.slen.add(i) == 16;
-        }
+        let fixed = matches!(col.hint, SIFT_CHINT_UUID | SIFT_CHINT_NUM128 | SIFT_CHINT_INTERVAL)
+            && strings.values().all(|value| value.len() == 16);
         if !fixed && col.hint == SIFT_CHINT_VIEW {
             put_view(s, strings, nn)?;
             rf.enc |= SIFT_CENC_STR_VIEW;
@@ -298,20 +282,20 @@ pub(crate) unsafe fn chunk_put_str_impl(
         }
         if !opt.dict.is_null() && !fixed {
             let dict = &*opt.dict.cast::<CR3DictEnc>();
-            let mut c = vec![0i64; nn as usize];
-            let mut k = 0usize;
-            for i in 0..n as usize {
-                if col.isnull.is_null() || !*col.isnull.add(i) {
-                    let cd = if !col.dcode.is_null() {
-                        *col.dcode.add(i)
-                    } else {
-                        dict_code_impl(dict, *col.s.add(i), *col.slen.add(i))?
-                    };
-                    c[k] = cd as i64;
-                    k += 1;
+            let mut c = Vec::with_capacity(nn as usize);
+            if col.dcode.is_null() {
+                for value in strings.values() {
+                    c.push(i64::from(dict_code_impl(dict, value)?));
+                }
+            } else {
+                let nulls = opt_slice(col.isnull, n as usize);
+                for (i, &code) in opt_slice(col.dcode, n as usize).iter().enumerate() {
+                    if nulls.is_empty() || !nulls[i] {
+                        c.push(i64::from(code));
+                    }
                 }
             }
-            let _ = put_cc_ints_impl(s, &c, opt)?;
+            put_cc_ints_impl(s, &c, opt)?;
             rf.enc |= SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT;
             return Ok(());
         }

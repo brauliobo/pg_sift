@@ -229,24 +229,21 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                     let cdef = cols.add((&*pk).col as usize).cast();
                     let pdict = (*pcf.add(k)).part;
                     let pset = psets.add(k * SIFT_PRED_SET_SIZE);
-                    let mut sqk = ptr::null_mut();
-                    crate::f2::storage::part::skip_probe::sift_rs_skip_query(
-                        skip.cast(),
-                        cdef,
-                        pk,
-                        pdict.cast(),
-                        pset.cast(),
-                        &mut sqk,
+                    let query = crate::f2::storage::part::skip_probe::sift_rs_skip_query(
+                        &*skip.cast(),
+                        &*cdef,
+                        &*pk,
+                        pdict.cast::<crate::storage::abi::base::CDictPredCache>().as_ref(),
+                        pset.cast::<sift_abi::handles::SiftPredSet>().as_ref(),
                     )?;
-                    *sq.add(k) = sqk.cast();
+                    *sq.add(k) = query.map_or(ptr::null_mut(), |q| q.into_raw().cast());
                 }
             }
         }
         Ok(())
     }
 }
-pub unsafe fn sift_f2_pull_prune_range(pr: *mut CSiftF2PullPrune, lo: u32, hi: u32) {
-    let prr = unsafe { &mut *pr.cast::<CSiftF2PullPrune>() };
+pub unsafe fn sift_f2_pull_prune_range(prr: &mut CSiftF2PullPrune, lo: u32, hi: u32) {
     let nspans = prr.nspans.max(0) as usize;
     let items = prr.spans.items;
     let sp =
@@ -288,17 +285,12 @@ pub(super) fn zones_rule_out(
         Ok(false)
     }
 }
+/// The next granule that the filters do not rule out.
 pub unsafe fn sift_rs_f2_pull_prune_next(
-    pr: *mut CSiftF2PullPrune,
-    g_out: &mut u32,
-    st_ptr: *mut CSiftF2PullStats,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    prr: &mut CSiftF2PullPrune,
+    stats: &mut CSiftF2PullStats,
+) -> Result<Option<u32>, sift_host::SiftError> {
     unsafe {
-        let (prr, stats) = {
-            *has_out = false;
-            (&mut *pr.cast::<CSiftF2PullPrune>(), &mut *st_ptr.cast::<CSiftF2PullStats>())
-        };
         let nspans = prr.nspans;
         let items = prr.spans.items;
         let end = prr.end;
@@ -417,10 +409,8 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             if skipped {
                 continue;
             }
-            *g_out = at;
-            *has_out = true;
-            return Ok(());
+            return Ok(Some(at));
         }
-        Ok(())
+        Ok(None)
     }
 }

@@ -54,7 +54,7 @@ use crate::abi::consts::{
 };
 /// C-ABI mirror of `SiftCell` (`src/col/granule/granule.h`, 56 bytes).
 use crate::abi::sift_types::CSiftCell;
-use crate::c::sift_host_free;
+
 use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_F2_HOST_TABLE};
@@ -62,7 +62,7 @@ use crate::f2::preagg::part::col_delta_patch_next as sift_col_delta_patch_next;
 use crate::host::{
     host_alloc_bytes, sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
     sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold, sift_dv_granule, sift_f2_store_attr_leaves,
-    sift_granule_state_digest_col_patch, sift_granule_state_digest_finish, sift_rowbuf_rows,
+    sift_granule_state_digest_col_patch, sift_rowbuf_rows,
 };
 use crate::shared::{CColIn, CPreaggGran, CSiftTransformPreaggCorrs, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
@@ -78,15 +78,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 const _: () = assert!(size_of::<CSiftCell>() == 56);
-/// C-ABI mirror of `SiftGranuleColDigest` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CGranuleColDigest {
-    _head: u64,
-    hash_lo: u64,
-    hash_hi: u64,
-}
-const _: () = assert!(size_of::<CGranuleColDigest>() == 24);
+
 #[repr(C)]
 struct RowBufGroupPatchCtx {
     rb: *mut CRowBuf,
@@ -215,8 +207,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
             return CdDigest::default();
         }
         let mut it = [0u8; 72];
-        let mut cols: *mut CGranuleColDigest = ptr::null_mut();
-        let (mut ncols, mut cap, mut any) = (0u32, 0u32, false);
+        let mut cols = Vec::new();
         sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm.cast());
         loop {
             let p = sift_col_delta_patch_next(it.as_mut_ptr().cast());
@@ -226,22 +217,17 @@ pub(super) unsafe fn cd_granule_digest_exec(
             if !patch_relevant(p, att_bloom, inputs, store) {
                 continue;
             }
-            any = true;
-            sift_granule_state_digest_col_patch((&raw mut cols).cast(), &mut ncols, &mut cap, p);
+            sift_granule_state_digest_col_patch(&mut cols, &*p);
         }
-        if !any {
-            sift_pg_base::guard::free_opt(cols);
+        if cols.is_empty() {
             return CdDigest::default();
         }
         let (mut h0, mut h1) = (0u64, 0u64);
-        let cols_s = sift_pg_base::guard::opt_slice_mut(cols, ncols as usize);
-        for i in 0..(ncols as usize) {
-            let c = &mut cols_s[i];
-            sift_granule_state_digest_finish(true, &mut c.hash_lo, &mut c.hash_hi);
-            h0 ^= c.hash_lo;
-            h1 ^= c.hash_hi;
+        for c in cols {
+            let (lo, hi) = sift_f2_part::granule_state::finish_digest((c.hash_lo, c.hash_hi));
+            h0 ^= lo;
+            h1 ^= hi;
         }
-        sift_host_free(cols);
         CdDigest { delta_cut: (*gm).delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 }
     }
 }
@@ -650,22 +636,18 @@ unsafe fn encode_dictionaries(
             let col_ref = &mut *col;
             if col_ref.s.is_null() && n > 0 && pass {
                 let nu = n as usize;
-                let sv = host_alloc_array::<CStrCell>(nu, false);
+                let sv = sift_pg_base::guard::opt_slice_mut(host_alloc_array::<CStrCell>(nu, true), nu);
                 let sp = host_alloc_array::<*const c_char>(nu, false);
                 let sl = host_alloc_array::<u32>(nu, false);
                 let nv = host_alloc_array::<bool>(nu, false);
                 col_ref.s = sp;
                 col_ref.slen = sl;
                 col_ref.isnull = nv;
-                crate::host::sift_granule_strs_range(
-                    &*core::ptr::from_ref(view).cast(),
-                    phys,
-                    sift_pg_base::guard::opt_slice_mut(sv.cast(), nu),
-                );
+                sift_pg_f2_storage::storage::granule::core::sift_rs_granule_strs_range(view, phys, 0, n, false, sv)?;
                 let strings = sift_pg_base::guard::opt_slice_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);
                 let lengths = sift_pg_base::guard::opt_slice_mut(sl.cast::<MaybeUninit<u32>>(), nu);
                 let nulls = sift_pg_base::guard::opt_slice_mut(nv.cast::<MaybeUninit<bool>>(), nu);
-                for (r, sc) in sift_pg_base::guard::opt_slice(sv, nu).iter().enumerate() {
+                for (r, sc) in sv.iter().enumerate() {
                     strings[r].write(sc.p);
                     lengths[r].write(sc.len);
                     nulls[r].write(sc.isnull);

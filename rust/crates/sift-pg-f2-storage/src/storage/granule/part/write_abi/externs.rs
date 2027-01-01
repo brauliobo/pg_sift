@@ -1,5 +1,4 @@
 pub use crate::f2::storage::granule::core::sift_colin_slice;
-pub use crate::f2::storage::granule::enc::f8::sift_cc_policy_tier;
 pub use crate::f2::storage::meta::aux_budget::{sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks};
 pub use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes;
 #[inline]

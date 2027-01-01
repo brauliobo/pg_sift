@@ -375,18 +375,7 @@ fn call_point_dir_build(
     out: &mut CStringInfoData,
 ) -> Result<bool, SiftError> {
     out.len = 0;
-    let mut built = false;
-    unsafe {
-        sift_rs_point_dir_build(
-            (&raw const *rows).cast(),
-            gstart.as_ptr(),
-            (gstart.len() - 1) as i32,
-            part_bytes,
-            (&raw mut *out).cast(),
-            &mut built,
-        )
-    }?;
-    Ok(built)
+    unsafe { sift_rs_point_dir_build(&*(&raw const *rows).cast(), gstart, part_bytes, &mut *(&raw mut *out).cast()) }
 }
 pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {

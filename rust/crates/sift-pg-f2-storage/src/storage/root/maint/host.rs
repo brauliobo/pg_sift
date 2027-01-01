@@ -251,7 +251,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
             let nchunks = usize::from((*v.hdr).nchunks);
             for i in 0..nchunks {
                 let mut ch = CChunk::default();
-                crate::f2::storage::granule::dec::exports::sift_r3_chunk_open((&raw const v), i as i32, (&raw mut ch))?;
+                crate::f2::storage::granule::dec::chunk_open_impl(&v, i as i32, &mut ch)?;
                 let chunk = &*ch.ref_;
                 let clen = u64::from(chunk.len);
                 chs += clen;

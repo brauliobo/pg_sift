@@ -121,7 +121,7 @@ typedef struct SiftF2Store
 	SiftPartSpec spec;
 	void	   *host_data;		/* sift_col: SiftColRel; sift_table: SiftTblF2Extra */
 } SiftF2Store;
-#define sift_f2_store_open ((SiftF2Store *(*)(Relation rel)) sift_vtbl_f2_storage_host_pg[120])
+#define sift_f2_store_open ((SiftF2Store *(*)(Relation rel)) sift_vtbl_f2_storage_host_pg[119])
 extern SiftCompactCut sift_f2_store_cut(const SiftF2Store *s);
 extern void sift_f2_rel_invalidate(Oid relid);
 extern bool sift_f2_leaf_is_path(const SiftF2Store *s, int leaf);
@@ -465,14 +465,11 @@ typedef enum SiftVisClass
 	SIFT_VIS_GRANULE_SETTLED,	/* the same, judged for one granule */
 	SIFT_VIS_PER_ROW			/* the inserters and deleters are asked one row at a time */
 } SiftVisClass;
-#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[322])
-extern SiftVisClass sift_vis_part_class(const SiftPartDesc *d, bool has_pend_del, FullTransactionId snap_xmin);
-extern SiftVisClass sift_vis_granule_class(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTransactionId dv_xid_max, bool pend_hit, FullTransactionId snap_xmin);
-#define sift_vis_part_inserts_settled ((bool (*)(const SiftPartDesc *d, FullTransactionId snap_xmin)) sift_vtbl_f2_storage_host_pg[321])
-#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[319])
-#define sift_vis_deleted ((bool (*)(TransactionId xmax, CommandId cmax, Snapshot snap)) sift_vtbl_f2_storage_host_pg[316])
-#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[320])
-#define sift_vis_deleted_cached ((bool (*)(SiftXidCache *c, TransactionId xmax, CommandId cmax)) sift_vtbl_f2_storage_host_pg[317])
+#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[320])
+#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[318])
+#define sift_vis_deleted ((bool (*)(TransactionId xmax, CommandId cmax, Snapshot snap)) sift_vtbl_f2_storage_host_pg[315])
+#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[319])
+#define sift_vis_deleted_cached ((bool (*)(SiftXidCache *c, TransactionId xmax, CommandId cmax)) sift_vtbl_f2_storage_host_pg[316])
 #define SIFT_PART_IDX_MIN_PARTS	16
 typedef struct SiftPartGenIndex
 {
@@ -603,7 +600,6 @@ typedef struct SiftWideAdaptiveMark
 } SiftWideAdaptiveMark;
 StaticAssertDecl(sizeof(SiftWideAdaptiveMark) == 24, "SiftWideAdaptiveMark must be 24 bytes");
 typedef struct SiftWidePart SiftWidePart;
-extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
 #include <math.h>
 #include "access/relscan.h"
 #include "col/col.h"

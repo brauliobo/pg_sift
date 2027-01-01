@@ -137,13 +137,12 @@ impl Pull {
     }
 
     /// Reads the images of column `leaf` of the open granule, with its later single-column updates applied.
-    unsafe fn read_images(&mut self, leaf: c_int, img: *mut CSiftStrCell, tag: *mut u8) -> Result<(), SiftError> {
+    unsafe fn read_images(&mut self, leaf: c_int, img: &mut [CSiftStrCell], tag: &mut [u8]) -> Result<(), SiftError> {
         // SAFETY: `granule.view` is open and `img`, `tag` cover `granule.n` rows.
         unsafe {
-            let view = ptr::from_mut(&mut self.granule.view);
-            let n = self.granule.n as usize;
-            sift_rs_granule_strs_range(&*view, leaf, 0, 0, true, sift_pg_base::guard::opt_slice_mut(img.cast(), n))?;
-            sift_rs_granule_tags(&*view, leaf, sift_pg_base::guard::opt_slice_mut(tag, n))?;
+            let view = &self.granule.view;
+            sift_rs_granule_strs_range(view, leaf, 0, 0, true, img)?;
+            sift_rs_granule_tags(view, leaf, tag)?;
             let updates = self.granule.changes;
             if updates.is_null() {
                 return Ok(());
@@ -153,7 +152,7 @@ impl Pull {
             while let Some(patch) = sift_col_delta_patch_next(&mut patches).cast::<CSiftColDeltaPatch>().as_ref() {
                 let (row, len) = (usize::from(patch.row_ordinal), usize::from(patch.vlen));
                 let isnull = patch.flags & SIFT_CDCOL_IS_NULL != 0;
-                *tag.add(row) = if patch.flags & SIFT_CDCOL_HAS_TAG != 0 { patch.tag } else { 0 };
+                tag[row] = if patch.flags & SIFT_CDCOL_HAS_TAG != 0 { patch.tag } else { 0 };
                 let copy = if isnull {
                     ptr::null_mut()
                 } else {
@@ -162,7 +161,7 @@ impl Pull {
                 if !isnull && len > 0 {
                     copy_opt(ptr::with_exposed_provenance(patch.val_bits as usize), copy, len);
                 }
-                *img.add(row) = CSiftStrCell { p: copy.cast(), len: len as u32, isnull };
+                img[row] = CSiftStrCell { p: copy.cast(), len: len as u32, isnull };
             }
             Ok(())
         }
@@ -170,13 +169,10 @@ impl Pull {
 
     pub(crate) fn image_group(&mut self, g: usize) -> Result<(), SiftError> {
         let n = self.granule.n as usize;
-        let img = self.gran_cx.alloc_uninit::<CSiftStrCell>(n.max(1))?.cast::<CSiftStrCell>();
-        let tag = self.gran_cx.alloc_aligned(n.max(1), 1, false)?;
-        let leaf = self.groups[g].spec.leaf;
-        // SAFETY: `img` and `tag` are freshly allocated in `gran_cx` for `n` rows.
-        unsafe { self.read_images(leaf, img, tag) }?;
-        // SAFETY: `read_images` initialized `img[..n]` and `tag[..n]`.
-        let (imgs, tags) = unsafe { (opt_slice(img, n), opt_slice(tag, n)) };
+        let img = self.gran_cx.alloc_zeroed::<CSiftStrCell>(n.max(1))?;
+        let tag = self.gran_cx.alloc_zeroed::<u8>(n.max(1))?;
+        let (imgs, tags) = unsafe { (opt_slice_mut(img, n), opt_slice_mut(tag, n)) };
+        unsafe { self.read_images(self.groups[g].spec.leaf, imgs, tags) }?;
         self.image_elems(g, imgs, tags)
     }
 }

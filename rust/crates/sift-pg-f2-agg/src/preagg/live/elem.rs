@@ -434,14 +434,19 @@ unsafe fn live_value_scalar<T: Copy>(
     zero: T,
     val: &mut T,
     is_null: &mut bool,
-    read_point: unsafe fn(*const c_void, c_int, *const u16, u16, *mut T, *mut bool) -> Result<(), SiftError>,
+    read_point: unsafe fn(
+        &sift_pg_col::host::types::CGranuleView,
+        c_int,
+        &[u16],
+        &mut [T],
+        &mut [bool],
+    ) -> Result<(), SiftError>,
     extract: unsafe fn(&CLivePatch) -> T,
 ) -> Result<bool, SiftError> {
     unsafe {
         let p = sift_col_delta_find_row(o.patch_ptr(), (leaf + 1) as i16, row).cast::<CLivePatch>();
         let Some(pr) = p.as_ref() else {
-            let r = row;
-            read_point(v, leaf, &r, 1, val, is_null)?;
+            read_point(&*v.cast(), leaf, &[row], core::slice::from_mut(val), core::slice::from_mut(is_null))?;
             return Ok(true);
         };
         Ok(decode_patch_val(pr, cell_kind, zero, val, is_null, extract))
@@ -457,26 +462,9 @@ unsafe fn live_value_i64(
     is_null: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        live_value_scalar(
-            o,
-            v,
-            leaf,
-            row,
-            SIFT_CELL_INT as u8,
-            0,
-            val,
-            is_null,
-            |vp, l, rp, n, vo, no| {
-                sift_rs_granule_point_ints(
-                    &*vp.cast(),
-                    l,
-                    sift_pg_base::guard::opt_slice(rp, usize::from(n)),
-                    sift_pg_base::guard::opt_slice_mut(vo, usize::from(n)),
-                    sift_pg_base::guard::opt_slice_mut(no, usize::from(n)),
-                )
-            },
-            |pr| pr.val.i,
-        )
+        live_value_scalar(o, v, leaf, row, SIFT_CELL_INT as u8, 0, val, is_null, sift_rs_granule_point_ints, |pr| {
+            pr.val.i
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -643,15 +631,7 @@ pub(super) unsafe fn append_live_row(
                     0.0,
                     &mut f,
                     &mut is_null,
-                    |vp, l, rp, n, vo, no| {
-                        sift_rs_granule_point_f8(
-                            &*vp.cast(),
-                            l,
-                            sift_pg_base::guard::opt_slice(rp, usize::from(n)),
-                            sift_pg_base::guard::opt_slice_mut(vo, usize::from(n)),
-                            sift_pg_base::guard::opt_slice_mut(no, usize::from(n)),
-                        )
-                    },
+                    sift_rs_granule_point_f8,
                     |pr| pr.val.f,
                 )? {
                     return Ok(false);

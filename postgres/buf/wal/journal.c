@@ -22,9 +22,9 @@ static inline uint64 sift_journal_attr(AttrNumber att) { return att > 0 && att <
 
 static SiftCatMemo track_memo_ring, map_spec_ring;
 
-#define sift_f2s3_jrnl_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[147])
-#define sift_f2s3_jrnl_subxact_cb_rs ((void (*)(int event, SubTransactionId mysubid, SubTransactionId parentsubid)) sift_vtbl_f2_storage_host_pg[145])
-#define sift_f2s3_jrnl_shm_init_rs ((void (*)(void *ptr)) sift_vtbl_f2_storage_host_pg[144])
+#define sift_f2s3_jrnl_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[146])
+#define sift_f2s3_jrnl_subxact_cb_rs ((void (*)(int event, SubTransactionId mysubid, SubTransactionId parentsubid)) sift_vtbl_f2_storage_host_pg[144])
+#define sift_f2s3_jrnl_shm_init_rs ((void (*)(void *ptr)) sift_vtbl_f2_storage_host_pg[143])
 static void jrnl_shm_init_cb(SIFT_DSM_INIT_ARGS) { sift_f2s3_jrnl_shm_init_rs(ptr); }
 static void jrnl_xact_cb(XactEvent e, void *arg pg_attribute_unused()) { sift_f2s3_jrnl_xact_cb_rs((int) e); }
 static void jrnl_subxact_cb(SubXactEvent e, SubTransactionId my, SubTransactionId par, void *arg pg_attribute_unused()) { sift_f2s3_jrnl_subxact_cb_rs((int) e, my, par); }

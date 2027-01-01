@@ -509,16 +509,10 @@ unsafe fn proj_add_window(
                             c.f = if !cf[k].is_empty() { cf[k][j] } else { 0.0 };
                         }
                         if c.tag != 0 {
-                            {
-                                sift_rs_granule_exc_payload_in(
-                                    v,
-                                    k as c_int,
-                                    c_int::from(rows[j]),
-                                    &mut ers[k],
-                                    &mut c.xplen,
-                                    &mut c.xp,
-                                )
-                            }?;
+                            let found =
+                                sift_rs_granule_exc_payload_in(v, k as c_int, c_int::from(rows[j]), &mut ers[k])?;
+                            (c.xp, c.xplen) =
+                                found.map_or((ptr::null(), 0), |pay| (pay.as_ptr().cast(), pay.len() as u32));
                         }
                         cells[k] = c;
                     }

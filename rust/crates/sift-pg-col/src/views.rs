@@ -1,6 +1,5 @@
 //! Borrowed views of the immutable JSONB shred tree.
 use crate::host::types::{CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec};
-use sift_pg_base::guard::opt_slice;
 
 /// Borrowed view over a [`CSiftShredSpec`] JSONB shred specification.
 #[derive(Copy, Clone, Debug)]
@@ -23,9 +22,9 @@ impl<'a> ShredSpecView<'a> {
         Self {
             raw: spec,
             // SAFETY: caller guarantees `cols` is valid for `ncols`.
-            cols: unsafe { opt_slice(spec.cols, spec.ncols.max(0) as usize) },
+            cols: unsafe { sift_pg_base::view::slice_i32(spec.cols, spec.ncols) },
             // SAFETY: caller guarantees `groups` is valid for `ngroups`.
-            groups: unsafe { opt_slice(spec.groups, spec.ngroups.max(0) as usize) },
+            groups: unsafe { sift_pg_base::view::slice_i32(spec.groups, spec.ngroups) },
             // SAFETY: caller guarantees `root` is null or valid for `'a`.
             root: unsafe { spec.root.as_ref() },
             fingerprint: spec.fingerprint,
@@ -43,7 +42,7 @@ impl<'a> ShredSpecView<'a> {
             return &[];
         };
         // SAFETY: `ShredSpecView::from_ref` guarantees every group's `cols` is valid for `ncols`.
-        unsafe { opt_slice(gd.cols, gd.ncols.max(0) as usize) }
+        unsafe { sift_pg_base::view::slice_i32(gd.cols, gd.ncols) }
     }
 
     /// Returns the child group indices of group `g`, or an empty slice if out of bounds.
@@ -53,7 +52,7 @@ impl<'a> ShredSpecView<'a> {
             return &[];
         };
         // SAFETY: `ShredSpecView::from_ref` guarantees every group's `children` is valid for `nchildren`.
-        unsafe { opt_slice(gd.children, gd.nchildren.max(0) as usize) }
+        unsafe { sift_pg_base::view::slice_i32(gd.children, gd.nchildren) }
     }
 }
 
@@ -76,7 +75,7 @@ impl<'a> ShredNodeView<'a> {
         Self {
             raw: node,
             // SAFETY: caller guarantees `members` is valid for `nmembers`.
-            members: unsafe { opt_slice(node.members, node.nmembers.max(0) as usize) },
+            members: unsafe { sift_pg_base::view::slice_i32(node.members, node.nmembers) },
             // SAFETY: caller guarantees `elem` is null or valid for `'a`.
             elem: unsafe { node.elem.as_ref() },
         }
@@ -100,7 +99,7 @@ impl<'a> ShredNodeView<'a> {
     pub fn member_key(&self, idx: usize) -> Option<&'a [u8]> {
         let m = self.members.get(idx)?;
         // SAFETY: `ShredNodeView::from_ref` guarantees member keys are valid for `m.len` bytes.
-        Some(unsafe { opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize) })
+        Some(unsafe { sift_pg_base::view::slice_i32(m.key.cast::<u8>(), m.len) })
     }
 
     /// Binary-searches `self.members` (sorted by `(len, bytes)`) for `key`.
@@ -109,7 +108,7 @@ impl<'a> ShredNodeView<'a> {
             .members
             .binary_search_by(|m| {
                 // SAFETY: `ShredNodeView::from_ref` guarantees member keys are valid for `m.len` bytes.
-                let mb = unsafe { opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize) };
+                let mb = unsafe { sift_pg_base::view::slice_i32(m.key.cast::<u8>(), m.len) };
                 sift_shred::jsonb::cmp_jsonb_key(mb, key)
             })
             .ok()?;

@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
 };
 #[cfg(feature = "testing")]
 use crate::f2::storage::root::stor::sift_f2d_phase_visit;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_part::agg_totals::{
@@ -48,10 +48,10 @@ impl core::fmt::Debug for TotalsBuildCol {
         f.debug_struct("TotalsBuildCol").field("leaf", &self.leaf).finish()
     }
 }
-const ERR_TOTALS_HEADER: &[u8] = b"SEC_AGG_TOTALS header or column directory is invalid\0";
-const ERR_LEAF: &[u8] = b"SEC_AGG_TOTALS column leaf out of range\0";
-const ERR_CRC: &[u8] = b"SEC_AGG_TOTALS column sums CRC mismatch\0";
-const ERR_SUM: &[u8] = b"SEC_AGG_TOTALS part sum does not match granule sums\0";
+const ERR_TOTALS_HEADER: &core::ffi::CStr = c"SEC_AGG_TOTALS header or column directory is invalid";
+const ERR_LEAF: &core::ffi::CStr = c"SEC_AGG_TOTALS column leaf out of range";
+const ERR_CRC: &core::ffi::CStr = c"SEC_AGG_TOTALS column sums CRC mismatch";
+const ERR_SUM: &core::ffi::CStr = c"SEC_AGG_TOTALS part sum does not match granule sums";
 #[inline]
 fn col_eligible(c: &CColIn) -> bool {
     c.kind == (SIFT_CELL_INT as i32)
@@ -270,43 +270,35 @@ pub fn sift_agg_totals_col_sums<'a>(sec: &'a [u8], hdr: &AggTotalsHdr, col: &Agg
     }
     records::<GranSum>(bytes).ok()
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_totals_check(
-    sec: *const c_void,
-    len: u64,
-    ngranules: u32,
-    part_ncols: u16,
-) -> *const c_char {
-    unsafe {
-        f2d_phase_visit(8);
-        let bytes = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), len as usize);
-        let Some((h, cslice)) = sift_agg_totals_validate(bytes, ngranules) else {
-            return ERR_TOTALS_HEADER.as_ptr().cast::<c_char>();
+/// What is wrong with the totals section, if anything is.
+pub fn sift_agg_totals_check(bytes: &[u8], ngranules: u32, part_ncols: u16) -> Option<&'static core::ffi::CStr> {
+    f2d_phase_visit(8);
+    let Some((h, cslice)) = sift_agg_totals_validate(bytes, ngranules) else {
+        return Some(ERR_TOTALS_HEADER);
+    };
+    for c in cslice {
+        if c.leaf >= part_ncols {
+            return Some(ERR_LEAF);
+        }
+        let Some(sums) = sift_agg_totals_col_sums(bytes, h, c) else {
+            return Some(ERR_CRC);
         };
-        for c in cslice {
-            if c.leaf >= part_ncols {
-                return ERR_LEAF.as_ptr().cast::<c_char>();
-            }
-            let Some(sums) = sift_agg_totals_col_sums(bytes, h, c) else {
-                return ERR_CRC.as_ptr().cast::<c_char>();
-            };
-            if (c.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW)) != 0 {
-                continue;
-            }
-            let mut lo = 0u64;
-            let mut hi = 0i64;
-            let mut over = false;
-            for s in sums {
-                if !i128_add_checked(&mut lo, &mut hi, s.lo, s.hi) {
-                    over = true;
-                }
-            }
-            if over || lo != c.sum_lo || hi != c.sum_hi {
-                return ERR_SUM.as_ptr().cast::<c_char>();
+        if (c.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW)) != 0 {
+            continue;
+        }
+        let mut lo = 0u64;
+        let mut hi = 0i64;
+        let mut over = false;
+        for s in sums {
+            if !i128_add_checked(&mut lo, &mut hi, s.lo, s.hi) {
+                over = true;
             }
         }
-        ptr::null()
+        if over || lo != c.sum_lo || hi != c.sum_hi {
+            return Some(ERR_SUM);
+        }
     }
+    None
 }
 pub fn sift_agg_totals_find<'a>(cols: &'a [AggTotalsCol], leaf: u16) -> Option<&'a AggTotalsCol> {
     f2d_phase_visit(9);

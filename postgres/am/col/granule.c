@@ -204,7 +204,7 @@ static BlockNumber r3_visit_stream_cb(ReadStream *s pg_attribute_unused(), void 
 	*(SiftIoBufMeta *) p = (SiftIoBufMeta) {.req_idx = st->cursor, .blkno = st->reqs[st->cursor].blkno};
 	return st->reqs[st->cursor++].blkno;
 }
-#define sift_r3_join_fill ((SiftStatus (*)(void *arg, uint64 off, uint64 n, char *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[220])
+#define sift_r3_join_fill ((SiftStatus (*)(void *arg, uint64 off, uint64 n, char *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[219])
 static void r3_join_fill_cb(void *arg, uint64 off, uint64 n, char *out) { CF_CALL(*(Relation *) arg, sift_r3_join_fill(arg, off, n, out, &_sift_eb)); }
 static void gran_read_stream_blocks(Relation rel, const SiftPart *part, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base) {
 #ifdef SIFT_TESTING
@@ -356,7 +356,6 @@ SiftStatus sift_r3_gpw_agg_totals_begin_try(int nc, void *cols, void **out, Sift
 SiftStatus sift_r3_gpw_agg_totals_finish_try(void *at, uint32 ng, uint64 *len_out, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_part_agg_totals_finish(at, (uint32) ng, len_out))); }
 SiftStatus sift_r3_gpw_buf_reserve_try(void *b, uint64 cap, SiftErrBuf *err) { GRAN_TRY(err, sift_part_buf_reserve(b, cap)); }
 SiftStatus sift_r3_gpw_col_stats_begin_try(uint16 nc, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_col_stats_begin((uint16) nc))); }
-SiftStatus sift_cm_gp_visit_tids_cb(void *visit, void *arg, uint64 u0, void *tids, uint64 nrows, SiftErrBuf *eb) { GRAN_TRY(eb, ((SiftGranuleTidsVisit) visit)(arg, (uint32) u0, tids, (uint16) nrows)); }
 SiftStatus sift_cm_gpw_col_stats_finish(void *p0, int64 i0, void *p1, int64 i1, void **out_p2, uint64 *out_u0, SiftErrBuf *eb) { GRAN_TRY(eb, (*out_p2 = sift_f2_col_stats_finish(p0, (int) i0, p1, (int) i1, out_u0))); }
 SiftStatus sift_r3_gpw_col_stats_granule_try(void *cs, int col_idx, void *col, int nv, uint32 nnull, void *cref, void *dict, SiftErrBuf *err) {
 	GRAN_TRY(err, sift_f2_col_stats_granule(cs, (int) col_idx, col, (int) nv, (uint32) nnull, cref, dict));

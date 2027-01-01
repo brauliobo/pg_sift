@@ -16,7 +16,7 @@ use sift_f2_agg::map_preagg::kmap::{
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -27,10 +27,7 @@ pub unsafe fn sift_agg_pgexpr_item(s: *const CSiftAggSpec, d: *const CSiftAggDer
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(s.cast(), d, out.cast()) };
 }
 use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
-#[inline]
-unsafe fn sift_granule_dict_code(v: i64, d: *const CSiftGranuleDict) -> u32 {
-    unsafe { sift_pg_col::gran::tramps_b::sift_granule_dict_code(v, d.cast()) }
-}
+use sift_pg_col::gran::tramps_b::sift_granule_dict_code;
 /// Whether the rows of one key fall into different groups of the payloads `pays`.
 fn chain_distinct_ok(dim: StarDimView<'_>, pays: &[usize], head: u32) -> bool {
     let rows = || successors(Some(head), |&row| Some(dim.next_row(row))).take_while(|&row| row != 0);

@@ -528,7 +528,6 @@ main(void)
 }
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
-void sift_agg_totals_check(void) { pgshim_unreached("sift_agg_totals_check"); }
 void sift_col_stats_open(void) { pgshim_unreached("sift_col_stats_open"); }
 void sift_defaults_decode(void) { pgshim_unreached("sift_defaults_decode"); }
 void sift_defaults_free(void) { pgshim_unreached("sift_defaults_free"); }

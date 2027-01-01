@@ -16,7 +16,6 @@ use core::ptr::{self, NonNull};
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::host_out;
 use sift_pg_base::kept;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx, PgSlice, PgVec, guard};
 use sift_pg_col::host::types::{CGranuleDesc, CSiftF2PartPin, CSiftPart};
@@ -41,10 +40,7 @@ pub(super) struct PinnedKeyPart<'a> {
 impl<'a> PinnedKeyPart<'a> {
     pub(super) fn new(index: &'a HostRel, part_id: u64, part: &CSiftPartDesc) -> Result<Self, SiftError> {
         // SAFETY: the index is open and the part belongs to it.
-        let pin = host_out(ptr::null_mut(), |out, err| unsafe {
-            let part = ptr::from_ref(part).cast();
-            sift_rs_f2_scan_pin(index, part, part_id as u32, out, err)
-        })?;
+        let pin = unsafe { sift_rs_f2_scan_pin(index, &*ptr::from_ref(part).cast(), part_id as u32)? };
         // SAFETY: the pin is live until it is given back, and this call makes this value one of its holders.
         let pin = guard(|| unsafe { sift_f2_pin_hold(pin.cast()) })?;
         NonNull::new(pin.cast()).map(|pin| Self { index, pin }).ok_or_else(|| SiftError::invariant("a part has no pin"))

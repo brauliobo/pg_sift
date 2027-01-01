@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<325> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<323> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -120,7 +120,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<325> = sift_pg_ba
     crate::storage::root::scan::slab_view::sift_f2_slab_part as *const (),
     crate::storage::build::scan::sparse_run::sift_f2_slab_wanted as *const (),
     crate::storage::part::prune::time_bounds::sift_f2_store_cut as *const (),
-    crate::storage::store::scan::sift_f2_store_morsel_stream as *const (),
     crate::storage::store::sift_f2_store_open as *const (),
     crate::storage::store::scan::sift_f2_store_part_phys as *const (),
     crate::storage::part::marks::sift_f2_store_rel as *const (),
@@ -322,7 +321,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<325> = sift_pg_ba
     crate::manifest::core_ext_vis::sift_vis_f2_begin as *const (),
     crate::storage::part::vis::sift_vis_inserted as *const (),
     crate::storage::part::vis::sift_vis_inserted_cached as *const (),
-    crate::storage::part::vis::sift_vis_part_inserts_settled as *const (),
     crate::storage::part::vis::sift_vis_snap_xmin as *const (),
     crate::storage::compact::vacuum_vm::sift_vm_dirty_free as *const (),
     crate::storage::compact::vacuum_vm::sift_vm_dirty_overlaps as *const (),

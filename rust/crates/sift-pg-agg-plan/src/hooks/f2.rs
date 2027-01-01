@@ -24,6 +24,6 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn sift_agg_budget_reserve_force(b: *mut sift_abi::PgNode, kind: core::ffi::c_int, bytes: u64);
     [unsafe ] unsafe fn sift_f2d_granule_rows() -> u64;
     [unsafe extern "C" ] unsafe fn sift_mstats_hash_bytes(p: *const core::ffi::c_void, len: u32) -> u64;
-    [unsafe extern "C" ] unsafe fn sift_table_scope_option(rel: *mut sift_abi::HostRel) -> *const core::ffi::c_char;
+    [unsafe ] unsafe fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<&core::ffi::CStr>, sift_host::SiftError>;
 }
 pub use sift_pg_base::pg::mcxt::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};

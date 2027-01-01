@@ -426,12 +426,14 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
             let s_ptr = ptr::from_mut(s).cast();
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
-                    s.scan.cast(),
-                    pref.cast(),
+                    &mut *s.scan.cast(),
+                    &*pref.cast(),
                     g,
                     1,
-                    crate::common::host_arg(par_gran_sink_cb as *const u8),
-                    s_ptr,
+                    sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(
+                        crate::common::host_arg(par_gran_sink_cb as *const u8),
+                        s_ptr,
+                    ),
                 )
             })?;
         }
