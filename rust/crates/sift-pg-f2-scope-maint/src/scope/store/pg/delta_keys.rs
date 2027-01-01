@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_pg_w6a_ext_vec_add(
         crate::scope::store::pg::pg_try_copy(|| {
             let e = CSiftExtent { start, nblocks };
             if let Some(v) = vec.cast::<sift_pg_core::sys::root::extent::SiftExtVec>().as_mut() {
-                v.push(e);
+                v.borrow().append(&[e]);
             }
         })
     }

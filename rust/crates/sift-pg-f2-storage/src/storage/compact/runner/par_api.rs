@@ -414,9 +414,8 @@ pub unsafe fn sift_compact_par_write(
                     let buf = pg_alloc(None, (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
                     let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
                     sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
-                    let mut v = SiftExtVec { ext: buf.cast(), n: nw as i32, cap: nw as i32 };
                     if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                        dst.drain(&mut v);
+                        dst.append(sift_pg_base::guard::opt_slice(buf.cast(), nw as usize));
                     }
                     pg_free(buf);
                 }

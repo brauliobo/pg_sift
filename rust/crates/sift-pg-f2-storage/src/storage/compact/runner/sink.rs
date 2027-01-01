@@ -431,7 +431,7 @@ impl GranuleHost for PgCompact<'_> {
             };
             let _ = sift_rowbuf_drop_if(rb.cast(), Some(compact_filter_row_tramp), (&raw mut filter).cast());
             if let Some(mut dst) = ReleaseExtents::from_raw(ext.cast(), next) {
-                dst.drain(&mut wide);
+                dst.drain(wide.borrow());
             }
         })?;
         opened(merging)?.order.read(input, rows.keys());

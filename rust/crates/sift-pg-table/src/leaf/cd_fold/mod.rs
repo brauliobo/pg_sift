@@ -246,7 +246,7 @@ pub unsafe fn cd_fo_apply_gran(
                 unsafe {
                     sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());
                     if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                        dst.drain(&mut wide);
+                        dst.drain(wide.borrow());
                     }
                     if !wide.ext.is_null() {
                         sift_host_free(wide.ext);

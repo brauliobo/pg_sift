@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                 hres.stripped = hres.stripped.max(input.dead.stripped);
             }
             if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                dst.drain(&mut hx.wide);
+                dst.drain(hx.wide.borrow());
                 dst.append(opt_slice(hx.fold_release.cast(), hx.nfold_release.max(0) as usize));
             }
             sift_part_codecs_free(hx.dp.codecs);
