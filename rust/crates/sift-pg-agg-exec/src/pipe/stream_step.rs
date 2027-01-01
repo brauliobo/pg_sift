@@ -2,6 +2,7 @@ use crate::abi::vec::SVEC_F64;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
 
+use crate::abi::svec_typed::SvecSlice;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use core::cmp::Ordering;
@@ -138,34 +139,59 @@ fn fold_i64(v: &mut CSiftStreamVal, x: i64) {
     v.sum.lo = next as u64;
     v.sum.hi = (next >> 64) as i64;
 }
+/// A vector of a batch with its type resolved once for all rows.
+type Col<'a> = (VecView<'a>, Option<SvecSlice<'a>>);
+struct BatchCols<'a> {
+    keys: Vec<Col<'a>>,
+    vals: Vec<Option<Col<'a>>>,
+}
+/// # Safety
+/// `v` holds `n` lanes.
+unsafe fn col<'a>(v: &'a CSiftVec, n: usize) -> Col<'a> {
+    // SAFETY: as the caller promises.
+    let view = unsafe { VecView::with_len(v, n) };
+    (view, view.typed())
+}
+fn scalar_at(col: &Col<'_>, r: usize) -> Result<i64, sift_host::SiftError> {
+    col.1
+        .as_ref()
+        .and_then(|s| s.scalar(r))
+        .ok_or_else(|| sift_host::SiftError::invariant("invalid scalar vector lane"))
+}
 impl CSiftPartCursor {
+    /// # Safety
+    /// The batch holds `nkeys` key vectors and `nvals` value vectors, which stay until the next batch.
+    unsafe fn cols<'a>(&self, nkeys: usize) -> BatchCols<'a> {
+        let b = &self.batch;
+        let n = usize::from(b.n);
+        // SAFETY: as the caller promises.
+        unsafe {
+            let keys = opt_slice(b.keys, nkeys).iter().map(|&v| col(&*v, n)).collect();
+            let vals =
+                opt_slice(b.val, b.nvals.max(0) as usize).iter().map(|&v| v.as_ref().map(|v| col(v, n))).collect();
+            BatchCols { keys, vals }
+        }
+    }
     #[inline]
     fn row_active(&self, r: usize) -> bool {
         let mask = self.batch.mask;
         // SAFETY: `self.batch` was populated by the cursor's registered `next` callback.
         if mask.is_null() { true } else { ((unsafe { *mask.add(r >> 6) } >> (r & 63)) & 1) != 0 }
     }
-    fn batch_row(&self, nkeys: usize, r: usize, out: &mut CSiftStreamRow) -> Result<(), sift_host::SiftError> {
-        let b = &self.batch;
-        // SAFETY: `b` holds `nkeys` key vectors and `b.nvals` value vectors; `out` has `nkeys` slots.
-        unsafe {
-            let (keys, ok, on) =
-                (opt_slice(b.keys, nkeys), opt_slice_mut(out.key, nkeys), opt_slice_mut(out.key_nulls, nkeys));
-            for i in 0..nkeys {
-                let kv = VecView::with_len(&*keys[i], usize::from(b.n));
-                let isnull = !kv.is_valid(r);
-                on[i] = isnull;
-                ok[i] = if isnull { 0 } else { kv.read_scalar_lane(r)? };
+    fn batch_row(cols: &BatchCols<'_>, r: usize, out: &mut CSiftStreamRow) -> Result<(), sift_host::SiftError> {
+        let nkeys = cols.keys.len();
+        // SAFETY: `out` has `nkeys` slots.
+        let (ok, on) = unsafe { (opt_slice_mut(out.key, nkeys), opt_slice_mut(out.key_nulls, nkeys)) };
+        for (i, key) in cols.keys.iter().enumerate() {
+            let isnull = !key.0.is_valid(r);
+            on[i] = isnull;
+            ok[i] = if isnull { 0 } else { scalar_at(key, r)? };
+        }
+        match cols.vals.first().and_then(Option::as_ref) {
+            Some(v0) if v0.0.ty() != SVEC_F64 && v0.0.is_valid(r) => {
+                (out.val_null, out.val) = (false, scalar_at(v0, r)?)
             }
-            if b.nvals == 0 || (*b.val).is_null() {
-                out.val_null = true;
-                out.val = 0;
-                return Ok(());
-            }
-            let v0 = VecView::with_len(&**b.val, usize::from(b.n));
-            let vn = v0.ty() == SVEC_F64 || !v0.is_valid(r);
-            out.val_null = vn;
-            out.val = if vn { 0 } else { v0.read_scalar_lane(r)? };
+            _ => (out.val_null, out.val) = (true, 0),
         }
         Ok(())
     }
@@ -175,7 +201,9 @@ impl CSiftPartCursor {
                 self.pos += 1;
             }
             if self.pos < self.batch.n {
-                self.batch_row(nkeys, usize::from(self.pos), out)?;
+                // SAFETY: the batch that the source filled.
+                let cols = unsafe { self.cols(nkeys) };
+                Self::batch_row(&cols, usize::from(self.pos), out)?;
                 return Ok(true);
             }
             self.pos = 0;
@@ -262,41 +290,37 @@ impl CSiftStreamExec {
         }
         self.has_cur_group = true;
     }
-    fn fold_slots(&mut self, c_idx: usize, r: usize) -> Result<(), sift_host::SiftError> {
-        // SAFETY: `c_idx < n_parts` and `b.val`/`b.filter` hold `nvals` pointers matching `cur_group.v`.
+    fn fold_slots(&mut self, c_idx: usize, cols: &BatchCols<'_>, r: usize) -> Result<(), sift_host::SiftError> {
+        // SAFETY: `c_idx < n_parts` and `b.filter`/`cur_group.v` hold one entry for each value vector.
         unsafe {
             let b = (*self.cursors.add(c_idx)).batch;
-            let nvals = b.nvals as usize;
-            let vals = opt_slice(b.val, nvals);
+            let nvals = cols.vals.len();
             let filters = (!b.filter.is_null()).then(|| opt_slice(b.filter, nvals));
             let accs = opt_slice_mut(self.cur_group.v, nvals);
-            for s in 0..nvals {
+            for (s, value) in cols.vals.iter().enumerate() {
                 let fmask = filters.map_or(ptr::null(), |fs| fs[s]);
                 if !fmask.is_null() && ((*fmask.add(r >> 6) >> (r & 63)) & 1) == 0 {
                     continue;
                 }
                 let sv = &mut accs[s];
-                let vp = vals[s];
-                if vp.is_null() {
-                    sv.n += 1;
-                } else {
-                    let v = VecView::with_len(&*vp, usize::from(b.n));
-                    if v.is_nan(r) {
-                        sv.n += 1;
-                        sv.n_nan += 1;
-                    } else if !v.is_valid(r) {
-                        continue;
-                    } else if v.ty() == SVEC_F64 {
-                        fold_f64(sv, f64::from_bits(v.read_scalar_lane(r)? as u64));
-                    } else {
-                        fold_i64(sv, v.read_scalar_lane(r)?);
-                    }
+                match value {
+                    None => sv.n += 1,
+                    Some(v) if v.0.is_nan(r) => (sv.n, sv.n_nan) = (sv.n + 1, sv.n_nan + 1),
+                    Some(v) if !v.0.is_valid(r) => continue,
+                    Some(v) if v.0.ty() == SVEC_F64 => fold_f64(sv, f64::from_bits(scalar_at(v, r)? as u64)),
+                    Some(v) => fold_i64(sv, scalar_at(v, r)?),
                 }
             }
         }
         Ok(())
     }
-    fn feed(&mut self, c_idx: usize, br: usize, r: &CSiftStreamRow) -> Result<(), sift_host::SiftError> {
+    fn feed(
+        &mut self,
+        c_idx: usize,
+        cols: &BatchCols<'_>,
+        br: usize,
+        r: &CSiftStreamRow,
+    ) -> Result<(), sift_host::SiftError> {
         if self.rows_mode {
             if self.emitted >= self.offset_count
                 && let Some(emit_fn) = self.output.emit_row
@@ -317,7 +341,7 @@ impl CSiftStreamExec {
             self.group_open(r);
         }
         self.cur_group.rows += 1;
-        self.fold_slots(c_idx, br)
+        self.fold_slots(c_idx, cols, br)
     }
     fn cursor_consume(
         &mut self,
@@ -326,6 +350,14 @@ impl CSiftStreamExec {
         row: &mut CSiftStreamRow,
     ) -> Result<(), sift_host::SiftError> {
         let nkeys = self.nkeys as usize;
+        // SAFETY: `c_idx < self.n_parts`; consuming a batch asks no source for the next one.
+        let cols = unsafe {
+            let c = &*self.cursors.add(c_idx);
+            if self.done || c.pos >= c.batch.n {
+                return Ok(());
+            }
+            c.cols(nkeys)
+        };
         loop {
             if self.done {
                 return Ok(());
@@ -340,7 +372,7 @@ impl CSiftStreamExec {
                     c.pos += 1;
                     continue;
                 }
-                c.batch_row(nkeys, usize::from(c.pos), row)?;
+                CSiftPartCursor::batch_row(&cols, usize::from(c.pos), row)?;
                 c.pos
             };
             if let Some(b) = bound
@@ -348,7 +380,7 @@ impl CSiftStreamExec {
             {
                 return Ok(());
             }
-            self.feed(c_idx, usize::from(pos), row)?;
+            self.feed(c_idx, &cols, usize::from(pos), row)?;
             // SAFETY: `c_idx < self.n_parts`.
             unsafe { (*self.cursors.add(c_idx)).pos += 1 };
         }

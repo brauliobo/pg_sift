@@ -1,8 +1,8 @@
 use super::vec::*;
 use crate::guard::{opt_slice, opt_slice_mut};
 pub use crate::views::VecView;
-use core::ops::Range;
 use core::mem::MaybeUninit;
+use core::ops::Range;
 use sift_host::SiftError;
 
 macro_rules! vector_types {
@@ -154,6 +154,14 @@ fn valid<T>(p: *const T, len: usize) -> bool {
 }
 
 impl<'a> VecView<'a> {
+    /// Borrows all `self.len()` lanes as a typed slice once before a row loop.
+    #[inline]
+    pub fn typed(&self) -> Option<SvecSlice<'a>> {
+        let v = self.raw();
+        // SAFETY: The view guarantees initialized storage for `self.len()` lanes.
+        unsafe { SvecSlice::from_raw(v.ty(), v.data_mut_ptr(), self.len()) }
+    }
+
     #[inline]
     pub fn typed_lane(&self, row: usize) -> Option<SvecSlice<'a>> {
         let v = self.raw();

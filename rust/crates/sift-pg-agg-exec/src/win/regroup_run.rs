@@ -46,6 +46,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const RG_MAX_ROWS: i64 = (PG_MAX_ALLOC_SIZE / 16) as i64;
 const RG_MAX_GROUPS: i64 = 33_554_431;
+use crate::abi::svec_typed::SvecSlice;
 use crate::abi::svec_typed::width;
 use crate::common::{vec_is_nan as vec_nan_at, vec_is_valid as vec_valid_at};
 use crate::consts::FMGR_INFO_SIZE;
@@ -134,13 +135,19 @@ fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
         unsafe { c_try(|| getBaseType(typid)) }
     }
 }
-fn part_key_value(g: &mut Regroup, k: usize, v: &CSiftVec, r: usize, is_null: &mut bool) -> Result<i64, SiftError> {
+/// A column of a batch with its type resolved once for all rows.
+type Col<'a> = (VecView<'a>, Option<SvecSlice<'a>>);
+fn scalar_at(col: &Col<'_>, r: usize) -> Result<i64, SiftError> {
+    col.1.as_ref().and_then(|s| s.scalar(r)).ok_or_else(|| SiftError::invariant("invalid scalar vector lane"))
+}
+fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &mut bool) -> Result<i64, SiftError> {
     unsafe {
+        let v = col.0.raw();
         let gk = *g.genkeys.add(k);
         if gk.is_null() {
             let valid = vec_valid_at(v, r);
             *is_null = !valid;
-            return Ok(if valid { VecView::new(v).read_scalar_lane(r)? } else { 0 });
+            return Ok(if valid { scalar_at(col, r)? } else { 0 });
         }
         if vec_nan_at(v, r) {
             *is_null = false;
@@ -149,7 +156,7 @@ fn part_key_value(g: &mut Regroup, k: usize, v: &CSiftVec, r: usize, is_null: &m
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
                     let nan_d = if v.ty() == SVEC_F64 {
-                        VecView::new(v).read_scalar_lane(r)? as u64
+                        scalar_at(col, r)? as u64
                     } else {
                         c_try(|| sift_agg_numeric_nan())? as u64
                     };
@@ -274,34 +281,34 @@ fn start_spill(g: &mut Regroup) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
+fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, cols: &[Col<'_>], r: usize) -> Result<(), SiftError> {
     unsafe {
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
         let mut cell = [&[][..]; SIFT_AGG_MAX_COLS];
-        for (c, v) in opt_slice(b.col, g.spec.ncols.max(0) as usize).iter().enumerate() {
-            state[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
+        for (c, (view, _)) in cols.iter().enumerate() {
+            state[c] = vec_state_at(view, r);
             if state[c] == SIFT_CELL_STATE_VALUE {
-                cell[c] = opt_slice(v.data_mut_ptr().cast::<u8>().add(r * g.esz[c]), g.esz[c]);
+                cell[c] = opt_slice(view.raw().data_mut_ptr().cast::<u8>().add(r * g.esz[c]), g.esz[c]);
             }
         }
         let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
         sift_win_spill_put(&mut *g.sp, tag, &state, &cell)
     }
 }
-fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
+fn append_row(g: &mut Regroup, b: &CSiftAggBatch, cols: &[Col<'_>], r: usize) -> Result<(), SiftError> {
     unsafe {
         let gkb = genkey_total_bytes(g);
         if g.sp.is_null() && !ensure_room(g, gkb)? {
             start_spill(g)?;
         }
         if !g.sp.is_null() {
-            return spill_row(g, b, r);
+            return spill_row(g, b, cols, r);
         }
         let np = g.spec.n_part.max(0) as usize;
         let keys = opt_slice_mut(g.key, np);
         let nulls = opt_slice_mut(g.nulls, np);
         for (k, &slot) in opt_slice(g.spec.part_slot, np).iter().enumerate() {
-            keys[k] = part_key_value(g, k, &*b.col.add(slot as usize), r, &mut nulls[k])?;
+            keys[k] = part_key_value(g, k, &cols[slot as usize], r, &mut nulls[k])?;
         }
         let nc = g.spec.ncols.max(0) as usize;
         let mut states = [0u8; SIFT_AGG_MAX_COLS];
@@ -309,9 +316,9 @@ fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftEr
         let mut strings = [&[][..]; SIFT_AGG_MAX_COLS];
         let mut copied = [[0u8; size_of::<u64>()]; SIFT_AGG_MAX_COLS];
         let mut extra_datum = 0u64;
-        for (c, (v, dst)) in opt_slice(b.col, nc).iter().zip(&mut copied).enumerate() {
-            let view = VecView::with_len(v, r + 1);
-            states[c] = vec_state_at(&view, r);
+        for (c, ((view, _), dst)) in cols.iter().zip(&mut copied).enumerate() {
+            let v = view.raw();
+            states[c] = vec_state_at(view, r);
             if states[c] != SIFT_CELL_STATE_VALUE {
                 continue;
             }
@@ -334,7 +341,7 @@ fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftEr
         let rg = &mut *g.rs;
         let Some(gid) = rg.group_of(keys, nulls, gkb) else {
             start_spill(g)?;
-            return spill_row(g, b, r);
+            return spill_row(g, b, cols, r);
         };
         let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
         rg.push_row(tag, gid, &states[..nc], &cells[..nc], &strings[..nc], extra_datum);
@@ -348,10 +355,17 @@ fn drain_regroup(g: &mut Regroup) -> Result<(), SiftError> {
         while c_try(|| next_fn(g.inp, &raw mut b))? {
             check_interrupts()?;
             invariant_check(!b.tag.is_null(), "the rows of a window have no tag")?;
+            let cols: Vec<Col<'_>> = opt_slice(b.col, g.spec.ncols.max(0) as usize)
+                .iter()
+                .map(|v| {
+                    let view = VecView::with_len(v, b.n as usize);
+                    (view, view.typed())
+                })
+                .collect();
             for r in 0..(b.n as usize) {
                 let act = b.mask.is_null() || ((*b.mask.add(r >> 6) >> (r & 63)) & 1) != 0;
                 if act {
-                    append_row(g, &b, r)?;
+                    append_row(g, &b, &cols, r)?;
                 }
             }
             c_try(|| MemoryContextReset(g.tmp_cx))?;

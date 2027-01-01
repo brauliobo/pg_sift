@@ -1,6 +1,6 @@
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::svec_typed::{SvecSlice, VecView};
-use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict};
+use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_limit_get;
 use crate::common::agg_class_of_oid;
 use crate::consts::{
@@ -183,6 +183,46 @@ pub fn sift_rs_par_words_reset(w: &mut RsParWords) {
     w.serial = false;
     w.full = false;
 }
+#[inline]
+fn bit_valid(valid: Option<&[u64]>, r: usize) -> bool {
+    valid.is_none_or(|w| ((w[r >> 6] >> (r & 63)) & 1) != 0)
+}
+fn map_svec(
+    typed: Option<SvecSlice<'_>>,
+    valid: Option<&[u64]>,
+    rows: &[u16],
+    dst: &mut [u64],
+    null: u64,
+    f: impl Fn(i64) -> Option<u64>,
+) -> bool {
+    macro_rules! run {
+        ($xs:expr, $conv:expr) => {{
+            for (out, &r) in dst.iter_mut().zip(rows) {
+                let ru = usize::from(r);
+                if !bit_valid(valid, ru) {
+                    *out = null;
+                } else if let Some(v) = f($conv($xs[ru])) {
+                    *out = v;
+                } else {
+                    return false;
+                }
+            }
+            true
+        }};
+    }
+    match typed {
+        Some(SvecSlice::Bool(xs)) => run!(xs, i64::from),
+        Some(SvecSlice::I32(xs)) => run!(xs, i64::from),
+        Some(SvecSlice::Dict32(xs)) => run!(xs, i64::from),
+        Some(SvecSlice::I64(xs) | SvecSlice::Num64(xs)) => run!(xs, |v| v),
+        Some(SvecSlice::F64(xs) | SvecSlice::Datum(xs)) => run!(xs, |v| v as i64),
+        _ if rows.iter().any(|&r| bit_valid(valid, usize::from(r))) => false,
+        _ => {
+            dst.fill(null);
+            true
+        }
+    }
+}
 pub unsafe fn sift_rs_par_words_sink(
     w: &mut RsParWords,
     sel: &CSiftBatchSel,
@@ -193,89 +233,79 @@ pub unsafe fn sift_rs_par_words_sink(
         if w.serial || w.full {
             return;
         }
-        if w.n + usize::from(sel.n_active) > w.cap {
+        let (n_raw, start) = (usize::from(sel.n_raw), w.n);
+        if start + usize::from(sel.n_active) > w.cap {
             w.full = true;
             return;
         }
-        let n_words = usize::from(sel.n_raw).div_ceil(64);
-        for word_i in 0..n_words {
-            let mut bits = sel.mask[word_i];
-            if word_i + 1 == n_words && (sel.n_raw & 63) != 0 {
-                bits &= (1u64 << (sel.n_raw & 63)) - 1;
-            }
-            while bits != 0 {
-                let r = (word_i << 6) + bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let idx = w.n;
-                if w.nk == 0 {
-                    w.key[0][idx] = 0;
-                }
-                for j in 0..w.nk {
-                    let v = VecView::with_len(&*(*keyvec.add(j)), usize::from(sel.n_raw));
-                    if ((w.strs >> j) & 1) != 0 {
-                        if !v.is_valid(r) {
-                            w.str_ref[j][idx] = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
-                        } else {
-                            let bytes = match v.typed_lane(r) {
-                                Some(SvecSlice::Dict32(codes)) => {
-                                    let d = &*v.raw().dict_ptr().cast::<CSiftGranuleDict>();
-                                    let code = codes[0] as usize;
-                                    let o0 = *d.off.add(code) as usize;
-                                    let o1 = *d.off.add(code + 1) as usize;
-                                    crate::guard::opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0)
-                                }
-                                Some(SvecSlice::StrView(views)) => views[0].as_bytes(),
-                                _ => {
-                                    w.serial = true;
-                                    return;
-                                }
-                            };
-                            let blen = bytes.len() as u32;
-                            if bytes.len() <= INLINE_BYTES {
-                                let off = idx * INLINE_BYTES;
-                                w.inl[j][off..off + bytes.len()].copy_from_slice(bytes);
-                                let ptr_in = w.inl[j].as_ptr().add(off);
-                                w.str_ref[j][idx] = CSiftStrRef { p: ptr_in, len: blen };
+        let (mut rows_buf, mut count) = ([0u16; sift_vec::VEC_LEN], 0usize);
+        for r in crate::views::SelView::new(sel).iter_active() {
+            (rows_buf[count], count) = (r as u16, count + 1);
+        }
+        let (rows, end) = (&rows_buf[..count], start + count);
+        if w.nk == 0 {
+            w.key[0][start..end].fill(0);
+        }
+        for j in 0..w.nk {
+            let v = VecView::with_len(&*(*keyvec.add(j)), n_raw);
+            let valid = v.valid();
+            if ((w.strs >> j) & 1) != 0 {
+                macro_rules! fill_strs {
+                    ($get:expr) => {
+                        for (off_i, &r_u16) in rows.iter().enumerate() {
+                            let (idx, r) = (start + off_i, usize::from(r_u16));
+                            w.str_ref[j][idx] = if !bit_valid(valid, r) {
+                                CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL }
                             } else {
-                                w.str_ref[j][idx] = CSiftStrRef { p: bytes.as_ptr(), len: blen };
-                            }
-                        }
-                    } else {
-                        let valid = v.is_valid(r);
-                        let word = if valid {
-                            let Ok(key) = v.read_scalar_lane(r) else {
-                                w.serial = true;
-                                return;
+                                let bytes: &[u8] = $get(r);
+                                let ptr = if bytes.len() <= INLINE_BYTES {
+                                    let off = idx * INLINE_BYTES;
+                                    w.inl[j][off..off + bytes.len()].copy_from_slice(bytes);
+                                    w.inl[j][off..].as_ptr()
+                                } else {
+                                    bytes.as_ptr()
+                                };
+                                CSiftStrRef { p: ptr, len: bytes.len() as u32 }
                             };
-                            (key as u64) ^ SIGN_FLIP
-                        } else {
-                            NULL_WORD
-                        };
-                        if valid && word == NULL_WORD {
-                            w.serial = true;
-                            return;
                         }
-                        w.key[j][idx] = word;
-                    }
-                }
-                for m in 0..w.nsum {
-                    let v = VecView::with_len(&*(*argvec.add(w.slot_agg[m])), usize::from(sel.n_raw));
-                    let valid = v.is_valid(r);
-                    w.sum[m][idx] = if w.slot_valid[m] {
-                        u64::from(valid)
-                    } else if valid {
-                        let Ok(value) = v.read_scalar_lane(r) else {
-                            w.serial = true;
-                            return;
-                        };
-                        value as u64
-                    } else {
-                        0
                     };
                 }
-                w.n += 1;
+                match v.typed() {
+                    Some(SvecSlice::Dict32(codes)) => {
+                        let Some(dict) = v.dict() else {
+                            w.serial = true;
+                            return;
+                        };
+                        fill_strs!(|r: usize| dict.entry(codes[r] as usize));
+                    }
+                    Some(SvecSlice::StrView(views)) => fill_strs!(|r: usize| views[r].as_bytes()),
+                    _ if rows.iter().any(|&r| bit_valid(valid, usize::from(r))) => {
+                        w.serial = true;
+                        return;
+                    }
+                    _ => w.str_ref[j][start..end].fill(CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL }),
+                }
+            } else if !map_svec(v.typed(), valid, rows, &mut w.key[j][start..end], NULL_WORD, |k| {
+                let word = (k as u64) ^ SIGN_FLIP;
+                (word != NULL_WORD).then_some(word)
+            }) {
+                w.serial = true;
+                return;
             }
         }
+        for m in 0..w.nsum {
+            let v = VecView::with_len(&*(*argvec.add(w.slot_agg[m])), n_raw);
+            let (valid, dst) = (v.valid(), &mut w.sum[m][start..end]);
+            if w.slot_valid[m] {
+                for (out, &r) in dst.iter_mut().zip(rows) {
+                    *out = u64::from(bit_valid(valid, usize::from(r)));
+                }
+            } else if !map_svec(v.typed(), valid, rows, dst, 0, |val| Some(val as u64)) {
+                w.serial = true;
+                return;
+            }
+        }
+        w.n = end;
     }
 }
 pub fn sift_rs_par_words_halted(w: &RsParWords) -> bool {
