@@ -230,13 +230,13 @@ unsafe fn grouped_batch_inner(
             cap = wide_slice_cap(grp.budget, grp.dist_budget, PG_MAX_ALLOC_SIZE as u64);
             let mut total = 0u64;
             for k in 0..(n as usize) {
-                let rb = wide_row_bytes_at(grp, st, keyvec, argvec, grp.sel[k])?;
+                let rb = sift_rs_group_wide_row_bytes(grp, st, keyvec.cast(), argvec.cast(), grp.sel[k])?;
                 row_bytes[k] = rb;
                 total = total.saturating_add(rb);
                 if total > cap {
                     wide_over = true;
                     for (m, rb_slot) in row_bytes.iter_mut().enumerate().take(n as usize).skip(k + 1) {
-                        *rb_slot = wide_row_bytes_at(grp, st, keyvec, argvec, grp.sel[m])?;
+                        *rb_slot = sift_rs_group_wide_row_bytes(grp, st, keyvec.cast(), argvec.cast(), grp.sel[m])?;
                     }
                     break;
                 }
@@ -373,13 +373,4 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
 }
 fn set_locked(set: &CAggSet) -> bool {
     set.ht.lock_at() != 0 && !set.frozen && set.ht.count() >= set.ht.lock_at()
-}
-unsafe fn wide_row_bytes_at(
-    g: &CSiftAggGroup,
-    set: &CAggSet,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    row: u16,
-) -> Result<u64, SiftError> {
-    unsafe { sift_rs_group_wide_row_bytes(g, set, keyvec.cast(), argvec.cast(), row) }
 }
