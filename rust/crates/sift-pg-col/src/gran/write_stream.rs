@@ -1,46 +1,33 @@
-use crate::host::types::SiftRowsHeadC;
+use crate::host::types::{CR3DictEnc, SiftMStatsBuilder, SiftRowsHeadC};
 use crate::leaves::granules;
 use crate::{host::types::CAuxBudget, host::types::CSecInput, host::types::CTidHashBuild};
 use crate::{host::types::CColIn, host::types::CGranuleDesc, host::types::CPartBuf};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::CStringInfoData;
-#[derive(Debug)]
-pub struct SiftR3GpwMstatsFinishTryArgs<'a0, 'a1, 'a2> {
-    pub ms: *mut c_void,
-    pub dicts: *const *mut c_void,
-    pub nc: c_int,
-    pub ng: u32,
-    pub nrows: u64,
-    pub len_out: &'a0 mut u64,
-    pub out: &'a1 mut *mut c_void,
-    pub err: &'a2 mut SiftErrBuf,
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_mstats_finish_try(
-    SiftR3GpwMstatsFinishTryArgs { ms, dicts, nc, ng, nrows, len_out, out, err }: SiftR3GpwMstatsFinishTryArgs<
-        '_,
-        '_,
-        '_,
-    >,
-) -> SiftStatus {
+/// The current writer context must outlive the returned statistics section.
+pub unsafe fn sift_r3_gpw_mstats_finish_try<'cx>(
+    mut ms: Box<SiftMStatsBuilder>,
+    dicts: &[Option<&CR3DictEnc>],
+    ng: u32,
+    nrows: u64,
+) -> Result<Option<sift_pg_base::pg::PgSlice<'cx, u8>>, sift_host::SiftError> {
     unsafe {
-        if !dicts.is_null() {
-            for col in 0..nc {
-                let d = *dicts.add(col as usize);
-                if !d.is_null() {
-                    let n = (*d.cast::<crate::host::types::CR3DictEnc>()).n;
-                    crate::host::f2_store::sift_mstats_set_ndv_exact(ms.cast(), col, n);
-                }
+        for (col, dict) in dicts.iter().enumerate() {
+            if let Some(dict) = dict {
+                crate::host::f2_store::sift_mstats_set_ndv_exact(&mut *ms, col as i32, dict.n);
             }
         }
-        let (mut c_p2, mut c_u2) = (core::ptr::null_mut(), 0u64);
-        let st = granules::sift_cm_gpw_mstats_finish(ms, u64::from(ng), nrows, &mut c_p2, &mut c_u2, err);
-        if st == SiftStatus::Ok {
-            *len_out = c_u2;
-            *out = c_p2;
-        }
-        st
+        let (mut data, mut len) = (core::ptr::null_mut(), 0u64);
+        // The host consumes the builder even if finishing the section fails.
+        sift_pg_base::host_result!(granules::sift_cm_gpw_mstats_finish(
+            Box::into_raw(ms).cast(),
+            u64::from(ng),
+            nrows,
+            &mut data,
+            &mut len
+        ))?;
+        Ok(sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(data.cast(), len as usize)))
     }
 }
 #[derive(Debug)]
