@@ -1,8 +1,8 @@
 use super::host;
 use super::run_step::StepError;
 use crate::bm25::{
-    sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level, sift_agg_refuse_leave_level,
-    sift_agg_upper_paths, sift_query_touches_sift,
+    sift_agg_live_paths, sift_agg_refuse_enter_level, sift_agg_refuse_leave_level, sift_agg_upper_paths,
+    sift_query_touches_sift,
 };
 use crate::index_access::with_current;
 use crate::planner_maintenance::pg_syms::{
@@ -70,10 +70,10 @@ unsafe fn run_upper_arms_rs(
                 let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
             }
             sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex);
-            sift_agg_live_upper_paths(r.as_ptr().cast(), st, in_rel.as_ptr().cast(), out_rel.as_ptr().cast(), ex);
+            sift_agg_live_paths(r, st, in_rel, out_rel, PlanNode::from_raw(ex.cast()), false);
         }
         if st == group_agg {
-            sift_agg_live_outer_paths(r.as_ptr().cast(), st, in_rel.as_ptr().cast(), out_rel.as_ptr().cast(), ex);
+            sift_agg_live_paths(r, st, in_rel, out_rel, PlanNode::from_raw(ex.cast()), true);
         }
     }
 }
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                                 -1.0,
                             );
                         }
-                        sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
+                        sift_agg_live_paths(r_ref, st, in_ref, out_ref, PlanNode::from_raw(ex.cast()), true);
                     }
                     sift_agg_refuse_leave_level(prev_level);
                     false

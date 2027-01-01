@@ -46,14 +46,7 @@ pub(crate) fn force_price_impl(p: PgRef<'_, Path>) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut Path) {
     ile_pg_entry!((), { force_price_impl(unsafe { planner::live(p)? }) })
 }
-pub fn live_paths(
-    root: Option<Root<'_>>,
-    stage: c_int,
-    input: Option<Rel<'_>>,
-    output: Option<Rel<'_>>,
-    extra: Expr<'_>,
-    outer: bool,
-) {
+pub fn live_paths(root: Root<'_>, stage: c_int, input: Rel<'_>, output: Rel<'_>, extra: Expr<'_>, outer: bool) {
     if !outer && crate::hooks::sift_store_ops_count() == 0 {
         return;
     }
@@ -67,11 +60,11 @@ pub fn live_paths(
         } else {
             1
         };
-        let planner = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
-        let left = input.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>());
-        let right = output.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+        let planner = root.as_ptr().cast();
+        let left = input.as_ptr().cast::<PgNode>();
+        let right = output.as_ptr().cast();
         if flags & 1 != 0 {
-            if outer && let (Some(root), Some(input), Some(output)) = (root, input, output) {
+            if outer {
                 let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(root, input, output, extra);
             }
             native::hooks(u64::from(outer), planner, stage as i64 as u64, left, right, raw(extra))?;

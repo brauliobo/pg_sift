@@ -313,20 +313,13 @@ rs_safe fn sift_agg_refuse_enter_level(level: c_int) -> c_int;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_refuse_leave_level(prev: c_int);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_live_outer_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+rs_safe fn sift_agg_live_paths(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
     stage: c_int,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
-);
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_live_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    stage: c_int,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    input_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    output_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Node>>,
+    outer: bool,
 );
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_facet_column_of_table(

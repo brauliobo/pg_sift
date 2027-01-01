@@ -171,29 +171,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_refuse_leave_level: sift_pg_agg_plan::plan::pb::refuse::sift_agg_refuse_leave_level,
     #[cfg(feature = "host-pg")]
-    sift_agg_live_outer_paths: |a0, a1, a2, a3, a4| unsafe {
-        use sift_pg_base::pg::borrow::PgRef;
-        sift_pg_agg_plan::ile::util::live_paths(
-            PgRef::from_raw(a0.cast()),
-            a1,
-            PgRef::from_raw(a2.cast()),
-            PgRef::from_raw(a3.cast()),
-            PgRef::from_raw(a4.cast()),
-            true,
-        )
-    },
-    #[cfg(feature = "host-pg")]
-    sift_agg_live_upper_paths: |a0, a1, a2, a3, a4| unsafe {
-        use sift_pg_base::pg::borrow::PgRef;
-        sift_pg_agg_plan::ile::util::live_paths(
-            PgRef::from_raw(a0.cast()),
-            a1,
-            PgRef::from_raw(a2.cast()),
-            PgRef::from_raw(a3.cast()),
-            PgRef::from_raw(a4.cast()),
-            false,
-        )
-    },
+    sift_agg_live_paths: sift_pg_agg_plan::ile::util::live_paths,
     #[cfg(feature = "host-pg")]
     sift_facet_column_of_table: sift_pg_runtime::csys::facet_column::sift_facet_column_of_table,
     #[cfg(feature = "host-pg")]
