@@ -283,22 +283,23 @@ fn project_hash_col(
         true,
     )
 }
-pub unsafe fn sift_rs_star_intersect_empty(
-    ndims: c_int,
-    xdim_ptr: *const CSiftStarXDimMeta,
-    dim_ptr: *const CSiftStarDim,
-    have_ptr: *const bool,
-    pushes_ptr: *const bool,
-    has_found_ptr: *const bool,
-    budget: u64,
-) -> bool {
+/// The dimensions of a star join as the intersection reads them, one entry of every slice per dimension.
+#[derive(Clone, Copy, Debug)]
+pub struct StarIntersect<'a> {
+    pub xdim: &'a [CSiftStarXDimMeta],
+    pub dim: &'a [CSiftStarDim],
+    pub have: &'a [bool],
+    pub pushes: &'a [bool],
+    pub has_found: &'a [bool],
+    pub budget: u64,
+}
+pub unsafe fn sift_rs_star_intersect_empty(inp: StarIntersect<'_>) -> bool {
     unsafe {
-        let nd = ndims.max(0) as usize;
+        let nd = inp.dim.len();
         if nd < 2 {
             return false;
         }
-        let (ctx, dominated, mut subs) =
-            build_intersect_ctx(nd, xdim_ptr, dim_ptr, have_ptr, pushes_ptr, has_found_ptr, budget);
+        let (ctx, dominated, mut subs) = build_intersect_ctx(inp);
         let nelig = ctx.eligible[..nd].iter().filter(|&&b| b).count();
         if nelig < 2 {
             return false;
@@ -323,26 +324,11 @@ pub unsafe fn sift_rs_star_intersect_empty(
         false
     }
 }
-unsafe fn build_intersect_ctx<'a>(
-    nd: usize,
-    xdim_ptr: *const CSiftStarXDimMeta,
-    dim_ptr: *const CSiftStarDim,
-    have_ptr: *const bool,
-    pushes_ptr: *const bool,
-    has_found_ptr: *const bool,
-    budget: u64,
-) -> (IntersectCtx<'a>, [bool; SIFT_STAR_MAX_DIMS], [SubsetFilter; SIFT_STAR_MAX_DIMS]) {
-    let (xdim, dim, have, pushes, has_found) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(xdim_ptr, nd),
-            sift_pg_base::guard::opt_slice(dim_ptr, nd),
-            sift_pg_base::guard::opt_slice(have_ptr, nd),
-            sift_pg_base::guard::opt_slice(pushes_ptr, nd),
-            sift_pg_base::guard::opt_slice(has_found_ptr, nd),
-        )
-    };
-    let mut ctx = IntersectCtx::new(xdim, dim, have, pushes, has_found, budget);
-    for (i, d) in dim.iter().enumerate() {
+unsafe fn build_intersect_ctx(
+    inp: StarIntersect<'_>,
+) -> (IntersectCtx<'_>, [bool; SIFT_STAR_MAX_DIMS], [SubsetFilter; SIFT_STAR_MAX_DIMS]) {
+    let mut ctx = IntersectCtx::new(inp.xdim, inp.dim, inp.have, inp.pushes, inp.has_found, inp.budget);
+    for (i, d) in inp.dim.iter().enumerate() {
         if ctx.eligible[i] {
             ctx.keys[i] = unsafe { Keys::borrow(d) };
         }
@@ -352,25 +338,18 @@ unsafe fn build_intersect_ctx<'a>(
     (ctx, dominated, subs)
 }
 pub unsafe fn sift_rs_star_intersect_pushes(
-    ndims: c_int,
-    xdim_ptr: *const CSiftStarXDimMeta,
-    dim_ptr: *const CSiftStarDim,
-    have_ptr: *const bool,
-    pushes_ptr: *const bool,
-    has_found_ptr: *const bool,
-    budget: u64,
+    inp: StarIntersect<'_>,
     src: u32,
     fit: bool,
-    out: *mut CSiftStarIntersectOut,
+    out: &mut [CSiftStarIntersectOut],
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::global::result_out(0, |count| {
-            let nd = ndims.max(0) as usize;
+            let nd = inp.dim.len();
             if nd == 0 {
                 return Ok(());
             }
-            let (ctx, dominated, mut subs) =
-                build_intersect_ctx(nd, xdim_ptr, dim_ptr, have_ptr, pushes_ptr, has_found_ptr, budget);
+            let (ctx, dominated, mut subs) = build_intersect_ctx(inp);
             let mut n = 0usize;
             for (d, &d_dom) in dominated.iter().enumerate().take(nd) {
                 if !ctx.pushes[d] || d_dom {
@@ -404,7 +383,7 @@ pub unsafe fn sift_rs_star_intersect_pushes(
                             !any,
                         )?
                     };
-                    *out.add(n) = CSiftStarIntersectOut { dim_idx: d as i32, key_idx: k as i32, used, push: raw };
+                    out[n] = CSiftStarIntersectOut { dim_idx: d as i32, key_idx: k as i32, used, push: raw };
                     n += 1;
                 }
             }

@@ -13,7 +13,7 @@ pub const INTERSECT_MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub const INTERSECT_MAX_KEEP: u64 = 256 * 1024;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStarXDimMeta {
     pub mode: u32,
     pub nkeys: c_int,

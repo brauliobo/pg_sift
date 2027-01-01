@@ -4,6 +4,7 @@ use crate::plan::abi::star::{
     CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
     star_filters, star_keeps_fact, star_period,
 };
+use crate::plan::bridge::shells::sift_star_intersect_empty;
 use crate::plan::bridge::support::sift_star_chunks;
 use crate::plan::consts::{
     MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI,
@@ -406,7 +407,7 @@ pub fn star_set_pair_empty(r: &mut CSiftAggStarRun, pushes: &[bool; SIFT_STAR_MA
         found: (r.found.as_ptr() as *const *const sift_abi::PgNode).cast(),
         budget: r.budget,
     };
-    r.pair_empty = star_leaves::star_intersect_empty((&raw const isin) as *mut sift_abi::PgNode)? != 0;
+    r.pair_empty = unsafe { sift_star_intersect_empty(&isin) };
     Ok(())
 }
 pub fn star_shape_preserves_dim(m: u32) -> bool {

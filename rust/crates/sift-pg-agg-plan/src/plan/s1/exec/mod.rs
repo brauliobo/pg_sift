@@ -18,9 +18,7 @@ pub mod star_leaves;
 use super::{op_e, u2p};
 use crate::ile::keys_src::source_enter_impl;
 use crate::ile::util::rel_open_impl;
-use crate::plan::bridge::shells::{
-    sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
-};
+use crate::plan::bridge::shells::{sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_pushes};
 use crate::plan::dim::plan::sift_dimcache_try;
 use crate::plan::expr::lower::{sift_agg_input_add_value, sift_agg_input_init_rel, sift_agg_input_init_table};
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};

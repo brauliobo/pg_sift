@@ -1,5 +1,5 @@
 use crate::c::sift_host_free;
-use crate::guard::call_host;
+use crate::guard::{call_host, opt_slice};
 use crate::hooks::pg_alloc_in;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
@@ -12,7 +12,8 @@ use crate::plan::join::asof::{
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
-    CSiftStarIntersectOut, CSiftStarXDimMeta, sift_rs_star_intersect_empty, sift_rs_star_intersect_pushes,
+    CSiftStarIntersectOut, CSiftStarXDimMeta, StarIntersect, sift_rs_star_intersect_empty,
+    sift_rs_star_intersect_pushes,
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
@@ -26,6 +27,7 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
 pub use crate::abi::consts::{INDEX_MAX_KEYS, SAGG_E_ELEMS_TEXT, SIFT_AGG_JHELD_VATT};
@@ -231,57 +233,42 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
         sift_rs_star_probe(&*d, &*p, crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)))
     }
 }
-pub unsafe fn collect_xdim_meta(
-    input: &CSiftStarIntersectIn,
-) -> (c_int, [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS], [bool; SIFT_STAR_MAX_DIMS]) {
-    let mut meta = [CSiftStarXDimMeta {
-        mode: 0,
-        nkeys: 0,
-        kx: [0; SIFT_STAR_MAX_KEYS],
-        fsrc: [0; SIFT_STAR_MAX_KEYS],
-        fatt: [0; SIFT_STAR_MAX_KEYS],
-        fdim: [0; SIFT_STAR_MAX_KEYS],
-        fslot: [0; SIFT_STAR_MAX_KEYS],
-        ftype: [0; SIFT_STAR_MAX_KEYS],
-        ktype: [0; SIFT_STAR_MAX_KEYS],
-    }; SIFT_STAR_MAX_DIMS];
-    let mut has_found = [false; SIFT_STAR_MAX_DIMS];
-    let ndims = unsafe {
-        let x = &*input.x;
-        let ndims = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
-        for (d, found) in sift_pg_base::guard::opt_slice(input.found, ndims).iter().enumerate() {
-            let xd = &x.dim[d];
-            has_found[d] = !found.is_null();
-            meta[d].mode = xd.mode;
-            meta[d].nkeys = xd.nkeys;
-            let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
-            for k in 0..nk {
-                meta[d].kx[k] = xd.kx[k];
-                meta[d].fsrc[k] = xd.fsrc[k];
-                meta[d].fatt[k] = xd.fatt[k];
-                meta[d].fdim[k] = xd.fdim[k];
-                meta[d].fslot[k] = xd.fslot[k];
-                meta[d].ftype[k] = xd.ftype[k];
-                meta[d].ktype[k] = xd.ktype[k];
-            }
-        }
-        ndims as c_int
-    };
-    (ndims, meta, has_found)
-}
-pub unsafe fn sift_star_intersect_empty(inp: &CSiftStarIntersectIn) -> bool {
+/// # Safety
+/// `input` holds one dimension, flag and lookup pointer for each dimension of `input.x`.
+unsafe fn with_intersect<T>(input: &CSiftStarIntersectIn, f: impl FnOnce(StarIntersect<'_>) -> T) -> T {
     unsafe {
-        let (ndims, meta, has_found) = collect_xdim_meta(inp);
-        sift_rs_star_intersect_empty(
-            ndims,
-            meta.as_ptr(),
-            inp.dim,
-            inp.have,
-            inp.pushes,
-            has_found.as_ptr(),
-            inp.budget,
-        )
+        let x = &*input.x;
+        let nd = (x.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
+        let mut meta = [CSiftStarXDimMeta::default(); SIFT_STAR_MAX_DIMS];
+        for (meta, xd) in meta.iter_mut().zip(&x.dim[..nd]) {
+            let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
+            (meta.mode, meta.nkeys) = (xd.mode, xd.nkeys);
+            meta.kx[..nk].copy_from_slice(&xd.kx[..nk]);
+            meta.fsrc[..nk].copy_from_slice(&xd.fsrc[..nk]);
+            meta.fatt[..nk].copy_from_slice(&xd.fatt[..nk]);
+            meta.fdim[..nk].copy_from_slice(&xd.fdim[..nk]);
+            meta.fslot[..nk].copy_from_slice(&xd.fslot[..nk]);
+            meta.ftype[..nk].copy_from_slice(&xd.ftype[..nk]);
+            meta.ktype[..nk].copy_from_slice(&xd.ktype[..nk]);
+        }
+        let mut has_found = [false; SIFT_STAR_MAX_DIMS];
+        for (has, found) in has_found.iter_mut().zip(opt_slice(input.found, nd)) {
+            *has = !found.is_null();
+        }
+        f(StarIntersect {
+            xdim: &meta[..nd],
+            dim: opt_slice(input.dim, nd),
+            have: opt_slice(input.have, nd),
+            pushes: opt_slice(input.pushes, nd),
+            has_found: &has_found[..nd],
+            budget: input.budget,
+        })
     }
+}
+/// # Safety
+/// As for `with_intersect`; the dimensions own their columns.
+pub unsafe fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
+    unsafe { with_intersect(input, |inp| sift_rs_star_intersect_empty(inp)) }
 }
 pub unsafe extern "C" fn sift_star_intersect_pushes(
     in_p: *const CSiftStarIntersectIn,
@@ -296,22 +283,9 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     unsafe {
         let mut count = 0;
         crate::plan::bridge::support::pg_call(|| {
-            let (ndims, meta, has_found) = collect_xdim_meta(&*in_p);
-            let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
-                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] = FromZeros::new_zeroed();
             let inp = &*in_p;
-            let nraw = sift_rs_star_intersect_pushes(
-                ndims,
-                meta.as_ptr(),
-                inp.dim,
-                inp.have,
-                inp.pushes,
-                has_found.as_ptr(),
-                inp.budget,
-                src,
-                fit,
-                raw.as_mut_ptr(),
-            );
+            let nraw = with_intersect(inp, |input| sift_rs_star_intersect_pushes(input, src, fit, &mut raw));
             let capacity = nraw.max(0) as usize;
             let slots = output_slots(slot, capacity);
             let dims = output_slots(dim, capacity);

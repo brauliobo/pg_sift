@@ -406,9 +406,6 @@ pub fn star_dense_shape(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn budget_room(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_agg_budget_room(a0, a1))
 }
-pub fn star_intersect_empty(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_star_intersect_empty(&*a0.cast()) }))
-}
 pub fn found_column(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
     invoke::found_column(a0, a1)?;
     Ok(())

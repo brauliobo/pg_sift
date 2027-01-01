@@ -32,7 +32,6 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_sys;
 pub use sift_scope_plan::scope_scan_shell_wire_types::{
     CStarCell, F_DATE_EQ, F_TIMESTAMP_EQ, F_TIMESTAMPTZ_EQ, F_UUID_EQ, SIFT_STAT_WORKERS, SJPAR_ABORTED,
@@ -414,7 +413,6 @@ pub fn put_cell_impl(
 }
 /// The layout of the rows that dimension `d` keeps in memory.
 pub fn star_shape(x: &CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarShape, SiftError> {
-    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     let xd = &x.dim[d];
     let mut kcls = [0u32; SIFT_STAR_MAX_KEYS];
     let mut pcls = [0u32; SIFT_STAR_MAX_PAY];
@@ -426,26 +424,7 @@ pub fn star_shape(x: &CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarSha
         let (nat, bv, ac, _) = star_type_info(xd.ptype[c])?;
         pcls[c] = sift_rs_star_cls_from_flags(nat, bv, ac);
     }
-    unsafe {
-        sift_rs_star_shape_build(
-            xd.mode,
-            xd.nkeys,
-            xd.null_safe,
-            xd.npay,
-            budget,
-            !x.on[d].is_null(),
-            xd.sparse,
-            xd.span,
-            xd.plan_rows,
-            xd.ftype.as_ptr(),
-            xd.ktype.as_ptr(),
-            kcls.as_ptr(),
-            xd.ptype.as_ptr(),
-            pcls.as_ptr(),
-            &mut sh,
-        );
-    }
-    Ok(sh)
+    Ok(sift_rs_star_shape_build(xd, budget, !x.on[d].is_null(), &kcls, &pcls))
 }
 /// How the rows of dimension `d` are read.
 pub fn star_read(ext: &CSiftAggExt, d: usize, budget: u64, r: &mut CStarRead) -> Result<(), SiftError> {
