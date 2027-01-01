@@ -8,6 +8,8 @@
 function: an item of an `extern` block that is neither of our own C code, of a compression library (OWN) nor of the C library (LIBC). type: a #[repr(C)] type named like one of the bindings, also
 behind an affix (AFFIX) or without its last `Data`; the layouts of our own structs do not count. constant: a `const` with such a name, also behind a prefix (SIFT_PG_, PG_, SIFT_, HOST_),
 in a crate that depends on sift-pg-sys or sift-pg-base: the others are built without PostgreSQL and keep constants of their own.
+
+A function that is still declared by hand must take as many arguments as the bindings of each major say, and its arguments and its result must have the same width and register class.
 """
 import collections
 import re
@@ -30,6 +32,8 @@ TYPE = re.compile(r"#\[repr\(C[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?
 CONST = re.compile(r"\bconst (\w+)\s*:")
 PREFIX = re.compile(r"(?:SIFT_PG_|PG_|SIFT_|HOST_)(?=\w)")
 AFFIX = re.compile(r"^(?:C|Pg|CPg)(?=[A-Z])|(?:Head|Prefix|View|Rs|C)$")
+WIDTH = {"c_void": 0, "bool": 1, "u8": 1, "i8": 1, "c_char": 1, "u16": 2, "i16": 2, "c_short": 2, "u32": 4, "i32": 4, "c_int": 4, "c_uint": 4, "u64": 8, "i64": 8, "usize": 8, "isize": 8,
+         "c_long": 8, "c_ulong": 8, "Datum": 8, "f32": "float", "f64": "double"}
 WHY = {
     "function": "use sift_pg_sys::pg::{0}",
     "type": "use sift_pg_sys::pg::{0}, which has its fields",
@@ -63,6 +67,71 @@ def declared(text, types, constants):
     found = [row for row in found if not OWN.match(row[1]) and row[1] not in LIBC]
     found += [("type", mirrored(name, types)) for name in TYPE.findall(text) if mirrored(name, types)]
     found += [("constant", name) for name in CONST.findall(text) if name in constants or PREFIX.sub("", name, count=1) in constants]
+    return found
+
+
+def parts(text):
+    """The parts between the commas that no bracket encloses."""
+    out, depth = [""], 0
+    for char in text.replace("->", "\0"):
+        depth += (char in "([<") - (char in ")]>")
+        out[-1] += char if char != "," or depth else ""
+        if char == "," and not depth:
+            out.append("")
+    return [part.strip() for part in out if part.strip()]
+
+
+def signatures(text):
+    """{name: [type of each argument, type of the result]} of the functions declared in a text; without a result the last is "()"."""
+    found = {}
+    for match in re.finditer(r"\bfn (\w+)\(", text):
+        end = depth = 1
+        while depth and match.end() + end - 1 < len(text):
+            depth += {"(": 1, ")": -1}.get(text[match.end() + end - 1], 0)
+            end += 1
+        arguments = parts(text[match.end():match.end() + end - 2])
+        result = re.match(r"\s*->\s*([^;{]+)", text[match.end() + end - 1:])
+        found[match[1]] = [argument.partition(":")[2].strip() or argument for argument in arguments] + [result[1].strip() if result else "()"]
+    return found
+
+
+def width(kind, aliases):
+    """The bytes of a number or pointer, "float" or "double" for one that has a register of its own, None for a type this does not know."""
+    for _ in range(9):
+        if kind.startswith(("*", "&", "Option<", "::core::option::Option<", "unsafe extern", "extern")):
+            return 8
+        kind = kind.rsplit("::", 1)[-1]
+        if kind in WIDTH or kind not in aliases:
+            return WIDTH.get(kind)
+        kind = aliases[kind].strip()
+    return None
+
+
+def misdeclared(text, majors):
+    """The functions of one file whose arguments or result the bindings of a major declare with another width."""
+    wrong = {}
+    for block in BLOCK.findall(NOISE.sub(" ", text)):
+        links = {name: link or name for link, name in LINKED.findall(block)}
+        for name, ours in signatures(block).items():
+            for major, (declared_there, aliases) in majors.items():
+                theirs = declared_there.get(links.get(name))
+                if not theirs or "..." in theirs:
+                    continue
+                pairs = [(a, b) for a, b in zip(ours, theirs) if None not in (x := width(a, aliases), y := width(b, aliases)) and x != y]
+                if len(ours) != len(theirs) or pairs:
+                    wrong[links[name]] = f"PostgreSQL {major} has {theirs}, not {ours}"
+    return wrong
+
+
+def mismatches(root):
+    majors = {}
+    for path in sorted((root / "rust/crates/sift-pg-sys/bindings").glob("pg*.rs")):
+        text = path.read_text()
+        majors[path.stem[2:]] = signatures(text), dict(re.findall(r"^pub type (\w+) = ([^;]+);", text, re.M) + re.findall(r"^pub struct (\w+)\(pub ([^)]+)\);", text, re.M))
+    found = []
+    for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
+        if "sift-pg-sys" not in path.parts and 'extern "C' in (text := path.read_text()):
+            found += [f"{path.relative_to(root)}: {name}: {why}: use sift_pg_sys::pg::{name}, whose signature comes from the headers" for name, why in misdeclared(text, majors).items()]
     return found
 
 
@@ -116,6 +185,17 @@ def selftest():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         assert count(Path(root)) == {("constant", "NoLock"): 1, ("function", "palloc"): 2}, count(Path(root))
+    majors = {"18": (signatures("pub fn check(a: Oid, mode: AclMode, f: ::core::option::Option<unsafe extern \"C-unwind\" fn(a: Oid) -> bool>) -> Kind;\npub fn cost(rows: f64);"),
+                     {"Oid": "::core::ffi::c_uint", "AclMode": "uint64", "uint64": "u64", "Kind": "::core::ffi::c_uint"})}
+    for source, bad in {
+        "fn check(a: u32, mode: u64, f: unsafe extern \"C\" fn(u32, u8) -> bool) -> i32;": [],
+        "fn check(a: u32, mode: u32, f: *mut c_void) -> i32;": ["check"],
+        "fn check(a: u32, mode: u64) -> i32;": ["check"],
+        '#[link_name = "cost"]\n    fn price(rows: u64);': ["cost"],
+        "fn check(a: Unknown, mode: usize, f: *const u8) -> c_int;\n    fn sift_x(a: u8);": [],
+    }.items():
+        got = misdeclared('unsafe extern "C" {\n    ' + source + "\n}", majors)
+        assert list(got) == bad, (source, got)
     one = collections.Counter({("function", "palloc"): 1})
     assert grown(one, collections.Counter()) and not grown(one, one) and not grown(collections.Counter(), one)
 
@@ -127,7 +207,7 @@ def main():
     allowed = read()
     if "--lower" in sys.argv:
         return write(collections.Counter({row: min(n, found[row]) for row, n in allowed.items()}))
-    wrong = grown(found, allowed)
+    wrong = grown(found, allowed) + mismatches(ROOT)
     print("\n".join(wrong) or f"pg-own: {sum(found.values())} declarations of PostgreSQL left outside sift-pg-sys", file=sys.stderr if wrong else sys.stdout)
     sys.exit(bool(wrong))
 

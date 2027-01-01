@@ -56,7 +56,6 @@
 4	fn	cast_fn_ptr
 5	fn	cc_stamp_read_try
 4	fn	cd_anchor_sane
-3	fn	cd_corrupt_err
 6	fn	cd_invariant_fail
 5	fn	cd_xid_did_abort
 8	fn	coarse_modes
@@ -70,13 +69,10 @@
 10	fn	default
 11	fn	default
 18	fn	default
-6	fn	dlist_delete
 8	fn	dml_insert_spec_try
 2	fn	drop
-3	fn	dvd_part_takes
 12	fn	empty_col_value
 9	fn	fi_coarse_conflicts
-13	fn	filter_page_visit_try
 7	fn	fmix64
 2	fn	fmt
 5	fn	forget_db

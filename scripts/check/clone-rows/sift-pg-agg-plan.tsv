@@ -63,7 +63,6 @@
 1	const	PATH_CNF_TERMS
 1	const	PG_CATALOG_NS
 1	const	PG_UNKNOWNOID
-1	const	POSTGRES_EPOCH_JDATE
 1	const	RELATION_REL_ID
 1	const	ROLE_NONE
 1	const	SAGG_J_ANTI_EQUI
@@ -108,7 +107,6 @@
 1	const	TAG_NEXTVALUE
 1	const	TAG_QUERY
 1	const	TAG_SUBPLAN
-1	const	TIMESTAMP_END_JULIAN
 1	const	UPPERREL_DISTINCT
 13	fn	access_method_dependents
 4	fn	add_array_query

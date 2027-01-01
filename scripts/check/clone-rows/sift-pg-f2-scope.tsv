@@ -36,7 +36,6 @@
 2	fn	group_eq
 2	fn	is_plain
 43	fn	list_cube_dim_run
-5	fn	list_first_int
 4	fn	new_probe
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
@@ -46,7 +45,6 @@
 4	fn	scope_span_months
 8	fn	sift_agg_budget_release
 13	fn	sift_f2_scope_meta_topk_in_reach
-5	fn	slot_col
 4	fn	spec_key_bin
 13	fn	star_parent_left
 11	fn	t_pg_arm_unwrap
@@ -102,6 +100,7 @@
 1	text	a numeric NaN cannot be used by this aggregate on the stored
 1	text	a row of the key has a NULL tie value
 1	text	a row of the ring is not the row its unique key fetches
+1	text	a slot has no column at this position
 1	text	allocation size overflow
 1	text	dimension values cannot be resolved
 1	text	dimension values cannot be resolved

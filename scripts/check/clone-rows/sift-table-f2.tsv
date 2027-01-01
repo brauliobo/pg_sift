@@ -109,7 +109,6 @@
 6	struct	CSiftColDeltaMove
 15	struct	CSiftColDeltaPageData
 6	struct	CSiftColDeltaTarget
-5	struct	CSiftF2Counts
 7	struct	CSiftMarkRange
 6	struct	CSiftParCdViewHdr
 8	struct	CSiftPartColIdentity

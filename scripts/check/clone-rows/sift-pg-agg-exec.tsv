@@ -2,7 +2,6 @@
 8	block	grow_scratch
 10	block	key_cmp
 12	block	run_framed_rows_bounded
-11	block	sift_rs_group_dist_plain
 14	block	sift_rs_par_pin_fold_accs
 7	block	sift_rs_text_union_pick
 1	const	AGGA_SUM_F64_ROW
@@ -83,6 +82,7 @@
 5	fn	aggk_hash1
 10	fn	alloc_column_sources
 8	fn	avail_dist_budget
+3	fn	batch_active
 10	fn	bind_batch_vecs
 3	fn	bound_type
 6	fn	bound_value
@@ -94,6 +94,7 @@
 9	fn	comp_bool
 17	fn	comp_bool_case
 7	fn	const_int4
+4	fn	create_allocset
 19	fn	derive
 9	fn	elem_late
 4	fn	emit_mask_blend
@@ -121,6 +122,7 @@
 10	fn	mask_alloc
 8	fn	mask_new
 3	fn	minmax_mask
+4	fn	new
 2	fn	now_us
 9	fn	op_p2
 8	fn	op_prep
@@ -144,6 +146,7 @@
 6	fn	rows_held
 9	fn	run_replay_from
 8	fn	scalar
+2	fn	scalar_at
 7	fn	seek_key_kind
 4	fn	shutdown_arms
 4	fn	sift_agg_elem_ord_slot
@@ -328,11 +331,12 @@
 1	text	arm % is not a sub-select the outer statement reads alone
 1	text	arm % is not a sub-select the outer statement reads alone
 1	text	date out of range for timestamp
+1	text	invalid scalar vector lane
+1	text	invalid scalar vector lane
 1	text	it reads too few granules to share with workers
 1	text	missing executor state
 1	text	missing executor state
 1	text	missing executor state
-1	text	missing explain state
 1	text	missing explain state
 1	text	missing pipe selection
 1	text	negative substring length not allowed

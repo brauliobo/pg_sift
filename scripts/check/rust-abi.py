@@ -99,6 +99,7 @@ PRIMITIVE_LAYOUT = {
     "AtomicBool": (1, 1), "AtomicU8": (1, 1), "AtomicI8": (1, 1), "AtomicU16": (2, 2), "AtomicI16": (2, 2),
     "AtomicU32": (4, 4), "AtomicI32": (4, 4), "AtomicU64": (8, 8), "AtomicI64": (8, 8),
     "AtomicUsize": (8, 8), "AtomicIsize": (8, 8),
+    "dlist_node": (16, 8), "dlist_head": (16, 8),
 }
 _C_GROUPS = {
     "void": "void", "bool": "bool|_Bool", "c_char": "char",

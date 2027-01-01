@@ -49,11 +49,6 @@
 1	const	DERIVED_LEAF_BASE
 1	const	DICT_KIND_STR
 1	const	DICT_KIND_ZSTD
-1	const	DIST_SRC_DIM
-1	const	DIST_SRC_DIM
-1	const	DIST_SRC_LIST
-1	const	DIST_SRC_NONE
-1	const	DIST_SRC_ZONE_CONST
 1	const	F8_EXACT_INT
 1	const	GRAIN_MONTH
 1	const	GRAIN_QUARTER
@@ -206,9 +201,6 @@
 1	const	TWO_DATEBIN_MONTH
 1	const	TWO_DERIVED_GRANULE_LINKS
 1	const	TWO_DICT_KIND_STR
-1	const	TWO_DIST_SRC_DIM
-1	const	TWO_DIST_SRC_LIST
-1	const	TWO_DIST_SRC_NONE
 1	const	TWO_MUNIT_DAY
 1	const	TWO_MUNIT_MONTH
 1	const	TWO_PAG_DIST_LIST_MAX
@@ -304,7 +296,6 @@
 15	fn	active_elem_span
 4	fn	agg_class_vec_type
 2	fn	bits
-5	fn	clear
 5	fn	complement_cmp_op
 7	fn	contains
 9	fn	cov_insert_one
@@ -350,8 +341,6 @@
 7	struct	CSiftPreaggCubeStats
 8	struct	CSiftRefusalCandidate
 9	struct	CSiftSampleGranule
-6	struct	CTwoPullProgress
-6	struct	CTwoReqAttr
 7	struct	DictPairSlot
 18	struct	F2RsCardKeepMetaC
 9	struct	F2RsPartFpEntryC

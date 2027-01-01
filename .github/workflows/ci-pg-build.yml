@@ -122,7 +122,7 @@ jobs:
           else
             echo "fallback=$prefix" >> "$GITHUB_OUTPUT"
           fi
-          echo "key=$prefix$version-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}${{ matrix.name == 'fuzz' && hashFiles('scripts/run/fuzz.sh', 'test/common/**', 'test/bench_on/**', 'test/fuzz/Makefile', 'test/fuzz/c/**', 'tools/**') || '' }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}${{ matrix.name == 'fuzz' && hashFiles('scripts/run/fuzz.sh', 'test/common/**', 'test/fuzz/Makefile', 'test/fuzz/c/**', 'tools/**') || '' }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
         id: ccache-cache

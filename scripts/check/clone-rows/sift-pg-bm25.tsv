@@ -24,11 +24,9 @@
 1	const	SIFT_TERM_BMW128
 1	const	SIFT_TERM_POS64
 1	const	SIFT_TSCONFIG_BYTES
-1	const	SIFT_XI_SUB
 1	const	SPILL_PARTS
 1	const	UNIQUE_PARTITIONS
 1	const	UNKNOWN_QUERY_SEL
-1	const	UPPERREL_ORDERED
 1	const	WBUF_POS_LEN_MASK
 1	const	sift_kernels_avx2_nopdep
 5	fn	add
@@ -63,7 +61,6 @@
 5	fn	keep_scored_tie
 2	fn	key_of
 12	fn	lbcur_settle
-4	fn	list_set_nth
 6	fn	list_set_nth_int
 7	fn	max_merge_avx2
 10	fn	max_merge_scalar_rs

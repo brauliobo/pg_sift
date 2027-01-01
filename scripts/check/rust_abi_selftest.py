@@ -82,12 +82,16 @@ long cost(SiftOrderLineItem *p) { return *(long *)((char *)p + 8); }
         header = mirror.with_suffix(".h")
         header.write_text("""
 #include <stdint.h>
+typedef struct { void *prev; void *next; } dlist_node;
+typedef struct { dlist_node head; } dlist_head;
 typedef struct SiftSession {
     uint64_t id;
 #ifdef SIFT_TESTING
     uint64_t stats;
 #endif
     uint64_t handle;
+    dlist_node node;
+    dlist_head head;
 } SiftSession;
 """)
         offsets.write_text("""
@@ -98,6 +102,8 @@ struct SiftSession {
     #[cfg(feature = "testing")]
     stats: u64,
     handle: u64,
+    node: sift_pg_sys::pg::dlist_node,
+    head: sift_pg_sys::pg::dlist_head,
 }
 fn use_session(session: *const SiftSession) {
     session.byte_add(16);

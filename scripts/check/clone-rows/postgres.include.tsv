@@ -24,13 +24,11 @@
 33	struct	SiftAggExplainStats
 26	struct	SiftAggParRun
 21	struct	SiftAggParShape
-45	struct	SiftAggPreagg
 55	struct	SiftAggScanStats
 18	struct	SiftAggScopeRoute
 10	struct	SiftAggSweepLead
 20	struct	SiftAggTopNSpec
 8	struct	SiftAggTotalsHdr
-20	struct	SiftBuildSharedCodecs
 13	struct	SiftCfiltPred
 8	struct	SiftColDeltaPrune
 21	struct	SiftColIn
@@ -38,7 +36,6 @@
 22	struct	SiftCurlReq
 6	struct	SiftDeltaStats
 20	struct	SiftDerivedListHdr
-11	struct	SiftDerivedOutput
 8	struct	SiftDictEnc
 13	struct	SiftDictPredCache
 12	struct	SiftDirChain
@@ -48,9 +45,7 @@
 40	struct	SiftF2PullPrune
 21	struct	SiftF2Rel
 35	struct	SiftF2ScopeCfg
-27	struct	SiftF2ScopeLayout
-41	struct	SiftF2Stage
-18	struct	SiftF2StageSlice
+26	struct	SiftF2ScopeLayout
 49	struct	SiftF2Store
 18	struct	SiftF2StoreOpts
 26	struct	SiftGranVecCursor
@@ -61,9 +56,6 @@
 14	struct	SiftMaintReq
 10	struct	SiftManifestWalk
 8	struct	SiftMemberPostBlock
-38	struct	SiftP1ColSummary
-17	struct	SiftP1ScopeCol
-13	struct	SiftP1WorkerSummary
 12	struct	SiftParDistinctSpec
 10	struct	SiftParPlan
 27	struct	SiftPart
@@ -82,6 +74,7 @@
 14	struct	SiftScopeCubeAcc
 15	struct	SiftScopeExecStats
 16	struct	SiftScopeImpactPlan
+26	struct	SiftScopeLayout
 10	struct	SiftScopeLayoutListCube
 12	struct	SiftScopeLeafAgg
 13	struct	SiftScopeLeg
@@ -103,9 +96,6 @@
 14	struct	SiftTwoCoverage
 7	struct	SiftVmDirtySet
 11	struct	SkipStreamCol
-11	struct	TwoJExpr
-58	struct	TwoPartBind
-34	struct	TwoSpineState
 27	struct	UnCol
 14	struct	UnStream
 14	struct	UnitCursor

@@ -37,7 +37,6 @@ rust/crates/sift-pg-col/src/track/swap.rs	sift_rs_col_ric_clear	REINDEX_PAIRS	bo
 rust/crates/sift-pg-core/src/sys/crt/memtrack_telemetry.rs	sift_rs_memt_begin	TELEMETRY	borrow_mut	1
 rust/crates/sift-pg-core/src/sys/crt/memtrack_telemetry.rs	sift_rs_memt_mark_count	TELEMETRY	borrow	1
 rust/crates/sift-pg-core/src/sys/crt/memtrack_telemetry.rs	sift_rs_memt_mark_get	TELEMETRY	borrow	1
-rust/crates/sift-pg-core/src/sys/crt/memtrack_telemetry.rs	sift_rs_memt_note	TELEMETRY	borrow_mut	1
 rust/crates/sift-pg-core/src/sys/runtime/quarantine.rs	sift_rs_quar_warn_due	WARN_SEEN	borrow_mut	1
 rust/crates/sift-pg-core/src/sys/shm/col_track.rs	sift_rs_col_track_bump_gen	TRACK_CACHE	borrow_mut	1
 rust/crates/sift-pg-core/src/sys/shm/col_track.rs	sift_rs_col_track_end_xact	TRACK_CACHE	borrow_mut	1
@@ -79,6 +78,11 @@ rust/crates/sift-pg-f2-scope-maint/src/preagg/derived/demand.rs	sift_derived_dep
 rust/crates/sift-pg-f2-scope-maint/src/preagg/derived/demand.rs	sift_derived_deps_put	DEPS	with_borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_bhold_drain	BRIDGE_HOLDS	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_bhold_subxact	BRIDGE_HOLDS	borrow_mut	1
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/hot_cache.rs	with_hot	HOT	borrow_mut	1
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/hot_cache_mvcc.rs	sift_rs_f2b_live_cube_get	HOT	held	1	Slot lookup only compares snapshot data and updates LRU links. Pin registration installs a release callback without invoking it.
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/hot_cache_mvcc.rs	sift_scope_dv_delta_get	HOT	held	1	Slot lookup only compares snapshot data and updates LRU links. Pin registration installs a release callback without invoking it.
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/hot_cache_mvcc.rs	sift_scope_exact_cache_get	HOT	held	1	Slot lookup only compares snapshot data and updates LRU links. Pin registration installs a release callback without invoking it.
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/hot_cache_mvcc.rs	sift_scope_slab_cache_get	HOT	held	1	Slot lookup only compares snapshot data and updates LRU links. Pin registration installs a release callback without invoking it.
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/open/bridge_read.rs	sift_rs_f2b_bridge_xact_end	WARNED_EM	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/open/bridge_read.rs	with_held	HELD	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/route_reader.rs	sift_rs_f2b_route_reader_free	ROUTE_READERS	borrow_mut	1
@@ -95,22 +99,16 @@ rust/crates/sift-pg-f2-storage/src/storage/compact/vac_req_seal.rs	sift_rs_vac_r
 rust/crates/sift-pg-f2-storage/src/storage/l0/ops/shard_dir/table.rs	sift_r3_l0_hot_release_held_on_exit	HELD	with_borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/l0/ops/stage/flush.rs	sift_r3_sf_layout_uncommitted	UNCOMMITTED_LAYOUTS	borrow	1
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan.rs	sift_col_meta_plan_cache_put_peek	META_PLAN	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/meta/plan.rs	sift_col_meta_plan_get_inline	META_PLAN	held	1	memory copies (guard::copy_opt) and allocations that return null: no jump, no interrupt check
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan.rs	sift_col_meta_plan_put_page	META_PLAN	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/meta/plan.rs	sift_rs_col_meta_read_tail_inline	META_PLAN	held	1	memory copies (guard::copy_opt) and allocations that return null: no jump, no interrupt check
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan.rs	with_meta_plan_slot	META_PLAN	borrow	1
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_drain_actions	OVERFLOW_ACTIONS	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_is_pinned	PLAN_LIFECYCLE	borrow	1
+rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_is_retired	PLAN_LIFECYCLE	borrow	1
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_on_context_deleted	PLAN_LIFECYCLE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_register	PLAN_LIFECYCLE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_retire	PLAN_LIFECYCLE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_unpin	PLAN_LIFECYCLE	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	write_actions	OVERFLOW_ACTIONS	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	current_budget	SFBS_BLK_CACHE	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	insert_lru_entry	SFBS_BLK_CACHE	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	try_compress_for_lru	SFBS_BLK_CACHE	borrow	1
-rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	with_cached_block	SFBS_BLK_CACHE	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	with_cached_section	SFBS_BLK_CACHE	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	decode_and_materialize_soa	PLANNED_SOA_SCRATCH	borrow_mut	1
-rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	decode_and_materialize_soa	PLANNED_SOA_SCRATCH	held	1	decodes into Rust buffers and allocates fallibly: no interrupt check
-rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	unpack_planned_soa_only	PLANNED_SOA_SCRATCH	held	1	decodes into Rust buffers and allocates fallibly: no interrupt check
-rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	unpack_soa_only	PLANNED_SOA_SCRATCH	held	1	decodes into Rust buffers and allocates fallibly: no interrupt check
 rust/crates/sift-pg-f2-storage/src/storage/root/dml/track.rs	unchanged_subxact_abort_cb	TRACK	borrow	1
 rust/crates/sift-pg-f2-storage/src/storage/root/dml/track.rs	unchanged_xact_end_cb	TRACK	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/root/journal/mod.rs	flush_held_impl	HELD	borrow_mut	2
@@ -140,6 +138,7 @@ rust/crates/sift-pg-f2-storage/src/storage/store/mod.rs	store_xact_find	STORE_XA
 rust/crates/sift-pg-f2-storage/src/storage/store/mod.rs	store_xact_find	STORE_XACT	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/store/mod.rs	store_xact_keep	STORE_XACT	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/store/mod.rs	verify_stale	STORE_FAST	borrow	1
+rust/crates/sift-pg-f2-storage/src/storage/tier/misc.rs	refs_cache_forget	TIER_REFS_CACHE	borrow_mut	1
 rust/crates/sift-pg-runtime/src/crt/dispatch.rs	register_listener	DISPATCH	borrow_mut	1
 rust/crates/sift-pg-runtime/src/crt/dispatch.rs	sift_rs_r3_dispatch_subxact	DISPATCH	borrow	1
 rust/crates/sift-pg-runtime/src/crt/dispatch.rs	sift_rs_r3_dispatch_syscache	DISPATCH	borrow	1
@@ -158,7 +157,12 @@ rust/crates/sift-pg-runtime/src/crt/progress.rs	sift_rs_r3_progress_exit	PROG	bo
 rust/crates/sift-pg-runtime/src/crt/progress.rs	sift_rs_r3_progress_subxact	PROG	borrow	1
 rust/crates/sift-pg-runtime/src/crt/progress.rs	sift_rs_r3_progress_subxact	PROG	borrow_mut	3
 rust/crates/sift-pg-runtime/src/crt/progress.rs	sift_rs_r3_progress_xact_end	PROG	borrow_mut	1
+rust/crates/sift-pg-runtime/src/crt/progress.rs	transition_active	PROG	borrow_mut	2
+rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	note_sample	PROG	borrow_mut	1
+rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	sift_progress_build_count	PROG	borrow_mut	1
+rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	sift_progress_build_phase	PROG	borrow_mut	1
 rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	sift_progress_checkpoint	PROG	borrow_mut	1
+rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	sift_progress_in_build	PROG	borrow	1
 rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	sift_progress_page	PROG	borrow_mut	1
 rust/crates/sift-pg-runtime/src/crt/progress_ops.rs	sift_progress_requests	PROG	borrow_mut	1
 rust/crates/sift-pg-runtime/src/crt/small.rs	sift_wait_event	WAIT_IDS	borrow	1
@@ -173,11 +177,9 @@ rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	sift_f2_pace_reset	PACE	borr
 rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	sift_f2_pace_reset	PACE	borrow_mut	1
 rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	sift_rs_maint_helper_exit_cb	PACE	borrow	1
 rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	sift_standby_horizon_attach	PACE	borrow_mut	1
-rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	sift_standby_horizon_heartbeat	PACE	held	1	settings, walsender slots under their spinlocks and timestamps: no interrupt check
 rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	sift_standby_safe_horizon	PACE	held	1	settings, walsender slots under their spinlocks and timestamps: no interrupt check
 rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	wal_debit	PACE	borrow_mut	2
 rust/crates/sift-pg-runtime/src/maint/pace_crash.rs	with_ring	PACE	borrow	2
-rust/crates/sift-pg-runtime/src/maint/pacer.rs	sift_pacer_test_note_foreground	PACER_LOC	held	1	GetCurrentTimestamp only
 rust/crates/sift-pg-runtime/src/maint/pacer.rs	sift_pacer_wal_bucket	PACER_LOC	borrow	1
 rust/crates/sift-pg-runtime/src/maint/pacer.rs	telemetry	PACER_LOC	borrow	1
 rust/crates/sift-pg-runtime/src/maint/pacer.rs	telemetry	PACER_LOC	borrow_mut	1
@@ -209,7 +211,7 @@ rust/crates/sift-pg-table/src/am/vm_recycle.rs	sift_rs_vm_resv_take_exit	ACTIVE_
 rust/crates/sift-pg-table/src/cd/epq.rs	sift_rs_epq_reset_xact	EPQ	borrow_mut	1
 rust/crates/sift-pg-table/src/cd/epq.rs	sift_rs_epq_scope_gone	EPQ	borrow_mut	1
 rust/crates/sift-pg-table/src/cd/mapcache.rs	sift_rs_mc_xact_event	MC	borrow_mut	1
-rust/crates/sift-pg-table/src/cd/mapcache_ops.rs	sift_rs_col_delta_mapcache_get	MC	held	3	reads transaction status (errors come back as a value) and deletes map contexts; mc_xact_cb is no reset callback
+rust/crates/sift-pg-table/src/cd/mapcache_ops.rs	sift_rs_col_delta_mapcache_get	MC	held	4	reads transaction status (errors come back as a value) and deletes map contexts; mc_xact_cb is no reset callback
 rust/crates/sift-pg-table/src/col_am/rel.rs	sift_rs_col_plan_memo_reset	PLAN_STATE	borrow_mut	1
 rust/crates/sift-pg-table/src/f2/chain_cache.rs	sift_rs_cc_uncached_gone	CC	borrow_mut	1
 rust/crates/sift-pg-table/src/f2/dml.rs	sift_rs_dml_tid_exit	TID_TRK	borrow_mut	1

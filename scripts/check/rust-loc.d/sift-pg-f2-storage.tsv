@@ -1,4 +1,4 @@
-186587
+175757
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -19,4 +19,3 @@
 +2	bug fix: damage on a manifest page is reported for its index
 +7	bug fix: errors of the part list and directory readers name their index
 +3	Bug fix: propagate aggregate allocation failures before scans lose rows or use null buffers
-+24	planner: compare scope summaries with stored aggregates across partial months

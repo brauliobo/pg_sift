@@ -1,3 +1,4 @@
+1	const	FANIN_CAP
 1	const	FLAGS_OFF
 1	const	HREF_MAX_PAGES
 1	const	INVALID_FULL_XID
@@ -5,13 +6,16 @@
 1	const	SCAN_TSTRIDE_ROWS
 1	const	SIFT_DV_VERSION_V2
 1	const	SIFT_L0_SLAB_FLUSH_ROWS
-1	const	SIFT_STAGE_CHUNK_ROWS
 1	const	ZONE_FLAG_NONE
 1	const	ZONE_FLAG_PROMO
 5	enum	Kind
+5	enum	Stored
 5	enum	Values
+4	fn	bytes
 11	fn	decode
 21	fn	decode
+2	fn	dv_part_takes_delta
+2	fn	elem
 10	fn	filter_pdel_live_only
 11	fn	first_reaching_partition
 8	fn	forget_rel
@@ -25,10 +29,8 @@
 5	fn	read_u64
 10	fn	sample_ndv
 3	fn	seal_slab_page
-9	fn	stage_del_hash_probe
 9	fn	tid_ht_build
 6	fn	truncate
-5	fn	zone_ordered_range
 6	struct	CDvCoverage
 8	struct	CDvDeltaChunkHdr
 9	struct	CDvDeltaChunkHdr32

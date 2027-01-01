@@ -46,14 +46,6 @@
 1	const	SIFT_DERIVED_PART_PARTIALS
 1	const	SIFT_DERIVED_SRC_PATCHED
 1	const	SIFT_DERIVED_UNSETTLED_DV
-1	const	SIFT_GRANULE_STATE_MAGIC
-1	const	SIFT_GRANULE_STATE_VERSION
-1	const	SIFT_GSTATE_DV_SETTLED
-1	const	SIFT_GSTATE_EXACT_DIGEST
-1	const	SIFT_GSTATE_HAS_DELTA
-1	const	SIFT_GSTATE_HAS_DV
-1	const	SIFT_GSTATE_HDR_APPLIED
-1	const	SIFT_GSTATE_NO_DV_SLICE
 1	const	SIFT_PAG_AGG_CAP
 1	const	SIFT_PAG_DIST_BM_BITS
 1	const	SIFT_PAG_DIST_LIST_MAX
@@ -186,12 +178,7 @@
 9	struct	PreaggSecHdr
 6	struct	PreaggSketchSpec
 8	struct	SiftDerivedGranDeps
-7	struct	SiftDerivedLinkEntry
 12	struct	SiftDerivedLinkHeader
-12	struct	SiftGranuleStateC
-7	struct	SiftGranuleStateHeaderC
-9	struct	SiftLookupDepsHdr
-15	struct	SiftLookupDepsSlot
 7	struct	SiftPreaggCellCountsHdr
 14	struct	SiftPreaggCostSynopsisCubeC
 20	struct	SiftPreaggCubeMeta

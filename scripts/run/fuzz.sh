@@ -4,7 +4,7 @@
 #   scripts/run/fuzz.sh [--scale N] [--seed N] [--budget SEC] [TARGET...]
 #   scripts/run/fuzz.sh --build-only DIR
 #
-# Targets (default: all): canary codec blob kernels analyze query sql colchunk bm25 shred f2granule colwide gquant bench_on (bm25-raw is opt-in).
+# Targets (default: all): canary codec blob kernels analyze query sql colchunk bm25 shred f2granule colwide gquant (bm25-raw is opt-in).
 # Standalone harnesses run under ASan/UBSan. SQL and query replay run against a pgtest cluster, with the ASan canary first.
 # SIFT_QUICK=1 runs one scale-1 pass: 100 codec and 5,000 analyzer iterations, 50,000 kernel calls, every seventh BM25 grid entry,
 # and two seconds per coverage-guided target. Full defaults to scale 10: 3,000 codec and 200,000 analyzer iterations, two million
@@ -36,7 +36,7 @@ while [[ ${1:-} == --* ]]; do
 	case $1 in --scale) SCALE=$2 ;; --seed) SEED=$2 ;; --budget) BUDGET=$2 ;; --build-only) BUILD_ONLY=$2 ;; *) sed -n '2,16p' "$0"; exit 1 ;; esac
 	shift 2
 done
-TARGETS=(canary codec blob kernels analyze query sql colchunk bm25 shred f2granule colwide gquant bench_on)
+TARGETS=(canary codec blob kernels analyze query sql colchunk bm25 shred f2granule colwide gquant)
 (( $# == 0 )) || TARGETS=("$@")
 BIN=${BUILD_ONLY:-${FZ_PREBUILT:-$OUT}}
 (( JOBS >= 1 )) || { echo 'FZ_JOBS must be positive' >&2; exit 2; }
@@ -78,7 +78,6 @@ prep() {
 			gquant) add_lf "$BIN/lf/tools/gquant-test" ;;
 			analyze) add_lf "$BIN/lf/tools/analyze" ;;
 			query) add_lf "$BIN/lf/tools/query" ;;
-			bench_on) add_lf "$BIN/lf/tools/bench_on-u64set" ;;
 			colchunk|bm25|shred|f2granule|bm25-raw) add_lf "$BIN/lf/${t%-raw}" ;;
 			canary|sql) ;;
 			*) echo "unknown fuzz target: $t" >&2; return 2 ;;
@@ -98,11 +97,6 @@ colwide() { "$BIN/lf/tools/colwide-test" "${FZ_COLWIDE_N:-$SCALE}"; }
 
 # the quantized keys of a compact chunk: every decoder level against the scalar one, on sound and damaged blobs
 gquant() { "$BIN/lf/tools/gquant-test" "${FZ_GQUANT_N:-$SCALE}"; }
-
-# the header-only structure core/runtime.h against the scan it replaces, under ASan and UBSan (test/bench_on)
-bench_on() {
-	ASAN_OPTIONS=detect_leaks=0 "$BIN/lf/tools/bench_on-u64set"
-}
 
 analyze() { "$BIN/lf/tools/analyze" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
 

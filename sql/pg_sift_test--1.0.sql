@@ -223,6 +223,8 @@ CREATE FUNCTION sift._test_cache_stress(on_ bool) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_cache_stress' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_cache_register_dummies(n int4) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_cache_register_dummies' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_cache_lru_oom() RETURNS bool
+	AS 'MODULE_PATHNAME', 'sift_test_cache_lru_oom' LANGUAGE C STRICT;
 -- a unit buffer that cannot be made leaves nothing for the next segment (src/col/f1/test/alloc.c): true when the next segment reads and writes its whole buffer
 CREATE FUNCTION sift._test_unit_room_failure() RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_unit_room_failure' LANGUAGE C STRICT;

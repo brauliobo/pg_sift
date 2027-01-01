@@ -26,6 +26,8 @@
 5	enum	SiftTidProbe
 3	fn	add_part
 2	fn	address
+2	fn	address
+6	fn	column
 2	fn	create
 3	fn	default
 3	fn	default
@@ -39,6 +41,7 @@
 3	fn	overlaps
 5	fn	pg_try_eb_or
 7	fn	shape
+8	fn	store
 6	fn	wide
 19	fn	zstd_dctx_get
 5	struct	CAtomicSiftCpu
@@ -74,7 +77,6 @@
 11	struct	CSiftVexprProg
 26	struct	CSiftVis
 5	struct	PgMemoryContextCallback
-14	struct	SiftAdaptiveFilter
 14	struct	SiftColDef
 6	struct	SiftFilterSB
 7	struct	SiftGranuleDict
@@ -83,6 +85,8 @@
 1	text	PostgreSQL made no node
 1	text	Reduce requested element count.
 1	text	Reduce requested element count.
+1	text	a slot has no column at this position
+1	text	a value is read from an empty slot
 1	text	array too long for its count
 1	text	array too long for its count
 1	text	array too long for its count

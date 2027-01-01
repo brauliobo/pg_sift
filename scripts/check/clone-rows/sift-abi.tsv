@@ -96,7 +96,6 @@
 14	struct	CSiftCompactLineageHdr
 13	struct	CSiftGranuleDesc
 12	struct	CSiftGranuleState
-15	struct	CSiftLookupDepsSlot
 7	struct	CSiftManifestScopeRef
 7	struct	CSiftSecDirEntry
 5	struct	CSiftTidIndexEntry

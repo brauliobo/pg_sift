@@ -30,9 +30,7 @@
 1	const	META_CRC_FROM
 1	const	META_FORMAT2_MAJOR
 1	const	META_HIGH_WATER_OFF
-1	const	META_STRUCT_SIZE
 1	const	MOVE_HOLDERS
-1	const	OFF_LSRC_SRC_GEN
 1	const	PG_FROZEN_XID
 1	const	PIN_MIN_BLOCKS
 1	const	RELOCATE_PCT
@@ -106,6 +104,7 @@
 1	const	SIFT_F25_SCOPE_SYNOPSIS
 1	const	SIFT_F2_HOST_TABLE
 1	const	SIFT_F2_PHASE_SCAN
+1	const	SIFT_F2_PHASE_TRACK
 1	const	SIFT_F2_PULL_MAX_CHILD
 1	const	SIFT_FORMAT2_MAJOR
 1	const	SIFT_FORMAT2_MINOR
@@ -270,6 +269,8 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
 6	enum	SiftKeyVal
 13	fn	add_granule
 4	fn	array
@@ -319,6 +320,7 @@
 5	struct	CostPartStats
 6	struct	Counters
 6	struct	Cursor
+5	struct	DepRef
 6	struct	DerivedBranchEntry
 9	struct	DerivedCompactPart
 11	struct	DerivedRootV3
@@ -327,6 +329,8 @@
 9	struct	Edit
 8	struct	FrontierBound
 7	struct	LineageFoldedRow
+9	struct	LookupDepsHdr
+15	struct	LookupDepsSlot
 13	struct	NativeOrderCol
 5	struct	PendDelRec
 6	struct	Pick
@@ -338,7 +342,6 @@
 6	struct	RootChainTid
 5	struct	RootCompareShape
 5	struct	RootCompareTypes
-7	struct	RootDefFields
 7	struct	RootHearInfo
 5	struct	RootHearState
 6	struct	RootJournalInfo

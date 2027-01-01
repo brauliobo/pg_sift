@@ -15,8 +15,6 @@
 1	const	MAX_COLS
 1	const	MAX_KEY_BYTES
 1	const	MAX_SPEC_BYTES
-1	const	SIFT_DYN_BLOB_THRESHOLD
-1	const	SIFT_DYN_SUBCOL_DEFAULT
 1	const	SIFT_SHRED_ABSENT
 1	const	SIFT_SHRED_BOOL
 1	const	SIFT_SHRED_FLOAT4
@@ -47,8 +45,6 @@
 4	fn	tag
 9	fn	write_le
 7	struct	ColDef
-12	struct	DynStats
-18	struct	DynZone
 6	struct	JsonbContainer
 1	text	Shorten the path to at most 16 steps.
 1	text	a path has at most % steps

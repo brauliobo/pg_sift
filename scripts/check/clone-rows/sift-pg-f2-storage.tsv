@@ -3,17 +3,20 @@
 12	block	fold_col_runs
 8	block	format_prefix
 14	block	judge
+15	block	read_bucket
 8	block	reserve_payload
 9	block	sift_daymask_add_granule
 10	block	sift_derived_list_begin_on_view
 9	block	sift_f2_locate_order
-11	block	sift_f2s3_jrnl_ops_changed
+13	block	sift_key_marks_add
 12	block	sift_lookup_raw_finish
-30	block	sift_r3_part_write_joined
+17	block	sift_r3_part_write
+24	block	sift_r3_part_write_joined
+10	block	sift_rs_f2_exc_has_wide_blob
 12	block	unpack_planned_soa_into
 13	block	vstr_make
-12	block	wide_write_impl
 1	const	BATCH_XMIN_OFF
+1	const	BUDGET_PERCENT
 1	const	CC_ALG_ZSTD
 1	const	CC_STRS_HDR_WORD
 1	const	CD_ATT_TID_REMAP
@@ -26,23 +29,21 @@
 1	const	CLNG_SRC_BYTES
 1	const	COLTAG_STRING
 1	const	COLTAG_UNKNOWN
+1	const	CURSOR_MIN
 1	const	EV_CACHE
 1	const	HOST
 1	const	INDOPTION_DESC
 1	const	INDOPTION_NULLS_FIRST
-1	const	INLINE_MAX_PARTS
 1	const	JPATH_CACHE_SLOTS
 1	const	LIST_ENUM_MAX
 1	const	LIST_MAX
 1	const	LIST_VAL_BYTES
 1	const	MAP_KEY_BYTES
 1	const	MAX_INDEX_TERM_BYTES
-1	const	META_SIZE
 1	const	OFF_CACHE_ENTITY_IDX
-1	const	OFF_DLHDR_N_OUT
+1	const	O_RDONLY
 1	const	P1_HLL_REGS
 1	const	PACKED_PGLZ
-1	const	PART_DESC_SIZE
 1	const	PART_ID_HT_MIN_PARTITIONS
 1	const	PAYLOAD
 1	const	PG_CACHE_LINE
@@ -54,12 +55,13 @@
 1	const	PG_TIMESTAMPOID
 1	const	PG_TIMESTAMPTZOID
 1	const	PG_USECS_PER_DAY
+1	const	POOLED_REF_VARINTS
 1	const	PREFIX_DIGITS
-1	const	PROJ_PART_ID
 1	const	RDEP_BITMAP_MAX_BITS
 1	const	RDEP_MAX_CANON_KEY
 1	const	SEC_PREAGG_EXCEPT
 1	const	SEC_PREAGG_SUPER
+1	const	SEEK_SET
 1	const	SIFT_AM_TABLE
 1	const	SIFT_AUX_EXPLICIT_SKIP_CAP
 1	const	SIFT_BIND_CF_STR
@@ -94,8 +96,6 @@
 1	const	SIFT_DV_DELTA_MAGIC32
 1	const	SIFT_DV_VERSION
 1	const	SIFT_DV_VERSION_V2
-1	const	SIFT_DYN_BLOB_THRESHOLD
-1	const	SIFT_EPOCH_NULL
 1	const	SIFT_F23_GRANULE_STATE
 1	const	SIFT_F23_TRANSFORM_LOG
 1	const	SIFT_F24_COMPAT_LATEST
@@ -132,17 +132,12 @@
 1	const	SIFT_META_INLINE_MAX_PARTS
 1	const	SIFT_MK_TRACK_SEAL
 1	const	SIFT_OWNER_HEIGHT
-1	const	SIFT_P1_INT_CARD_CAP
-1	const	SIFT_PAG_BUDGET_PERCENT
-1	const	SIFT_PAG_EXPLICIT_PCT
-1	const	SIFT_PAG_EXPLICIT_SLACK
 1	const	SIFT_PARTDIR_MAGIC
 1	const	SIFT_PARTENTRY_L1_HIGH_MASK
 1	const	SIFT_PARTENTRY_L1_SUMMARY
 1	const	SIFT_PARTHDR_MAGIC
 1	const	SIFT_PARTHDR_VERSION_2_0
 1	const	SIFT_PARTLIST_MAGIC
-1	const	SIFT_PART_DESC_SIZE
 1	const	SIFT_PART_PACK_SLOT_MASK
 1	const	SIFT_PART_TAIL_LEGACY_SIZE
 1	const	SIFT_PART_TAIL_MAGIC
@@ -199,7 +194,6 @@
 1	const	SIFT_SQL_VERIFY
 1	const	SIFT_SQL_WORKER_HISTORY
 1	const	SIFT_SQL_WORKER_STATE
-1	const	SIFT_STAGE_CHUNK_TARGET_RAW
 1	const	SIFT_TID_HASH_MAGIC
 1	const	SIFT_TID_HASH_VER_V3
 1	const	SIFT_TID_INDEX_ENTRY_BYTES
@@ -208,8 +202,6 @@
 1	const	SIFT_TIER_REMOTE_ONLY
 1	const	SIFT_TRANSFORM_VERSION_V2
 1	const	SIFT_TRIGRAM_MAX_BLOCKS
-1	const	SIFT_UNCOMMITTED_EXT_INLINE
-1	const	SIFT_UNCOMMITTED_PART_INLINE
 1	const	SIFT_UNIQUE_LOCK_SLOTS
 1	const	SIFT_XFORM_CORR_PREAGG_ADD
 1	const	SIFT_XFORM_CORR_PREAGG_SUB
@@ -218,6 +210,7 @@
 1	const	SIFT_XLOG_VM_SET
 1	const	SIFT_XL_PART_TAIL_LEGACY_SIZE
 1	const	SKIP_WRITE
+1	const	SPILLED_FANIN
 1	const	TID_VISIT_BATCH_GRANULES
 1	const	VM_BLOCKS_PER_BYTE
 1	const	VM_VISIBLE_BITS
@@ -233,55 +226,49 @@
 5	enum	ColSlice
 6	enum	SiftCfResult
 5	enum	SortCol
+2	fn	add_granule
 5	fn	add_piece
-3	fn	address
+2	fn	address
 9	fn	agg_class
-5	fn	alloc_in
 5	fn	anchor_sane
 6	fn	blk_read_inner
 5	fn	bulk_run_end_inner
 19	fn	c_part_to_derived
-11	fn	candidate_rows
 2	fn	card_lane
 10	fn	cell_alone
 5	fn	cell_kind_of
 8	fn	check_comp_hdr
-5	fn	choices_l0_has
+4	fn	choices_l0_has
 10	fn	chunk_cc_open_impl
 4	fn	chunk_row_valid
 9	fn	col_def_shape_lane
 5	fn	col_f8_key
+3	fn	col_meta_size
 9	fn	col_op_of
 12	fn	compact_gran_pack
 9	fn	copy_row
 9	fn	cost_clamp
+4	fn	create_inactive
 4	fn	cstr_bytes
-25	fn	cstr_of_walk_why
-10	fn	decode_column
-13	fn	decode_compact_u32s
 3	fn	decode_f8
 3	fn	default
 11	fn	default
 13	fn	default
-22	fn	default
-99	fn	del_bulk_locked
-3	fn	desc_u64
 12	fn	dirty_next
-6	fn	dup_cstr_in_cx
-9	fn	dyn_part_mcxt_cb
+3	fn	dvd_part_takes
 5	fn	edit_index_meta
-11	fn	element_view
+7	fn	element_view
 31	fn	emit_row_from_snap
 18	fn	empty_batch
 17	fn	encode_aos_cell
-8	fn	enter
+3	fn	enter
 4	fn	entry_idle
 5	fn	entry_pack_count
-13	fn	exc_payload
 5	fn	f64_order_i64
 3	fn	f8_exact_int
-22	fn	filter_compressed
+5	fn	fills_last_page
 2	fn	find
+3	fn	find_entry
 2	fn	fmt
 3	fn	from
 16	fn	from
@@ -290,8 +277,10 @@
 7	fn	fsst_hash
 8	fn	gather_array_in
 10	fn	get_varint32_n
-1	fn	gran_remaps
-2	fn	granule_inserts_settled
+1	fn	granule_dv_settled
+4	fn	granule_inserts_settled
+9	fn	granule_span
+6	fn	has_exception
 5	fn	hash_locator
 11	fn	hist_below
 8	fn	indexes
@@ -301,46 +290,52 @@
 6	fn	join_children
 3	fn	journal_attr_bit
 7	fn	key_hash
-9	fn	l0
+11	fn	kll_f2_index_with_col
 5	fn	l0_describe
 8	fn	leaf_type
 3	fn	list_link
 3	fn	load_be64
+2	fn	locator
 3	fn	lowest_class
-19	fn	maint_read_ranges
 6	fn	mark_swept
 12	fn	merge_rows
 4	fn	meta_pool_drain
-8	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
 7	fn	new
+9	fn	new
 11	fn	next_run
 7	fn	note_min
-9	fn	numeric
+12	fn	offer_granule
 13	fn	open_walk_from_read
-10	fn	order_cands
 5	fn	p1_int_seen_add
 4	fn	page_block
+8	fn	pairs_unchanged
 7	fn	par_est_work
 7	fn	part_buf_append
 5	fn	part_buf_free
 8	fn	part_buf_reserve_cur
 9	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
-7	fn	pdel_may_hit
+22	fn	pdel_has
+3	fn	pdel_may_hit
+7	fn	pg_alloc
+8	fn	pg_invoke_sink
 13	fn	pg_pin_exc
-9	fn	pg_rs_call_result
+12	fn	pg_pin_open
 5	fn	pg_sqlstate_err
 2	fn	pin
+17	fn	pin_predicates
 4	fn	plan_manifest_matches_shm
 3	fn	plannable
+8	fn	point_decode_scalar
 6	fn	policy_row_by_id
-12	fn	prefetch_offered
+3	fn	pred_nleaves
+10	fn	prefetch_offered
 11	fn	probe_tid
 5	fn	push_free_run_step
+4	fn	put
 3	fn	put_dels
-9	fn	quals
 9	fn	queue_refresh_inner
 3	fn	range_width_u32
 3	fn	range_width_u64
@@ -348,103 +343,72 @@
 9	fn	raw_dict_intern
 4	fn	rcache_bytes_cb
 4	fn	rcache_evict_one_cb
-13	fn	read_delta
-17	fn	read_meta_inner
 3	fn	read_raw_page
 5	fn	read_root
-13	fn	read_section
-8	fn	read_synopsis
-8	fn	read_tail_page_inner
-7	fn	refine
+12	fn	read_synopsis
+7	fn	read_tail_page_inner
+5	fn	refine
+11	fn	refuse_int
 2	fn	rel_locator_eq
-24	fn	remap_is_current_impl
+25	fn	remap_is_current_impl
 5	fn	remap_own_end
 2	fn	remove
+10	fn	remove_entry
 3	fn	root_mut
 14	fn	route_view_fields_of
+3	fn	runnable
 9	fn	rust_dir_to_c
 3	fn	rust_out_to_c
 11	fn	rust_src_to_c
 3	fn	scan_init_read_page
+8	fn	scan_lazy_granule_load
 22	fn	scan_part_dicts_answer
 12	fn	scan_pending_index_head
 14	fn	scan_pinned_frontier
 4	fn	set_tid
 3	fn	sfbs_blk_cache_evict_all_cb
-17	fn	sift_cdi_part_patches
-14	fn	sift_cdi_remap_is_current
-13	fn	sift_cdi_resize_elem_arr
 15	fn	sift_cdi_scan_begin_part
 2	fn	sift_cfilt_stat_set_hook
-26	fn	sift_col_delta_build_gran_map_at_cut
-15	fn	sift_col_delta_build_part_map
-11	fn	sift_col_delta_chain_append
+20	fn	sift_col_delta_chain_append
 10	fn	sift_col_delta_chain_read_pruned
-13	fn	sift_col_delta_part_map_merge
-11	fn	sift_col_delta_stage_add
 11	fn	sift_col_meta_init_fork
 13	fn	sift_compact_adopt_part_dicts
-10	fn	sift_compact_open_input
 18	fn	sift_compact_plan_cut
-13	fn	sift_compact_ranges_begin
-16	fn	sift_compact_read_inputs
 6	fn	sift_daymask_verify
-16	fn	sift_del_bulk_range
 13	fn	sift_del_locate
-14	fn	sift_del_route
-2	fn	sift_derived_list_used
+14	fn	sift_derived_proj_spec
 11	fn	sift_dv_dirty_granules
 12	fn	sift_dv_image_read
 13	fn	sift_dv_read_stream
 15	fn	sift_dvd_deserialize_packed
-5	fn	sift_dyn_builder_put_bool
-5	fn	sift_dyn_builder_put_f64
-5	fn	sift_dyn_builder_put_i64
-2	fn	sift_dyn_builder_put_null
-5	fn	sift_dyn_builder_put_str
-13	fn	sift_f2_check_part
 3	fn	sift_f2_entry_meets_time
-9	fn	sift_f2_exc_blocks_pred
+15	fn	sift_f2_exc_blocks_part_pred
 8	fn	sift_f2_first_reaching
+11	fn	sift_f2_gbuf_ensure_chunks
 8	fn	sift_f2_gbuf_hold
-10	fn	sift_f2_gbuf_open_sliced
+11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
-9	fn	sift_f2_href_tuple_bounds
 10	fn	sift_f2_journal_on
 9	fn	sift_f2_journal_ready
 16	fn	sift_f2_journal_unaffected
-13	fn	sift_f2_key_set
-6	fn	sift_f2_maint_queue_rewrites
+13	fn	sift_f2_par_plan_stream
 13	fn	sift_f2_part_cfilt
-13	fn	sift_f2_pending_dead_head
-11	fn	sift_f2_pending_index_head
-11	fn	sift_f2_pin_range_zone
-12	fn	sift_f2_pin_track_xact
-10	fn	sift_f2_pin_untrack_xact
+8	fn	sift_f2_pin_daymask
+10	fn	sift_f2_pin_track_xact
+8	fn	sift_f2_pin_untrack_xact
+9	fn	sift_f2_pin_zones
 5	fn	sift_f2_progress_scopes_done
 9	fn	sift_f2_rel_cut
-15	fn	sift_f2_slab_desc_read
-16	fn	sift_f2_stage_reduce
+6	fn	sift_f2_track_readiness
 12	fn	sift_f2_try_settled_manifest
-16	fn	sift_f2_view_matching
-17	fn	sift_f2_write_row
-4	fn	sift_f2d_mcxt_create
+13	fn	sift_f2_write_row
 21	fn	sift_f2d_mf_read_parts_try
-5	fn	sift_f2d_mf_write_image_try
+8	fn	sift_f2d_mf_write_image_try
 4	fn	sift_f2d_part_stripe_lock
-22	fn	sift_f2d_pdel_idx_has
-14	fn	sift_f2d_range_zone_read_try
-6	fn	sift_f2d_xid_visible_cached
-8	fn	sift_f2i_pg_derived_parts_try
+10	fn	sift_f2d_xid_snapshot_sees
 4	fn	sift_f2i_pg_emit_buffer_try
-8	fn	sift_f2r_pg_alloc_io_aligned_try
-12	fn	sift_f2r_pg_blk_alloc_cb_try
-8	fn	sift_f2r_pg_chain_fill_cb_try
 7	fn	sift_f2r_pg_ext_lock_zero_try
-8	fn	sift_f2r_pg_pages_fill_cb_try
-9	fn	sift_f2s3_chk_part_open_try
-11	fn	sift_f2s3_jrnl_ops_inserted_rows
-15	fn	sift_f2s3_jrnl_ops_vouches
+12	fn	sift_f2s3_jrnl_ops_inserted_rows
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64
@@ -452,112 +416,82 @@
 12	fn	sift_granule_point_f8_a
 12	fn	sift_granule_point_ints_a
 12	fn	sift_granule_point_str_a
-14	fn	sift_granule_state_serialize_cols
 9	fn	sift_heap_probe_ended
-19	fn	sift_key_marks_add_sub
 14	fn	sift_l0_slab_flush_at
 8	fn	sift_l0_slab_rows
-12	fn	sift_manifest_read_tier
-8	fn	sift_mf_pg_publish_lock_try
-8	fn	sift_mstats_joint_ndv
-10	fn	sift_p1_summary_serialize
+4	fn	sift_lookup_raw_skip_granule
+3	fn	sift_manifest_batch_publish
 4	fn	sift_part_has_time
+8	fn	sift_part_inserts_visible
 12	fn	sift_part_open
 10	fn	sift_part_read_granule_into
 7	fn	sift_part_read_ranges
 8	fn	sift_part_read_section
+3	fn	sift_part_seal_due
+8	fn	sift_part_try_seal
 12	fn	sift_part_view_section
-14	fn	sift_pend_del_foldable
+7	fn	sift_part_write
+8	fn	sift_part_write_cost
 16	fn	sift_pend_del_read_live
 6	fn	sift_preagg_cube_find_dim
-14	fn	sift_proj_read_open
+25	fn	sift_preagg_v2_copy_granule
 8	fn	sift_r3_bs_fuse_begin_try
-14	fn	sift_r3_cd_for_gen_try
-11	fn	sift_r3_cd_keep_try
-8	fn	sift_r3_cd_ops_visible_try
-8	fn	sift_r3_cd_reader_read_try
-10	fn	sift_r3_cd_writer_dir_add_try
-10	fn	sift_r3_cd_writer_new_page_try
-13	fn	sift_r3_cfilt_compile
-11	fn	sift_r3_cfstr_bits_live_in
-4	fn	sift_r3_del_maint_note_parts_try
-12	fn	sift_r3_derived_gran_rec_try
-6	fn	sift_r3_dv_ops_committed
-4	fn	sift_r3_f2_build_stage_end
-13	fn	sift_r3_granule_filter_compressed_live
-6	fn	sift_r3_kll_sql_can_sketch
-8	fn	sift_r3_kll_sql_heap_qualname
-8	fn	sift_r3_pa_spool_read_try
-8	fn	sift_r3_pa_spool_write_try
-8	fn	sift_r3_part_codec_dicts
+11	fn	sift_r3_build_sample_row
+14	fn	sift_r3_chunk_f8_sel
+7	fn	sift_r3_del_note_flushes_try
+5	fn	sift_r3_dv_ops_committed
 9	fn	sift_r3_part_open
 11	fn	sift_r3_pdel_idx_chain
-10	fn	sift_r3_pf_buffile_write_try
-4	fn	sift_r3_pf_bulk_run_write_try
-8	fn	sift_r3_pf_write_moved_hdr_page_try
-13	fn	sift_r3_raw_gran_read_try
-11	fn	sift_r3_val_cands_insert_end_try
-4	fn	sift_r3_val_file_read_try
-6	fn	sift_r3_val_scan_ctx_begin_try
 4	fn	sift_r3_wide_note_disk
 3	fn	sift_rs_cc_max
-12	fn	sift_rs_col_delta_build_part_map
-2	fn	sift_rs_dyn_part_attno
+14	fn	sift_rs_f2_pull_prune_pred_all
 10	fn	sift_rs_frames_f8_sel
 8	fn	sift_rs_frames_ints_sel
-12	fn	sift_rs_granule_f8
+11	fn	sift_rs_granule_f8
 9	fn	sift_rs_granule_frame_ref
-10	fn	sift_rs_granule_point_f8
-33	fn	sift_rs_lineage_build_from_inputs
-10	fn	sift_rs_lookup_lru_insert
+20	fn	sift_rs_granule_point_f8
+32	fn	sift_rs_lineage_build_from_inputs
 15	fn	sift_rs_lookup_raw_decode_api
-10	fn	sift_rs_plan_cache_replace_card
-17	fn	sift_rs_plan_cache_retire
-24	fn	sift_rs_preagg_v2_put_granule_cells
-15	fn	sift_rs_proj_merge_part_cb
+4	fn	sift_rs_plan_cache_on_context_deleted
+6	fn	sift_rs_plan_cache_replace_card
+14	fn	sift_rs_plan_cache_retire
 8	fn	sift_rs_rcache_bytes
 8	fn	sift_rs_rcache_evict_one
 14	fn	sift_rs_rcache_lookup_fast
-11	fn	sift_rs_scope_build_member_router
-11	fn	sift_rs_scope_build_router
+14	fn	sift_rs_scope_build_member_router
 3	fn	sift_rs_store_xact_end
-8	fn	sift_rs_tierdir_blocks
-9	fn	sift_scope_base_bins_write
-9	fn	sift_scope_list_meas_write
+11	fn	sift_scope_base_bins_write
+11	fn	sift_scope_list_meas_write
 3	fn	sift_scope_router_wants
-12	fn	sift_shared_dict_code
 24	fn	sift_skip_build
 13	fn	sift_skip_query
 3	fn	sift_store_mvcc
-9	fn	sift_store_open_meta
-14	fn	sift_tid_hash_find
 10	fn	sift_tier_obj_parse_header
 9	fn	sift_tier_obj_parse_tail
 16	fn	sift_tier_release_extents
 15	fn	sift_transform_move_event
 12	fn	sift_transform_part_blocks
 6	fn	sift_transform_root_free
-10	fn	sift_uncommitted_guard_track_blocks
 13	fn	sift_vac_sparse_collect
-3	fn	sift_vis_part_inserts_settled
 5	fn	sift_vm_dirty_overlaps
 4	fn	sift_vm_dirty_overlaps_bloom
 4	fn	slab_error
 2	fn	slab_put
 4	fn	slice_prefix_len
-11	fn	slot_to_rs
-4	fn	spec_int_keys
 4	fn	spec_int_keys
 8	fn	spec_int_keys
 2	fn	stages_at_sub
-3	fn	stor_mcxt_alloc_zero
+5	fn	stor_mcxt_alloc_zero
 5	fn	strs_borrow_raw
 6	fn	table_mut
 10	fn	tail_blocks_from
 5	fn	tail_coarse
 2	fn	take
+4	fn	take
+4	fn	take
 6	fn	take
 8	fn	take_run
+3	fn	tid_excludes
 8	fn	tier_from_c
 7	fn	tighten_hi
 8	fn	to_compact_cut
@@ -565,45 +499,37 @@
 3	fn	to_locator
 3	fn	to_scope_key
 16	fn	to_shape
+8	fn	topk_reachable
 6	fn	touch
 11	fn	trim_slab
 3	fn	tv_tail_seq
 9	fn	u32_to_vis
-23	fn	unaffected_impl
-9	fn	unlink
+20	fn	unaffected_impl
 8	fn	varint_size
 9	fn	vec_cell_size
-11	fn	verify_rows
 3	fn	view
+6	fn	view_mut
 10	fn	why_to_u8
-24	fn	wide
 4	fn	window_forget
 26	fn	wire_layout_buf
 25	fn	with_cached_section
-11	fn	write_actions
-9	fn	zone_verdict
-15	fn	zones_rule_out
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 5	struct	AnchorMemo
-30	struct	BuildIndex
-6	struct	CCandidateRows
 10	struct	CCdAnchor
-6	struct	CClusterGate
 15	struct	CCompactChain
 9	struct	CCompactGroup
 6	struct	CDerivedBase
+33	struct	CDerivedListHdr
+5	struct	CDerivedListStamps
 10	struct	CDerivedLookupEntry
 7	struct	CDerivedPredicate
 12	struct	CDiffEnv
 6	struct	CDvStream
-12	struct	CDynStats
 14	struct	CF2Batch
 8	struct	CF2Bound
 7	struct	CF2Unit
 5	struct	CGbufPinSlot
-6	struct	CGranuleKeyRange
-12	struct	CGranuleStateRec
 6	struct	CInspectRelation
 32	struct	CInspectSpace
 10	struct	CJrnlRelMeta
@@ -625,7 +551,6 @@
 9	struct	CPreaggBudget
 15	struct	CPreaggGran
 12	struct	CPreaggPart
-12	struct	CPreaggSplitOut
 6	struct	CRawCubeMap
 55	struct	CRows
 28	struct	CScopeLayoutFull
@@ -642,14 +567,12 @@
 9	struct	CSiftChunkOpts
 16	struct	CSiftColDefView
 15	struct	CSiftCompactChain
-9	struct	CSiftCompactDead
 5	struct	CSiftCopySlice
 9	struct	CSiftDaymask
 8	struct	CSiftDeltaPart
 6	struct	CSiftDeltaReader
 10	struct	CSiftDv
 10	struct	CSiftDvGran
-8	struct	CSiftDynValue
 11	struct	CSiftF2ExtBatch
 23	struct	CSiftF2GranOffer
 5	struct	CSiftF2PinSlot
@@ -676,22 +599,12 @@
 5	struct	CSiftTransformDirHdr
 5	struct	CSiftTransformOutEntry
 11	struct	CSiftTransformRoot
-9	struct	CSiftU64Set
-6	struct	CSiftU64SetPrefix
-14	struct	CSiftUncommittedGuard
 7	struct	CSiftVariantExcSummary
 13	struct	CSiftVisF2Guard
 6	struct	CSiftXlVmClear
 9	struct	CSkipColDesc
 5	struct	CSlabDue
-8	struct	CStageChunkHdr
-13	struct	CStageColView
-5	struct	CStageReduce
-5	struct	CStageScratchSlab
-6	struct	CStageSliceHdr
-7	struct	CStageSliceIter
 8	struct	CStrArena
-6	struct	CStringInfo
 16	struct	CTail
 22	struct	CTailRelSnap
 14	struct	CTierPartRef
@@ -706,7 +619,6 @@
 5	struct	KeyCheckCounts
 5	struct	PackGroupC
 26	struct	PartitionTier
-6	struct	PgStringInfoData
 15	struct	PreparedScan
 7	struct	RootBoundsSpec
 11	struct	RootCacheEnv
@@ -731,6 +643,7 @@
 8	struct	RootTrackTarget
 18	struct	RootTrigger
 5	struct	ScopePlaneSpan
+14	struct	SiftAdaptiveFilter
 10	struct	SiftCfDeltaVert
 8	struct	SiftCfFor
 9	struct	SiftCfTest
@@ -739,9 +652,6 @@
 8	struct	SiftConnKeys
 9	struct	SiftDayColIn
 8	struct	SiftDaymaskC
-10	struct	SiftDepsRefIter
-7	struct	SiftDepsRefRec
-44	struct	SiftDerivedLedger
 7	struct	SiftDerivedRecord
 7	struct	SiftDerivedSourcePart
 7	struct	SiftDictEnc
@@ -750,12 +660,10 @@
 10	struct	SiftKeyPlanC
 7	struct	SiftKeyPredC
 7	struct	SiftKeyValC
-6	struct	SiftLazyFilter
 7	struct	SiftMStatsC
 7	struct	SiftMarkRangeC
 8	struct	SiftOptStreamCacheC
 5	struct	SiftPartBuf
-10	struct	SiftPartDictC
 20	struct	SiftPartitionEntry
 11	struct	SiftPreaggDimBound
 6	struct	SiftPreaggDistRef
@@ -768,11 +676,8 @@
 6	struct	SiftPreaggSketchSpec
 14	struct	SiftPreaggSoaBlockMeta
 11	struct	SiftPreaggSoaGran
-8	struct	SiftProjColumn
 8	struct	SiftProjColumnC
-6	struct	SiftProjParts
 9	struct	SiftProjServeIn
-7	struct	SiftProjSpec
 12	struct	SiftScopeDayTableC
 10	struct	SiftScopeDimC
 21	struct	SiftScopeL2RootC
@@ -796,9 +701,8 @@
 28	struct	StorageMetadata
 25	struct	StoreLayout
 7	struct	Tree
-9	struct	UniqFilterPgInfo
+5	struct	UncommittedPart
 20	struct	WriteDeletes
-1	text	%: page pointer must not be null
 1	text	A dictionary code % is past the % strings of its dictionary.
 1	text	A granule does not start with its header.
 1	text	A link names the invalid block number %.
@@ -825,7 +729,6 @@
 1	text	Chosen from the data: %.
 1	text	Chunk % of a granule lies outside it.
 1	text	Chunk % of a granule lies outside it.
-1	text	Compact or rebuild the relation to reduce per-granule state
 1	text	Expected leaf tier directory page.
 1	text	Granule % of the part does not start with its header.
 1	text	Granule % of the part does not start with its header.
@@ -835,6 +738,7 @@
 1	text	Granule % of the part is outside its section.
 1	text	Increase work_mem or disable parallel aggregation.
 1	text	Increase work_mem or disable parallel aggregation.
+1	text	Index a heap table, or copy the rows into one with CREATE TA
 1	text	Inspect layout with SELECT * FROM sift.status('%');
 1	text	Keep fewer or smaller values per row.
 1	text	Keep fewer or smaller values per row.
@@ -865,9 +769,6 @@
 1	text	The deletion vector at block % claims % bytes in % blocks.
 1	text	The derived link ledger anchor is invalid.
 1	text	The derived link ledger anchor is set on a non-derived relat
-1	text	The granule state section is invalid.
-1	text	The granule state section is invalid.
-1	text	The granule state section is invalid.
 1	text	The header or the chunk table of a granule does not match it
 1	text	The inline summary of the metapage is damaged (% bytes at %,
 1	text	The inline summary offset or length is invalid.
@@ -877,6 +778,7 @@
 1	text	The packed ownership root is invalid.
 1	text	The part has no usable TID index.
 1	text	The part has no usable TID index.
+1	text	The part is not open.
 1	text	The quarantine has a tail without a head.
 1	text	The queue of released extents has no room for %: no room was
 1	text	The structural queue disagrees with the allocator root.
@@ -892,7 +794,6 @@
 1	text	The transformation event payload size does not match counts.
 1	text	Upgrade pg_sift, or REINDEX the index with this version.
 1	text	Use a table with an integer primary key or a sole non-null i
-1	text	Use shorter or fewer key and value columns.
 1	text	Write the stream in several parts.
 1	text	\"%\" has no date or timestamp column to age its parts by
 1	text	\"%\" is in a logical publication: its subscribers would kee
@@ -901,15 +802,10 @@
 1	text	a bitset time daymask granule extends past payload
 1	text	a bitset time daymask granule has invalid word count
 1	text	a bitset time daymask granule has invalid word count
-1	text	a chain is a shard directory
-1	text	a chain is a shard directory
-1	text	a chain page is not what its link says, or the chain loops
-1	text	a chain page is not what its link says, or the chain loops
 1	text	a column delta page was read before it was checked
 1	text	a compact row version index is past the palette
 1	text	a compact row version index is past the palette
 1	text	a dimension of a cube
-1	text	a directory page does not match its level or its entry count
 1	text	a distinct column of a cube
 1	text	a granule's first key is above its last
 1	text	a granule's first key is above its last
@@ -921,18 +817,9 @@
 1	text	a granule's last sub-granule key does not match its last key
 1	text	a name lies past the high-water mark
 1	text	a page is not what its reference says
-1	text	a page is not what its reference says
 1	text	a page reference lies past the end of the file
 1	text	a page reference lies past the end of the file
 1	text	a page reference lies past the end of the file
-1	text	a page reference lies past the end of the file
-1	text	a page reference lies past the end of the file
-1	text	a part list chain loops
-1	text	a part list chain loops
-1	text	a part list page is not the partition's
-1	text	a part list page is not the partition's
-1	text	a partition lists other parts than its entry counts
-1	text	a partition lists other parts than its entry counts
 1	text	a partition tail page carries L0 bounds without an L0 sla
 1	text	a partition tail page carries L0 bounds without an L0 sla
 1	text	a partition tail page counts L0 pages or rows without an L0
@@ -946,15 +833,11 @@
 1	text	a partition tail page has an invalid column delta ancho
 1	text	a partition tail page has an unexpected payload length
 1	text	a partition tail page has an unexpected payload length
-1	text	a partition tail page has an unexpected payload length
 1	text	a partition tail page has unknown L0 bounds flags
 1	text	a partition tail page has unknown L0 bounds flags
-1	text	a partition tail page is damaged
-1	text	a partition tail page is damaged
-1	text	a pooled lookup dependencies ref record is truncated
-1	text	a pooled lookup dependencies ref record is truncated
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a qual of the aggregate cannot be decided on the stored valu
+1	text	a record is shorter than its heade
 1	text	a ref is added twice or a ref that is dropped is not there
 1	text	a ref is added twice or a ref that is dropped is not there
 1	text	a second walk named other extents or orphans
@@ -979,11 +862,7 @@
 1	text	an inline time daymask granule has span >= 64
 1	text	an inline time daymask granule has span >= 64
 1	text	duplicate key value violates unique constraint \"%\
-1	text	dvb_finish: null builde
-1	text	elation and column resolution
-1	text	elation and column resolution
-1	text	etired structural page
-1	text	etired structural page
+1	text	heap-only tuple (%,%) has no root in table \"%\
 1	text	index \"%\" cannot be connected: it does not track a key col
 1	text	index \"%\" cannot be connected: it does not track a key col
 1	text	index \"%\" cannot be connected: its key column is not an in
@@ -995,16 +874,21 @@
 1	text	invalid column chunk: bad string list heade
 1	text	invalid column chunk: bad string list sizes
 1	text	invalid column chunk: string bytes of a part dictionary are
-1	text	invalid sketches option \"%\": %
-1	text	metadata page of a lost pool
-1	text	metadata page of a lost pool
+1	text	invalid staged column delta record
+1	text	missing column restriction
+1	text	missing granule buffe
+1	text	missing granule buffe
+1	text	missing granule buffe
+1	text	missing granule buffe
+1	text	missing granule buffe
+1	text	missing granule buffe
+1	text	missing granule buffe
 1	text	missing sealed paths cx
+1	text	missing stage for column delta restore
 1	text	non-null enum counts without a bucketed enum cube
 1	text	olumn \"%\" has a type of no quantile sketch
 1	text	olumn \"%\" of \"%\" allows NULL
 1	text	ould not create unique index \"%\
-1	text	predicate preparation
-1	text	predicate preparation
 1	text	sampling schema and key orde
 1	text	sampling schema and key orde
 1	text	short record of % bytes
@@ -1034,6 +918,7 @@
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a double rank is past its frame
 1	text	sift: a part holds at least one row
+1	text	sift: a point directory bucket is past its entries
 1	text	sift: a point directory has a header that is not one
 1	text	sift: a row buffer has no value % in column %
 1	text	sift: a row buffer has no value % in column %
@@ -1058,8 +943,11 @@
 1	text	sift: p1 sample truncated
 1	text	sift: p1 summary truncated
 1	text	sift: retry budget exhausted
-1	text	sift: staged build slice header corrupt
+1	text	sift: staged build spill truncated
+1	text	sift: staged build spill truncated
+1	text	sift: staged build spill truncated
 1	text	sift: the % values of a chunk of encoding % need % bytes of
+1	text	sift: the buckets of a point directory name more rows than a
 1	text	sift: the exceptions of a chunk do not fit it
 1	text	sift: the exceptions of a chunk do not fit it
 1	text	sift: the payloads of the exceptions of a chunk do not fit t
@@ -1069,6 +957,7 @@
 1	text	sift: the texts of a promoted chunk do not fit it
 1	text	sift: the texts of a promoted chunk do not fit it
 1	text	sift_col index \"%\": background maintenance is unavailable
+1	text	sift_col indexes require a heap table
 1	text	string list uses zstd dictionary compression, which this bui
 1	text	sub-granule key marks require high bounds
 1	text	sub-granule key marks require high bounds
@@ -1089,12 +978,9 @@
 1	text	the cells of a granule
 1	text	the cells of a granule
 1	text	the cells of a granule
+1	text	the cells of a granule
 1	text	the deletion vector has the wrong magic or size
 1	text	the deletion vector has the wrong magic or size
-1	text	the directory of the partitions has more levels than the for
-1	text	the directory of the partitions has more levels than the for
-1	text	the key journal header is not what the metapage says
-1	text	the key journal header is not what the metapage says
 1	text	the key marks are for another number of granules than the pa
 1	text	the key marks are for another number of granules than the pa
 1	text	the key marks are not the size their header says
@@ -1107,9 +993,7 @@
 1	text	the key marks have another magic or version
 1	text	the key marks have flags this build does not know
 1	text	the key marks have flags this build does not know
-1	text	the lookup dependencies string pool bounds are invalid
 1	text	the orphans are over half of the index and no restart or fai
-1	text	the pending deletes chain loops
 1	text	the pending deletes chain loops
 1	text	the start of a cube's cell directory
 1	text	the sub-granule key marks are not the size their header says

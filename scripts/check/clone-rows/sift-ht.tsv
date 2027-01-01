@@ -76,7 +76,6 @@
 1	const	SIP_FLAG_READY
 1	const	SIP_MAX_FPR
 1	const	TWOLEVEL_THRESHOLD
-4	fn	clear
 11	fn	ext_bytes_mut
 6	fn	find_empty_for_rehash
 2	fn	get

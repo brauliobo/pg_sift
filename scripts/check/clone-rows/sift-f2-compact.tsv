@@ -55,7 +55,6 @@
 5	fn	l0_due
 13	fn	lookup_by_ref
 3	fn	raw_granule_id
-13	struct	CGranuleState
 7	struct	CSiftCompactLineageDict
 12	struct	CSiftLineageEventHdr
 7	struct	CSiftLineageFoldedRow

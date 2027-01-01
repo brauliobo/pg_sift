@@ -1,5 +1,6 @@
 1	const	READ_STREAM_USE_BATCHING
-3	fn	att_isnull
+2	fn	from
+2	fn	from
 3	fn	read_ptr
 6	fn	write_pointer
 7	struct	ApLayout

@@ -27,7 +27,6 @@
 2	fn	entry_word
 2	fn	fill_col_modes
 2	fn	fmt
-14	fn	from
 2	fn	hist_fences
 12	fn	next
 8	fn	notice_err
@@ -99,9 +98,6 @@
 6	struct	CSiftConnSpec
 5	struct	CSiftConnSpecs
 8	struct	CSiftDvRec
-9	struct	CSiftDynConfig
-12	struct	CSiftDynStats
-18	struct	CSiftDynZone
 5	struct	CSiftGpuDictView
 14	struct	CSiftIxScan
 26	struct	CSiftPartParts
@@ -173,6 +169,7 @@
 1	text	To name it, place it or keep it, make it first: %.
 1	text	\"%\" is a scope key store, managed by sift
 1	text	allocation size overflow
+1	text	invalid sketches option \"%\": %
 1	text	invalid sketches option \"%\": %
 1	text	missing joined scope table
 1	text	not fired by the event trigger manage

@@ -55,6 +55,7 @@ TESTING_REGRESS += table/f2/esc_stripe_cap
 TESTING_REGRESS += table/f2/fast_fetch
 TESTING_REGRESS += table/f2/fetch_dv
 TESTING_REGRESS += table/f2/ffi_frame_after_catch
+TESTING_REGRESS += table/f2/flat_delta_scan
 TESTING_REGRESS += table/f2/generated_alter_part_col_delta
 TESTING_REGRESS += table/f2/htap_parity
 TESTING_REGRESS += table/f2/index_fetch_l0_slabs

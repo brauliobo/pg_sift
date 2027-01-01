@@ -123,7 +123,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | deleted row ordinals in a granule kept as a sorted array | `512 rows` | a denser deletion vector is stored as a bitmap (the rows are the same) | — | `col/f2/f2.h` `SIFT_DV_ARRAY_MAX` |
 | staged sorted runs opened together in one merge step during Format Major 2 build | `64 runs` | the merge reduces them in passes | — | `col/f2/l0/shard_dir.h` `SIFT_STAGE_FANIN_CAP` |
 | pages scheduled ahead by one Format Major 2 scan prefetch plan | `8,192 pages` | prefetch stops adding runs; remaining pages read on demand | — | `col/f2/portable.h` `SIFT_PF_BUDGET_PAGES` |
-| distinct payload ids tracked before forcing a repack | `64 payloads` | forces a repack | — | `col/f2/preagg/ffi.h` `SIFT_DERIVED_MAX_PAYLOAD_LEVELS` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 
@@ -174,6 +173,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16) | `15 workers` | fewer workers are launched than max_parallel_maintenance_workers allows | `max_parallel_maintenance_workers` | `rust/crates/sift-pg-f1/src/build/pg/par_build.rs` `PAR_MAX_WORKERS` |
 | minimum posting blob size for backend caching or streaming | `8,192 (8 KiB) bytes` | smaller blobs are copied into the query | — | `rust/crates/sift-pg-bm25/src/posting_api.rs` `BLOB_KEEP_MIN` |
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `rust/crates/sift-pg-runtime/src/crt/reader.rs` `SIFT_PREFETCH_MAX_BLKS` |
+| distinct values among the values of a column that gets a point directory, at least | `25 percent` | the column gets none and is read as before (the rows are the same) | — | `rust/crates/sift-pg-f2-storage/src/storage/codec/p1/merge/codec_build.rs` |
 | rows a window of a SiftAgg scan holds while it puts them together by PARTITION BY (no array of them passes 1 GB; work_mem bounds them sooner at its default) | `67,108,863 rows` | ERROR 54000 naming work_mem | `work_mem` | `rust/crates/sift-agg-exec/src/win/regroup.rs` `RG_MAX_ROWS` |
 | partitions a window of a SiftAgg scan holds while it puts its rows together by PARTITION BY (no array of their keys passes 1 GB; work_mem bounds them sooner at its default) | `33,554,431 partitions` | ERROR 54000 naming work_mem | `work_mem` | `rust/crates/sift-agg-exec/src/win/regroup.rs` `RG_MAX_GROUPS` |
 | hash slots before grouped distinct counts use radix buckets | `131,072 entries` | pairs move to buckets or spill | `work_mem` | `rust/crates/sift-pg-agg-exec/src/pipe/pg_exec.rs` `DU64G_RADIX_CAP` |
@@ -206,6 +206,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | LIMIT + OFFSET row hint accepted by BM25 custom scan plans | `1,048,576 rows` | clamped to the cap or planned without bounded hint | — | `rust/crates/sift-pg-bm25/src/index_access/custom_scan.rs` `LIMIT_HINT_MAX` |
 | minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout | `32 columns` | narrower parts stay compact PAX | — | `rust/crates/sift-f2-part/src/wide/mod.rs` `SIFT_WIDE_MIN_COLS` |
 | column index drops sorted together before cleaning up their tables | `1,024 count` | larger transactions merge sorted pages in temporary files | — | `core/limits.h` `SIFT_DROP_PAGE_EVENTS` |
+| distinct payload ids tracked before forcing a repack | `64 payloads` | forces a repack | — | `rust/crates/sift-f2-preagg/src/merge_plan.rs` `SIFT_DERIVED_MAX_PAYLOAD_LEVELS` |
 
 ## `sift_table` (`src/table`)
 
@@ -217,7 +218,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `82f65e933042183b2f0894ba98c3b9081acf06a52adee72ebeff55562a2c767a`.
+Schema 1, `8daeb2ef52d2a52891bd816e7bc03dfb0c0fce421bfb6c38375e86894033e8ea`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -395,24 +396,6 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.two.stream_specs` | `stream_spec_ok.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/two_stream_plan.c@stream_spec_ok` | `agg_two/stream_specs` |
 | `agg.two.stream_specs` | `stream_arm.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/two_stream_plan.c@sift_two_stream_arm` | `agg_two/stream_specs` |
 | `col.lookup.validation` | `validation_cache.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_preagg_derived.c@validation_cache` | `col_lookup/validation` |
-| `col.build.stage` | `range_reserve.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@range_reserve` | `col_build/stage` |
-| `col.build.stage` | `f2_build_stage_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@sift_f2_build_stage_begin` | `col_build/stage` |
-| `col.build.stage` | `epoch_window_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@epoch_window_rows` | `col_build/stage` |
-| `col.build.stage` | `run_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@run_deletes` | `col_build/stage` |
-| `col.build.stage` | `f2_stage_collect_slices.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_collect_slices` | `col_build/stage` |
-| `col.build.stage` | `f2_stage_flush_work.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_flush_work` | `col_build/stage` |
-| `col.build.stage` | `stage_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_stage_next` | `col_build/stage` |
-| `col.build.stage` | `store_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@store_run` | `col_build/stage` |
-| `col.build.stage` | `epoch_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@epoch_runs` | `col_build/stage` |
-| `col.build.stage` | `merge_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@merge_parts` | `col_build/stage` |
-| `col.build.stage` | `read_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@read_runs` | `col_build/stage` |
-| `col.build.stage` | `part_weights.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@part_weights` | `col_build/stage` |
-| `col.build.stage` | `reserve_pool.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@reserve_pool` | `col_build/stage` |
-| `col.build.stage` | `f2_stage_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_begin` | `col_build/stage` |
-| `col.build.stage` | `f2_stage_scan_done.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_scan_done` | `col_build/stage` |
-| `col.build.stage` | `stage_spilled.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_stage_spilled` | `col_build/stage` |
-| `col.build.stage` | `store_slice.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@store_slice` | `col_build/stage` |
-| `col.build.stage` | `write_to_spill.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@write_to_spill` | `col_build/stage` |
 | `col.build.validate` | `claim_word.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/validate.c@claim_word` | `col_build/validate` |
 | `col.build.validate` | `plan_validation.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/validate.c@plan_validation` | `col_build/validate` |
 | `col.build.validate` | `f2_validate_concurrent.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/validate.c@sift_f2_validate_concurrent` | `col_build/validate` |

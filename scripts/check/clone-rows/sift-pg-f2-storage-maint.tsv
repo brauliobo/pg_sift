@@ -20,6 +20,7 @@
 1	const	VEC_WORDS
 4	fn	apply_to
 3	fn	call
+5	fn	corrupt_pin_byte
 7	fn	cur_from_c
 4	fn	datum_bytea
 3	fn	del
@@ -75,6 +76,7 @@
 1	text	% is not an object name
 1	text	AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or their _FILE
 1	text	Once no part is in object storage, sift.clear_tier_policy an
+1	text	The part is not open.
 1	text	a code past the dictionary
 1	text	ange % of object % has the wrong checksum
 1	text	ange % of object % has the wrong checksum

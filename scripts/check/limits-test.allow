@@ -7,3 +7,4 @@ route_memo_entries	backend-local cross-cycle scope route memo table cap; reachin
 shared_tables	DSM directory slot bound tested in rust/crates/sift-shm/tests/dsmreg_and_vis.rs (DSM_DIR_ENTRIES); C white-box test retired after Rust port
 vk_host_max_bytes	GPU aggregate host staging memory ceiling (64 MiB) of a job, spent by the device in rust/crates/sift-vulkan; only a build with VULKAN=1 has it
 compact_adopt_max	INT_MAX/2 deletes of one compaction; the unit test that lowered it went with the retired C adoption code
+derived_payload_levels	at and over the bound tested in rust/crates/sift-f2-preagg/tests/fragmentation_coalesce.rs; the C unit test was retired after the Rust port

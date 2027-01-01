@@ -1,4 +1,3 @@
-7	block	analyze_skip_int_col
 1	const	CENC_ALL_NULL
 1	const	CENC_ALP
 1	const	CENC_ALP_RD
@@ -40,11 +39,9 @@
 1	const	SKIP_VERSION
 1	const	TID_PATCH_BYTES
 13	fn	array_layout_from_lengths
-4	fn	from_bytes
 5	fn	from_bytes
 7	fn	from_bytes
 10	fn	from_u8
-5	fn	granule_flag
 16	fn	host_compress
 12	fn	host_decompress
 4	fn	to_bytes
@@ -55,4 +52,3 @@
 6	struct	TidBlockHeader
 1	text	_tid codec blob out of bounds
 1	text	_tid linear block exceeds 32 bits
-1	text	granule index out of range in skip index

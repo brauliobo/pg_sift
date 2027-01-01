@@ -93,8 +93,6 @@ SIFT_L0_HOT_SLOTS	slots of the shared table of hot L0 shard directories (col/f2/
 SIFT_COMB_MAX_SLOTS	slots of all shards of the shared combiner pool (core/pg.h): a writer that finds no free slot applies its request directly under the lock; no count is refused
 SIFT_L0_GC_MAX_SHARDS	shards (8) of a hot partition's L0 group-commit directory (col/f2/l0/group_commit.h): a concurrency width of the shared table, the rows are the same
 SIFT_LEASE_SLOTS	slots (4096) of the shared relation lease table (core/shm/lease.h): a relation without a slot falls back to Block 0 directly; no count is refused
-SIFT_U64SET_MAX_KEYS	the most keys of one id set (core/u64set.h), half its slots: the OR of SiftHybridAgg remembers at most this many store rows and reads the others from the heap, with the same rows
-SIFT_U64SET_MAX_SLOTS	the slots of the table of one id set (core/u64set.h) that one palloc holds: an allocation bound behind SIFT_U64SET_MAX_KEYS
 SIFT_FUSED_MAX_ARMS	arms per fused distinct table (64 bits of uint64 mask); statements with more split into multiple fused tables, no statement is refused
 SIFT_TWO_CELLS_MAX_AGGS	outer aggregates (64) mapped by the two-level post-cube re-aggregator (agg/unnest/cells.h): statements with more fall back to the per-fact scan, the rows are the same
 SIFT_TWO_BIN_MAX_CLAUSES	comparison clauses (4) in one bucket FILTER predicate of the two-level post-cube re-aggregator (agg/unnest/cells.h): predicates with more fall back to the per-fact scan, the rows are the same

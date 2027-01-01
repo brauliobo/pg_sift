@@ -37,15 +37,11 @@
 1	const	SIFT_MANIFEST_TIME_COLS
 1	const	SIFT_PROJ_MAX_COLS
 1	const	SIFT_PT_DERIVED_LINK
-1	const	WIRE_SIZE
 5	fn	clear
 8	fn	decode
-3	fn	deps_spec_valid
 4	fn	dv_unchanged
 11	fn	pack_raw_records_scratch
 7	struct	DerivedRecord
-9	struct	LookupDepsHdr
-15	struct	LookupDepsSlot
 34	struct	PartDesc
 8	struct	ProjColumn
 7	struct	ProjLink

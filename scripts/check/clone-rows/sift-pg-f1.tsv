@@ -153,6 +153,7 @@
 17	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
+2	fn	pg_tid_to_c
 2	fn	point_keys
 6	fn	rdr_vis_pg_cb
 7	fn	rdr_vis_sb_cb
@@ -188,7 +189,6 @@
 12	fn	sift_colk_heap_sbs
 15	fn	sift_conn_changed_by
 6	fn	sift_conn_depend
-12	fn	sift_conn_enable
 4	fn	sift_cpagg_calendar_syntax
 8	fn	sift_cpagg_check
 11	fn	sift_cpagg_cube
@@ -210,9 +210,9 @@
 10	fn	sift_f1_src_filter_key
 3	fn	sift_f1lt_stats_add
 8	fn	sift_f1s_wt_put_page_try
+8	fn	sift_f1s_wt_release_try
 7	fn	sift_lane_extents
 13	fn	sift_lane_link
-12	fn	sift_lane_rotate
 6	fn	sift_live2_bounds_header
 6	fn	sift_live2_dead
 5	fn	sift_live2_dead_all
@@ -561,7 +561,6 @@
 1	text	sift_col index \"%\": the heap is read, which costs less tha
 1	text	sift_col index \"%\": the rollup of the rows (%) is kept in
 1	text	sift_col index \"%\": track_changes column \"%\" has no uniq
-1	text	sift_col indexes require a heap table
 1	text	sift_col scope run slice
 1	text	sift_col: leaf % (attribute %%%) holds strings over % bytes;
 1	text	sift_col: the addresses of a segment cut by key name no unit

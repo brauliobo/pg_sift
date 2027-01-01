@@ -4,7 +4,6 @@
 1	const	DEBUG1
 1	const	MAXIMUM_ALIGNOF
 1	const	MCXT_ALLOC_HUGE
-1	const	MCXT_ALLOC_NO_OOM
 1	const	MCXT_ALLOC_ZERO
 1	const	MaxHeapTuplesPerPage
 1	const	REG_ADVANCED

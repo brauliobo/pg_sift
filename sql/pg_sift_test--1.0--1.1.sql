@@ -551,3 +551,5 @@ CREATE FUNCTION sift._test_guard_instructions(kind int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_guard_instructions' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_shared_spill(step int4, files int8 DEFAULT 0) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_shared_spill' LANGUAGE C STRICT PARALLEL SAFE;
+CREATE FUNCTION sift._test_build_codecs(fact int4) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_build_codecs' LANGUAGE C STRICT;

@@ -1,12 +1,9 @@
 13	block	collect_live_member_days
-14	block	merge_lookup_part_build_exec
 12	block	patch_desc_section
-17	block	plan_defer_budget_part
 12	block	read_excl_month_range_stored
 10	block	refresh_run_stream_assembly
-10	block	sift_rs_derived_read_epoch_tree_io
 13	block	sift_rs_f2a_scope_key_gross_cube
-15	block	sift_rs_f2a_scope_load_l1_node_state
+19	block	sift_rs_f2a_scope_load_l1_node_state
 8	block	sift_rs_f2a_scope_repair_l2_from_l1
 10	block	sift_rs_f2a_scube_merge
 11	block	sift_rs_f2a_smonth_get
@@ -33,7 +30,6 @@
 1	const	DERIVED_LOOKUP_MAX_KEYS
 1	const	DERIVED_ROOT_V4_SIZE
 1	const	ENTITY_CACHE_MAX
-1	const	EXPLICIT_SLACK
 1	const	FIRST_LOW_INVALID_HEAP_ATTR
 1	const	GRANULE_DIR_LEVELS
 1	const	HOST
@@ -63,9 +59,6 @@
 1	const	SIFT_LOOKUP_ROUTE_VERSION
 1	const	SIFT_LOOKUP_SNAPSHOT
 1	const	SIFT_MK_SCOPE_REFRESH
-1	const	SIFT_MLU_DIRTY
-1	const	SIFT_MLU_ROUTE_ONLY
-1	const	SIFT_MLU_UNUSABLE
 1	const	SIFT_PAG_FAMILY_META_VERSION_1
 1	const	SIFT_PART_READ_PAGE_SIZE
 1	const	SIFT_PCOND_VAL_NONE
@@ -87,7 +80,6 @@
 1	const	SIFT_SCOPE_REFRESH_MORE
 1	const	SIFT_SCOPE_REFRESH_READY
 1	const	SIFT_SCOPE_REFRESH_REBUILD
-1	const	SIFT_SUBXACT_ROLLBACK
 1	const	SIFT_TAIL_SHRINK_FREE_PCT
 1	const	SIFT_XFORM_F_ABORTED_REMOVED
 1	const	SIFT_XFORM_F_DELTA_FOLDED
@@ -102,7 +94,6 @@
 1	const	V4_LEAF_LZ4_CAP
 5	enum	OldMember
 12	fn	add_cube
-3	fn	bit_get
 9	fn	block_end
 4	fn	bridge_reap_dead_builds
 9	fn	c_layout_to_rust
@@ -111,17 +102,14 @@
 7	fn	civil_from_days
 4	fn	clear_all
 6	fn	clip_span
-133	fn	coalesce_carried_runs
 11	fn	col_ints
 12	fn	collect_base_part_cb
-2	fn	columns
 23	fn	cow_decode_block
 12	fn	cow_spans_mut
 4	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
 19	fn	default
-4	fn	derived_is_building
 9	fn	derived_ledger_should_spool
 9	fn	dict_code
 4	fn	dims
@@ -155,12 +143,11 @@
 3	fn	gone_evict_one_cb
 4	fn	gone_need_covers
 3	fn	gone_oldest_cb
-14	fn	gran_read_impl
 8	fn	group_has_buckets
 8	fn	group_has_rollup
+9	fn	has_map
 3	fn	has_u16
 5	fn	hash_u32
-9	fn	images_free_cb
 3	fn	join_sec_within
 8	fn	kept_gen_cb
 5	fn	l1_can_serve
@@ -191,14 +178,13 @@
 7	fn	preagg_cond_parse_raw_rs
 2	fn	preagg_part_delta_ok
 10	fn	prebuild_one
+8	fn	prior_deletes
 12	fn	probe_pairs
 6	fn	put_hops
 13	fn	put_leaf_ext_counts
 7	fn	query_need_mask
-4	fn	read_page
 31	fn	reader_sub_read
 2	fn	rec_bins_mut
-4	fn	record_granule_span
 10	fn	refresh_merged
 10	fn	refresh_stale_for_test
 4	fn	return_i64_row_rs
@@ -212,12 +198,13 @@
 6	fn	scope_monthmap_offset
 25	fn	sday_add_leaf_row
 14	fn	sday_merge_cube_mask_inner
+3	fn	section_granules
+2	fn	shape
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
 10	fn	sift_derived_bind
 12	fn	sift_derived_bound
-8	fn	sift_derived_next_record
 9	fn	sift_em_dm_add_row
 15	fn	sift_f2_scope_fuse_begin
 10	fn	sift_f2_scope_fuse_finish
@@ -231,7 +218,7 @@
 11	fn	sift_f2a_ent_owns
 14	fn	sift_f2a_ent_part_dirty
 19	fn	sift_f2a_ent_scan_stride
-13	fn	sift_f2a_list_meas_write
+13	fn	sift_f2a_map_meas_write
 27	fn	sift_f2a_probe_box_new
 10	fn	sift_f2a_probe_key_at
 18	fn	sift_f2a_scsort_init_time
@@ -301,7 +288,6 @@
 4	fn	sift_host_derived_corrupt_blk
 11	fn	sift_host_derived_ops_finish
 14	fn	sift_host_derived_ops_merge_or_build
-6	fn	sift_host_derived_u64set_from_array
 7	fn	sift_host_sched_claim_spool_create
 8	fn	sift_idix_note
 13	fn	sift_list_lookup_check_type
@@ -321,7 +307,6 @@
 12	fn	sift_pg_mm_sort_begin
 14	fn	sift_pg_over_decode_rows
 23	fn	sift_pg_part_dict_load
-15	fn	sift_pg_part_move_tail
 12	fn	sift_pg_part_open
 14	fn	sift_pg_part_read_sec
 14	fn	sift_pg_scan_build_try_preagg
@@ -343,20 +328,14 @@
 4	fn	sift_pg_w6b_mem_pool_cap
 9	fn	sift_pg_w6b_par_enter
 25	fn	sift_pg_w6b_par_setup
-10	fn	sift_pg_w6b_try_settled_manifest
-14	fn	sift_preagg_cube_skipped_grans
-15	fn	sift_preagg_dist_span_read
-16	fn	sift_preagg_gran_nulls_read
-10	fn	sift_preagg_gran_read_projected_owned
-15	fn	sift_preagg_gran_wire_len
+9	fn	sift_pg_w6b_settled_manifest
+9	fn	sift_preagg_gran_read_view
+2	fn	sift_preagg_plan_keeps_fact_lists
 11	fn	sift_preagg_same_cube
-97	fn	sift_preagg_try_fold_cd_delta
 26	fn	sift_preagg_v2_add_selected
-30	fn	sift_preagg_v2_copy_granule
 16	fn	sift_preagg_v2_join
 12	fn	sift_preagg_v2_remap_images
 6	fn	sift_preagg_want_predicate
-9	fn	sift_rs_f2a_dayblock_unpack_mask
 16	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_join_bloom_union_fits
 17	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
@@ -403,7 +382,6 @@
 8	fn	sub_lru_push_head
 2	fn	tail_ring
 14	fn	to_cfg_meta
-20	fn	to_chunk_wire
 4	fn	to_ref_ids
 3	fn	to_span_bounds
 9	fn	try_with_gone
@@ -415,9 +393,7 @@
 7	fn	wire_put_var
 4	fn	with_memo
 18	fn	with_route_cache
-5	fn	write_pages
 16	fn	writer_init_one
-15	fn	zero
 1	sql	Set sift.max_maint_workers above zero or run sift.maintain()
 5	struct	CFlipSpan
 16	struct	CPdlColDef
@@ -464,7 +440,6 @@
 6	struct	CSiftSlabExact
 6	struct	CTailShrinkResult
 9	struct	CacheKind
-5	struct	DerivedRepackSet
 5	struct	KeyExclAccC
 32	struct	RustRefreshJob
 8	struct	ScopeAggAccC
@@ -475,7 +450,6 @@
 8	struct	SiftCacheSlot
 10	struct	SiftCell
 7	struct	SiftCondLiteral
-6	struct	SiftDerivedIoHostC
 7	struct	SiftDerivedPredicateC
 14	struct	SiftListLookupDecl
 10	struct	SiftPairCkptV2HdrC
@@ -485,7 +459,6 @@
 6	struct	SiftPreaggCondStreamDesc
 8	struct	SiftPreaggCondTerm
 17	struct	SiftPreaggCostSynopsisHdrC
-6	struct	SiftPreaggDirtyRange
 11	struct	SiftPreaggDistIter
 9	struct	SiftPreaggDistinct
 6	struct	SiftPreaggMergeDictsC
@@ -534,7 +507,6 @@
 1	text	The derived list header is truncated.
 1	text	The derived list predicate is invalid.
 1	text	The derived list section is damaged: %.
-1	text	The lookup dependencies section is damaged: %.
 1	text	The lookup dependencies section is damaged: %.
 1	text	The part has no usable TID index.
 1	text	The preaggregate granule directory has too many records.
@@ -585,8 +557,5 @@
 1	text	the derived list header has invalid fields
 1	text	the embedded pre-aggregate lies outside the derived list
 1	text	the end of the declaration
-1	text	the lookup dependencies directory lies outside the section
-1	text	the lookup dependencies header has invalid fields
-1	text	the lookup dependencies spec does not match the derived list
 1	text	the new base definition does not satisfy the derived index r
 1	text	too many preagg dimensions

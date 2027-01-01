@@ -50,6 +50,7 @@
 1	const	SIFT_SCOPE_JOURNALS
 1	const	SIFT_SCOPE_MAX
 1	const	SIFT_TOMB_DELETE
+1	const	SRC_DIM
 2	fn	contains
 12	fn	cut_rels_of_path
 7	fn	direct_vec_child
