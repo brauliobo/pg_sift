@@ -82,14 +82,14 @@ struct DecodedCol {
 }
 
 /// A granule that is read into a row buffer, and the memory for one of its columns at a time.
-struct GranuleReader<'a> {
+struct RowBufGranuleReader<'a> {
     view: GranuleViewRef<'a>,
     columns: RowBufColumns<'a>,
     code_maps: &'a [Option<CodeMap>],
     column_cx: *mut sift_abi::HostMemCtx,
 }
 
-impl GranuleReader<'_> {
+impl RowBufGranuleReader<'_> {
     /// Values `at` of column `c` of `rb`, at place `pc` in the part. The texts live in the current context.
     fn decode(&self, rb: &CRowBuf, c: usize, pc: c_int, at: &Range<usize>) -> Result<DecodedCol, SiftError> {
         let (v, mut len) = (self.view.as_raw(), 0);
@@ -200,7 +200,7 @@ impl CRowBuf {
     /// Adds rows `at` of the granule after the last row, with their versions, or frozen without.
     fn add_granule(
         &mut self,
-        from: &GranuleReader<'_>,
+        from: &RowBufGranuleReader<'_>,
         versions: Option<&[CRowVer]>,
         spec: &CSiftPartSpec,
         at: Range<usize>,
@@ -255,7 +255,7 @@ impl CRowBuf {
     /// the granule; without it the rows have none.
     fn add_granule_elems(
         &mut self,
-        from: &GranuleReader<'_>,
+        from: &RowBufGranuleReader<'_>,
         group: usize,
         starts: Option<&[u32]>,
         at: &Range<usize>,
@@ -472,7 +472,7 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
             rb_ctx_create_pair(&*parent, names.0, names.1, true, |cx| pg_mcxt_delete(cx.cast()))?;
         let cx = PgMcxtGuard::switch(rows_cx.cast());
         let view = GranuleViewRef::from_ref(v);
-        let from = GranuleReader { view, columns, code_maps, column_cx: column_cx.cast() };
+        let from = RowBufGranuleReader { view, columns, code_maps, column_cx: column_cx.cast() };
         let added = rb.add_granule(&from, versions, &*spec, at);
         drop(cx);
         (crate::host::bindings().crt.sift_mem_delete_release)(rows_cx.cast());

@@ -19,7 +19,7 @@ use crate::f2::storage::granule::core::{
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into;
 use crate::f2::storage::granule::part::write_stream::{
-    PartWriter, part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
+    PartRowsWriter, part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_find, sift_dv_granule, sift_r3_dv_read_stream};
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
@@ -274,7 +274,7 @@ impl ProjectionWrite {
             rec.link.flags = if self.where_exc { SIFT_DERIVED_HAS_WHERE_EXC } else { 0 };
             if !self.writer.is_null() {
                 rec.link.derived_gen = self.generation;
-                let writer = PartWriter::resume(
+                let writer = PartRowsWriter::resume(
                     sift_pg_base::pg::PgBox::from_raw(self.writer)
                         .ok_or_else(|| SiftError::invariant("missing writer"))?,
                 )?;

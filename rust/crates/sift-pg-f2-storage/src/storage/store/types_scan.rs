@@ -62,14 +62,14 @@ pub use sift_pg_table::types::CSiftStoreScanOpts;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct ScanCallback<F> {
+pub struct StoreScanCallback<F> {
     pub(super) function: Option<F>,
     pub(super) argument: *mut c_void,
 }
-pub type BatchSink = ScanCallback<unsafe extern "C" fn(*mut c_void, *const c_void)>;
-pub type DeltaReader = ScanCallback<unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void>;
-pub type PendingLookup = ScanCallback<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
-pub(super) type Flush = ScanCallback<unsafe extern "C" fn(*mut c_void)>;
+pub type BatchSink = StoreScanCallback<unsafe extern "C" fn(*mut c_void, *const c_void)>;
+pub type DeltaReader = StoreScanCallback<unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void>;
+pub type PendingLookup = StoreScanCallback<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
+pub(super) type Flush = StoreScanCallback<unsafe extern "C" fn(*mut c_void)>;
 macro_rules! scan_callback {
     ($callback:ty) => {
         impl $callback {

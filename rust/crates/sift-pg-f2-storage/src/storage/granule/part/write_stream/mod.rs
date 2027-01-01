@@ -155,12 +155,12 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) struct PartWriter<'a> {
+pub(crate) struct PartRowsWriter<'a> {
     pub(super) state: PgBox<'a, CPartRowsWriter>,
     context: PgMemCtx<'a>,
 }
 
-impl<'a> PartWriter<'a> {
+impl<'a> PartRowsWriter<'a> {
     pub(crate) fn into_raw(self) -> *mut CPartRowsWriter {
         let _ = self.context.into_raw();
         self.state.into_raw()
@@ -179,7 +179,7 @@ pub(crate) unsafe fn part_rows_writer_open_impl(
     part_gen: u64,
     level: u16,
     tier: c_int,
-) -> Result<PartWriter<'_>, SiftError> {
+) -> Result<PartRowsWriter<'_>, SiftError> {
     unsafe {
         let create_ctx = |parent: *mut HostMemCtx, name: &core::ffi::CStr| -> Result<*mut HostMemCtx, SiftError> {
             crate::f2::storage::root::stor::stor_mcxt_create(parent.as_ref(), name, 1)
@@ -198,7 +198,7 @@ pub(crate) unsafe fn part_rows_writer_open_impl(
         writer.tier = tier;
         writer.cx = cx;
         writer.granule_cx = granule_cx;
-        Ok(PartWriter { state: writer, context: owner })
+        Ok(PartRowsWriter { state: writer, context: owner })
     }
 }
 pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {

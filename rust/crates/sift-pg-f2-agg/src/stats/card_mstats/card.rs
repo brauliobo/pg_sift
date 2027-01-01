@@ -1,6 +1,5 @@
 pub(super) use super::card_abi::{CCardRel, CF2CardPart, CSiftVariantExcSummary};
 pub use super::card_abi::{CF2CardView, CSiftPlanPartList, CSiftPlanSnapshot};
-use sift_pg_col::host::types::PartReader;
 use super::card_leaf::{copy_chosen_parts, count_and_choose_parts, sample_unheld, sift_f2_card_ensure_col};
 use super::{CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl};
 use crate::abi_readers::part_hdr_dims;
@@ -27,6 +26,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_col::host::types::PartReader;
 use sift_pg_f2_storage::consts::{SIFT_CARD_SAMPLE_GRANULES, SIFT_COL_SYNOPSIS_MAX_COLS};
 use sift_pg_f2_storage::storage::abi::consts::{SEC_COL_STATS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartitionEntry};
@@ -186,9 +186,8 @@ pub(super) unsafe fn card_open_part(
         if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
             pg_try(|eb| sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx), eb))?;
         }
-        let open = || {
-            sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id).map(|part| NonNull::from(part.leak()))
-        };
+        let open =
+            || sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id).map(|part| NonNull::from(part.leak()));
         if cx.is_null() {
             return open();
         }
@@ -275,10 +274,11 @@ pub(super) unsafe fn choose_parts(
             }
             *read_rows += desc.nrows;
             if read_stats {
-                let read_section = |part: *mut c_void, section: u16| -> Result<(u64, *mut c_void), sift_host::SiftError> {
-                    let bytes = sift_r3_part_read_section(PartReader::borrow(index, part.cast())?, section)?;
-                    Ok(bytes.map_or((0, ptr::null_mut()), |b| (b.len() as u64, b.into_raw().cast())))
-                };
+                let read_section =
+                    |part: *mut c_void, section: u16| -> Result<(u64, *mut c_void), sift_host::SiftError> {
+                        let bytes = sift_r3_part_read_section(PartReader::borrow(index, part.cast())?, section)?;
+                        Ok(bytes.map_or((0, ptr::null_mut()), |b| (b.len() as u64, b.into_raw().cast())))
+                    };
                 let (len, blob) = read_section(p.part, SEC_COL_STATS)?;
                 let (mlen, mblob) = read_section(p.part, SEC_MERGEABLE_STATS)?;
                 p.has_cs = !blob.is_null()

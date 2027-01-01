@@ -8,7 +8,7 @@ pub(crate) fn add_nonnull_sec(secs: &mut [CSecInput], nsec: &mut c_int, section:
 unsafe fn add_sec(secs: &mut [CSecInput], nsec: &mut c_int, tag: u16, data: *const u8, len: u64) {
     sift_part_add_section(secs, nsec, CSecInput::from_bytes(tag, unsafe { opt_slice(data, len as usize) }));
 }
-pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartWriter<'_>) -> Result<CPartDesc, SiftError> {
+pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Result<CPartDesc, SiftError> {
     let w = &mut *writer.state;
     let old = unsafe { sift_pg_base::pg::mcxt_current() };
     let mut desc: CPartDesc = FromZeros::new_zeroed();

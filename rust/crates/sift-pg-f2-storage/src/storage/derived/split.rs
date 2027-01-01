@@ -82,12 +82,12 @@ impl StalePart<'_> {
 
 /// An open part and its granules.
 #[derive(Copy, Clone)]
-struct OpenPart<'a> {
+struct SplitSourcePart<'a> {
     part: PartViewRef<'a>,
     granules: &'a [CGranuleDesc],
 }
 
-impl<'a> OpenPart<'a> {
+impl<'a> SplitSourcePart<'a> {
     fn open(base: &HostRel, source: &SiftDerivedSourcePart, cx: McxtRef<'a>) -> Result<Option<Self>, SiftError> {
         // SAFETY: the relation is open, the descriptor is of a part of it, and what is read lives in the context.
         Ok(cx.switch(|| {
@@ -130,7 +130,11 @@ struct Lineage<'a> {
 }
 
 impl<'a> Lineage<'a> {
-    fn read(base: &HostRel, part: OpenPart<'a>, previous: &SiftDerivedLedger) -> Result<Option<Self>, SiftError> {
+    fn read(
+        base: &HostRel,
+        part: SplitSourcePart<'a>,
+        previous: &SiftDerivedLedger,
+    ) -> Result<Option<Self>, SiftError> {
         let mut view = CSiftCompactLineageView::new_zeroed();
         // SAFETY: the relation and the part are open, and the view has the arrays that its header counts.
         Ok(guard(|| unsafe {
@@ -301,7 +305,7 @@ impl<'a> RangeSplit<'a> {
         part: StalePart<'_>,
         record: SiftDerivedRecord,
         first: u32,
-        opened: &mut Option<OpenPart<'a>>,
+        opened: &mut Option<SplitSourcePart<'a>>,
     ) -> Result<(), SiftError> {
         let (range, flags, ngranules) = (record.payload_range(), record.link.flags, part.source.part.ngranules);
         let end = range.end();
@@ -326,7 +330,7 @@ impl<'a> RangeSplit<'a> {
             && ngranules <= u32::from(u16::MAX)
             && unsafe { sift_format_write_ceiling } >= 4;
         if by_runs && opened.is_none() {
-            *opened = OpenPart::open(base, part.source, self.cx)?;
+            *opened = SplitSourcePart::open(base, part.source, self.cx)?;
         }
         let Some(open) = opened.filter(|_| by_runs) else {
             return self.rebuild(part.range(first, end, prior));
@@ -362,7 +366,7 @@ impl<'a> RangeSplit<'a> {
         if previous.is_empty() || part.source.patched || desc.col_delta_nblocks != 0 {
             return Ok(false);
         }
-        let Some(open) = OpenPart::open(base, part.source, self.cx)? else { return Ok(false) };
+        let Some(open) = SplitSourcePart::open(base, part.source, self.cx)? else { return Ok(false) };
         let Some(lineage) = Lineage::read(base, open, previous)? else { return Ok(false) };
         let mut deletes = None;
         if part.has_deletes() && part.dirty.is_none() {

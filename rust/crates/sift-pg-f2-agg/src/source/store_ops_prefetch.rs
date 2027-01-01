@@ -456,7 +456,10 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                 call_eb(|eb| begin_index_morsel(self, ptr::null(), 0, lookup, arg, eb))
             } else {
                 pg_try_call(|| {
-                    table::sift_f2_store_morsel_stream(&mut *opt_ptr(self.store_scan).cast(), sift_pg_f2_storage::storage::store::types_scan::PendingLookup::from_raw(lookup.cast_mut(), arg))
+                    table::sift_f2_store_morsel_stream(
+                        &mut *opt_ptr(self.store_scan).cast(),
+                        sift_pg_f2_storage::storage::store::types_scan::PendingLookup::from_raw(lookup.cast_mut(), arg),
+                    )
                 })
             }
         }
@@ -472,7 +475,10 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                     sift_pg_f2_storage::storage::root::HostCallback::from_raw(function, arg),
                 );
             } else {
-                table::sift_f2_store_morsel_set_cdview(&mut *opt_ptr(self.store_scan).cast(), sift_pg_f2_storage::storage::store::types_scan::DeltaReader::from_raw(function, arg));
+                table::sift_f2_store_morsel_set_cdview(
+                    &mut *opt_ptr(self.store_scan).cast(),
+                    sift_pg_f2_storage::storage::store::types_scan::DeltaReader::from_raw(function, arg),
+                );
             }
         }
         Ok(())
