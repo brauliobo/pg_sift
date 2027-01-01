@@ -158,7 +158,7 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
     const QTW_EXAMINE_SORTGROUP: i32 = 0x80;
     const QTW_IGNORE_GROUPEXPRS: i32 = 0x100;
 
-    if read::query_command_type(q) != 1 {
+    if read::query_command_type(crate::pg::planner_node(&q)) != 1 {
         return None;
     }
 
@@ -171,24 +171,24 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
         }};
     }
 
-    walk!(read::query_target_list(q));
-    walk!(read::query_jointree(q));
-    walk!(read::query_set_operations(q));
-    walk!(read::query_having_qual(q));
-    walk!(read::query_limit_offset(q));
-    walk!(read::query_limit_count(q));
-    walk!(read::query_window_clause(q));
+    walk!(read::query_target_list(crate::pg::planner_node(&q)));
+    walk!(read::query_jointree(crate::pg::planner_node(&q)));
+    walk!(read::query_set_operations(crate::pg::planner_node(&q)));
+    walk!(read::query_having_qual(crate::pg::planner_node(&q)));
+    walk!(read::query_limit_offset(crate::pg::planner_node(&q)));
+    walk!(read::query_limit_count(crate::pg::planner_node(&q)));
+    walk!(read::query_window_clause(crate::pg::planner_node(&q)));
     if (flags & QTW_EXAMINE_SORTGROUP) != 0 {
-        walk!(read::query_distinct_clause(q));
-        walk!(read::query_group_clause(q));
-        walk!(read::query_sort_clause(q));
+        walk!(read::query_distinct_clause(crate::pg::planner_node(&q)));
+        walk!(read::query_group_clause(crate::pg::planner_node(&q)));
+        walk!(read::query_sort_clause(crate::pg::planner_node(&q)));
     }
     if (flags & QTW_IGNORE_CTE_SUBQUERIES_INT) == 0 {
-        walk!(read::query_cte_list(q));
+        walk!(read::query_cte_list(crate::pg::planner_node(&q)));
     }
     if (flags & QTW_IGNORE_RANGE_TABLE_INT) == 0 {
         let rte_group = sift_pg_sys::pg_layout().sift_rte_group;
-        for &rte in ptr_list_ptrs(read::query_rtable(q).cast_const()) {
+        for &rte in ptr_list_ptrs(read::query_rtable(crate::pg::planner_node(&q)).cast_const()) {
             if rte.is_null() {
                 continue;
             }
@@ -202,21 +202,21 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
                     }
                 }
             }
-            match read::rte_kind(rte) as i32 {
-                0 => walk!(read::rte_tablesample(rte)),
+            match read::rte_kind(crate::pg::planner_node(&rte)) as i32 {
+                0 => walk!(read::rte_tablesample(crate::pg::planner_node(&rte))),
                 1 => {
                     if (flags & QTW_IGNORE_RT_SUBQUERIES_INT) == 0 {
-                        walk!(read::rte_subquery(rte));
+                        walk!(read::rte_subquery(crate::pg::planner_node(&rte)));
                     }
                 }
                 2 => {
                     if (flags & QTW_IGNORE_JOINALIASES_INT) == 0 {
-                        walk!(read::rte_joinaliasvars(rte));
+                        walk!(read::rte_joinaliasvars(crate::pg::planner_node(&rte)));
                     }
                 }
-                3 => walk!(read::rte_functions(rte)),
-                4 => walk!(crate::pg::node_ptr(read::rte_tablefunc(rte))),
-                5 => walk!(read::rte_values_lists(rte)),
+                3 => walk!(read::rte_functions(crate::pg::planner_node(&rte))),
+                4 => walk!(crate::pg::node_ptr(read::rte_tablefunc(crate::pg::planner_node(&rte)))),
+                5 => walk!(read::rte_values_lists(crate::pg::planner_node(&rte))),
                 k if k == rte_group => {
                     if (flags & QTW_IGNORE_GROUPEXPRS) == 0 {
                         walk!(fd_ptr(rte, FD_RANGETBLENTRY_GROUPEXPRS));
@@ -224,7 +224,7 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
                 }
                 _ => {}
             }
-            walk!(read::rte_security_quals(rte));
+            walk!(read::rte_security_quals(crate::pg::planner_node(&rte)));
             if (flags & QTW_EXAMINE_RTES_AFTER) != 0 {
                 match cx.v.visit(rte) {
                     Ok(WalkCtrl::Stop) => return Some(true),

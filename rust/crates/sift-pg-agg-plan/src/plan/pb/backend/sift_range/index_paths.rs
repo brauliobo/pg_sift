@@ -1,5 +1,6 @@
 use super::*;
 use crate::ile::{host_spec, safety, util};
+use crate::pg::required_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::consts;
 use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, field_pointer, list_node, struct_size};
@@ -102,7 +103,7 @@ pub struct DimensionPathsResult {
 pub fn dimension_paths(path: NodeOpt<'_>) -> Result<DimensionPathsResult, SiftError> {
     let result;
     let cp = path.as_ptr();
-    let is_g = inspect::group_path(cp) != 0;
+    let is_g = inspect::group_path(required_node(&cp)?) != 0;
     let cps = fd_ptr(cp, FD_CUSTOMPATH_CUSTOM_PATHS);
     let cpr = fd_ptr(cp, FD_CUSTOMPATH_CUSTOM_PRIVATE);
     let sp = if is_g && !cps.is_null() && !cpr.is_null() {
@@ -195,7 +196,8 @@ pub fn column_estimate(
         let nc = fd_get(ix.cast(), FD_INDEXOPTINFO_NCOLUMNS);
         let ik = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDEXKEYS);
         if col > 0 && col <= nc as i64 { arr_rw(ik, 4, (col - 1) as u64, false, 1) as i64 } else { 0 }
-    } else if col > 0 && (ix.is_null() || safety::index_col_impl(ix.cast(), col as i16) >= 0) {
+    } else if col > 0 && (ix.is_null() || safety::index_col_impl(crate::pg::planner_node(&ix.cast()), col as i16) >= 0)
+    {
         col
     } else {
         0
@@ -342,7 +344,7 @@ pub fn note_qual_estimate(count: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn relation_flag(rel: *mut HostRelOptInfo) -> Result<u64, SiftError> {
-    Ok(inspect::rel_flags(rel.cast()) & 1)
+    Ok(inspect::rel_flags(required_node(&rel.cast())?) & 1)
 }
 pub fn free_spec(spec: *mut PgNode) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_agg_spec_free(spec)?;

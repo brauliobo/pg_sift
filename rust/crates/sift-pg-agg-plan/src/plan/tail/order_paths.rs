@@ -19,6 +19,7 @@ use crate::plan::cte::leaf::{child, node_list};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg::PathCandidate;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{fields, rewrite as nodes, snapshot};
 use crate::plan::join::pg::u64_p;
@@ -68,7 +69,8 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, args, &mut out)?;
     for path in ob.borrow_mut().pending.drain(..) {
-        path.publish()?;
+        let mut lists = RelationPaths::new(path.owner());
+        path.publish(&mut lists)?;
     }
     Ok(out)
 }
@@ -96,8 +98,11 @@ fn parent_group_pathkeys<'pg>(root: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftEr
         (!p.query_pathkeys().is_empty() || !p.window_pathkeys().is_empty())
             && p.parse().is_none_or(|q| q.limit_count().is_none())
     }) {
-        let gc = read::planner_groups(root.node()).cast::<c_void>();
-        let tl = read::query_target_list(read::planner_parse(root.node())).cast::<c_void>();
+        let gc = read::planner_groups(crate::pg::tagged(root).and_then(|node| node.cast())).cast::<c_void>();
+        let tl = read::query_target_list(crate::pg::planner_node(
+            &read::planner_parse(crate::pg::tagged(root).and_then(|node| node.cast())).cast(),
+        ))
+        .cast::<c_void>();
         Ok(unsafe { borrow_node(catalog::sort_pathkeys(root.node(), gc.cast(), tl.cast())?) })
     } else {
         Ok(None)
@@ -115,9 +120,9 @@ fn wanted_orders<'pg>(root: NodeOpt<'pg>, extra: NodeOpt<'pg>) -> Result<NodeOpt
             wanted = expressions::append(wanted, pks)?;
         }
     }
-    let parse = read::planner_parse(root.node()).cast::<c_void>();
-    let tl = read::query_target_list(parse).cast::<c_void>();
-    for wc in list_ptrs(read::query_window_clause(parse).cast()) {
+    let parse = read::planner_parse(crate::pg::tagged(root).and_then(|node| node.cast())).cast::<c_void>();
+    let tl = read::query_target_list(crate::pg::planner_node(&parse.cast())).cast::<c_void>();
+    for wc in list_ptrs(read::query_window_clause(crate::pg::planner_node(&parse.cast())).cast()) {
         let w = nodes::window_clause(crate::plan::join::pg::u64_p(wc));
         let sc = list_concat_copy(crate::pg::node_ptr(w[1]), crate::pg::node_ptr(w[2]))?;
         let wpk = catalog::sort_pathkeys(root.node(), sc, tl.cast())?;
@@ -129,18 +134,18 @@ fn wanted_orders<'pg>(root: NodeOpt<'pg>, extra: NodeOpt<'pg>) -> Result<NodeOpt
 }
 fn make_ordered_copy<'pg>(
     root: NodeOpt<'pg>,
-    cp: NodeOpt<'pg>,
+    cp: NodeOpt<'_>,
     pathkeys: NodeOpt<'pg>,
     s: &CSiftAggSpec,
     paid: bool,
 ) -> Result<PathCandidate<'pg>, SiftError> {
     let top = catalog::copy_custom(cp.node())?;
-    set::path_keys(top, pathkeys.node(), 0);
+    set::path_keys(crate::pg::required_node(&top)?, pathkeys.node(), 0);
     if !paid {
-        let parent = read::path_parent(cp.node());
+        let parent = read::path_parent(crate::pg::tagged(cp).and_then(|node| node.cast()));
         let sort = crate::plan::host::pg::sort_path(root.node(), parent.cast(), cp.node(), pathkeys.node(), -1.0)?;
-        let cp1 = nodes::path_cost(unsafe { PgRef::from_raw(cp.cast()) });
-        let s1 = nodes::path_cost(unsafe { PgRef::from_raw(sort.cast()) });
+        let cp1 = nodes::path_cost(crate::pg::tagged(cp).and_then(PgRef::cast));
+        let s1 = nodes::path_cost(crate::pg::planner_node(&sort));
         let dis = f64::from_bits(catalog::disabled_sort_cost()?);
         let cpu_op = snapshot::planner_settings().operator_cost;
         let force = snapshot::planner_settings().flags & 2 != 0;
@@ -153,13 +158,13 @@ fn make_ordered_copy<'pg>(
             cpu_op,
             if force { 1e-6 } else { 1.0 },
         );
-        set::path_cost(top, st.to_bits(), tot.to_bits());
+        set::path_cost(crate::pg::required_node(&top)?, st.to_bits(), tot.to_bits());
     }
-    let priv_l = list_copy(crate::pg::node_ptr(nodes::path_children(unsafe { PgRef::from_raw(cp.cast()) })[2]))?
+    let priv_l = list_copy(crate::pg::node_ptr(nodes::path_children(crate::pg::tagged(cp).and_then(PgRef::cast))[2]))?
         .cast::<PgList>();
     let packed = host_spec::spec_pack_impl(ptr::from_ref(s))?;
     crate::plan::host::client::list_replace(priv_l, 0, packed);
-    set::custom_private(top, priv_l.cast());
+    set::custom_private(crate::pg::required_node(&top)?, priv_l.cast());
     // SAFETY: copy_custom allocated a distinct custom path.
     unsafe { PathCandidate::new(top) }
 }
@@ -264,7 +269,7 @@ fn order_ext<'pg>(
             if sp.nord >= max_items {
                 return Ok(out);
             }
-            let pk = nodes::pathkey(a.node());
+            let pk = nodes::pathkey(crate::pg::tagged(a).and_then(|node| node.cast()));
             let idx = sp.nord as usize;
             sp.ord[idx] = CSiftAggTopKItem {
                 pos: in_i32[0],
@@ -290,10 +295,10 @@ fn order_ext<'pg>(
         }
         5 => {
             if in_u64.first() == Some(&1) {
-                let em = nodes::member(list_nth(a.node(), c_arg as i32)?.cast());
+                let em = nodes::member(crate::pg::planner_node(&list_nth(a.node(), c_arg as i32)?.cast()));
                 out = [em[0], em[1], em[2], 0];
             } else {
-                let pk = nodes::pathkey(a.node());
+                let pk = nodes::pathkey(crate::pg::tagged(a).and_then(|node| node.cast()));
                 out = [pk[0], pk[1], pk[2], 0];
             }
         }
@@ -304,11 +309,11 @@ fn order_ext<'pg>(
             let wp1 = nodes::path_cost(unsafe { PgRef::from_raw(a.cast()) });
             let b1 = nodes::path_cost(unsafe { PgRef::from_raw(crate::pg::u64_const(c_arg)) });
             let os1 = nodes::path_cost(unsafe { PgRef::from_raw(old_sub.cast()) });
-            set::window_child(np, c_arg);
-            set::path_keys(np, ptr::null_mut(), 0);
+            set::window_child(crate::pg::required_node(&np)?, c_arg);
+            set::path_keys(crate::pg::required_node(&np)?, ptr::null_mut(), 0);
             let ns = f64::from_bits(wp1[1]) + f64::from_bits(b1[1]) - f64::from_bits(os1[1]);
             let nt = f64::from_bits(wp1[2]) + f64::from_bits(b1[2]) - f64::from_bits(os1[2]);
-            set::path_cost(np, ns.to_bits(), nt.to_bits());
+            set::path_cost(crate::pg::required_node(&np)?, ns.to_bits(), nt.to_bits());
             let _ = unsafe {
                 crate::plan::host::pg::adjust_disabled(
                     PgRef::from_raw(np),
@@ -328,8 +333,8 @@ fn order_ext<'pg>(
             )?);
         }
         9 => {
-            let rel = read::path_parent(crate::pg::node_ptr(c_arg));
-            let rti = (read::relopt_relid(rel) & 0xFFFF) as u32;
+            let rel = read::path_parent(crate::pg::planner_node(&crate::pg::node_ptr(c_arg)));
+            let rti = (read::relopt_relid(crate::pg::planner_node(&rel.cast())) & 0xFFFF) as u32;
             let req = crate::pg::node_ptr(nodes::path_cost(unsafe { PgRef::from_raw(crate::pg::u64_const(c_arg)) })[3]);
             out[0] = (crate::plan::host::pg::subquery_path(
                 a.node(),
@@ -341,9 +346,17 @@ fn order_ext<'pg>(
             )?) as usize as u64;
         }
         10 => {
-            let subroot = read::relopt_subroot(a.node());
-            let sub_tl = read::query_target_list(read::planner_parse(subroot)).cast::<c_void>();
-            out = [read::relopt_relid(a.node()) & 0xFFFF, (subroot) as usize as u64, (sub_tl) as usize as u64, 0];
+            let subroot = read::relopt_subroot(crate::pg::tagged(a).and_then(|node| node.cast()));
+            let sub_tl = read::query_target_list(crate::pg::planner_node(
+                &read::planner_parse(crate::pg::planner_node(&subroot.cast())).cast(),
+            ))
+            .cast::<c_void>();
+            out = [
+                read::relopt_relid(crate::pg::tagged(a).and_then(|node| node.cast())) & 0xFFFF,
+                (subroot) as usize as u64,
+                (sub_tl) as usize as u64,
+                0,
+            ];
         }
         11 => {
             let w2 = nodes::path_children(unsafe { PgRef::from_raw(crate::pg::u64_const(c_arg)) });
@@ -405,11 +418,11 @@ pub fn order_paths_impl(
     let pks = orders.get(0);
     if orders.len() == 1 && node_list(pks).len() == 1 && max_items >= 1 {
         let pk = node_list(pks).get(0);
-        let pathlist: Vec<_> =
-            out_rel.pathlist().iter().flatten().filter_map(|p| p.cast::<sift_pg_sys::pg::CustomPath>()).collect();
+        let mut lists = RelationPaths::new(out_rel);
+        let pathlist: Vec<_> = lists.paths().of::<sys::CustomPath>().collect();
         let (mut has_custom, mut cheapest) = (false, 0.0f64);
         for &path in &pathlist {
-            let tc = f64::from_bits(read::path_total(path.as_ptr().cast::<PgNode>()));
+            let tc = path.path().total_cost();
             if !has_custom || tc < cheapest {
                 cheapest = tc;
             }
@@ -419,11 +432,11 @@ pub fn order_paths_impl(
             return Ok(());
         }
         let (mut added, mut handled) = (Vec::new(), true);
-        let pk_info = nodes::pathkey(pk.cast());
+        let pk_info = nodes::pathkey(crate::pg::planner_node(&pk.cast()));
         let members: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(pk_info[2])).collect();
         for &path in &pathlist {
+            let candidate = Some(path.path());
             let path = crate::pg::opt_abi(Some(path));
-            let candidate = unsafe { PgRef::from_raw(path.cast()) };
             let p0 = nodes::path(candidate);
             let p1 = nodes::path_cost(candidate);
             let p2 = nodes::path_children(candidate);
@@ -441,7 +454,7 @@ pub fn order_paths_impl(
             let scan_tl: Vec<_> = list_ptrs(list_nth(crate::pg::node_ptr(p2[2]), 1)?.cast()).collect();
             let (mut pos, mut sortop) = (-1i32, 0u32);
             for &em in &members {
-                let e = nodes::member(em);
+                let e = nodes::member(crate::pg::planner_node(&em));
                 let e0 = crate::pg::node_ptr(e[0]);
                 if e[2] != 0 || tag_of(e0) != TAG_VAR {
                     continue;
@@ -450,7 +463,7 @@ pub fn order_paths_impl(
                     if k as i32 >= sp.keys.count() {
                         break;
                     }
-                    let tex = (read::tle_expr(te)).cast::<c_void>();
+                    let tex = (read::tle_expr(crate::pg::planner_node(&te))).cast::<c_void>();
                     if tag_of(tex.cast()) == TAG_VAR && pg_equal(tex.cast(), e0)? {
                         pos = k as i32;
                         sortop = catalog::sort_operator(pk.cast(), e[1])? as u32;
@@ -476,7 +489,7 @@ pub fn order_paths_impl(
         }
         if handled {
             for np in added {
-                np.publish()?;
+                np.publish(&mut lists)?;
             }
             return Ok(());
         }
@@ -485,7 +498,7 @@ pub fn order_paths_impl(
     Ok(())
 }
 pub fn sift_agg_order_push_paths(root: PlanRootOpt<'_>, cp: &PathCandidate<'_>) -> Result<(), SiftError> {
-    run_order_entry(26, &[u64_p(root.as_ptr()), u64_p(cp.as_ptr())])?;
+    run_order_entry(26, &[u64_p(root.as_ptr()), u64_p(cp.path().as_ptr())])?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
@@ -531,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
                         keys.as_ptr().cast(),
                         rel.lateral_relids().as_ptr().cast(),
                     )?;
-                    PathCandidate::new(sp)?.publish()?;
+                    PathCandidate::new(sp)?.publish(&mut RelationPaths::new(rel))?;
                 }
                 Ok(())
             })

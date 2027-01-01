@@ -73,7 +73,8 @@ impl<'a> QueryPartitions<'a> {
 
     fn partition_kind(&self, parent: Rel<'a>, rel: Rel<'a>) -> Result<Partition<Rel<'a>>, SiftError> {
         let rte = self.entry(rel.relid())?;
-        let rls = safety::root_rte_has_rls_impl(self.root.as_ptr().cast(), rte.as_ptr().cast())?;
+        let rls =
+            safety::root_rte_has_rls_impl(crate::pg::planner_node(&self.root.as_ptr().cast()), rte.as_ptr().cast())?;
         if rls || self.append_info(rel)?.parent_relid() != parent.relid() {
             return Ok(Partition::Unsupported);
         }
@@ -430,8 +431,8 @@ fn rel_list<'a, T>(rels: &[Rel<'a>]) -> Result<PgListRef<'a, T>, SiftError> {
 fn groups_by_partition_key<'a>(root: Root<'a>, parent: Rel<'a>) -> Result<bool, SiftError> {
     let groups = root.processed_group_clause();
     let targets = root.processed_tlist().as_ptr().cast();
-    for i in 0..inspect::part_count(parent.as_ptr().cast()) as usize {
-        let key = inspect::part_key(crate::pg::opt_abi(Some(parent)), i as i64);
+    for i in 0..inspect::part_count(parent) as usize {
+        let key = inspect::part_key(parent, i as i64);
         // SAFETY: a partition key is a list of expressions.
         let exprs: Nodes<'a> = unsafe { PgListRef::from_raw(crate::pg::node_ptr(key.exprs).cast()) };
         let Some(expr) = exprs.get(0).filter(|e| exprs.len() == 1 && e.cast::<sys::Var>().is_some()) else {
@@ -611,7 +612,7 @@ pub fn partitioned_rel_ok_impl(
         && !rel.part_scheme().is_null()
         && root.rte(rel.relid()).is_some_and(parent)
         && rel.lateral_relids().iter().next().is_none()
-        && !safety::query_has_rls_root_impl(root.as_ptr().cast())?
+        && !safety::query_has_rls_root_impl(crate::pg::planner_node(&root.as_ptr().cast()))?
         && safety::rel_security_ok_impl(root.as_ptr().cast(), rel.as_ptr().cast())?
         && !crate::plan::pb::gsets::reads_other_score_rs(Some(root), rel.relid())?)
 }

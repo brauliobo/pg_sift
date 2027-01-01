@@ -58,14 +58,15 @@ pub fn make_simple_agg(fnoid: u32, argtype: u32, arg: u64, filter: u64, star: bo
     let inputcollid = if arg != 0 { expr_type_mod_coll(crate::pg::node_ptr(arg))?.2 } else { 0 };
     let argtypes = if star { 0 } else { list_make1_oid(argtype)? };
     let args = if star { core::ptr::null_mut::<c_void>() } else { make_arg_list(arg)?.cast() };
-    set::agg_function(a, u64::from(fnoid), u64::from(rettype));
-    set::agg_transition(a, u64::from(transtype), u64::from(star));
-    set::agg_collations(a, 0, u64::from(inputcollid));
-    set::agg_types(a, argtypes, 0);
-    set::agg_args(a, args.cast());
-    set::agg_filter(a, filter);
-    set::agg_location(a, 0, (-1i64) as u64);
-    set::agg_numbers(a, (-1i64) as u64, (-1i64) as u64);
+    let agg = crate::pg::required_node(&a)?;
+    set::agg_function(agg, u64::from(fnoid), u64::from(rettype));
+    set::agg_transition(agg, u64::from(transtype), u64::from(star));
+    set::agg_collations(agg, 0, u64::from(inputcollid));
+    set::agg_types(agg, argtypes, 0);
+    set::agg_args(agg, args.cast());
+    set::agg_filter(agg, filter);
+    set::agg_location(agg, 0, (-1i64) as u64);
+    set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
     Ok(a as usize as u64)
 }
 
@@ -83,15 +84,15 @@ pub fn make_query_impl(
 ) -> Result<*mut PgNode, SiftError> {
     let q = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())?;
     // CMD_SELECT = 1, QSRC_ORIGINAL = 0
-    set::source(q, 0);
-    set::can_set_tag(q, 1);
-    set::rtable(q, rtable);
-    set::permissions(q, perminfos);
-    set::jointree(q, make_from_expr(from, quals)?);
-    set::target_list(q, tlist);
+    set::source(crate::pg::required_node(&q)?, 0);
+    set::can_set_tag(crate::pg::required_node(&q)?, 1);
+    set::rtable(crate::pg::required_node(&q)?, rtable);
+    set::permissions(crate::pg::required_node(&q)?, perminfos);
+    set::jointree(crate::pg::required_node(&q)?, make_from_expr(from, quals)?);
+    set::target_list(crate::pg::required_node(&q)?, tlist);
     // Query.commandType is already 0 (CMD_UNKNOWN) on palloc0; set CMD_SELECT via helper?
     // Wait: Query.commandType needs CMD_SELECT = 1! Let's check: op 13 sets querySource; let's set commandType=CMD_SELECT via op 5 c=5!
-    set::command_type(q, 1);
+    set::command_type(crate::pg::required_node(&q)?, 1);
     Ok(q)
 }
 
@@ -111,7 +112,7 @@ pub fn single_rel_query_impl(
 }
 
 pub fn sort_clause_impl(q: *mut PgNode, tle: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let expr = read::tle_expr(tle).cast::<PgNode>();
+    let expr = read::tle_expr(crate::pg::planner_node(&tle)).cast::<PgNode>();
     let typ = expr_type_mod_coll(expr)?.0;
     let tc1 = crate::plan::host::rewrite::catalog::type_cache(
         u64::from(typ),
@@ -126,15 +127,19 @@ pub fn sort_clause_impl(q: *mut PgNode, tle: *mut PgNode) -> Result<*mut PgNode,
         return Ok(core::ptr::null_mut());
     }
     let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())?;
-    let tl = read::query_target_list(q).cast::<PgNode>();
+    let tl = read::query_target_list(crate::pg::planner_node(&q)).cast::<PgNode>();
     let sref = throwing::assign_group_ref(tle, tl)? as u32;
-    set::sort_operators(sgc, u64::from(sref), u64::from(eq_opr) | (u64::from(lt_opr) << 32));
-    set::hashable(sgc, u64::from(hash_proc != 0));
+    set::sort_operators(
+        crate::pg::required_node(&sgc)?,
+        u64::from(sref),
+        u64::from(eq_opr) | (u64::from(lt_opr) << 32),
+    );
+    set::hashable(crate::pg::required_node(&sgc)?, u64::from(hash_proc != 0));
     Ok(sgc)
 }
 
 pub fn add_sort_clause_impl(tle: *mut PgNode, tlist: *mut PgNode, need_lt: bool) -> Result<u64, SiftError> {
-    let expr = read::tle_expr(tle).cast::<PgNode>();
+    let expr = read::tle_expr(crate::pg::planner_node(&tle)).cast::<PgNode>();
     let typ = expr_type_mod_coll(expr)?.0;
     let ops = crate::plan::host::rewrite::catalog::sort_operators(u64::from(typ), u64::from(need_lt))?;
     let sref = throwing::assign_group_ref(tle, tlist)? as u32;
@@ -170,9 +175,11 @@ pub fn has_outer_vars_impl(n: *mut PgNode, allowed: i32) -> Result<bool, SiftErr
         fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError> {
             let found = match tag_of(node) {
                 TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > self.depth,
-                TAG_AGGREF => crate::plan::host::client::read::agg_levelsup(node) as i32 > self.depth,
-                TAG_GROUPING_FUNC => nodes::grouping_function(node)[1] as i32 > self.depth,
-                TAG_PHV => nodes::placeholder(node)[3] as i32 > self.depth,
+                TAG_AGGREF => {
+                    crate::plan::host::client::read::agg_levelsup(crate::pg::planner_node(&node)) as i32 > self.depth
+                }
+                TAG_GROUPING_FUNC => nodes::grouping_function(crate::pg::planner_node(&node))[1] as i32 > self.depth,
+                TAG_PHV => nodes::placeholder(crate::pg::planner_node(&node))[3] as i32 > self.depth,
                 TAG_QUERY => {
                     return Ok(if walk(node, self.depth + 1, true)? { WalkCtrl::Stop } else { WalkCtrl::Skip });
                 }
@@ -213,8 +220,8 @@ pub fn query_is_simple_arm_impl(q: *mut PgNode, expect_aggs: bool, allow_sublink
 }
 
 pub fn is_pg_count_agg_impl(a: *mut PgNode) -> Result<bool, SiftError> {
-    let a0 = nodes::aggregate(a);
-    let a1 = nodes::aggregate_options(a);
+    let a0 = nodes::aggregate(crate::pg::planner_node(&a));
+    let a1 = nodes::aggregate_options(crate::pg::planner_node(&a));
     let fnoid = a0[0] as u32;
     let level = a1[3] as u16 as u32;
     let is_norm = ((a1[3] >> 16) & 1) == 0;
@@ -245,8 +252,8 @@ pub fn collect_union_arms_impl(
         if max_arms > 0 && list_len(*refs) >= max_arms {
             return Ok(false);
         }
-        let rti = read::range_index(node) as u32;
-        let rte = rt_fetch(rti, read::query_rtable(sq).cast())?.cast::<core::ffi::c_void>();
+        let rti = read::range_index(crate::pg::planner_node(&node)) as u32;
+        let rte = rt_fetch(rti, read::query_rtable(crate::pg::planner_node(&sq)).cast())?.cast::<core::ffi::c_void>();
         let entry = unsafe { PgRef::from_raw(rte.cast()) };
         let r0 = nodes::rte(entry)[0];
         let rkind = r0 & 0xFF;
@@ -260,7 +267,7 @@ pub fn collect_union_arms_impl(
     if t != TAG_SETOP {
         return Ok(false);
     }
-    let so = nodes::set_operation(node);
+    let so = nodes::set_operation(crate::pg::planner_node(&node));
     let is_union = (so[0] & 0xFF) == 1;
     let is_all = ((so[0] >> 8) & 1) != 0;
     Ok(is_union
@@ -279,7 +286,7 @@ pub fn ungroup_expr_impl(q: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftErro
     };
     let mut depth = 0i32;
     mut_tree_with_depth(n, &mut depth, &|nd, d| {
-        let v = nodes::var(nd);
+        let v = nodes::var(crate::pg::planner_node(&nd));
         if (v[2] as u32 as i32) == d && (v[0] as u32) == rti {
             let att = v[1] as i64 as i32;
             let r = copy_object(list_nth(exprs.as_ptr().cast(), att - 1)?.cast())?;
@@ -364,7 +371,7 @@ pub fn add_nulling_relids_impl(q: *mut PgNode, target_rti: u32, added: *mut PgNo
     let mut depth = 0i32;
     let on_var = |n: *mut PgNode, d: i32| -> Result<Option<u64>, SiftError> {
         let v = copy_object(n)?;
-        let v0 = nodes::var(crate::pg::node_ptr(v));
+        let v0 = nodes::var(crate::pg::planner_node(&crate::pg::node_ptr(v)));
         if (v0[2] as u32 as i32) == d && (v0[0] as u32) == target_rti {
             let nr = read::var_nulling(crate::pg::node_ptr(v));
             set::var_nulling(v, bms_union(nr.cast(), added)?);
@@ -515,7 +522,7 @@ pub fn collect_subqueries_impl(query: NodeOpt<'_>) -> Result<*mut PgNode, SiftEr
 pub fn collect_sublinks_impl(n: NodeOpt<'_>, mode: i32) -> Result<*mut PgNode, SiftError> {
     let mut out = core::ptr::null_mut::<PgNode>();
     if mode == 1 {
-        if n.is_some() && read::query_has_sub_links(n.as_ptr()) == 0 {
+        if n.is_some() && read::query_has_sub_links(crate::pg::planner_node(&n.as_ptr().cast())) == 0 {
             return Ok(out.cast());
         }
         let flags = QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES;
@@ -532,5 +539,11 @@ pub fn collect_sublinks_impl(n: NodeOpt<'_>, mode: i32) -> Result<*mut PgNode, S
 
 pub fn sift_agg_query_has_or(q: PgRef<'_, PgNode>) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || tree_any(q.as_ptr().cast(), 0, &|n, t| t == TAG_BOOL_EXPR && nodes::boolean(n)[0] == 1)) }
+    unsafe {
+        run_pg(false, || {
+            tree_any(q.as_ptr().cast(), 0, &|n, t| {
+                t == TAG_BOOL_EXPR && nodes::boolean(sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()))[0] == 1
+            })
+        })
+    }
 }

@@ -216,8 +216,12 @@ pub fn plan_bridge_dispatch(
             }
             2 => {
                 let co = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())?;
-                set::coalesce_type(co, u64::from(expr_type_mod_coll(crate::pg::node_ptr(a))?.0), 0);
-                set::coalesce_args(co, list_make2(a, in_u64[0])?);
+                set::coalesce_type(
+                    crate::pg::required_node(&co)?,
+                    u64::from(expr_type_mod_coll(crate::pg::node_ptr(a))?.0),
+                    0,
+                );
+                set::coalesce_args(crate::pg::required_node(&co)?, list_make2(a, in_u64[0])?);
                 out[0] = u64_p(co);
             }
             3 => {
@@ -237,18 +241,22 @@ pub fn plan_bridge_dispatch(
             }
             5 => {
                 let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())?;
-                set::case_type(cx, in_u64[0], (in_u64[1] & 0xFFFF_FFFF) | (((-1i32) as u32 as u64) << 32));
-                set::case_results(cx, 0, in_u64[2]);
+                set::case_type(
+                    crate::pg::required_node(&cx)?,
+                    in_u64[0],
+                    (in_u64[1] & 0xFFFF_FFFF) | (((-1i32) as u32 as u64) << 32),
+                );
+                set::case_results(crate::pg::required_node(&cx)?, 0, in_u64[2]);
                 let mut args = core::ptr::null_mut::<PgNode>();
                 let mut i = 3;
                 while i + 1 < in_u64.len() {
                     let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())?;
-                    set::when_results(w, in_u64[i], in_u64[i + 1]);
-                    set::when_location(w, (-1i64) as u64);
+                    set::when_results(crate::pg::required_node(&w)?, in_u64[i], in_u64[i + 1]);
+                    set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
                     args = lappend(args.cast(), u64_p(w))?.cast();
                     i += 2;
                 }
-                set::case_args(cx, args.cast());
+                set::case_args(crate::pg::required_node(&cx)?, args.cast());
                 out[0] = u64_p(cx);
             }
             6 => out[0] = make_null_test(a, c == 0, -1)?,
@@ -262,8 +270,8 @@ pub fn plan_bridge_dispatch(
             let t = tag_of(crate::pg::node_ptr(a));
             match b {
                 0 if t == TAG_AGGREF => {
-                    let a0 = nodes::aggregate(crate::pg::node_ptr(a));
-                    let a1 = nodes::aggregate_options(crate::pg::node_ptr(a));
+                    let a0 = nodes::aggregate(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+                    let a1 = nodes::aggregate_options(crate::pg::planner_node(&crate::pg::node_ptr(a)));
                     let fnoid = a0[0] as u32;
                     let argt = if a1[0] != 0 { list_nth_oid(a1[0], 0)? } else { 0 };
                     let fi = catalog::function_info(u64::from(fnoid))?;
@@ -280,15 +288,15 @@ pub fn plan_bridge_dispatch(
                     put_cstr(io_u8, fi.0);
                 }
                 1 if t == TAG_CASE_EXPR => {
-                    let ce = nodes::case_expr(crate::pg::node_ptr(a));
+                    let ce = nodes::case_expr(crate::pg::planner_node(&crate::pg::node_ptr(a)));
                     out = [1, ce[0], ce[1], ce[2]];
                 }
                 2 => {
-                    let cw = nodes::case_when(crate::pg::node_ptr(a));
+                    let cw = nodes::case_when(crate::pg::planner_node(&crate::pg::node_ptr(a)));
                     out = [cw[0], cw[1], 0, 0];
                 }
                 6 if t == TAG_CONST => {
-                    let k = nodes::constant(crate::pg::node_ptr(a));
+                    let k = nodes::constant(crate::pg::planner_node(&crate::pg::node_ptr(a)));
                     let tx = catalog::packed_bytes(k[3])?;
                     let len = tx.1 as usize;
                     out[0] = 1;
@@ -300,7 +308,7 @@ pub fn plan_bridge_dispatch(
                 }
                 7 => {
                     if t == TAG_BOOL_EXPR {
-                        let be = nodes::boolean(crate::pg::node_ptr(a));
+                        let be = nodes::boolean(crate::pg::planner_node(&crate::pg::node_ptr(a)));
                         out = [be[0], be[1], 0, 0];
                     } else {
                         out[0] = 99;
@@ -308,9 +316,9 @@ pub fn plan_bridge_dispatch(
                 }
                 8 if (c == 0 && t == TAG_RELABEL) || (c == 1 && t == TAG_COERCE_IO) => {
                     let r = if c == 1 {
-                        nodes::coerce_io(crate::pg::node_ptr(a))
+                        nodes::coerce_io(crate::pg::planner_node(&crate::pg::node_ptr(a)))
                     } else {
-                        nodes::relabel(crate::pg::node_ptr(a))
+                        nodes::relabel(crate::pg::planner_node(&crate::pg::node_ptr(a)))
                     };
                     out = [r[0], r[1], r[3], 1];
                 }

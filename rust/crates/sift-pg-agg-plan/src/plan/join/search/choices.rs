@@ -1,4 +1,5 @@
 use super::errors::has_custom_path;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{join, pg};
 use crate::plan::join::pg::pg_cost_gucs;
 use sift_cost::dim_guard::{guard_effective_fraction, guard_keep_sorted};
@@ -10,17 +11,20 @@ use sift_pg_base::pg::{
 use sift_pg_sys::pg as sys;
 type Path<'a> = PgRef<'a, sys::Path>;
 type Root<'a> = PgRef<'a, sys::PlannerInfo>;
-type Rel<'a> = PgRef<'a, sys::RelOptInfo>;
 #[derive(Copy, Clone, PartialEq)]
 pub(crate) enum Purpose {
     Reads,
     Guard,
 }
-pub(crate) fn paths<'a>(root: Root<'a>, out: Rel<'a>, purpose: Purpose) -> Result<Vec<Path<'a>>, SiftError> {
+pub(crate) fn paths<'a>(
+    root: Root<'a>,
+    out: &'a RelationPaths<'_>,
+    purpose: Purpose,
+) -> Result<Vec<Path<'a>>, SiftError> {
     let fraction = root.tuple_fraction();
     let limited = fraction > 0.0 || root.parse().is_some_and(|q| q.limit_count().is_some());
     let mut candidates = Vec::new();
-    for path in out.pathlist().of::<sys::Path>() {
+    for path in out.paths().of::<sys::Path>() {
         if !has_custom_path(Some(path), purpose == Purpose::Reads)? {
             candidates.push(path);
         }
@@ -63,7 +67,11 @@ pub(crate) fn paths<'a>(root: Root<'a>, out: Rel<'a>, purpose: Purpose) -> Resul
     }
     Ok(result)
 }
-pub(crate) fn list<'a>(root: Root<'a>, out: Rel<'a>, purpose: Purpose) -> Result<PgListRef<'a, sys::Node>, SiftError> {
+pub(crate) fn list<'a>(
+    root: Root<'a>,
+    out: &'a RelationPaths<'_>,
+    purpose: Purpose,
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let nodes: Vec<_> = paths(root, out, purpose)?.into_iter().map(|path| path.node()).collect();
     exprs::list_of(&nodes)
 }

@@ -63,7 +63,7 @@ pub fn boolean_test(arg: *mut PgNode, test: u64) -> Result<*mut PgNode, SiftErro
     Ok(node)
 }
 fn first_argument(aggregate: *mut PgNode) -> *mut PgNode {
-    list_node(read::agg_args(aggregate).cast(), 0).cast()
+    list_node(read::agg_args(crate::pg::planner_node(&aggregate)).cast(), 0).cast()
 }
 pub fn copy_aggregate(node: *mut PgNode, change: AggregateCopy) -> Result<*mut PgNode, SiftError> {
     let copy = pg::ast_copy(node)?;

@@ -2,6 +2,7 @@ use super::elem_is_late;
 use crate::hooks::{sift_agg_late_col, sift_agg_late_key};
 use crate::pg::NodeOpt;
 use crate::pg::node_ptr;
+use crate::pg::required_node;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{INNER_VAR, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM};
 use crate::plan::common::pg_call_ret;
@@ -51,9 +52,9 @@ fn to_exec(n: *mut PgNode, t: &mut ToExec) -> Result<*mut PgNode, SiftError> {
         t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
         t.elem_read |= varno == t.elem;
         if varno == t.elem {
-            set_var_no(v, INNER_VAR);
+            set_var_no(required_node(&v)?, INNER_VAR);
         }
-        clear_var_nulling(v);
+        clear_var_nulling(required_node(&v)?);
         return Ok(v);
     }
     t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);

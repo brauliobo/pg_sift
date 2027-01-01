@@ -56,7 +56,7 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
         if fe.is_none() || client::node_tags(fe.cast(), false).1 != NK_FUNC {
             return Ok(None);
         }
-        let fid = read::func_id(fe.node()) as u32;
+        let fid = read::func_id(crate::pg::tagged(fe).and_then(|node| node.cast())) as u32;
         let info = pg::lookup_procedure(u64::from(fid))?;
         let gs = info.found != 0 && (info.flags & 8) != 0 && info.series != 0;
         let args = node_list(child(fe, FD_FE_ARGS));
@@ -148,7 +148,7 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
         if p.is_null() || node_tags(p).1 != NK_FUNC {
             return Ok(DateTruncArg::default());
         }
-        let fid = read::func_id(p) as u32;
+        let fid = read::func_id(crate::pg::planner_node(&p)) as u32;
         let args = node_list(child(n, FD_FE_ARGS));
         if (fid != F_DATE_TRUNC_TEXT_TIMESTAMP && fid != F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
             || args.len() != 2
@@ -160,8 +160,8 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
         if node_tags(a1).1 != NK_FUNC {
             return Ok(DateTruncArg::default());
         }
-        let cfid = read::func_id(a1) as u32;
-        let cargs = read::func_args(a1).cast::<PgNode>();
+        let cfid = read::func_id(crate::pg::planner_node(&a1)) as u32;
+        let cargs = read::func_args(crate::pg::planner_node(&a1)).cast::<PgNode>();
         if (cfid != F_TIMESTAMP_DATE && cfid != F_TIMESTAMPTZ_DATE) || p_list_len(cargs) != 1 {
             return Ok(DateTruncArg::default());
         }
@@ -200,7 +200,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
     }
     fn unwrap_series_tracked_col(&self, tlist: NodeOpt<'pg>, att: i16) -> NodeOpt<'pg> {
         let te = expressions::target_by_resno(tlist, att as i64 as u64).ok().flatten()?;
-        if read::tle_resjunk(te.as_ptr()) != 0 {
+        if read::tle_resjunk(crate::pg::planner_node(&te.as_ptr().cast())) != 0 {
             return None;
         }
         let mut ex = child(Some(te), super::leaf::FD_TE_EXPR);
@@ -209,7 +209,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
                 NK_RELABEL => ex = child(ex, FD_RELABEL_ARG),
                 NK_FUNC => {
                     let args = node_list(child(ex, FD_FE_ARGS));
-                    let fid = read::func_id(ex.node()) as u32;
+                    let fid = read::func_id(crate::pg::tagged(ex).and_then(|node| node.cast())) as u32;
                     if args.len() != 1
                         || !matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE)
                     {
@@ -235,7 +235,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
             out.child = super::leaf::child(expr, FD_RELABEL_ARG);
         } else if k == NK_FUNC || k == NK_OP {
             let fid = if k == NK_FUNC {
-                read::func_id(p) as u32
+                read::func_id(crate::pg::planner_node(&p)) as u32
             } else {
                 expressions::operator_function(read::op_no(p))? as u32
             };
@@ -247,7 +247,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
             } else if matches!(fid, F_DATE_PL_INTERVAL | F_DATE_MI_INTERVAL | F_INTERVAL_PL_DATE) && na == 2 {
                 let iv_first = fid == F_INTERVAL_PL_DATE;
                 let iv = args.get(if iv_first { 0 } else { 1 }).node();
-                if node_tags(iv).1 == NK_CONST && read::const_type(iv) as u32 == INTERVALOID {
+                if node_tags(iv).1 == NK_CONST && read::const_type(crate::pg::planner_node(&iv)) as u32 == INTERVALOID {
                     out.child = args.get(if iv_first { 1 } else { 0 });
                     out.kind = 4;
                     let ci = pg::constant_value(iv, 0)?;
@@ -310,7 +310,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
                 }
                 let att = read::var_attno(n) as i32;
                 let te = if att > 0 { expressions::target_by_resno(sub_tlist, att as u64)? } else { None };
-                if te.is_none() || read::tle_resjunk(te.node()) != 0 {
+                if te.is_none() || read::tle_resjunk(crate::pg::tagged(te).and_then(|node| node.cast())) != 0 {
                     ok = false;
                     return Ok(Some(None));
                 }
@@ -345,8 +345,8 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         let (fr, rr) = (fn_rte.cast::<PgNode>(), er.cast::<PgNode>());
         if fr.is_null()
             || rr.is_null()
-            || read::rte_kind(fr) != PG_RTE_FUNCTION
-            || read::rte_kind(rr) != PG_RTE_FUNCTION
+            || read::rte_kind(crate::pg::planner_node(&fr)) != PG_RTE_FUNCTION
+            || read::rte_kind(crate::pg::planner_node(&rr)) != PG_RTE_FUNCTION
             || fd_get(fr, FD_RTE_SEC_QUALS) != 0
             || fd_get(rr, FD_RTE_SEC_QUALS) != 0
             || fd_get(fr, FD_RTE_FUNCORD) != fd_get(rr, FD_RTE_FUNCORD)
@@ -383,7 +383,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         {
             return Ok(false);
         }
-        if read::func_id(rd_fn) != read::func_id(er_fn)
+        if read::func_id(crate::pg::planner_node(&rd_fn)) != read::func_id(crate::pg::planner_node(&er_fn))
             || fd_get(rd_fn, FD_FE_RETTYPE) != fd_get(er_fn, FD_FE_RETTYPE)
             || fd_get(rd_fn, FD_FE_COLLID) != fd_get(er_fn, FD_FE_COLLID)
             || fd_get(rd_fn, FD_FE_INCOLLID) != fd_get(er_fn, FD_FE_INCOLLID)
@@ -437,11 +437,17 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         let chk_sq = chk_sq_node.node();
         let mut cq = chk_sq.cast::<PgNode>();
         for &rti in &path_rtis[..path_rtis.len().saturating_sub(1)] {
-            let rte = p_list_nth(read::query_rtable(cq).cast(), (rti as usize).saturating_sub(1)).cast::<PgNode>();
+            let rte =
+                p_list_nth(read::query_rtable(crate::pg::planner_node(&cq)).cast(), (rti as usize).saturating_sub(1))
+                    .cast::<PgNode>();
             cq = fd_ptr(rte, FD_RTE_SUBQUERY);
         }
         if let Some(&last_rti) = path_rtis.last() {
-            let rte = p_list_nth(read::query_rtable(cq).cast(), (last_rti as usize).saturating_sub(1)).cast::<PgNode>();
+            let rte = p_list_nth(
+                read::query_rtable(crate::pg::planner_node(&cq)).cast(),
+                (last_rti as usize).saturating_sub(1),
+            )
+            .cast::<PgNode>();
             fd_set_ptr(rte, FD_RTE_FUNCS, ptr::null_mut::<c_void>());
         }
         if pg_contain_volatile(chk_sq_node)? || checks::query_extern_param(chk_sq_node)? != 0 {

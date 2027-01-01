@@ -9,15 +9,18 @@ use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt}
 fn fields<const N: usize>(node: *mut sift_abi::PgNode, values: [(u16, u64); N]) {
     fd_set_batch(node, values);
 }
-pub(crate) fn query_quals(node: *mut sift_abi::PgNode, value: u64) {
+pub(crate) fn query_quals(node: PgRef<'_, sys::Query>, value: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     let jt = field_pointer(node, FD_QUERY_JOINTREE);
     fd_set_ptr(jt, FD_FROMEXPR_QUALS, crate::pg::node_ptr(value));
 }
-pub(crate) fn from_list(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn from_list(node: PgRef<'_, sys::Query>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     let jt = field_pointer(node, FD_QUERY_JOINTREE);
     fd_set_ptr(jt, FD_FROMEXPR_FROMLIST, value);
 }
-pub(crate) fn replace_query(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn replace_query(node: PgRef<'_, sys::Query>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     let qsz = sift_pg_sys::pg_layout().size_query;
     unsafe { sift_pg_base::guard::copy_opt(value.cast::<u8>(), node.cast::<u8>(), qsz) };
 }
@@ -65,7 +68,8 @@ pub(crate) fn sublink_type(node: u64, value: u64) {
         },
     )
 }
-pub(crate) fn materialization(node: *mut sift_abi::PgNode, value: u64) {
+pub(crate) fn materialization(node: PgRef<'_, sys::CommonTableExpr>, value: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(
         node,
         FD_COMMONTABLEEXPR_CTEMATERIALIZED,
@@ -78,13 +82,15 @@ pub(crate) fn materialization(node: *mut sift_abi::PgNode, value: u64) {
         },
     )
 }
-pub(crate) fn agg_transition(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn agg_transition(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     if value != u64::MAX {
         field(node, FD_AGGREF_AGGTRANSTYPE, value);
     }
     field(node, FD_AGGREF_AGGSTAR, u64::from(extra != 0));
 }
-pub(crate) fn placeholder(node: *mut sift_abi::PgNode, nulling_rels: u64, value: u64) {
+pub(crate) fn placeholder(node: PgRef<'_, sys::PlaceHolderVar>, nulling_rels: u64, value: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_PLACEHOLDERVAR_PHNULLINGRELS, nulling_rels);
     if value != 0 {
         field(node, FD_PLACEHOLDERVAR_PHEXPR, value);
@@ -96,13 +102,15 @@ pub(crate) fn operator_args(node: u64, value: *mut sift_abi::PgNode, extra: u64)
         field(crate::pg::node_ptr(node), FD_OPEXPR_OPNO, extra);
     }
 }
-pub(crate) fn json_defaults(node: *mut sift_abi::PgNode, value: u64, extra: *mut sift_abi::PgNode) {
+pub(crate) fn json_defaults(node: PgRef<'_, sys::JsonExpr>, value: u64, extra: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_JSONEXPR_PASSING_VALUES, value);
     if !extra.is_null() {
         field(node, FD_JSONEXPR_ON_EMPTY, u64_p(extra));
     }
 }
-pub(crate) fn param(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn param(node: PgRef<'_, sys::Param>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(
         node,
         [
@@ -126,11 +134,11 @@ pub(crate) fn array_operator(node: NodeOpt<'_>, value: u64, extra: u64) {
     );
     field(node.as_ptr(), FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
 }
-pub(crate) fn paths(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
-    field(node, FD_RELOPTINFO_PATHLIST, u64_p(value));
-    if extra != 0 {
-        fields(node, [(FD_RELOPTINFO_CHEAPEST_STARTUP_PATH, 0), (FD_RELOPTINFO_CHEAPEST_TOTAL_PATH, 0)]);
-    }
+pub(crate) fn clear_paths(node: PgRef<'_, sys::RelOptInfo>) {
+    fields(
+        node.as_ptr().cast(),
+        [(FD_RELOPTINFO_PATHLIST, 0), (FD_RELOPTINFO_CHEAPEST_STARTUP_PATH, 0), (FD_RELOPTINFO_CHEAPEST_TOTAL_PATH, 0)],
+    );
 }
 pub(crate) fn path_parent<'a>(
     path: PgRef<'a, sys::Path>,
@@ -143,7 +151,8 @@ pub(crate) fn path_parent<'a>(
         fd_set_ptr(node, FD_PATH_PATHTARGET, target.as_ptr());
     }
 }
-pub(crate) fn path_keys(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
+pub(crate) fn path_keys(node: PgRef<'_, sys::Path>, value: *mut sift_abi::PgNode, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_PATH_PATHKEYS, u64_p(value));
     if extra != 0 {
         field(node, FD_PATH_ROWS, extra);
@@ -160,55 +169,60 @@ pub(crate) fn add_relation(
 }
 
 macro_rules! set_fields {
-    (raw: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: *mut sift_abi::PgNode, value: u64) { field(node, $fd, value) })*};
-    (bool: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: *mut sift_abi::PgNode, value: u64) { field(node, $fd, u64::from(value != 0)) })*};
-    (ptr: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) { field(node, $fd, value as usize as u64) })*};
-    (u64_raw: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: u64) { field(crate::pg::node_ptr(node), $fd, value) })*};
-    (u64_bool: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: u64) { field(crate::pg::node_ptr(node), $fd, u64::from(value != 0)) })*};
-    (u64_ptr: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: *mut sift_abi::PgNode) { field(crate::pg::node_ptr(node), $fd, value as usize as u64) })*};
+    ($kind:ident: $($name:ident: $ty:ident => $fd:ident;)*) => { $(
+        pub(crate) fn $name(node: PgRef<'_, sys::$ty>, value: set_fields!(@ty $kind)) {
+            field(node.as_ptr().cast(), $fd, set_fields!(@value $kind value))
+        }
+    )* };
+    (@ty raw) => { u64 };
+    (@ty bool) => { u64 };
+    (@ty ptr) => { *mut sift_abi::PgNode };
+    (@value raw $v:ident) => { $v };
+    (@value bool $v:ident) => { u64::from($v != 0) };
+    (@value ptr $v:ident) => { u64_p($v) };
 }
 set_fields!(raw:
-    set_operations => FD_QUERY_SETOPERATIONS;
-    command_type => FD_QUERY_COMMANDTYPE;
-    distinct_clause => FD_QUERY_DISTINCTCLAUSE;
-    permissions => FD_QUERY_RTEPERMINFOS;
-    source => FD_QUERY_QUERYSOURCE;
-    alias => FD_RANGETBLENTRY_ALIAS;
-    eref => FD_RANGETBLENTRY_EREF;
-    cte_query => FD_COMMONTABLEEXPR_CTEQUERY;
-    cte_refs => FD_COMMONTABLEEXPR_CTEREFCOUNT;
-    agg_filter => FD_AGGREF_AGGFILTER;
-    direct_args => FD_AGGREF_AGGDIRECTARGS;
-    from_quals => FD_FROMEXPR_QUALS;
-    join_quals => FD_JOINEXPR_QUALS;
-    range_index => FD_RANGETBLREF_RTINDEX;
-    target_expr => FD_TARGETENTRY_EXPR;
-    boolean_arg => FD_BOOLEANTEST_ARG;
-    null_arg => FD_NULLTEST_ARG;
-    set_collations => FD_SETOPERATIONSTMT_COLCOLLATIONS;
-    boolean_args => FD_BOOLEXPR_ARGS;
-    behavior_expr => FD_JSONBEHAVIOR_EXPR;
-    when_location => FD_CASEWHEN_LOCATION;
-    param_collation => FD_PARAM_PARAMCOLLID;
-    rel_target => FD_RELOPTINFO_RELTARGET;
-    window_child => FD_WINDOWAGGPATH_SUBPATH;
-    target_exprs => FD_PATHTARGET_EXPRS;
+    set_operations: Query => FD_QUERY_SETOPERATIONS;
+    command_type: Query => FD_QUERY_COMMANDTYPE;
+    distinct_clause: Query => FD_QUERY_DISTINCTCLAUSE;
+    permissions: Query => FD_QUERY_RTEPERMINFOS;
+    source: Query => FD_QUERY_QUERYSOURCE;
+    alias: RangeTblEntry => FD_RANGETBLENTRY_ALIAS;
+    eref: RangeTblEntry => FD_RANGETBLENTRY_EREF;
+    cte_query: CommonTableExpr => FD_COMMONTABLEEXPR_CTEQUERY;
+    cte_refs: CommonTableExpr => FD_COMMONTABLEEXPR_CTEREFCOUNT;
+    agg_filter: Aggref => FD_AGGREF_AGGFILTER;
+    direct_args: Aggref => FD_AGGREF_AGGDIRECTARGS;
+    from_quals: FromExpr => FD_FROMEXPR_QUALS;
+    join_quals: JoinExpr => FD_JOINEXPR_QUALS;
+    range_index: RangeTblRef => FD_RANGETBLREF_RTINDEX;
+    target_expr: TargetEntry => FD_TARGETENTRY_EXPR;
+    boolean_arg: BooleanTest => FD_BOOLEANTEST_ARG;
+    null_arg: NullTest => FD_NULLTEST_ARG;
+    set_collations: SetOperationStmt => FD_SETOPERATIONSTMT_COLCOLLATIONS;
+    boolean_args: BoolExpr => FD_BOOLEXPR_ARGS;
+    behavior_expr: JsonBehavior => FD_JSONBEHAVIOR_EXPR;
+    when_location: CaseWhen => FD_CASEWHEN_LOCATION;
+    param_collation: Param => FD_PARAM_PARAMCOLLID;
+    rel_target: RelOptInfo => FD_RELOPTINFO_RELTARGET;
+    window_child: WindowAggPath => FD_WINDOWAGGPATH_SUBPATH;
+    target_exprs: PathTarget => FD_PATHTARGET_EXPRS;
 );
 set_fields!(bool:
-    has_aggs => FD_QUERY_HASAGGS;
-    has_sublinks => FD_QUERY_HASSUBLINKS;
-    has_group_rte => FD_QUERY_HASGROUPRTE;
-    can_set_tag => FD_QUERY_CANSETTAG;
-    hashable => FD_SORTGROUPCLAUSE_HASHABLE;
+    has_aggs: Query => FD_QUERY_HASAGGS;
+    has_sublinks: Query => FD_QUERY_HASSUBLINKS;
+    has_group_rte: Query => FD_QUERY_HASGROUPRTE;
+    can_set_tag: Query => FD_QUERY_CANSETTAG;
+    hashable: SortGroupClause => FD_SORTGROUPCLAUSE_HASHABLE;
 );
 set_fields!(ptr:
-    target_list => FD_QUERY_TARGETLIST;
-    rtable => FD_QUERY_RTABLE;
-    group_clause => FD_QUERY_GROUPCLAUSE;
-    jointree => FD_QUERY_JOINTREE;
-    subquery => FD_RANGETBLENTRY_SUBQUERY;
-    cte_name => FD_RANGETBLENTRY_CTENAME;
-    operator_name => FD_SUBLINK_OPERNAME;
+    target_list: Query => FD_QUERY_TARGETLIST;
+    rtable: Query => FD_QUERY_RTABLE;
+    group_clause: Query => FD_QUERY_GROUPCLAUSE;
+    jointree: Query => FD_QUERY_JOINTREE;
+    subquery: RangeTblEntry => FD_RANGETBLENTRY_SUBQUERY;
+    cte_name: RangeTblEntry => FD_RANGETBLENTRY_CTENAME;
+    operator_name: SubLink => FD_SUBLINK_OPERNAME;
 );
 pub(crate) fn having(node: u64, value: u64) {
     field(crate::pg::node_ptr(node), FD_QUERY_HAVINGQUAL, value)
@@ -234,7 +248,8 @@ fn field(node: *mut sift_abi::PgNode, id: u16, value: u64) {
 pub(crate) fn cte_list(node: u64, value: *mut sift_abi::PgNode) {
     field(crate::pg::node_ptr(node), FD_QUERY_CTELIST, (value) as usize as u64)
 }
-pub(crate) fn statement(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn statement(node: PgRef<'_, sys::Query>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(
         node,
         [(FD_QUERY_QUERYID, value), (FD_QUERY_STMT_LOCATION, extra & 0xffff_ffff), (FD_QUERY_STMT_LEN, extra >> 32)],
@@ -269,25 +284,32 @@ pub(crate) fn clear_functions(entry: Entry<'_>) {
 pub(crate) fn sublink_body(node: u64, value: *mut sift_abi::PgNode, extra: u64) {
     fields(crate::pg::node_ptr(node), [(FD_SUBLINK_SUBSELECT, value as usize as u64), (FD_SUBLINK_TESTEXPR, extra)])
 }
-pub(crate) fn cte_identity(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
+pub(crate) fn cte_identity(node: PgRef<'_, sys::CommonTableExpr>, value: *mut sift_abi::PgNode, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_COMMONTABLEEXPR_CTENAME, u64_p(value)), (FD_COMMONTABLEEXPR_LOCATION, extra)])
 }
-pub(crate) fn agg_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn agg_args(node: PgRef<'_, sys::Aggref>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_AGGREF_ARGS, u64_p(value))
 }
-pub(crate) fn agg_numbers(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn agg_numbers(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_AGGREF_AGGNO, value), (FD_AGGREF_AGGTRANSNO, extra)])
 }
-pub(crate) fn agg_function(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn agg_function(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_AGGREF_AGGFNOID, value), (FD_AGGREF_AGGTYPE, extra)])
 }
-pub(crate) fn agg_types(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn agg_types(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_AGGREF_AGGARGTYPES, value), (FD_AGGREF_AGGDISTINCT, extra)])
 }
-pub(crate) fn agg_collations(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn agg_collations(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_AGGREF_AGGCOLLID, value), (FD_AGGREF_INPUTCOLLID, extra)])
 }
-pub(crate) fn agg_location(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn agg_location(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(
         node,
         [
@@ -301,38 +323,48 @@ pub(crate) fn agg_location(node: *mut sift_abi::PgNode, value: u64, extra: u64) 
 pub(crate) fn var_nulling(node: u64, value: *mut sift_abi::PgNode) {
     field(crate::pg::node_ptr(node), FD_VAR_VARNULLINGRELS, u64_p(value))
 }
-pub(crate) fn var_level(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn var_level(node: PgRef<'_, sys::Var>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_VAR_VARLEVELSUP, value), (FD_VAR_LOCATION, extra)])
 }
-pub(crate) fn var_type(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn var_type(node: PgRef<'_, sys::Var>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_VAR_VARTYPE, value), (FD_VAR_VARTYPMOD, extra & 0xffff_ffff), (FD_VAR_VARCOLLID, extra >> 32)])
 }
 pub(crate) fn from_items(node: NodeOpt<'_>, value: NodeOpt<'_>) {
     field(node.as_ptr(), FD_FROMEXPR_FROMLIST, u64_p(value.as_ptr()))
 }
-pub(crate) fn join_args(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn join_args(node: PgRef<'_, sys::JoinExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_JOINEXPR_LARG, value), (FD_JOINEXPR_RARG, extra)])
 }
-pub(crate) fn join_identity(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn join_identity(node: PgRef<'_, sys::JoinExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_JOINEXPR_JOINTYPE, value.min(3)), (FD_JOINEXPR_RTINDEX, extra)])
 }
-pub(crate) fn case_results(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn case_results(node: PgRef<'_, sys::CaseExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_CASEEXPR_ARG, value), (FD_CASEEXPR_DEFRESULT, extra)])
 }
-pub(crate) fn when_results(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn when_results(node: PgRef<'_, sys::CaseWhen>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_CASEWHEN_EXPR, value), (FD_CASEWHEN_RESULT, extra)])
 }
 pub(crate) use ops::set_distinct_tag as distinct_tag;
-pub(crate) fn array_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn array_args(node: PgRef<'_, sys::ScalarArrayOpExpr>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_SCALARARRAYOPEXPR_ARGS, u64_p(value))
 }
-pub(crate) fn set_types(node: *mut sift_abi::PgNode, value: u64, extra: *mut sift_abi::PgNode) {
+pub(crate) fn set_types(node: PgRef<'_, sys::SetOperationStmt>, value: u64, extra: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_SETOPERATIONSTMT_COLTYPES, value), (FD_SETOPERATIONSTMT_COLTYPMODS, u64_p(extra))])
 }
-pub(crate) fn range_function(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn range_function(node: PgRef<'_, sys::RangeTblFunction>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_RANGETBLFUNCTION_FUNCEXPR, u64_p(value))
 }
-pub(crate) fn sort_operators(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn sort_operators(node: PgRef<'_, sys::SortGroupClause>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(
         node,
         [
@@ -342,19 +374,24 @@ pub(crate) fn sort_operators(node: *mut sift_abi::PgNode, value: u64, extra: u64
         ],
     )
 }
-pub(crate) fn coalesce_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn coalesce_args(node: PgRef<'_, sys::CoalesceExpr>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_COALESCEEXPR_ARGS, u64_p(value))
 }
-pub(crate) fn row_args(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn row_args(node: PgRef<'_, sys::RowExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_ROWCOMPAREEXPR_LARGS, value), (FD_ROWCOMPAREEXPR_RARGS, extra)])
 }
-pub(crate) fn json_input(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn json_input(node: PgRef<'_, sys::JsonExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_JSONEXPR_FORMATTED_EXPR, value), (FD_JSONEXPR_PATH_SPEC, extra)])
 }
-pub(crate) fn json_error(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn json_error(node: PgRef<'_, sys::JsonExpr>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_JSONEXPR_ON_ERROR, u64_p(value))
 }
-pub(crate) fn case_type(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn case_type(node: PgRef<'_, sys::CaseExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(
         node,
         [
@@ -364,16 +401,20 @@ pub(crate) fn case_type(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
         ],
     )
 }
-pub(crate) fn case_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn case_args(node: PgRef<'_, sys::CaseExpr>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_CASEEXPR_ARGS, u64_p(value))
 }
-pub(crate) fn null_test(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn null_test(node: PgRef<'_, sys::NullTest>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_NULLTEST_NULLTESTTYPE, u64::from(value != 0)), (FD_NULLTEST_LOCATION, extra)])
 }
-pub(crate) fn boolean_test(node: *mut sift_abi::PgNode, value: u64) {
+pub(crate) fn boolean_test(node: PgRef<'_, sys::BooleanTest>, value: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_BOOLEANTEST_BOOLTESTTYPE, value), (FD_BOOLEANTEST_LOCATION, (-1i64) as u64)])
 }
-pub(crate) fn coalesce_type(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn coalesce_type(node: PgRef<'_, sys::CoalesceExpr>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(
         node,
         [
@@ -389,7 +430,8 @@ pub(crate) fn index_expressions(node: NodeOpt<'_>, value: u64, extra: u64) {
 pub(crate) fn index_keys(node: NodeOpt<'_>, value: NodeOpt<'_>) {
     field(node.as_ptr(), FD_INDEXOPTINFO_INDEXKEYS, u64_p(value.as_ptr()))
 }
-pub(crate) fn path_cost(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
+pub(crate) fn path_cost(node: PgRef<'_, sys::Path>, value: u64, extra: u64) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_PATH_STARTUP_COST, value), (FD_PATH_TOTAL_COST, extra)])
 }
 pub(crate) fn parallelism(path: PgRef<'_, sys::Path>, aware: bool, safe: bool, workers: i32) {
@@ -402,29 +444,60 @@ pub(crate) fn parallelism(path: PgRef<'_, sys::Path>, aware: bool, safe: bool, w
         ],
     )
 }
-pub(crate) fn custom_private(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
+pub(crate) fn custom_private(node: PgRef<'_, sys::CustomPath>, value: *mut sift_abi::PgNode) {
+    let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_CUSTOMPATH_CUSTOM_PRIVATE, u64_p(value))
 }
-pub(crate) fn plan_output(node: NodeOpt<'_>, value: NodeOpt<'_>, extra: NodeOpt<'_>) {
-    fields(node.as_ptr(), [(FD_PLAN_TARGETLIST, u64_p(value.as_ptr())), (FD_PLAN_QUAL, u64_p(extra.as_ptr()))])
+pub(crate) struct ScanPlan<'p> {
+    plan: sift_pg_base::pg::planning::Planning<'p>,
+    scan: PgRef<'p, sys::CustomScan>,
 }
-pub(crate) fn scan_output(node: NodeOpt<'_>, value: u64, extra: u64) {
-    fields(node.as_ptr(), [(FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, value), (FD_CUSTOMSCAN_CUSTOM_PRIVATE, extra)])
-}
-pub(crate) fn scan_children(node: NodeOpt<'_>, value: NodeOpt<'_>, extra: NodeOpt<'_>) {
-    fields(
-        node.as_ptr(),
-        [(FD_CUSTOMSCAN_CUSTOM_PLANS, u64_p(value.as_ptr())), (FD_CUSTOMSCAN_METHODS, u64_p(extra.as_ptr()))],
-    )
-}
-pub(crate) fn scan_flags(node: NodeOpt<'_>, value: u64, extra: u64) {
-    fields(
-        node.as_ptr(),
-        [(FD_SCAN_SCANRELID, 0), (FD_CUSTOMSCAN_FLAGS, value), (FD_PLAN_PARALLEL_SAFE, u64::from(extra != 0))],
-    )
-}
-pub(crate) fn scan_exprs(node: NodeOpt<'_>, value: NodeOpt<'_>) {
-    field(node.as_ptr(), FD_CUSTOMSCAN_CUSTOM_EXPRS, u64_p(value.as_ptr()))
+
+impl<'p> ScanPlan<'p> {
+    pub(crate) fn new(
+        plan: sift_pg_base::pg::planning::Planning<'p>,
+        flags: u64,
+        parallel_safe: bool,
+    ) -> Result<Self, sift_host::SiftError> {
+        use sift_pg_base::pg::McxtOps;
+        let node = plan.memory().switch(|| crate::plan::host::pg::make_or_copy(22, core::ptr::null_mut()))?;
+        let scan = unsafe { plan.required(node.cast())? };
+        fields(
+            node,
+            [(FD_SCAN_SCANRELID, 0), (FD_CUSTOMSCAN_FLAGS, flags), (FD_PLAN_PARALLEL_SAFE, u64::from(parallel_safe))],
+        );
+        Ok(Self { plan, scan })
+    }
+    pub(crate) fn output(&mut self, targets: PgListRef<'p, sys::TargetEntry>, quals: Nodes<'p>) {
+        let scan = self.scan.as_ptr().cast();
+        fd_set_ptr(scan, FD_PLAN_TARGETLIST, targets.as_ptr());
+        fd_set_ptr(scan, FD_PLAN_QUAL, quals.as_ptr());
+    }
+    pub(crate) fn data(
+        &mut self,
+        targets: PgListRef<'p, sys::TargetEntry>,
+        private: Nodes<'_>,
+        expressions: Nodes<'_>,
+    ) -> Result<(), sift_host::SiftError> {
+        let copy = |nodes: Nodes<'_>| nodes.node().map(|list| self.plan.copy(list)).transpose();
+        let private = copy(private)?;
+        let expressions = copy(expressions)?;
+        let scan = self.scan.as_ptr().cast();
+        fd_set_ptr(scan, FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, targets.as_ptr());
+        fd_set_ptr(scan, FD_CUSTOMSCAN_CUSTOM_PRIVATE, private.as_ptr());
+        fd_set_ptr(scan, FD_CUSTOMSCAN_CUSTOM_EXPRS, expressions.as_ptr());
+        Ok(())
+    }
+    pub(crate) fn finish(
+        self,
+        children: PgListRef<'p, sys::Plan>,
+        methods: PgRef<'p, sys::CustomScanMethods>,
+    ) -> PgRef<'p, sys::CustomScan> {
+        let scan = self.scan.as_ptr().cast();
+        fd_set_ptr(scan, FD_CUSTOMSCAN_CUSTOM_PLANS, children.as_ptr());
+        fd_set_ptr(scan, FD_CUSTOMSCAN_METHODS, methods.as_ptr());
+        self.scan
+    }
 }
 pub(crate) fn custom_path<'a>(
     node: PgRef<'a, sys::CustomPath>,

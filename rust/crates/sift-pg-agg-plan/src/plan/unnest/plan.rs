@@ -391,7 +391,7 @@ pub(crate) unsafe fn unnest_filter_as_case_impl(
         let otherwise = make_null_const(FLOAT8OID, -1, 0)?;
         let case_expr = make_case(an.ptrs[1].cast(), expr.cast(), otherwise, FLOAT8OID)?;
         let plain = pg_copy(a.as_ptr().cast())?;
-        set_aggregate_filter(plain, ptr::null_mut(), case_expr);
+        set_aggregate_filter(sift_pg_base::pg::planner::live(plain)?, ptr::null_mut(), case_expr);
         Ok(plain.cast())
     }
 }

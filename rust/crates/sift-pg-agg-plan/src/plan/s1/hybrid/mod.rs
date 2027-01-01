@@ -12,10 +12,12 @@ use crate::hooks::{
 };
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_ptr, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::par::coord::sift_agg_par_count_distinct;
 use crate::plan::pb::exports::card::sift_agg_index_prune;
@@ -97,7 +99,7 @@ pub fn const_isnull(a2: *mut PgNode) -> Result<u64, SiftError> {
             Ok(out[0])
         };
     }
-    if node_tags(a2, false).1 == 7 && read::const_isnull(a2) != 0 {
+    if node_tags(a2, false).1 == 7 && read::const_isnull(planner_node(&a2)) != 0 {
         return {
             out[0] = 0;
             Ok(out[0])
@@ -120,7 +122,7 @@ pub fn mutable(a2: NodeOpt<'_>, a3: u64) -> Result<u64, SiftError> {
     Ok(out[0])
 }
 pub fn rte_relid(a0: *mut PgNode, a1: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let rid = read::rte_relid(a0);
+    let rid = read::rte_relid(planner_node(&a0));
     let ops = if crate::plan::host::inlines::sift_relid_is_sift_table(rid)? {
         store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>()
     } else {
@@ -222,10 +224,10 @@ pub fn add_scan_path(
             PgListRef::from_raw(ptr::null()),
         )
     }?;
-    let cp = candidate.as_ptr().cast::<PgNode>();
+    let cp = candidate.path().as_ptr().cast::<PgNode>();
     fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
     if (sub & 4) != 0 {
-        let rw = read::path_rows(cp);
+        let rw = read::path_rows(planner_node(&cp));
         unsafe {
             sift_hybrid_par_add_partial(
                 PgRef::from_raw((a0).cast()),
@@ -237,7 +239,8 @@ pub fn add_scan_path(
             )
         }?;
     }
-    candidate.publish()
+    let mut lists = RelationPaths::new(candidate.owner());
+    candidate.publish(&mut lists)
 }
 pub fn compile_grouped_aggregate(
     a0: *mut PgNode,

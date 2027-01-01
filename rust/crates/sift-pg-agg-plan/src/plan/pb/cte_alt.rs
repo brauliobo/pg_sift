@@ -11,6 +11,7 @@ use super::{
     typed,
 };
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -404,8 +405,8 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
     }
     let extra = backend::cte_gsets::cte_dependencies::store_cost(trial.stmt, lw)?;
     let order_ok = alternative_order_ok(lw, plain, &trial)?;
-    let tpsi = query::tail::pstmt_info(trial.stmt.as_ptr());
-    let bpsi = query::tail::pstmt_info(best.as_ptr());
+    let tpsi = query::tail::pstmt_info(planner_node(&trial.stmt.as_ptr().cast()));
+    let bpsi = query::tail::pstmt_info(planner_node(&best.as_ptr().cast()));
     let pd = backend::sift_range::compare_paths(tpsi.plan, bpsi.plan)?;
     if cte_lateral_beats(
         order_ok,

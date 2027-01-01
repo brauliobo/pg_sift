@@ -3,6 +3,7 @@ use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{backend, opt_abi, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::host::pg;
 use core::ffi::CStr;
 use core::ptr;
@@ -68,11 +69,11 @@ pub fn stmt_total_cost(stmt: NodeOpt<'_>) -> f64 {
     let Some(stmt) = stmt else {
         return 0.0;
     };
-    let psi = query::tail::pstmt_info(stmt.as_ptr().cast_const());
+    let psi = query::tail::pstmt_info(planner_node(&stmt.as_ptr().cast_const().cast_mut()));
     if psi.plan.is_null() {
         return 0.0;
     }
-    let pi = query::tail::plan_info(psi.plan.cast_const());
+    let pi = query::tail::plan_info(planner_node(&psi.plan.cast_const().cast_mut()));
     pi.total
 }
 pub fn trial_reset_arms(t: &mut CteTrial<'_>, scan_cost: f64, normal_cost: f64) -> Result<(), SiftError> {
@@ -303,7 +304,7 @@ pub(super) fn resolve_values_rtes_rs<'a>(
                 let c = copy_node(Some(q))?;
                 let ex = pg::ast_ands_explicit(jq.as_ptr())?;
                 if let Some(cjt) = c.and_then(|c| c.jointree()) {
-                    query::node_fields::set_quals(cjt.as_ptr().cast(), ex);
+                    query::node_fields::set_quals(crate::pg::required_node(&cjt.as_ptr().cast())?, ex);
                 }
                 copy = c;
             }

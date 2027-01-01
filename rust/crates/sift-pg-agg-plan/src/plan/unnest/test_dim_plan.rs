@@ -283,13 +283,13 @@ unsafe fn run_res_mutator(mut n: *mut PgNode, c: &mut TestResCtx<'_>) -> Result<
             let pres: *mut PgNode = present.map_or(ptr::null_mut(), |(var, _)| var);
             if !pres.is_null() {
                 let nt = pg_copy(n.cast())?;
-                set_null_test_arg(nt, pres);
+                set_null_test_arg(sift_pg_base::pg::planner::live(nt)?, pres);
                 return run_res_mutator(nt, c);
             }
         }
         if ni.tag == TAG_VAR {
             let v = pg_copy(n.cast())?;
-            clear_var_nulling(v);
+            clear_var_nulling(sift_pg_base::pg::planner::live(v)?);
             n = v.cast();
         }
         let i = res_col(c, PgRef::from_raw(n))?;

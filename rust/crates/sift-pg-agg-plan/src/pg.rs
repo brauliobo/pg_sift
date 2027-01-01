@@ -49,3 +49,23 @@ pub(crate) fn tagged(r: NodeOpt<'_>) -> Option<borrow::PgRef<'_, sift_pg_sys::pg
 pub(crate) unsafe fn borrow_node<'pg, T>(ptr: *mut T) -> NodeOpt<'pg> {
     unsafe { borrow::PgRef::from_raw(ptr.cast()) }
 }
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn planner_node<T: nodes::PgNodeType>(node: &*mut sift_abi::PgNode) -> Option<borrow::PgRef<'_, T>> {
+    tagged(unsafe { borrow::PgRef::from_raw(*node) }).and_then(borrow::PgRef::cast)
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn required_node<T: nodes::PgNodeType>(
+    node: &*mut sift_abi::PgNode,
+) -> Result<borrow::PgRef<'_, T>, sift_host::SiftError> {
+    planner_node(node).ok_or_else(|| sift_host::SiftError::invariant("unexpected planner node type"))
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn planner_operator(node: &*mut sift_abi::PgNode) -> Option<borrow::PgRef<'_, sift_pg_sys::pg::OpExpr>> {
+    planner_node::<sift_pg_sys::pg::Node>(node)?.operator().map(|(_, op)| op)
+}

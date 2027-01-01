@@ -1,6 +1,7 @@
 use super::*;
 use crate::hooks;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
@@ -29,15 +30,16 @@ pub(crate) fn table_entry(table: PgListRef<'_, Node>, index: u64) -> Entry<'_> {
     table.get(index.checked_sub(1)? as usize)?.cast()
 }
 pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
+    let node = planner_node(&a);
     let p = a;
     let (code, sub, scan) = jpg_path_tag_and_sub(p);
-    let pi = crate::plan::join::pg::u64_p(read::path_param(a));
-    let par = crate::plan::join::pg::u64_p(read::path_parent(a));
-    let ps = read::path_safe(a);
-    let pa = read::path_aware(a);
-    let pk = crate::plan::join::pg::u64_p(read::path_keys(a));
-    let ptype = read::path_type(a);
-    let rok = if par != 0 { read::relopt_reloptkind(crate::pg::node_ptr(par)) } else { 99 };
+    let pi = crate::plan::join::pg::u64_p(read::path_param(node));
+    let par = crate::plan::join::pg::u64_p(read::path_parent(node));
+    let ps = read::path_safe(node);
+    let pa = read::path_aware(node);
+    let pk = crate::plan::join::pg::u64_p(read::path_keys(node));
+    let ptype = read::path_type(node);
+    let rok = if par != 0 { read::relopt_reloptkind(planner_node(&crate::pg::node_ptr(par))) } else { 99 };
     let g6 = snapshot::immutable_tags();
     let is_upper = par != 0 && (rok == 4 || rok == 5); // RELOPT_UPPER_REL / OTHER_UPPER_REL
     Ok([
@@ -129,9 +131,9 @@ pub(crate) fn join_custom_path<'a>(
     )?
     .parallelism(parallel, safe, workers);
     if disabled >= 0 {
-        pg::set_disabled(path.as_ptr().cast(), i64::from(disabled))?;
+        pg::set_disabled(path.path().as_ptr().cast(), i64::from(disabled))?;
     }
-    summary::force_price(path.as_ptr().cast())?;
+    summary::force_price(path.path().as_ptr().cast())?;
     Ok(path)
 }
 pub fn custom_scan_plan(
@@ -208,7 +210,7 @@ pub fn packed_bytes(a: u64) -> Result<(u64, u64), SiftError> {
 }
 /// Ends the loop of the instrumentation of `ps` and reads its tuples, filtered rows and loops, if it has one.
 pub fn instrumentation_totals(ps: PgRef<'_, Node>) -> Result<Option<[f64; 4]>, SiftError> {
-    let instrument = crate::plan::host::join::structs::tail::state_exprs(ps.as_ptr().cast(), 0)?[3];
+    let instrument = crate::plan::host::join::structs::tail::state_exprs(planner_node(&ps.as_ptr().cast()), 0)?[3];
     if instrument.is_null() {
         return Ok(None);
     }

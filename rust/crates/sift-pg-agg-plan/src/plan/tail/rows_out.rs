@@ -49,7 +49,7 @@ use crate::plan::star::columns;
 fn window_aggref<'pg>(wf: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let a = crate::plan::host::pg::make_or_copy(20, ptr::null_mut())?;
     let w0 = nodes::window_function(wf);
-    let w1 = nodes::window_collation(crate::pg::node_ptr(wf));
+    let w1 = nodes::window_collation(crate::pg::planner_node(&crate::pg::node_ptr(wf)));
     let (mut args, mut argtypes) = (ptr::null_mut::<PgNode>(), 0u64);
     for (i, arg) in list_ptrs(crate::pg::u64_const::<PgNode>(w0[2])).enumerate() {
         args = (lappend(
@@ -59,13 +59,14 @@ fn window_aggref<'pg>(wf: u64) -> Result<NodeOpt<'pg>, SiftError> {
         .cast();
         argtypes = lappend_oid(argtypes, expr_type_mod_coll(arg)?.0)?;
     }
-    set::agg_function(a, w0[0] & 0xFFFF_FFFF, w0[0] >> 32);
-    set::agg_collations(a, w1[0], w1[1]);
-    set::agg_transition(a, 0, (w0[1] >> 33) & 1);
-    set::agg_filter(a, w0[3]);
-    set::agg_args(a, args.cast());
-    set::agg_types(a, argtypes, 0);
-    set::agg_location(a, 0, w1[2]);
+    let agg = crate::pg::required_node(&a)?;
+    set::agg_function(agg, w0[0] & 0xFFFF_FFFF, w0[0] >> 32);
+    set::agg_collations(agg, w1[0], w1[1]);
+    set::agg_transition(agg, 0, (w0[1] >> 33) & 1);
+    set::agg_filter(agg, w0[3]);
+    set::agg_args(agg, args.cast());
+    set::agg_types(agg, argtypes, 0);
+    set::agg_location(agg, 0, w1[2]);
     Ok(unsafe { borrow_node(a) })
 }
 
@@ -90,7 +91,7 @@ fn push_col_key(ap: &mut CAggPlan, col: &CSiftAggCol, allow_insert: bool, entry:
 }
 
 fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, SiftError> {
-    let v0 = nodes::var(v.node());
+    let v0 = nodes::var(crate::pg::tagged(v).and_then(|node| node.cast()));
     let vatt = v0[1] as i64 as i16;
     let vno = v0[0] as u32;
     // SAFETY: the plan owns its optional extension and its dimension list is live.
@@ -327,9 +328,9 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
     let r0 = nodes::relation(ap.inputs().base);
     let relid = (r0[0] & 0xFFFF) as u32;
     let root = ap.root.cast::<c_void>();
-    let parse = read::planner_parse(root).cast::<c_void>();
-    let jt = read::query_jointree(parse);
-    for sj in list_ptrs(read::planner_joins(root).cast()) {
+    let parse = read::planner_parse(crate::pg::planner_node(&root.cast())).cast::<c_void>();
+    let jt = read::query_jointree(crate::pg::planner_node(&parse.cast()));
+    for sj in list_ptrs(read::planner_joins(crate::pg::planner_node(&root.cast())).cast()) {
         let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
         let sj_oj = s0[0] as u32;
         let sj_jt = s0[0] >> 32;
@@ -449,7 +450,7 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
         }
         10 => {
             let bj = copy_node(ap)?;
-            set::placeholder(bj, 0, b);
+            set::placeholder(crate::pg::required_node(&bj)?, 0, b);
             out[0] = crate::plan::join::pg::u64_p(bj);
         }
         _ => {}
@@ -468,14 +469,14 @@ fn has_phv_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 
 pub(crate) fn ph_below_join(n: *mut PgNode) -> bool {
-    !n.is_null() && tag_of(n) == TAG_PHV && bms_is_empty(nodes::placeholder(n)[2])
+    !n.is_null() && tag_of(n) == TAG_PHV && bms_is_empty(nodes::placeholder(crate::pg::planner_node(&n))[2])
 }
 
 pub(crate) fn below_join_strip_mut(n: *mut PgNode) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |xp| {
         if ph_below_join(xp) {
             return Ok(Some(crate::pg::node_ptr(below_join_strip_mut(crate::pg::node_ptr(
-                nodes::placeholder(xp)[0],
+                nodes::placeholder(crate::pg::planner_node(&xp))[0],
             ))?)));
         }
         Ok(None)
@@ -488,8 +489,8 @@ fn nonstrict_below_join_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if ph_below_join(n.node()) {
-        let pe = crate::pg::node_ptr(nodes::placeholder(n.node())[0]);
-        return Ok(!crate::ile::safety::node_null_on_null_impl(pe)?);
+        let pe = crate::pg::node_ptr(nodes::placeholder(crate::pg::tagged(n).and_then(|node| node.cast()))[0]);
+        return Ok(!crate::ile::safety::node_null_on_null_impl(crate::pg::planner_node(&pe))?);
     }
     super::any_expr_kid(n, &mut nonstrict_below_join_walk)
 }

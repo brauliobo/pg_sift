@@ -1,4 +1,5 @@
 use crate::ile::{keys_src, safety};
+use crate::pg::{planner_node, required_node};
 use crate::plan::bridge::pt::*;
 use crate::plan::cte::tree;
 use crate::plan::host::client::bitmap;
@@ -27,7 +28,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         }
         if b == 2 || b == 3 {
             while !n.is_null() && tag_of(n) == TAG_RELABEL {
-                let rl = nodes::relabel(n);
+                let rl = nodes::relabel(planner_node(&n));
                 let arg = crate::pg::node_ptr(rl[0]);
                 if b == 2 {
                     let (at, atm, _) = expr_type_mod_coll(arg)?;
@@ -83,16 +84,17 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn build_booltest(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok({
             let bt = pg::make_or_copy(10, ptr::null_mut())?;
-            set::boolean_arg(bt, b);
-            set::boolean_test(bt, a);
+            set::boolean_arg(required_node(&bt)?, b);
+            set::boolean_test(required_node(&bt)?, a);
             u64_p(bt)
         })
     }
     fn build_coalesce_zero(&self, a: u64) -> Result<u64, Self::Error> {
         Ok({
             let ce = pg::make_or_copy(13, ptr::null_mut())?;
-            set::coalesce_type(ce, u64::from(INT8OID), 0);
-            set::coalesce_args(ce, list_make2(a, make_int8_const(0)?)?);
+            let node = required_node(&ce)?;
+            set::coalesce_type(node, u64::from(INT8OID), 0);
+            set::coalesce_args(node, list_make2(a, make_int8_const(0)?)?);
             u64_p(ce)
         })
     }
@@ -135,8 +137,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                let a0 = nodes::aggregate(crate::pg::node_ptr(a));
-                let a1 = nodes::aggregate_options(crate::pg::node_ptr(a));
+                let a0 = nodes::aggregate(planner_node(&crate::pg::node_ptr(a)));
+                let a1 = nodes::aggregate_options(planner_node(&crate::pg::node_ptr(a)));
                 let lvl = a1[3] as u16 as u32;
                 let kind = ((a1[3] >> 32) & 0xFF) as u8;
                 if pt_is_plain_count_agg(lvl, kind, a0[0] as u32, (a0[0] >> 32) as u32) {
@@ -157,8 +159,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                let ka = nodes::constant(crate::pg::node_ptr(a));
-                let kb = nodes::constant(crate::pg::node_ptr(b));
+                let ka = nodes::constant(planner_node(&crate::pg::node_ptr(a)));
+                let kb = nodes::constant(planner_node(&crate::pg::node_ptr(b)));
                 let byval = ((ka[2] >> 33) & 1) != 0;
                 let len = ((ka[2] >> 40) & 0xFFFF) as u16 as i16 as i64 as u64;
                 out[0] = catalog::datum_equal(ka[3], kb[3], u64::from(byval), len)?;
@@ -362,7 +364,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn read_join(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
-            let j = nodes::join(crate::pg::node_ptr(a));
+            let j = nodes::join(planner_node(&crate::pg::node_ptr(a)));
             [j[0] & 0xFFFF_FFFF, j[1], j[2], j[3]]
         })
     }
@@ -374,25 +376,29 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn set_agg_args(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok(if c == 1 {
-            set::agg_numbers(crate::pg::node_ptr(a), (-1i64) as u64, (-1i64) as u64);
+            set::agg_numbers(required_node(&crate::pg::node_ptr(a).cast())?, (-1i64) as u64, (-1i64) as u64);
         } else {
-            set::agg_args(crate::pg::node_ptr(a), make_arg_list(b)?);
+            set::agg_args(required_node(&crate::pg::node_ptr(a).cast())?, make_arg_list(b)?);
         })
     }
     fn set_join_quals(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok(if c == 1 { set::from_quals(crate::pg::node_ptr(a), b) } else { set::join_quals(crate::pg::node_ptr(a), b) })
+        Ok(if c == 1 {
+            set::from_quals(required_node(&crate::pg::node_ptr(a))?, b)
+        } else {
+            set::join_quals(required_node(&crate::pg::node_ptr(a))?, b)
+        })
     }
     fn set_q_flags(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok(if b == 2 {
-            set::has_aggs(crate::pg::node_ptr(a), c);
+            set::has_aggs(required_node(&crate::pg::node_ptr(a))?, c);
         } else if b == 4 {
-            set::has_sublinks(crate::pg::node_ptr(a), c);
+            set::has_sublinks(required_node(&crate::pg::node_ptr(a))?, c);
         })
     }
     fn set_sl_fields(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok(if (b >> 32) == 1 {
             set::sublink_type(a, if (b & 0xFF) == 2 { 2 } else { 0 });
-            let sub = read::sublink_select(crate::pg::node_ptr(a));
+            let sub = read::sublink_select(planner_node(&crate::pg::node_ptr(a)));
             set::sublink_body(a, sub.cast(), c);
         } else if b <= 5 {
             if b == 0 || b == 2 {
@@ -407,13 +413,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let t = tag_of(crate::pg::node_ptr(a));
             if t == TAG_TARGET_ENTRY {
-                set::target_expr(crate::pg::node_ptr(a), b);
+                set::target_expr(required_node(&crate::pg::node_ptr(a))?, b);
             } else if t == TAG_BOOL_TEST {
-                set::boolean_arg(crate::pg::node_ptr(a), b);
+                set::boolean_arg(required_node(&crate::pg::node_ptr(a))?, b);
             } else if t == TAG_CASE_EXPR {
-                set::case_results(crate::pg::node_ptr(a), b, c);
+                set::case_results(required_node(&crate::pg::node_ptr(a).cast())?, b, c);
             } else if t == TAG_CASE_WHEN {
-                set::when_results(crate::pg::node_ptr(a), b, c);
+                set::when_results(required_node(&crate::pg::node_ptr(a).cast())?, b, c);
             }
         })
     }
@@ -664,76 +670,76 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(crate::plan::host::client::list_oid(u2p(a), b as i64))
     }
     fn read_aggref(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::aggregate(crate::pg::node_ptr(a)))
+        Ok(nodes::aggregate(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_aggref2(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::aggregate_options(crate::pg::node_ptr(a)))
+        Ok(nodes::aggregate_options(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_args(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::arguments(crate::pg::node_ptr(a)))
+        Ok(nodes::arguments(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_bool(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::boolean(crate::pg::node_ptr(a)))
+        Ok(nodes::boolean(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_booltest(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::boolean_test(crate::pg::node_ptr(a)))
+        Ok(nodes::boolean_test(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_case(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::case_expr(crate::pg::node_ptr(a)))
+        Ok(nodes::case_expr(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_casewhen(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::case_when(crate::pg::node_ptr(a)))
+        Ok(nodes::case_when(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_const(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::constant(crate::pg::node_ptr(a)))
+        Ok(nodes::constant(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_cte(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::cte(a))
     }
     fn read_dist_saop(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::comparison(crate::pg::node_ptr(a)))
+        Ok(nodes::comparison(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_from(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::from(crate::pg::node_ptr(a)))
+        Ok(nodes::from(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_func(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::function(crate::pg::node_ptr(a)))
+        Ok(nodes::function(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_interval(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::interval(crate::pg::node_ptr(a)))
     }
     fn read_nulltest(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::null_test(crate::pg::node_ptr(a)))
+        Ok(nodes::null_test(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_op(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::operator(crate::pg::node_ptr(a)))
+        Ok(nodes::operator(crate::pg::planner_operator(&crate::pg::node_ptr(a))))
     }
     fn read_op_flags(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok([read::op_retset(crate::pg::node_ptr(a)), 0, 0, 0])
     }
     fn read_param(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::parameter(crate::pg::node_ptr(a)))
+        Ok(nodes::parameter(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_phv(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::placeholder(crate::pg::node_ptr(a)))
+        Ok(nodes::placeholder(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_relabel(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::relabel(crate::pg::node_ptr(a)))
+        Ok(nodes::relabel(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_rowcmp(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::row_compare(crate::pg::node_ptr(a)))
+        Ok(nodes::row_compare(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_rowcmp_coll(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::row_collations(crate::pg::node_ptr(a)))
+        Ok(nodes::row_collations(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_rtref(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok([read::range_index(crate::pg::node_ptr(a)), 0, 0, 0])
+        Ok([read::range_index(planner_node(&crate::pg::node_ptr(a))), 0, 0, 0])
     }
     fn read_setop(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::set_operation(crate::pg::node_ptr(a)))
+        Ok(nodes::set_operation(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_setop2(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::set_columns(crate::pg::node_ptr(a)))
+        Ok(nodes::set_columns(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_sgc(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::sort_group(a))
@@ -742,10 +748,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(nodes::special_join(a))
     }
     fn read_sublink(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::sublink(crate::pg::node_ptr(a)))
+        Ok(nodes::sublink(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_subplan(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::subplan(crate::pg::node_ptr(a)))
+        Ok(nodes::subplan(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_subplan_test(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok([nodes::subplan_inputs(a)[0], 0, 0, 0])
@@ -754,58 +760,58 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(nodes::target_entry(a))
     }
     fn read_var(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::var(crate::pg::node_ptr(a)))
+        Ok(nodes::var(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_var2(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::var_source(crate::pg::node_ptr(a)))
+        Ok(nodes::var_source(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_window_clause(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::window_clause(a))
     }
     fn read_window_offsets(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::window_offsets(crate::pg::node_ptr(a)))
+        Ok(nodes::window_offsets(planner_node(&crate::pg::node_ptr(a))))
     }
     fn read_winfunc(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::window_function(a))
     }
     fn set_agg_filter(&self, a: u64, b: u64, _c: u64) -> Result<(), Self::Error> {
-        Ok(set::agg_filter(crate::pg::node_ptr(a), b))
+        Ok(set::agg_filter(required_node(&crate::pg::node_ptr(a))?, b))
     }
     fn set_cte_query(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::cte_query(crate::pg::node_ptr(a), b))
+        Ok(set::cte_query(required_node(&crate::pg::node_ptr(a))?, b))
     }
     fn set_join_larg(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok(set::join_args(crate::pg::node_ptr(a), b, c))
+        Ok(set::join_args(required_node(&crate::pg::node_ptr(a).cast())?, b, c))
     }
     fn set_op_args(&self, a: u64, b: u64) -> Result<(), Self::Error> {
         Ok(set::operator_args(a, crate::pg::node_ptr(b), 0))
     }
     fn set_phv_clear_nulling(&self, a: u64) -> Result<(), Self::Error> {
-        Ok(set::placeholder(crate::pg::node_ptr(a), 0, 0))
+        Ok(set::placeholder(required_node(&crate::pg::node_ptr(a).cast())?, 0, 0))
     }
     fn set_q_fromlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::from_list(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
+        Ok(set::from_list(required_node(&crate::pg::node_ptr(a).cast())?, crate::pg::node_ptr(b)))
     }
     fn set_q_having(&self, a: u64, b: u64) -> Result<(), Self::Error> {
         Ok(set::having(a, b))
     }
     fn set_q_quals(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::query_quals(crate::pg::node_ptr(a), b))
+        Ok(set::query_quals(required_node(&crate::pg::node_ptr(a).cast())?, b))
     }
     fn set_q_rtable(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::rtable(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
+        Ok(set::rtable(required_node(&crate::pg::node_ptr(a))?, crate::pg::node_ptr(b)))
     }
     fn set_q_setop(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::set_operations(crate::pg::node_ptr(a), b))
+        Ok(set::set_operations(required_node(&crate::pg::node_ptr(a))?, b))
     }
     fn set_q_tlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::target_list(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
+        Ok(set::target_list(required_node(&crate::pg::node_ptr(a))?, crate::pg::node_ptr(b)))
     }
     fn set_rte_groupexprs(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::group_exprs(unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(a))? }, b))
+        Ok(set::group_exprs(required_node(&crate::pg::node_ptr(a).cast())?, b))
     }
     fn set_rte_subq(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::subquery(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
+        Ok(set::subquery(required_node(&crate::pg::node_ptr(a))?, crate::pg::node_ptr(b)))
     }
     fn set_var_no_att(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok(set::var_source(a, b, c))

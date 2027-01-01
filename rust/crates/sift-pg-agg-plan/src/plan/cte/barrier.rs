@@ -48,8 +48,8 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         let op_fl = cte::operator_flags(u64::from(opno), u64::from(t0))?;
         let u0_const = node_tags(u0.cast()).1 == NK_CONST;
         let u1_const = node_tags(u1.cast()).1 == NK_CONST;
-        let u0_null = u0_const && read::const_isnull(u0.node()) != 0;
-        let u1_null = u1_const && read::const_isnull(u1.node()) != 0;
+        let u0_null = u0_const && read::const_isnull(crate::pg::tagged(u0).and_then(|node| node.cast())) != 0;
+        let u1_null = u1_const && read::const_isnull(crate::pg::tagged(u1).and_then(|node| node.cast())) != 0;
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) = (false, false, false);
         if u1_const && !u1_null && is_sa {
             let ci = pg::constant_value(u1.cast(), 2)?;

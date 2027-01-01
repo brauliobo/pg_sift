@@ -113,7 +113,7 @@ pub(crate) fn planner_global(node: Option<PgRef<'_, PlannerInfo>>) -> [u64; 4] {
 
 pub(crate) fn relation(node: Option<PgRef<'_, RelOptInfo>>) -> [u64; 4] {
     let Some(n) = node else { return [0; 4] };
-    let flags = inspect::rel_flags(n.as_ptr().cast());
+    let flags = inspect::rel_flags(n);
     let id = u64::from(n.relid())
         | (u64::from(n.reloptkind().0) << 16)
         | (u64::from(n.rtekind().0) << 24)

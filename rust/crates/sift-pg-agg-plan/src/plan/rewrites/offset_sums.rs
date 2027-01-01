@@ -148,25 +148,41 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         let (agg, x) = (agg.node(), x.node());
         let sum = crate::pg::node_ptr(copy_object(agg)?);
         let cnt = crate::pg::node_ptr(copy_object(agg)?);
-        set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
-        set::agg_types(sum, list_make1_oid(INT2OID)?, nodes::aggregate_options(sum)[1]);
-        set::agg_args(sum, make_arg_list(copy_object(x)?)?);
-        set::agg_numbers(sum, (-1i64) as u64, (-1i64) as u64);
-        set::agg_function(cnt, u64::from(F_COUNT_ANY), u64::from(INT8OID));
-        set::agg_transition(cnt, u64::from(INT8OID), 0);
-        set::agg_types(cnt, list_make1_oid(INT2OID)?, nodes::aggregate_options(cnt)[1]);
-        set::agg_args(cnt, make_arg_list(copy_object(x)?)?);
-        set::agg_numbers(cnt, (-1i64) as u64, (-1i64) as u64);
+        set::agg_function(
+            crate::pg::required_node(&sum)?,
+            u64::from(F_SUM_INT2),
+            nodes::aggregate(crate::pg::planner_node(&sum))[0] >> 32,
+        );
+        set::agg_types(
+            crate::pg::required_node(&sum)?,
+            list_make1_oid(INT2OID)?,
+            nodes::aggregate_options(crate::pg::planner_node(&sum))[1],
+        );
+        let agg = crate::pg::required_node(&sum)?;
+        set::agg_args(agg, make_arg_list(copy_object(x)?)?);
+        set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
+        let agg = crate::pg::required_node(&cnt)?;
+        set::agg_function(agg, u64::from(F_COUNT_ANY), u64::from(INT8OID));
+        set::agg_transition(agg, u64::from(INT8OID), 0);
+        set::agg_types(
+            crate::pg::required_node(&cnt)?,
+            list_make1_oid(INT2OID)?,
+            nodes::aggregate_options(crate::pg::planner_node(&cnt))[1],
+        );
+        let agg = crate::pg::required_node(&cnt)?;
+        set::agg_args(agg, make_arg_list(copy_object(x)?)?);
+        set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
         let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
         let cx = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
         let eq0 = int8_op(b"=\0", copy_object(cnt)?, make_int8_const(0)?, BOOLOID)?;
-        set::when_results(w, eq0, make_null_const(INT8OID, -1, 0)?);
-        set::when_location(w, (-1i64) as u64);
+        set::when_results(crate::pg::required_node(&w)?, eq0, make_null_const(INT8OID, -1, 0)?);
+        set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
         let mul = int8_op(b"*\0", make_int8_const(delta)?, cnt as usize as u64, INT8OID)?;
         let add = int8_op(b"+\0", sum as usize as u64, mul, INT8OID)?;
-        set::case_type(cx, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
-        set::case_args(cx, list_make1(w)?);
-        set::case_results(cx, 0, add);
+        let node = crate::pg::required_node(&cx)?;
+        set::case_type(node, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
+        set::case_args(node, list_make1(w)?);
+        set::case_results(node, 0, add);
         Ok(returned(cx.cast()))
     }
 
@@ -284,7 +300,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         let old_no = crate::plan::host::client::read::var_no(copy);
         set::var_source(copy as u64, old_no, i64::from(att) as u64);
         let (typid, typmod, collation) = catalog::attribute_layout(u64::from(table), i64::from(att) as u64)?;
-        set::var_type(copy, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
+        set::var_type(crate::pg::required_node(&copy)?, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
         Ok(returned(copy))
     }
 
@@ -330,7 +346,8 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
         col_to_rs(column)
     }
     fn text_bytes(&self, node: NodeOpt<'pg>) -> Result<Vec<u8>, SiftError> {
-        let (data, len) = catalog::packed_bytes(nodes::constant(node.node())[3])?;
+        let (data, len) =
+            catalog::packed_bytes(nodes::constant(crate::pg::tagged(node).and_then(|node| node.cast()))[3])?;
         // SAFETY: the packed text has `len` readable bytes.
         Ok(unsafe { crate::guard::opt_slice(crate::plan::bridge::rewrite::u2p::<u8>(data), len as usize) }.to_vec())
     }

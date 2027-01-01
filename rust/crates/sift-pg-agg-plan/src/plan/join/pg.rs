@@ -1,5 +1,6 @@
 use crate::guard::run_ffi;
 use crate::pg::borrow_node;
+use crate::pg::planner_node;
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
@@ -86,8 +87,9 @@ where
 {
     let node = node_r.as_ptr().cast::<PgNode>();
     unsafe {
-        let ecxt = u64_p(join_host::structs::tail::plan_state(node)?.3);
-        let ps1 = join_host::structs::tail::state_exprs(node, 0)?;
+        let ecxt =
+            u64_p(join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.3);
+        let ps1 = join_host::structs::tail::state_exprs(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()), 0)?;
         batch_pipe::sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < sift_abi::agg::SIFT_VEC_LEN {
             let slot = next_slot(ecxt)?;
@@ -179,11 +181,11 @@ pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     Ok(s)
 }
 pub fn pg_expr_type_mod_coll(n: *mut PgNode) -> Result<(u32, i32, u32), SiftError> {
-    let o = join_host::structs::expression_type(n)?;
+    let o = join_host::structs::expression_type(planner_node(&n))?;
     Ok((o[0] as u32, o[1] as i64 as i32, o[2] as u32))
 }
 pub fn pg_var_info(v: *const PgNode) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftError> {
-    let o = join_host::structs::variable(v.cast_mut())?;
+    let o = join_host::structs::variable(planner_node(&v.cast_mut()))?;
     Ok((
         o[0] as u32,
         (o[0] >> 32) as i32 as i16,
@@ -413,7 +415,7 @@ pub fn pg_equal(a: *const PgNode, b: *const PgNode) -> Result<bool, SiftError> {
     Ok(join_host::equal(a.cast_mut(), b.cast_mut())? != 0)
 }
 pub fn pg_expr_type(n: *const PgNode) -> Result<u32, SiftError> {
-    Ok(join_host::structs::expression_type(n.cast_mut())?[0] as u32)
+    Ok(join_host::structs::expression_type(planner_node(&n.cast_mut()))?[0] as u32)
 }
 pub fn pg_pull_varnos(root: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftError> {
     join_host::variables(root, n, 0).map(|v| v[0])

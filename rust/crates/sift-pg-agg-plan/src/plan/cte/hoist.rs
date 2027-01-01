@@ -52,7 +52,7 @@ fn outer_ref_walk<'pg>(
             return Ok(WalkCtrl::Stop);
         }
         if k == NK_RTE {
-            if owner.is_some() && read::rte_kind(n) == PG_RTE_CTE {
+            if owner.is_some() && read::rte_kind(crate::pg::planner_node(&n)) == PG_RTE_CTE {
                 let ok = run_hoistable_cte_ref(host, Some(current), owner, target, d)?;
                 return Ok(if ok { WalkCtrl::Skip } else { WalkCtrl::Stop });
             }
@@ -70,7 +70,7 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
     if fd_get(rte, FD_RTE_SEC_QUALS) != 0 {
         return Ok(());
     }
-    let rk = read::rte_kind(rte);
+    let rk = read::rte_kind(crate::pg::planner_node(&rte));
     if rk == PG_RTE_SUBQUERY {
         let sub = fd_ptr(rte, FD_RTE_SUBQUERY);
         if !sub.is_null() && fd_ptr(sub, FD_Q_LIMIT_OFF).is_null() && fd_ptr(sub, FD_Q_LIMIT_CNT).is_null() {
@@ -143,7 +143,7 @@ pub fn hit_deferred_fences_rs(stmt: Option<PgRef<'_, PgNode>>, n_fences: i32) ->
                 let fe = super::leaf::child(functions.get(0), FD_RTF_EXPR).node();
                 if node_tags(fe).1 == NK_FUNC {
                     let loc = fd_get(fe, FD_FE_LOC) as i32;
-                    let is_js = is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?;
+                    let is_js = is_jsonb_srf_oid_rs(read::func_id(crate::pg::planner_node(&fe)) as u32)?;
                     let has_vp = expressions::has_vars(fns)? != 0 || checks::exec_param(fns)? != 0;
                     if let Some(idx) = deferred_fence_hit_index(loc, n_fences, is_js, has_vp) {
                         hits = p_bms_add(hits, idx)?;
@@ -259,7 +259,7 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
         let mut attno = 0i16;
         for entry in super::leaf::node_list(super::leaf::child(query, super::leaf::FD_Q_TLIST)).iter() {
             let tle = entry.node();
-            if read::tle_resjunk(tle) != 0 {
+            if read::tle_resjunk(crate::pg::planner_node(&tle)) != 0 {
                 continue;
             }
             attno += 1;
@@ -270,7 +270,7 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
                 // SAFETY: `rname` is a live NUL-terminated `TargetEntry.resname`.
                 cstr_string(unsafe { PgRef::from_raw(rname.cast()) })
             } else {
-                format!("c{}", read::tle_resno(tle) as i16)
+                format!("c{}", read::tle_resno(crate::pg::planner_node(&tle)) as i16)
             };
             let s_node = with_cstr(&cname, |s| expressions::make_string(s))?;
             cnames = expressions::append(cnames, s_node)?;
@@ -314,7 +314,8 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
     fn rtf_jsonb_funcexpr(&mut self, rtf: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, i32)>, SiftError> {
         let function = super::leaf::child(rtf, FD_RTF_EXPR);
         let fe = function.node();
-        if node_tags(fe.cast()).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)? {
+        if node_tags(fe.cast()).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(crate::pg::planner_node(&fe)) as u32)?
+        {
             return Ok(Some((function, fd_get(fe, FD_FE_LOC) as i32)));
         }
         Ok(None)

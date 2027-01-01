@@ -3,13 +3,16 @@ pub mod node_fields;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use crate::hooks::sift_cache_used_in_xact;
+use crate::pg::planner_node;
 use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, snapshot};
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::PgList;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_sys::pg as sys;
 const PB_AST_MAP: [u8; 67] = {
     let mut t = [0u8; 67];
     t[6] = 1;
@@ -241,22 +244,20 @@ pub struct PlannerInfo {
     pub query_level: i64,
 }
 #[inline]
-pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
-    if root.is_null() {
-        return PlannerInfo::default();
-    }
-    let rp = root.cast::<c_void>();
-    let parse = read::planner_parse(rp).cast();
-    let br = read::planner_baserels(rp);
-    let pgc = read::planner_groups(rp);
+pub fn planner_info(root: Option<PgRef<'_, sys::PlannerInfo>>) -> PlannerInfo {
+    let Some(root) = root else { return PlannerInfo::default() };
+    let rp = root.as_ptr().cast::<c_void>();
+    let parse = read::planner_parse(Some(root)).cast();
+    let br = read::planner_baserels(Some(root));
+    let pgc = read::planner_groups(Some(root));
     let rm = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_ROWMARKS);
-    let ec = read::planner_classes(rp).cast();
-    let pr = read::planner_parent(rp);
+    let ec = read::planner_classes(Some(root)).cast();
+    let pr = read::planner_parent(Some(root));
     let glob = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_GLOB);
-    let sras = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) } as i64;
+    let sras = i64::from(root.simple_rel_array_size());
     let ut = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
     let ql = fd_get(rp.cast_const().cast(), FD_PLANNERINFO_QUERY_LEVEL);
-    let ut_ex = read::target_exprs(ut);
+    let ut_ex = read::target_exprs(planner_node(&ut));
     let pmok = u64::from(!glob.is_null() && fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
     PlannerInfo {
         parse,
@@ -272,28 +273,12 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
     }
 }
 #[inline]
-pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut sift_abi::PgNode {
-    if root.is_null() || u0 == 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
-    unsafe {
-        let rtes = sift_pg_sys::pg_planner_rtes(root.cast());
-        let sz = sift_pg_sys::pg_planner_rel_count(root.cast()).max(0) as u64;
-        if !rtes.is_null() && u0 < sz { (*rtes.add(u0 as usize)).cast() } else { ptr::null_mut() }
-    }
+pub fn planner_rt(root: Option<PgRef<'_, sys::PlannerInfo>>, u0: u64) -> *mut sift_abi::PgNode {
+    root.filter(|r| !r.simple_rte_array().is_null() && u0 != 0).and_then(|r| r.rte(u0.try_into().ok()?)).as_ptr().cast()
 }
 #[inline]
-pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
-    if root.is_null() || i0 <= 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
-    unsafe {
-        let rels = sift_pg_sys::pg_planner_rels(root.cast());
-        let sz = i64::from(sift_pg_sys::pg_planner_rel_count(root.cast()).max(0));
-        if !rels.is_null() && i0 < sz { (*rels.add(i0 as usize)).cast() } else { ptr::null_mut() }
-    }
+pub fn planner_rel(root: Option<PgRef<'_, sys::PlannerInfo>>, i0: i64) -> *mut sift_abi::HostRelOptInfo {
+    root.filter(|_| i0 > 0).and_then(|r| r.rel(i0.try_into().ok()?)).as_ptr().cast()
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryInfo {
@@ -304,7 +289,7 @@ pub struct QueryInfo {
     pub limit_option: u64,
 }
 #[inline]
-pub fn query_info(p0: *mut sift_abi::PgNode) -> QueryInfo {
+pub fn query_info(p0: Option<PgRef<'_, sys::Query>>) -> QueryInfo {
     let rt = read::query_rtable(p0);
     let lc = read::query_limit_count(p0).cast();
     let ct = read::query_command_type(p0);
@@ -351,28 +336,28 @@ pub struct RelInfo {
     pub tuple_cost: f64,
 }
 #[inline]
-pub fn rel_info(p0: *const sift_abi::PgNode) -> RelInfo {
-    let a = p0.cast_mut();
-    let rt = read::relopt_reltarget(a);
+pub fn rel_info(relation: Option<PgRef<'_, sys::RelOptInfo>>) -> RelInfo {
+    let lists = relation.map(crate::plan::host::pg::RelationPaths::new);
+    let rt = read::relopt_reltarget(relation);
     RelInfo {
-        relids: read::relopt_relids(a).cast(),
+        relids: read::relopt_relids(relation).cast(),
         target: rt.cast(),
-        lateral_relids: read::relopt_lateral_relids(a).cast(),
-        paths: read::relopt_pathlist(a).cast(),
-        indexes: read::relopt_indexlist(a).cast(),
-        cheapest: read::relopt_cheapest_total_path(a).cast(),
-        partitions: read::relopt_scheme(a).cast(),
-        target_exprs: read::target_exprs(rt).cast(),
-        kind: read::relopt_reloptkind(a),
-        relid: read::relopt_relid(a),
-        parallel: read::relopt_parallel(a),
-        pages: read::relopt_pages(a),
-        tablespace: read::relopt_reltablespace(a),
-        tuples: f64::from_bits(read::relopt_tuples(a)),
-        rows: f64::from_bits(read::relopt_rows(a)),
-        all_visible: f64::from_bits(read::relopt_visible(a)),
-        startup_cost: f64::from_bits(read::relopt_startup(a)),
-        tuple_cost: f64::from_bits(read::relopt_per_tuple(a)),
+        lateral_relids: read::relopt_lateral_relids(relation).cast(),
+        paths: lists.as_ref().map_or(core::ptr::null_mut(), |lists| lists.paths().as_ptr().cast()),
+        indexes: read::relopt_indexlist(relation).cast(),
+        cheapest: read::relopt_cheapest_total_path(relation).cast(),
+        partitions: read::relopt_scheme(relation).cast(),
+        target_exprs: read::target_exprs(relation.and_then(|rel| rel.reltarget())).cast(),
+        kind: read::relopt_reloptkind(relation),
+        relid: read::relopt_relid(relation),
+        parallel: read::relopt_parallel(relation),
+        pages: read::relopt_pages(relation),
+        tablespace: read::relopt_reltablespace(relation),
+        tuples: f64::from_bits(read::relopt_tuples(relation)),
+        rows: f64::from_bits(read::relopt_rows(relation)),
+        all_visible: f64::from_bits(read::relopt_visible(relation)),
+        startup_cost: f64::from_bits(read::relopt_startup(relation)),
+        tuple_cost: f64::from_bits(read::relopt_per_tuple(relation)),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -390,7 +375,7 @@ pub struct RteInfo {
     pub levelsup: u64,
 }
 #[inline]
-pub fn rte_info(p0: *mut sift_abi::PgNode) -> RteInfo {
+pub fn rte_info(p0: Option<PgRef<'_, sys::RangeTblEntry>>) -> RteInfo {
     let ts = read::rte_tablesample(p0);
     let sq = read::rte_security_quals(p0).cast();
     let sub = read::rte_subquery(p0).cast();
@@ -429,7 +414,8 @@ pub struct RestrictInfo {
     pub selectivity: f64,
 }
 #[inline]
-pub fn restrict_info(p0: *const sift_abi::PgNode) -> RestrictInfo {
+pub fn restrict_info(p0: Option<PgRef<'_, sys::RestrictInfo>>) -> RestrictInfo {
+    let p0 = p0.as_ptr().cast::<sift_abi::PgNode>().cast_const();
     let cl = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE);
     let oc = fd_ptr(p0, FD_RESTRICTINFO_ORCLAUSE);
     let cr = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE_RELIDS);
@@ -467,7 +453,8 @@ pub struct ConstInfo {
     pub len: i64,
     pub float: f64,
 }
-pub fn const_info(p0: *const sift_abi::PgNode) -> ConstInfo {
+pub fn const_info(value: Option<PgRef<'_, sys::Const>>) -> ConstInfo {
+    let p0 = value.as_ptr().cast::<sift_abi::PgNode>();
     let ct = fd_get(p0, FD_CONST_CONSTTYPE);
     let nl = fd_get(p0, FD_CONST_CONSTISNULL);
     let bv = fd_get(p0, FD_CONST_CONSTBYVAL);
@@ -496,7 +483,7 @@ pub fn const_info(p0: *const sift_abi::PgNode) -> ConstInfo {
     let u3 = if nl != 0 {
         0
     } else if ct == 27 {
-        inspect::tid(p0.cast_mut())
+        value.map_or(0, |value| inspect::tid(value))
     } else if ct == 26 {
         cv & 0xFFFF_FFFF
     } else {
@@ -513,8 +500,7 @@ pub fn text_arms() -> u64 {
 pub fn window_offset() -> u64 {
     (snapshot::scan_settings().flags >> 40) & 0xffff
 }
-pub fn query_lists(p0: *const sift_abi::PgNode) -> QueryLists {
-    let p0 = p0.cast_mut();
+pub fn query_lists(p0: Option<PgRef<'_, sys::Query>>) -> QueryLists {
     QueryLists {
         targets: read::query_target_list(p0),
         groups: read::query_group_clause(p0).cast(),

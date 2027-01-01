@@ -3,6 +3,7 @@ use super::{Expr, backend, pg_copy_object, pg_expr_mut};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_period,
@@ -10,6 +11,7 @@ use crate::plan::abi::star::{
 use crate::plan::consts::{BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT, SSC_INT};
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::star::push::star_push;
 use core::ffi::c_int;
@@ -165,7 +167,7 @@ fn series_step_of(fn_expr: PgRef<'_, sys::FuncExpr>) -> Option<i64> {
     if c.constisnull() {
         return None;
     }
-    let ci = query::const_info(c.as_ptr().cast());
+    let ci = query::const_info(planner_node(&c.as_ptr().cast()));
     (ci.integer != 0).then_some(ci.integer)
 }
 pub(super) fn series_rte_rs<'a>(
@@ -304,7 +306,10 @@ pub(super) fn join_dim_always_read_rs(
     if dim_rels.iter().next().is_none() || dim_rels.iter().nth(1).is_some() {
         return Ok(false);
     }
-    let (paths, need_block) = backend::jstar_fuse::join_inputs::owned_paths(root, out_rel)?;
+    let output = crate::plan::pb::typed::<sys::RelOptInfo>(out_rel)
+        .ok_or_else(|| SiftError::invariant("expected output relation"))?;
+    let lists = RelationPaths::new(output);
+    let (paths, need_block) = backend::jstar_fuse::join_inputs::owned_paths(root, &lists)?;
     if paths.is_empty() {
         return Ok(false);
     }
@@ -347,7 +352,7 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
     {
         let ex = pg::ast_tle_by_resno(ctx.as_ptr(), i64::from(v.varattno()));
         let copied = if !ex.is_null() {
-            let ti = query::tail::tle_info(ex);
+            let ti = query::tail::tle_info(planner_node(&ex));
             pg_copy_object(ti.expr)?
         } else {
             pg_copy_object(node.as_ptr().cast())?

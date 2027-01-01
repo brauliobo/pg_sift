@@ -333,7 +333,7 @@ pub fn no_sql_func(n: NodeOpt<'_>) -> Result<bool, SiftError> {
             return Ok(WalkCtrl::Skip);
         }
         if k == NK_FUNC {
-            let fid = read::func_id(x);
+            let fid = read::func_id(crate::pg::planner_node(&x));
             let fl = cte::procedure_flags(fid)?;
             if (fl & 4) != 0 {
                 return Ok(WalkCtrl::Stop);
@@ -386,7 +386,7 @@ fn strip_sublinks_rec(node: NodeOpt<'_>, strip_sl: bool, depth: i32) -> Result<(
         let rt = super::leaf::child(node, super::leaf::FD_Q_RTABLE);
         for (i, entry) in super::leaf::node_list(rt).iter().enumerate() {
             let rte = entry.node();
-            let rk = read::rte_kind(rte);
+            let rk = read::rte_kind(crate::pg::planner_node(&rte));
             let is_sub = nd == 0 && rk == PG_RTE_SUBQUERY;
             let is_cte =
                 rk == PG_RTE_CTE && fd_get(rte, FD_RTE_SELF_REF) == 0 && (fd_get(rte, FD_RTE_CTE_LVL) as i32) >= nd;
@@ -478,7 +478,7 @@ fn col_refs_var<'pg>(n: NodeOpt<'pg>, st: &mut ColRefsState<'pg>) -> Result<(), 
         let rlen = rt.len();
         if vno >= 1 && (vno as usize) <= rlen {
             let rte = rt.get((vno - 1) as usize);
-            if read::rte_kind(rte.node()) == PG_RTE_JOIN {
+            if read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast())) == PG_RTE_JOIN {
                 let javs = super::leaf::child(rte, FD_RTE_JOINALIASVARS);
                 let aliases = super::leaf::node_list(javs);
                 let jlen = aliases.len() as i32;
@@ -572,7 +572,7 @@ pub fn remap_reader_expr<'pg>(
     plain_cols: bool,
 ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
     let body_tlist = super::leaf::child(body, FD_Q_TLIST);
-    let body_rt = read::query_rtable(body.node()).cast::<PgNode>();
+    let body_rt = read::query_rtable(crate::pg::tagged(body).and_then(|node| node.cast())).cast::<PgNode>();
     substitute_expr(expr, |n| {
         let (_, k, _) = node_tags(n.node());
         if k == NK_VAR {
@@ -583,7 +583,7 @@ pub fn remap_reader_expr<'pg>(
                 return Ok(ExprSubst::Refuse);
             }
             let te = expressions::target_by_resno(body_tlist, vatt as u64)?;
-            if te.is_none() || read::tle_resjunk(te.node()) != 0 {
+            if te.is_none() || read::tle_resjunk(crate::pg::tagged(te).and_then(|node| node.cast())) != 0 {
                 return Ok(ExprSubst::Refuse);
             }
             let expr = super::leaf::child(te, super::leaf::FD_TE_EXPR);
@@ -749,7 +749,7 @@ pub fn fold_values_expr<'pg>(n: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, Si
             }
             if k == NK_FUNC || k == NK_OP {
                 let fid = if k == NK_FUNC {
-                    read::func_id(x) as u32
+                    read::func_id(crate::pg::planner_node(&x)) as u32
                 } else {
                     expressions::operator_function(read::op_no(x))? as u32
                 };
@@ -839,7 +839,8 @@ pub fn strip_sublinks(node: NodeOpt<'_>, strip_sl: bool) -> Result<(), SiftError
     strip_sublinks_rec(node, strip_sl, -1)
 }
 pub fn cte_kept(te: NodeOpt<'_>, all: bool, used: NodeOpt<'_>) -> bool {
-    all || fd_get(te.node(), FD_TE_SGREF) != 0 || p_bms_member(used.node(), read::tle_resno(te.node()) as i32)
+    all || fd_get(te.node(), FD_TE_SGREF) != 0
+        || p_bms_member(used.node(), read::tle_resno(crate::pg::tagged(te).and_then(|node| node.cast())) as i32)
 }
 fn col_refs_walk<'pg>(n: NodeOpt<'pg>, st: &mut ColRefsState<'pg>) -> Result<(), SiftError> {
     col_refs_walk_at(n, None, st)

@@ -53,17 +53,17 @@ request!(
         (&raw mut a.arg0).cast(),
         (&raw mut a.arg1).cast(),
         (&raw mut a.arg2).cast(),
-        &raw mut a.arg3,
+        &mut a.arg3,
         (&raw mut a.arg4).cast(),
         (&raw mut a.arg5).cast(),
         (&raw mut a.arg6).cast(),
         (&raw mut a.arg7).cast(),
-        &raw mut a.index0
+        &mut a.index0
     )
 );
 pub fn ownership(root: PgRef<'_, PlannerInfo>, idx: i32) -> Result<bool, SiftError> {
     let (mut f0, mut f1) = (false, false);
-    unsafe { host_result!(sift_ca_ownership(&raw mut f0, &raw mut f1, root.as_ptr().cast(), idx, idx))? };
+    unsafe { host_result!(sift_ca_ownership(&mut f0, &mut f1, root.as_ptr().cast(), idx, idx))? };
     Ok(f1)
 }
 request!(
@@ -82,44 +82,51 @@ request!(
         index1: i32
     } | a,
     err | sift_ca_path_target(
-        &raw mut a.flag0,
-        &raw mut a.flag1,
-        &raw mut a.cost0,
-        &raw mut a.cost1,
-        &raw mut a.number0,
+        &mut a.flag0,
+        &mut a.flag1,
+        &mut a.cost0,
+        &mut a.cost1,
+        &mut a.number0,
         (&raw mut a.arg0).cast(),
         (&raw mut a.arg1).cast(),
         (&raw mut a.arg2).cast(),
-        &raw mut a.index0,
-        &raw mut a.index1,
+        &mut a.index0,
+        &mut a.index1,
         a.arg3.cast(),
         a.arg4.cast(),
         err
     )
 );
 #[allow(clippy::too_many_arguments)]
-pub fn first_path(
+pub fn first_path<'p>(
     partial: bool,
-    add: bool,
     total: f64,
     rows: f64,
-    root: PgRef<'_, PlannerInfo>,
-    rel: PgRef<'_, RelOptInfo>,
-    child: PgRef<'_, Path>,
-    packed: PgIntList<'_>,
+    root: PgRef<'p, PlannerInfo>,
+    rel: PgRef<'p, RelOptInfo>,
+    child: PgRef<'p, Path>,
+    packed: PgIntList<'p>,
     bound: i32,
-) -> Result<*mut CustomPath, SiftError> {
+) -> Result<crate::plan::host::pg::PathCandidate<'p>, SiftError> {
     let (r, rl, c, p, mut out) =
         (root.as_ptr().cast(), rel.as_ptr().cast(), child.as_ptr(), packed.as_ptr().cast(), ptr::null_mut());
-    unsafe { host_result!(sift_ca_first_path(partial, add, total, rows, r, rl, c, &raw mut out, p, bound))? };
-    Ok(out)
+    unsafe { host_result!(sift_ca_first_path(partial, total, rows, r, rl, c, &mut out, p, bound))? };
+    unsafe { crate::plan::host::pg::PathCandidate::new(out) }
 }
-pub fn first_plan(best: PgRef<'_, CustomPath>, tlist: NList<'_>, cplans: NList<'_>) -> Result<*mut Plan, SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe {
-        host_result!(sift_ca_first_plan(best.as_ptr(), tlist.as_ptr().cast(), cplans.as_ptr().cast(), &raw mut out))?
-    };
-    Ok(out)
+pub fn first_plan<'p>(
+    plan: sift_pg_base::pg::planning::Planning<'p>,
+    best: PgRef<'p, CustomPath>,
+    tlist: NList<'p>,
+    cplans: NList<'p>,
+) -> Result<PgRef<'p, Plan>, SiftError> {
+    use sift_pg_base::pg::McxtOps;
+    plan.memory().switch(|| {
+        let mut out = ptr::null_mut();
+        unsafe {
+            host_result!(sift_ca_first_plan(best.as_ptr(), tlist.as_ptr().cast(), cplans.as_ptr().cast(), &mut out))?
+        };
+        unsafe { plan.required(out) }
+    })
 }
 pub fn gather(
     flag0: bool,
@@ -129,7 +136,7 @@ pub fn gather(
     sub: PgRef<'_, Path>,
 ) -> Result<*mut GatherPath, SiftError> {
     let (r, rl, s, mut out) = (root.as_ptr().cast(), rel.as_ptr().cast(), sub.as_ptr(), ptr::null_mut());
-    unsafe { host_result!(sift_ca_gather(flag0, &raw mut rows, r, rl, s, &raw mut out))? };
+    unsafe { host_result!(sift_ca_gather(flag0, &mut rows, r, rl, s, &mut out))? };
     Ok(out)
 }
 pub fn scan_slot(op: ScanSlotOp<'_>) -> Result<*mut HostSlot, SiftError> {
@@ -139,7 +146,7 @@ pub fn scan_slot(op: ScanSlotOp<'_>) -> Result<*mut HostSlot, SiftError> {
         ScanSlotOp::ExecFirst(node) => (true, node.as_ptr().cast(), 1),
     };
     let mut out = ptr::null_mut();
-    unsafe { host_result!(sift_ca_scan(flag0, arg0, &raw mut out, index0))? };
+    unsafe { host_result!(sift_ca_scan(flag0, arg0, &mut out, index0))? };
     Ok(out)
 }
 pub fn rescan_op(op: RescanOp<'_>) -> Result<*mut SiftBlockSort, SiftError> {
@@ -151,12 +158,12 @@ pub fn rescan_op(op: RescanOp<'_>) -> Result<*mut SiftBlockSort, SiftError> {
         }
     };
     let (mut f0, mut a3) = (false, ptr::null_mut());
-    unsafe { host_result!(sift_ca_rescan(&raw mut f0, num0, a0, a1, a2, &raw mut a3, idx0, val0))? };
+    unsafe { host_result!(sift_ca_rescan(&mut f0, num0, a0, a1, a2, &mut a3, idx0, val0))? };
     Ok(a3)
 }
 pub fn query_limit(q: QRef<'_>) -> Result<u64, SiftError> {
     let mut v = 0u64;
-    unsafe { host_result!(sift_ca_limit(q.as_ptr(), &raw mut v))? };
+    unsafe { host_result!(sift_ca_limit(q.as_ptr(), &mut v))? };
     Ok(v)
 }
 pub fn window_clause(op: WindowClauseOp<'_>) -> Result<(*mut Node, u32), SiftError> {
@@ -166,17 +173,17 @@ pub fn window_clause(op: WindowClauseOp<'_>) -> Result<(*mut Node, u32), SiftErr
         WindowClauseOp::Build(sub, order) => (false, false, sub.as_ptr(), order.as_ptr().cast(), 0, 0),
     };
     let (mut a2, mut oid2) = (NULL, 0u32);
-    unsafe { host_result!(sift_ca_window_clause(f0, f1, a0, a1, &raw mut a2, oid1, &raw mut oid2, oid3))? };
+    unsafe { host_result!(sift_ca_window_clause(f0, f1, a0, a1, &mut a2, oid1, &mut oid2, oid3))? };
     Ok((a2.cast(), oid2))
 }
 pub fn is_unique(keys: &[CSiftAggKey], relid: u32) -> Result<bool, SiftError> {
     let mut ok = false;
-    unsafe { host_result!(sift_ca_unique(&raw mut ok, keys.as_ptr().cast_mut(), keys.len() as i32, relid))? };
+    unsafe { host_result!(sift_ca_unique(&mut ok, keys.as_ptr().cast_mut(), keys.len() as i32, relid))? };
     Ok(ok)
 }
 pub fn int_const(val: i32) -> Result<*mut Const, SiftError> {
     let mut out = ptr::null_mut();
-    unsafe { host_result!(sift_ca_int_const(&raw mut out, val))? };
+    unsafe { host_result!(sift_ca_int_const(&mut out, val))? };
     Ok(out)
 }
 pub fn subquery(
@@ -193,12 +200,12 @@ pub fn set_distinct(q: QRef<'_>, sort: NList<'_>, npart: i32) -> Result<(), Sift
 }
 pub fn row_expr(args: NList<'_>) -> Result<*mut RowExpr, SiftError> {
     let mut out = ptr::null_mut();
-    unsafe { host_result!(sift_ca_row(args.as_ptr().cast(), &raw mut out))? };
+    unsafe { host_result!(sift_ca_row(args.as_ptr().cast(), &mut out))? };
     Ok(out)
 }
 pub fn subscript(expr: NRef<'_>, cut_n: i32, arr_t: u32, et: u32, ec: u32) -> Result<*mut SubscriptingRef, SiftError> {
     let mut out = ptr::null_mut();
-    unsafe { host_result!(sift_ca_subscript(expr.as_ptr().cast(), &raw mut out, cut_n, arr_t, et, ec))? };
+    unsafe { host_result!(sift_ca_subscript(expr.as_ptr().cast(), &mut out, cut_n, arr_t, et, ec))? };
     Ok(out)
 }
 #[allow(clippy::too_many_arguments)]
@@ -233,7 +240,7 @@ pub fn build_group_subquery(
 ) -> Result<*mut Query, SiftError> {
     let (s, g, a, p, mut out) =
         (sub.as_ptr(), gtlist.as_ptr().cast(), arr_col.as_ptr().cast(), part.as_ptr().cast(), ptr::null_mut());
-    unsafe { host_result!(sift_ca_build_group_subquery(s, g, a, p, &raw mut out))? };
+    unsafe { host_result!(sift_ca_build_group_subquery(s, g, a, p, &mut out))? };
     Ok(out)
 }
 pub fn build_unnest_projection(
@@ -253,7 +260,7 @@ pub fn build_unnest_projection(
         wc.as_ptr().cast(),
         ptr::null_mut(),
     );
-    unsafe { host_result!(sift_ca_build_unnest_projection(qp, flag0, gn, el, tl, wp, &raw mut out, nkeys))? };
+    unsafe { host_result!(sift_ca_build_unnest_projection(qp, flag0, gn, el, tl, wp, &mut out, nkeys))? };
     Ok(out)
 }
 pub fn group_target(op: GroupTargetOp<'_>) -> Result<(*mut Node, *mut Node), SiftError> {
@@ -299,7 +306,7 @@ pub fn overflow(
         if bulk { ptr::null_mut() } else { set.ok_or_else(|| SiftError::invariant("missing aggregate set"))?.as_ptr() };
     let hp = ht.map_or(NULL, |h| ptr::from_ref(h).cast_mut().cast());
     let mut f1 = false;
-    unsafe { host_result!(sift_ca_overflow(raise, &raw mut f1, bulk, g.as_ptr(), sp, hp))? };
+    unsafe { host_result!(sift_ca_overflow(raise, &mut f1, bulk, g.as_ptr(), sp, hp))? };
     Ok(f1)
 }
 pub fn shape(g: &SiftAggGroup, set: &AggSet) -> Result<(), SiftError> {

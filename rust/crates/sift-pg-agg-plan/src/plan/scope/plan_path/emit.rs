@@ -4,6 +4,7 @@ use crate::hooks::{
     sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan, sift_agg_part_prune_start_share,
 };
 use crate::plan::host::pg::PathCandidate;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::keys_cube::given_keys::{is_key, is_runtime_stable};
 use crate::plan::scope::pg as scope_pg;
@@ -139,26 +140,24 @@ fn scope_sift_fallback(out_rel: *mut PgNode, scope_cp: *mut PgNode, max_cost: f6
     cat::copy_path(unsafe { PgRef::from_raw(best) })
 }
 
-pub(in crate::plan::scope) fn relation_paths(out: PgRef<'_, sys::RelOptInfo>) -> PgListRef<'_, sys::Path> {
-    // SAFETY: every pathlist entry starts with Path.
-    unsafe { PgListRef::from_raw(out.pathlist().as_ptr()) }
-}
-
-pub(super) fn take_child(out: PgRef<'_, sys::RelOptInfo>, limit: f64) -> Result<Option<PathCandidate<'_>>, SiftError> {
-    let paths = relation_paths(out);
+pub(super) fn take_child<'p>(
+    lists: &mut RelationPaths<'p>,
+    limit: f64,
+) -> Result<Option<PathCandidate<'p>>, SiftError> {
+    let paths = lists.paths();
     let mut best = None;
     let mut best_cost = 0.0;
-    for path in paths.iter().flatten() {
+    for (index, path) in paths.indexed::<sys::Path>() {
         if nodes::is_scope_path(path) {
             continue;
         }
         let cost = limit_cost(path.startup_cost(), path.total_cost(), path.rows(), limit);
         if best.is_none() || cost < best_cost {
-            best = Some(path);
+            best = Some(index);
             best_cost = cost;
         }
     }
-    best.map(|path| PathCandidate::detach(out, path)).transpose()
+    best.map(|index| lists.detach(index)).transpose()
 }
 pub(crate) fn with_summary_paths_detached(
     planner: PgRef<'_, sys::PlannerInfo>,
@@ -168,7 +167,8 @@ pub(crate) fn with_summary_paths_detached(
     let out = rel.as_ptr().cast::<PgNode>();
     let mut to_detach = Vec::new();
 
-    for path in relation_paths(rel).iter().flatten() {
+    let mut lists = RelationPaths::new(rel);
+    for (index, path) in lists.paths().indexed::<sys::Path>() {
         if !nodes::is_scope_path(path) {
             continue;
         }
@@ -176,10 +176,11 @@ pub(crate) fn with_summary_paths_detached(
             && let Some(packed) = scope_specs(custom).get(0).and_then(|n| n.list())
             && !crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.scan
         {
-            to_detach.push(path);
+            to_detach.push(index);
         }
     }
-    let detached = to_detach.into_iter().map(|path| PathCandidate::detach(rel, path)).collect::<Result<Vec<_>, _>>()?;
+    let mut detached = to_detach.into_iter().rev().map(|index| lists.detach(index)).collect::<Result<Vec<_>, _>>()?;
+    detached.reverse();
     plan_others()?;
     let root = planner.as_ptr().cast();
     let nan_float_sum = !detached.is_empty() && summary::scope_out_float_sum_has_nan(root, out)? != 0;
@@ -216,7 +217,7 @@ pub(crate) fn with_summary_paths_detached(
             }
             crate::plan::host::client::list_replace(custom.custom_private().as_ptr().cast(), 0, scopes);
         }
-        candidate.publish()?;
+        candidate.publish(&mut lists)?;
     }
     Ok(())
 }
@@ -504,7 +505,7 @@ pub fn add_path_parts(
             .iter()
             .flatten()
             .all(|path| path.parallel_safe() && path.param_info().is_none());
-        let cp = custom.as_ptr().cast();
+        let cp = custom.path().as_ptr().cast();
         let _ = cat::set_path_startup_cost_fields(cp, st_cost.to_bits(), tot_cost.to_bits(), u64::from(psafe))?;
         let _ = cat::set_path_pathkeys_fields(PgRef::from_raw(cp), cp_pks as usize as u64, cpaths, cpriv)?;
         let _ = summary::force_price(cp)?;
@@ -515,7 +516,8 @@ pub fn add_path_parts(
             let _ = tail::report_candidate(u64::from(p.spec.summary_oid), scope_am, 0, final_tot, norm)?;
         }
         let _ = summary::arm_priced(PgRef::from_raw(c"scope".as_ptr() as *mut PgNode), final_tot, norm)?;
-        custom.publish()
+        let mut lists = RelationPaths::new(custom.owner());
+        custom.publish(&mut lists)
     }
 }
 pub unsafe extern "C" fn sift_rs_scope_plan_path(

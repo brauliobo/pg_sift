@@ -19,6 +19,7 @@ use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::client::bitmap;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::read_plan::enabled_dim_price;
 use core::ffi::c_void;
 use core::ptr;
@@ -91,7 +92,8 @@ fn cheapest_index_path(
     if used_pg17_dis {
         cost = f64::from_bits(bw[2]);
     }
-    for p in paths(rel).iter().flatten() {
+    let lists = RelationPaths::new(rel);
+    for p in lists.paths().of::<sys::Path>() {
         let pw = native::path_facts_raw(p.as_ptr())?;
         let p_cost = f64::from_bits(pw[4]);
         if (pw[0] & 3) == 0 && (!serial_plan(found)? || p_cost + extra < cost) {
@@ -114,10 +116,6 @@ fn cheapest_index_path(
     }
     Ok(found.as_ptr().cast())
 }
-fn paths(rel: Rel<'_>) -> PgListRef<'_, sys::Path> {
-    // SAFETY: every member of RelOptInfo.pathlist begins with Path, even for unbound subclasses.
-    unsafe { PgListRef::from_raw(rel.pathlist().as_ptr()) }
-}
 fn indexed_tbl(root: Root<'_>, rel: Rel<'_>) -> bool {
     rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL
         && !rel.indexlist().is_empty()
@@ -136,7 +134,8 @@ pub fn sift_agg_dim_path(
         let d2 = native::rel_facts_raw(dim)?;
         let mut cheapest =
             dim_ref.cheapest_total_path().ok_or_else(|| SiftError::invariant("dimension has no path"))?;
-        for p in paths(dim_ref).iter().flatten() {
+        let lists = RelationPaths::new(dim_ref);
+        for p in lists.paths().of::<sys::Path>() {
             if serial_plan(p)? && (!serial_plan(cheapest)? || p.total_cost() < cheapest.total_cost()) {
                 cheapest = p;
             }
@@ -210,7 +209,7 @@ pub fn sift_agg_dim_path(
                 for ix in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>((ixs).cast()) {
                     let ix3 = native::index_info_raw(ix as *mut _)?;
                     let ix5 = native::index_facts_raw(ix)?;
-                    if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(ix)? {
+                    if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(crate::pg::planner_node(&ix))? {
                         continue;
                     }
                     let (ic0, opf0) = (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4]));
@@ -287,18 +286,20 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
 }
 pub(crate) fn dimension_paths<'a>(
     root: PgRef<'a, sys::PlannerInfo>,
-    joined: PgRef<'a, sys::RelOptInfo>,
+    lists: &'a RelationPaths<'_>,
+    sources: &'a [Option<RelationPaths<'_>>; 2],
     left: PgRef<'a, sys::Path>,
     right: PgRef<'a, sys::Path>,
     inner: bool,
 ) -> Result<(Vec<PgRef<'a, sys::Path>>, usize), SiftError> {
-    let mut candidates: Vec<_> = paths(joined).iter().flatten().filter(|p| p.param_info().is_none()).collect();
+    let joined = lists.relation();
+    let mut candidates: Vec<_> = lists.paths().of::<sys::Path>().filter(|p| p.param_info().is_none()).collect();
     let native = candidates.len();
     if inner && planner::nestloop_allowed(joined) {
-        for (outer, inner) in [(left, right), (right, left)] {
+        for ((outer, inner), source) in [(left, right), (right, left)].into_iter().zip(sources) {
             candidates.push(planner::nestloop_path(root, joined, outer, inner)?);
-            let (Some(outer_rel), Some(inner_rel)) = (outer.parent(), inner.parent()) else { continue };
-            for path in paths(inner_rel).iter().flatten() {
+            let (Some(outer_rel), Some(source)) = (outer.parent(), source) else { continue };
+            for path in source.paths().of::<sys::Path>() {
                 if let Some(param) = path.param_info()
                     && (path.cast::<sys::IndexPath>().is_some() || path.cast::<sys::BitmapHeapPath>().is_some())
                     && param.ppi_req_outer().is_subset(outer_rel.relids())

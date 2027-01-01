@@ -1,4 +1,5 @@
 use crate::pg::NodeOpt;
+use crate::plan::host::pg::RelationPaths;
 use sift_abi::{HostPlannerInfo, PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::build::PgListBuf;
@@ -652,7 +653,8 @@ pub fn plan_topk_emit<'p>(
     }
     let root = plan.root().as_ptr();
     let lim_tup = f64::from_bits(scope_pg::planner_limits(root.cast())?.1);
-    let Some(join) = take_child(out, lim_tup)? else { return Ok(false) };
+    let mut lists = RelationPaths::new(out);
+    let Some(join) = take_child(&mut lists, lim_tup)? else { return Ok(false) };
     let join_rows = join.path().rows();
     let join_cost = join.path().total_cost();
     let est_rows =
@@ -682,36 +684,36 @@ pub fn plan_topk_emit<'p>(
         )?;
         (private, sift_pg_base::pg::borrow::PgListRef::from_raw(sort_pks.cast()))
     };
-    let inputs = PgListBuf::<PgRef<'_, sys::Path>>::list_in(plan.memory(), &[Some(join.path())])?;
-    let custom = crate::plan::rewrites::path_build::make_path_impl(
-        Some(out),
-        cat::scope_methods(),
-        st,
-        tot,
-        est_rows,
-        keys,
-        private,
-        inputs,
-    )?;
-    let cp = custom.as_ptr().cast();
-    if !target.is_null() {
-        crate::plan::host::client::fd_set_ptr(cp, crate::plan::host::fields::FD_PATH_PATHTARGET, target);
-    }
-    crate::plan::host::scope::summary::force_price(cp)?;
-    let cp_tot = custom.path().total_cost();
-    if pl.spec.summary_oid != 0 {
-        let scope_am = tail::catalog_state()?.0;
-        let _ =
-            tail::report_candidate(u64::from(pl.spec.summary_oid), scope_am, 0, cp_tot.to_bits(), join_cost.to_bits())?;
-    }
-    if cp_tot >= join_cost {
-        join.publish()?;
-        return Ok(false);
-    }
-    if !custom.publish_retained()? {
-        join.publish()?;
-    }
-    Ok(true)
+    join.publish_or_wrap(&mut lists, |join| {
+        let inputs = PgListBuf::<PgRef<'_, sys::Path>>::list_in(plan.memory(), &[Some(join.path())])?;
+        let custom = crate::plan::rewrites::path_build::make_path_impl(
+            Some(out),
+            cat::scope_methods(),
+            st,
+            tot,
+            est_rows,
+            keys,
+            private,
+            inputs,
+        )?;
+        let cp = custom.path().as_ptr().cast();
+        if !target.is_null() {
+            crate::plan::host::client::fd_set_ptr(cp, crate::plan::host::fields::FD_PATH_PATHTARGET, target);
+        }
+        crate::plan::host::scope::summary::force_price(cp)?;
+        let cp_tot = custom.path().total_cost();
+        if pl.spec.summary_oid != 0 {
+            let scope_am = tail::catalog_state()?.0;
+            let _ = tail::report_candidate(
+                u64::from(pl.spec.summary_oid),
+                scope_am,
+                0,
+                cp_tot.to_bits(),
+                join_cost.to_bits(),
+            )?;
+        }
+        Ok((cp_tot < join_cost).then_some(custom))
+    })
 }
 pub use crate::plan::scope::plan_path::emit::*;
 pub use crate::plan::scope::plan_path::path::*;

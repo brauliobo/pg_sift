@@ -118,11 +118,11 @@ fn push_begin(
     let node: *mut PgNode = node_r.as_ptr().cast();
     let estate: *mut PgNode = estate_r.as_ptr().cast();
     unsafe {
-        let cs = join_host::structs::tail::plan_state(node)?.1;
-        let cs80 = join_host::structs::tail::scan(cs)?;
+        let cs = join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.1;
+        let cs80 = join_host::structs::tail::scan(sift_pg_base::pg::borrow::PgRef::from_raw(cs.cast()))?;
         let custom_plans = cs80.2;
         let cpriv = cs80.3;
-        let e86 = join_host::structs::tail::executor(estate, 0)?;
+        let e86 = join_host::structs::tail::executor(sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()), 0)?;
         let qcx = e86.0.cast();
         let snap = u64_p(e86.1);
         let param_info = e86.2;
@@ -146,8 +146,11 @@ fn push_begin(
         } else {
             crate::plan::host::pg::index_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?.cast()
         };
-        let heap_oid =
-            if is_table { u64::from(relid) } else { join_host::structs::tail::relation_info(index.cast())?[2] };
+        let heap_oid = if is_table {
+            u64::from(relid)
+        } else {
+            join_host::structs::tail::relation_info(sift_pg_base::pg::borrow::PgRef::from_raw(index.cast()))?[2]
+        };
         let heap = crate::plan::host::pg::table_open(heap_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
             crate::ile::keys_src::source_enter_impl(
@@ -303,7 +306,8 @@ fn push_run(
                 (!r.keys.is_null(), r.summary_oid, r.ord)
             };
             if has_keys {
-                let ecxt = join_host::structs::tail::plan_state(node)?.3;
+                let ecxt =
+                    join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.3;
                 let router = build_route(
                     &*st.ops.cast(),
                     st.index.cast::<sift_abi::HostRel>().as_ref(),
@@ -380,7 +384,7 @@ fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
         let st_ptr = push_state_ptr(node_r)?;
         let st = &mut *st_ptr;
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
-        let ps82 = join_host::structs::tail::plan_state(node)?;
+        let ps82 = join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?;
         let estate = ps82.2;
         let ecxt = u64_p(ps82.3);
         if !st.ran {
@@ -489,7 +493,11 @@ fn push_explain(node_r: PgRef<'_, sys::Node>, es_r: PgRef<'_, sys::Node>) -> Res
             let sp = &*st.spec.cast::<CSiftAggSpec>();
             (sp.is_table, sp.relid, sp.route)
         };
-        let src_oid = join_host::structs::tail::relation_info(if is_table { st.heap } else { st.index })?[0];
+        let src_oid = join_host::structs::tail::relation_info(if is_table {
+            sift_pg_base::pg::borrow::PgRef::from_raw(st.heap.cast())
+        } else {
+            sift_pg_base::pg::borrow::PgRef::from_raw(st.index.cast())
+        })?[0];
         sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_explain_index(es.cast(), src_oid as u32, is_table))?;
         explain_text(es_r, c"Join Key Filter", c"Pushed into source scan")?;
         let cps = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[1];

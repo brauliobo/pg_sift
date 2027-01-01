@@ -1,5 +1,6 @@
 use super::{HOST, choices, errors};
 use crate::ile::safety;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::{
     abi::join::CSiftAggJoinShape,
     host::{inlines, join, pg},
@@ -122,13 +123,13 @@ pub(super) struct FactReads<'a> {
     pub elements: PgSet<'a>,
     pub probe: Option<bool>,
 }
-impl<'a> FactReads<'a> {
+impl FactReads<'_> {
     fn step(
         &self,
-        path: Path<'a>,
-        jp: PgRef<'a, sys::JoinPath>,
-        s: Path<'a>,
-        o: Path<'a>,
+        path: Path<'_>,
+        jp: PgRef<'_, sys::JoinPath>,
+        s: Path<'_>,
+        o: Path<'_>,
         outer: bool,
     ) -> Result<EmptyPathStep, SiftError> {
         let rels = ids(o);
@@ -207,7 +208,7 @@ impl<'a> FactReads<'a> {
         }
         Ok(st)
     }
-    fn spine(&self, mut path: Path<'a>) -> Result<Vec<EmptyPathStep>, SiftError> {
+    fn spine(&self, mut path: Path<'_>) -> Result<Vec<EmptyPathStep>, SiftError> {
         let mut steps = Vec::new();
         loop {
             if let Some(input) = path.whole_input() {
@@ -233,10 +234,10 @@ impl<'a> FactReads<'a> {
             return Ok(steps);
         }
     }
-    pub fn evaluate(
+    pub fn evaluate<'path>(
         &self,
-        regular: impl IntoIterator<Item = Path<'a>>,
-        partial: impl IntoIterator<Item = Path<'a>>,
+        regular: impl IntoIterator<Item = Path<'path>>,
+        partial: impl IntoIterator<Item = Path<'path>>,
         track_none: bool,
     ) -> Result<EmptyReadsState, SiftError> {
         let regular = regular.into_iter().map(|p| self.spine(p)).collect::<Result<Vec<_>, _>>()?;
@@ -253,10 +254,11 @@ impl<'a> FactReads<'a> {
         }
         Ok(state)
     }
-    pub fn output(&self, out: Rel<'a>, track_none: bool) -> Result<EmptyReadsState, SiftError> {
-        let regular = choices::paths(self.root, out, choices::Purpose::Reads)?;
+    pub fn output(&self, out: Rel<'_>, track_none: bool) -> Result<EmptyReadsState, SiftError> {
+        let lists = RelationPaths::new(out);
+        let regular = choices::paths(self.root, &lists, choices::Purpose::Reads)?;
         let partial = if out.consider_parallel() && pg_cost_gucs()?.max_parallel_workers_per_gather > 0 {
-            out.partial_pathlist()
+            lists.partial()
         } else {
             PgListRef::NIL
         };

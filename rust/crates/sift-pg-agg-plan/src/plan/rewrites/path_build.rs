@@ -9,6 +9,7 @@
 
 use crate::plan::cte::leaf;
 use crate::plan::host::fields;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::rewrite::{catalog, set};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -54,7 +55,7 @@ pub fn make_path_impl<'a>(
     let clamped = crate::plan::host::pg::clamp_rows(rows)?;
     set::custom_path(cp, methods, custom_paths, custom_private);
     set::path_parent(cp.path(), output_rel, output_rel.and_then(|r| r.reltarget()));
-    set::path_keys(node, pathkeys.as_ptr().cast(), clamped.to_bits());
+    set::path_keys(cp.path(), pathkeys.as_ptr().cast(), clamped.to_bits());
     sift_pg_base::pg::planner::set_costs(cp.path(), startup, total);
     // SAFETY: the new custom path has not been shared.
     unsafe { crate::plan::host::pg::PathCandidate::new(node) }
@@ -102,7 +103,7 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
             )?;
             let pp = in_u64[2];
             let target = crate::pg::node_ptr(in_u64[3]);
-            let out_tgt = read::relopt_reltarget(b_p).cast();
+            let out_tgt = read::relopt_reltarget(crate::pg::planner_node(&b_p)).cast();
             let project = if pp != 0 {
                 // SAFETY: the grouping path and its input share the output relation's planner lifetime.
                 let (new, parent, source) = unsafe {
@@ -116,7 +117,10 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
                 true
             } else {
                 target != out_tgt
-                    && !pg_equal((read::target_exprs(target)).cast(), (read::target_exprs(out_tgt)).cast())?
+                    && !pg_equal(
+                        (read::target_exprs(crate::pg::planner_node(&target))).cast(),
+                        (read::target_exprs(crate::pg::planner_node(&out_tgt))).cast(),
+                    )?
             };
             out[0] = crate::pg::p2u(if project {
                 crate::plan::host::pg::project_path(a_p, crate::pg::node_ptr(b), fresh, target)?
@@ -128,12 +132,12 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
         7 => {
             let a2 = nodes::path_children(unsafe { PgRef::from_raw(b_p.cast()) });
             let groups = f64::from_bits(a2[1]).max(1.0);
-            let sub_rows = f64::from_bits(read::path_rows(crate::pg::node_ptr(a2[0])));
+            let sub_rows = f64::from_bits(read::path_rows(crate::pg::planner_node(&crate::pg::node_ptr(a2[0]))));
             let cost = sift_agg_distinct_sort_cost(a_p.cast(), sub_rows / groups)?;
             let p1 = nodes::path_cost(unsafe { PgRef::from_raw(b_p.cast()) });
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;
-            set::path_cost(b_p, ns.to_bits(), nt.to_bits());
+            set::path_cost(crate::pg::required_node(&b_p)?, ns.to_bits(), nt.to_bits());
             out[0] = u64::from(cost > 0.0);
         }
         _ => {}
@@ -205,9 +209,9 @@ fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, 
     let Some(node) = n else { return Ok(()) };
     let n = node.as_ptr().cast::<PgNode>();
     if tag_of(n) == TAG_AGGREF {
-        if (nodes::aggregate_options(n)[3] as u16) == 0 {
+        if (nodes::aggregate_options(crate::pg::planner_node(&n))[3] as u16) == 0 {
             let key = crate::pg::node_ptr(copy_object(n)?);
-            set::agg_numbers(key, (-1i64) as u64, (-1i64) as u64);
+            set::agg_numbers(crate::pg::required_node(&key)?, (-1i64) as u64, (-1i64) as u64);
             let mut idx = -1i32;
             for (i, &s) in seen.iter().enumerate() {
                 if pg_equal(key, s.as_ptr().cast())? {
@@ -222,7 +226,7 @@ fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, 
                         .ok_or_else(|| SiftError::invalid("missing aggregate copy"))?,
                 );
             }
-            set::agg_numbers(n, i64::from(idx) as u64, i64::from(idx) as u64);
+            set::agg_numbers(crate::pg::required_node(&n)?, i64::from(idx) as u64, i64::from(idx) as u64);
         }
         return Ok(());
     }
@@ -245,7 +249,8 @@ pub fn postgres_path_for(
     let p4 = nodes::planner_global(root);
     let q1 = nodes::grouping(root.and_then(|r| r.parse()));
     let cheapest = super::node_ptr(input_rel.and_then(|rel| rel.cheapest_total_path()));
-    let paths = input_rel.map_or(0, |rel| crate::pg::p2u(rel.pathlist().as_ptr()));
+    let lists = input_rel.map(RelationPaths::new);
+    let paths = lists.as_ref().map_or(0, |rel| crate::pg::p2u(rel.paths().as_ptr()));
     let root = super::node_ptr(root);
     let input_rel = super::node_ptr(input_rel);
     let out_rel = super::node_ptr(out_rel);
@@ -290,15 +295,20 @@ pub fn postgres_path_for(
     }
     let agg_target = catalog::copy_target(target)?;
     let agg_having = crate::pg::node_ptr(copy_object(having)?);
-    let tex = copy_object((read::target_exprs(target)).cast())?;
-    set::target_exprs(agg_target, tex);
+    let tex = copy_object((read::target_exprs(crate::pg::planner_node(&target))).cast())?;
+    set::target_exprs(crate::pg::required_node(&agg_target)?, tex);
     let mut seen = Vec::new();
     let roots = unsafe { [PgRef::from_raw(crate::pg::node_ptr(tex).cast()), PgRef::from_raw(agg_having.cast())] };
     for root in roots {
         renumber_aggs_walk(root, &mut seen)?;
     }
-    let gpks = read::planner_group_keys(root).cast::<c_void>();
-    if !hashed && crate::plan::host::pg::pathkeys_contained(gpks.cast(), read::path_keys(in_p).cast())? == 0 {
+    let gpks = read::planner_group_keys(crate::pg::planner_node(&root)).cast::<c_void>();
+    if !hashed
+        && crate::plan::host::pg::pathkeys_contained(
+            gpks.cast(),
+            read::path_keys(crate::pg::planner_node(&in_p)).cast(),
+        )? == 0
+    {
         in_p = crate::plan::host::pg::sort_path(root, input_rel, in_p, gpks.cast(), -1.0)?;
     }
     let _ = crate::plan::host::pg::cost_target(root, agg_target)?;
@@ -326,20 +336,12 @@ pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut PgNode, SiftError> 
     {
         return Ok(ptr::null_mut());
     }
-    let native = crate::plan::host::pg::make_or_copy(26, output.as_ptr().cast())?;
-    let mut pl = ptr::null_mut::<PgNode>();
-    for path in output.pathlist().iter().flatten() {
-        if !join_has_custom_path(path)? {
-            pl = leaf::p_lappend(pl, path.as_ptr().cast())?;
-        }
-    }
-    if pl.is_null() {
+    let source = RelationPaths::new(output);
+    let Some(path) = source.cheapest_matching(|path| Ok(!join_has_custom_path(path)?))? else {
         return Ok(ptr::null_mut());
-    }
-    set::paths(native, pl.cast(), 0);
-    let _ = crate::plan::host::pg::cheapest(native)?;
-    let best = read::relopt_cheapest_total_path(native);
-    let bpks = read::path_keys(best).cast::<c_void>();
+    };
+    let best = path.as_ptr().cast::<PgNode>();
+    let bpks = path.pathkeys().as_ptr();
     if crate::plan::host::pg::pathkeys_contained(planner.sort_pathkeys().as_ptr().cast(), bpks.cast())? == 0
         || crate::plan::host::pg::pathkeys_contained(planner.distinct_pathkeys().as_ptr().cast(), bpks.cast())? == 0
         || crate::plan::host::pg::pathkeys_contained(planner.window_pathkeys().as_ptr().cast(), bpks.cast())? == 0
@@ -362,12 +364,12 @@ pub fn price_distinct_sorts_impl(
 ) -> Result<(), SiftError> {
     let ordered = root.map_or(0, |r| r.num_ordered_aggs());
     let root = super::node_ptr(root);
-    let out_rel = super::node_ptr(out_rel);
+    let lists = out_rel.map(RelationPaths::new);
 
     if ordered == 0 {
         return Ok(());
     }
-    let pl = read::relopt_pathlist(out_rel).cast::<c_void>();
+    let pl = lists.as_ref().map_or(PgListRef::NIL, RelationPaths::paths).as_ptr();
     let host = PtRestHost::new(&path_build_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(34, &host, &[(root) as usize as u64, (pl) as usize as u64], &mut out)?;
@@ -435,7 +437,7 @@ pub unsafe extern "C" fn sift_agg_add_path(
                 PgListRef::from_raw(custom_private.cast()),
                 PgListRef::from_raw(custom_paths.cast()),
             )?
-            .publish()
+            .publish(&mut RelationPaths::new(crate::pg::required_node(&output_rel.cast())?))
         });
     }
 }
@@ -491,7 +493,7 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
 
 pub fn sift_agg_stage_target(root: PgRef<'_, sys::PlannerInfo>, stage: u32, output_rel: PgRef<'_, sys::RelOptInfo>) {
     let t = nodes::upper_target(root.as_ptr().cast(), u64::from(stage));
-    set::rel_target(output_rel.as_ptr().cast(), t);
+    set::rel_target(output_rel, t);
 }
 pub unsafe extern "C" fn sift_agg_plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
@@ -504,21 +506,27 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let cs = crate::plan::host::pg::make_or_copy(22, ptr::null_mut())?;
-            let b0 = nodes::path(PgRef::from_raw(best.cast()));
-            let b2 = nodes::path_children(PgRef::from_raw(best.cast()));
-            set::plan_output(PgRef::from_raw(cs), PgRef::from_raw(tlist.cast()), None);
-            set::scan_flags(PgRef::from_raw(cs), b2[3], (b0[0] >> 17) & 1);
-            set::scan_output(PgRef::from_raw(cs), list_nth(crate::pg::node_ptr(b2[2]), 1)? as usize as u64, b2[2]);
-            let mut ce = ptr::null_mut::<PgNode>();
-            collect_params_impl(PgRef::from_raw((exprs.cast_mut()).cast()), &mut |v| {
-                ce = lappend(ce, v.as_ptr() as u64)?;
-                Ok(())
-            })?;
-            set::scan_exprs(PgRef::from_raw(cs), PgRef::from_raw(ce.cast()));
-            set::scan_children(PgRef::from_raw(cs), None, PgRef::from_raw(methods as *mut PgNode));
-            set::add_relation(sift_pg_base::pg::planner::live(root)?, indexoid)?;
-            Ok(cs.cast())
+            sift_pg_base::pg::planning::planning(root.cast(), |plan| {
+                let path = plan.given(best.cast());
+                let b0 = nodes::path(path);
+                let b2 = nodes::path_children(path);
+                let mut scan = set::ScanPlan::new(plan, b2[3], (b0[0] >> 17) & 1 != 0)?;
+                scan.output(PgListRef::from_raw(tlist.cast()), PgListRef::NIL);
+                let private = crate::pg::node_ptr(b2[2]);
+                let targets = list_nth(private, 1)?;
+                let mut ce = ptr::null_mut::<PgNode>();
+                collect_params_impl(plan.given(exprs.cast()), &mut |v| {
+                    ce = lappend(ce, v.as_ptr() as u64)?;
+                    Ok(())
+                })?;
+                scan.data(
+                    PgListRef::from_raw(targets.cast()),
+                    PgListRef::from_raw(private.cast()),
+                    PgListRef::from_raw(ce.cast()),
+                )?;
+                set::add_relation(plan.root(), indexoid)?;
+                Ok(scan.finish(PgListRef::NIL, plan.required(methods.cast())?).as_ptr().cast())
+            })
         })
     }
 }
@@ -533,7 +541,7 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
             for &n in leaf::p_list_slice(vs) {
                 let t = tag_of(n);
                 let is_var = t == TAG_VAR && {
-                    let v0 = nodes::var(n);
+                    let v0 = nodes::var(sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()));
                     (v0[0] as u32) == relid && (v0[2] as u32) == 0
                 };
                 let plain_var =

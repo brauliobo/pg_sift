@@ -79,10 +79,10 @@ pub(crate) fn key_sublink_impl(
     let sl = crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?;
     let op = copy_node(eq.node())?;
     let p = crate::plan::host::pg::make_or_copy(8, ptr::null_mut())?;
-    let v0 = nodes::var(dv.node());
-    let v1 = nodes::var_source(dv.node());
-    set::param(p, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
-    set::param_collation(p, v0[3] & 0xFFFF_FFFF);
+    let v0 = nodes::var(crate::pg::tagged(dv).and_then(|node| node.cast()));
+    let v1 = nodes::var_source(crate::pg::tagged(dv).and_then(|node| node.cast()));
+    set::param(crate::pg::required_node(&p)?, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
+    set::param_collation(crate::pg::required_node(&p)?, v0[3] & 0xFFFF_FFFF);
     let a0 = list_first((read::op_args(op)).cast())?.cast::<c_void>();
     let s0 = crate::plan::host::pg::ast_strip_relabel(a0.cast());
     let new_args = if (read::var_no(s0) as u32) == d {
@@ -94,7 +94,7 @@ pub(crate) fn key_sublink_impl(
     let sl_u = u64_p(sl);
     set::sublink_type(sl_u, 2);
     set::sublink_body(sl_u, k.node(), u64_p(op));
-    set::operator_name(sl, list_make1(crate::pg::node_ptr(make_string_node(b"=")?))?);
+    set::operator_name(crate::pg::required_node(&sl)?, list_make1(crate::pg::node_ptr(make_string_node(b"=")?))?);
     set::sublink_location(sl_u, (-1i64) as u64);
     Ok(sl_u)
 }
@@ -108,7 +108,7 @@ fn make_key_array_saop(
     inputcollid: u32,
     dconds: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
-    let vt = (nodes::var(dv.node())[2] >> 32) as u32;
+    let vt = (nodes::var(crate::pg::tagged(dv).and_then(|node| node.cast()))[2] >> 32) as u32;
     if catalog::type_base(u64::from(vt))?.2 == 0 {
         return Ok(0);
     }

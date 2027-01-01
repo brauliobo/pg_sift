@@ -16,6 +16,7 @@ use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::ir::emit_cost::{plan_bound_scan, plan_read_share};
 use crate::plan::pb::core::{group_exprs_of_rs, plan_base_relids_rs, plan_query_ok_rs};
 use crate::plan::pb::read::{native_read_cost_rs, sift_agg_fetch_cost};
@@ -42,7 +43,7 @@ fn quals_of(quals: NodeOpt<'_>, params: bool) -> Result<*mut PgNode, SiftError> 
     let mut out = ptr::null_mut();
     for ri_ptr in crate::plan::unnest::host::list_ptrs(quals.as_ptr()) {
         let ri = node_inspect(ri_ptr)?;
-        if node_has_extern_param_impl(ri.ptrs[0].cast_const().cast())? == params {
+        if node_has_extern_param_impl(crate::pg::planner_node(&ri.ptrs[0].cast()))? == params {
             out = lappend(out, ri_ptr)?;
         }
     }
@@ -270,7 +271,7 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
         if rel_i.arg6.is_null() {
             return Ok(false);
         }
-        if inspect::disabled(rel_i.arg6) != 0 {
+        if inspect::disabled(crate::pg::required_node(&rel_i.arg6)?) != 0 {
             return Ok(false);
         }
         let v = rel_card_view(p.relid, p.is_table)?;
@@ -358,7 +359,7 @@ pub fn sift_agg_unnest_apply_rel(
         }
         let Some(path) = base.cheapest_total_path() else { return Ok(()) };
         let fact = base.as_ptr().cast::<PgNode>();
-        if inspect::disabled(path.as_ptr().cast()) != 0 {
+        if inspect::disabled(path) != 0 {
             return Ok(());
         }
         let (cpu_op, _, _, _, _) = pg_globals()?;
@@ -392,7 +393,7 @@ pub fn sift_agg_unnest_apply_rel(
                     let clamped = crate::plan::host::pg::clamp_rows(per_row)?;
                     sift_pg_base::pg::planner::set_rows(relation, clamped);
                     fd_set(relation.as_ptr().cast(), FD_RELOPTINFO_TUPLES, clamped.to_bits());
-                    for item in relation.pathlist().of::<sys::Path>() {
+                    for item in RelationPaths::new(relation).paths().of::<sys::Path>() {
                         sift_pg_base::pg::planner::set_path_rows(item, clamped);
                     }
                     return Ok(false);

@@ -233,7 +233,7 @@ pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u
     Ok(())
 }
 pub fn planner_parse(a: *mut PgNode, value1: u64) -> Result<(), SiftError> {
-    let q = read::planner_parse(a).cast::<c_void>();
+    let q = read::planner_parse(crate::pg::planner_node(&a)).cast::<c_void>();
     fd_set_ptr(q.cast(), FD_QUERY_TARGETLIST, crate::pg::node_ptr(value1));
     Ok(())
 }

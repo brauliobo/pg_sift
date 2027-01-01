@@ -414,7 +414,8 @@ pub fn sift_agg_join_hash_outer_first(h: *const sift_abi::PgNode) -> bool {
     if sift_agg_join_keeps_side(jt, true) {
         return true;
     }
-    f64::from_bits(read::path_startup(op)) < f64::from_bits(read::path_total(ip))
+    f64::from_bits(read::path_startup(crate::pg::planner_node(&op)))
+        < f64::from_bits(read::path_total(crate::pg::planner_node(&ip)))
 }
 pub fn sift_agg_join_merge_sorts_outer(m: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if fd_get(m, FD_MERGEPATH_OUTERSORTKEYS) == 0 {
@@ -423,7 +424,7 @@ pub fn sift_agg_join_merge_sorts_outer(m: *const sift_abi::PgNode) -> Result<boo
     Ok(sift_merge_outer_presorted(m)? == 0)
 }
 pub fn sift_agg_join_rels_of(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    let par = read::path_parent(p.cast_mut());
+    let par = read::path_parent(crate::pg::planner_node(&p.cast_mut()));
     let rk = fd_get(par.cast_const().cast(), FD_RELOPTINFO_RELOPTKIND);
     let top = fd_ptr(par.cast_const().cast(), FD_RELOPTINFO_ROOT_PARENT_RELIDS);
     let rids = fd_ptr(par.cast_const().cast(), FD_RELOPTINFO_RELIDS);

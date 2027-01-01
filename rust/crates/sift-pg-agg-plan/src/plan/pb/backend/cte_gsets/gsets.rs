@@ -206,7 +206,7 @@ pub(crate) fn factor_sum<'a>(
     let pr = pg::ast_copy(product.as_ptr())?;
     let c2 = pg::ast_copy(column.as_ptr())?;
     let c3 = pg::ast_copy(factor.as_ptr())?;
-    let te0 = list_node(read::agg_args(sm).cast(), 0).cast();
+    let te0 = list_node(read::agg_args(crate::pg::planner_node(&sm)).cast(), 0).cast();
     fd_set_ptr(te0, FD_TARGETENTRY_EXPR, c2);
     let args = if left { pg::list2(sm, c3)? } else { pg::list2(c3, sm)? };
     fd_set_ptr(pr, FD_OPEXPR_ARGS, args);
@@ -437,7 +437,11 @@ pub(crate) fn score_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, column: NodeOpt
         && !expr.is_null()
         && unsafe {
             pg_try_call(|| {
-                u64::from(sift_is_score_expr(expr.cast(), read::relopt_relid(rl) as u32, (&raw mut mx).cast()))
+                u64::from(sift_is_score_expr(
+                    expr.cast(),
+                    read::relopt_relid(crate::pg::planner_node(&rl)) as u32,
+                    (&raw mut mx).cast(),
+                ))
             })
         }? != 0
         && !mx;

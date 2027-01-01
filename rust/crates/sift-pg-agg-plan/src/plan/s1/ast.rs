@@ -1,6 +1,7 @@
 use super::{op_d, u2p};
 use crate::hooks::sift_agg_osa_eligible;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::cte::exports::sift_agg_plan_read_column;
@@ -58,7 +59,7 @@ pub fn copy_aggregate(a0: NodeOpt<'_>, a1: u64, a3: NodeOpt<'_>, fl: i64) -> Res
         fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, atypes);
         fd_set(cp, FD_AGGREF_INPUTCOLLID, ta.collation);
     } else if (fl & 16) != 0 {
-        let args = read::agg_args(cp).cast::<c_void>();
+        let args = read::agg_args(planner_node(&cp)).cast::<c_void>();
         let tle = list_node(args.cast(), 0).cast();
         fd_set_ptr(tle, FD_TARGETENTRY_EXPR, a3.as_ptr());
         let ta = pg::expression_info(a3.as_ptr())?;
@@ -71,7 +72,7 @@ pub fn copy_aggregate(a0: NodeOpt<'_>, a1: u64, a3: NodeOpt<'_>, fl: i64) -> Res
         fd_set_ptr(cp, FD_AGGREF_ARGS, args);
         fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, atypes);
     } else if (fl & 128) != 0 {
-        let args = read::agg_args(cp).cast::<c_void>();
+        let args = read::agg_args(planner_node(&cp)).cast::<c_void>();
         let tle = list_node(args.cast(), 0).cast();
         fd_set_ptr(tle, FD_TARGETENTRY_EXPR, a3.as_ptr());
     }
@@ -489,7 +490,7 @@ pub fn init_expression_state(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, Si
     Ok(out[0])
 }
 pub fn constant_text(a0: *mut PgNode, a1: u64) -> Result<u64, SiftError> {
-    let cv = read::const_value(a0);
+    let cv = read::const_value(planner_node(&a0));
     if a1 == 0 {
         Ok(cv)
     } else {
@@ -560,7 +561,7 @@ pub(crate) use pg::{
     copy_list, parallel_safe as is_parallel_safe,
 };
 pub fn const_value(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(read::const_value(a0))
+    Ok(read::const_value(planner_node(&a0)))
 }
 pub fn bytes_put(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_bytes_put(a0, a1, a2 as u32)?;
@@ -573,7 +574,7 @@ pub fn next(a0: *mut PgNode, i1: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.cast()).next((i1) as i32) as u64)
 }
 pub fn plan_init_is_simple(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    crate::ile::safety::initplan_ok_impl(a0.cast(), a1).map(u64::from)
+    crate::ile::safety::initplan_ok_impl(a0.cast(), planner_node(&a1)).map(u64::from)
 }
 pub fn bms_intersect(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::bms_intersect(a0.as_ptr(), a1.as_ptr())
@@ -605,7 +606,7 @@ pub fn set_generated_variables(a0: u64, a1: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn numeric_out(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::numeric_out(read::const_value(a0))
+    pg::numeric_out(read::const_value(planner_node(&a0)))
 }
 pub fn relabel_argument(a0: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_RELABELTYPE_ARG))
@@ -614,5 +615,5 @@ pub fn relabel_type(a0: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_RELABELTYPE_RESULTTYPE))
 }
 pub fn subplan_init_is_simple(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    crate::ile::safety::subplan_ok_impl(a0.cast(), a1).map(u64::from)
+    crate::ile::safety::subplan_ok_impl(a0.cast(), planner_node(&a1)).map(u64::from)
 }

@@ -1,3 +1,5 @@
+use crate::pg::planner_node;
+use crate::plan::host::pg::RelationPaths;
 use sift_abi::PgNode;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_base::pg::borrow::PgRef;
@@ -91,7 +93,7 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
 pub(crate) fn series_column(p: *mut PgNode, v: *mut PgNode, output: *mut PgNode) -> bool {
     let srel = field_pointer(p, FD_AGGPLAN_SERIES_REL);
     let ok = !srel.is_null()
-        && read::var_no(v) == read::relopt_relid(srel)
+        && read::var_no(v) == read::relopt_relid(planner_node(&srel))
         && read::var_levelsup(v) == 0
         && read::var_attno(v) == 1;
     if ok {
@@ -186,7 +188,7 @@ pub(crate) fn semi_join(
     fd_set_ptr(ks, FD_RELOPTINFO_RELIDS, pg::bms_copy(rids)?);
     fd_set_ptr(ks, FD_RELOPTINFO_RELTARGET, krt);
     let sb = pg::make_or_copy(35, rt)?;
-    let q = pg::make_or_copy(1, read::planner_parse(rt).cast())?;
+    let q = pg::make_or_copy(1, read::planner_parse(planner_node(&rt)).cast())?;
     for fields in [
         [FD_QUERY_GROUPCLAUSE, FD_QUERY_GROUPINGSETS, FD_QUERY_SORTCLAUSE, FD_QUERY_DISTINCTCLAUSE],
         [FD_QUERY_WINDOWCLAUSE, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET, FD_QUERY_HAVINGQUAL],
@@ -217,8 +219,8 @@ pub(crate) fn semi_join(
         (field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH), field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH))
     };
     let (ou_r, in_r) = (
-        field_pointer(read::path_parent(ou), FD_RELOPTINFO_RELIDS),
-        field_pointer(read::path_parent(inn), FD_RELOPTINFO_RELIDS),
+        field_pointer(read::path_parent(planner_node(&ou)), FD_RELOPTINFO_RELIDS),
+        field_pointer(read::path_parent(planner_node(&inn)), FD_RELOPTINFO_RELIDS),
     );
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
     let mut cl = ptr::null_mut();
@@ -246,7 +248,9 @@ pub(crate) fn semi_join(
     if !cl.is_null() {
         let hj = pg::hashjoin_path(rt, jr, 0, ou, inn, ex, cl, 0, 0, rlist, ptr::null_mut())?;
         // SAFETY: hashjoin_path just allocated this path.
-        unsafe { pg::PathCandidate::new(hj)? }.publish()?;
+        let join = unsafe { pg::PathCandidate::new(hj)? };
+        let mut lists = RelationPaths::new(join.owner());
+        join.publish(&mut lists)?;
     }
     Ok(())
 }

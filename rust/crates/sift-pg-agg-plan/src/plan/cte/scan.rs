@@ -69,8 +69,8 @@ pub fn plan_has_repeated_lateral_work_rs(
             let rti = fd_get(p, FD_SCAN_RELID) as usize;
             if rti >= 1 && rti <= rlen {
                 let rte = p_list_nth(rtable, rti - 1).cast::<PgNode>();
-                if read::rte_kind(rte) == PG_RTE_RELATION {
-                    let relid = read::rte_relid(rte) as u32;
+                if read::rte_kind(crate::pg::planner_node(&rte)) == PG_RTE_RELATION {
+                    let relid = read::rte_relid(crate::pg::planner_node(&rte)) as u32;
                     if PgCteHost::default().rel_scannable_memo(crate::pg::opt_abi(Some(memo)), relid)? {
                         events.push(LateralWorkEvent { kind: 3, relid });
                     }
@@ -312,7 +312,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         client::fd_get(q.cast(), FD_Q_HAS_REC) != 0
     }
     fn rte_is_tablefunc(&self, rte: NodeOpt<'pg>) -> bool {
-        read::rte_kind(rte.node()) == PG_RTE_TABLEFUNC
+        read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast())) == PG_RTE_TABLEFUNC
     }
     fn cte_read_max_steps(&self) -> u64 {
         snapshot::plan_limits().cte_steps

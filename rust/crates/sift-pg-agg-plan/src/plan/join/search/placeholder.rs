@@ -17,7 +17,7 @@ fn null_on_null(node: Node<'_>) -> Found {
         let (Some(left), Some(right)) = (op.args().get(0), op.args().get(1)) else { return Ok(false) };
         return Ok(null_on_null(left)? && !safety::node_nonstrict_impl(right.as_ptr().cast())?);
     }
-    safety::node_null_on_null_impl(node.as_ptr().cast())
+    safety::node_null_on_null_impl(crate::pg::planner_node(&node.as_ptr().cast()))
 }
 pub fn column_free_safe(node: Node<'_>) -> bool {
     let Some(n) = exprs::unrelabeled(node) else { return true };

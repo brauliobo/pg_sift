@@ -3,6 +3,7 @@ pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
 pub use crate::pg::p2u;
+use crate::pg::{planner_node, required_node};
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, field_pointer, list_length, list_node, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
@@ -11,6 +12,7 @@ use crate::plan::unnest::host::SiftUnPgNode;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 fn inspect_plan_or_state(n: *const PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
     let field_ptr = |id| field_pointer(n, id);
     let plan_sk = match plan_tag {
@@ -125,14 +127,15 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.ptrs[0] = read::var_nulling(nu);
         }
         7 => {
+            let node = planner_node(&nu);
             out.tag = 2;
-            out.i32s[0] = read::const_typmod(nu) as i32;
-            out.i32s[1] = read::const_len(nu) as i32;
-            out.i32s[2] = read::const_isnull(nu) as i32;
-            out.i32s[3] = read::const_byval(nu) as i32;
-            out.u32s[0] = read::const_type(nu) as u32;
-            out.u32s[1] = read::const_collid(nu) as u32;
-            out.u64s[0] = read::const_value(nu);
+            out.i32s[0] = read::const_typmod(node) as i32;
+            out.i32s[1] = read::const_len(node) as i32;
+            out.i32s[2] = read::const_isnull(node) as i32;
+            out.i32s[3] = read::const_byval(node) as i32;
+            out.u32s[0] = read::const_type(node) as u32;
+            out.u32s[1] = read::const_collid(node) as u32;
+            out.u64s[0] = read::const_value(node);
         }
         8 => decode(n, &mut out, 3, PARAM_NODE),
         9 => {
@@ -145,33 +148,40 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.ptrs[0] = read::op_args(nu).cast();
         }
         10 => {
+            let node = planner_node(&nu);
             out.tag = 5;
             out.i32s[0] = fd_get(n, FD_FUNCEXPR_FUNCFORMAT) as i32;
             out.i32s[1] = fd_get(n, FD_FUNCEXPR_FUNCVARIADIC) as i32;
             out.i32s[2] = fd_get(n, FD_FUNCEXPR_LOCATION) as i32;
-            out.u32s[0] = read::func_id(nu) as u32;
-            out.u32s[1] = read::func_resulttype(nu) as u32;
-            out.u32s[2] = read::func_inputcollid(nu) as u32;
-            out.ptrs[0] = read::func_args(nu).cast();
+            out.u32s[0] = read::func_id(node) as u32;
+            out.u32s[1] = read::func_resulttype(node) as u32;
+            out.u32s[2] = read::func_inputcollid(node) as u32;
+            out.ptrs[0] = read::func_args(node).cast();
         }
-        12 => {
-            out.tag = 6;
-            out.i32s[0] = read::bool_op(nu) as i32;
-            out.i32s[1] = fd_get(n, FD_BOOLEXPR_LOCATION) as i32;
-            out.ptrs[0] = read::bool_args(nu).cast();
-        }
-        11 => {
-            out.tag = 7;
-            out.i32s[0] = read::null_test(nu) as i32;
-            out.i32s[1] = read::null_row(nu) as i32;
-            out.i32s[2] = fd_get(n, FD_NULLTEST_LOCATION) as i32;
-            out.ptrs[0] = read::null_arg(nu);
-        }
-        13 => {
-            out.tag = 8;
-            out.i32s[0] = read::boolean_test(nu) as i32;
-            out.i32s[1] = fd_get(n, FD_BOOLEANTEST_LOCATION) as i32;
-            out.ptrs[0] = read::boolean_arg(nu);
+        11..=13 => {
+            let (tag, kind, row, location, arg) = match ast_tag {
+                12 => {
+                    let expr = required_node::<sift_pg_sys::pg::BoolExpr>(&nu)?;
+                    (6, expr.boolop().0, None, expr.location(), expr.args().as_ptr().cast())
+                }
+                11 => {
+                    let test = required_node::<sift_pg_sys::pg::NullTest>(&nu)?;
+                    (7, test.nulltesttype().0, Some(test.argisrow()), test.location(), test.arg().as_ptr().cast())
+                }
+                _ => {
+                    let test = required_node::<sift_pg_sys::pg::BooleanTest>(&nu)?;
+                    (8, test.booltesttype().0, None, test.location(), test.arg().as_ptr().cast())
+                }
+            };
+            out.tag = tag;
+            out.i32s[0] = kind as i32;
+            if let Some(row) = row {
+                out.i32s[1] = i32::from(row);
+                out.i32s[2] = location;
+            } else {
+                out.i32s[1] = location;
+            }
+            out.ptrs[0] = arg;
         }
         30 => decode(n, &mut out, 9, CASEEXPR_NODE),
         31 => {
@@ -184,29 +194,32 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         33 => decode(n, &mut out, 15, COERCEVIAIO_NODE),
         21 => decode(n, &mut out, 16, PLACEHOLDERVAR_NODE),
         15 => {
+            let node = planner_node(&nu);
             out.tag = 17;
-            out.i32s[0] = read::sublink_type(nu) as i32;
-            out.i32s[1] = read::sublink_location(nu) as i32;
-            out.ptrs[0] = read::sublink_test(nu);
-            out.ptrs[1] = read::sublink_select(nu);
+            out.i32s[0] = read::sublink_type(node) as i32;
+            out.i32s[1] = read::sublink_location(node) as i32;
+            out.ptrs[0] = read::sublink_test(node);
+            out.ptrs[1] = read::sublink_select(node);
         }
         27 => decode(n, &mut out, 18, SUBPLAN_NODE),
         28 => out.tag = 19,
         17 => {
+            let node = planner_node(&nu);
             out.tag = 20;
-            out.u32s[0] = read::agg_fnoid(nu) as u32;
-            out.u32s[1] = read::agg_type(nu) as u32;
-            out.ptrs[0] = read::agg_args(nu).cast();
-            out.ptrs[1] = read::agg_filter(nu).cast();
-            out.ptrs[2] = read::agg_order(nu).cast();
-            out.ptrs[3] = read::agg_distinct(nu).cast();
+            out.u32s[0] = read::agg_fnoid(node) as u32;
+            out.u32s[1] = read::agg_type(node) as u32;
+            out.ptrs[0] = read::agg_args(node).cast();
+            out.ptrs[1] = read::agg_filter(node).cast();
+            out.ptrs[2] = read::agg_order(node).cast();
+            out.ptrs[3] = read::agg_distinct(node).cast();
         }
         29 => out.tag = 21,
         19 => {
+            let node = planner_node(&nu);
             out.tag = 22;
-            out.i32s[0] = read::tle_resno(nu) as i32;
-            out.i32s[1] = read::tle_resjunk(nu) as i32;
-            out.ptrs[0] = read::tle_expr(nu).cast();
+            out.i32s[0] = read::tle_resno(node) as i32;
+            out.i32s[1] = read::tle_resjunk(node) as i32;
+            out.ptrs[0] = read::tle_expr(node).cast();
         }
         42 => unsafe {
             let p = nu.cast();
@@ -219,28 +232,29 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.ptrs[2] = sift_pg_sys::pg_rinfo_required_relids(p).cast();
         },
         1 => {
-            let cmd = read::query_command_type(nu);
-            let jt = read::query_jointree(nu);
-            let rt = read::query_rtable(nu);
-            let tl = read::query_target_list(nu);
-            let hv = read::query_having_qual(nu);
-            let cte = read::query_cte_list(nu);
-            let pm = read::query_rteperminfos(nu);
-            let gc = read::query_group_clause(nu);
-            let fl = u32::from(read::query_has_aggs(nu) != 0)
-                | (u32::from(read::query_has_window_funcs(nu) != 0) << 1)
-                | (u32::from(read::query_has_target_srfs(nu) != 0) << 2)
+            let node = planner_node(&nu);
+            let cmd = read::query_command_type(node);
+            let jt = read::query_jointree(node);
+            let rt = read::query_rtable(node);
+            let tl = read::query_target_list(node);
+            let hv = read::query_having_qual(node);
+            let cte = read::query_cte_list(node);
+            let pm = read::query_rteperminfos(node);
+            let gc = read::query_group_clause(node);
+            let fl = u32::from(read::query_has_aggs(node) != 0)
+                | (u32::from(read::query_has_window_funcs(node) != 0) << 1)
+                | (u32::from(read::query_has_target_srfs(node) != 0) << 2)
                 | (u32::from(fd_get(n, FD_QUERY_HASFORUPDATE) != 0) << 3)
-                | (u32::from(read::query_has_modifying_cte(nu) != 0) << 4)
-                | (u32::from(read::query_has_sub_links(nu) != 0) << 5)
+                | (u32::from(read::query_has_modifying_cte(node) != 0) << 4)
+                | (u32::from(read::query_has_sub_links(node) != 0) << 5)
                 | (u32::from(!gc.is_null()) << 6)
-                | (u32::from(!read::query_grouping_sets(nu).is_null()) << 7)
+                | (u32::from(!read::query_grouping_sets(node).is_null()) << 7)
                 | (u32::from(!hv.is_null()) << 8)
-                | (u32::from(!read::query_limit_count(nu).is_null()) << 9)
-                | (u32::from(!read::query_limit_offset(nu).is_null()) << 10)
-                | (u32::from(!read::query_distinct_clause(nu).is_null()) << 11)
-                | (u32::from(!read::query_row_marks(nu).is_null()) << 12)
-                | (u32::from(!read::query_set_operations(nu).is_null()) << 13)
+                | (u32::from(!read::query_limit_count(node).is_null()) << 9)
+                | (u32::from(!read::query_limit_offset(node).is_null()) << 10)
+                | (u32::from(!read::query_distinct_clause(node).is_null()) << 11)
+                | (u32::from(!read::query_row_marks(node).is_null()) << 12)
+                | (u32::from(!read::query_set_operations(node).is_null()) << 13)
                 | (u32::from(!cte.is_null()) << 14);
             out.tag = 24;
             out.i32s[0] = cmd as i32;
@@ -254,43 +268,46 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.ptrs[6] = gc.cast();
         }
         3 => {
+            let node = planner_node(&nu);
             out.tag = 25;
-            out.ptrs[0] = read::from_list(nu).cast();
-            out.ptrs[1] = read::from_quals(nu);
+            out.ptrs[0] = read::from_list(node).cast();
+            out.ptrs[1] = read::from_quals(node);
         }
         4 => {
+            let node = planner_node(&nu);
             out.tag = 26;
-            out.i32s[0] = read::join_type(nu) as i32;
-            out.i32s[1] = read::join_index(nu) as i32;
-            out.ptrs[0] = read::join_left(nu);
-            out.ptrs[1] = read::join_right(nu);
-            out.ptrs[2] = read::join_quals(nu);
+            out.i32s[0] = read::join_type(node) as i32;
+            out.i32s[1] = read::join_index(node) as i32;
+            out.ptrs[0] = read::join_left(node);
+            out.ptrs[1] = read::join_right(node);
+            out.ptrs[2] = read::join_quals(node);
         }
         23 => {
+            let node = planner_node(&nu);
             out.tag = 27;
             out.i32s = [
-                read::rte_kind(nu) as i32,
-                read::rte_relkind(nu) as u8 as i32,
-                read::rte_funcordinality(nu) as i32,
-                read::rte_security_barrier(nu) as i32,
-                read::rte_inh(nu) as i32,
-                read::rte_lateral(nu) as i32,
-                read::rte_in_from_cl(nu) as i32,
-                read::rte_perminfoindex(nu) as i32,
+                read::rte_kind(node) as i32,
+                read::rte_relkind(node) as u8 as i32,
+                read::rte_funcordinality(node) as i32,
+                read::rte_security_barrier(node) as i32,
+                read::rte_inh(node) as i32,
+                read::rte_lateral(node) as i32,
+                read::rte_in_from_cl(node) as i32,
+                read::rte_perminfoindex(node) as i32,
             ];
-            out.u32s[0] = read::rte_relid(nu) as u32;
-            out.u32s[1] = read::rte_jointype(nu) as u32;
-            out.ptrs[0] = read::rte_functions(nu).cast();
-            out.ptrs[1] = read::rte_subquery(nu).cast();
-            out.ptrs[2] = read::rte_tablesample(nu);
-            out.ptrs[3] = read::rte_security_quals(nu).cast();
-            out.ptrs[4] = read::rte_alias(nu);
-            out.ptrs[5] = read::rte_eref(nu);
+            out.u32s[0] = read::rte_relid(node) as u32;
+            out.u32s[1] = read::rte_jointype(node) as u32;
+            out.ptrs[0] = read::rte_functions(node).cast();
+            out.ptrs[1] = read::rte_subquery(node).cast();
+            out.ptrs[2] = read::rte_tablesample(node);
+            out.ptrs[3] = read::rte_security_quals(node).cast();
+            out.ptrs[4] = read::rte_alias(node);
+            out.ptrs[5] = read::rte_eref(node);
         }
         26 => decode(n, &mut out, 28, RANGETBLFUNCTION_NODE),
         2 => {
             out.tag = 29;
-            out.i32s[0] = read::range_index(nu) as i32;
+            out.i32s[0] = read::range_index(planner_node(&nu)) as i32;
         }
         20 => {
             out.tag = 30;

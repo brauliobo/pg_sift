@@ -9,10 +9,11 @@ use sift_host::SiftError;
 
 pub(crate) mod expressions;
 pub fn is_true(node: *mut PgNode) -> bool {
+    let constant = crate::pg::planner_node(&node);
     use ap_host::read;
-    read::const_isnull(node) == 0
-        && read::const_type(node) as u32 == sift_abi::pg::BOOLOID
-        && read::const_value(node) != 0
+    read::const_isnull(constant) == 0
+        && read::const_type(constant) as u32 == sift_abi::pg::BOOLOID
+        && read::const_value(constant) != 0
 }
 pub fn procedure_flags(oid: u64) -> Result<u64, SiftError> {
     let proc = pg::lookup_procedure(oid)?;

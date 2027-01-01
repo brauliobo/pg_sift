@@ -2,6 +2,7 @@ use super::cost::{card_leaf_rs, card_leaf_value_rs};
 use super::is_widening_int_cast;
 use super::{Expr, backend, pg_lappend_ref, sys_ref};
 use crate::ile::safety::{node_has_extern_param_impl, root_rte_has_rls_impl};
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE};
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
@@ -262,7 +263,7 @@ fn is_param_list(e: Expr<'_>) -> Result<bool, SiftError> {
     if !args.get(1).is_some_and(|array| array.tag() == NodeTag::T_Param) {
         return Ok(false);
     }
-    Ok(!node_has_extern_param_impl(args.get(0).as_ptr().cast())?)
+    Ok(!node_has_extern_param_impl(planner_node(&args.get(0).as_ptr().cast()))?)
 }
 fn in_pred(
     o: &mut CardQueryBuf<'_>,
@@ -339,7 +340,7 @@ pub fn card_expr_pred<'a>(
     relid: u32,
     ix: PlanIndexOpt<'_>,
 ) -> Result<bool, SiftError> {
-    if node_has_extern_param_impl(expr.as_ptr().cast())? && !is_param_list(expr)? {
+    if node_has_extern_param_impl(planner_node(&expr.as_ptr().cast()))? && !is_param_list(expr)? {
         return Ok(false);
     }
     let taken = if let Some(op) = expr.and_then(PgRef::cast::<sys::OpExpr>) {
@@ -377,7 +378,7 @@ pub fn may_leak(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, Sift
         return Ok(true);
     }
     let rte = planner.zip(sys_ref(rel)).and_then(|(p, rel)| p.rte(rel.relid()));
-    Ok(root_rte_has_rls_impl(root.as_ptr(), rte.as_ptr().cast())?)
+    Ok(root_rte_has_rls_impl(planner_node(&root.as_ptr().cast()), rte.as_ptr().cast())?)
 }
 fn zero_pred() -> SiftCardPred {
     SiftCardPred {

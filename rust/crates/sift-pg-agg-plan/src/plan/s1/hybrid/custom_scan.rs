@@ -3,6 +3,7 @@ use crate::ile::{host_spec, safety, unique_key};
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node};
 use crate::plan::host::inlines::scalar_array;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{invoke, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
@@ -157,7 +158,9 @@ pub unsafe fn add_parallel_path(
     fd_set(g, FD_PATH_STARTUP_COST, f[0].to_bits());
     fd_set(g, FD_PATH_TOTAL_COST, f[0].to_bits());
     // SAFETY: the gather path is fresh and owns the custom subpath.
-    unsafe { pg::PathCandidate::new(g)? }.publish()
+    let gather = unsafe { pg::PathCandidate::new(g)? };
+    let mut lists = RelationPaths::new(gather.owner());
+    gather.publish(&mut lists)
 }
 pub fn query_has_extern_param(a0: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];

@@ -232,7 +232,7 @@ pub(crate) fn array_column_stats(ix: PlanIndexOpt<'_>, index: i64) -> Result<Opt
         return Ok(None);
     }
     let te = list_ptr(itl.cast(), index).cast::<c_void>();
-    let expr = pg::expression_info(read::tle_expr(te).cast())?;
+    let expr = pg::expression_info(read::tle_expr(crate::pg::planner_node(&te.cast())).cast())?;
     if pg::type_is_array(expr.ty as u32)? == 0 {
         return Ok(None);
     }

@@ -29,8 +29,8 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         let p = te.cast::<c_void>();
         let expr = child(te, FD_TE_EXPR);
         ProjTleInfo {
-            resno: read::tle_resno(p) as i16,
-            resjunk: read::tle_resjunk(p) != 0,
+            resno: read::tle_resno(crate::pg::planner_node(&p.cast())) as i16,
+            resjunk: read::tle_resjunk(crate::pg::planner_node(&p.cast())) != 0,
             ressortgroupref: fd_get(p.cast(), FD_TE_SGREF) as u32,
             is_const: node_tags(expr.cast()).1 == NK_CONST,
             expr,
@@ -42,7 +42,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
     }
     fn rte_extra_exprs(&self, rte: NodeOpt<'pg>) -> (NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, bool) {
         let p = rte.cast::<c_void>();
-        let rk = read::rte_kind(p);
+        let rk = read::rte_kind(crate::pg::planner_node(&p.cast()));
         let g = if pg_is_18_plus() && rk == PG_RTE_GROUP { child(rte, FD_RTE_GROUPEXPRS) } else { None };
         let is_other = matches!(rk, PG_RTE_TABLEFUNC | PG_RTE_RESULT | PG_RTE_NAMEDTUPLESTORE);
         (child(rte, FD_RTE_FUNCS), child(rte, FD_RTE_VALUES), child(rte, FD_RTE_TABLEFUNC), g, is_other)

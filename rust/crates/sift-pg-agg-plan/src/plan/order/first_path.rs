@@ -1,6 +1,7 @@
 use crate::c::sift_host_limit_get;
 use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
+use crate::plan::host::pg::{PathCandidate, RelationPaths};
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, pg_list_nth_int, rs_void, snapshot};
 use core::ffi::c_void;
@@ -214,8 +215,7 @@ fn make_first_path<'a>(
     bound: i32,
     max_cols: usize,
     partial: bool,
-    add: bool,
-) -> Result<Option<(PgRef<'a, Path>, f64, i32)>, SiftError> {
+) -> Result<Option<(PathCandidate<'a>, f64, i32)>, SiftError> {
     unsafe {
         let ca = ca::PathTarget { arg0: child.as_ptr().cast(), ..Default::default() }.run()?;
         if !ca.flag0 {
@@ -263,9 +263,8 @@ fn make_first_path<'a>(
             + outside * (2.0 * seq_pg * (ca.cost0 * width / blcksz).ceil() + 2.0 * cpu_tup * ca.cost0);
         let rows = if bound > 0 { groups.min(f64::from(bound)) } else { groups };
         let packed = keys_pack(&keys)?;
-        let p = ca::first_path(partial, add, total, rows, root, rel, child, PgIntList::from_raw(packed.cast()), bound)?;
-        let ma = PgRef::<Path>::from_raw(p.cast()).ok_or_else(|| SiftError::invariant("missing first path"))?;
-        Ok(Some((ma, rows, ca.index1)))
+        let p = ca::first_path(partial, total, rows, root, rel, child, PgIntList::from_raw(packed.cast()), bound)?;
+        Ok(Some((p, rows, ca.index1)))
     }
 }
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
@@ -299,9 +298,13 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         }
         let bound = worker_bound(PgRef::from_raw(a.arg1), PgRef::from_raw(a.arg6), PgRef::from_raw(a.arg7))?;
         let max_cols = sift_host_limit_get(c"first_cols".as_ptr(), 32).clamp(0, 32) as usize;
-        let add_final = |raw: *mut PgNode| -> Result<(), SiftError> {
-            if let Some(p) = PgRef::<Path>::from_raw(raw.cast()) {
-                let _ = make_first_path(root_r, out_rel, q, p, bound, max_cols, false, true)?;
+        let mut lists = RelationPaths::new(out_rel);
+        let mut add_final = |raw: *mut PgNode| -> Result<(), SiftError> {
+            if let Some(p) = PgRef::<Path>::from_raw(raw.cast())
+                && let Some((candidate, _, _)) = make_first_path(root_r, out_rel, q, p, bound, max_cols, false)?
+            {
+                crate::ile::util::force_price_impl(candidate.path())?;
+                candidate.publish(&mut lists)?;
             }
             Ok(())
         };
@@ -311,10 +314,10 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         {
             if bound > 0
                 && let Some((local, lrows, pworkers)) =
-                    make_first_path(root_r, in_rel, q, partial, bound, max_cols, true, false)?
+                    make_first_path(root_r, in_rel, q, partial, bound, max_cols, true)?
             {
                 let rows = lrows * f64::from(pworkers + i32::from(gucs.flag2));
-                add_final(ca::gather(true, rows, root_r, in_rel, local)?.cast())?;
+                add_final(ca::gather(true, rows, root_r, in_rel, local.path())?.cast())?;
             }
             add_final(ca::gather(false, 0.0, root_r, in_rel, partial)?.cast())?;
         }

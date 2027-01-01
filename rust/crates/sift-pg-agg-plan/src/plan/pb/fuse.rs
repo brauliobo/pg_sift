@@ -18,7 +18,7 @@ fn int_of_const(e: Option<PgRef<'_, sys::Node>>) -> Option<i64> {
     if c.constisnull() {
         return None;
     }
-    let ci = query::const_info(c.as_ptr().cast());
+    let ci = query::const_info(crate::pg::planner_node(&c.as_ptr().cast()));
     match c.consttype() {
         INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => Some(ci.integer),
         _ => None,

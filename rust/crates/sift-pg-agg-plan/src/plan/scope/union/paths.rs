@@ -2,6 +2,7 @@
 use super::node::PATH;
 use super::{find_union_scope, union_open_scope_ix};
 use crate::plan::abi::scope::CSiftScopeLeg;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::matching::{key_clause, pred_implied};
 use crate::plan::scope::pg::{cat, nodes};
@@ -277,12 +278,11 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
         && scope.via_rel != 0
         && root.rte(rows.relid()).is_some_and(|entry| entry.relid() == scope.via_rel);
     let estimate = estimate_union_probe_rows(input.rows(), members, join.rel.rows(), reads_via);
+    let mut lists = RelationPaths::new(join.rel);
     if estimate > join.rel.rows() {
         planner::set_rows(join.rel, estimate);
         // The paths that this join already has must not promise fewer rows to the joins above it.
-        let paths = join.rel.pathlist().iter().flatten();
-        // SAFETY: every node of the list begins with a `Path`.
-        for path in paths.filter_map(|path| unsafe { plan.given(path.as_ptr().cast::<Path>()) }) {
+        for path in lists.paths().of::<Path>() {
             if path.param_info().is_none() && path.rows() < estimate {
                 planner::set_path_rows(path, estimate);
             }
@@ -315,7 +315,7 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
         private.into_list(),
         inputs,
     )?;
-    path.publish()
+    path.publish(&mut lists)
 }
 
 /// # Safety

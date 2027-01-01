@@ -2,6 +2,7 @@ use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::hooks::pg_fields;
 use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
     SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_VAR,
@@ -66,7 +67,7 @@ impl Hoist {
     }
 
     fn subplan(&mut self, sp: Node) -> Result<Option<Node>, SiftError> {
-        if !subplan_ok_impl(self.root.cast(), sp)? {
+        if !subplan_ok_impl(self.root.cast(), planner_node(&sp))? {
             return Ok(self.refuse());
         }
         let outer = self.subparams.len();
@@ -81,7 +82,7 @@ impl Hoist {
         let info = native_ast::param(n);
         let kind = info & 0xff;
         let id = i32::from(((info >> 8) & 0xffff) as i16);
-        let initplan = kind == 1 && initplan_ok_impl(self.root.cast(), n)?;
+        let initplan = kind == 1 && initplan_ok_impl(self.root.cast(), planner_node(&n))?;
         Ok(star_hoist_param_ok(kind == 0, kind == 1, self.subparams.contains(&id), initplan))
     }
 
@@ -92,7 +93,7 @@ impl Hoist {
         match pg_fields::tag(n) {
             TAG_ALT_SUBPLAN => {
                 for sp in list_ptrs(fd_ptr(n, FD_ALTERNATIVESUBPLAN_SUBPLANS)) {
-                    if subplan_ok_impl(self.root.cast(), sp)? {
+                    if subplan_ok_impl(self.root.cast(), planner_node(&sp))? {
                         return self.subplan(pg::ast_copy(sp)?);
                     }
                 }
@@ -123,7 +124,7 @@ fn keep_nulling_of(e: Node, rel: Node) -> Result<Node, SiftError> {
             return Ok(None);
         }
         let v = pg::ast_copy(x)?;
-        let nulling = pg::bms_intersect(read::var_nulling(v).cast(), read::relopt_relids(rel).cast())?;
+        let nulling = pg::bms_intersect(read::var_nulling(v).cast(), read::relopt_relids(planner_node(&rel)).cast())?;
         fd_set_ptr(v, FD_VAR_VARNULLINGRELS, nulling);
         Ok(Some(v))
     })
@@ -134,7 +135,7 @@ fn strict_on_nulls(n: Node) -> Result<bool, SiftError> {
     let args = match pg_fields::tag(n) {
         _ if n.is_null() => return Ok(false),
         1 => return Ok(true),
-        5 if pg::function_info(read::func_id(n))?.strict != 0 => pg_fields::func_args(n),
+        5 if pg::function_info(read::func_id(planner_node(&n)))?.strict != 0 => pg_fields::func_args(n),
         4 if native_ast::strict(read::op_no(n) as u32)? != 0 => pg_fields::op_args(n).cast(),
         _ => return Ok(false),
     };

@@ -38,7 +38,10 @@ fn window_clauses_volatile(q: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn rtable_has_lateral(q: PgRef<'_, PgNode>) -> bool {
-    p_list_slice(read::query_rtable(q.as_ptr()).cast()).iter().copied().any(|rte| fd_get(rte, FD_RTE_LATERAL) != 0)
+    p_list_slice(read::query_rtable(crate::pg::planner_node(&q.as_ptr().cast())).cast())
+        .iter()
+        .copied()
+        .any(|rte| fd_get(rte, FD_RTE_LATERAL) != 0)
 }
 pub fn window_isolates_key_rs(
     q: Option<PgRef<'_, PgNode>>,
@@ -230,7 +233,7 @@ impl GsetHost for PlannerTree<'_> {
                     let f = fd_get(p, FD_OPER_FUNCID);
                     if f != 0 { f } else { expressions::operator_function(read::op_no(p))? }
                 } else {
-                    read::func_id(p)
+                    read::func_id(crate::pg::planner_node(&p))
                 };
                 if fid != 0 && (cte::procedure_flags(fid)? & 1) != 0 {
                     GsetHostExpr::StrictCall(args(if is_op { FD_OPER_ARGS } else { FD_FE_ARGS }))
@@ -289,8 +292,8 @@ impl GsetHost for PlannerTree<'_> {
     ) -> Result<GsetTargetIr, SiftError> {
         let p = q.as_ptr();
         let t = te.as_ptr();
-        let resno = read::tle_resno(t) as i16;
-        let resjunk = read::tle_resjunk(t) != 0;
+        let resno = read::tle_resno(crate::pg::planner_node(&t)) as i16;
+        let resjunk = read::tle_resjunk(crate::pg::planner_node(&t)) != 0;
         let mut out = GsetTargetIr { resno, resjunk, plain_var_rti: 0, plain_var_attno: 0, group_ref: 0 };
         if resjunk {
             return Ok(out);
@@ -354,8 +357,10 @@ impl GsetHost for PlannerTree<'_> {
         client::fd_set(q.as_ptr(), FD_Q_GSETS, 0);
         client::fd_set(q.as_ptr(), FD_Q_GDISTINCT, 0);
         if pg_is_18_plus() && client::fd_get(q.as_ptr(), FD_Q_HAS_GROUP_RTE) != 0 {
-            for (idx, &rte) in p_list_slice(read::query_rtable(q.as_ptr()).cast()).iter().enumerate() {
-                if read::rte_kind(rte) == PG_RTE_GROUP {
+            for (idx, &rte) in
+                p_list_slice(read::query_rtable(crate::pg::planner_node(&q.as_ptr().cast())).cast()).iter().enumerate()
+            {
+                if read::rte_kind(crate::pg::planner_node(&rte)) == PG_RTE_GROUP {
                     let group_rti = (idx + 1) as i32;
                     for c in borrowed_children(q, true, 0)? {
                         strip_group_nulling_walk(Some(c), group_rti, 0)?;

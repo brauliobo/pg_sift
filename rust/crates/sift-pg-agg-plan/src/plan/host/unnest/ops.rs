@@ -6,6 +6,8 @@ use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as sys;
 pub fn make_any_sublink(
     lhs: *mut PgNode,
     subselect: *mut PgNode,
@@ -78,23 +80,29 @@ pub fn make_lateral_rte(
     fd_set_ptr(rte, FD_RANGETBLENTRY_SUBQUERY, subquery);
     Ok(rte)
 }
-pub fn set_var_no(var: *mut PgNode, varno: i32) {
+pub fn set_var_no(var: PgRef<'_, sys::Var>, varno: i32) {
+    let var = var.as_ptr().cast::<PgNode>();
     fd_set(var, FD_VAR_VARNO, u64::from(varno as u32));
 }
-pub fn set_var_no_syn(var: *mut PgNode, varno: i32) {
+pub fn set_var_no_syn(var: PgRef<'_, sys::Var>, varno: i32) {
+    let var = var.as_ptr().cast::<PgNode>();
     fd_set(var, FD_VAR_VARNOSYN, u64::from(varno as u32));
 }
-pub fn raise_var_level(var: *mut PgNode, levels: u32) {
+pub fn raise_var_level(var: PgRef<'_, sys::Var>, levels: u32) {
+    let var = var.as_ptr().cast::<PgNode>();
     let current = fd_get(var, FD_VAR_VARLEVELSUP) as u32;
     fd_set(var, FD_VAR_VARLEVELSUP, u64::from(current.wrapping_add(levels)));
 }
-pub fn clear_var_nulling(var: *mut PgNode) {
+pub fn clear_var_nulling(var: PgRef<'_, sys::Var>) {
+    let var = var.as_ptr().cast::<PgNode>();
     fd_set_ptr(var, FD_VAR_VARNULLINGRELS, ptr::null_mut::<PgNode>());
 }
-pub fn drop_var_nulling(var: *mut PgNode, rti: u32) -> Result<(), SiftError> {
+pub fn drop_var_nulling(var: PgRef<'_, sys::Var>, rti: u32) -> Result<(), SiftError> {
+    let var = var.as_ptr().cast::<PgNode>();
     drop_member(var, FD_VAR_VARNULLINGRELS, rti)
 }
-pub fn drop_placeholder_nulling(placeholder: *mut PgNode, rti: u32) -> Result<(), SiftError> {
+pub fn drop_placeholder_nulling(placeholder: PgRef<'_, sys::PlaceHolderVar>, rti: u32) -> Result<(), SiftError> {
+    let placeholder = placeholder.as_ptr().cast::<PgNode>();
     drop_member(placeholder, FD_PLACEHOLDERVAR_PHNULLINGRELS, rti)
 }
 fn drop_member(node: *mut PgNode, field: u16, rti: u32) -> Result<(), SiftError> {
@@ -102,12 +110,14 @@ fn drop_member(node: *mut PgNode, field: u16, rti: u32) -> Result<(), SiftError>
     fd_set_ptr(node, field, kept);
     Ok(())
 }
-pub fn set_placeholder_expr(placeholder: *mut PgNode, expr: *mut PgNode) {
+pub fn set_placeholder_expr(placeholder: PgRef<'_, sys::PlaceHolderVar>, expr: *mut PgNode) {
+    let placeholder = placeholder.as_ptr().cast::<PgNode>();
     if !expr.is_null() {
         fd_set_ptr(placeholder, FD_PLACEHOLDERVAR_PHEXPR, expr);
     }
 }
-pub fn set_operator(op: *mut PgNode, opno: u32, opfuncid: u32, args: *mut PgNode) {
+pub fn set_operator(op: PgRef<'_, sys::OpExpr>, opno: u32, opfuncid: u32, args: *mut PgNode) {
+    let op = op.as_ptr().cast::<PgNode>();
     if opno != 0 {
         fd_set(op, FD_OPEXPR_OPNO, u64::from(opno));
     }
@@ -118,19 +128,24 @@ pub fn set_operator(op: *mut PgNode, opno: u32, opfuncid: u32, args: *mut PgNode
         fd_set_ptr(op, FD_OPEXPR_ARGS, args);
     }
 }
-pub fn set_op_lhs(op: *mut PgNode, lhs: *mut PgNode) {
+pub fn set_op_lhs(op: PgRef<'_, sys::OpExpr>, lhs: *mut PgNode) {
+    let op = op.as_ptr().cast::<PgNode>();
     list_replace(field_pointer(op, FD_OPEXPR_ARGS).cast(), 0, lhs);
 }
-pub fn set_saop_lhs(op: *mut PgNode, lhs: *mut PgNode) {
+pub fn set_saop_lhs(op: PgRef<'_, sys::ScalarArrayOpExpr>, lhs: *mut PgNode) {
+    let op = op.as_ptr().cast::<PgNode>();
     list_replace(field_pointer(op, FD_SCALARARRAYOPEXPR_ARGS).cast(), 0, lhs);
 }
-pub fn set_bool_args(expr: *mut PgNode, args: *mut PgNode) {
+pub fn set_bool_args(expr: PgRef<'_, sys::BoolExpr>, args: *mut PgNode) {
+    let expr = expr.as_ptr().cast::<PgNode>();
     fd_set_ptr(expr, FD_BOOLEXPR_ARGS, args);
 }
-pub fn set_null_test_arg(test: *mut PgNode, arg: *mut PgNode) {
+pub fn set_null_test_arg(test: PgRef<'_, sys::NullTest>, arg: *mut PgNode) {
+    let test = test.as_ptr().cast::<PgNode>();
     fd_set_ptr(test, FD_NULLTEST_ARG, arg);
 }
-pub fn set_aggregate_filter(aggref: *mut PgNode, filter: *mut PgNode, argument: *mut PgNode) {
+pub fn set_aggregate_filter(aggref: PgRef<'_, sys::Aggref>, filter: *mut PgNode, argument: *mut PgNode) {
+    let aggref = aggref.as_ptr().cast::<PgNode>();
     fd_set_ptr(aggref, FD_AGGREF_AGGFILTER, filter);
     if !argument.is_null() {
         let args = field_pointer(aggref, FD_AGGREF_ARGS);
@@ -138,31 +153,40 @@ pub fn set_aggregate_filter(aggref: *mut PgNode, filter: *mut PgNode, argument: 
         fd_set_ptr(entry, FD_TARGETENTRY_EXPR, argument);
     }
 }
-pub fn set_query_jointree(query: *mut PgNode, jointree: *mut PgNode) {
+pub fn set_query_jointree(query: PgRef<'_, sys::Query>, jointree: *mut PgNode) {
+    let query = query.as_ptr().cast::<PgNode>();
     fd_set(query, FD_QUERY_JOINTREE, jointree as usize as u64);
 }
-pub fn set_query_has_sublinks(query: *mut PgNode, has_sublinks: bool) {
+pub fn set_query_has_sublinks(query: PgRef<'_, sys::Query>, has_sublinks: bool) {
+    let query = query.as_ptr().cast::<PgNode>();
     fd_set(query, FD_QUERY_HASSUBLINKS, u64::from(has_sublinks));
 }
-pub fn set_query_targets(query: *mut PgNode, targets: *mut PgNode) {
+pub fn set_query_targets(query: PgRef<'_, sys::Query>, targets: *mut PgNode) {
+    let query = query.as_ptr().cast::<PgNode>();
     fd_set(query, FD_QUERY_TARGETLIST, targets as usize as u64);
 }
-pub fn set_query_limit(query: *mut PgNode, limit: *mut PgNode) {
+pub fn set_query_limit(query: PgRef<'_, sys::Query>, limit: *mut PgNode) {
+    let query = query.as_ptr().cast::<PgNode>();
     fd_set(query, FD_QUERY_LIMITCOUNT, limit as usize as u64);
 }
-pub fn set_query_where(query: *mut PgNode, quals: *mut PgNode) {
+pub fn set_query_where(query: PgRef<'_, sys::Query>, quals: *mut PgNode) {
+    let query = query.as_ptr().cast::<PgNode>();
     let jointree = field_pointer(query, FD_QUERY_JOINTREE);
     fd_set_ptr(jointree, FD_FROMEXPR_QUALS, quals);
 }
-pub fn set_rte_in_from(rte: *mut PgNode, in_from: bool) {
+pub fn set_rte_in_from(rte: PgRef<'_, sys::RangeTblEntry>, in_from: bool) {
+    let rte = rte.as_ptr().cast::<PgNode>();
     fd_set(rte, FD_RANGETBLENTRY_INFROMCL, u64::from(in_from));
 }
-pub fn set_rte_perminfo(rte: *mut PgNode, index: u32) {
+pub fn set_rte_perminfo(rte: PgRef<'_, sys::RangeTblEntry>, index: u32) {
+    let rte = rte.as_ptr().cast::<PgNode>();
     fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, u64::from(index));
 }
-pub fn set_rte_join_type(rte: *mut PgNode, join_type: i32) {
+pub fn set_rte_join_type(rte: PgRef<'_, sys::RangeTblEntry>, join_type: i32) {
+    let rte = rte.as_ptr().cast::<PgNode>();
     fd_set(rte, FD_RANGETBLENTRY_JOINTYPE, u64::from(join_type as u32));
 }
-pub fn set_join_quals(join: *mut PgNode, quals: *mut PgNode) {
+pub fn set_join_quals(join: PgRef<'_, sys::JoinExpr>, quals: *mut PgNode) {
+    let join = join.as_ptr().cast::<PgNode>();
     fd_set_ptr(join, FD_JOINEXPR_QUALS, quals);
 }

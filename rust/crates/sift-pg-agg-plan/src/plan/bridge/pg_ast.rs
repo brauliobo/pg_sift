@@ -1,4 +1,5 @@
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::cte::leaf::{self, child};
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG,
@@ -52,28 +53,28 @@ pub fn query_flags(q: NodeOpt<'_>) -> u32 {
     if q.is_none() {
         return 0;
     }
-    let p = q.cast::<c_void>();
+    let query = crate::pg::tagged(q).and_then(|node| node.cast());
     let b = |set: bool, bit: u32| u32::from(set) << bit;
-    u32::from(read::query_command_type(p) == PG_CMD_SELECT)
-        | b(read::query_has_aggs(p) != 0, 1)
-        | b(read::query_has_window_funcs(p) != 0, 2)
-        | b(read::query_has_target_srfs(p) != 0, 3)
-        | b(read::query_has_sub_links(p) != 0, 4)
-        | b(read::query_has_distinct_on(p) != 0, 5)
-        | b(read::query_has_modifying_cte(p) != 0, 6)
-        | b(read::query_has_row_security(p) != 0, 7)
-        | b(fd_get(p.cast(), FD_Q_HAS_GROUP_RTE) != 0, 8)
-        | b(!read::query_grouping_sets(p).is_null(), 9)
-        | b(!read::query_group_clause(p).is_null(), 10)
-        | b(!read::query_distinct_clause(p).is_null(), 11)
-        | b(!read::query_sort_clause(p).is_null(), 12)
-        | b(!read::query_limit_count(p).is_null(), 13)
-        | b(!read::query_row_marks(p).is_null(), 14)
-        | b(!read::query_having_qual(p).is_null(), 15)
-        | b(!read::query_set_operations(p).is_null(), 16)
-        | b(!read::query_cte_list(p).is_null(), 17)
-        | b(!read::query_rteperminfos(p).is_null(), 18)
-        | b(!read::query_limit_offset(p).is_null(), 19)
+    u32::from(read::query_command_type(query) == PG_CMD_SELECT)
+        | b(read::query_has_aggs(query) != 0, 1)
+        | b(read::query_has_window_funcs(query) != 0, 2)
+        | b(read::query_has_target_srfs(query) != 0, 3)
+        | b(read::query_has_sub_links(query) != 0, 4)
+        | b(read::query_has_distinct_on(query) != 0, 5)
+        | b(read::query_has_modifying_cte(query) != 0, 6)
+        | b(read::query_has_row_security(query) != 0, 7)
+        | b(fd_get(q.cast(), FD_Q_HAS_GROUP_RTE) != 0, 8)
+        | b(!read::query_grouping_sets(query).is_null(), 9)
+        | b(!read::query_group_clause(query).is_null(), 10)
+        | b(!read::query_distinct_clause(query).is_null(), 11)
+        | b(!read::query_sort_clause(query).is_null(), 12)
+        | b(!read::query_limit_count(query).is_null(), 13)
+        | b(!read::query_row_marks(query).is_null(), 14)
+        | b(!read::query_having_qual(query).is_null(), 15)
+        | b(!read::query_set_operations(query).is_null(), 16)
+        | b(!read::query_cte_list(query).is_null(), 17)
+        | b(!read::query_rteperminfos(query).is_null(), 18)
+        | b(!read::query_limit_offset(query).is_null(), 19)
 }
 #[inline]
 pub(super) fn query_fields<'p, L: Default>(
@@ -104,14 +105,14 @@ pub(super) fn join_fields(node: NodeOpt<'_>) -> PgJoinInfo<NodeOpt<'_>> {
     out.kind = k;
     let p = node.cast::<c_void>();
     match k {
-        NK_RTR => out.rti = read::range_index(p) as i32,
+        NK_RTR => out.rti = read::range_index(planner_node(&p.cast())) as i32,
         NK_FROM => {
             out.a = child(node, leaf::FD_FROM_LIST);
             out.quals = child(node, leaf::FD_FROM_QUALS);
         }
         NK_JOIN => {
-            out.jtype = enc_jtype_u8(read::join_type(p));
-            out.rti = read::join_index(p) as i32;
+            out.jtype = enc_jtype_u8(read::join_type(planner_node(&p.cast())));
+            out.rti = read::join_index(planner_node(&p.cast())) as i32;
             out.a = child(node, leaf::FD_JOIN_LARG);
             out.b = child(node, leaf::FD_JOIN_RARG);
             out.quals = child(node, leaf::FD_JOIN_QUALS);
@@ -135,15 +136,15 @@ pub(super) fn rte_fields<'p, L: Default>(
     if rte.is_none() {
         return PgRteInfo::default();
     }
-    let p = rte.cast::<c_void>();
-    let rk = read::rte_kind(p);
-    let rkind = if rk == PG_RTE_RELATION { read::rte_relkind(p) } else { 0 };
-    let flags = u32::from(read::rte_lateral(p) != 0)
-        | (u32::from(read::rte_self_reference(p) != 0) << 1)
-        | (u32::from(!read::rte_security_quals(p).is_null()) << 2)
-        | (u32::from(rk == PG_RTE_RELATION && !read::rte_tablesample(p).is_null()) << 3)
-        | (u32::from(read::rte_security_barrier(p) != 0) << 4)
-        | (u32::from(read::rte_inh(p) != 0) << 5)
+    let entry = crate::pg::tagged(rte).and_then(|node| node.cast());
+    let rk = read::rte_kind(entry);
+    let rkind = if rk == PG_RTE_RELATION { read::rte_relkind(entry) } else { 0 };
+    let flags = u32::from(read::rte_lateral(entry) != 0)
+        | (u32::from(read::rte_self_reference(entry) != 0) << 1)
+        | (u32::from(!read::rte_security_quals(entry).is_null()) << 2)
+        | (u32::from(rk == PG_RTE_RELATION && !read::rte_tablesample(entry).is_null()) << 3)
+        | (u32::from(read::rte_security_barrier(entry) != 0) << 4)
+        | (u32::from(read::rte_inh(entry) != 0) << 5)
         | (u32::from(rkind == PG_RELKIND_PARTITIONED) << 6)
         | (u32::from(rkind == PG_RELKIND_FOREIGN) << 7);
     let aux = match rk {
@@ -153,10 +154,10 @@ pub(super) fn rte_fields<'p, L: Default>(
     };
     PgRteInfo {
         kind: enc_rte_kind_u8(rk),
-        jtype: if rk == PG_RTE_JOIN { enc_jtype_u8(read::rte_jointype(p)) } else { 0 },
+        jtype: if rk == PG_RTE_JOIN { enc_jtype_u8(read::rte_jointype(entry)) } else { 0 },
         flags,
-        relid: if rk == PG_RTE_RELATION { read::rte_relid(p) as u32 } else { 0 },
-        ctelevelsup: if rk == PG_RTE_CTE { read::rte_ctelevelsup(p) as u32 } else { 0 },
+        relid: if rk == PG_RTE_RELATION { read::rte_relid(entry) as u32 } else { 0 },
+        ctelevelsup: if rk == PG_RTE_CTE { read::rte_ctelevelsup(entry) as u32 } else { 0 },
         subquery: if rk == PG_RTE_SUBQUERY { child(rte, leaf::FD_RTE_SUBQUERY) } else { None },
         aux: list(aux),
         ctename: if rk == PG_RTE_CTE { small_cstr_ref(leaf::node_name(rte)) } else { Default::default() },
@@ -201,7 +202,7 @@ pub fn pg_list_from<'pg>(nodes: impl IntoIterator<Item = NodeOpt<'pg>>) -> Resul
 }
 pub fn collect_sublink_queries<'pg>(q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
     let mut out = Vec::new();
-    if read::query_has_sub_links(q.node()) == 0 {
+    if read::query_has_sub_links(crate::pg::tagged(q).and_then(|node| node.cast())) == 0 {
         return Ok(out);
     }
     visit_nodes(q, Some(QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES), |n, kind| {

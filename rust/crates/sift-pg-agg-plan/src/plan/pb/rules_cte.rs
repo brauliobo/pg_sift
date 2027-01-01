@@ -6,6 +6,7 @@ use super::{
     pg_expr_mut, pg_lappend_ref, walk_query_tree,
 };
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS, QFEAT_EX_MULTI_REL,
     QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY_WORD as RTE_SUBQUERY, TAG_SUBLINK,
@@ -40,7 +41,7 @@ fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Resul
         return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_QUERY {
-        let qi = query::query_info(node.as_ptr());
+        let qi = query::query_info(planner_node(&node.as_ptr().cast()));
         let flags = qi.flags;
         if (flags & (1 << 4)) != 0 {
             st.base |= 1 << 0; // hasSubLinks
@@ -48,7 +49,7 @@ fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Resul
         if (flags & (1 << 1)) != 0 {
             st.base |= 1 << 4; // hasWindowFuncs
         }
-        let ql = query::query_lists(node.as_ptr());
+        let ql = query::query_lists(planner_node(&node.as_ptr().cast()));
         st.grouped_sublink |= (flags & (1 << 4)) != 0 && !ql.groups.is_null() && ql.grouping_sets.is_null();
         if !ql.set_operations.is_null() {
             st.base |= 1 << 3; // setOperations
@@ -74,7 +75,7 @@ fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Resul
         return Ok(WalkCtrl::Recurse);
     }
     if tag == TAG_RTE {
-        let rti = query::rte_info(node.as_ptr());
+        let rti = query::rte_info(planner_node(&node.as_ptr().cast()));
         if rti.kind == RTE_SUBQUERY {
             st.base |= 1 << 1;
         }
@@ -84,14 +85,14 @@ fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Resul
         return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_AGGREF {
-        let ai = query::tail::aggref_info(node.as_ptr());
+        let ai = query::tail::aggref_info(planner_node(&node.as_ptr().cast()));
         if !ai.distinct.is_null() {
             st.extra |= QFEAT_EX_DIST_AGG;
         }
     }
     if tag == TAG_SUBLINK {
         st.base |= 1 << 0;
-        match read::sublink_type(node.as_ptr()) {
+        match read::sublink_type(planner_node(&node.as_ptr().cast())) {
             PG_SL_ALL => st.all = true,
             PG_SL_ANY => st.any = true,
             PG_SL_EXISTS => st.exists = true,
@@ -233,10 +234,10 @@ pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     if sp.sets_count == 0 {
         return Ok(true);
     }
-    let pi = query::planner_info(root.cast());
-    let ql = query::query_lists(pi.parse);
+    let pi = query::planner_info(planner_node(&root));
+    let ql = query::query_lists(planner_node(&pi.parse.cast()));
     let gsets = grouping_sets(ql.grouping_sets);
-    let ori = query::rel_info(out_rel.cast());
+    let ori = query::rel_info(planner_node(&out_rel.cast()));
     let target = ori.target;
     let exprs = ori.target_exprs;
     // SAFETY: the target expressions and the scan target list are lists of the planner.
@@ -257,7 +258,7 @@ pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 fn key_bit_of(p: NodeOpt<'_>, ref_id: u32) -> i32 {
     let api = query::node_fields::aggplan_info(p);
-    let pi = query::planner_info(api.root.cast());
+    let pi = query::planner_info(planner_node(&api.root.cast()));
     let proc_gc = pi.group_clause;
     let key_bit = api.key_bit.cast::<i32>();
     for (i, sgc) in list_ptrs(proc_gc.cast()).enumerate() {
@@ -274,13 +275,13 @@ pub(crate) fn const_grouping_ok_rs(p: NodeOpt<'_>, gf: NodeOpt<'_>) -> Result<bo
     if tm.is_null() {
         return Ok(true);
     }
-    let ti = query::tail::tle_info(tm);
+    let ti = query::tail::tle_info(planner_node(&tm));
     let seen = ti.expr;
     if super::node_tag(seen) != TAG_GROUPINGFUNC {
         return Ok(true);
     }
-    let s_refs = query::node_fields::grouping_refs(seen);
-    let g_refs = query::node_fields::grouping_refs(gf.as_ptr());
+    let s_refs = query::node_fields::grouping_refs(planner_node(&seen));
+    let g_refs = query::node_fields::grouping_refs(planner_node(&gf.as_ptr().cast()));
     let n = list_len(s_refs);
     if n != list_len(g_refs) {
         return Ok(false);
@@ -319,9 +320,9 @@ pub(super) fn const_key_groupings_rs<'a>(
     mut groups: PgListRef<'a, Node>,
 ) -> Result<(bool, PgListRef<'a, Node>), SiftError> {
     let api = query::node_fields::aggplan_info(p);
-    let pi = query::planner_info(api.root.cast());
+    let pi = query::planner_info(planner_node(&api.root.cast()));
     let proc_gc = pi.group_clause;
-    let ql = query::query_lists(pi.parse);
+    let ql = query::query_lists(planner_node(&pi.parse.cast()));
     let tlist = ql.targets;
     let sp = query::node_fields::spec_info(api.spec);
     let nkeys = sp.keys as i32;
@@ -403,7 +404,7 @@ pub(super) fn const_keys_output_rs<'a>(
             phvs.push(copy);
             out_expr = Some(copy);
         }
-        query::node_fields::set_target_expr(te.as_ptr().cast(), out_expr.as_ptr().cast());
+        query::node_fields::set_target_expr(crate::pg::required_node(&te.as_ptr().cast())?, out_expr.as_ptr().cast());
     }
     let qual = phv_mut(qual, &phvs)?;
     Ok((phv_mut(tlist.node(), &phvs)?, qual))

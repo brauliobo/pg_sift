@@ -1,4 +1,5 @@
 use super::*;
+use crate::pg::planner_node;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::{inspect, operations, pg};
 use core::ffi::c_void;
@@ -65,17 +66,19 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
         }
         return Ok(MarkerKeysResult::Skip);
     }
-    let fargs = read::func_args(f).cast::<c_void>();
+    let fargs = read::func_args(planner_node(&f)).cast::<c_void>();
     let nth_s = |i| pg::ast_strip_relabel(list_node(fargs.cast(), i).cast());
     let (a0, a1, v, a3) = (nth_s(0), nth_s(1), nth_s(2), nth_s(3));
-    let is_c = |n: *mut PgNode| !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n) == 0;
+    let is_c = |n: *mut PgNode| !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(planner_node(&n)) == 0;
     if !is_c(a0) || !is_c(a1) || !is_c(a3) {
         return Ok(MarkerKeysResult::Reason(c"scope index, name or keys are not constants"));
     }
-    if (read::const_value(a0) & 0xFFFF_FFFF) != relid {
+    if (read::const_value(planner_node(&a0)) & 0xFFFF_FFFF) != relid {
         return Ok(MarkerKeysResult::Reason(c"scope index is not the scanned index"));
     }
-    if read::const_type(a3) == 1016 && pg::array_info(read::const_value(a3))?.has_nulls != 0 {
+    if read::const_type(planner_node(&a3)) == 1016
+        && pg::array_info(read::const_value(planner_node(&a3)))?.has_nulls != 0
+    {
         return Ok(MarkerKeysResult::Reason(c"a scope key is NULL"));
     }
     let mut col = 0i64;
@@ -100,7 +103,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
         ord = -2;
     } else {
         let ss = unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<PgNode>()) }?;
-        let ta = pg::text_to_cstring(read::const_value(a1))?;
+        let ta = pg::text_to_cstring(read::const_value(planner_node(&a1)))?;
         let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
         let nsp = if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) as i64 };
         for o in 0..nsp {

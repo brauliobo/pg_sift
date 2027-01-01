@@ -227,9 +227,9 @@ fn output_of(s: NodeOpt<'_>, rte: NodeOpt<'_>, e: NodeOpt<'_>, name: &str) -> Re
     let tlist = super::leaf::child(s, FD_Q_TLIST);
     for o_node in super::leaf::node_list(super::leaf::child(s, super::leaf::FD_Q_TLIST)).iter() {
         let o = o_node.node();
-        let rj = read::tle_resjunk(o) != 0;
+        let rj = read::tle_resjunk(crate::pg::planner_node(&o)) != 0;
         if !rj && pg_equal(super::leaf::child(o_node, super::leaf::FD_TE_EXPR), e)? {
-            return Ok(read::tle_resno(o) as i16);
+            return Ok(read::tle_resno(crate::pg::planner_node(&o)) as i16);
         }
         if !rj {
             at += 1;
@@ -244,7 +244,7 @@ fn output_of(s: NodeOpt<'_>, rte: NodeOpt<'_>, e: NodeOpt<'_>, name: &str) -> Re
     for (idx, &o) in p_list_slice(new_tl).iter().enumerate() {
         fd_set(o, FD_TE_RESNO, (idx + 1) as u64);
     }
-    Ok(read::tle_resno(te.node()) as i16)
+    Ok(read::tle_resno(crate::pg::tagged(te).and_then(|node| node.cast())) as i16)
 }
 
 fn hoist_mut<'pg>(node: NodeOpt<'pg>, rti: u32, s: NodeOpt<'pg>, rte: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -338,8 +338,10 @@ fn inline_into<'pg>(query: NodeOpt<'pg>, spec: &InlineSpec<'pg>, qtw_flags: u64)
 
 fn casts_unnested_jsonb(list: NodeOpt<'_>, rti: i32) -> Result<bool, SiftError> {
     walk_expr(list.node(), false, &mut |n| {
-        if node_tags(n).1 == NK_FUNC && matches!(read::func_id(n) as u32, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB) {
-            let a0 = p_list_nth(read::func_args(n).cast(), 0);
+        if node_tags(n).1 == NK_FUNC
+            && matches!(read::func_id(crate::pg::planner_node(&n)) as u32, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB)
+        {
+            let a0 = p_list_nth(read::func_args(crate::pg::planner_node(&n)).cast(), 0);
             if node_tags(a0).1 == NK_VAR && read::var_levelsup(a0) == 0 && read::var_no(a0) as i32 == rti {
                 return Ok(WalkCtrl::Stop);
             }
@@ -542,7 +544,8 @@ impl<'pg> LateralExt for LatHost<'pg> {
     }
     fn unnest_argument(&self, function: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         let f = child(function, FD_RTF_EXPR);
-        let unnest = node_tags(f.node()).1 == NK_FUNC && read::func_id(f.node()) as u32 == F_UNNEST_ANYARRAY;
+        let unnest = node_tags(f.node()).1 == NK_FUNC
+            && read::func_id(crate::pg::tagged(f).and_then(|node| node.cast())) as u32 == F_UNNEST_ANYARRAY;
         Ok(unnest.then(|| node_list(child(f, FD_FE_ARGS)).get(0)))
     }
     fn apply_place_dimension(

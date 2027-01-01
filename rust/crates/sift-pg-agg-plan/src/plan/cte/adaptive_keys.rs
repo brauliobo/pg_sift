@@ -107,7 +107,7 @@ fn shift_lifted_cte_levels(node: Option<PgRef<'_, PgNode>>, lifted: &[String], d
         return Ok(());
     }
     if k == NK_RTE {
-        if read::rte_kind(node_p) == PG_RTE_CTE && fd_get(node_p, FD_RTE_SELF_REF) == 0 {
+        if read::rte_kind(crate::pg::planner_node(&node_p)) == PG_RTE_CTE && fd_get(node_p, FD_RTE_SELF_REF) == 0 {
             let lvl = fd_get(node_p, FD_RTE_CTE_LVL) as i32;
             if lvl > depth
                 || (lvl == depth
@@ -157,7 +157,7 @@ fn make_cte_rte_from_query<'pg>(
     let mut cols = [None; 3];
     for tle_node in super::leaf::node_list(super::leaf::child(cte_q, super::leaf::FD_Q_TLIST)).iter() {
         let tle = tle_node.node();
-        if read::tle_resjunk(tle) != 0 {
+        if read::tle_resjunk(crate::pg::planner_node(&tle)) != 0 {
             continue;
         }
         cnames = append_column_name(cnames, target_name(tle_node))?;
@@ -260,7 +260,7 @@ fn wrap_arm_query<'pg>(
     let (mut colnames, mut tlist, mut attno) = (None, ptr::null_mut(), 0i16);
     for tle_node in super::leaf::node_list(super::leaf::child(inner, super::leaf::FD_Q_TLIST)).iter() {
         let tle = tle_node.node();
-        if read::tle_resjunk(tle) != 0 {
+        if read::tle_resjunk(crate::pg::planner_node(&tle)) != 0 {
             continue;
         }
         attno += 1;
@@ -307,7 +307,7 @@ fn make_setop_arm_rte<'pg>(arm: NodeOpt<'pg>, alias_name: &str) -> Result<NodeOp
     let mut colnames = None;
     for tle_node in super::leaf::node_list(super::leaf::child(arm, super::leaf::FD_Q_TLIST)).iter() {
         let tle = tle_node.node();
-        if read::tle_resjunk(tle) == 0 {
+        if read::tle_resjunk(crate::pg::planner_node(&tle)) == 0 {
             let rn = target_name(tle_node);
             colnames = append_column_name(colnames, rn)?;
         }
@@ -389,7 +389,7 @@ fn build_adaptive_query<'pg>(
     let mut attno = 0i16;
     for tle_node in super::leaf::node_list(super::leaf::child(plain_q, super::leaf::FD_Q_TLIST)).iter() {
         let tle = tle_node.node();
-        if read::tle_resjunk(tle) != 0 {
+        if read::tle_resjunk(crate::pg::planner_node(&tle)) != 0 {
             continue;
         }
         attno += 1;
@@ -635,7 +635,7 @@ fn shadow_rel_for_rs(
         expressions::copy_bytes(sh, rel_p, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, ptr::null_mut::<PgNode>());
         let mut il = ptr::null_mut();
-        let idxs = read::relopt_indexlist(rel_p);
+        let idxs = read::relopt_indexlist(crate::pg::planner_node(&rel_p));
         for &idx in crate::plan::host::client::ptr_list_ptrs(idxs.cast_const()) {
             if fd_get(idx, FD_IDXOPT_UNIQUE) != 0
                 && fd_get(idx, FD_IDXOPT_NKEYCOLS) == 1
@@ -674,9 +674,10 @@ pub(super) fn probe_once_stats_hook_rs(
     };
     let root_id = root.and_then(|r| NonNull::new(r.as_ptr()));
     let rte_p: *mut PgNode = rte.as_ptr().cast();
-    let rk = read::rte_kind(rte_p);
-    let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(rte_p) == 0)
-        || (rk == PG_RTE_CTE && read::rte_self_reference(rte_p) == 0);
+    let entry = crate::pg::planner_node(&rte_p);
+    let rk = read::rte_kind(entry);
+    let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(entry) == 0)
+        || (rk == PG_RTE_CTE && read::rte_self_reference(entry) == 0);
     let prev = PROBE_ONCE.with(|p| p.borrow().prev_hook);
     if let Some(prev) = prev
         && stats.ask(prev, root, rte, attnum)?
@@ -698,14 +699,14 @@ pub(super) fn probe_once_stats_hook_rs(
         return Ok(false);
     };
     let rel_p: *mut PgNode = rel.as_ptr().cast();
-    let indexes = read::relopt_indexlist(rel_p);
+    let indexes = read::relopt_indexlist(crate::pg::planner_node(&rel_p));
     let has_ordered = crate::plan::host::client::ptr_list_ptrs(indexes.cast_const())
         .iter()
         .any(|&idx| fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0);
     if !has_ordered {
         return Ok(false);
     }
-    let relid = read::rte_relid(rte_p) as u32;
+    let relid = read::rte_relid(entry) as u32;
     let Some(rel_id) = NonNull::new(rel.as_ptr()) else { return Ok(false) };
     let is_first = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();

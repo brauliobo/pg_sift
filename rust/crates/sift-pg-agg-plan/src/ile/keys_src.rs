@@ -11,6 +11,7 @@ use crate::ile::pg::{
     TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_alloc_in, pg_globals, u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::SIFT_OPEN_OPS;
@@ -92,7 +93,12 @@ pub fn base_rel_ok_impl(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError>
     let (root, rel) = (raw_root(root), rel.as_ptr().cast::<HostRelOptInfo>());
     let rw = fields::relation((rel).cast());
     let r2 = native::rel_facts_raw(rel)?;
-    if rw[0] != 0 || rw[1] != 0 || r2[5] != 0 || query_has_rls_root_impl(root)? || !rel_security_ok_impl(root, rel)? {
+    if rw[0] != 0
+        || rw[1] != 0
+        || r2[5] != 0
+        || query_has_rls_root_impl(planner_node(&root.cast()))?
+        || !rel_security_ok_impl(root, rel)?
+    {
         return Ok(false);
     }
     let rti = native::rel_info_raw(rel as *mut _)?[0];
@@ -494,7 +500,7 @@ pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut PgNode) {
 pub use super::unique_key::*;
 pub use crate::abi::sift_types::CSiftAggKey;
 pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
-    Ok(source.is_table || index_complete_impl(source.ix.cast())?)
+    Ok(source.is_table || index_complete_impl(planner_node(&source.ix.cast()))?)
 }
 pub(crate) fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
     let Some(lead) = super::util::order_callback(relid, true, |ops| ops.lead_att)? else { return Ok(0) };

@@ -5,6 +5,7 @@ use crate::ile::safety::{
 use crate::ile::unique_key::unique_key;
 use crate::ile::{init_plan_of, planned_as};
 use crate::pg::PlanRootOpt;
+use crate::pg::required_node;
 use crate::plan::abi::unnest::{
     CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
@@ -119,8 +120,8 @@ fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Res
     }
     if changed {
         let quals = make_ands_explicit(out.cast())?.cast();
-        set_query_has_sublinks(sub.as_ptr().cast(), true);
-        set_query_where(sub.as_ptr().cast(), quals);
+        set_query_has_sublinks(required_node(&sub.as_ptr().cast())?, true);
+        set_query_where(required_node(&sub.as_ptr().cast())?, quals);
     }
     Ok(changed)
 }
@@ -132,10 +133,10 @@ fn lookup_probe_qual_node(n: *mut PgNode, lookup: &mut u32) -> Result<*mut PgNod
     if ni.tag == TAG_VAR {
         let v = pg_copy(n.cast())?;
         if ni.i32s[2] == 0 && ni.i32s[0] as u32 == *lookup {
-            set_var_no(v, 1);
-            set_var_no_syn(v, 1);
+            set_var_no(required_node(&v)?, 1);
+            set_var_no_syn(required_node(&v)?, 1);
         } else {
-            raise_var_level(v, 1);
+            raise_var_level(required_node(&v)?, 1);
         }
         return Ok(v);
     }
@@ -235,7 +236,7 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let perms = if rte.perminfoindex() != 0 {
         let p =
             list_make1(pg_copy(crate::plan::host::pg::ast_permissions(q.rteperminfos().as_ptr().cast(), rte_ptr)?)?)?;
-        set_rte_perminfo(inner, 1);
+        set_rte_perminfo(required_node(&inner)?, 1);
         p
     } else {
         ptr::null_mut()
@@ -253,12 +254,12 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let probe_q = lookup_probe_qual_node(on, &mut lookup)?;
     let subq: *mut PgNode = single_rel_query_impl(inner, perms, probe_q as u64, tlist)?.cast();
     let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?;
-    set_query_limit(subq, lim1);
+    set_query_limit(required_node(&subq)?, lim1);
     let alias = rte.alias().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let eref = rte.eref().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let lateral = make_lateral_rte(alias, eref, subq)?;
     list_set_nth(q.rtable().as_ptr().cast(), (lookup - 1) as i32, lateral.cast())?;
-    set_join_quals(join.as_ptr().cast(), ptr::null_mut());
+    set_join_quals(required_node(&join.as_ptr().cast())?, ptr::null_mut());
     Ok(true)
 }
 fn select_ok(q: PgRef<'_, pg::Query>) -> bool {
@@ -360,7 +361,7 @@ fn adopt_initplan_ok(
     plan: PgRef<'_, pg::SubPlan>,
 ) -> Result<bool, SiftError> {
     let Some((sub, query)) = planned_as(root, plan) else { return Ok(false) };
-    Ok(initplan_ok_impl(root.as_ptr().cast(), param.as_ptr().cast())?
+    Ok(initplan_ok_impl(root.as_ptr().cast(), crate::pg::planner_node(&param.as_ptr().cast()))?
         && plan.sub_link_type() == pg::SubLinkType::ARRAY_SUBLINK
         && !query_reads_rls_impl(query.as_ptr().cast())?
         && !query_has_tablesample(query, Some(sub))?)

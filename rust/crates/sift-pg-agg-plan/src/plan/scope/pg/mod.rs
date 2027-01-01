@@ -13,6 +13,7 @@ pub mod nodes;
 #[cfg(feature = "host-pg")]
 pub mod store;
 pub use crate::pg::p2u;
+use crate::pg::planner_node;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, list_length, list_ptr, node_tags, read};
@@ -151,43 +152,45 @@ pub fn variable(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
 #[inline]
 pub fn constant(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let p = crate::pg::node_ptr(a);
+    let typed_p = planner_node(&p);
     Ok([
-        if c == 1 { read::const_collid(p) } else { read::const_isnull(p) },
-        read::const_type(p),
-        read::const_value(p),
-        read::const_byval(p) | ((read::const_len(p) & 0xffff) << 16),
+        if c == 1 { read::const_collid(typed_p) } else { read::const_isnull(typed_p) },
+        read::const_type(typed_p),
+        read::const_value(typed_p),
+        read::const_byval(typed_p) | ((read::const_len(typed_p) & 0xffff) << 16),
     ])
 }
 #[inline]
 pub fn query_shape(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let select = read::query_command_type(a) == 1;
-    let jt = read::query_jointree(a);
+    let query = planner_node(&a);
+    let select = read::query_command_type(query) == 1;
+    let jt = read::query_jointree(query);
     let base = select
-        && read::query_has_aggs(a) == 0
-        && read::query_has_window_funcs(a) == 0
-        && read::query_has_target_srfs(a) == 0
-        && read::query_has_modifying_cte(a) == 0
-        && read::query_group_clause(a).is_null()
-        && read::query_grouping_sets(a).is_null()
-        && read::query_having_qual(a).is_null()
-        && read::query_distinct_clause(a).is_null()
-        && read::query_sort_clause(a).is_null()
-        && read::query_limit_count(a).is_null()
-        && read::query_limit_offset(a).is_null()
-        && read::query_row_marks(a).is_null();
+        && read::query_has_aggs(query) == 0
+        && read::query_has_window_funcs(query) == 0
+        && read::query_has_target_srfs(query) == 0
+        && read::query_has_modifying_cte(query) == 0
+        && read::query_group_clause(query).is_null()
+        && read::query_grouping_sets(query).is_null()
+        && read::query_having_qual(query).is_null()
+        && read::query_distinct_clause(query).is_null()
+        && read::query_sort_clause(query).is_null()
+        && read::query_limit_count(query).is_null()
+        && read::query_limit_offset(query).is_null()
+        && read::query_row_marks(query).is_null();
     let vshape = base
-        && read::query_has_distinct_on(a) == 0
-        && read::query_has_sub_links(a) == 0
-        && read::query_has_row_security(a) == 0
-        && read::query_set_operations(a).is_null()
-        && read::query_cte_list(a).is_null()
+        && read::query_has_distinct_on(query) == 0
+        && read::query_has_sub_links(query) == 0
+        && read::query_has_row_security(query) == 0
+        && read::query_set_operations(query).is_null()
+        && read::query_cte_list(query).is_null()
         && !jt.is_null()
-        && read::from_quals(jt).is_null();
+        && read::from_quals(planner_node(&jt.cast())).is_null();
     Ok([
         u64::from(select) | (u64::from(vshape) << 1) | (u64::from(base) << 2),
-        u64_p(read::query_rtable(a)),
+        u64_p(read::query_rtable(query)),
         u64_p(jt),
-        u64_p(read::query_target_list(a)),
+        u64_p(read::query_target_list(query)),
     ])
 }
 pub fn query_fields(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
@@ -207,14 +210,15 @@ pub fn query_fields(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
         _ => [
             word(FD_QUERY_LIMITCOUNT),
             word(FD_QUERY_LIMITOFFSET),
-            u64::from(read::query_limit_option(p) == LIMIT_OPTION_COUNT),
+            u64::from(read::query_limit_option(planner_node(&p)) == LIMIT_OPTION_COUNT),
             word(FD_QUERY_ROWMARKS),
         ],
     })
 }
 #[inline]
 pub fn range_entry(a: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let k = match read::rte_kind(a) {
+    let entry = planner_node(&a);
+    let k = match read::rte_kind(entry) {
         5 => 1,
         1 => 2,
         6 => 3,
@@ -224,32 +228,33 @@ pub fn range_entry(a: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
         _ => 0,
     };
     Ok((
-        k | (read::rte_lateral(a) << 4)
-            | (u64::from(!read::rte_security_quals(a).is_null()) << 5)
-            | (read::rte_self_reference(a) << 6)
-            | (read::rte_security_barrier(a) << 8),
+        k | (read::rte_lateral(entry) << 4)
+            | (u64::from(!read::rte_security_quals(entry).is_null()) << 5)
+            | (read::rte_self_reference(entry) << 6)
+            | (read::rte_security_barrier(entry) << 8),
         match k {
-            1 => u64_p(read::rte_values_lists(a)),
-            2 => u64_p(read::rte_subquery(a)),
+            1 => u64_p(read::rte_values_lists(entry)),
+            2 => u64_p(read::rte_subquery(entry)),
             _ => 0,
         },
-        read::rte_ctelevelsup(a),
+        read::rte_ctelevelsup(entry),
     ))
 }
 pub fn range_table(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let p = crate::pg::node_ptr(a);
+    let entry = planner_node(&p);
     let word = |id| crate::plan::host::client::fd_get(p, id);
     Ok(match c {
         0 => {
             let (f, v, lvl) = range_entry(p)?;
             [f, v, lvl, 0]
         }
-        1 => [read::rte_relid(p), read::rte_relkind(p) & 0xFF, 0, 0],
+        1 => [read::rte_relid(entry), read::rte_relkind(entry) & 0xFF, 0, 0],
         _ => [
-            read::rte_inh(p)
-                | (u64::from(!read::rte_tablesample(p).is_null()) << 1)
-                | (read::rte_funcordinality(p) << 2)
-                | ((read::rte_jointype(p) & 0xFFFF_FFFF) << 8),
+            read::rte_inh(entry)
+                | (u64::from(!read::rte_tablesample(entry).is_null()) << 1)
+                | (read::rte_funcordinality(entry) << 2)
+                | ((read::rte_jointype(entry) & 0xFFFF_FFFF) << 8),
             word(FD_RANGETBLENTRY_FUNCTIONS),
             word(FD_RANGETBLENTRY_CTENAME),
             word(FD_RANGETBLENTRY_JOINALIASVARS),
@@ -273,8 +278,9 @@ pub fn planner_limits(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError>
 }
 #[inline]
 pub fn relation_shape(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let rok = read::relopt_reloptkind(a);
-    let rk = read::relopt_rtekind(a);
+    let relation = planner_node(&a);
+    let rok = read::relopt_reloptkind(relation);
+    let rk = read::relopt_rtekind(relation);
     Ok((
         u64::from(rok == 0)
             | (if rk == 1 {
@@ -284,15 +290,15 @@ pub fn relation_shape(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError>
             } else {
                 0
             })
-            | (u64::from(read::relopt_parallel(a) != 0) << 3)
-            | ((read::relopt_max_attr(a) & 0xFFFF) << 16),
-        u64_p(read::relopt_relids(a)),
+            | (u64::from(read::relopt_parallel(relation) != 0) << 3)
+            | ((read::relopt_max_attr(relation) & 0xFFFF) << 16),
+        u64_p(read::relopt_relids(relation)),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_JOININFO),
-        u64_p(read::relopt_cheapest_total_path(a)),
+        u64_p(read::relopt_cheapest_total_path(relation)),
     ))
 }
 pub fn join_summary(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let ji = read::planner_joins(a).cast::<PgNode>();
+    let ji = read::planner_joins(planner_node(&a)).cast::<PgNode>();
     let iter = crate::plan::host::client::list_ptrs(ji.cast());
     let n = iter.len() as u64;
     let non_is = iter.into_iter().any(|sj| !matches!(read::special_join_type(sj), 0 | 4));
@@ -304,7 +310,12 @@ pub fn upper_targets(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut P
     out = {
         let u_ga = crate::pg::node_ptr(inspect::upper_target(p, 2));
         let u_ord = crate::pg::node_ptr(inspect::upper_target(p, 6));
-        [u_ga, u_ord, (read::planner_group_keys(a)).cast::<PgNode>(), (read::planner_sort_keys(a)).cast::<PgNode>()]
+        [
+            u_ga,
+            u_ord,
+            (read::planner_group_keys(planner_node(&a))).cast::<PgNode>(),
+            (read::planner_sort_keys(planner_node(&a))).cast::<PgNode>(),
+        ]
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
@@ -444,81 +455,89 @@ pub fn bms_equal(a: u64, b: *mut sift_abi::PgBitmapset) -> Result<bool, SiftErro
     Ok(ap_host::bitmap(a as *const _).equals(ap_host::bitmap(b.cast_const())))
 }
 pub fn query_features(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+    let query = planner_node(&a);
     Ok((
-        read::query_has_aggs(a)
-            | (read::query_has_window_funcs(a) << 1)
-            | (read::query_has_target_srfs(a) << 2)
-            | (read::query_has_row_security(a) << 3)
-            | (read::query_has_distinct_on(a) << 4)
-            | (read::query_has_sub_links(a) << 5)
-            | (read::query_has_modifying_cte(a) << 6),
-        u64_p(read::query_group_clause(a)),
-        u64_p(read::query_grouping_sets(a)),
-        u64_p(read::query_distinct_clause(a)),
+        read::query_has_aggs(query)
+            | (read::query_has_window_funcs(query) << 1)
+            | (read::query_has_target_srfs(query) << 2)
+            | (read::query_has_row_security(query) << 3)
+            | (read::query_has_distinct_on(query) << 4)
+            | (read::query_has_sub_links(query) << 5)
+            | (read::query_has_modifying_cte(query) << 6),
+        u64_p(read::query_group_clause(query)),
+        u64_p(read::query_grouping_sets(query)),
+        u64_p(read::query_distinct_clause(query)),
     ))
 }
 pub fn query_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
+    let query = planner_node(&a);
     Ok((
-        (read::query_set_operations(a)).cast::<PgNode>(),
-        (read::query_cte_list(a)).cast::<PgNode>(),
-        (read::query_having_qual(a)).cast::<PgNode>(),
-        (read::query_sort_clause(a)).cast::<PgNode>(),
+        (read::query_set_operations(query)).cast::<PgNode>(),
+        (read::query_cte_list(query)).cast::<PgNode>(),
+        (read::query_having_qual(query)).cast::<PgNode>(),
+        (read::query_sort_clause(query)).cast::<PgNode>(),
     ))
 }
 pub fn query_limits(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+    let query = planner_node(&a);
     Ok((
-        u64_p(read::query_limit_count(a)),
-        u64_p(read::query_limit_offset(a)),
-        u64::from(read::query_limit_option(a) == LIMIT_OPTION_COUNT),
-        u64_p(read::query_row_marks(a)),
+        u64_p(read::query_limit_count(query)),
+        u64_p(read::query_limit_offset(query)),
+        u64::from(read::query_limit_option(query) == LIMIT_OPTION_COUNT),
+        u64_p(read::query_row_marks(query)),
     ))
 }
 pub fn range_details(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+    let entry = planner_node(&a);
     Ok((
-        read::rte_inh(a)
-            | (u64::from(!read::rte_tablesample(a).is_null()) << 1)
-            | (read::rte_funcordinality(a) << 2)
-            | ((read::rte_jointype(a) & 0xFFFF_FFFF) << 8),
-        u64_p(read::rte_functions(a)),
-        u64_p(read::rte_ctename(a)),
-        u64_p(read::rte_joinaliasvars(a)),
+        read::rte_inh(entry)
+            | (u64::from(!read::rte_tablesample(entry).is_null()) << 1)
+            | (read::rte_funcordinality(entry) << 2)
+            | ((read::rte_jointype(entry) & 0xFFFF_FFFF) << 8),
+        u64_p(read::rte_functions(entry)),
+        u64_p(read::rte_ctename(entry)),
+        u64_p(read::rte_joinaliasvars(entry)),
     ))
 }
 pub fn range_relation(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    Ok((read::rte_relid(a), read::rte_relkind(a) & 0xFF))
+    Ok((read::rte_relid(planner_node(&a)), read::rte_relkind(planner_node(&a)) & 0xFF))
 }
 pub fn relation_base(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+    let relation = planner_node(&a);
     Ok((
-        read::relopt_relid(a),
+        read::relopt_relid(relation),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_BASERESTRICTINFO),
-        u64_p(read::relopt_lateral_relids(a)),
-        read::relopt_eclass(a),
+        u64_p(read::relopt_lateral_relids(relation)),
+        read::relopt_eclass(relation),
     ))
 }
 pub fn planner_query(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
+    let planner = planner_node(&a);
     Ok((
-        read::planner_parse(a).cast::<PgNode>(),
-        read::planner_baserels(a).cast(),
-        read::planner_groups(a).cast::<PgNode>(),
-        read::planner_parent(a).cast(),
+        read::planner_parse(planner).cast::<PgNode>(),
+        read::planner_baserels(planner).cast(),
+        read::planner_groups(planner).cast::<PgNode>(),
+        read::planner_parent(planner).cast(),
     ))
 }
 pub fn relation_paths(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+    let relation = planner_node(&a);
     Ok((
-        u64_p(read::relopt_reltarget(a)),
-        u64_p(read::relopt_pathlist(a)),
+        u64_p(read::relopt_reltarget(relation)),
+        relation.map_or(0, |rel| u64_p(crate::plan::host::pg::RelationPaths::new(rel).paths().as_ptr())),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_NOTNULLATTNUMS),
-        read::relopt_tuples(a),
+        read::relopt_tuples(relation),
     ))
 }
 pub fn relation_size(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
+    let relation = planner_node(&a);
     Ok([
-        read::relopt_rows(a),
-        read::relopt_pages(a),
-        u64_p(read::relopt_indexlist(a)),
+        read::relopt_rows(relation),
+        read::relopt_pages(relation),
+        u64_p(read::relopt_indexlist(relation)),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_SUBROOT),
     ])
 }
 pub fn planner_join_info(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    Ok((u64_p(read::planner_classes(a)), u64_p(read::planner_joins(a))))
+    Ok((u64_p(read::planner_classes(planner_node(&a))), u64_p(read::planner_joins(planner_node(&a)))))
 }

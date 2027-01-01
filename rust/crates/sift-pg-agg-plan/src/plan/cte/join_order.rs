@@ -60,7 +60,7 @@ fn quiet_sort_rs(plan: Node<'_>) -> Result<bool, SiftError> {
         }
         let col = arr_get(idxs, 2, i as u64, true) as i16;
         let te = pg::ast_tle_by_resno(tlist, i64::from(col));
-        let ty = pg::expression_info(read::tle_expr(te).cast())?.ty;
+        let ty = pg::expression_info(read::tle_expr(crate::pg::planner_node(&te)).cast())?.ty;
         if checks::user_compared(ty)? != 0 {
             return Ok(false);
         }
@@ -73,7 +73,7 @@ fn expr_nonnull_rs(n: Node<'_>, input: Node<'_>) -> Result<bool, SiftError> {
     pg::ast_check_stack()?;
     let (_, k, _) = node_tags(n);
     if k == NK_CONST {
-        return Ok(read::const_isnull(n) == 0);
+        return Ok(read::const_isnull(crate::pg::planner_node(&n)) == 0);
     }
     if k == NK_RELABEL {
         return expr_nonnull_rs(super::leaf::child(Some(node), FD_RELABEL_ARG), input);
@@ -105,7 +105,8 @@ fn expr_nonnull_rs(n: Node<'_>, input: Node<'_>) -> Result<bool, SiftError> {
             } else {
                 ptr::null_mut()
             };
-            let (expr, input) = unsafe { (PgRef::from_raw(read::tle_expr(te)), PgRef::from_raw(child)) };
+            let (expr, input) =
+                unsafe { (PgRef::from_raw(read::tle_expr(crate::pg::planner_node(&te))), PgRef::from_raw(child)) };
             return expr_nonnull_rs(expr, input);
         }
     }
@@ -333,7 +334,7 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
     fn lookup_rel_ok(&mut self, rtable: Self::RTable, rti: u32, index_oid: u32) -> Result<bool, SiftError> {
         let Some(rte) = rti.checked_sub(1).and_then(|index| rtable.get(index as usize)) else { return Ok(false) };
         let rte = rte.as_ptr().cast::<PgNode>();
-        let relid = read::rte_relid(rte);
+        let relid = read::rte_relid(crate::pg::planner_node(&rte));
         let relam = pg::relation_am(relid)?;
         if relam != PG_HEAP_AM_OID || rte_raises_itself_impl(rte)? {
             return Ok(false);

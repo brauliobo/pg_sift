@@ -1,3 +1,4 @@
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -63,7 +64,7 @@ pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
     pg::family_member(tc.btree_family, tc.input_type, tc.input_type, strat)
 }
 pub fn unsafe_relation(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, relid: u64) -> Result<u64, SiftError> {
-    let hit = crate::ile::safety::query_has_rls_root_impl(root)?
+    let hit = crate::ile::safety::query_has_rls_root_impl(planner_node(&root.cast()))?
         || !crate::ile::safety::rel_security_ok_impl(root, rel)?
         || unsafe { sift_agg_reads_other_score(PgRef::from_raw(root.cast()), (relid) as u32) }.map(u64::from)? != 0;
     Ok(u64::from(hit))
@@ -264,7 +265,7 @@ pub struct IndexColumnResult {
 }
 pub fn index_column(index: PlanIndexOpt<'_>, attno: i64, type_id: u64) -> Result<IndexColumnResult, SiftError> {
     let class = if type_id != 0 { crate::plan::host::inlines::sift_agg_class(type_id) } else { 0 };
-    let column = i64::from(safety::index_col_impl(index.as_ptr().cast(), attno as i16));
+    let column = i64::from(safety::index_col_impl(planner_node(&index.as_ptr().cast()), attno as i16));
     Ok(IndexColumnResult { class, column })
 }
 #[derive(Debug, Default)]
@@ -280,7 +281,7 @@ pub fn hashed_column(
 ) -> Result<HashedColumnResult, SiftError> {
     let expr: *mut PgNode = expr.as_ptr().cast();
     let ix = index.as_ptr();
-    let ic = i64::from(safety::index_col_impl(ix.cast(), attno as i16));
+    let ic = i64::from(safety::index_col_impl(planner_node(&ix.cast()), attno as i16));
     let lf = if ic >= 0 {
         unsafe { pg_try_call(|| (sift_agg_card_leaf(ix.cast(), (ic as u64) as i32)) as i64 as u64) }? as i64
     } else {
@@ -328,9 +329,9 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
         if list_length(args.cast()) == 2 {
             let oa = pg::operator_info(opno)?;
             let a2 = list_node(args.cast(), 1).cast();
-            if oa.function == 4047 && node_tags(a2, false).1 == 7 && read::const_isnull(a2) == 0 {
+            if oa.function == 4047 && node_tags(a2, false).1 == 7 && read::const_isnull(planner_node(&a2)) == 0 {
                 dc = pg::ast_strip_relabel(list_node(args.cast(), 0).cast());
-                ky = pg::text_to_cstring(read::const_value(a2))?.cast();
+                ky = pg::text_to_cstring(read::const_value(planner_node(&a2)))?.cast();
             }
         }
     } else if itag == 11 {
@@ -357,7 +358,7 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
         let vt = fd_get(dc, FD_VAR_VARTYPE);
         let va = fd_get(dc, FD_VAR_VARATTNO);
         if vn == relid && vl == 0 && vt == 3802 {
-            let cl = i64::from(safety::index_col_impl(ix.cast(), va as i16));
+            let cl = i64::from(safety::index_col_impl(planner_node(&ix.cast()), va as i16));
             if cl >= 0 {
                 let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
                 let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();

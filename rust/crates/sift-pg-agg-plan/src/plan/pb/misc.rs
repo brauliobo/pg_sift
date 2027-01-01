@@ -2,6 +2,7 @@ use super::Expr;
 use super::backend::query;
 use super::{backend, pg_equal, pg_expr_walk, pg_lappend, pg_palloc};
 use crate::hooks::sift_like_parse;
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     AGGKIND_NORMAL, F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY, RELKIND_RELATION_WORD as RELKIND_RELATION,
@@ -35,7 +36,7 @@ pub struct CSiftCut {
     pub n: i32,
 }
 pub fn cut_of_rs(a: NodeOpt<'_>) -> CSiftCut {
-    let ai = query::tail::aggref_info(a.as_ptr().cast());
+    let ai = query::tail::aggref_info(planner_node(&a.as_ptr().cast()));
     let (kind, n) = cut_decode(ai.location as i32);
     CSiftCut { kind, n }
 }
@@ -180,9 +181,9 @@ pub fn hybrid_par_can_parallel_rs(
     if gf.format_version < u64::from(SIFT_F2_FMT_2_1) || disjunct || ranked || k > 0 || keyset.is_some() {
         return Ok(false);
     }
-    let pi = query::planner_info(root.as_ptr());
+    let pi = query::planner_info(planner_node(&root.as_ptr().cast()));
     let par_mode_ok = (pi.parallel_ok & 1) != 0;
-    let ri = query::rel_info(rel.as_ptr().cast());
+    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
     let consider_par = (ri.parallel & 1) != 0;
     let reltarget_exprs = ri.target_exprs;
     if !par_mode_ok || !consider_par {
@@ -208,7 +209,7 @@ pub fn hybrid_par_add_partial_rs(
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
     let leader_part = (gf.flags & (1 << 7)) != 0;
-    let ri = query::rel_info(rel.as_ptr().cast());
+    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
     let consider_par = (ri.parallel & 1) != 0;
     if max_par <= 0 || !consider_par {
         return Ok(());

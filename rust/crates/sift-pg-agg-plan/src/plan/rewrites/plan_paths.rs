@@ -15,6 +15,7 @@ use crate::plan::bridge::pg::{bms_singleton_member, lappend, list_concat_copy, l
 use crate::plan::consts::{AGG_REFUSE_NO_SOURCE, SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTSTOREOPS_SCOPE;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
@@ -165,7 +166,7 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         if has_text {
-            let relid = read::relopt_relid(rel) & 0xFFFF;
+            let relid = read::relopt_relid(crate::pg::planner_node(&rel.cast())) & 0xFFFF;
             let filters = PgListRef::from_raw(ap.text_filters().as_ptr().cast());
             let tsel = crate::plan::pb::cost_scan::quals_sel_rs(PgRef::from_raw(root.cast()), filters, relid as i32)?;
             let indexed = sift_pg_base::pg::planner::live(rel)?;
@@ -221,7 +222,7 @@ pub fn add_join_path_impl(
             PgListRef::NIL,
             PgListRef::from_raw(cpaths.cast()),
         )?;
-        let cp = custom.as_ptr().cast::<PgNode>();
+        let cp = custom.path().as_ptr().cast::<PgNode>();
         crate::plan::scope::route_plan::plan::route_attach_impl(PgRef::from_raw(p.cast()))?;
         let mut agg_rows = input_rows;
         let (cp_st, cp_tot) = crate::plan::ir::emit_cost::plan_scan_cost_impl(ap, groups)?;
@@ -321,7 +322,7 @@ pub fn add_join_path_impl(
                 path_avgs,
                 postgres,
                 max_par_workers: max_par,
-                has_parent_root: !read::planner_parent(root).is_null(),
+                has_parent_root: !read::planner_parent(crate::pg::planner_node(&root)).is_null(),
             });
         ap.spec.groups_est = groups_est;
         sift_pg_base::pg::planner::set_costs(custom.path(), fin_st, fin_tot);
@@ -397,7 +398,10 @@ pub fn add_join_path_impl(
             ap.spec.may_raise = !fuse_ok;
         }
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
-        set::custom_private(cp, list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?);
+        set::custom_private(
+            sift_pg_base::pg::planner::live(cp)?,
+            list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?,
+        );
         ap.spec.serial_because = ptr::null();
         ap.spec.lock_k = 0;
         ap.spec.derived_preagg = 0;
@@ -430,8 +434,9 @@ pub fn add_join_path_impl(
                 input_rows,
             )?;
         }
-        crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(cp)?)?;
-        custom.publish()
+        crate::ile::util::force_price_impl(custom.path())?;
+        let mut lists = RelationPaths::new(custom.owner());
+        custom.publish(&mut lists)
     }
 }
 pub fn add_group_path_impl(
@@ -643,7 +648,7 @@ pub fn upper_paths_impl(
             };
             group_exprs = lappend(group_exprs.cast(), adj)?.cast();
         }
-        let ps = read::relopt_scheme(input_rel);
+        let ps = read::relopt_scheme(crate::pg::planner_node(&input_rel));
         let inh = !ps.is_null() && root_r.rte(input_rel_r.relid()).is_some_and(|entry| entry.inh());
         let ge_list = unsafe { PgListRef::from_raw(group_exprs.cast()) };
         if inh {
@@ -683,7 +688,7 @@ pub(crate) fn subquery_scope_upper_paths(
     let input_rel = input_rel_r.as_ptr().cast::<PgNode>();
     let output_rel = output_rel_r.as_ptr().cast::<PgNode>();
     let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<PgNode>());
-    let mut ok = !read::relopt_subroot(input_rel).is_null();
+    let mut ok = !read::relopt_subroot(crate::pg::planner_node(&input_rel)).is_null();
     if !ok {
         let ir0 = nodes::relation(Some(input_rel_r));
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;

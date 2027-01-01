@@ -122,14 +122,14 @@ pub fn json_root(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let ap = pg::json_root(read::const_value(a0), None)?;
+        let ap = pg::json_root(read::const_value(crate::pg::planner_node(&a0)), None)?;
         out[1..3].copy_from_slice(&[u64::from((ap.flags & 2) != 0), ap.count as u64]);
         (ap.root) as usize as u64
     };
     Ok((out[0], out[1], out[2]))
 }
 pub fn jsonb_json_root(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let ap = pg::json_root(read::const_value(a0.as_ptr()), a1)?;
+    let ap = pg::json_root(read::const_value(crate::pg::planner_node(&a0.as_ptr().cast())), a1)?;
     Ok(u64::from((ap.flags & 8) != 0))
 }
 pub fn path_vars(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
@@ -148,7 +148,7 @@ pub fn path_vars(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u
         } else {
             ptr::null_mut()
         };
-        let jp = pg::json_path(read::const_value(a0))?;
+        let jp = pg::json_path(read::const_value(crate::pg::planner_node(&a0)))?;
         if (jp.header & 0x8000_0000) != 0 {
             return {
                 out[0] = 0;
@@ -419,7 +419,7 @@ pub fn const_value(a0: *mut PgNode, i1: i64) -> Result<(u64, u64, u64), SiftErro
         let mut out = [0u64; 4];
 
         out[0] = {
-            let cv = read::const_value(a0);
+            let cv = read::const_value(crate::pg::planner_node(&a0));
             let da = sift_pg_base::pg::planner::array_values(cv as usize)?;
             let n = i64::from(da.count);
             if i1 < 0 || i1 >= n {

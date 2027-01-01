@@ -141,7 +141,7 @@ pub unsafe fn elem_qual_inner(
                 }
                 args = lappend(args, t)?;
             }
-            set_bool_args(q, args);
+            set_bool_args(sift_pg_base::pg::planner::live(q)?, args);
             return Ok(q);
         }
         if cn.tag == TAG_OPEXPR && list_len(cn.ptrs[0].cast())? == 2 {
@@ -166,7 +166,7 @@ pub unsafe fn elem_qual_inner(
             {
                 return Ok(ptr::null_mut());
             }
-            set_operator(q, opno, opfuncid, list_make2(var.cast(), r)?);
+            set_operator(sift_pg_base::pg::planner::live(q)?, opno, opfuncid, list_make2(var.cast(), r)?);
             return Ok(q);
         }
         if cn.tag == TAG_SAOP && list_len(cn.ptrs[0].cast())? == 2 {
@@ -182,7 +182,7 @@ pub unsafe fn elem_qual_inner(
             if rn.tag != TAG_CONST && !(allow_param && qn.i32s[0] != 0 && rn.tag == TAG_PARAM) {
                 return Ok(ptr::null_mut());
             }
-            set_saop_lhs(q.cast(), var.cast());
+            set_saop_lhs(sift_pg_base::pg::planner::live(q)?, var.cast());
             return Ok(q);
         }
         if cn.tag == TAG_NULLTEST && cn.i32s[1] == 0 {
@@ -200,7 +200,7 @@ pub unsafe fn elem_qual_inner(
             if var.is_null() {
                 return Ok(ptr::null_mut());
             }
-            set_null_test_arg(q.cast(), var.cast());
+            set_null_test_arg(sift_pg_base::pg::planner::live(q)?, var.cast());
             return Ok(q);
         }
         Ok(ptr::null_mut())

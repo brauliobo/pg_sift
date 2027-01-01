@@ -1,5 +1,6 @@
 use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_ptrs, read};
 use crate::plan::host::fields::*;
@@ -44,6 +45,6 @@ pub(crate) fn group_key_resno(root: NodeOpt<'_>, index: usize) -> Result<i32, Si
         return Ok(0);
     };
     let parse = fd_ptr(root.as_ptr(), FD_PLANNERINFO_PARSE);
-    let entry = pg::sort_tle(clause, read::query_target_list(parse).cast())?;
-    Ok(if entry.is_null() { 0 } else { read::tle_resno(entry) as i32 })
+    let entry = pg::sort_tle(clause, read::query_target_list(planner_node(&parse)).cast())?;
+    Ok(if entry.is_null() { 0 } else { read::tle_resno(planner_node(&entry)) as i32 })
 }

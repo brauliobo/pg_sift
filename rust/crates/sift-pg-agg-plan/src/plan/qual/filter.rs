@@ -37,7 +37,7 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     if ap.index.is_null() {
         return Ok(true);
     }
-    let indpred = crate::pg::node_ptr(nodes::index(ap.index.cast())[3]);
+    let indpred = crate::pg::node_ptr(nodes::index(crate::pg::planner_node(&ap.index.cast()))[3]);
     if indpred.is_null() {
         return Ok(true);
     }
@@ -59,7 +59,7 @@ pub fn conjuncts_impl(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if clause.is_null() {
         return Ok(ptr::null_mut());
     }
-    if tag_of(clause) != TAG_BOOL_EXPR || nodes::boolean(clause)[0] != 0 {
+    if tag_of(clause) != TAG_BOOL_EXPR || nodes::boolean(crate::pg::planner_node(&clause))[0] != 0 {
         return list_make1(clause);
     }
     run_ql(39, &[clause as usize as u64])
@@ -69,7 +69,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let r0 = nodes::relation(ap.inputs().base);
     let relid = (r0[0] & 0xFFFF) as u32;
     let reloptkind = ((r0[0] >> 16) & 0xFF) as u32;
-    let indpred = if !ap.index.is_null() { nodes::index(ap.index.cast())[3] } else { 0 };
+    let indpred = if !ap.index.is_null() { nodes::index(crate::pg::planner_node(&ap.index.cast()))[3] } else { 0 };
     let has_pc = (nodes::planner_global(ap.inputs().planner)[1] & 1) != 0;
     let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
     if !ap.xseed.is_null()
@@ -95,7 +95,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         {
             return Ok(false);
         }
-        let eo = nodes::operator(crate::pg::node_ptr(rf[0]));
+        let eo = nodes::operator(crate::pg::planner_operator(&crate::pg::node_ptr(rf[0])));
         let opno = eo[0] as u32;
         if opno >= sift_abi::pg::FIRST_NORMAL_OID || list_len(crate::pg::node_ptr(eo[3])) != 2 {
             return Ok(false);
@@ -107,8 +107,8 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             (TAG_CONST, TAG_VAR) => (a1, a0, true),
             _ => return Ok(false),
         };
-        let k0 = nodes::constant(kc.cast());
-        let v0 = nodes::var(v.cast());
+        let k0 = nodes::constant(crate::pg::planner_node(&kc.cast()));
+        let v0 = nodes::var(crate::pg::planner_node(&v.cast()));
         let va = v0[1] as i64 as i32;
         let vt = (v0[2] >> 32) as u32;
         if ((k0[2] >> 32) & 1) != 0
@@ -152,7 +152,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         set::operator_function(q, catalog::operator_info(u64::from(eff_op))?[0]);
         iqs = lappend(iqs.cast(), q)?.cast();
         if !ap.index.is_null() {
-            let nk = ((nodes::index(ap.index.cast())[1] >> 16) & 0xFFFF) as i32;
+            let nk = ((nodes::index(crate::pg::planner_node(&ap.index.cast()))[1] >> 16) & 0xFFFF) as i32;
             if col.attno >= 1 && col.attno <= nk {
                 kqs = lappend(kqs.cast(), crate::plan::join::pg::u64_p(ri))?.cast();
             }

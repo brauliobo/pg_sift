@@ -26,6 +26,7 @@ pub fn copy_object(n: *mut PgNode) -> Result<u64, SiftError> {
 }
 #[inline]
 pub fn expr_type_mod_coll(n: *mut PgNode) -> Result<(u32, i32, u32), SiftError> {
+    let constant = crate::pg::planner_node(&n);
     use ap_host::read;
     let layout = sift_pg_sys::pg_layout();
     let tag = read::node_tag(n) as i32;
@@ -33,7 +34,11 @@ pub fn expr_type_mod_coll(n: *mut PgNode) -> Result<(u32, i32, u32), SiftError> 
         return Ok((read::var_type(n) as u32, read::var_typmod(n) as i32, read::var_collid(n) as u32));
     }
     if tag == layout.t_const {
-        return Ok((read::const_type(n) as u32, read::const_typmod(n) as i32, read::const_collid(n) as u32));
+        return Ok((
+            read::const_type(constant) as u32,
+            read::const_typmod(constant) as i32,
+            read::const_collid(constant) as u32,
+        ));
     }
     let info = pg::expression_info(n)?;
     Ok((info.ty as u32, info.typmod as i32, info.collation as u32))
@@ -96,8 +101,8 @@ pub fn make_alias(name: &[u8], colnames: *mut PgNode) -> Result<u64, SiftError> 
 #[inline]
 pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, SiftError> {
     let nt = pg::make_or_copy(9, core::ptr::null_mut())?;
-    set::null_arg(nt, arg);
-    set::null_test(nt, u64::from(is_not_null), loc as i64 as u64);
+    set::null_arg(crate::pg::required_node(&nt)?, arg);
+    set::null_test(crate::pg::required_node(&nt)?, u64::from(is_not_null), loc as i64 as u64);
     Ok(nt as usize as u64)
 }
 #[inline]
@@ -118,18 +123,19 @@ pub fn expr_kids(n: *mut PgNode, mutator: bool) -> Result<TreeChildren, SiftErro
 pub fn make_case_when_node(cond: u64, then_e: u64, else_e: u64, typ: u32, coll: u32) -> Result<u64, SiftError> {
     let w = pg::make_or_copy(12, core::ptr::null_mut())?;
     let ce = pg::make_or_copy(11, core::ptr::null_mut())?;
-    set::when_results(w, cond, then_e);
-    set::when_location(w, (-1i64) as u64);
-    set::case_type(ce, u64::from(typ), u64::from(coll) | (((-1i32) as u32 as u64) << 32));
-    set::case_args(ce, list_make1(w)?);
-    set::case_results(ce, 0, else_e);
+    set::when_results(crate::pg::required_node(&w)?, cond, then_e);
+    set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
+    set::case_type(crate::pg::required_node(&ce)?, u64::from(typ), u64::from(coll) | (((-1i32) as u32 as u64) << 32));
+    let node = crate::pg::required_node(&ce)?;
+    set::case_args(node, list_make1(w)?);
+    set::case_results(node, 0, else_e);
     Ok(ce as usize as u64)
 }
 #[inline]
 pub fn make_sgc_node(sref: u32, ops: [u64; 4]) -> Result<u64, SiftError> {
     let sgc = pg::make_or_copy(7, core::ptr::null_mut())?;
-    set::sort_operators(sgc, u64::from(sref), (ops[1] & 0xFFFF_FFFF) | (ops[0] << 32));
-    set::hashable(sgc, ops[2]);
+    set::sort_operators(crate::pg::required_node(&sgc)?, u64::from(sref), (ops[1] & 0xFFFF_FFFF) | (ops[0] << 32));
+    set::hashable(crate::pg::required_node(&sgc)?, ops[2]);
     Ok(sgc as usize as u64)
 }
 #[inline]
@@ -157,7 +163,7 @@ pub fn make_saop_node(opno: u32, coll: u32, lhs: u64, rhs: u64) -> Result<u64, S
     let saop = pg::make_or_copy(18, core::ptr::null_mut())?;
     let opf = crate::plan::host::rewrite::catalog::operator_info(u64::from(opno))?[0] as u32;
     set::array_operator(unsafe { PgRef::from_raw(saop) }, u64::from(opno), u64::from(opf) | (u64::from(coll) << 32));
-    set::array_args(saop, list_make2(lhs, rhs)?);
+    set::array_args(crate::pg::required_node(&saop)?, list_make2(lhs, rhs)?);
     Ok(saop as usize as u64)
 }
 pub fn vec_to_list(v: &[u64]) -> Result<*mut PgNode, SiftError> {
@@ -268,7 +274,7 @@ pub fn make_int8_const(val: i64) -> Result<u64, SiftError> {
     make_const(sift_abi::pg::INT8OID, -1, 0, 8, val as u64, false, true)
 }
 pub fn tag_of(n: *mut PgNode) -> u64 {
-    crate::plan::host::rewrite::pl_tag_code(n.cast())
+    crate::plan::host::rewrite::pl_tag_code(crate::pg::planner_node(&n))
 }
 pub fn list_len(l: *mut PgNode) -> i32 {
     p_list_len(l) as i32

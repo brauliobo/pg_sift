@@ -1,5 +1,6 @@
 use super::{choices, errors, reads::ids};
 use crate::ile::safety;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{inlines, join};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
@@ -116,7 +117,8 @@ fn first(root: Root<'_>, p: Path<'_>, fact: u32, dim: PgSet<'_>) -> Found {
     }
 }
 pub(super) fn key_first(root: Root<'_>, out: PgRef<'_, sys::RelOptInfo>, fact: u32, dim: PgSet<'_>) -> Found {
-    let paths = choices::paths(root, out, choices::Purpose::Reads)?;
+    let lists = RelationPaths::new(out);
+    let paths = choices::paths(root, &lists, choices::Purpose::Reads)?;
     if paths.is_empty() {
         return Ok(false);
     }
@@ -127,7 +129,7 @@ pub(super) fn key_first(root: Root<'_>, out: PgRef<'_, sys::RelOptInfo>, fact: u
         }
     }
     if out.consider_parallel() {
-        for p in out.partial_pathlist().of::<sys::Path>() {
+        for p in lists.partial().of::<sys::Path>() {
             if !errors::has_custom_path(Some(p), true)? && !accepts(p)? {
                 return Ok(false);
             }

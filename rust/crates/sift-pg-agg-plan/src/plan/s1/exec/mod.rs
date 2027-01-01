@@ -266,7 +266,7 @@ pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftErro
             | (rbv << 6),
         if pc || pdisc {
             let c0 = list_node(da.cast(), 0);
-            read::const_value(c0)
+            read::const_value(crate::pg::planner_node(&c0))
         } else {
             0.0f64.to_bits()
         },

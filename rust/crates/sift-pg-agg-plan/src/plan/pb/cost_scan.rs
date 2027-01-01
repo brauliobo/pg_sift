@@ -4,6 +4,7 @@ use super::{
     RelOpt, TAG_MATERIAL_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, bms_membership, node_tag, opt_abi,
     pg_expr_walk, sys_ref, tag_of,
 };
+use crate::pg::planner_node;
 use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{
@@ -240,7 +241,7 @@ pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Resu
     let mut per_tuple = 0.0f64;
     let mut ops = 0.0f64;
     for item in crate::plan::host::client::list_ptrs((sp.genref).cast()) {
-        let ai = query::tail::aggref_info(item.cast());
+        let ai = query::tail::aggref_info(planner_node(&item));
         let agg = pg::lookup_aggregate(ai.function, root.as_ptr().cast())?;
         per_tuple += agg.cost;
         if agg.internal != 0 {
@@ -282,7 +283,7 @@ pub(super) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> R
         let ai = query::node_fields::aggregate_info(unsafe { PgRef::from_raw(info) });
         let aref = ai.aggref;
         let transno = ai.transno as i32;
-        let gi = query::tail::aggref_info(aref.cast());
+        let gi = query::tail::aggref_info(planner_node(&aref));
         let presorted = (gi.flags & 4) != 0;
         if gi.distinct.is_null() || presorted || seen.contains(&transno) {
             continue;
@@ -344,13 +345,13 @@ fn row_search_walk(node: super::Expr<'_>, match_op: u64, match_fn: u64, match_id
     }
     let tag = node_tag(node.as_ptr().cast());
     if tag == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(node.as_ptr().cast());
+        let oi = query::tail::op_func_info(planner_node(&node.as_ptr().cast()));
         if oi.op_or_result_type == match_op {
             return Ok(true);
         }
     }
     if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(node.as_ptr().cast());
+        let fi = query::tail::op_func_info(planner_node(&node.as_ptr().cast()));
         if fi.function == match_fn || fi.function == match_idx_fn {
             return Ok(true);
         }

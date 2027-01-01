@@ -1,4 +1,5 @@
 use super::ext::pairs::make_join_path;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{join as join_host, pg};
 use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
 use crate::plan::join::{batch_agg, pg::pg_cost_gucs};
@@ -56,16 +57,18 @@ fn direct_child(path: Path<'_>) -> bool {
 }
 impl<'a> JoinSearch<'a> {
     pub fn materialize(&self) -> Result<(), SiftError> {
-        if self.joined.pathlist().is_empty() || pg::allow_materialize(crate::pg::opt_abi(Some(self.extra)))? == 0 {
+        let joined = RelationPaths::new(self.joined);
+        let inner = RelationPaths::new(self.inner);
+        if joined.paths().is_empty() || pg::allow_materialize(crate::pg::opt_abi(Some(self.extra)))? == 0 {
             return Ok(());
         }
-        if !self.inner.pathlist().of::<sys::Path>().any(|path| path.param_info().is_none() && gathers_groups(path)) {
+        if !inner.paths().of::<sys::Path>().any(|path| path.param_info().is_none() && gathers_groups(path)) {
             return Ok(());
         }
         // SAFETY: the join hook keeps its extra data live for this call.
         let unique = unsafe { (*self.extra.as_ptr()).inner_unique };
         let mut paths = Vec::new();
-        for nest in self.joined.pathlist().of::<sys::NestPath>() {
+        for nest in joined.paths().of::<sys::NestPath>() {
             let join = nest.jpath();
             let (Some(outer), Some(inner)) = (join.outerjoinpath(), join.innerjoinpath()) else { continue };
             if pg::join_type(join.jointype().0 as u64)? as i32 == self.kind
@@ -143,14 +146,19 @@ impl<'a> JoinSearch<'a> {
         }
         Ok(clauses)
     }
-    fn parallel(&self, inner: Path<'a>) -> Result<Option<(Path<'a>, Path<'a>)>, SiftError> {
-        let Some(outer) = self.outer.partial_pathlist().get(0).and_then(|n| n.cast::<sys::Path>()) else {
+    fn parallel<'b>(
+        &self,
+        inner: Path<'b>,
+        outside: &'b RelationPaths<'_>,
+        inside: &'b RelationPaths<'_>,
+    ) -> Result<Option<(Path<'b>, Path<'b>)>, SiftError> {
+        let Some(outer) = outside.partial().get(0).and_then(|n| n.cast::<sys::Path>()) else {
             return Ok(None);
         };
         let inner = if inner.parallel_safe() {
             inner
         } else {
-            let paths = self.inner.pathlist();
+            let paths = inside.paths();
             let selected = join_host::parallel_inner(crate::pg::opt_abi(paths.node()))?;
             // SAFETY: the server returns a member of the live inner relation's path list.
             let Some(path) = (unsafe { PgRef::from_raw(selected.cast::<sys::Path>()) }) else { return Ok(None) };
@@ -163,12 +171,19 @@ impl<'a> JoinSearch<'a> {
         .then_some((outer, inner)))
     }
     pub fn paths(&self) -> Result<(), SiftError> {
-        for candidate in self.candidates()?.into_iter().flatten() {
-            candidate.publish()?
+        let mut lists = RelationPaths::new(self.joined);
+        let outer = RelationPaths::new(self.outer);
+        let inner = RelationPaths::new(self.inner);
+        for candidate in self.candidates(&outer, &inner)?.into_iter().flatten() {
+            candidate.publish(&mut lists)?
         }
         Ok(())
     }
-    fn candidates(&self) -> Result<[Option<crate::plan::host::pg::PathCandidate<'a>>; 2], SiftError> {
+    fn candidates<'b>(
+        &'b self,
+        outside: &'b RelationPaths<'_>,
+        inside: &'b RelationPaths<'_>,
+    ) -> Result<[Option<crate::plan::host::pg::PathCandidate<'b>>; 2], SiftError> {
         pg::count_join()?;
         let shape = shape_type(self.kind);
         // SAFETY: the hook owns this list and its restriction nodes for the planning call.
@@ -189,7 +204,7 @@ impl<'a> JoinSearch<'a> {
             || !self.inner.lateral_relids().is_empty()
             || outer.param_info().is_some()
             || inner.param_info().is_some()
-            || crate::ile::safety::query_has_rls_root_impl(self.root.as_ptr().cast())?
+            || crate::ile::safety::query_has_rls_root_impl(Some(self.root))?
             || self.root.qual_security_level() > 0
         {
             return Ok([None, None]);
@@ -221,7 +236,7 @@ impl<'a> JoinSearch<'a> {
         let kind = kind as u32;
         let bytes = sift_shape_build_bytes(inner.rows(), width) as f64;
         let lists = clauses.lists()?;
-        let build = |op: Path<'a>, ip: Path<'a>, parallel: bool| -> Result<_, SiftError> {
+        let build = |op: Path<'b>, ip: Path<'b>, parallel: bool| -> Result<_, SiftError> {
             if !clauses.resolvable(self.joined, op, ip, kind)? {
                 return Ok(None);
             }
@@ -262,7 +277,7 @@ impl<'a> JoinSearch<'a> {
         let serial = build(outer, inner, false)?;
         let parallel = if self.joined.consider_parallel()
             && join_path::parallel_kind(kind)
-            && let Some((op, ip)) = self.parallel(inner)?
+            && let Some((op, ip)) = self.parallel(inner, outside, inside)?
         {
             build(op, ip, true)?
         } else {

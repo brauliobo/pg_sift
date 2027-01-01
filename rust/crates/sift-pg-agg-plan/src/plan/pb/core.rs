@@ -267,7 +267,7 @@ pub fn plan_fact_ok_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<boo
     if fact.reloptkind() != sys::RelOptKind::RELOPT_BASEREL || !fact.lateral_relids().is_empty() {
         return Ok(false);
     }
-    if query_has_rls_root_impl(root.as_ptr())?
+    if query_has_rls_root_impl(crate::pg::planner_node(&root.as_ptr().cast()))?
         || !rel_security_ok_impl(root.as_ptr(), rel.as_ptr())?
         || reads_other_score_rs(sys_ref(root), fact.relid())?
     {

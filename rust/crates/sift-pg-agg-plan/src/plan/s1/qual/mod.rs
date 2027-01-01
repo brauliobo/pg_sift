@@ -186,7 +186,7 @@ pub fn op_args(
         fd_set(k, FD_SCANKEYDATA_SK_SUBTYPE, aty.ty);
         fd_set(k, FD_SCANKEYDATA_SK_COLLATION, coll);
         if node_tags(arg.cast(), false).1 == 7 {
-            fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(arg));
+            fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(crate::pg::planner_node(&arg)));
             Ok(0)
         } else {
             let ei = pg::init_expr(arg.cast(), u2p(a0))?;

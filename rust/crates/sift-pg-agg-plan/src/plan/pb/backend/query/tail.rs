@@ -1,6 +1,9 @@
 use super::*;
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr};
 use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_sys::pg as sys;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OpFuncInfo {
     pub args: *mut PgNode,
@@ -9,7 +12,8 @@ pub struct OpFuncInfo {
     pub collation: u64,
     pub use_or: u64,
 }
-pub fn op_func_info(p0: *const PgNode) -> OpFuncInfo {
+pub fn op_func_info(p0: Option<PgRef<'_, sys::Node>>) -> OpFuncInfo {
+    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
     let t = node_tags(p0, false).1;
     if t == 9 {
         let args = fd_ptr(p0, FD_OPEXPR_ARGS);
@@ -44,22 +48,24 @@ pub struct AggrefInfo {
     pub flags: u64,
     pub location: i64,
 }
-pub fn aggref_info(p0: *const PgNode) -> AggrefInfo {
+pub fn aggref_info(p0: Option<PgRef<'_, sys::Aggref>>) -> AggrefInfo {
+    let borrowed = p0;
+    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
     let p0 = p0.cast_mut();
-    let args = read::agg_args(p0).cast();
-    let ao = read::agg_order(p0).cast();
-    let ad = read::agg_distinct(p0).cast();
-    let af = read::agg_filter(p0).cast();
+    let args = read::agg_args(borrowed).cast();
+    let ao = read::agg_order(borrowed).cast();
+    let ad = read::agg_distinct(borrowed).cast();
+    let af = read::agg_filter(borrowed).cast();
     let aat = fd_ptr(p0, FD_AGGREF_AGGARGTYPES);
-    let ada = read::agg_directargs(p0).cast();
-    let fnid = read::agg_fnoid(p0);
-    let ak = read::agg_kind(p0);
-    let al = read::agg_levelsup(p0);
-    let at = read::agg_type(p0);
-    let ast = read::agg_star(p0);
-    let av = read::agg_variadic(p0);
+    let ada = read::agg_directargs(borrowed).cast();
+    let fnid = read::agg_fnoid(borrowed);
+    let ak = read::agg_kind(borrowed);
+    let al = read::agg_levelsup(borrowed);
+    let at = read::agg_type(borrowed);
+    let ast = read::agg_star(borrowed);
+    let av = read::agg_variadic(borrowed);
     let ap_ = fd_get(p0, FD_AGGREF_AGGPRESORTED);
-    let loc = read::agg_location(p0);
+    let loc = read::agg_location(borrowed);
     AggrefInfo {
         args,
         order: ao,
@@ -82,7 +88,8 @@ pub struct TleInfo {
     pub junk: u64,
     pub resno: i64,
 }
-pub fn tle_info(p0: *mut PgNode) -> TleInfo {
+pub fn tle_info(p0: Option<PgRef<'_, sys::TargetEntry>>) -> TleInfo {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     let ex = fd_ptr(p0, FD_TARGETENTRY_EXPR);
     let sgr = fd_get(p0, FD_TARGETENTRY_RESSORTGROUPREF);
     let rj = fd_get(p0, FD_TARGETENTRY_RESJUNK);
@@ -112,7 +119,8 @@ pub struct PathInfo {
     pub startup: f64,
     pub total: f64,
 }
-pub fn path_info(p0: *const PgNode) -> PathInfo {
+pub fn path_info(p0: Option<PgRef<'_, sys::Path>>) -> PathInfo {
+    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
     let par = fd_ptr(p0, FD_PATH_PARENT);
     let pi = fd_ptr(p0, FD_PATH_PARAM_INFO);
     let pt = fd_get(p0, FD_PATH_PATHTYPE);
@@ -151,7 +159,8 @@ pub struct PlanInfo {
     pub rows: f64,
     pub total: f64,
 }
-pub fn plan_info(p0: *const PgNode) -> PlanInfo {
+pub fn plan_info(p0: Option<PgRef<'_, sys::Plan>>) -> PlanInfo {
+    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
     let lt = fd_ptr(p0, FD_PLAN_LEFTTREE);
     let rt = fd_ptr(p0, FD_PLAN_RIGHTTREE);
     let tl = fd_ptr(p0, FD_PLAN_TARGETLIST);
@@ -180,7 +189,8 @@ pub struct PstmtInfo {
     pub rtable: *mut PgList,
     pub command: u64,
 }
-pub fn pstmt_info(p0: *const PgNode) -> PstmtInfo {
+pub fn pstmt_info(p0: Option<PgRef<'_, sys::PlannedStmt>>) -> PstmtInfo {
+    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
     let pt = fd_ptr(p0, FD_PLANNEDSTMT_PLANTREE);
     let sp = fd_ptr(p0, FD_PLANNEDSTMT_SUBPLANS);
     let rt = fd_ptr(p0, FD_PLANNEDSTMT_RTABLE);

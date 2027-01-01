@@ -10,6 +10,7 @@ use crate::plan::consts::{
     F_INT8EQ_WORD as F_INT8EQ, F_SUM_FLOAT4, F_SUM_FLOAT8, PG_CATALOG_NAMESPACE, RELOPT_BASEREL,
     SELF_ITEM_POINTER_ATTNO,
 };
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{inspect, pg};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char};
@@ -72,9 +73,9 @@ pub fn path_is_agg_rs(mut path: PathOpt<'_>) -> bool {
     false
 }
 fn pathlist_normal_cost(rel: PlanRelOpt<'_>, k: f64) -> f64 {
-    let paths = sys_ref(rel).map_or(PgListRef::NIL, |rel| rel.pathlist());
+    let Some(lists) = sys_ref(rel).map(RelationPaths::new) else { return -1.0 };
     let mut c = -1.0;
-    for path in paths.of::<sys::Path>() {
+    for path in lists.paths().of::<sys::Path>() {
         if path_is_agg_rs(Some(path)) {
             continue;
         }
@@ -179,7 +180,7 @@ fn tid_bound(relid: u32, clause: Expr<'_>) -> Option<(u8, u64)> {
     let tid_const = |n: Expr<'_>| {
         let constant = n.and_then(PgRef::cast::<sys::Const>)?;
         // The packed tid key: blk << 16 | off.
-        (constant.consttype() == TIDOID && !constant.constisnull()).then(|| inspect::tid(constant.as_ptr().cast()))
+        (constant.consttype() == TIDOID && !constant.constisnull()).then(|| inspect::tid(constant))
     };
     let left = is_tid_var(l);
     let key = if left {

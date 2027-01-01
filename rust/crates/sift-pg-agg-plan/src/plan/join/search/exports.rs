@@ -4,6 +4,7 @@ pub(crate) use super::relations::indexed as join_rels_have_index;
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::join::pg::{OID_DATE, OID_TIMESTAMP, pg_call, pg_call_ret, pg_cost_gucs, u64_p};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -241,7 +242,7 @@ pub(crate) use super::errors::{
 };
 pub(crate) fn join_own_paths<'a>(
     root: PgRef<'a, sys::PlannerInfo>,
-    out: PgRef<'a, sys::RelOptInfo>,
+    out: &'a RelationPaths<'_>,
 ) -> Result<(PgListRef<'a, sys::Node>, bool), SiftError> {
     Ok((super::choices::list(root, out, super::choices::Purpose::Reads)?, super::errors::need_block(root)?))
 }

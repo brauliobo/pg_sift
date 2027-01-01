@@ -354,7 +354,7 @@ pub fn dim_rel_source_ok(
             || body.is_none()
             || !union_all_query_ok(cte_q)?
             || nodes::planned_query_may_raise(body.as_ptr().cast())? != 0
-            || nodes::volatile(read::planner_parse(body.as_ptr()).cast())? != 0
+            || nodes::volatile(read::planner_parse(crate::pg::planner_node(&body.as_ptr().cast())).cast())? != 0
         {
             return Ok(false);
         }

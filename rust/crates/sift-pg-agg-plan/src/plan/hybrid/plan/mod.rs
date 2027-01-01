@@ -1,5 +1,6 @@
 use crate::plan::host::client;
 use crate::plan::host::fields::FD_PLAN_TOTAL_COST;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::hybrid::custom_scan;
@@ -77,7 +78,11 @@ fn initplan_info(root: PgRef<'_, sys::PlannerInfo>, param: Option<PgRef<'_, sys:
     Some((limit.map(|c| c.constvalue() as i64), node.cast::<sys::Plan>()?.plan_rows()))
 }
 fn min_path_cost(rel: Option<PgRef<'_, sys::RelOptInfo>>) -> f64 {
-    rel.into_iter().flat_map(|r| r.pathlist().of::<sys::Path>()).map(|path| path.total_cost()).fold(f64::MAX, f64::min)
+    rel.map(RelationPaths::new)
+        .iter()
+        .flat_map(|r| r.paths().of::<sys::Path>())
+        .map(|path| path.total_cost())
+        .fold(f64::MAX, f64::min)
 }
 struct S1HybPlanHost<'a> {
     root: PgRef<'a, sys::PlannerInfo>,

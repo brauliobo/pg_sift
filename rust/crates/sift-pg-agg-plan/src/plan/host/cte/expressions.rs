@@ -200,7 +200,7 @@ cte_node_ops! {
     make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u32) => pg::make_var(u64::from(varno), i64::from(attno), u64::from(typ), i64::from(typmod), u64::from(coll), u64::from(lvl))?;
     range_ref(rti: u32) => {
         let node = pg::make_or_copy(3, ptr::null_mut())?;
-        crate::plan::host::rewrite::set::range_index(node, u64::from(rti));
+        crate::plan::host::rewrite::set::range_index(crate::pg::required_node(&node)?, u64::from(rti));
         node
     };
     from_expr(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::from_expr(node.cast(), other.cast())?;

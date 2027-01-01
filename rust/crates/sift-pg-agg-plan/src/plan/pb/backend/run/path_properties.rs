@@ -7,6 +7,7 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::pg;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
 use core::ffi::CStr;
@@ -293,7 +294,8 @@ pub(crate) fn partial_path(
     let candidate = unsafe { pg::PathCandidate::new(par)? };
     sift_pg_base::pg::planner::set_path_rows(candidate.path(), rows);
     sift_pg_base::pg::planner::set_costs(candidate.path(), startup, total);
-    candidate.parallelism(true, true, workers).publish()
+    let mut lists = RelationPaths::new(candidate.owner());
+    candidate.parallelism(true, true, workers).publish(&mut lists)
 }
 pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;

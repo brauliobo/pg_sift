@@ -8,6 +8,7 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::pg::{lappend, list_copy_head, list_make3, list_ptrs, make_var, tag_of};
 use crate::plan::host::client::read;
 use crate::plan::host::pg::PathCandidate;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::rewrites::path_build::make_path_impl;
@@ -64,7 +65,7 @@ fn rows_sorted<'a>(
     let s1 = nodes::path_cost(unsafe { PgRef::from_raw(sort.cast()) });
     let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
     let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);
-    set::path_cost(sort, ns.to_bits(), nt.to_bits());
+    set::path_cost(crate::pg::required_node(&sort)?, ns.to_bits(), nt.to_bits());
     // SAFETY: the new incremental sort path owns the input.
     unsafe { PathCandidate::new(sort) }
 }
@@ -233,7 +234,7 @@ pub fn rows_path<'a>(
             PgListRef::NIL,
             PgListRef::from_raw(dims.as_ptr()),
         )?;
-        let path: *mut PgNode = custom.as_ptr().cast();
+        let path: *mut PgNode = custom.path().as_ptr().cast();
         let has_morsels = ap
             .inputs()
             .store
@@ -261,7 +262,10 @@ pub fn rows_path<'a>(
         };
         crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(path)?)?;
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
-        set::custom_private(path, list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?);
+        set::custom_private(
+            sift_pg_base::pg::planner::live(path)?,
+            list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?,
+        );
         rows_sorted(planner, output, custom, sz3)
     }
 }
@@ -278,7 +282,8 @@ pub fn rows_add_impl(
 ) -> Result<(), SiftError> {
     let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(unsafe { ap.spec.ext.as_ref() }, dims, scan)?;
     if extra >= 0.0 {
-        rows_path(target, ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?.publish()?;
+        rows_path(target, ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?
+            .publish(&mut RelationPaths::new(target.1))?;
     }
     Ok(())
 }
@@ -355,6 +360,6 @@ pub fn rows_scan_target(
         }
     }
     let pt = crate::plan::host::pg::make_or_copy(31, ptr::null_mut())?;
-    set::target_exprs(pt, (exprs) as usize as u64);
+    set::target_exprs(crate::pg::required_node(&pt)?, (exprs) as usize as u64);
     Ok((pt) as usize as u64)
 }

@@ -86,14 +86,14 @@ fn update_setop_cols(n: NodeOpt<'_>, cols: NodeOpt<'_>) -> Result<(), SiftError>
     }
     let (mut ct, mut ctm, mut cc) = (0u64, ptr::null_mut::<PgNode>(), 0u64);
     for te in list_ptrs(cols.cast()) {
-        let (et, etm, ec) = expr_type_mod_coll((read::tle_expr(te)).cast())?;
+        let (et, etm, ec) = expr_type_mod_coll((read::tle_expr(crate::pg::planner_node(&te))).cast())?;
         ct = lappend_oid(ct, et)?;
         ctm = lappend_int(ctm.cast(), etm)?.cast();
         cc = lappend_oid(cc, ec)?;
     }
-    set::set_types(n.node(), ct, ctm.cast());
-    set::set_collations(n.node(), cc);
-    let s0 = nodes::set_operation(n.node());
+    set::set_types(crate::pg::required_node(&n.node().cast())?, ct, ctm.cast());
+    set::set_collations(crate::pg::required_node(&n.node())?, cc);
+    let s0 = nodes::set_operation(crate::pg::tagged(n).and_then(|node| node.cast()));
     update_setop_cols(unsafe { borrow_node(crate::pg::node_ptr(s0[1])) }, cols)?;
     update_setop_cols(unsafe { borrow_node(crate::pg::node_ptr(s0[2])) }, cols)
 }
@@ -110,20 +110,27 @@ pub(crate) fn shared_reduce_build_impl(
     match d {
         1 => {
             let sq = crate::plan::host::pg::make_or_copy(1, ptr::null_mut())?;
-            set::command_type(sq, 1);
+            set::command_type(crate::pg::required_node(&sq)?, 1);
             let rte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             let ct0 = nodes::cte(a);
             let rte_entry = unsafe { live(rte)? };
             set::rte_kind(rte_entry, RTEKind::RTE_CTE);
-            set::cte_name(rte, crate::plan::host::pg::duplicate(ct0[0] as *mut _)?);
+            set::cte_name(crate::pg::required_node(&rte)?, crate::plan::host::pg::duplicate(ct0[0] as *mut _)?);
             set::cte_reference(rte_entry, 1);
-            set::alias(rte, make_alias(b"_f", ptr::null_mut())?);
-            set::eref(rte, make_alias(b"_f", ptr::null_mut())?);
-            let targets = unsafe { PgListRef::from_raw(read::query_target_list(crate::pg::node_ptr(ct0[1])).cast()) };
+            set::alias(crate::pg::required_node(&rte)?, make_alias(b"_f", ptr::null_mut())?);
+            set::eref(crate::pg::required_node(&rte)?, make_alias(b"_f", ptr::null_mut())?);
+            let targets = unsafe {
+                PgListRef::from_raw(
+                    read::query_target_list(crate::pg::planner_node(&crate::pg::node_ptr(ct0[1]))).cast(),
+                )
+            };
             cte_columns(rte_entry, targets, true)?;
             let (ct, ctm, cc) = (rte_entry.coltypes(), rte_entry.coltypmods(), rte_entry.colcollations());
-            set::rtable(sq, list_make1(rte)?);
-            set::jointree(sq, make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?);
+            set::rtable(crate::pg::required_node(&sq)?, list_make1(rte)?);
+            set::jointree(
+                crate::pg::required_node(&sq)?,
+                make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?,
+            );
             let (mut tl, mut gc, mut resno) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 0i16);
             for &fatt in in_i32 {
                 let typid = ct.get((fatt - 1) as usize).unwrap_or_default();
@@ -145,34 +152,37 @@ pub(crate) fn shared_reduce_build_impl(
                 tl = lappend(tl.cast(), te)?.cast();
                 gc = lappend(gc.cast(), sgc)?.cast();
             }
-            set::target_list(sq, tl.cast());
-            set::group_clause(sq, gc.cast());
+            set::target_list(crate::pg::required_node(&sq)?, tl.cast());
+            set::group_clause(crate::pg::required_node(&sq)?, gc.cast());
             out = [sq as usize as u64, resno as u64, 0, 0];
         }
         2 => {
             let dq = crate::plan::host::pg::make_or_copy(1, ptr::null_mut())?;
-            set::command_type(dq, 1);
-            set::has_aggs(dq, 1);
-            let orig_rt = read::query_rtable(ap).cast::<c_void>();
+            set::command_type(crate::pg::required_node(&dq)?, 1);
+            set::has_aggs(crate::pg::required_node(&dq)?, 1);
+            let orig_rt = read::query_rtable(crate::pg::planner_node(&ap)).cast::<c_void>();
             let rt = crate::plan::bridge::pg::copy_node(orig_rt.cast())?.cast::<PgList>();
-            set::rtable(dq, rt.cast());
-            set::permissions(dq, copy_object((read::query_rteperminfos(ap)).cast())?);
+            set::rtable(crate::pg::required_node(&dq)?, rt.cast());
+            set::permissions(
+                crate::pg::required_node(&dq)?,
+                copy_object((read::query_rteperminfos(crate::pg::planner_node(&ap))).cast())?,
+            );
             let entries = unsafe { PgListRef::<sift_pg_sys::RangeTblEntry>::from_raw(rt.cast()) };
             for entry in entries.iter().flatten() {
                 if entry.rtekind() == RTEKind::RTE_FUNCTION {
                     for rtf in entry.functions().iter().flatten() {
-                        let fe = nodes::range_function(rtf.as_ptr().cast())[0];
+                        let fe = nodes::range_function(crate::pg::planner_node(&rtf.as_ptr().cast()))[0];
                         let nf = unsafe {
                             sift_shared_flatten_join_vars(PgRef::from_raw(fe.cast()), PgRef::from_raw(orig_rt.cast()))
                         }?;
-                        set::range_function(rtf.as_ptr().cast(), nf);
+                        set::range_function(crate::pg::required_node(&rtf.as_ptr().cast())?, nf);
                     }
                 }
             }
             let dummy = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             let dummy_entry = unsafe { live(dummy)? };
             set::rte_kind(dummy_entry, RTEKind::RTE_RESULT);
-            set::eref(dummy, make_alias(b"_unused", ptr::null_mut())?);
+            set::eref(crate::pg::required_node(&dummy)?, make_alias(b"_unused", ptr::null_mut())?);
             crate::plan::host::client::list_replace(rt, (in_i32[0] - 1) as u64 as i64, dummy);
             for jrte_entry in entries.iter().flatten() {
                 if jrte_entry.rtekind() == RTEKind::RTE_JOIN {
@@ -181,7 +191,10 @@ pub(crate) fn shared_reduce_build_impl(
                     set::alias_columns(jrte_entry, PgListRef::NIL);
                 }
             }
-            set::jointree(dq, make_from_expr(list_make1(crate::plan::bridge::pg::copy_node(bp)?)?, copy_object(cp)?)?);
+            set::jointree(
+                crate::pg::required_node(&dq)?,
+                make_from_expr(list_make1(crate::plan::bridge::pg::copy_node(bp)?)?, copy_object(cp)?)?,
+            );
             let (mut tl, mut gc, mut resno) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 1i16);
             let in0 = crate::pg::node_ptr(in_u64[0]);
             let te0 = make_tlist_entry(copy_object(in0)?, resno, pstrdup_bytes(b"_k\0")?, false)?;
@@ -208,21 +221,21 @@ pub(crate) fn shared_reduce_build_impl(
             resno += 1;
             let cnt = make_simple_agg(F_COUNT_STAR, 0, 0, 0, true)?;
             tl = lappend(tl.cast(), make_tlist_entry(cnt, resno, pstrdup_bytes(b"_copies\0")?, false)?)?.cast();
-            set::target_list(dq, tl.cast());
-            set::group_clause(dq, gc.cast());
+            set::target_list(crate::pg::required_node(&dq)?, tl.cast());
+            set::group_clause(crate::pg::required_node(&dq)?, gc.cast());
             out[0] = dq as usize as u64;
         }
         3 => {
             let aq = crate::plan::host::pg::make_or_copy(1, ptr::null_mut())?;
-            set::command_type(aq, 1);
+            set::command_type(crate::pg::required_node(&aq)?, 1);
             let srte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             let srte_entry = unsafe { live(srte)? };
             set::rte_kind(srte_entry, RTEKind::RTE_CTE);
-            set::cte_name(srte, pstrdup_bytes(b"_sift_sr\0")?);
+            set::cte_name(crate::pg::required_node(&srte)?, pstrdup_bytes(b"_sift_sr\0")?);
             set::cte_reference(srte_entry, 2);
-            set::alias(srte, make_alias(b"_s", ptr::null_mut())?);
-            set::eref(srte, make_alias(b"_s", ptr::null_mut())?);
-            let targets = unsafe { PgListRef::from_raw(read::query_target_list(ap).cast()) };
+            set::alias(crate::pg::required_node(&srte)?, make_alias(b"_s", ptr::null_mut())?);
+            set::eref(crate::pg::required_node(&srte)?, make_alias(b"_s", ptr::null_mut())?);
+            let targets = unsafe { PgListRef::from_raw(read::query_target_list(crate::pg::planner_node(&ap)).cast()) };
             cte_columns(srte_entry, targets, false)?;
             let (ct, ctm, cc) = (srte_entry.coltypes(), srte_entry.coltypmods(), srte_entry.colcollations());
             let mut rt = list_make1(srte)?;
@@ -231,19 +244,21 @@ pub(crate) fn shared_reduce_build_impl(
                 let drte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut::<PgNode>())?;
                 let drte_entry = unsafe { live(drte)? };
                 set::rte_kind(drte_entry, RTEKind::RTE_SUBQUERY);
-                set::subquery(drte, bp);
-                set::alias(drte, make_alias(b"_d", ptr::null_mut())?);
-                set::eref(drte, make_alias(b"_d", ptr::null_mut())?);
+                set::subquery(crate::pg::required_node(&drte)?, bp);
+                set::alias(crate::pg::required_node(&drte)?, make_alias(b"_d", ptr::null_mut())?);
+                set::eref(crate::pg::required_node(&drte)?, make_alias(b"_d", ptr::null_mut())?);
                 let mut dcn = ptr::null_mut::<PgNode>();
-                let dtl = read::query_target_list(bp).cast::<c_void>();
+                let dtl = read::query_target_list(crate::pg::planner_node(&bp)).cast::<c_void>();
                 for te in list_ptrs(dtl.cast()) {
-                    let nm = crate::plan::host::pg::duplicate((read::tle_resname(te)).cast())?;
+                    let nm =
+                        crate::plan::host::pg::duplicate((read::tle_resname(crate::pg::planner_node(&te))).cast())?;
                     dcn = lappend(dcn.cast(), throwing::make_string(nm)?)?.cast();
                 }
                 set::alias_columns(drte_entry, unsafe { PgListRef::from_raw(dcn.cast()) });
                 set::from_entry(drte_entry);
                 rt = lappend(rt, drte as usize as u64)?;
-                let dk_e = read::tle_expr(list_first(dtl.cast())?.cast::<c_void>()).cast::<c_void>();
+                let dk_e = read::tle_expr(crate::pg::planner_node(&list_first(dtl.cast())?.cast::<c_void>().cast()))
+                    .cast::<c_void>();
                 let (dkt, dktm, dkc) = expr_type_mod_coll(dk_e.cast())?;
                 let kcoll = cc.get(0).unwrap_or_default();
                 let eq = make_opclause(
@@ -255,17 +270,19 @@ pub(crate) fn shared_reduce_build_impl(
                 )?;
                 set::operator_function(eq, catalog::operator_info(c)?[0]);
                 let j = crate::plan::host::pg::make_or_copy(5, ptr::null_mut())?;
-                set::join_identity(j, 0, 0);
-                set::join_args(j, make_rtr(1)?, make_rtr(2)?);
-                set::join_quals(j, eq);
-                set::jointree(aq, make_from_expr(list_make1(j)?, 0)?);
+                let node = crate::pg::required_node(&j)?;
+                set::join_identity(node, 0, 0);
+                set::join_args(node, make_rtr(1)?, make_rtr(2)?);
+                set::join_quals(crate::pg::required_node(&j)?, eq);
+                set::jointree(crate::pg::required_node(&aq)?, make_from_expr(list_make1(j)?, 0)?);
                 for (di, dte) in crate::plan::host::client::list_ptrs(dtl.cast())
                     .map(|p| p.cast::<c_void>())
                     .skip(1)
                     .take(in_i32.len())
                     .enumerate()
                 {
-                    let (et, etm, ec) = expr_type_mod_coll((read::tle_expr(dte)).cast())?;
+                    let (et, etm, ec) =
+                        expr_type_mod_coll((read::tle_expr(crate::pg::planner_node(&dte.cast()))).cast())?;
                     resno += 1;
                     let v = make_var(2, (di + 2) as i16, et, etm, ec, 0)?;
                     tl = lappend(
@@ -275,7 +292,10 @@ pub(crate) fn shared_reduce_build_impl(
                     .cast();
                 }
             } else {
-                set::jointree(aq, make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?);
+                set::jointree(
+                    crate::pg::required_node(&aq)?,
+                    make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?,
+                );
                 for &dg in in_i32 {
                     resno += 1;
                     let e = copy_object(list_nth(crate::pg::node_ptr(in_u64[0]), dg - 1)?.cast())?;
@@ -286,7 +306,7 @@ pub(crate) fn shared_reduce_build_impl(
                     .cast();
                 }
             }
-            set::rtable(aq, rt);
+            set::rtable(crate::pg::required_node(&aq)?, rt);
             for (idx, ((col_t, col_tm), col_c)) in ct.iter().zip(ctm).zip(cc).enumerate() {
                 let v = make_var(1, (idx + 1) as i16, col_t, col_tm, col_c, 0)?;
                 resno += 1;
@@ -300,7 +320,7 @@ pub(crate) fn shared_reduce_build_impl(
             let cp_e =
                 if b != 0 { make_var(2, (in_i32.len() + 2) as i16, INT8OID, -1, 0, 0)? } else { make_int8_const(1)? };
             tl = lappend(tl.cast(), make_tlist_entry(cp_e, resno, pstrdup_bytes(b"_copies\0")?, false)?)?.cast();
-            set::target_list(aq, tl.cast());
+            set::target_list(crate::pg::required_node(&aq)?, tl.cast());
             out[0] = u64_p(aq);
         }
         4 => out[0] = mul_by_copies(a, b as u32, c)?,
@@ -310,7 +330,7 @@ pub(crate) fn shared_reduce_build_impl(
             let den_agg =
                 sum_of_expr(mul_by_copies(make_var(a as u32, in_i32[1] as i16, INT8OID, -1, 0, 0)?, INT8OID, b)?)?;
             let num_agg_p = crate::pg::node_ptr(num_agg);
-            let nat = (nodes::aggregate(num_agg_p)[0] >> 32) as u32;
+            let nat = (nodes::aggregate(crate::pg::planner_node(&num_agg_p))[0] >> 32) as u32;
             let plan = plan_avg_outer_coercion(nat, out_t);
             let num_e = match plan.num_cast {
                 AvgNumCast::Float4ToFloat8 => {
@@ -356,30 +376,34 @@ pub(crate) fn shared_reduce_build_impl(
         }
         6 => {
             let scte = crate::plan::host::pg::make_or_copy(6, ptr::null_mut())?;
-            set::cte_identity(scte, pstrdup_bytes(b"_sift_sr\0")?, (-1i64) as u64);
-            set::materialization(scte, 1);
-            set::cte_query(scte, c);
-            set::cte_refs(scte, in_u64.len() as u64);
-            set::cte_refs(bp, 1);
-            set::materialization(bp, 0);
+            let node = crate::pg::required_node(&scte)?;
+            set::cte_identity(node, pstrdup_bytes(b"_sift_sr\0")?, (-1i64) as u64);
+            set::materialization(node, 1);
+            set::cte_query(crate::pg::required_node(&scte)?, c);
+            set::cte_refs(crate::pg::required_node(&scte)?, in_u64.len() as u64);
+            set::cte_refs(crate::pg::required_node(&bp)?, 1);
+            set::materialization(crate::pg::required_node(&bp)?, 0);
             let ctes = crate::plan::host::pg::insert(
-                (read::query_cte_list(ap).cast::<c_void>()).cast(),
+                (read::query_cte_list(crate::pg::planner_node(&ap)).cast::<c_void>()).cast(),
                 (in_i32[0] + 1) as u64 as i64,
                 scte,
             )?;
             set::cte_list(a, ctes);
             let mut names = ptr::null_mut::<PgNode>();
-            for te in list_ptrs(read::query_target_list(crate::pg::node_ptr(in_u64[0])).cast()) {
-                let nm = crate::plan::host::pg::duplicate((read::tle_resname(te)).cast())?;
+            for te in
+                list_ptrs(read::query_target_list(crate::pg::planner_node(&crate::pg::node_ptr(in_u64[0]))).cast())
+            {
+                let nm = crate::plan::host::pg::duplicate((read::tle_resname(crate::pg::planner_node(&te))).cast())?;
                 names = lappend(names.cast(), throwing::make_string(nm)?)?.cast();
             }
-            let setop_rte = rt_fetch(in_i32[1] as u32, read::query_rtable(ap).cast())?.cast::<c_void>();
+            let setop_rte =
+                rt_fetch(in_i32[1] as u32, read::query_rtable(crate::pg::planner_node(&ap)).cast())?.cast::<c_void>();
             let setop_entry = unsafe { live(setop_rte)? };
             let setop_q = crate::pg::node_ptr(nodes::rte_source(Some(setop_entry))[0]);
-            let srt = read::query_rtable(setop_q).cast::<c_void>();
+            let srt = read::query_rtable(crate::pg::planner_node(&setop_q)).cast::<c_void>();
             for (i, &arm_q) in in_u64.iter().enumerate() {
                 let arte = rt_fetch(in_i32[2 + i] as u32, srt.cast())?.cast::<c_void>();
-                set::subquery(arte.cast(), crate::pg::node_ptr(arm_q));
+                set::subquery(crate::pg::required_node(&arte.cast())?, crate::pg::node_ptr(arm_q));
                 unsafe {
                     set::alias_columns(live(arte)?, PgListRef::from_raw(list_copy(names.cast())?.cast()));
                 }
@@ -387,8 +411,11 @@ pub(crate) fn shared_reduce_build_impl(
             set::alias_columns(setop_entry, unsafe { PgListRef::from_raw(names.cast()) });
         }
         7 => {
-            let atl = read::query_target_list(bp).cast::<c_void>();
-            update_setop_cols(unsafe { borrow_node(read::query_set_operations(ap)) }, unsafe { borrow_node(atl) })?;
+            let atl = read::query_target_list(crate::pg::planner_node(&bp)).cast::<c_void>();
+            update_setop_cols(
+                unsafe { borrow_node(read::query_set_operations(crate::pg::planner_node(&ap))) },
+                unsafe { borrow_node(atl) },
+            )?;
             let mut ntl = ptr::null_mut::<PgNode>();
             for (i, te) in list_ptrs(atl.cast()).enumerate() {
                 let rn = (i + 1) as i16;
@@ -398,7 +425,7 @@ pub(crate) fn shared_reduce_build_impl(
                 let nm = crate::plan::host::pg::duplicate(t[3] as *mut _)?;
                 ntl = lappend(ntl.cast(), make_tlist_entry(v, rn, nm, false)?)?.cast();
             }
-            set::target_list(ap, ntl.cast());
+            set::target_list(crate::pg::required_node(&ap)?, ntl.cast());
         }
         _ => {}
     }

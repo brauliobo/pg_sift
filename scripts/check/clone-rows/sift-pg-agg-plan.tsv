@@ -1,6 +1,7 @@
 9	block	constant_array
 11	block	contains_parts
 11	block	extract_left_key
+8	block	handle_dg_ext
 8	block	has_extern_param
 8	block	has_param_tree
 17	block	lazy_shared_bind
@@ -128,7 +129,7 @@
 14	fn	arms_restore_rs
 10	fn	array_query_finish
 15	fn	array_query_step
-28	fn	asof_plan_path
+29	fn	asof_plan_path
 3	fn	ast_copy
 4	fn	ast_type_layout
 4	fn	attach_state
@@ -153,7 +154,6 @@
 3	fn	cohort_info
 13	fn	col_same
 8	fn	col_to_rs
-8	fn	collect_sublink_queries
 15	fn	collect_sublinks
 9	fn	collect_vatt_tree
 4	fn	cols_read
@@ -162,7 +162,7 @@
 3	fn	compare_values
 65	fn	compile_inner_spec
 3	fn	conn_stamp_to_c
-5	fn	constant
+4	fn	constant
 18	fn	construct_array
 8	fn	copy_reader
 4	fn	copy_scan_key
@@ -210,7 +210,8 @@
 18	fn	free_spec
 8	fn	from
 10	fn	from
-3	fn	from_expr
+3	fn	from_list
+3	fn	fromexpr_fromlist_fields
 9	fn	fsum_add
 2	fn	fuse_find_reg
 4	fn	fuse_parts_sig
@@ -259,7 +260,7 @@
 11	fn	make_const
 6	fn	make_or_copy
 22	fn	make_or_copy
-4	fn	make_zero_or_one
+5	fn	make_zero_or_one
 6	fn	member_equality
 7	fn	mode_spill_res
 3	fn	mutate_tree
@@ -307,13 +308,13 @@
 17	fn	plain_scalar_oid
 4	fn	plain_var_impl
 54	fn	plan_dim_alt_rs
-15	fn	plan_has_repeated_lateral_work_rs
+16	fn	plan_has_repeated_lateral_work_rs
 5	fn	planned_query_may_raise
 6	fn	planstate_ps_exprcontext_fields
+8	fn	pstmt_info
 8	fn	qual_is_const_true_or_notnull
 9	fn	qual_type_base
 3	fn	query_conds_implicit
-10	fn	query_limits
 9	fn	radix_held
 3	fn	rank_begin
 8	fn	rank_next
@@ -343,6 +344,7 @@
 2	fn	rows_k_of_impl
 4	fn	rows_window_aggs_impl
 10	fn	rs_out
+2	fn	rtf_is_jsonb_srf
 12	fn	s1_pg_call
 3	fn	same
 3	fn	same_value
@@ -361,6 +363,7 @@
 3	fn	set_i_slice
 5	fn	set_operation
 5	fn	set_output_tid
+4	fn	set_query_where
 2	fn	set_reference_names
 5	fn	set_transition_argument
 3	fn	set_u_slice
@@ -368,7 +371,6 @@
 4	fn	shell_pointers
 3	fn	sift_agg_arm_candidate_priced
 15	fn	sift_agg_bq_open_uncast
-6	fn	sift_agg_deparse_planning
 4	fn	sift_agg_distinct_key_presence
 7	fn	sift_agg_fuse_plan_may_raise
 12	fn	sift_agg_fuse_session_dependent
@@ -379,7 +381,7 @@
 7	fn	sift_agg_index_addr_frac
 4	fn	sift_agg_invert_parents
 10	fn	sift_agg_join_paths
-15	fn	sift_agg_make_path
+13	fn	sift_agg_make_path
 10	fn	sift_agg_marker_explain
 6	fn	sift_agg_marker_unpack
 17	fn	sift_agg_month_expr_derive
@@ -431,9 +433,9 @@
 7	fn	star_probe
 6	fn	store_open
 4	fn	sublinks
-2	fn	subplan_ok_impl
 4	fn	table_quals
 15	fn	take
+3	fn	target
 10	fn	text_in_fn
 2	fn	text_query_given
 5	fn	throw_errdata

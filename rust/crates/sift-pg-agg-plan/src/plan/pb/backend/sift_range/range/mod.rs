@@ -1,5 +1,6 @@
 use super::*;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node};
 use crate::plan::host::pg;
 use crate::plan::pb::core::CardStatsView;
@@ -14,7 +15,7 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
     let rn_no = fd_get(rn.as_ptr(), FD_VAR_VARNO);
     let rn_att = fd_get(rn.as_ptr(), FD_VAR_VARATTNO);
     if rk == 1 && !sr.is_null() {
-        let q = read::planner_parse(sr).cast::<c_void>();
+        let q = read::planner_parse(planner_node(&sr)).cast::<c_void>();
         let ha = fd_get(q.cast_const().cast(), FD_QUERY_HASAGGS);
         let hwf = fd_get(q.cast_const().cast(), FD_QUERY_HASWINDOWFUNCS);
         let hts = fd_get(q.cast_const().cast(), FD_QUERY_HASTARGETSRFS);
@@ -34,12 +35,12 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
         {
             let mut te = ptr::null_mut();
             for t in crate::plan::host::client::list_ptrs((tl).cast()) {
-                if read::tle_resno(t) == rn_att && read::tle_resjunk(t) == 0 {
+                if read::tle_resno(planner_node(&t)) == rn_att && read::tle_resjunk(planner_node(&t)) == 0 {
                     te = t;
                 }
             }
             if !te.is_null() {
-                let (_, tg, _, _, v) = node_tags(read::tle_expr(te).cast_const().cast(), true);
+                let (_, tg, _, _, v) = node_tags(read::tle_expr(planner_node(&te)).cast_const().cast(), true);
                 if tg == 6 && read::var_levelsup(v) == 0 {
                     let vn = fd_get(v, FD_VAR_VARNO);
                     let va = fd_get(v, FD_VAR_VARATTNO);
@@ -107,9 +108,9 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
                         && read::var_attno(v) == rn_att
                         && oa.restriction == 101
                         && node_tags(ar, false).1 == 7
-                        && read::const_isnull(ar) == 0
+                        && read::const_isnull(planner_node(&ar)) == 0
                     {
-                        let aa = pg::array_info(read::const_value(ar))?;
+                        let aa = pg::array_info(read::const_value(planner_node(&ar)))?;
                         let et = aa.element;
                         let (da, values, nulls) = unsafe {
                             let da =
@@ -165,7 +166,7 @@ pub(crate) fn range_var(root: NodeOpt<'_>, variable: NodeOpt<'_>) -> Result<Opti
     Ok(None)
 }
 fn constant_list(value: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if read::const_isnull(value) != 0 { Ok(ptr::null_mut()) } else { pg::list1(value) }
+    if read::const_isnull(planner_node(&value)) != 0 { Ok(ptr::null_mut()) } else { pg::list1(value) }
 }
 pub(crate) fn range_clause_selec(
     rt: NodeOpt<'_>,
@@ -230,14 +231,14 @@ pub(crate) fn range_clause_selec(
     let ti = pg::type_layout(cl_ty as u32)?;
     let nrgs = list_length(rgs.cast());
     for r in crate::plan::host::client::list_ptrs(rgs) {
-        if read::const_type(r) != rn_ty {
+        if read::const_type(planner_node(&r)) != rn_ty {
             return Ok(());
         }
         let tc = pg::type_cache(rn_ty, 0x800)?;
         if tc.element_type != cl_ty {
             return Ok(());
         }
-        let rd = pg::range_bounds(rn_ty, read::const_value(r))?;
+        let rd = pg::range_bounds(rn_ty, read::const_value(planner_node(&r)))?;
         if (rd.flags & 1) != 0 {
             continue;
         }
@@ -493,7 +494,7 @@ pub(crate) fn range_index(
                 let ore = unsafe { *srtes.cast::<*mut PgNode>().add(ono as usize) };
                 let (mut qs, mut qr, mut qa) = (ptr::null_mut(), ono, oatt);
                 if !ore.is_null() {
-                    let ork = read::rte_kind(ore);
+                    let ork = read::rte_kind(planner_node(&ore));
                     if ork == 0 {
                         let orel = unsafe { *srels.cast::<*mut PgNode>().add(ono as usize) };
                         if !orel.is_null() {
@@ -503,7 +504,7 @@ pub(crate) fn range_index(
                         let bd = unsafe { sift_agg_cte_root(PgRef::from_raw(rt.cast()), PgRef::from_raw(ore.cast())) }
                             .map(|p| p.cast::<PgNode>())?;
                         if !bd.is_null() {
-                            let bq = read::planner_parse(bd).cast::<c_void>();
+                            let bq = read::planner_parse(planner_node(&bd)).cast::<c_void>();
                             let bjt = fd_ptr(bq.cast_const().cast(), FD_QUERY_JOINTREE);
                             let btl = fd_ptr(bq.cast_const().cast(), FD_QUERY_TARGETLIST);
                             let bq_q =
@@ -511,7 +512,8 @@ pub(crate) fn range_index(
                             if !bq_q.is_null() && (oatt as i64) >= 1 && (oatt as i64) <= list_length(btl.cast()) as i64
                             {
                                 let te = list_node(btl.cast(), oatt as i64 - 1);
-                                let (_, ct, _, _, cv) = node_tags(read::tle_expr(te).cast_const().cast(), true);
+                                let (_, ct, _, _, cv) =
+                                    node_tags(read::tle_expr(planner_node(&te)).cast_const().cast(), true);
                                 if ct == 6 && read::var_levelsup(cv) == 0 {
                                     qr = read::var_no(cv);
                                     qa = read::var_attno(cv);
@@ -555,7 +557,7 @@ pub(crate) fn range_index(
                             || read::var_no(v) != qr
                             || read::var_attno(v) != qa
                             || kt != 7
-                            || read::const_isnull(kc) != 0
+                            || read::const_isnull(planner_node(&kc)) != 0
                             || on == 0
                         {
                             continue;

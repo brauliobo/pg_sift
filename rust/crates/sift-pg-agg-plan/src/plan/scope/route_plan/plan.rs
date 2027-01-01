@@ -4,6 +4,7 @@ use crate::pg::node_ptr;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::host::invoke;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::format::{SummaryKeys, key_rows};
 use crate::plan::scope::pg::{cat, exec, nodes, store};
@@ -590,9 +591,9 @@ pub(crate) fn route_price_impl(p: NodeOpt<'_>, input_rows: f64) -> Result<(), Si
         -1.0
     };
     let has_scope = unsafe { PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(out_rel.cast()) }.is_some_and(|rel| {
-        crate::plan::scope::plan_path::emit::relation_paths(rel)
-            .iter()
-            .flatten()
+        RelationPaths::new(rel)
+            .paths()
+            .of::<sift_pg_sys::pg::Path>()
             .any(|path| nodes::is_scope_path(path) && (normal < 0.0 || path.total_cost() < normal))
     });
     if plan.spec.key_runs == 0.0 && !has_scope && rshare < plan.spec.key_share {

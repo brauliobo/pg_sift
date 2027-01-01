@@ -164,7 +164,9 @@ fn post_srf_whole_reader_rs(
     let table = node_list(child(body, FD_Q_RTABLE));
     for (idx, rte) in table.iter().enumerate() {
         let funcs = child(rte, FD_RTE_FUNCS);
-        if read::rte_kind(rte.node()) == PG_RTE_FUNCTION && checks::query_expr_raises(body, funcs)? != 0 {
+        if read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast())) == PG_RTE_FUNCTION
+            && checks::query_expr_raises(body, funcs)? != 0
+        {
             srf_rtis = expressions::bitmap_add(srf_rtis, (idx + 1) as u64)?;
         } else {
             let fields = pg_list_from([
@@ -583,7 +585,7 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
     ) -> Result<bool, SiftError> {
         let mut h = PgCteHost::default();
         let stk = pg_list_from(stack.iter().copied())?;
-        let rt = read::query_rtable(a.node()).cast::<PgNode>();
+        let rt = read::query_rtable(crate::pg::tagged(a).and_then(|node| node.cast())).cast::<PgNode>();
         let rlen = p_list_len(rt);
         let found = walk_expr(b.node(), true, &mut |n| {
             let (_, k, _) = node_tags(n);
@@ -599,7 +601,7 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
                     && (vno as usize) <= rlen
                 {
                     let lrte = p_list_nth(rt, (vno - 1) as usize);
-                    if read::rte_kind(lrte) == PG_RTE_RELATION {
+                    if read::rte_kind(crate::pg::planner_node(&lrte)) == PG_RTE_RELATION {
                         return Ok(WalkCtrl::Stop);
                     }
                     if att > 0 {

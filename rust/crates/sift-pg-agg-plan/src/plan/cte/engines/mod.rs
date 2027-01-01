@@ -53,37 +53,48 @@ use sift_vec::cte_plan::series_engine::{
 };
 pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
     let q = q.node();
+    let query = crate::pg::planner_node(&q);
     if q.is_null() {
         return 0;
     }
-    let jt = read::query_jointree(q);
-    let fl = if !jt.is_null() { read::from_list(jt).cast::<c_void>() } else { ptr::null_mut() };
+    let jt = read::query_jointree(query);
+    let fl = if !jt.is_null() {
+        read::from_list(crate::pg::planner_node(&jt.cast())).cast::<c_void>()
+    } else {
+        ptr::null_mut()
+    };
     let f0 = if p_list_len(fl.cast()) == 1 { p_list_nth(fl.cast(), 0).cast::<c_void>() } else { ptr::null_mut() };
-    let rt = read::query_rtable(q).cast::<c_void>();
+    let rt = read::query_rtable(query).cast::<c_void>();
     let rlen = p_list_len(rt.cast());
-    let rti0 = if !f0.is_null() && node_tags(f0.cast()).1 == NK_RTR { read::range_index(f0) as usize } else { 0 };
-    let f0_fn = rti0 >= 1 && rti0 <= rlen && read::rte_kind(p_list_nth(rt.cast(), rti0 - 1)) == PG_RTE_FUNCTION;
-    let jq = if !jt.is_null() { read::from_quals(jt) } else { ptr::null_mut() };
+    let rti0 = if !f0.is_null() && node_tags(f0.cast()).1 == NK_RTR {
+        read::range_index(crate::pg::planner_node(&f0.cast())) as usize
+    } else {
+        0
+    };
+    let f0_fn = rti0 >= 1
+        && rti0 <= rlen
+        && read::rte_kind(crate::pg::planner_node(&p_list_nth(rt.cast(), rti0 - 1).cast())) == PG_RTE_FUNCTION;
+    let jq = if !jt.is_null() { read::from_quals(crate::pg::planner_node(&jt.cast())) } else { ptr::null_mut() };
     let flags_arr = [
-        read::query_command_type(q) == PG_CMD_SELECT,
-        !read::query_set_operations(q).is_null(),
-        !read::query_limit_count(q).is_null(),
-        !read::query_limit_offset(q).is_null(),
-        !read::query_having_qual(q).is_null(),
+        read::query_command_type(query) == PG_CMD_SELECT,
+        !read::query_set_operations(query).is_null(),
+        !read::query_limit_count(query).is_null(),
+        !read::query_limit_offset(query).is_null(),
+        !read::query_having_qual(query).is_null(),
         !jt.is_null(),
         !jq.is_null(),
-        read::query_has_aggs(q) != 0,
-        !read::query_group_clause(q).is_null(),
-        !read::query_grouping_sets(q).is_null(),
-        read::query_has_window_funcs(q) != 0,
-        !read::query_distinct_clause(q).is_null(),
-        read::query_has_sub_links(q) != 0,
-        !read::query_row_marks(q).is_null(),
-        read::query_has_target_srfs(q) != 0,
-        !read::query_cte_list(q).is_null(),
-        !read::query_sort_clause(q).is_null(),
-        read::query_has_modifying_cte(q) != 0,
-        read::query_has_row_security(q) != 0,
+        read::query_has_aggs(query) != 0,
+        !read::query_group_clause(query).is_null(),
+        !read::query_grouping_sets(query).is_null(),
+        read::query_has_window_funcs(query) != 0,
+        !read::query_distinct_clause(query).is_null(),
+        read::query_has_sub_links(query) != 0,
+        !read::query_row_marks(query).is_null(),
+        read::query_has_target_srfs(query) != 0,
+        !read::query_cte_list(query).is_null(),
+        !read::query_sort_clause(query).is_null(),
+        read::query_has_modifying_cte(query) != 0,
+        read::query_has_row_security(query) != 0,
         !jt.is_null() && fl.is_null(),
         !f0.is_null(),
         rti0 != 0,
@@ -93,7 +104,7 @@ pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
         rlen == 1,
         rlen == 3,
         !jq.is_null() && node_tags(jq.cast()).1 == NK_CONST,
-        read::query_limit_option(q) == PG_LIMIT_COUNT,
+        read::query_limit_option(query) == PG_LIMIT_COUNT,
         rlen == 1 && rti0 == 1 && f0_fn,
     ];
     let mut packed = 0u64;
@@ -149,7 +160,7 @@ pub(super) fn query_tail(q: NodeOpt<'_>) -> QueryTail<NodeOpt<'_>> {
 }
 pub(super) fn rewrite_rte(rte: NodeOpt<'_>) -> RteHead<NodeOpt<'_>> {
     let a = rte.node();
-    let kind = match read::rte_kind(a) {
+    let kind = match read::rte_kind(crate::pg::planner_node(&a)) {
         PG_RTE_VALUES => 1,
         PG_RTE_SUBQUERY => 2,
         PG_RTE_CTE => 3,
@@ -187,18 +198,20 @@ pub(super) fn rewrite_join(join: NodeOpt<'_>) -> JoinHead<NodeOpt<'_>> {
 }
 pub(super) fn rewrite_const(node: NodeOpt<'_>) -> ConstHead {
     let a = node.node();
-    let is_null = read::const_isnull(a) != 0;
-    let typid = read::const_type(a) as u32;
-    let datum = read::const_value(a);
+    let constant = crate::pg::planner_node(&a);
+    let is_null = read::const_isnull(constant) != 0;
+    let typid = read::const_type(constant) as u32;
+    let datum = read::const_value(constant);
     ConstHead { is_null, typid, datum, is_true: !is_null && typid == BOOLOID && datum != 0 }
 }
 pub(super) fn target_head(target: NodeOpt<'_>) -> TleHead<NodeOpt<'_>> {
     let a = target.node();
+    let typed_a = crate::pg::planner_node(&a);
     TleHead {
         expr: child(target, FD_TE_EXPR),
-        resno: read::tle_resno(a) as i16,
-        resjunk: read::tle_resjunk(a) != 0,
-        sortgroupref: read::tle_sortgroupref(a) as u32,
+        resno: read::tle_resno(typed_a) as i16,
+        resjunk: read::tle_resjunk(typed_a) != 0,
+        sortgroupref: read::tle_sortgroupref(typed_a) as u32,
     }
 }
 pub(super) fn var_head(var: NodeOpt<'_>) -> VarHead<NodeOpt<'_>> {
@@ -221,7 +234,7 @@ pub(super) fn rewrite_operator(node: NodeOpt<'_>) -> Result<OpHead<NodeOpt<'_>>,
     Ok(OpHead { args, opno, builtin: opno < PL_FIRST_NORMAL_OID, hashjoin })
 }
 pub(super) fn rewrite_function(node: NodeOpt<'_>) -> Result<FuncHead<NodeOpt<'_>>, SiftError> {
-    let funcid = read::func_id(node.node()) as u32;
+    let funcid = read::func_id(crate::pg::tagged(node).and_then(|node| node.cast())) as u32;
     Ok(FuncHead {
         args: child(node, FD_FE_ARGS),
         funcid,
@@ -264,7 +277,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
             }
             if k == NK_FUNC && fd_get(n.node(), FD_FE_RETSET) != 0 {
                 let na = node_list(child(n, FD_FE_ARGS)).len();
-                let id = read::func_id(n.node()) as u32;
+                let id = read::func_id(crate::pg::tagged(n).and_then(|node| node.cast())) as u32;
                 let ok = (na == 2
                     && matches!(
                         id,
@@ -356,7 +369,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
             return Ok((true, 1, 0));
         }
         use read::const_value;
-        let [a, b, c] = [start, stop, step].map(|n| const_value(n.node()));
+        let [a, b, c] = [start, stop, step].map(|n| const_value(crate::pg::tagged(n).and_then(|node| node.cast())));
         let sign = if step.is_none() { 1 } else { pg::numeric_compare(c, 0, 0)? as i32 };
         Ok((false, sign, pg::numeric_compare(a, b, 0)? as i32))
     }
@@ -407,7 +420,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
         rti: i32,
         keep_varno: i32,
     ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
-        if target.is_none() || read::tle_resjunk(target.node()) != 0 {
+        if target.is_none() || read::tle_resjunk(crate::pg::tagged(target).and_then(|node| node.cast())) != 0 {
             return Ok(None);
         }
         let cells = node_list(rows);

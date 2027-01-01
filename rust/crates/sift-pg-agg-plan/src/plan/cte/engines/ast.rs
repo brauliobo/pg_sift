@@ -71,7 +71,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(rewrite_rte(rte))
     }
     fn range_ref(&self, node: NodeOpt<'pg>) -> Result<i32, SiftError> {
-        Ok(read::range_index(node.node()) as i32)
+        Ok(read::range_index(crate::pg::tagged(node).and_then(|node| node.cast())) as i32)
     }
     fn join_fields(&self, join: NodeOpt<'pg>) -> Result<JoinHead<NodeOpt<'pg>>, SiftError> {
         Ok(rewrite_join(join))
@@ -84,7 +84,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
     fn join_alias(&self, join: NodeOpt<'pg>) -> Result<JoinAlias, SiftError> {
         let a = join.node();
         let unaliased = fd_get(a, FD_JOIN_ALIAS) == 0 && fd_get(a, FD_JOIN_USING) == 0;
-        Ok(JoinAlias { rtindex: read::join_index(a) as u32, unaliased })
+        Ok(JoinAlias { rtindex: read::join_index(crate::pg::planner_node(&a)) as u32, unaliased })
     }
     fn range_function(&self, function: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         Ok(child(function, FD_RTF_EXPR))

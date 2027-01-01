@@ -16,6 +16,7 @@ use crate::ile::safety::{rinfos_may_raise_impl, root_rte_has_rls_impl};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::client::bitmap;
+use crate::plan::host::pg::RelationPaths;
 use crate::plan::join::search::exports::join_std_ec_ops;
 use crate::plan::pb::{host_ref, read};
 use crate::plan::rewrites::path_build::{collect_params_impl, make_path_impl};
@@ -258,9 +259,10 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
             partial = Some(sip_path(par_tot, rows / div)?.parallelism(true, true, nw));
         }
     }
-    serial.publish()?;
+    let mut lists = RelationPaths::new(fact);
+    serial.publish(&mut lists)?;
     if let Some(path) = partial {
-        path.publish()?;
+        path.publish(&mut lists)?;
     }
     Ok(true)
 }
@@ -315,7 +317,12 @@ fn sip_try_join(
     let inh = ((rfl >> 16) & 1) != 0;
     let has_ts = ((rfl >> 18) & 1) != 0;
     let stored = rtekind == RTE_RELATION && (relkind == RELKIND_RELATION || relkind == RELKIND_MATVIEW);
-    if !stored || inh || has_ts || root_rte_has_rls_impl(root, rte.cast())? || dim.rows() > SIFT_AGG_SIP_DIM_ROWS {
+    if !stored
+        || inh
+        || has_ts
+        || root_rte_has_rls_impl(crate::pg::planner_node(&root.cast()), rte.cast())?
+        || dim.rows() > SIFT_AGG_SIP_DIM_ROWS
+    {
         return Ok(false);
     }
     for item in dim.baserestrictinfo().of::<sys::RestrictInfo>() {

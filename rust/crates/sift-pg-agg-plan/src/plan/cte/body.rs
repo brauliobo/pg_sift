@@ -119,14 +119,21 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
 
     fn tle_info(&self, te: NodeOpt<'pg>) -> (i16, bool, u32, NodeOpt<'pg>) {
         let p = te.node();
-        (read::tle_resno(p) as i16, read::tle_resjunk(p) != 0, fd_get(p, FD_TE_SGREF) as u32, child(te, FD_TE_EXPR))
+        (
+            read::tle_resno(crate::pg::planner_node(&p)) as i16,
+            read::tle_resjunk(crate::pg::planner_node(&p)) != 0,
+            fd_get(p, FD_TE_SGREF) as u32,
+            child(te, FD_TE_EXPR),
+        )
     }
 
     fn tle_by_resno(&self, tlist: NodeOpt<'pg>, resno: i16) -> (bool, bool, NodeOpt<'pg>) {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64).ok().flatten();
         match te {
             None => (false, false, None),
-            Some(entry) => (true, read::tle_resjunk(entry.as_ptr()) != 0, child(te, FD_TE_EXPR)),
+            Some(entry) => {
+                (true, read::tle_resjunk(crate::pg::planner_node(&entry.as_ptr().cast())) != 0, child(te, FD_TE_EXPR))
+            }
         }
     }
 
@@ -176,9 +183,13 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
     }
 
     fn const_int8_info(&self, n: NodeOpt<'pg>) -> (bool, bool, i64) {
-        let isnull = read::const_isnull(n.node()) != 0;
-        let is_i8 = read::const_type(n.node()) as u32 == INT8OID;
-        let val = if !isnull && is_i8 { read::const_value(n.node()) as i64 } else { 0 };
+        let isnull = read::const_isnull(crate::pg::tagged(n).and_then(|node| node.cast())) != 0;
+        let is_i8 = read::const_type(crate::pg::tagged(n).and_then(|node| node.cast())) as u32 == INT8OID;
+        let val = if !isnull && is_i8 {
+            read::const_value(crate::pg::tagged(n).and_then(|node| node.cast())) as i64
+        } else {
+            0
+        };
         (isnull, is_i8, val)
     }
 
@@ -263,7 +274,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
             let args = super::leaf::node_list(child(n, super::leaf::FD_OPER_ARGS));
             if expressions::operator_function(opno)? as u32 == F_DATE_PL_INTERVAL && args.len() == 2 {
                 let a1 = args.get(1).node();
-                if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
+                if node_tags(a1).1 == NK_CONST && read::const_isnull(crate::pg::planner_node(&a1)) == 0 {
                     // SAFETY: the interval belongs to the query, which is live.
                     let interval = unsafe { PgRef::from_raw(a1.cast_const().cast()) };
                     if let Some(days) = Facts::NONE.interval_days(interval)? {
@@ -274,7 +285,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
                 }
             }
         } else if k == NK_FUNC {
-            let fid = read::func_id(p) as u32;
+            let fid = read::func_id(crate::pg::planner_node(&p)) as u32;
             let args = super::leaf::node_list(child(n, super::leaf::FD_FE_ARGS));
             if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
                 && trunc_unit_year_or_finer_rs(args.get(0))?

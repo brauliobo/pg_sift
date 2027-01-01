@@ -373,7 +373,7 @@ SiftStatus sift_ca_path_target(bool *flag0, bool *flag1, double *cost0, double *
 	SIFT_HOST_CATCH();
 	return status;
 }
-SiftStatus sift_ca_first_path(bool flag0, bool flag1, double cost0, double cost1, PlannerInfo *arg0, RelOptInfo *arg1, Path *arg2, void **arg3, void *arg4, int32 index1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ca_first_path(bool flag0, double cost0, double cost1, PlannerInfo *arg0, RelOptInfo *arg1, Path *arg2, void **arg3, void *arg4, int32 index1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		CustomPath *cp = (CustomPath *)sift_agg_make_path(
 			(RelOptInfo *)arg1, &sift_agg_first_path_methods, cost0, cost0, cost1,
 			((PlannerInfo *)arg0)->sort_pathkeys, list_make2(arg4, makeInteger(index1)), list_make1(arg2));
@@ -381,7 +381,6 @@ SiftStatus sift_ca_first_path(bool flag0, bool flag1, double cost0, double cost1
 		cp->path.parallel_safe = ((Path *)arg2)->parallel_safe,
 		cp->path.parallel_workers = flag0 ? ((Path *)arg2)->parallel_workers : 0;
 		sift_path_copy_disabled(&cp->path, (const Path *)arg2);
-		flag1 ? (sift_agg_force_price(&cp->path), sift_add_path((RelOptInfo *)arg1, &cp->path)) : (void)0;
 		(*arg3) = cp;
 	); }
 

@@ -125,7 +125,8 @@ impl<'pg> LeftExt for LeftHost<'_, 'pg> {
             }
             Ok(WalkCtrl::Recurse)
         })?;
-        *cx.is_jsonb_srf.borrow_mut() = is_jsonb_srf_oid_rs(read::func_id(func.node()) as u32)?;
+        *cx.is_jsonb_srf.borrow_mut() =
+            is_jsonb_srf_oid_rs(read::func_id(crate::pg::tagged(func).and_then(|node| node.cast())) as u32)?;
         Ok(!bad && has_uncond)
     }
 
@@ -198,12 +199,12 @@ fn ec_clause(node: NodeOpt<'_>) -> Result<sift_vec::cte_plan::left_lat_engine::E
     }
     let level_zero = expressions::vars_at_level(node, 0)? != 0;
     if kind == NK_NULLTEST {
-        let test = read::null_test(node.node());
+        let test = read::null_test(crate::pg::tagged(node).and_then(|node| node.cast()));
         return Ok(EcClause::NullTest {
             level_zero,
             not_null: test == PG_NTEST_IS_NOT_NULL,
             is_null: test == PG_NTEST_IS_NULL,
-            row: read::null_row(node.node()) != 0,
+            row: read::null_row(crate::pg::tagged(node).and_then(|node| node.cast())) != 0,
             arg: unwrap_relabel(child(node, FD_NTEST_ARG)),
         });
     }
@@ -233,7 +234,7 @@ fn ec_clause(node: NodeOpt<'_>) -> Result<sift_vec::cte_plan::left_lat_engine::E
         hashable: info.hashjoin,
         raises: checks::may_raise(node)? != 0,
         lhs,
-        null_constant: read::const_isnull(constant.node()) != 0,
+        null_constant: read::const_isnull(crate::pg::tagged(constant).and_then(|node| node.cast())) != 0,
     })
 }
 

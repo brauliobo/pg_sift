@@ -119,7 +119,7 @@ pub(super) fn is_mapped(expr: Expr<'_>, map: &[u32]) -> Result<bool, SiftError> 
     Ok(remap_columns_impl(expr, map)?.1)
 }
 pub(super) fn has_rls(root: Root<'_>, entry: PgRef<'_, sys::RangeTblEntry>) -> Result<bool, SiftError> {
-    root_rte_has_rls_impl(raw_root(root), entry.as_ptr().cast())
+    root_rte_has_rls_impl(crate::pg::planner_node(&raw_root(root).cast()), entry.as_ptr().cast())
 }
 pub(super) fn clauses<'a>(list: PgListRef<'a, Node>) -> impl Iterator<Item = Clause<'a>> {
     list.of::<sys::RestrictInfo>()

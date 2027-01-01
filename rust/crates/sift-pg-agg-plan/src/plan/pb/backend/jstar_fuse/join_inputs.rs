@@ -5,6 +5,7 @@ use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
+use crate::plan::host::pg::RelationPaths;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
@@ -66,11 +67,9 @@ pub(crate) fn blocking_path<'a>(
 }
 pub(crate) fn owned_paths<'a>(
     root: RootOpt<'a>,
-    paths: NodeOpt<'a>,
+    output: &'a RelationPaths<'_>,
 ) -> Result<(PgListRef<'a, sys::Node>, bool), SiftError> {
     let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
-    let output = crate::plan::pb::typed::<sys::RelOptInfo>(paths)
-        .ok_or_else(|| SiftError::invariant("expected output relation"))?;
     join_own_paths(root, output)
 }
 pub(crate) fn probe_quals<'a>(
@@ -286,7 +285,7 @@ pub(crate) fn planned_var<'a>(
     if node_tags(pl, false).2 == 19 && v_ref.varno() as u32 == idx_var {
         let te = pg::ast_tle_by_resno(field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST), i64::from(v_ref.varattno()));
         if !te.is_null() {
-            let (_, tg, _, _, e) = node_tags(read::tle_expr(te).cast_const().cast(), true);
+            let (_, tg, _, _, e) = node_tags(read::tle_expr(crate::pg::planner_node(&te)).cast_const().cast(), true);
             return (tg == 6).then(|| unsafe { PgRef::from_raw(e.cast()) }).flatten();
         }
         None

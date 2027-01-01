@@ -1,4 +1,5 @@
 use crate::ile::unique_key::UniqueIndexKey;
+use crate::plan::host::pg::RelationPaths;
 mod side;
 use super::exists_raise::keyed_dim_may_raise;
 use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query, raw};
@@ -465,7 +466,8 @@ impl LatPlanHost for IleLatHost<'_> {
                 let cheap_rows =
                     f64::from_bits(native::path_facts_raw(cheap.map_or(ptr::null_mut(), |p| p.as_ptr()))?[5]);
                 let f_ut = native::make_raw(11, planned.as_ptr(), 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[4];
-                for path in planned.rel(1).into_iter().flat_map(|rel| rel.pathlist().of::<sys::Path>()) {
+                let lists = planned.rel(1).map(RelationPaths::new);
+                for path in lists.iter().flat_map(|rel| rel.paths().of::<sys::Path>()) {
                     let p = path.as_ptr().cast::<PgNode>();
                     let Some(scan) = scan_of(path) else {
                         continue;

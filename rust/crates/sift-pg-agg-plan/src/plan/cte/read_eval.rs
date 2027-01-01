@@ -31,8 +31,8 @@ fn expr_probe_rs(node: NodeOpt<'_>, mode: u8, rti: u32, col: i16) -> Result<bool
     super::tree::visit_nodes(node, None, |current, k| {
         let n = current.node();
         if mode == 0 && k == NK_AGGREF && fd_get(n, FD_AGG_LVLSUP) == 0 && fd_ptr(n, FD_AGG_FILTER).is_null() {
-            for &te in p_list_slice(read::agg_args(n).cast()) {
-                let e = read::tle_expr(te);
+            for &te in p_list_slice(read::agg_args(crate::pg::planner_node(&n)).cast()) {
+                let e = read::tle_expr(crate::pg::planner_node(&te));
                 if node_tags(e).1 == NK_VAR
                     && read::var_no(e) as u32 == rti
                     && read::var_attno(e) as i16 == col
@@ -275,7 +275,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
     }
     fn rtf_is_jsonb_srf(&mut self, rtf: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let fe = client::fd_ptr(rtf.cast(), FD_RTF_EXPR);
-        Ok(node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?)
+        Ok(node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(crate::pg::planner_node(&fe)) as u32)?)
     }
     fn rte_subquery_step(
         &mut self,
@@ -297,13 +297,16 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
             pg::ast_set_op(n.cast())?;
             Ok((client::fd_get(n.cast(), FD_OPER_FUNCID) as u32, super::leaf::child(n, super::leaf::FD_OPER_ARGS)))
         } else {
-            Ok((read::func_id(n.node()) as u32, super::leaf::child(n, super::leaf::FD_FE_ARGS)))
+            Ok((
+                read::func_id(crate::pg::tagged(n).and_then(|node| node.cast())) as u32,
+                super::leaf::child(n, super::leaf::FD_FE_ARGS),
+            ))
         }
     }
     fn aggref_float_info(&mut self, a: NodeOpt<'pg>) -> Result<(u32, u32, NodeOpt<'pg>), SiftError> {
         use super::leaf::child;
         let args = super::leaf::child(a, crate::plan::host::fields::FD_AGGREF_ARGS);
-        let fid = read::agg_fnoid(a.node()) as u32;
+        let fid = read::agg_fnoid(crate::pg::tagged(a).and_then(|node| node.cast())) as u32;
         let flags = u32::from(fd_get(a.node(), FD_AGG_KIND) == PG_AGGKIND_NORMAL)
             | (u32::from(checks::sort_raises(child(a, FD_AGG_ORDER), args)? != 0) << 1)
             | (u32::from(checks::sort_raises(child(a, FD_AGG_DISTINCT), args)? != 0) << 2);
@@ -349,7 +352,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         Ok(r)
     }
     fn rte_other_raises(&mut self, chk: NodeOpt<'pg>, rte: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let rk = read::rte_kind(rte.node());
+        let rk = read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast()));
         if rk != PG_RTE_SUBQUERY && rk != PG_RTE_CTE && checks::rte_raises(rte)? != 0 {
             return Ok(true);
         }
@@ -433,7 +436,10 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         expressions::target_by_resno(tlist, attno as i64 as u64).ok().flatten()
     }
     fn te_expr_only(&self, te: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>) {
-        (read::tle_resjunk(te.node()) != 0, super::leaf::child(te, super::leaf::FD_TE_EXPR))
+        (
+            read::tle_resjunk(crate::pg::tagged(te).and_then(|node| node.cast())) != 0,
+            super::leaf::child(te, super::leaf::FD_TE_EXPR),
+        )
     }
     fn has_any_sublink_in_expr(&mut self, expr: NodeOpt<'pg>) -> Result<bool, SiftError> {
         expr_probe_rs(expr, 1, 0, 0)

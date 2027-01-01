@@ -2,6 +2,7 @@ use crate::hooks::sift_rs_un_exists_types_compat;
 use crate::ile::safety::op_strategy_impl;
 use crate::ile::safety::{node_quiet_impl, outer_refs_node_impl, query_qual_may_raise_impl, rte_has_rls_impl};
 use crate::ile::{init_plan_of, planned_as};
+use crate::pg::required_node;
 use crate::plan::abi::unnest::{
     F_JSONB_TO_RECORDSET, IS_NOT_NULL, JOIN_INNER, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
 };
@@ -147,7 +148,7 @@ fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgN
     if ni.tag == TAG_VAR {
         let v = pg_copy(n.cast())?;
         if c.join_rti > 0 && ni.i32s[2] == c.depth {
-            drop_var_nulling(v, c.join_rti)?;
+            drop_var_nulling(required_node(&v)?, c.join_rti)?;
         }
         return Ok(v);
     }
@@ -155,9 +156,9 @@ fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgN
         let phv = pg_copy(n.cast())?;
         let inner = run_strip_nulling(ni.ptrs[0].cast(), c)?;
         if c.join_rti > 0 && ni.i32s[0] == c.depth {
-            drop_placeholder_nulling(phv, c.join_rti)?;
+            drop_placeholder_nulling(required_node(&phv)?, c.join_rti)?;
         }
-        set_placeholder_expr(phv, inner);
+        set_placeholder_expr(required_node(&phv)?, inner);
         return Ok(phv);
     }
     if ni.tag == TAG_QUERY {
@@ -288,8 +289,8 @@ fn build_array_saop(
     let nonnull = make_null_test(pg_copy(target)?, IS_NOT_NULL)?;
     quals = lappend(quals, nonnull)?;
     let perm_idx = lk_rte.perminfoindex();
-    set_rte_in_from(lk_copy, true);
-    set_rte_perminfo(lk_copy, u32::from(perm_idx != 0));
+    set_rte_in_from(required_node(&lk_copy)?, true);
+    set_rte_perminfo(required_node(&lk_copy)?, u32::from(perm_idx != 0));
     let perms = if perm_idx == 0 {
         ptr::null_mut()
     } else {
@@ -458,19 +459,18 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
         list_make1(fn_rtr)?,
         make_ands_explicit(lappend(elem_quals, saop.cast())?.cast())?.cast(),
     )?;
-    set_rte_in_from(lk_rte.as_ptr().cast(), false);
+    set_rte_in_from(required_node(&lk_rte.as_ptr().cast())?, false);
     if join_rti > 0 {
         let jrte = list_nth(sub.rtable().as_ptr().cast(), (join_rti - 1) as i32)?;
-        set_rte_in_from(jrte, false);
-        set_rte_join_type(jrte, JOIN_INNER);
+        set_rte_in_from(required_node(&jrte)?, false);
+        set_rte_join_type(required_node(&jrte)?, JOIN_INNER);
     }
     let c1 = make_const(INT4OID, -1, 0, 4, 1, false, true)?;
     let te = crate::plan::host::pg::target_entry(c1, 1, ptr::null_mut(), 0, 0)?;
-    let query = sub.as_ptr().cast();
     let targets = list_make1(te)?;
-    set_query_jointree(query, new_jt);
-    set_query_has_sublinks(query, true);
-    set_query_targets(query, targets);
+    set_query_jointree(sub, new_jt);
+    set_query_has_sublinks(sub, true);
+    set_query_targets(sub, targets);
     Ok(true)
 }
 pub fn is_text_type(t: u32) -> bool {

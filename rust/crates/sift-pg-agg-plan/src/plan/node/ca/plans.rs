@@ -78,12 +78,12 @@ request!(
         tag: i32
     } | a,
     err | sift_ca_planstate(
-        &raw mut a.cache_enabled,
-        &raw mut a.has_subplans,
-        &raw mut a.plain_gather,
-        &raw mut a.scan,
-        &raw mut a.scan_ok,
-        &raw mut a.rows,
+        &mut a.cache_enabled,
+        &mut a.has_subplans,
+        &mut a.plain_gather,
+        &mut a.scan,
+        &mut a.scan_ok,
+        &mut a.rows,
         (&raw mut a.state).cast(),
         (&raw mut a.snapshot).cast(),
         (&raw mut a.outer).cast(),
@@ -92,7 +92,7 @@ request!(
         (&raw mut a.statement).cast(),
         (&raw mut a.quals).cast(),
         (&raw mut a.relation).cast(),
-        &raw mut a.tag,
+        &mut a.tag,
         err
     )
 );
@@ -115,20 +115,20 @@ request!(
         bitmap_kind: u32
     } | a,
     err | sift_ca_children(
-        &raw mut a.simple,
-        &raw mut a.returns_set,
-        &raw mut a.recheck_or_backward,
-        &raw mut a.parallel,
+        &mut a.simple,
+        &mut a.returns_set,
+        &mut a.recheck_or_backward,
+        &mut a.parallel,
         (&raw mut a.state).cast(),
-        &raw mut a.child_or_index,
+        &mut a.child_or_index,
         (&raw mut a.relation).cast(),
         (&raw mut a.inputs).cast(),
-        &raw mut a.index_quals,
+        &mut a.index_quals,
         (&raw mut a.identity).cast(),
-        &raw mut a.children,
-        &raw mut a.oid0,
-        &raw mut a.kind,
-        &raw mut a.bitmap_kind,
+        &mut a.children,
+        &mut a.oid0,
+        &mut a.kind,
+        &mut a.bitmap_kind,
         a.keys.cast(),
         err
     )
@@ -149,18 +149,18 @@ request!(
         oid2: u32
     } | a,
     err | sift_ca_predicate(
-        &raw mut a.flag0,
+        &mut a.flag0,
         (&raw mut a.arg0).cast(),
         (&raw mut a.arg1).cast(),
         (&raw mut a.arg2).cast(),
         (&raw mut a.arg3).cast(),
         (&raw mut a.arg4).cast(),
         (&raw mut a.arg5).cast(),
-        &raw mut a.index0,
-        &raw mut a.index1,
-        &raw mut a.oid0,
-        &raw mut a.oid1,
-        &raw mut a.oid2,
+        &mut a.index0,
+        &mut a.index1,
+        &mut a.oid0,
+        &mut a.oid1,
+        &mut a.oid2,
         err
     )
 );
@@ -180,18 +180,18 @@ request!(
         oid4: u32
     } | a,
     _err | sift_ca_attr(
-        &raw mut a.flag0,
-        &raw mut a.flag1,
-        &raw mut a.flag2,
-        &raw mut a.flag3,
+        &mut a.flag0,
+        &mut a.flag1,
+        &mut a.flag2,
+        &mut a.flag3,
         a.arg0.cast(),
-        &raw mut a.index0,
-        &raw mut a.index1,
-        &raw mut a.oid0,
-        &raw mut a.oid1,
-        &raw mut a.oid2,
-        &raw mut a.oid3,
-        &raw mut a.oid4
+        &mut a.index0,
+        &mut a.index1,
+        &mut a.oid0,
+        &mut a.oid1,
+        &mut a.oid2,
+        &mut a.oid3,
+        &mut a.oid4
     )
 );
 request!(
@@ -211,10 +211,10 @@ request!(
         index0: i32
     } | a,
     _err | sift_ca_plan(
-        &raw mut a.has_external_params,
-        &raw mut a.quiet_targets,
-        &raw mut a.has_pruning,
-        &raw mut a.sort_or_gather,
+        &mut a.has_external_params,
+        &mut a.quiet_targets,
+        &mut a.has_pruning,
+        &mut a.sort_or_gather,
         (&raw mut a.plan).cast(),
         (&raw mut a.external_params).cast(),
         (&raw mut a.left).cast(),
@@ -222,8 +222,8 @@ request!(
         (&raw mut a.targets).cast(),
         (&raw mut a.quals).cast(),
         (&raw mut a.init_plans).cast(),
-        &raw mut a.pruning_or_params,
-        &raw mut a.index0,
+        &mut a.pruning_or_params,
+        &mut a.index0,
         a.external_params.cast()
     )
 );
@@ -250,25 +250,25 @@ request!(
         subtype: u32
     } | a,
     err | sift_ca_join(
-        &raw mut a.requires_check,
-        &raw mut a.volatile,
-        &raw mut a.aggregate,
-        &raw mut a.two_level,
-        &raw mut a.first,
+        &mut a.requires_check,
+        &mut a.volatile,
+        &mut a.aggregate,
+        &mut a.two_level,
+        &mut a.first,
         (&raw mut a.plan).cast(),
-        &raw mut a.arg1,
-        &raw mut a.expressions,
-        &raw mut a.secondary,
+        &mut a.arg1,
+        &mut a.expressions,
+        &mut a.secondary,
         (&raw mut a.keys).cast(),
         (&raw mut a.ordering).cast(),
-        &raw mut a.chain_or_operators,
-        &raw mut a.index0,
-        &raw mut a.option,
-        &raw mut a.oid0,
-        &raw mut a.index_id,
-        &raw mut a.scan_rel,
-        &raw mut a.kind,
-        &raw mut a.subtype,
+        &mut a.chain_or_operators,
+        &mut a.index0,
+        &mut a.option,
+        &mut a.oid0,
+        &mut a.index_id,
+        &mut a.scan_rel,
+        &mut a.kind,
+        &mut a.subtype,
         err
     )
 );
@@ -276,16 +276,16 @@ request!(
     Ordering { ordering: bool, plan: Ptr, columns: Ptr, operators: Ptr, collations: Ptr, count: i32 } | a,
     _err | sift_ca_ordering(
         (&raw mut a.plan).cast(),
-        &raw mut a.columns,
-        &raw mut a.operators,
+        &mut a.columns,
+        &mut a.operators,
         (&raw mut a.collations).cast(),
-        &raw mut a.count,
+        &mut a.count,
         a.ordering
     )
 );
 pub fn target_info(child: PgRef<'_, PgPlan>, att: i32) -> Result<(bool, u32), SiftError> {
     let (mut ok, mut op, mut typ) = (false, 3u32, 0u32);
-    unsafe { host_result!(sift_ca_target(&raw mut ok, child.as_ptr().cast(), att, &raw mut op, &raw mut typ))? };
+    unsafe { host_result!(sift_ca_target(&mut ok, child.as_ptr().cast(), att, &mut op, &mut typ))? };
     Ok((ok, typ))
 }
 request!(
@@ -303,8 +303,8 @@ request!(
         relation: u32
     } | a,
     _err | sift_ca_statement(
-        &raw mut a.requires_check,
-        &raw mut a.hashed,
+        &mut a.requires_check,
+        &mut a.hashed,
         (&raw mut a.statement).cast(),
         (&raw mut a.subplan).cast(),
         (&raw mut a.subplans).cast(),
@@ -312,7 +312,7 @@ request!(
         (&raw mut a.args).cast(),
         (&raw mut a.test).cast(),
         (&raw mut a.arg6).cast(),
-        &raw mut a.id,
+        &mut a.id,
         a.relation
     )
 );
@@ -358,7 +358,7 @@ pub fn aggref(
         order.as_ptr().cast(),
         NULL,
     );
-    unsafe { host_result!(sift_ca_aggref(flag0, f, a, t, o, &raw mut out, index0, oid1, oid2, oid3, oid4))? };
+    unsafe { host_result!(sift_ca_aggref(flag0, f, a, t, o, &mut out, index0, oid1, oid2, oid3, oid4))? };
     Ok(out.cast())
 }
 pub fn custom_op(op: CustomOp<'_>) -> Result<(bool, *mut Node, *mut Node, *mut Node), SiftError> {
@@ -373,12 +373,12 @@ pub fn custom_op(op: CustomOp<'_>) -> Result<(bool, *mut Node, *mut Node, *mut N
     };
     let (mut f2, mut targets, mut children, in_state) = (false, NULL, NULL, state);
     let (ps, pr, pt, pc) = (&raw mut state, &raw mut rewritten, &raw mut targets, &raw mut children);
-    unsafe { host_result!(sift_ca_custom(f0, f1, &raw mut f2, f3, f4, ps, pr, pt, pc, in_state))? };
+    unsafe { host_result!(sift_ca_custom(f0, f1, &mut f2, f3, f4, ps, pr, pt, pc, in_state))? };
     Ok((f2, rewritten.cast(), targets.cast(), children.cast()))
 }
 pub fn change_var(key: NRef<'_>, varno: i32) -> Result<*mut Node, SiftError> {
     let mut out = NULL;
-    unsafe { host_result!(sift_ca_change_var(key.as_ptr().cast(), &raw mut out, varno))? };
+    unsafe { host_result!(sift_ca_change_var(key.as_ptr().cast(), &mut out, varno))? };
     Ok(out.cast())
 }
 pub fn quals(
@@ -402,7 +402,7 @@ pub fn expression(
     idx: i32,
 ) -> Result<*mut Node, SiftError> {
     let (s, c, p, mut out) = (ptr::from_ref(spec).cast_mut().cast(), cx.as_ptr().cast(), ps.as_ptr().cast(), NULL);
-    unsafe { host_result!(sift_ca_expression(s, c, p, &raw mut out, idx))? };
+    unsafe { host_result!(sift_ca_expression(s, c, p, &mut out, idx))? };
     Ok(out.cast())
 }
 pub fn eval(op: EvalOp<'_>) -> Result<(bool, *mut Node), SiftError> {
@@ -419,7 +419,7 @@ pub fn eval(op: EvalOp<'_>) -> Result<(bool, *mut Node), SiftError> {
         EvalOp::OsaEligible(node) => (false, node.as_ptr().cast(), NULL, NULL, NULL, 4),
     };
     let mut out = NULL;
-    unsafe { host_result!(sift_ca_eval(&raw mut flag0, a0, a1, a2, a3, &raw mut out, idx))? };
+    unsafe { host_result!(sift_ca_eval(&mut flag0, a0, a1, a2, a3, &mut out, idx))? };
     Ok((flag0, out.cast()))
 }
 pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
@@ -435,20 +435,20 @@ pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
     let (mut oid0, in_a0) = (8u32, arg0);
     crate::guard::call_host(|_err| unsafe {
         sift_ca_gen_info(
-            &raw mut g.flag0,
+            &mut g.flag0,
             flag1,
-            &raw mut arg0,
-            &raw mut g.arg1,
-            &raw mut g.arg2,
-            &raw mut g.arg3,
-            &raw mut index0,
-            &raw mut g.index1,
-            &raw mut oid0,
-            &raw mut g.oid1,
-            &raw mut g.oid2,
-            &raw mut g.oid3,
-            &raw mut g.oid4,
-            &raw mut g.oid5,
+            &mut arg0,
+            &mut g.arg1,
+            &mut g.arg2,
+            &mut g.arg3,
+            &mut index0,
+            &mut g.index1,
+            &mut oid0,
+            &mut g.oid1,
+            &mut g.oid2,
+            &mut g.oid3,
+            &mut g.oid4,
+            &mut g.oid5,
             in_a0,
         )
     })?;

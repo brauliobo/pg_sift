@@ -5,6 +5,7 @@ use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, list_first, list_len, node_tag, u64_ptr};
+use crate::pg::planner_node;
 use crate::plan::bridge::ast_helpers::collect_subqueries_impl;
 use crate::plan::host::client::{bitmap, fd_get, fd_set_ptr};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
@@ -78,11 +79,11 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 _ => {}
             },
             32 => out[0] = leaf::not_arg(a)?,
-            33 => out[0] = u64_p(client::read::bool_args(u64_ptr::<PgNode>(a))),
+            33 => out[0] = u64_p(client::read::bool_args(planner_node(&u64_ptr::<PgNode>(a).cast()))),
             34 => {
                 let np = u64_ptr::<c_void>(a);
-                out[0] = u64::from(client::read::null_test(np) == 0);
-                out[1] = u64::from(client::read::null_row(np) != 0);
+                out[0] = u64::from(client::read::null_test(planner_node(&np.cast())) == 0);
+                out[1] = u64::from(client::read::null_row(planner_node(&np.cast())) != 0);
                 out[2] = native_ast::null_arg(a as *const _);
             }
             35 => {

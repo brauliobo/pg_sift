@@ -33,7 +33,7 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
         {
             return Ok(false);
         }
-        let relid = read::rte_relid(r);
+        let relid = read::rte_relid(crate::pg::planner_node(&r.cast()));
         let has_sub = pg::has_subclass(relid)? != 0;
         let has_rls = safety::relid_has_rls_impl(relid as u32)?;
         Ok(!(fd_get(r.cast(), FD_RTE_INH) != 0 && has_sub) && !has_rls)

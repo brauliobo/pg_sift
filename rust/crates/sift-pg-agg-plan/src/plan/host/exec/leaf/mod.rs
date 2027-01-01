@@ -279,7 +279,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     let relid =
                         if !heap.is_null() { fd_get(heap.cast_const().cast(), FD_RELATIONDATA_RD_ID) } else { 0 };
                     let bad = heap.is_null()
-                        || read::rte_kind(rte) != 0
+                        || read::rte_kind(crate::pg::planner_node(&rte)) != 0
                         || fd_get(rte.cast(), FD_RANGETBLENTRY_SECURITY_BARRIER) != 0
                         || !fd_ptr(rte.cast(), FD_RANGETBLENTRY_SECURITYQUALS).is_null()
                         || unsafe {

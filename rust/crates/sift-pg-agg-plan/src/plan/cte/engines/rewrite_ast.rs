@@ -1,5 +1,6 @@
 use super::*;
 use crate::pg::borrow_node;
+use crate::pg::planner_node;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
 use crate::plan::cte::leaf::{FD_TE_SGREF, fd_ptr};
@@ -28,18 +29,18 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         let qp = crate::pg::u64_ptr::<c_void>(q);
         Ok(QueryHead {
             flags: pack_qflags_rs(unsafe { borrow_node(qp) }),
-            rtable: u64_p(read::query_rtable(qp)),
-            jointree: u64_p(read::query_jointree(qp)),
-            tlist: u64_p(read::query_target_list(qp)),
+            rtable: u64_p(read::query_rtable(planner_node(&qp.cast()))),
+            jointree: u64_p(read::query_jointree(planner_node(&qp.cast()))),
+            tlist: u64_p(read::query_target_list(planner_node(&qp.cast()))),
         })
     }
     fn query_tail(&self, q: u64) -> Result<QueryTail, Self::Error> {
         let qp = crate::pg::u64_const::<c_void>(q);
         Ok(QueryTail {
-            setops: u64_p(read::query_set_operations(qp)),
-            ctes: u64_p(read::query_cte_list(qp)),
-            having: u64_p(read::query_having_qual(qp)),
-            sort: u64_p(read::query_sort_clause(qp)),
+            setops: u64_p(read::query_set_operations(planner_node(&qp.cast_mut().cast()))),
+            ctes: u64_p(read::query_cte_list(planner_node(&qp.cast_mut().cast()))),
+            having: u64_p(read::query_having_qual(planner_node(&qp.cast_mut().cast()))),
+            sort: u64_p(read::query_sort_clause(planner_node(&qp.cast_mut().cast()))),
         })
     }
     fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
@@ -47,7 +48,10 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         let fp = crate::pg::u64_const::<c_void>(node);
-        Ok((u64_p(read::from_list(fp)), u64_p(read::from_quals(fp))))
+        Ok((
+            u64_p(read::from_list(planner_node(&fp.cast_mut().cast()))),
+            u64_p(read::from_quals(planner_node(&fp.cast_mut().cast()))),
+        ))
     }
     fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
         Ok(rewrite_join(unsafe { borrow_node(crate::pg::node_ptr(node)) }).map(word))
@@ -86,13 +90,13 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok(expressions::bitmap_count(pg_ptr(bms))? as usize)
     }
     fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error> {
-        Ok(read::range_index(crate::pg::u64_const::<c_void>(node)) as u32)
+        Ok(read::range_index(planner_node(&crate::pg::u64_const::<c_void>(node).cast_mut().cast())) as u32)
     }
     fn tle_head(&self, node: u64) -> Result<TleHead, Self::Error> {
         Ok(TleHead {
             expr: client::fd_get(crate::pg::node_ptr(node), fields::FD_TARGETENTRY_EXPR),
-            resno: read::tle_resno(crate::pg::node_ptr(node)) as i16,
-            resjunk: read::tle_resjunk(crate::pg::node_ptr(node)) != 0,
+            resno: read::tle_resno(planner_node(&crate::pg::node_ptr(node))) as i16,
+            resjunk: read::tle_resjunk(planner_node(&crate::pg::node_ptr(node))) != 0,
             sortgroupref: fd_get(crate::pg::node_ptr(node), FD_TE_SGREF) as u32,
         })
     }

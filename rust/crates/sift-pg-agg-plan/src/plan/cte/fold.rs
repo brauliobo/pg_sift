@@ -76,7 +76,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             let (_, k, _) = node_tags(x);
             match k {
                 NK_FUNC => {
-                    let fid = read::func_id(x) as u32;
+                    let fid = read::func_id(crate::pg::planner_node(&x)) as u32;
                     if fid >= PL_FIRST_NORMAL_OID && fid != jbo {
                         return Ok(WalkCtrl::Stop);
                     }
@@ -119,9 +119,13 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     }
     fn query_fold_list3(&mut self, q: Self::Node) -> Result<Self::Node, SiftError> {
         let p = q.as_ptr();
-        let list = [read::query_target_list(p).cast(), fd_ptr(p, FD_Q_JOINTREE), fd_ptr(p, FD_Q_HAVING)]
-            .into_iter()
-            .try_fold(ptr::null_mut(), p_lappend)?;
+        let list = [
+            read::query_target_list(crate::pg::planner_node(&p)).cast(),
+            fd_ptr(p, FD_Q_JOINTREE),
+            fd_ptr(p, FD_Q_HAVING),
+        ]
+        .into_iter()
+        .try_fold(ptr::null_mut(), p_lappend)?;
         unsafe { PgRef::from_raw(list) }.ok_or_else(|| SiftError::invalid("missing query fold list"))
     }
     fn rte_fold_list5(&mut self, rte: Self::Node) -> Result<Option<Self::Node>, SiftError> {
@@ -169,7 +173,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         if node_tags(fe).1 != NK_FUNC {
             return Ok(false);
         }
-        let fid = read::func_id(fe);
+        let fid = read::func_id(crate::pg::planner_node(&fe));
         Ok((cte::procedure_flags(fid)? & 16) != 0)
     }
     fn own_raises_lookup(
@@ -249,7 +253,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                 let dummy = dummy_cte_rte(None)?;
                 let mut rt = ptr::null_mut();
                 for r in self.cells(self.query_info(f).rtable).flatten() {
-                    let rk = read::rte_kind(r.as_ptr());
+                    let rk = read::rte_kind(crate::pg::planner_node(&r.as_ptr().cast()));
                     let replace =
                         rk == PG_RTE_SUBQUERY || (rk == PG_RTE_CTE && fd_get(r.as_ptr(), FD_RTE_SELF_REF) == 0);
                     rt = p_lappend(rt, if replace { dummy } else { r.as_ptr() })?;
@@ -325,7 +329,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     }
     fn cleanup_own_raises_chk(&mut self, check: Self::Check) -> Result<(), SiftError> {
         if check.free_rtable {
-            p_list_free(read::query_rtable(check.query.as_ptr()).cast());
+            p_list_free(read::query_rtable(crate::pg::planner_node(&check.query.as_ptr().cast())).cast());
         }
         if !check.needs_copy {
             pg::free(check.query.as_ptr())?;

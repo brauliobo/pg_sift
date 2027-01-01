@@ -6,6 +6,7 @@ use super::{
     list_first, list_len, list_nth, node_tag, opt_abi, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
 };
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::consts::{
     AGGKIND_NORMAL, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2,
     F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
@@ -84,7 +85,7 @@ fn const_finite_bound(n: Option<PgRef<'_, sys::Node>>) -> Result<Option<(ArithBo
         if c.constisnull() {
             return Ok(None);
         }
-        let ci = query::const_info(c.as_ptr().cast());
+        let ci = query::const_info(planner_node(&c.as_ptr().cast()));
         let v = match c.consttype() {
             INT2OID | INT4OID | INT8OID => ci.integer as f64,
             FLOAT4OID | FLOAT8OID => ci.float,
@@ -431,7 +432,7 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
         }
         *asked += 1;
     }
-    if tag == TAG_PARAM && query::node_fields::param_kind(np) == PARAM_EXTERN {
+    if tag == TAG_PARAM && query::node_fields::param_kind(planner_node(&np)) == PARAM_EXTERN {
         *asked += 1;
     }
     pg_expr_walk(Some(n), &mut |child| asked_walk(child, asked))
@@ -575,7 +576,7 @@ fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64
             ast: u8,
         ) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
             if ast == 10 {
-                let fid = crate::plan::host::client::read::func_id(p);
+                let fid = crate::plan::host::client::read::func_id(planner_node(&p));
                 if fid == self.score_fn || fid == self.max_score_fn {
                     // SAFETY: `p` is a live `FuncExpr` visited by `deep_walk_with`.
                     let is_sc = group::is_score(unsafe { PgRef::from_raw(p) }, u64::from(self.relid))?;

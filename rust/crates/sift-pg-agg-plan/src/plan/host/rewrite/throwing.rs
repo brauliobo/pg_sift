@@ -13,10 +13,12 @@ pub fn set_distinct_tag(p: *mut PgNode) {
 #[inline]
 pub(crate) fn is_const_list(n: *mut PgNode) -> bool {
     let layout = sift_pg_sys::pg_layout();
-    if ap_host::read::node_tag(n) as i32 != layout.t_arrayexpr || ap_host::read::array_multidims(n) != 0 {
+    if ap_host::read::node_tag(n) as i32 != layout.t_arrayexpr
+        || ap_host::read::array_multidims(crate::pg::planner_node(&n)) != 0
+    {
         return false;
     }
-    let elements = ap_host::read::array_elements(n);
+    let elements = ap_host::read::array_elements(crate::pg::planner_node(&n));
     ap_host::ptr_list_ptrs(elements).iter().all(|&elem| ap_host::read::node_tag(elem) as i32 == layout.t_const)
 }
 pub(crate) use pg::{

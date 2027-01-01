@@ -1,3 +1,4 @@
+use crate::pg::planner_node;
 use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
@@ -158,7 +159,7 @@ fn batch_register(
     ctx: Option<PgRef<'_, sys::Node>>,
 ) -> Result<(), SiftError> {
     if batch_reg_insert(estate, ps, kind, source, ctx) {
-        let qcx = join_host::structs::tail::executor(estate.as_ptr().cast(), 0)?.0;
+        let qcx = join_host::structs::tail::executor(planner_node(&estate.as_ptr().cast()), 0)?.0;
         crate::plan::node::pg_mcxt_register(qcx.cast(), batch_reg_forget, estate.as_ptr().cast())?;
     }
     Ok(())
@@ -202,12 +203,12 @@ pub fn sift_batch_unregister(estate: Option<PgRef<'_, sift_abi::PgExecutorState>
 fn unwrap_passthrough<'a>(mut ps: PgRef<'a, sys::Node>) -> Result<PgRef<'a, sys::Node>, SiftError> {
     loop {
         let p: *mut PgNode = ps.as_ptr().cast();
-        let ps0 = join_host::structs::tail::plan_state(p)?;
+        let ps0 = join_host::structs::tail::plan_state(planner_node(&p))?;
         if ((ps0.0 >> 16) & 1) == 0 {
             break;
         }
-        let ps1 = join_host::structs::tail::state_exprs(p, 0)?;
-        let sub = join_host::structs::tail::state_children(p)?[2];
+        let ps1 = join_host::structs::tail::state_exprs(planner_node(&p), 0)?;
+        let sub = join_host::structs::tail::state_children(planner_node(&p))?[2];
         if ps1[1].is_null() && ps1[2].is_null() {
             if let Some(sub_r) = unsafe { PgRef::from_raw(sub.cast()) } {
                 ps = sub_r;
@@ -233,7 +234,12 @@ pub fn pipe_batch_init(
     let cx: *mut PgNode = cx_r.as_ptr().cast();
     let desc: *mut PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
-    let natts = if !desc.is_null() { (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize } else { 0 };
+    let natts = if !desc.is_null() {
+        (join_host::structs::tail::attribute(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(desc.cast()) }, 0)?[3]
+            >> 32) as usize
+    } else {
+        0
+    };
     b.desc = desc.cast();
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;
     b.sel = crate::plan::host::pg::aligned(cx, size_of::<CSiftBatchSel>() as u64, 64, 4)?.cast();
@@ -243,7 +249,10 @@ pub fn pipe_batch_init(
     }
     b.valid = join_host::context_zero(cx, (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
     for c in 0..b.ncols as usize {
-        let a = join_host::structs::tail::attribute(desc, c as u64)?;
+        let a = join_host::structs::tail::attribute(
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(desc.cast()) },
+            c as u64,
+        )?;
         let typid = a[0] as u32;
         let attlen = (a[3] & 0xffff) as u16 as i16;
         let attbyval = ((a[3] >> 16) & 1) != 0;
@@ -499,9 +508,15 @@ pub fn batch_puller_init(
         if !p.prod.is_null() {
             return Ok(());
         }
-        if ((join_host::structs::tail::plan_state(unwrapped)?.0 >> 19) & 1) != 0 {
+        if ((join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(unwrapped.cast()))?.0
+            >> 19)
+            & 1)
+            != 0
+        {
             let a = join_host::structs::tail::append_state(PgRef::from_raw(unwrapped))?;
-            let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
+            let qual =
+                join_host::structs::tail::state_exprs(sift_pg_base::pg::borrow::PgRef::from_raw(unwrapped.cast()), 0)?
+                    [1];
             let nplans = a[0] as usize;
             if nplans > 0 && a[1] == 0 && a[2] == 0 && qual.is_null() {
                 p.narms = nplans as c_int;

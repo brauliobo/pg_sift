@@ -1,5 +1,7 @@
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::host::client;
+use crate::plan::host::pg::RelationPaths;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
@@ -75,17 +77,17 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
         && entry.is_none_or(|r| r.tablesample().is_none());
     let lim = crate::plan::host::pg::ast_eval_const(crate::pg::node_ptr(q2[1]), core::ptr::null_mut())?;
     id.shape.limit_one = !lim.is_null() && pg_node_tag(lim)? == 2 && {
-        let ci = join_host::structs::constant(lim)?;
+        let ci = join_host::structs::constant(planner_node(&lim))?;
         (ci[0] >> 32) == 0 && (ci[0] as u32) == OID_INT8 && (ci[2] as i64) == 1 && ((q0[0] >> 16) & 0xff) == 0
     };
     id.shape.has_offset = q2[2] != 0;
-    let outer_relids = crate::pg::node_ptr(join_host::structs::relation(outerrel.as_ptr())?[1]);
+    let outer_relids = crate::pg::node_ptr(join_host::structs::relation(planner_node(&outerrel.as_ptr().cast()))?[1]);
     let ands = join_host::ands_implicit(q3[2])?;
     for q in client::list_ptrs(ands.cast()) {
         let (mut l, mut r) = (ptr::null_mut(), ptr::null_mut());
         let (mut kind, mut ts_cmp) = (0u8, 0u32);
         if pg_node_tag(q)? == 4 {
-            let oe = join_host::structs::operator(q)?;
+            let oe = join_host::structs::operator(crate::pg::planner_operator(&q))?;
             if (oe[1] & 0xffff_ffff) == 2 {
                 l = crate::pg::node_ptr(oe[2]);
                 r = crate::pg::node_ptr(oe[3]);
@@ -140,7 +142,7 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
     if id.shape.nsort == 1 && !id.dim_ts.is_null() {
         let sgc = list_first(sort_clause)?;
         let expr = crate::plan::host::pg::sort_expression(sgc.cast(), crate::pg::node_ptr(q0[2]))?;
-        let order = crate::plan::host::rewrite::sort_group_fields(sgc.cast())[2];
+        let order = crate::plan::host::rewrite::sort_group_fields(planner_node(&sgc.cast()))[2];
         let eq = crate::plan::host::pg::equality_operator(order)?;
         let ord = eq.eq != 0;
         let rev = eq.reverse != 0;
@@ -154,7 +156,7 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
         && asof_type_ok(pg_var_info(id.dim_k)?.2)
         && asof_type_ok(pg_var_info(id.dim_ts)?.2);
     for te in crate::plan::host::client::list_ptrs(crate::pg::u64_const::<PgList>(q0[2]).cast()) {
-        let ti = join_host::structs::target_fields(te);
+        let ti = join_host::structs::target_fields(planner_node(&te));
         let junk = ti.2 != 0;
         let t_expr = ti.0;
         if !junk && !is_dim_var(unsafe { PgRef::from_raw(t_expr.cast()) })? {
@@ -204,12 +206,12 @@ pub fn sift_agg_asof_paths(
             extra,
         );
         let gucs = pg_cost_gucs()?;
-        let r0 = join_host::structs::planner(r.cast())?;
+        let r0 = join_host::structs::planner(planner_node(&r.cast()))?;
         let q0 = join_host::structs::query_flags(r0[0])?;
-        let fact = join_host::structs::relation_paths_ptrs(or.cast())[2];
-        let or0 = join_host::structs::relation(or.cast())?;
-        let ir0 = join_host::structs::relation(ir.cast())?;
-        let ir3 = join_host::structs::relation_subquery_ptrs(ir.cast());
+        let fact = join_host::structs::relation_paths_ptrs(planner_node(&or.cast()))[2];
+        let or0 = join_host::structs::relation(planner_node(&or.cast()))?;
+        let ir0 = join_host::structs::relation(planner_node(&ir.cast()))?;
+        let ir3 = join_host::structs::relation_subquery_ptrs(planner_node(&ir.cast()));
         let subroot = ir3[0];
         let fact_param = !fact.is_null() && join_host::complex::tail::path_info(fact)?[3] != 0;
         let lat_ov = bms_overlap(u64_p(ir3[1]), or0[1])?;
@@ -247,7 +249,10 @@ pub fn sift_agg_asof_paths(
             0 => SSJ_INNER,
             _ => SSJ_FULL,
         };
-        id.shape.on_true = join_host::structs::tail::join_extra(ex)?[0] == 0 && ir0[2] == 0;
+        id.shape.on_true =
+            join_host::structs::tail::join_extra(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ex.cast()) })?[0]
+                == 0
+                && ir0[2] == 0;
         let dim_entry = join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(subroot.cast()) }, 1);
         let dim_oid = dim_entry.map_or(0, |r| u64::from(r.relid()));
         let mut spec = SiftAsofSpec::default();
@@ -259,7 +264,7 @@ pub fn sift_agg_asof_paths(
         let ok_shape = describe(unsafe { PgRef::from_raw(or.cast()) }, subq, &mut id)?
             && sift_shape_asof(&id.shape, &mut spec) == 0
             && !crate::ile::safety::root_rte_has_rls_impl(
-                subroot.cast(),
+                planner_node(&subroot),
                 dim_entry.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()),
             )?
             && has(id.fact_k)?
@@ -267,7 +272,7 @@ pub fn sift_agg_asof_paths(
         if !ok_shape {
             return Ok(());
         }
-        let jr_exprs = crate::pg::node_ptr(join_host::structs::relation(jr.cast())?[3]);
+        let jr_exprs = crate::pg::node_ptr(join_host::structs::relation(planner_node(&jr.cast()))?[3]);
         let nsub = list_len(id.sub_attno.cast())?;
         for e in client::list_ptrs((jr_exprs).cast()) {
             if pg_node_tag(e.cast())? != 1 {
@@ -300,9 +305,9 @@ pub fn sift_agg_asof_paths(
         }
         let dim_rel = crate::plan::host::pg::base_rel(subroot, 1)?;
         if !found_host {
-            let ixs = join_host::structs::relation_subquery_ptrs(dim_rel)[2];
+            let ixs = join_host::structs::relation_subquery_ptrs(planner_node(&dim_rel))[2];
             for ix in client::list_ptrs((ixs).cast()) {
-                let ix0 = join_host::structs::tail::index(ix.cast())?;
+                let ix0 = join_host::structs::tail::index(planner_node(&ix))?;
                 if ((ix0[2] >> 32) & 3) == 0 && join_host::ext::rel_ordered(ix0[0], 0)? != 0 {
                     unsafe {
                         sift_pg_base::pg::pg_try_call(|| {
@@ -321,9 +326,9 @@ pub fn sift_agg_asof_paths(
         if !found_host {
             return Ok(());
         }
-        let f1 = join_host::structs::tail::path_costs(fact)?;
-        let dim_tuples = f64::from_bits(join_host::structs::relation_size(dim_rel)?[1]);
-        let jr_rows = f64::from_bits(join_host::structs::relation_size(jr.cast())?[0]);
+        let f1 = join_host::structs::tail::path_costs(planner_node(&fact))?;
+        let dim_tuples = f64::from_bits(join_host::structs::relation_size(planner_node(&dim_rel))?[1]);
+        let jr_rows = f64::from_bits(join_host::structs::relation_size(planner_node(&jr.cast()))?[0]);
         let (startup, total) = asof_plan_costs(
             f64::from_bits(f1[0]),
             f64::from_bits(f1[2]),
@@ -338,7 +343,7 @@ pub fn sift_agg_asof_paths(
             let outer = join_host::complex::tail::planner_entry(planner, or_id);
             crate::plan::host::inlines::sift_agg_rte_stored(outer)
                 && !crate::ile::safety::root_rte_has_rls_impl(
-                    r.cast(),
+                    planner_node(&r.cast()),
                     outer.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
                 )?
         };
@@ -367,7 +372,7 @@ pub fn sift_agg_asof_paths(
                 0,
             )
         }?
-        .publish()
+        .publish(&mut RelationPaths::new(crate::pg::required_node(&jr.cast())?))
     });
 }
 pub fn asof_plan_path(
@@ -409,7 +414,7 @@ pub fn asof_plan_path(
     let mut ints = list_concat(list_copy(head.cast())?, tail_ints)?;
     let ir_id = list_nth_int(head.cast(), 4)? as u32;
     for item in tlist_r.iter().flatten() {
-        let te_expr = join_host::structs::target_fields(item.as_ptr().cast()).0;
+        let te_expr = join_host::structs::target_fields(planner_node(&item.as_ptr().cast())).0;
         let (vno, vatt, _, _, _, _, _) = pg_var_info(te_expr)?;
         let pair = if vno == ir_id {
             list_make_ints(&[1, list_nth_int(sub_attno.cast(), (vatt - 1) as usize)?])?

@@ -19,7 +19,7 @@ unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
 /* ---- CustomPath / CustomExec callbacks invoked from agg_exec_pg_core_a.c ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_plan_path(
-    _root: *mut sift_abi::HostPlannerInfo,
+    root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut sift_abi::HostRelOptInfo,
     best: *mut sift_pg_sys::pg::CustomPath,
     tlist: *mut PgList,
@@ -27,8 +27,11 @@ pub unsafe extern "C" fn sift_ca_first_plan_path(
     custom_plans: *mut PgList,
 ) -> *mut Plan {
     rs_out(|| unsafe {
-        let best = PgRef::from_raw(best).ok_or_else(|| SiftError::invariant("missing custom path"))?;
-        ca::first_plan(best, PgListRef::from_raw(tlist.cast()), PgListRef::from_raw(custom_plans.cast()))
+        sift_pg_base::pg::planning::planning(root.cast(), |plan| {
+            let best = plan.required(best)?;
+            Ok(ca::first_plan(plan, best, PgListRef::from_raw(tlist.cast()), PgListRef::from_raw(custom_plans.cast()))?
+                .as_ptr())
+        })
     })
 }
 pub unsafe extern "C" fn sift_ca_first_begin(

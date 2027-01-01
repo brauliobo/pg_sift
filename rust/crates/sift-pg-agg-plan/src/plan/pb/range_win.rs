@@ -9,6 +9,7 @@ use crate::hooks::{
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok, sift_rs_win_validate_rolling_frame,
 };
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::consts::{
@@ -188,7 +189,7 @@ fn win_frame_off_const(n: *const PgNode) -> Option<i64> {
     if n.is_null() || node_tag(n) != TAG_CONST {
         return None;
     }
-    let ci = query::const_info(n);
+    let ci = query::const_info(planner_node(&n.cast_mut()));
     if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) { None } else { Some(ci.integer) }
 }
 pub(super) fn win_frame_rs(
@@ -197,7 +198,7 @@ pub(super) fn win_frame_rs(
     has_frame_out: &mut bool,
     fr_out: *mut PgNode,
 ) -> bool {
-    let wi = query::node_fields::window(wc.as_ptr());
+    let wi = query::node_fields::window(planner_node(&wc.as_ptr().cast()));
     let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
     let s = win_frame_off_const(start_off);
     let e = win_frame_off_const(end_off);
@@ -261,7 +262,7 @@ pub(super) fn win_compat_order_rs(
 ) -> Result<Option<*const PgNode>, SiftError> {
     let mut best = wcs.get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let get_wc = |w: *mut PgNode| {
-        let wi = query::node_fields::window(w);
+        let wi = query::node_fields::window(planner_node(&w));
         (wi.options as i32, wi.order, wi.partition, wi.reference as u32) // (frameOptions, orderClause, partitionClause, winref)
     };
     let mut best_ord_len = list_len(get_wc(best).1);
@@ -419,7 +420,7 @@ fn scope_rw_tables(
     })
 }
 fn scope_rw_table(n: *mut PgNode, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<bool, SiftError> {
-    let rti = query::rte_info(n);
+    let rti = query::rte_info(planner_node(&n));
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
@@ -452,7 +453,7 @@ impl ScopeRewrite for PgOnlyHost {
     }
     fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, SiftError> {
         scope_rw_tables(query as *mut _, &mut |n| {
-            let rte = query::rte_info(n);
+            let rte = query::rte_info(planner_node(&n));
             Ok(rte.kind == RTE_RELATION && relations.contains(&(rte.relid as u32)))
         })
     }
@@ -463,7 +464,9 @@ impl ScopeRewrite for PgOnlyHost {
         Ok(u64_p(backend::win_scope::range_win::window_expr(clause as *mut _, var as *mut _)?))
     }
     fn set_quals(&self, jointree: u64, quals: u64) {
-        query::node_fields::set_quals(jointree as *mut _, quals as *mut _);
+        if let Some(tree) = planner_node(&crate::pg::node_ptr(jointree)) {
+            query::node_fields::set_quals(tree, quals as *mut _);
+        }
     }
 }
 pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result<u64, SiftError> {

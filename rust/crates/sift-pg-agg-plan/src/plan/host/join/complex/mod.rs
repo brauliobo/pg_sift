@@ -111,7 +111,7 @@ pub fn aggregate_properties(a: *mut PgNode) -> Result<(u64, u64, u64, u64), Sift
     let alen = list_length(args.cast());
     let a0_ex = if alen == 1 {
         let tle = list_node(args.cast(), 0);
-        read::tle_expr(tle).cast::<c_void>()
+        read::tle_expr(crate::pg::planner_node(&tle)).cast::<c_void>()
     } else {
         ptr::null_mut()
     };

@@ -196,9 +196,9 @@ fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, Si
             return Ok(if !decl { WalkCtrl::Stop } else { WalkCtrl::Skip });
         }
         if node_tags(n).1 == NK_FUNC {
-            let args = read::func_args(n).cast::<PgNode>();
+            let args = read::func_args(crate::pg::planner_node(&n)).cast::<PgNode>();
             if p_list_len(args) == 1
-                && checks::number_cast(read::func_id(n))? != 0
+                && checks::number_cast(read::func_id(crate::pg::planner_node(&n)))? != 0
                 && !shape::doc_chain(unsafe { borrow_node(p_list_nth(args, 0)) })?.0.is_null()
             {
                 return Ok(WalkCtrl::Stop);
@@ -449,12 +449,12 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
     let p = plan.node();
     let is_len_call = expr.is_some()
         && node_tags(expr.node()).1 == super::leaf::NK_FUNC
-        && read::func_id(expr.node()) as u32 == consts::F_JSONB_ARRAY_LENGTH;
+        && read::func_id(crate::pg::tagged(expr).and_then(|node| node.cast())) as u32 == consts::F_JSONB_ARRAY_LENGTH;
     let jfl = expressions::json_features(p)?;
     let mut path = ptr::null_mut::<PgNode>();
     let mut len = false;
     if is_len_call && (jfl & 4) != 0 {
-        let a0 = p_list_nth(read::func_args(expr.node()).cast(), 0);
+        let a0 = p_list_nth(read::func_args(crate::pg::tagged(expr).and_then(|node| node.cast())).cast(), 0);
         let (doc, doc_path) = shape::doc_chain(unsafe { borrow_node(a0) })?;
         path = doc_path;
         if !doc.is_null() && p_list_len(path.cast()) <= 1 {
@@ -533,7 +533,7 @@ pub(super) fn gen_raises(aggs: NodeOpt<'_>) -> Result<bool, SiftError> {
             || checks::sort_raises(child(agg, FD_AGG_DISTINCT), args)? != 0
             || (fd_get(p, FD_AGG_KIND) != PG_AGGKIND_NORMAL && dargs.is_some())
             || checks::transition_raises(agg)? != 0;
-        if raises || read::agg_fnoid(p) as u32 >= FIRST_NORMAL_OID {
+        if raises || read::agg_fnoid(crate::pg::planner_node(&p)) as u32 >= FIRST_NORMAL_OID {
             return Ok(true);
         }
     }

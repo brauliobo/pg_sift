@@ -3,6 +3,7 @@ use crate::hooks::{
 };
 use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
 use crate::pg::NodeOpt;
+use crate::pg::required_node;
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE, NOT_EXPR,
     SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
@@ -406,8 +407,11 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
             let is_op = qn.tag == TAG_OPEXPR;
             let copy = pg_copy(q.cast())?;
             let v = make_var(INDEX_VAR as u32, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, expr_collation(arg.cast())?, 0)?;
-            let set_lhs = if is_op { set_op_lhs } else { set_saop_lhs };
-            set_lhs(copy.cast(), v.cast());
+            if is_op {
+                set_op_lhs(required_node(&copy)?, v.cast());
+            } else {
+                set_saop_lhs(required_node(&copy)?, v.cast());
+            }
             ext.mapped_elem_quals = lappend(ext.mapped_elem_quals.cast(), copy)?.cast();
             ext.mapped_elem_where_cols |= 1u64 << (slot as u32);
             if !is_op && qn.i32s[0] != 0 {

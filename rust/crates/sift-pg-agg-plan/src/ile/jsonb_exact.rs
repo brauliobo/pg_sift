@@ -14,6 +14,7 @@ use crate::ile::pg::{
     TAG_SUBPLAN, TAG_VAR, copy_object, cstr_ref, list_append, list_first, list_len, node_tag, nodes_equal, u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::pg::planner_node;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::host::client;
 use crate::plan::host::pg::bms_free;
@@ -505,7 +506,7 @@ fn shallow_call_raises(n: *mut PgNode) -> Result<bool, SiftError> {
         }
         return node_may_raise_impl(copy);
     }
-    node_raises_itself_impl(n)
+    node_raises_itself_impl(planner_node(&n))
 }
 #[derive(Debug)]
 struct IleExactBridge<'a>(PgAstBridge, Option<&'a ExactQuery>);
@@ -582,7 +583,7 @@ impl JsonbExactHost for IleExactBridge<'_> {
         node_may_raise_impl(u64_ptr(n))
     }
     fn node_raises_itself(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        node_raises_itself_impl(u64_ptr(n))
+        node_raises_itself_impl(planner_node(&u64_ptr(n)))
     }
     fn shallow_call_raises(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         shallow_call_raises(u64_ptr(n))

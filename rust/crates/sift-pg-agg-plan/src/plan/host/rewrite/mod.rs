@@ -1,5 +1,6 @@
 use crate::abi::consts;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, node_tags, read};
 use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
@@ -8,6 +9,7 @@ use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_agg_exec::abi::win_topn;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 #[cfg(feature = "host-pg")]
 pub mod catalog;
 #[cfg(feature = "host-pg")]
@@ -45,14 +47,15 @@ pub fn pl_sc(st: u64) -> u64 {
 }
 
 #[inline]
-pub fn pl_tag_code(n: *const PgNode) -> u64 {
+pub fn pl_tag_code(n: Option<PgRef<'_, sys::Node>>) -> u64 {
+    let n = n.as_ptr().cast::<PgNode>().cast_const();
     if n.is_null() {
         return 0;
     }
     sift_pg_sys::pg_rewrite_tag_code(read::node_tag(n.cast_mut()) as usize)
 }
 
-pub(crate) fn boolean(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn boolean(a: Option<PgRef<'_, sys::BoolExpr>>) -> [u64; 4] {
     let bop = read::bool_op(a);
     let args = read::bool_args(a).cast::<c_void>();
     [
@@ -69,15 +72,17 @@ pub(crate) fn boolean(a: *mut PgNode) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn aggregate_options(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn aggregate_options(a: Option<PgRef<'_, sys::Aggref>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     let [at, ds, or, lvl, kd, st, va, da] = [
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGARGTYPES),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGDISTINCT),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGORDER),
-        read::agg_levelsup(a),
-        read::agg_kind(a),
-        read::agg_star(a),
-        read::agg_variadic(a),
+        read::agg_levelsup(borrowed),
+        read::agg_kind(borrowed),
+        read::agg_star(borrowed),
+        read::agg_variadic(borrowed),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGDIRECTARGS),
     ];
     let fl = lvl
@@ -89,17 +94,19 @@ pub(crate) fn aggregate_options(a: *mut PgNode) -> [u64; 4] {
     [at, ds, or, fl]
 }
 
-pub(crate) fn aggregate_position(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn aggregate_position(a: Option<PgRef<'_, sys::Aggref>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     let [da, loc, ano] = [
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGDIRECTARGS),
-        read::agg_location(a),
-        read::agg_no(a),
+        read::agg_location(borrowed),
+        read::agg_no(borrowed),
     ];
     [da, loc, ano & 0xFFFF_FFFF, 0]
 }
 
-pub(crate) fn set_operation(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn set_operation(a: Option<PgRef<'_, sys::SetOperationStmt>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let sop = fd_get(p, FD_SETOPERATIONSTMT_OP);
     let all = fd_get(p, FD_SETOPERATIONSTMT_ALL);
     let l = fd_get(p, FD_SETOPERATIONSTMT_LARG);
@@ -108,8 +115,8 @@ pub(crate) fn set_operation(a: *mut PgNode) -> [u64; 4] {
     [u64::from(sop == 1) | (u64::from(all != 0) << 8), l, r, ct]
 }
 
-pub(crate) fn set_columns(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn set_columns(a: Option<PgRef<'_, sys::SetOperationStmt>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let tm = fd_get(p, FD_SETOPERATIONSTMT_COLTYPMODS);
     let co = fd_get(p, FD_SETOPERATIONSTMT_COLCOLLATIONS);
     let gc = fd_get(p, FD_SETOPERATIONSTMT_GROUPCLAUSES);
@@ -117,9 +124,10 @@ pub(crate) fn set_columns(a: *mut PgNode) -> [u64; 4] {
 }
 
 pub(crate) fn sort_group(a: u64) -> [u64; 4] {
-    sort_group_fields(u2p(a))
+    sort_group_fields(planner_node(&u2p(a).cast()))
 }
-pub(crate) fn sort_group_fields(p: *const PgNode) -> [u64; 4] {
+pub(crate) fn sort_group_fields(p: Option<PgRef<'_, sys::SortGroupClause>>) -> [u64; 4] {
+    let p = p.as_ptr().cast::<PgNode>().cast_const();
     let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
     let eq = fd_get(p, FD_SORTGROUPCLAUSE_EQOP);
     let so = fd_get(p, FD_SORTGROUPCLAUSE_SORTOP);
@@ -149,29 +157,29 @@ pub(crate) fn cte(a: u64) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn parameter(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn parameter(a: Option<PgRef<'_, sys::Param>>) -> [u64; 4] {
     let [pk, pid, pty] = [read::param_kind(a), read::param_id(a), read::param_type(a)];
     [if pk <= 2 { pk } else { 9 }, pid, pty, 0]
 }
 
-pub(crate) fn relabel(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn relabel(a: Option<PgRef<'_, sys::RelabelType>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     fd_batch(
         p,
         [FD_RELABELTYPE_ARG, FD_RELABELTYPE_RESULTTYPE, FD_RELABELTYPE_RESULTTYPMOD, FD_RELABELTYPE_RESULTCOLLID],
     )
 }
 
-pub(crate) fn coerce_io(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn coerce_io(a: Option<PgRef<'_, sys::CoerceViaIO>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let arg = fd_get(p, FD_COERCEVIAIO_ARG);
     let rt = fd_get(p, FD_COERCEVIAIO_RESULTTYPE);
     let rc = fd_get(p, FD_COERCEVIAIO_RESULTCOLLID);
     [arg, rt, 0, rc]
 }
 
-pub(crate) fn case_expr(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn case_expr(a: Option<PgRef<'_, sys::CaseExpr>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let arg = fd_get(p, FD_CASEEXPR_ARG);
     let args = fd_get(p, FD_CASEEXPR_ARGS);
     let def = fd_get(p, FD_CASEEXPR_DEFRESULT);
@@ -180,15 +188,15 @@ pub(crate) fn case_expr(a: *mut PgNode) -> [u64; 4] {
     [arg, args, def, ct | (cc << 32)]
 }
 
-pub(crate) fn case_when(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn case_when(a: Option<PgRef<'_, sys::CaseWhen>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let e = fd_get(p, FD_CASEWHEN_EXPR);
     let res = fd_get(p, FD_CASEWHEN_RESULT);
     [e, res, 0, 0]
 }
 
-pub(crate) fn arguments(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn arguments(a: Option<PgRef<'_, sys::Node>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     match node_tags(p, false).1 {
         46 => {
             let el = fd_get(p, FD_ARRAYEXPR_ELEMENTS);
@@ -204,8 +212,8 @@ pub(crate) fn arguments(a: *mut PgNode) -> [u64; 4] {
     }
 }
 
-pub(crate) fn comparison(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn comparison(a: Option<PgRef<'_, sys::Node>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     if node_tags(p, false).1 == 14 {
         fd_batch(
             p,
@@ -224,9 +232,9 @@ pub(crate) fn comparison(a: *mut PgNode) -> [u64; 4] {
     }
 }
 
-pub(crate) fn row_compare(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
-    let rk = inspect::row_kind(p.cast_mut());
+pub(crate) fn row_compare(a: Option<PgRef<'_, sys::RowCompareExpr>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
+    let rk = a.map_or(0, |n| inspect::row_kind(n));
     let opf = fd_get(p, FD_ROWCOMPAREEXPR_OPFAMILIES);
     let la = fd_get(p, FD_ROWCOMPAREEXPR_LARGS);
     let rarg = fd_get(p, FD_ROWCOMPAREEXPR_RARGS);
@@ -244,13 +252,13 @@ pub(crate) fn row_compare(a: *mut PgNode) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn row_collations(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn row_collations(a: Option<PgRef<'_, sys::RowCompareExpr>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     [fd_get(p, FD_ROWCOMPAREEXPR_INPUTCOLLIDS), 0, 0, 0]
 }
 
-pub(crate) fn placeholder(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn placeholder(a: Option<PgRef<'_, sys::PlaceHolderVar>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     fd_batch(
         p,
         [
@@ -274,8 +282,8 @@ pub(crate) fn window_function(a: u64) -> [u64; 4] {
     [fnid | (ty << 32), wr | (u64::from(wa != 0) << 32) | (u64::from(ws != 0) << 33), args, flt]
 }
 
-pub(crate) fn window_collation(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn window_collation(a: Option<PgRef<'_, sys::WindowFunc>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let wc = fd_get(p, FD_WINDOWFUNC_WINCOLLID);
     let ic = fd_get(p, FD_WINDOWFUNC_INPUTCOLLID);
     let loc = fd_get(p, FD_WINDOWFUNC_LOCATION);
@@ -293,8 +301,8 @@ pub(crate) fn window_clause(a: u64) -> [u64; 4] {
     [wr | ((fo & 0xFFFF_FFFF) << 32), pc, oc, u64::from(!so.is_null()) | (u64::from(!eo.is_null()) << 1)]
 }
 
-pub(crate) fn window_offsets(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn window_offsets(a: Option<PgRef<'_, sys::WindowClause>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let so = fd_get(p, FD_WINDOWCLAUSE_STARTOFFSET);
     let eo = fd_get(p, FD_WINDOWCLAUSE_ENDOFFSET);
     [so, eo, 0, 0]
@@ -306,8 +314,8 @@ pub(crate) fn interval(a: *mut PgNode) -> [u64; 4] {
     [interval.infinite, interval.month, interval.day, interval.time]
 }
 
-pub(crate) fn subplan(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn subplan(a: Option<PgRef<'_, sys::SubPlan>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let st = fd_get(p, FD_SUBPLAN_SUBLINKTYPE);
     let pid = fd_get(p, FD_SUBPLAN_PLAN_ID);
     let nm = fd_get(p, FD_SUBPLAN_PLAN_NAME);
@@ -320,8 +328,8 @@ pub(crate) fn subplan_inputs(a: u64) -> [u64; 4] {
     fd_batch(p, [FD_SUBPLAN_TESTEXPR, FD_SUBPLAN_ARGS, FD_SUBPLAN_SETPARAM, FD_SUBPLAN_STARTUP_COST])
 }
 
-pub(crate) fn subplan_cost(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn subplan_cost(a: Option<PgRef<'_, sys::SubPlan>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     [fd_get(p, FD_SUBPLAN_PER_CALL_COST), 0, 0, 0]
 }
 
@@ -345,23 +353,23 @@ pub(crate) fn restriction(a: u64) -> [u64; 4] {
     [cl, u64::from(pc != 0) | (u64::from(pd != 0) << 1) | (sl << 8), orel, crel]
 }
 
-pub(crate) fn grouping_function(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn grouping_function(a: Option<PgRef<'_, sys::GroupingFunc>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let rf = fd_get(p, FD_GROUPINGFUNC_REFS);
     let lv = fd_get(p, FD_GROUPINGFUNC_AGGLEVELSUP);
     [rf, lv, 0, 0]
 }
 
-pub(crate) fn json_expr(a: *mut PgNode) -> [*mut PgNode; 4] {
-    let p = a.cast_const();
+pub(crate) fn json_expr(a: Option<PgRef<'_, sys::JsonExpr>>) -> [*mut PgNode; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let fe = fd_ptr(p, FD_JSONEXPR_FORMATTED_EXPR);
     let ps = fd_ptr(p, FD_JSONEXPR_PATH_SPEC);
     let pv = fd_ptr(p, FD_JSONEXPR_PASSING_VALUES);
     [fe, ps, pv, ptr::null_mut()]
 }
 
-pub(crate) fn json_defaults(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn json_defaults(a: Option<PgRef<'_, sys::JsonExpr>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let oe = fd_ptr(p, FD_JSONEXPR_ON_EMPTY);
     let oer = fd_ptr(p, FD_JSONEXPR_ON_ERROR);
     [
@@ -372,8 +380,8 @@ pub(crate) fn json_defaults(a: *mut PgNode) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn range_function(a: *mut PgNode) -> [*mut PgNode; 4] {
-    let p = a.cast_const();
+pub(crate) fn range_function(a: Option<PgRef<'_, sys::RangeTblFunction>>) -> [*mut PgNode; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     [fd_ptr(p, FD_RANGETBLFUNCTION_FUNCEXPR), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
@@ -383,8 +391,8 @@ pub(crate) fn alternative_plans(a: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
     unsafe { PgListRef::from_raw(plans.cast()) }
 }
 
-pub(crate) fn string_value(a: *mut PgNode) -> [*mut PgNode; 4] {
-    let p = a.cast_const();
+pub(crate) fn string_value(a: Option<PgRef<'_, sys::String>>) -> [*mut PgNode; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     [inspect::string_value(p.cast_mut()), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
@@ -404,8 +412,8 @@ pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
     [u64::from(hc != 0) | (u64::from(hv != 0) << 1), opf, co, ms]
 }
 
-pub(crate) fn member(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn member(a: Option<PgRef<'_, sys::EquivalenceMember>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     fd_batch(
         p,
         [
@@ -417,8 +425,8 @@ pub(crate) fn member(a: *mut PgNode) -> [u64; 4] {
     )
 }
 
-pub(crate) fn pathkey(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn pathkey(a: Option<PgRef<'_, sys::PathKey>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let opf = fd_get(p, FD_PATHKEY_PK_OPFAMILY);
     let nf = fd_get(p, FD_PATHKEY_PK_NULLS_FIRST);
     let ec = fd_ptr(p, FD_PATHKEY_PK_ECLASS);
@@ -435,7 +443,8 @@ pub(crate) fn append_relation(a: *mut PgNode) -> [u64; 4] {
     [pr, cr, tv, 0]
 }
 
-pub(crate) fn index(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4] {
+pub(crate) fn index(node: Option<PgRef<'_, sys::IndexOptInfo>>) -> [u64; 4] {
+    let node = node.as_ptr().cast::<sift_abi::HostIndexOptInfo>().cast_const();
     let p = node.cast();
     let oid = fd_get(p, FD_INDEXOPTINFO_INDEXOID);
     let am = fd_get(p, FD_INDEXOPTINFO_RELAM);
@@ -462,12 +471,14 @@ pub(crate) fn index(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn plan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
+pub(crate) fn plan(node: Option<PgRef<'_, sys::Plan>>) -> [u64; 4] {
+    let node = node.as_ptr().cast::<sift_pg_sys::Plan>().cast_const();
     let p = node.cast();
     fd_batch(p, [FD_PLAN_LEFTTREE, FD_PLAN_RIGHTTREE, FD_PLAN_QUAL, FD_PLAN_EXTPARAM])
 }
 
-pub(crate) fn scan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
+pub(crate) fn scan(node: Option<PgRef<'_, sys::Plan>>) -> [u64; 4] {
+    let node = node.as_ptr().cast::<sift_pg_sys::Plan>().cast_const();
     let p = node.cast();
     let (_, _, pt, _, _) = node_tags(p, false);
     let rid = fd_get(p, FD_SCAN_SCANRELID);
@@ -481,8 +492,8 @@ pub(crate) fn scan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
     [rid, ch, sq, 0]
 }
 
-pub(crate) fn planned_statement(a: *mut PgNode) -> [*mut PgList; 4] {
-    let p = a.cast_const();
+pub(crate) fn planned_statement(a: Option<PgRef<'_, sys::PlannedStmt>>) -> [*mut PgList; 4] {
+    let p = a.as_ptr().cast::<PgNode>().cast_const();
     let pt = crate::pg::node_ptr(fd_get(p, FD_PLANNEDSTMT_PLANTREE));
     let sp = crate::pg::node_ptr(fd_get(p, FD_PLANNEDSTMT_SUBPLANS));
     let rt = crate::pg::node_ptr(fd_get(p, FD_PLANNEDSTMT_RTABLE));
@@ -544,7 +555,8 @@ pub(crate) fn relation_source(a: NodeOpt<'_>) -> [u64; 4] {
         ],
     )
 }
-pub(crate) fn var(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn var(a: Option<PgRef<'_, sys::Var>>) -> [u64; 4] {
+    let a = a.as_ptr().cast::<PgNode>();
     [
         read::var_no(a),
         read::var_attno(a),
@@ -552,15 +564,17 @@ pub(crate) fn var(a: *mut PgNode) -> [u64; 4] {
         read::var_collid(a) | (u64::from(!read::var_nulling(a).is_null()) << 32),
     ]
 }
-pub(crate) fn var_source(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn var_source(a: Option<PgRef<'_, sys::Var>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     [
         read::var_typmod(a),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_VAR_VARNULLINGRELS),
-        read::var_nosyn(a),
-        read::var_location(a),
+        read::var_nosyn(borrowed),
+        read::var_location(borrowed),
     ]
 }
-pub(crate) fn constant(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn constant(a: Option<PgRef<'_, sys::Const>>) -> [u64; 4] {
     [
         read::const_type(a),
         read::const_typmod(a),
@@ -571,7 +585,8 @@ pub(crate) fn constant(a: *mut PgNode) -> [u64; 4] {
         read::const_value(a),
     ]
 }
-pub(crate) fn operator(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn operator(a: Option<PgRef<'_, sys::OpExpr>>) -> [u64; 4] {
+    let a = a.as_ptr().cast::<PgNode>();
     [
         read::op_no(a),
         read::op_funcid(a),
@@ -579,50 +594,68 @@ pub(crate) fn operator(a: *mut PgNode) -> [u64; 4] {
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_OPEXPR_ARGS),
     ]
 }
-pub(crate) fn function(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn function(a: Option<PgRef<'_, sys::FuncExpr>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     [
-        read::func_id(a),
-        read::func_resulttype(a),
-        read::func_inputcollid(a),
+        read::func_id(borrowed),
+        read::func_resulttype(borrowed),
+        read::func_inputcollid(borrowed),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FUNCEXPR_ARGS),
     ]
 }
-pub(crate) fn boolean_test(a: *mut PgNode) -> [u64; 4] {
-    [read::boolean_test(a), crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_BOOLEANTEST_ARG), 0, 0]
-}
-pub(crate) fn null_test(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn boolean_test(a: Option<PgRef<'_, sys::BooleanTest>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     [
-        u64::from(read::null_test(a) != 0),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_NULLTEST_ARG),
-        read::null_row(a),
+        read::boolean_test(borrowed),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_BOOLEANTEST_ARG),
+        0,
         0,
     ]
 }
-pub(crate) fn sublink(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn null_test(a: Option<PgRef<'_, sys::NullTest>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     [
-        pl_sc(read::sublink_type(a)),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_TESTEXPR),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_SUBSELECT),
-        read::sublink_location(a),
+        u64::from(read::null_test(borrowed) != 0),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_NULLTEST_ARG),
+        read::null_row(borrowed),
+        0,
     ]
 }
-pub(crate) fn aggregate(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn sublink(a: Option<PgRef<'_, sys::SubLink>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     [
-        read::agg_fnoid(a) | (read::agg_type(a) << 32),
-        read::agg_collid(a) | (read::agg_inputcollid(a) << 32),
+        pl_sc(read::sublink_type(borrowed)),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_TESTEXPR),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_SUBSELECT),
+        read::sublink_location(borrowed),
+    ]
+}
+pub(crate) fn aggregate(a: Option<PgRef<'_, sys::Aggref>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
+    [
+        read::agg_fnoid(borrowed) | (read::agg_type(borrowed) << 32),
+        read::agg_collid(borrowed) | (read::agg_inputcollid(borrowed) << 32),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_ARGS),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGFILTER),
     ]
 }
-pub(crate) fn join(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn join(a: Option<PgRef<'_, sys::JoinExpr>>) -> [u64; 4] {
+    let borrowed = a;
+    let a = a.as_ptr().cast::<PgNode>();
     [
-        pl_jc(read::join_type(a)) | (read::join_index(a) << 32),
+        pl_jc(read::join_type(borrowed)) | (read::join_index(borrowed) << 32),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_LARG),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_RARG),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_QUALS),
     ]
 }
-pub(crate) fn from(a: *mut PgNode) -> [u64; 4] {
+pub(crate) fn from(a: Option<PgRef<'_, sys::FromExpr>>) -> [u64; 4] {
+    let a = a.as_ptr().cast::<PgNode>();
     [
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FROMEXPR_FROMLIST),
         crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FROMEXPR_QUALS),
@@ -633,8 +666,9 @@ pub(crate) fn from(a: *mut PgNode) -> [u64; 4] {
 pub(crate) fn target_entry(a: u64) -> [u64; 4] {
     [
         crate::plan::host::client::fd_get(crate::pg::node_ptr(a), crate::plan::host::fields::FD_TARGETENTRY_EXPR),
-        read::tle_resno(crate::pg::node_ptr(a)),
-        read::tle_sortgroupref(crate::pg::node_ptr(a)) | (read::tle_resjunk(crate::pg::node_ptr(a)) << 32),
+        read::tle_resno(planner_node(&crate::pg::node_ptr(a))),
+        read::tle_sortgroupref(planner_node(&crate::pg::node_ptr(a)))
+            | (read::tle_resjunk(planner_node(&crate::pg::node_ptr(a))) << 32),
         crate::plan::host::client::fd_get(crate::pg::node_ptr(a), crate::plan::host::fields::FD_TARGETENTRY_RESNAME),
     ]
 }

@@ -123,12 +123,20 @@ fn replace_var_mut(
         let vatt = read::var_attno(nd_p) as i16;
         if lvl == d && varno == e_rti && vatt == e_att {
             let r = copy_object(super::node_ptr(rep))?;
-            set::var_level(crate::pg::node_ptr(r), d as u64, read::var_location(nd_p));
+            set::var_level(
+                crate::pg::required_node(&crate::pg::node_ptr(r).cast())?,
+                d as u64,
+                read::var_location(crate::pg::planner_node(&nd_p)),
+            );
             return Ok(Some(r));
         }
         if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
-            let jr = rt_fetch(collapsed_jrti, read::query_rtable(super::node_ptr(top_q)).cast())?.cast::<PgNode>();
-            let jvars = read::rte_joinaliasvars(jr).cast();
+            let jr = rt_fetch(
+                collapsed_jrti,
+                read::query_rtable(crate::pg::planner_node(&super::node_ptr(top_q).cast())).cast(),
+            )?
+            .cast::<PgNode>();
+            let jvars = read::rte_joinaliasvars(crate::pg::planner_node(&jr)).cast();
             let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?.cast())?;
             let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(r), d as i64, 0)?;
             let mut sub_d = d;
@@ -213,12 +221,14 @@ fn cte_read_visit(
         };
         let Some(rte) = level.rtable.get(varno.wrapping_sub(1) as usize) else { return Ok(WalkCtrl::Skip) };
         let rte = rte.as_ptr().cast::<PgNode>();
-        let rk = read::rte_kind(rte) as i32;
+        let rk = read::rte_kind(crate::pg::planner_node(&rte)) as i32;
         let layout = sift_pg_sys::pg_layout();
         if rk == layout.rte_join {
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
-                let jvars = crate::plan::host::client::ptr_list_ptrs(read::rte_joinaliasvars(rte));
+                let jvars = crate::plan::host::client::ptr_list_ptrs(read::rte_joinaliasvars(crate::pg::planner_node(
+                    &rte.cast(),
+                )));
                 let idx = (i32::from(vatt) - 1) as usize;
                 let target = jvars.get(idx).copied().unwrap_or(ptr::null_mut());
                 crate::plan::cte::tree_walk::deep_walk_with(
@@ -230,8 +240,8 @@ fn cte_read_visit(
                 )?;
             }
         } else if rk == layout.rte_cte
-            && read::rte_ctelevelsup(rte) == level.depth
-            && name.is_some_and(|s| cstr_eq(read::rte_ctename(rte).cast(), s.as_ptr().cast()))
+            && read::rte_ctelevelsup(crate::pg::planner_node(&rte)) == level.depth
+            && name.is_some_and(|s| cstr_eq(read::rte_ctename(crate::pg::planner_node(&rte)).cast(), s.as_ptr().cast()))
         {
             *all |= vatt <= 0;
             read(i32::from(vatt).max(0))?;
@@ -257,7 +267,7 @@ fn cte_rte_walk<'a>(
     }
     let t = tag_of(n);
     if t == TAG_RTE {
-        if read::rte_kind(n) == 6 {
+        if read::rte_kind(crate::pg::planner_node(&n)) == 6 {
             pairs(node, *depth)?;
         }
         return Ok(false);
@@ -333,7 +343,7 @@ impl<'pg> PkHost for PgCteHost<'pg> {
     }
 
     fn join_eq_collation(&self, qual: NodeOpt<'pg>) -> Result<Option<u32>, SiftError> {
-        let op = nodes::operator(qual.node());
+        let op = nodes::operator(crate::pg::tagged(qual).and_then(|node| node.cast()));
         let args = node_list(child(qual, FD_OPER_ARGS));
         let [l, r] = [0, 1].map(|i| args.get(i).node());
         let strict = catalog::operator_info(op[0])?[1] != 0;
@@ -409,23 +419,23 @@ impl<'pg> PkHost for PgCteHost<'pg> {
 
     fn set_from(&self, from: NodeOpt<'pg>, items: &[NodeOpt<'pg>], quals: &[NodeOpt<'pg>]) -> Result<(), SiftError> {
         set::from_items(from, pg_list_from(items.iter().copied())?);
-        set::from_quals(from.node(), explicit_and(quals)?);
+        set::from_quals(crate::pg::required_node(&from.node())?, explicit_and(quals)?);
         Ok(())
     }
 
     fn set_join_arms(&self, join: NodeOpt<'pg>, larg: NodeOpt<'pg>, rarg: NodeOpt<'pg>) -> Result<(), SiftError> {
-        set::join_args(join.node(), u64_p(larg.node()), u64_p(rarg.node()));
+        set::join_args(crate::pg::required_node(&join.node().cast())?, u64_p(larg.node()), u64_p(rarg.node()));
         Ok(())
     }
 
     fn set_join_quals(&self, join: NodeOpt<'pg>, quals: &[NodeOpt<'pg>]) -> Result<(), SiftError> {
-        set::join_quals(join.node(), explicit_and(quals)?);
+        set::join_quals(crate::pg::required_node(&join.node())?, explicit_and(quals)?);
         Ok(())
     }
 
     fn set_join_left(&self, join: NodeOpt<'pg>, larg: NodeOpt<'pg>) -> Result<(), SiftError> {
-        let rarg = read::join_right(join.node());
-        set::join_args(join.node(), u64_p(larg.node()), u64_p(rarg));
+        let rarg = read::join_right(crate::pg::tagged(join).and_then(|node| node.cast()));
+        set::join_args(crate::pg::required_node(&join.node().cast())?, u64_p(larg.node()), u64_p(rarg));
         Ok(())
     }
 
@@ -440,7 +450,7 @@ impl<'pg> PkHost for PgCteHost<'pg> {
             .ok_or_else(|| SiftError::invalid("the stripped level is no query"))?;
         let replacement = tagged(strip.replacement);
         let a_p = q.node();
-        set::jointree(a_p, jointree.node());
+        set::jointree(crate::pg::required_node(&a_p)?, jointree.node());
         let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
         let mut depth = 0i32;
         let replace = |n, depth: &mut i32| {
@@ -469,8 +479,12 @@ impl<'pg> PkHost for PgCteHost<'pg> {
         }
         if strip.need_not_null {
             let nt = make_null_test(copy_object(strip.replacement.node())?, true, -1)?;
-            let q0 = read::from_quals(read::query_jointree(a_p));
-            set::query_quals(a_p, make_ands_explicit(lappend(make_ands_implicit(q0.cast())?, nt)?)?);
+            let q0 =
+                read::from_quals(crate::pg::planner_node(&read::query_jointree(crate::pg::planner_node(&a_p)).cast()));
+            set::query_quals(
+                crate::pg::required_node(&a_p)?,
+                make_ands_explicit(lappend(make_ands_implicit(q0.cast())?, nt)?)?,
+            );
         }
         Ok(())
     }
@@ -506,12 +520,13 @@ impl<'pg> PkHost for PgCteHost<'pg> {
     }
 
     fn returns_set(&self, target: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        Ok(throwing::returns_set(read::tle_expr(target.node()).cast())? != 0)
+        Ok(throwing::returns_set(read::tle_expr(crate::pg::tagged(target).and_then(|node| node.cast())).cast())? != 0)
     }
 
     fn null_target(&self, target: NodeOpt<'pg>) -> Result<(), SiftError> {
-        let (et, etm, ec) = expr_type_mod_coll(read::tle_expr(target.node()).cast())?;
-        set::target_expr(target.node(), make_null_const(et, etm, ec)?);
+        let (et, etm, ec) =
+            expr_type_mod_coll(read::tle_expr(crate::pg::tagged(target).and_then(|node| node.cast())).cast())?;
+        set::target_expr(crate::pg::required_node(&target.node())?, make_null_const(et, etm, ec)?);
         Ok(())
     }
 }

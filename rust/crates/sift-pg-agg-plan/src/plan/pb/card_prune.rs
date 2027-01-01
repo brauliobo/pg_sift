@@ -5,6 +5,7 @@ use super::card::{
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{backend, bms_membership, pg_lappend_ref, pg_list_free, sys_ref};
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{BMS_SINGLETON, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE};
 use crate::plan::cost::model::SiftCardEst;
@@ -23,7 +24,7 @@ fn pg_counted(
     cq: &CardQueryBuf<'_>,
     est: &SiftCardEst,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.as_ptr().cast());
+    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
     let relid = ri.relid;
     for i in 0..cq.npreds {
         if !est.shared[i] || cq.eq[i].is_none() {
@@ -60,7 +61,7 @@ fn card_rel_apply(
     if ub.bounded != 0 {
         est_rows = est_rows.min((ub.rows as f64).round().max(1.0));
     }
-    let ri = query::rel_info(rel.as_ptr().cast());
+    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
     if !card_rel_should_apply(est.confidence, est.exact_zero, ri.tuples, cq.npreds as u32, ri.rows, est_rows) {
         return Ok(false);
     }
@@ -79,7 +80,7 @@ pub(super) fn card_rel_rs(
     if sv.get().rows_from_pg || may_leak(root, rel)? {
         return Ok(false);
     }
-    let ri = query::rel_info(rel.as_ptr().cast());
+    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
     let clauses = match sys_ref(ix) {
         Some(index) if !index.indpred().is_empty() && index.pred_ok() => index.indrestrictinfo(),
         _ => sys_ref(rel).map_or(PgListRef::NIL, |r| r.baserestrictinfo()),
@@ -287,7 +288,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
     let gf = query::guc_flags();
     let enable_agg = (gf.flags & (1 << 0)) != 0;
     let enable_col = (gf.flags & (1 << 6)) != 0;
-    let ri = query::rel_info(rel.as_ptr().cast());
+    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
     if (!enable_agg && !enable_col) || ri.kind != RELOPT_BASEREL || may_leak(root, rel)? {
         return Ok(());
     }

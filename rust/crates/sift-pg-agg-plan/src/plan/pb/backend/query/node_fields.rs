@@ -41,7 +41,8 @@ pub struct FromExpr {
     pub from: *mut PgNode,
     pub quals: *mut PgNode,
 }
-pub fn from_expr(p0: *mut PgNode) -> FromExpr {
+pub fn from_expr(p0: Option<PgRef<'_, sys::FromExpr>>) -> FromExpr {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     let fl = fd_ptr(p0, FD_FROMEXPR_FROMLIST);
     let q = fd_ptr(p0, FD_FROMEXPR_QUALS);
     FromExpr { from: fl, quals: q }
@@ -55,7 +56,8 @@ pub struct Window {
     pub reference: u64,
     pub options: i64,
 }
-pub fn window(p0: *mut PgNode) -> Window {
+pub fn window(p0: Option<PgRef<'_, sys::WindowClause>>) -> Window {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     let [so, eo, oc, pc] = fd_ptrs(
         p0,
         [
@@ -70,7 +72,8 @@ pub fn window(p0: *mut PgNode) -> Window {
     Window { start: so, end: eo, order: oc, partition: pc, reference: wr, options: fo as i64 }
 }
 pub use sift_plan_ir::pb_backend_query_node_fields_wire_types::{AggCallInfo, RefuseCandInfo, WindowFunction};
-pub fn window_function(p0: *mut PgNode) -> WindowFunction {
+pub fn window_function(p0: Option<PgRef<'_, sys::WindowFunc>>) -> WindowFunction {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     let wf = fd_get(p0, FD_WINDOWFUNC_WINFNOID);
     let wr = fd_get(p0, FD_WINDOWFUNC_WINREF);
     WindowFunction { function: wf, reference: wr }
@@ -97,7 +100,7 @@ pub fn string_width(p0: PlanRelOpt<'_>, p1: PlanIndexOpt<'_>, i0: i64) -> f64 {
 pub fn sift_id_check(p0: NodeOpt<'_>, u0: u64) -> u64 {
     match u0 {
         0 => inspect::agg_path(p0),
-        8 => inspect::group_path(p0.as_ptr()),
+        8 => crate::pg::tagged(p0).and_then(|n| n.cast()).map_or(0, |p| inspect::group_path(p)),
         6 => inspect::scan_order(p0),
         1..=5 => (inspect::method_flags(p0.as_ptr()) >> u0) & 1,
         _ => (inspect::method_flags(p0.as_ptr()) >> 7) & 1,
@@ -260,7 +263,8 @@ pub fn index_clause(clause: Expr<'_>) -> Expr<'_> {
 pub fn index_column(clause: Expr<'_>) -> u64 {
     fd_get(clause.as_ptr().cast(), FD_INDEXCLAUSE_INDEXCOL)
 }
-pub fn range_function(p0: *mut PgNode) -> *mut PgNode {
+pub fn range_function(p0: Option<PgRef<'_, sys::RangeTblFunction>>) -> *mut PgNode {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     field_pointer(p0, FD_RANGETBLFUNCTION_FUNCEXPR)
 }
 pub fn join_type(p0: NodeOpt<'_>) -> u64 {
@@ -269,7 +273,8 @@ pub fn join_type(p0: NodeOpt<'_>) -> u64 {
 pub fn placeholder_expr(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_PLACEHOLDERVAR_PHEXPR)
 }
-pub fn grouping_refs(p0: *mut PgNode) -> *mut PgNode {
+pub fn grouping_refs(p0: Option<PgRef<'_, sys::GroupingFunc>>) -> *mut PgNode {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     field_pointer(p0, FD_GROUPINGFUNC_REFS)
 }
 pub(crate) use read::param_kind;
@@ -279,15 +284,18 @@ pub fn stats_kind(stats: Expr<'_>) -> u64 {
 pub fn aggregate_infos(p0: NodeOpt<'_>) -> *mut PgNode {
     field_pointer(p0.as_ptr(), FD_PLANNERINFO_AGGINFOS)
 }
-pub fn opfamily(p0: *mut PgNode, i0: i64) -> u64 {
+pub fn opfamily(p0: Option<PgRef<'_, sys::IndexOptInfo>>, i0: i64) -> u64 {
+    let p0 = p0.as_ptr().cast::<PgNode>();
     arr_rw(field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY), 4, i0 as u64, false, 0)
 }
-pub fn set_target_expr(p: *mut PgNode, expr: *mut PgNode) {
+pub fn set_target_expr(p: PgRef<'_, sys::TargetEntry>, expr: *mut PgNode) {
+    let p = p.as_ptr().cast::<PgNode>();
     fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)
 }
 pub fn set_rows(p: NodeOpt<'_>, rows: f64) {
     fd_set(p.as_ptr(), FD_RELOPTINFO_ROWS, rows.to_bits())
 }
-pub fn set_quals(p: *mut PgNode, quals: *mut PgNode) {
+pub fn set_quals(p: PgRef<'_, sys::FromExpr>, quals: *mut PgNode) {
+    let p = p.as_ptr().cast::<PgNode>();
     fd_set_ptr(p, FD_FROMEXPR_QUALS, quals)
 }

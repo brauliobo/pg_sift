@@ -179,7 +179,7 @@ pub(crate) fn values_relation(
         fd_set_ptr(vr, fd, pg::ast_copy(fd_ptr(rt, fd))?);
     }
     fd_set(vr, FD_RANGETBLENTRY_INFROMCL, fd_get(rt, FD_RANGETBLENTRY_INFROMCL));
-    crate::plan::host::client::list_replace(read::query_rtable(copy).cast(), index, vr);
+    crate::plan::host::client::list_replace(read::query_rtable(crate::pg::planner_node(&copy)).cast(), index, vr);
     Ok(())
 }
 pub(crate) fn copy_values<'a>(

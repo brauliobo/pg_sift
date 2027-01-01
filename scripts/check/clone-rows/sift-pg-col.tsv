@@ -17,7 +17,6 @@
 1	const	SIFT_STR_MEMO_MAX
 8	fn	add_int_hashed
 4	fn	begin_batch
-13	fn	capture_derived
 6	fn	check_dup_hop_err
 14	fn	check_select
 2	fn	col_mode

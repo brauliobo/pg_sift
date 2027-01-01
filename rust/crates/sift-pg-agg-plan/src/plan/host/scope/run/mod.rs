@@ -1,6 +1,7 @@
 pub use crate::hooks::sift_scope_legs_find;
 use crate::ile::keys_src;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::expr::coalesce::derive_vec_typed;
 use crate::plan::expr::compile::pgexpr_derive_of;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
@@ -274,7 +275,7 @@ pub(crate) fn derive_column(
         column: column.cast(),
         ctx: p.cast(),
         arith_ok: !pg_expr && un,
-        elem_relid: if pg_expr && !er.is_null() { read::relopt_relid(er) as u32 } else { 0 },
+        elem_relid: if pg_expr && !er.is_null() { read::relopt_relid(planner_node(&er)) as u32 } else { 0 },
     };
     let mut rtype: u32 = 0;
     let ok = if !pg_expr {
@@ -291,7 +292,7 @@ pub(crate) fn derive_column(
         pgexpr_derive_of(
             rt_p.cast(),
             source,
-            read::relopt_relid(rl) as u32,
+            read::relopt_relid(planner_node(&rl)) as u32,
             expr.as_ptr().cast(),
             flag,
             out,

@@ -39,8 +39,8 @@ impl CtePolicyHost for PlannerTree<'_> {
                     let srid = fd_get(p, FD_SCAN_RELID) as usize;
                     if srid > 0 && srid <= rlen && (expressions::scan_flags(p)? & 2) != 0 {
                         let rte = p_list_nth(rtable, srid - 1).cast::<c_void>();
-                        if read::rte_kind(rte) == PG_RTE_RELATION {
-                            let oid = read::rte_relid(rte) as u32;
+                        if read::rte_kind(crate::pg::planner_node(&rte.cast())) == PG_RTE_RELATION {
+                            let oid = read::rte_relid(crate::pg::planner_node(&rte.cast())) as u32;
                             if seen.insert(oid) {
                                 out.push(oid);
                             }

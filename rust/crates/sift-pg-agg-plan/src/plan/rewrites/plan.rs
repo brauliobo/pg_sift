@@ -136,7 +136,7 @@ pub fn index_owned_impl(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> Result<bool
         && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
 }
 pub fn index_usable_impl(ix: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
-    Ok(safety::index_complete_impl(ix.as_ptr().cast())? && index_owned_impl(ix.cast())?)
+    Ok(safety::index_complete_impl(crate::pg::planner_node(&ix.as_ptr().cast()))? && index_owned_impl(ix.cast())?)
 }
 fn reads_outside_scan_tlist(
     e: Option<PgRef<'_, sys::Node>>,
@@ -273,7 +273,6 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let root = query.root();
                 let planner = crate::plan::pb::host_ref(Some(root));
                 let path = query.given(best.cast());
-                let cs = crate::plan::host::pg::make_or_copy(22, ptr::null_mut())?;
                 let b0 = nodes::path(path);
                 let b2 = nodes::path_children(path);
                 let spec_l = list_first(crate::pg::node_ptr(b2[2]))?;
@@ -290,13 +289,12 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 if sp.rows {
                     tl = rows_window_aggs_impl(PgRef::from_raw(tl))?;
                 }
-                set::scan_flags(PgRef::from_raw(cs), b2[3], u64::from(par_safe));
+                let mut scan = set::ScanPlan::new(query, b2[3], par_safe)?;
                 let mut cexprs = ptr::null_mut::<PgNode>();
                 spec_collect_params_impl(&*spec, &mut |v| {
                     cexprs = crate::plan::bridge::pg::lappend(cexprs.cast(), v.as_ptr() as u64)?.cast();
                     Ok(())
                 })?;
-                set::scan_exprs(PgRef::from_raw(cs), PgRef::from_raw(cexprs.cast()));
                 let mut cpriv = spec_l.cast::<c_void>();
                 let parse = root.parse();
                 if should_fuse_plan_paths(
@@ -323,13 +321,13 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     cpriv = crate::ile::host_spec::pack_spec(&sp)?.cast();
                 }
                 let scan_tlist = list_nth(crate::pg::node_ptr(b2[2]), 1)?.cast::<c_void>();
-                set::scan_output(PgRef::from_raw(cs), scan_tlist as usize as u64, (cpriv) as usize as u64);
+                scan.data(
+                    PgListRef::from_raw(scan_tlist.cast()),
+                    PgListRef::from_raw(cpriv.cast()),
+                    PgListRef::from_raw(cexprs.cast()),
+                )?;
                 let methods = snapshot::plan_methods();
-                set::scan_children(
-                    PgRef::from_raw(cs),
-                    PgRef::from_raw(custom_plans.cast()),
-                    PgRef::from_raw(if sp.rows { methods.ordered.cast() } else { methods.scan.cast() }),
-                );
+                let methods = if sp.rows { methods.ordered } else { methods.scan };
                 let mut qual = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(
                     list_nth(crate::pg::node_ptr(b2[2]), 2)?.cast(),
                     !par_aware,
@@ -341,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     PgRef::from_raw((&raw mut qual).cast()),
                 )
                 .map(|p| p.cast::<PgNode>())?;
-                set::plan_output(PgRef::from_raw(cs), PgRef::from_raw(tl), PgRef::from_raw(qual));
+                scan.output(PgListRef::from_raw(tl.cast()), PgListRef::from_raw(qual.cast()));
                 set::add_relation(root, sp.relid)?;
                 if sp.text_indexoid != 0 {
                     set::add_relation(root, sp.text_indexoid)?;
@@ -359,7 +357,10 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 }
                 sp.free()?;
                 if !out_plan.is_null() {
-                    *out_plan = cs.cast();
+                    *out_plan = scan
+                        .finish(PgListRef::from_raw(custom_plans.cast()), query.required(methods.cast())?)
+                        .as_ptr()
+                        .cast();
                 }
                 Ok(())
             })

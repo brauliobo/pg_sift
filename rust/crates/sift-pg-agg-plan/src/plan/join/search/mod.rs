@@ -84,7 +84,7 @@ impl JoinHost for PgJoinHost {
         if path == 0 {
             return Ok(0);
         }
-        Ok(crate::plan::host::join::structs::path_whole_sub(p_u64(path), 0)?)
+        Ok(crate::plan::host::join::structs::path_whole_sub(crate::pg::planner_node(&crate::pg::node_ptr(path)), 0)?)
     }
     #[inline]
     fn path_info(&self, path: u64) -> Result<sift_col_api::agg_join::host::PathInfo, Self::Error> {
