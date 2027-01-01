@@ -118,23 +118,28 @@ fn setup_columns(sh: HybShell, st: &mut RustHybState) -> Result<(), SiftError> {
     }
 }
 #[derive(Copy, Clone, Debug)]
-struct ColViews(*const CColView);
-impl ColViews {
+struct ColViews<'a> {
+    slots: &'a [core::mem::MaybeUninit<CColView>],
+    rows: usize,
+}
+impl ColViews<'_> {
+    fn width(st: &RustHybState) -> usize {
+        st.leaves.iter().max().map_or(0, |&leaf| leaf as usize + 1)
+    }
     #[inline]
     fn view_row_bytes(self, cols: &[HybridCol], r: usize) -> usize {
-        // SAFETY: batch callback guarantees `self.0` covers every `col.leaf >= 0` and row index `r`.
+        // SAFETY: only projected leaves have initialized views. Read just their row arrays, never padding.
         unsafe {
             let mut vbytes = 0usize;
             for col in cols {
                 if col.kind != HC_VAR || col.leaf < 0 {
                     continue;
                 }
-                let cv = &*self.0.add(col.leaf as usize);
-                let isnull = !cv.isnull.is_null() && *cv.isnull.add(r) != 0;
-                if isnull {
+                let cv = self.slots[col.leaf as usize].as_ptr();
+                if opt_slice((*cv).isnull, self.rows).get(r).is_some_and(|&null| null != 0) {
                     continue;
                 }
-                let slen = if cv.slen.is_null() { 0usize } else { *cv.slen.add(r) as usize };
+                let slen = opt_slice((*cv).slen, self.rows).get(r).copied().unwrap_or_default() as usize;
                 match col.typid {
                     TEXTOID | VARCHAROID => vbytes += VARHDRSZ as usize + slen,
                     UUIDOID => vbytes += UUID_LEN,
@@ -147,11 +152,14 @@ impl ColViews {
         }
     }
     fn decode_cell(self, sh: HybShell, col: &HybridCol, r: usize) -> Result<Option<(usize, bool)>, SiftError> {
-        // SAFETY: batch callback guarantees `self.0` covers `col.leaf` and row `r`.
-        let cv_ptr = unsafe { self.0.add(col.leaf as usize) };
+        let cv = self
+            .slots
+            .get(col.leaf as usize)
+            .filter(|_| r < self.rows)
+            .ok_or_else(|| SiftError::invariant("hybrid cell outside its batch"))?;
         let io_out = crate::plan::s1::hybrid::exec::view_value_datum(
             sh.as_ptr(),
-            cv_ptr as *mut _,
+            cv.as_ptr().cast_mut().cast(),
             r as u64,
             u64::from(col.typid),
             i64::from(col.scale),
@@ -168,7 +176,7 @@ impl ColViews {
 fn keep_row(
     sh: HybShell,
     st: &mut RustHybState,
-    views: ColViews,
+    views: ColViews<'_>,
     tids: &[u64],
     scores: Option<&[f32]>,
     maybe: Option<&[u64]>,
@@ -221,8 +229,8 @@ fn row_sink(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
         let tids = opt_slice(b.tid, n);
         let scores = (!b.score.is_null()).then(|| opt_slice(b.score, n));
         let maybe = (!b.maybe.is_null()).then(|| opt_slice(b.maybe, words));
-        let views = ColViews(b.cols.cast::<CColView>());
         sh.with_state_mut(|st| {
+            let views = ColViews { slots: opt_slice(b.cols.cast(), ColViews::width(st)), rows: n };
             let (fetch_heap, chunk_cxt) = (st.fetch_heap, scan_ptr(st.chunk_cxt));
             if sel_kind == Some(GSEL_SPARSE_SEL) {
                 let used = crate::plan::host::pg::allocated(chunk_cxt, 0)? as usize;
@@ -252,8 +260,8 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
     let sh_ptr = sh.as_ptr();
     // SAFETY: batch callback guarantees `b`'s arrays cover `b.n` rows.
     unsafe {
-        let (slot, chunk_cxt, covered, exact_quals, heap, heapslot, or_rows, out_tid_ptr, ncols) =
-            sh.with_state(|st| {
+        let (slot, chunk_cxt, covered, exact_quals, heap, heapslot, or_rows, out_tid_ptr, ncols, width) = sh
+            .with_state(|st| {
                 (
                     scan_ptr(st.scan_slot),
                     scan_ptr(st.chunk_cxt),
@@ -264,6 +272,7 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                     scan_ptr(st.or_rows),
                     st.out_tid_ptr,
                     st.cols.len(),
+                    ColViews::width(st),
                 )
             })?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cxt.cast());
@@ -301,7 +310,7 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
             }
             vis_bits = Some(vb);
         }
-        let views = ColViews(b.cols.cast::<CColView>());
+        let views = ColViews { slots: opt_slice(b.cols.cast(), width), rows: n };
         for (r, &raw_key) in tids.iter().enumerate() {
             if live.is_some_and(|l| ((l[r >> 6] >> (r & 63)) & 1) == 0) {
                 continue;
