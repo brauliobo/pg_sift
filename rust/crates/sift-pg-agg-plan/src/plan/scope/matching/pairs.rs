@@ -446,7 +446,7 @@ pub fn match_planned<'p>(pl: &mut ScopePlan<'p>, legs: &[CSiftScopeLeg; 2]) -> R
     let written = pl.root.rte(pid).and_then(|entry| entry.subquery());
     let Some(query) = pl.pairs_raw else { return Ok(None) };
     let (q, mut why) = match match_two_paths(query, legs, pl.once)? {
-        Ok(q) => (Some(q), ptr::null()),
+        Ok(q) => (Some(q), None),
         Err(why) => (None, why),
     };
     let rel0 = legs[0].rel;
@@ -458,19 +458,22 @@ pub fn match_planned<'p>(pl: &mut ScopePlan<'p>, legs: &[CSiftScopeLeg; 2]) -> R
     {
         let key =
             summary::scope_union_key_col(written.as_ptr().cast(), ptr::from_ref(legs).cast_mut().cast())? as i64 as i16;
-        why = ptr::null();
+        why = None;
         let quals = pl.root.parse().and_then(|q| q.jointree()).and_then(|jt| jt.quals());
         for c in quals.into_iter().flat_map(exprs::implicit_ands) {
             if planner::varnos(Some(pl.root), c)?.iter().eq([pid]) && key_clause(c, pid as i32, key)?.is_none() {
                 let dp = cat::deparse_planning(root.cast(), c.as_ptr().cast(), 1)?;
                 let txt = unsafe { guard::cstr_or_empty(dp.cast::<c_char>()) };
-                why = cstr_to_pg(&format!("the union of the two paths of the scope has another condition: {txt}"))?;
+                why = Some(format!("the union of the two paths of the scope has another condition: {txt}").into());
                 break;
             }
         }
     }
-    if pl.why.is_null() && reads_rel(pl.pairs_raw, rel0)? {
-        pl.why = why;
+    if pl.why.is_null()
+        && let Some(why) = why
+        && reads_rel(pl.pairs_raw, rel0)?
+    {
+        pl.why = cstr_to_pg(&why)?;
     }
     Ok(q)
 }

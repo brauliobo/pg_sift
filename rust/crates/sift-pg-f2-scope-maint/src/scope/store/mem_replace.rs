@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_f2s_mem_map(mem: *const CSiftF2Mem) -> *mut sift_pg_ba
 
 /// Replaces `sift_f2s_mem_transient` (`src/col/f2/scope/mem.c`).
 pub(crate) unsafe fn sift_f2s_mem_transient(mem: *const CSiftF2Mem) -> bool {
-    if mem.is_null() { false } else { unsafe { sift_keymap_transient_n((*mem).map) > 0 } }
+    if mem.is_null() { false } else { unsafe { sift_keymap_transient_n(&*(*mem).map) > 0 } }
 }
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_bytes_run as sift_rs_f2b_mem_bytes;
@@ -317,7 +317,7 @@ fn translate_transient_st(
             return Ok(true);
         }
         let map = (*mem).map;
-        let nt = sift_keymap_transient_n(map);
+        let nt = sift_keymap_transient_n(&*map);
         if nt == 0 {
             return Ok(true);
         }

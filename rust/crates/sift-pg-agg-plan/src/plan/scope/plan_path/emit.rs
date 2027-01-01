@@ -531,12 +531,12 @@ pub fn add_path_parts(
                     js
                 } else {
                     route_share_summary(
-                        PgRef::from_raw(part.store_node()),
+                        part.store_node(),
                         part.spec.relid,
                         is_tab,
                         part.spec.summary_oid,
                         part.spec.ord,
-                        PgRef::from_raw(raw::<_, PgNode>(part.key_expr).cast_const()),
+                        raw::<_, PgNode>(part.key_expr).cast_const(),
                         part.layout.member_col,
                         js,
                     )?

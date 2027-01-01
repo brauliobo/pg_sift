@@ -13,7 +13,6 @@ use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
     plan_topk_step,
 };
-use crate::plan::scope::refusals::sift_rs_scope_plan_topk_why;
 use core::ffi::{c_char, c_int};
 use core::{iter, ptr};
 use sift_abi::handles::SiftScopeOps;
@@ -22,7 +21,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_sys::pg::{Expr, IndexOptInfo};
-use sift_scope_plan::plan_core::is_int_oid;
+use sift_scope_plan::plan_core::{is_int_oid, topk_refusal_why};
 fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
     plan.open()?;
     let mut found = false;
@@ -41,7 +40,9 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, off
             }
         }
         match failed {
-            Some(step) if plan.why.is_null() => plan.why = sift_rs_scope_plan_topk_why(step),
+            Some(step) if plan.why.is_null() => {
+                plan.why = crate::plan::scope::pg_leaf::cstr_to_pg(topk_refusal_why(step))?
+            }
             Some(_) => {}
             None => found = semi_ok(plan)?,
         }

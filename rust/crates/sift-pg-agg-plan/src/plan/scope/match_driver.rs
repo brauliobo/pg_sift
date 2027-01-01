@@ -10,27 +10,21 @@ use crate::plan::scope::matching::pairs::{
     joined_by_member, match_covers, match_folded_semi_target, match_left_paths, match_pairs_table_oid, match_planned,
     match_refuse_flags, match_set_join_why,
 };
-use crate::plan::scope::matching::{Query, match_union};
+use crate::plan::scope::matching::{Query, Refusal, match_union};
 use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{bms_is_member, pg_alloc_typed, raw, rel_at, relids, strip_relabel};
+use crate::plan::scope::pg_leaf::{bms_is_member, cstr_to_pg, pg_alloc_typed, raw, rel_at, relids, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
-use crate::plan::scope::refusals::sift_rs_scope_match_why;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_scope_plan::match_core::{WHY_NOT_INNER_OR_SEMI, WHY_ONE_OF_TWO, WHY_VIEW_CHILD_SAMPLE};
 
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::match_core::{check_scope_matches_shape, classify_refuse_form};
-fn set_why(plan: &mut ScopePlan<'_>, why: impl FnOnce() -> Result<*const c_char, SiftError>) -> Result<(), SiftError> {
-    if plan.why.is_null() {
-        plan.why = why()?;
-    }
-    Ok(())
-}
 fn match_written_pairs(plan: &mut ScopePlan<'_>, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<(), SiftError> {
     let planned = if count == 2 { match_planned(plan, legs)? } else { None };
     plan.pairs_query = match planned {
@@ -43,12 +37,15 @@ fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Resu
     let (is_pairs, only_bad) = match_refuse_flags(plan, leg.rel)?;
     let written = plan.pairs_raw;
     let reads_leg = reads_rel(written, leg.rel)?;
-    match classify_refuse_form(written.is_some(), legs, is_pairs, only_bad, reads_leg) {
-        1 => set_why(plan, || Ok(sift_rs_scope_match_why(4))),
-        2 => set_why(plan, || Ok(sift_rs_scope_match_why(5))),
-        3 => set_why(plan, || Ok(summary::why_subselect()?.cast_const().cast())),
-        _ => Ok(()),
+    if plan.why.is_null() {
+        plan.why = match classify_refuse_form(written.is_some(), legs, is_pairs, only_bad, reads_leg) {
+            1 => cstr_to_pg(WHY_ONE_OF_TWO)?,
+            2 => cstr_to_pg(WHY_VIEW_CHILD_SAMPLE)?,
+            3 => summary::why_subselect()?.cast(),
+            _ => ptr::null(),
+        };
     }
+    Ok(())
 }
 /// The two ends of scope `ord` that `plan` has open, and how many it has.
 pub fn open_legs(plan: &ScopePlan<'_>, ord: c_int) -> Result<([CSiftScopeLeg; 2], i32), SiftError> {
@@ -96,7 +93,9 @@ pub fn scope_matches(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<bool, SiftE
     plan.once = once;
     if !shape_ok {
         if outer {
-            set_why(plan, || Ok(sift_rs_scope_match_why(6)))?;
+            if plan.why.is_null() {
+                plan.why = cstr_to_pg(WHY_NOT_INNER_OR_SEMI)?;
+            }
         } else {
             refuse_form(plan, &legs[0], count)?;
         }
@@ -209,29 +208,14 @@ pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, Sift
     }
     Ok(0)
 }
-pub(super) fn match_why_cstr(s: &'static str) -> *const c_char {
-    use sift_scope_plan::match_core::*;
-    match s {
-        x if x == WHY_COLUMNS => sift_rs_scope_match_why(0),
-        x if x == WHY_JOIN => sift_rs_scope_match_why(1),
-        x if x == WHY_NOT_PLAIN_ARM => sift_rs_scope_match_why(2),
-        x if x == WHY_ARM_KEY_TWICE => sift_rs_scope_match_why(3),
-        x if x == WHY_NOT_TWO_PATHS => c"the union is not the two paths of a scope: one select reads only the pairs relation, the other its joined relation and the relation that lists the member of each group".as_ptr(),
-        x if x == WHY_NOT_UNION_TWO => c"the sub-select is not a union of two selects".as_ptr(),
-        x if x == WHY_UNION_ALL_TWICE => c"a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION".as_ptr(),
-        x if x == WHY_ARM_NO_KEY => c"an arm of the union does not bind the scope key".as_ptr(),
-        x if x == WHY_ARMS_DIFF_KEYS => c"the arms of the union bind different keys".as_ptr(),
-        _ => c"the scope key is not bound by an equality or an IN list of constants or parameters".as_ptr(),
-    }
-}
 /// The pairs that both paths of a scope give when `query` is their union, or why it is not.
 pub fn match_two_paths<'p>(
     query: Query<'p>,
     legs: &[CSiftScopeLeg; 2],
     once: bool,
-) -> Result<Result<Query<'p>, *const c_char>, SiftError> {
+) -> Result<Result<Query<'p>, Option<Refusal>>, SiftError> {
     if query.set_operations().is_some() {
         return match_union(query, legs, once);
     }
-    Ok(match_left_paths(query, legs)?.ok_or(ptr::null()))
+    Ok(match_left_paths(query, legs)?.ok_or(None))
 }

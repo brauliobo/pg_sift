@@ -266,54 +266,34 @@ pub fn watched_snapshot() -> Result<*mut PgNode, SiftError> {
     operations::scope_catalog(&mut ap)?;
     Ok(ap.object.cast())
 }
-pub unsafe fn card_scope_rows(a: NodeOpt<'_>, key: NodeOpt<'_>, count: u32) -> f64 {
+pub unsafe fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
     let mut exact = false;
-    unsafe { sift_card_scope_rows(a.as_ptr().cast(), key.as_ptr().cast(), count, &raw mut exact) }
+    unsafe { sift_card_scope_rows(a.as_ptr().cast(), keys.as_ptr().cast(), keys.len() as u32, &mut exact) }
 }
-pub fn array_sort_keys(a: u64, b: u64, value0: *mut PgNode, value1: u64) -> Result<(u64, u64), SiftError> {
-    unsafe {
-        let mut out = [0u64; 4];
-
-        let ap = pg::array_info(b)?;
-        let arr = ap.array;
-        let nitems = ap.count as usize;
-        let da = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(arr)?)?;
-        let elems = da.values.cast::<u64>();
-        let nulls = da.nulls.cast::<bool>();
-        let ne = da.count as usize;
-        let mut ks = value0.cast::<i64>();
-        let mut cap = value1 as usize;
-        let mut n = 0usize;
-        let values = guard::opt_slice(elems, ne);
-        for (&d, &is_null) in values.iter().zip(guard::opt_slice(nulls, ne)) {
-            if !is_null {
-                if n == cap {
-                    cap = nitems.max(n + 1);
-                    let new_ks = pg::alloc((cap * 8) as u64)?.cast::<i64>();
-                    sift_pg_base::guard::copy_opt(value0.cast::<i64>(), new_ks, n);
-                    ks = new_ks;
-                }
-
-                let mut ka = crate::plan::host::operations::ApScopeCatalog::default();
-                let k_in = [d];
-                host_op!(ka, scope_catalog, u = [3, a], i = [5], p[2] = [k_in.as_ptr() as *mut PgNode])?;
-                guard::opt_slice_mut(ks, cap)[n] = ka.action as i64;
-                n += 1;
-            }
+pub fn array_sort_keys(elem: u64, datum: u64) -> Result<sift_host::StackVec<i64, 64>, SiftError> {
+    let array = pg::array_info(datum)?;
+    let data = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(array.array)?)?;
+    let n = data.count as usize;
+    let values = unsafe { guard::opt_slice(data.values.cast::<u64>(), n) };
+    let nulls = unsafe { guard::opt_slice(data.nulls.cast::<bool>(), n) };
+    let mut keys = sift_host::StackVec::with_capacity(n);
+    for (&value, &is_null) in values.iter().zip(nulls) {
+        if !is_null {
+            keys.push(integer_key(elem, value)? as i64);
         }
-        if !elems.is_null() {
-            pg::free(elems.cast())?;
-        }
-        if !nulls.is_null() {
-            pg::free(nulls.cast())?;
-        }
-        if arr != crate::pg::node_ptr(b) {
-            pg::free(arr)?;
-        }
-        out[0] = n as u64;
-        out[1] = (ks.cast::<c_void>()) as usize as u64;
-        Ok((out[0], out[1]))
     }
+    if !data.values.is_null() {
+        pg::free(data.values.cast())?;
+    }
+    if !data.nulls.is_null() {
+        pg::free(data.nulls.cast())?;
+    }
+    if array.array != crate::pg::node_ptr(datum) {
+        pg::free(array.array)?;
+    }
+    let unique = sift_abi::sorted::sort_dedup(&mut keys);
+    keys.truncate(unique);
+    Ok(keys)
 }
 pub fn spec_route_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
     let out = cat_ops::aggspec_route_fields(a)?;

@@ -247,8 +247,8 @@ fn arm_predicate_why(
     rel: u32,
     nn1: i16,
     nn2: i16,
-) -> Result<*const c_char, SiftError> {
-    let Some(diff) = difference(pred, rest, varno, nn1, nn2)? else { return Ok(ptr::null()) };
+) -> Result<Option<Refusal>, SiftError> {
+    let Some(diff) = difference(pred, rest, varno, nn1, nn2)? else { return Ok(None) };
     let rn_ptr = tail::relation_name(u64::from(rel))?;
     let rname = unsafe { guard::cstr_or_empty(rn_ptr.cast::<c_char>()) };
     let msg = match diff {
@@ -264,7 +264,7 @@ fn arm_predicate_why(
             )
         }
     };
-    Ok(cstr_to_pg(&msg)?)
+    Ok(Some(msg.into()))
 }
 struct UnionArm<'p> {
     query: Query<'p>,
@@ -294,20 +294,22 @@ impl<'p> UnionArm<'p> {
         Ok(arm)
     }
 }
-use crate::plan::scope::refusals::sift_rs_scope_match_why as why_cstr;
+use sift_scope_plan::match_core::{WHY_ARM_KEY_TWICE, WHY_COLUMNS, WHY_JOIN, WHY_NOT_PLAIN_ARM};
+use std::borrow::Cow;
+pub(super) type Refusal = Cow<'static, str>;
 fn first_path<'p>(
     a: Query<'p>,
     r: i32,
     quals: &[Expr<'p>],
     leg: &CSiftScopeLeg,
-) -> Result<Result<(u8, Cond<'p>), *const c_char>, SiftError> {
+) -> Result<Result<(u8, Cond<'p>), Refusal>, SiftError> {
     let role = roles_of(a, r, leg.member, r, leg.key);
     if role == 0 {
-        return Ok(Err(why_cstr(0)));
+        return Ok(Err(WHY_COLUMNS.into()));
     }
-    let Some(c) = split_conditions(quals, r, leg.key, leg.member)? else { return Ok(Err(why_cstr(3))) };
+    let Some(c) = split_conditions(quals, r, leg.key, leg.member)? else { return Ok(Err(WHY_ARM_KEY_TWICE.into())) };
     let why = arm_predicate_why(leg.predicates(), &c.rest, r, leg.rel, leg.member, 0)?;
-    Ok(if why.is_null() { Ok((role, c)) } else { Err(why) })
+    Ok(why.map_or(Ok((role, c)), Err))
 }
 
 fn second_path<'p>(
@@ -316,10 +318,10 @@ fn second_path<'p>(
     m: i32,
     quals: &[Expr<'p>],
     leg: &CSiftScopeLeg,
-) -> Result<Result<(u8, Option<Expr<'p>>), *const c_char>, SiftError> {
+) -> Result<Result<(u8, Option<Expr<'p>>), Refusal>, SiftError> {
     let role = roles_of(b, m, leg.via_member, g, leg.key);
     if role == 0 {
-        return Ok(Err(why_cstr(0)));
+        return Ok(Err(WHY_COLUMNS.into()));
     }
     let (mut on_group, mut on_via, mut joined) = (Vec::new(), Vec::new(), false);
     for &q in quals {
@@ -332,19 +334,19 @@ fn second_path<'p>(
         } else if only_relation(q, g)? {
             on_group.push(q)
         } else {
-            return Ok(Err(why_cstr(1)));
+            return Ok(Err(WHY_JOIN.into()));
         }
     }
     if !joined {
-        return Ok(Err(why_cstr(1)));
+        return Ok(Err(WHY_JOIN.into()));
     }
-    let Some(c) = split_conditions(&on_group, g, leg.key, 0)? else { return Ok(Err(why_cstr(3))) };
+    let Some(c) = split_conditions(&on_group, g, leg.key, 0)? else { return Ok(Err(WHY_ARM_KEY_TWICE.into())) };
     let why = arm_predicate_why(leg.predicates(), &c.rest, g, leg.rel, leg.member, 0)?;
-    if !why.is_null() {
+    if let Some(why) = why {
         return Ok(Err(why));
     }
     let why = arm_predicate_why(leg.via_predicates(), &on_via, m, leg.via_rel, leg.via_join, leg.via_member)?;
-    Ok(if why.is_null() { Ok((role, c.key)) } else { Err(why) })
+    Ok(why.map_or(Ok((role, c.key)), Err))
 }
 fn one_path<'p>(a: Query<'p>, c: &Cond<'p>, varno: i32, leg: &CSiftScopeLeg) -> Result<Query<'p>, SiftError> {
     let s = exprs::copy(a.node())?
@@ -365,13 +367,12 @@ pub(super) fn match_union<'p>(
     query: Query<'p>,
     legs: &[CSiftScopeLeg; 2],
     once: bool,
-) -> Result<Result<Query<'p>, *const c_char>, SiftError> {
-    use crate::plan::scope::match_driver::match_why_cstr;
+) -> Result<Result<Query<'p>, Option<Refusal>>, SiftError> {
     use sift_scope_plan::match_core::{
         WHY_NOT_UNION_TWO, check_union_arms_why, check_union_header_why, decide_union_arms,
     };
     let Some(op) = query.set_operations().and_then(PgRef::cast::<sys::SetOperationStmt>) else {
-        return Ok(Err(match_why_cstr(WHY_NOT_UNION_TWO)));
+        return Ok(Err(Some(WHY_NOT_UNION_TWO.into())));
     };
     let left = op.larg().and_then(PgRef::cast::<sys::RangeTblRef>);
     let right = op.rarg().and_then(PgRef::cast::<sys::RangeTblRef>);
@@ -387,10 +388,12 @@ pub(super) fn match_union<'p>(
         op.all(),
         once,
     ) {
-        return Ok(Err(match_why_cstr(why)));
+        return Ok(Err(Some(why.into())));
     }
     let subquery = |rt: Option<PgRef<'_, sys::RangeTblRef>>| range_entry_at(query, rt?.rtindex())?.subquery();
-    let (Some(left), Some(right)) = (subquery(left), subquery(right)) else { return Ok(Err(why_cstr(2))) };
+    let (Some(left), Some(right)) = (subquery(left), subquery(right)) else {
+        return Ok(Err(Some(WHY_NOT_PLAIN_ARM.into())));
+    };
     let mut a = UnionArm::read(left, legs)?;
     let mut b = UnionArm::read(right, legs)?;
     let decision = decide_union_arms(
@@ -402,29 +405,29 @@ pub(super) fn match_union<'p>(
         b.second.is_some(),
     );
     if !decision.ok {
-        return Ok(Err(decision.why.map_or(ptr::null(), match_why_cstr)));
+        return Ok(Err(decision.why.map(Cow::Borrowed)));
     }
     if decision.swapped {
         mem::swap(&mut a, &mut b)
     }
-    let (Some(r), Some(tree)) = (a.first, a.tree) else { return Ok(Err(why_cstr(2))) };
+    let (Some(r), Some(tree)) = (a.first, a.tree) else { return Ok(Err(Some(WHY_NOT_PLAIN_ARM.into()))) };
     let (ra, cond) = match first_path(a.query, r, &tree.quals, &legs[0])? {
         Ok(value) => value,
-        Err(why) => return Ok(Err(why)),
+        Err(why) => return Ok(Err(Some(why))),
     };
     let (rb, kb) = if decision.nested {
-        let Some(key) = arms::nested_arm(b.query, &legs[1])? else { return Ok(Err(why_cstr(2))) };
+        let Some(key) = arms::nested_arm(b.query, &legs[1])? else { return Ok(Err(Some(WHY_NOT_PLAIN_ARM.into()))) };
         (1, Some(key))
     } else {
-        let (Some((g, m)), Some(tree)) = (b.second, b.tree) else { return Ok(Err(why_cstr(2))) };
+        let (Some((g, m)), Some(tree)) = (b.second, b.tree) else { return Ok(Err(Some(WHY_NOT_PLAIN_ARM.into()))) };
         match second_path(b.query, g, m, &tree.quals, &legs[1])? {
             Ok(value) => value,
-            Err(why) => return Ok(Err(why)),
+            Err(why) => return Ok(Err(Some(why))),
         }
     };
     let same = cond.key.is_some() && kb.is_some() && exprs::equal(cond.key, kb)?;
     if let Some(why) = check_union_arms_why(ra, rb, cond.key.is_some(), kb.is_some(), same) {
-        return Ok(Err(match_why_cstr(why)));
+        return Ok(Err(Some(why.into())));
     }
     one_path(a.query, &cond, r, &legs[0]).map(Ok)
 }

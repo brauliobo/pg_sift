@@ -342,13 +342,13 @@ fn push_run(
                     PgRef::from_raw(snap.cast()),
                     &*st.gcx.cast(),
                 )?;
-                (*route_ptr).router = router.cast();
-                if !router.is_null() {
+                (*route_ptr).router = router.map_or(ptr::null(), |r| r.as_ptr().cast());
+                if let Some(router) = router {
                     let (kept_p, total_p) =
                         ((&raw mut (*route_ptr).kept).cast::<c_void>(), (&raw mut (*route_ptr).total).cast::<c_void>());
                     join_host::complex::tail::dimension_cache_scope(
                         st.ops,
-                        router.cast_mut().cast(),
+                        router.as_ptr().cast(),
                         kept_p.cast(),
                         total_p.cast(),
                     )?;

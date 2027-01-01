@@ -264,10 +264,8 @@ fn why_select(
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        let unread_p = scope_unread(statement)?;
-        if !unread_p.is_null() {
-            let unread = unsafe { cstr_opt(unread_p) };
-            report_arm("scope", AGG_REFUSE_SCOPE, unread, false, 0.0, -1.0, None, None)?;
+        if let Some(unread) = scope_unread(statement)? {
+            report_arm("scope", AGG_REFUSE_SCOPE, Some(&unread), false, 0.0, -1.0, None, None)?;
         } else if scope_planned(statement)? {
             report_arm("scope", AGG_REFUSE_NONE, None, true, 0.0, -1.0, None, None)?;
         }

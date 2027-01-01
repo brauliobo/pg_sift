@@ -1,6 +1,6 @@
 use crate::plan::bridge::support::host_free_ptr;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use core::ptr;
 pub use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 struct SharedRouteEntry {
@@ -72,22 +72,18 @@ pub fn scope_route_cache_clear_cx(cx: usize) {
         routes.borrow_mut().retain(|e| e.cx != cx);
     });
 }
-pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool {
-    unsafe {
-        if head.as_ref().is_none_or(|r| !r.keys.is_null()) {
-            return false;
-        }
-        let mut cur = head;
-        while let Some(route) = cur.as_mut() {
-            route.router = ptr::null();
-            route.active_summary_oid = 0;
-            route.active_ord = 0;
-            route.kept = 0;
-            route.total = 0;
-            cur = route.next;
-        }
-        true
+pub unsafe fn scope_route_clear_star_list(head: Option<&mut CSiftAggScopeRoute>) -> bool {
+    let Some(head) = head.filter(|r| r.keys.is_null()) else { return false };
+    let mut current = Some(head);
+    while let Some(route) = current {
+        route.router = ptr::null();
+        route.active_summary_oid = 0;
+        route.active_ord = 0;
+        route.kept = 0;
+        route.total = 0;
+        current = unsafe { route.next.as_mut() };
     }
+    true
 }
 pub fn scope_route_placed_msg(is_array_sublink: bool) -> &'static CStr {
     if is_array_sublink {
@@ -96,14 +92,19 @@ pub fn scope_route_placed_msg(is_array_sublink: bool) -> &'static CStr {
         c"a sub-select over the scope relation is a plan of its own (NOT IN, OR, a scalar sub-select, a MATERIALIZED CTE, the select list): only a join, IN or EXISTS that PostgreSQL pulls up into the join is read from the units"
     }
 }
-pub fn scope_route_unread_msg(agg_scope: bool, enable_agg: bool, has_scan: bool, has_rls: bool) -> *const c_char {
+pub fn scope_route_unread_msg(
+    agg_scope: bool,
+    enable_agg: bool,
+    has_scan: bool,
+    has_rls: bool,
+) -> Option<&'static str> {
     if !agg_scope {
-        c"sift.agg_scope is off".as_ptr()
+        Some("sift.agg_scope is off")
     } else if !enable_agg {
-        c"sift.enable_agg is off".as_ptr()
+        Some("sift.enable_agg is off")
     } else if !has_scan && has_rls {
-        c"no SiftAgg scan is planned: row-level security is enabled on a relation of the statement".as_ptr()
+        Some("no SiftAgg scan is planned: row-level security is enabled on a relation of the statement")
     } else {
-        ptr::null()
+        None
     }
 }

@@ -220,11 +220,8 @@ pub unsafe extern "C" fn sift_keymap_forget(m: *mut CSiftKeyMap) {
         km.extra = ptr::null_mut();
     }
 }
-pub unsafe fn sift_keymap_transient_n(m: *const CSiftKeyMap) -> u32 {
-    unsafe {
-        let ex = (*m).extra;
-        if ex.is_null() { 0 } else { (*ex).n }
-    }
+pub unsafe fn sift_keymap_transient_n(m: &CSiftKeyMap) -> u32 {
+    unsafe { m.extra.as_ref() }.map_or(0, |dict| dict.n)
 }
 pub unsafe extern "C" fn sift_keymap_collation(m: *const CSiftKeyMap) -> u32 {
     unsafe { (*m).collation }

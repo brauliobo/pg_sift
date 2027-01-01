@@ -304,7 +304,7 @@ unsafe fn object_pairs_in_rdr(
             let live_has_probe = !(*pm_live).probe.is_null();
             let skip_cache = (live_has_probe && (pr || p.keys.is_empty()))
                 || sift_f2s_mem_transient(sc.mem.cast())
-                || (!p.km.is_null() && sift_keymap_transient_n(p.km) > 0);
+                || (!p.km.is_null() && sift_keymap_transient_n(&*p.km) > 0);
             if !skip_cache {
                 let mut ach = ptr::null_mut();
                 let mut unk = if ex { ptr::null() } else { p.changed };

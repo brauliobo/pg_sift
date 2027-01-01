@@ -45,7 +45,6 @@ pub mod pg_leaf;
 pub mod plan_driver;
 #[cfg(feature = "host-pg")]
 pub mod plan_path;
-pub mod refusals;
 #[cfg(feature = "host-pg")]
 pub mod route_cache;
 #[cfg(feature = "host-pg")]
