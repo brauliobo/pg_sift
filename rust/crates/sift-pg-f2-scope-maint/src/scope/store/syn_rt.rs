@@ -55,6 +55,7 @@ pub(crate) struct CSiftF2ScopeLayout {
     pub meas_col: [i32; 128],
     pub meas_path: [i32; 128],
     pub meas_key: [[u8; 64]; 128],
+    pub entity_month_pages: u32,
     pub float_meas: CSiftMeasMask,
     pub bin_meas: CSiftMeasMask,
     pub complete_map_meas: CSiftMeasMask,

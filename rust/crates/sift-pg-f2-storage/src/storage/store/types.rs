@@ -8,6 +8,7 @@ use core::sync::atomic::AtomicU32;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::handles::{FormDataPgAttribute, SiftColSchema, SiftF2Store, SiftPartTailView, SiftPartitionEntry};
+use sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey;
 use sift_host::SiftError;
 use sift_pg_sys::pg::ScanKeyData;
 pub(crate) const PG_RELKIND_INDEX: u64 = b'i' as u64;
@@ -62,9 +63,7 @@ pub(crate) const JOIN_INNER_EQUI: u8 = sift_pg_base::abi::consts::SAGG_J_INNER_E
 pub const JOIN_SEMI_EQUI: u8 = sift_pg_base::abi::consts_shared::SAGG_J_SEMI_EQUI as u8;
 pub use crate::f2::consts::SAGG_J_RANGE_SMALL;
 pub(crate) const SOURCE_ATTRIBUTE: u8 = sift_pg_base::abi::consts::SAGG_SRC_ATTR as u8;
-pub use sift_f2_wire::store_abi_types::{
-    CQualInfo, CSiftF2Packer, CSiftScopePlanSynopsisKey, CSpecColInfo, CStoreAttrPackInfo, SOURCE_ELEMENT,
-};
+pub use sift_f2_wire::store_abi_types::{CQualInfo, CSiftF2Packer, CSpecColInfo, CStoreAttrPackInfo, SOURCE_ELEMENT};
 pub(crate) const JPATH_MASK_WORDS: usize = 8;
 pub(crate) const JPATH_MAX_LEAF: usize = JPATH_MASK_WORDS * 64;
 pub(crate) const JPATH_CACHE_SLOTS: usize = 64;
@@ -159,20 +158,31 @@ const _: () = assert!(size_of::<CScopeMemberArrays>() == 24);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopePlanSynopsis {
-    pub _pad0: [u8; 8],
+    pub _pad0a: [u8; 6],
+    pub ntop_keys: u16,
     pub flags: u32,
     pub _pad1: [u8; 36],
     pub derived_state: u8,
     pub _pad1b: [u8; 31],
     pub summary_gen: u64,
-    pub _pad2: [u8; 16],
+    pub covered_base_rows: u64,
+    pub _pad2: [u8; 8],
     pub total_granules: u64,
     pub _pad3: [u8; 8],
     pub median_key_rows: u64,
-    pub _rest: [u8; 1904],
+    pub _rest: [u8; 368],
+    pub top_keys: [SiftScopePlanSynopsisKey; 64],
+}
+impl CSiftScopePlanSynopsis {
+    pub fn mean_top_members(&self) -> u64 {
+        let top = &self.top_keys[..usize::from(self.ntop_keys).min(self.top_keys.len())];
+        top.iter().map(|k| u64::from(k.member_count)).sum::<u64>().div_ceil(top.len().max(1) as u64)
+    }
 }
 sift_pg_base::from_zeros!(CSiftScopePlanSynopsis);
 const _: () = assert!(size_of::<CSiftScopePlanSynopsis>() == 2032);
+const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, ntop_keys) == 6);
+const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, top_keys) == 496);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, flags) == 8);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, derived_state) == 48);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, summary_gen) == 80);

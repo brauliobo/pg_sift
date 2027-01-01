@@ -80,6 +80,7 @@ from_zeros!(
     sift_f2_manifest::wire::SiftColMetaPageData,
     sift_f2_preagg::PreaggCubeDesc,
     sift_f2_wire::cost_est::NativeOrderCol,
+    sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey,
 );
 from_zeros!(sift_abi::ffi::CItemPointerData);
 from_zeros!(sift_abi::ffi::CSiftGranuleDesc);

@@ -1,0 +1,12 @@
+\set ECHO none
+short|Sift Aggregate
+mixed|Sift Aggregate|t
+whole|Sift Scope Summary|Stored summary|1
+scalar leg|Sift Scope Summary
+filtered leaf|Sift Aggregate
+filtered whole|Sift Aggregate
+fact dimension|Sift Aggregate
+subplan dimension|Sift Aggregate
+unfiltered cut months|Sift Aggregate
+unfiltered mixed months|Sift Aggregate
+unfiltered whole months|Sift Aggregate

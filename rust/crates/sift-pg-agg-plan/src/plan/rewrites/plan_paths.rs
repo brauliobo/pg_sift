@@ -124,6 +124,7 @@ pub fn add_join_path_impl(
         let out_rel = output.as_ptr();
         let parse = super::node_ptr(planner.parse());
         let tuples = base.tuples();
+        let base_rows = base.rows();
         let has_element = inputs.element.is_some();
         let has_text = inputs.has_text;
         let input_rows = if ap.seed().is_some_and(|seed| seed.elem.semi) {
@@ -243,23 +244,19 @@ pub fn add_join_path_impl(
         };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
-        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(PgRef::from_raw(out_rel.cast()), cp_tot)?
-            || arms_noted
-        {
-            agg_rows = pg_try_call(|| {
-                sift_agg_price_preagg(
-                    root.cast(),
-                    rel.cast(),
-                    ap.relid,
-                    (&raw mut ap.spec).cast(),
-                    scan.cast(),
-                    groups,
-                    agg_rows,
-                    cp.cast(),
-                    (&raw mut preagg_scale).cast(),
-                )
-            })?;
-        }
+        agg_rows = pg_try_call(|| {
+            sift_agg_price_preagg(
+                root.cast(),
+                rel.cast(),
+                ap.relid,
+                (&raw mut ap.spec).cast(),
+                scan.cast(),
+                groups,
+                agg_rows,
+                cp.cast(),
+                (&raw mut preagg_scale).cast(),
+            )
+        })?;
         extra_total = scale_preagg_extra_total(
             ap.spec.derived_preagg != 0,
             has_element,
@@ -267,6 +264,18 @@ pub fn add_join_path_impl(
             extra_total,
             preagg_scale,
         );
+        if has_element
+            && ap.spec.derived_preagg != 0
+            && let Some(route) = ap.spec.route.cast::<crate::plan::scope::route_cache::CSiftAggScopeRoute>().as_ref()
+            && route.share > 0.0
+        {
+            let fanout = crate::plan::unnest::plan_cost::elems_per_row(ap)?;
+            if fanout > 0.0 {
+                let cells = base_rows * route.share * fanout;
+                extra_total +=
+                    cells * ap.spec.keys.count().max(1) as f64 * crate::plan::bridge::support::cpu_operator_cost();
+            }
+        }
         let cp1 = nodes::path_cost(PgRef::from_raw(cp.cast()));
         let force = snapshot::planner_settings().flags & 2 != 0;
         if has_element && !force && crate::plan::unnest::plan_cost::unnest_native_wins_impl(ap, f64::from_bits(cp1[1]))?

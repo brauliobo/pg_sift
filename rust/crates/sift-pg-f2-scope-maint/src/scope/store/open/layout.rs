@@ -467,6 +467,7 @@ impl LayoutReader<'_> {
             let dims = &mut self.stored.dims;
             sift_f2s_dims_layout(self.store.cast(), raw, ptr::from_mut(dims).cast());
             dims.has_entity_month = flags & SIFT_SMETA_ENTITY_MONTH != 0 && meta.entity_month.len() > 0;
+            dims.entity_month_pages = meta.entity_month.len().div_ceil(sift_abi::pg::BLCKSZ as u64) as u32;
             dims.has_em_day_masks = dims.has_entity_month && flags & SIFT_SMETA_EM_DAY_MASKS != 0;
             dims.has_dsets = flags & SIFT_SMETA_DSETS != 0;
             sift_f2s_list_cube_layout(raw, ptr::from_mut(dims).cast());
@@ -511,6 +512,7 @@ impl LayoutReader<'_> {
             member_col: attno(sc.member_leaf),
             time_col: if sc.time_leaf >= 0 { attno(sc.time_leaf) } else { 0 },
             has_entity_month: s.dims.has_entity_month,
+            entity_month_pages: s.dims.entity_month_pages,
             has_em_day_masks: s.dims.has_em_day_masks,
             has_dsets: s.dims.has_dsets,
             nmeas: sc.shape.nmeas.into(),

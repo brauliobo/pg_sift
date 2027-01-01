@@ -55,7 +55,7 @@ unsafe fn lengths_leaf(p: &CAggPlan) -> Result<c_int, SiftError> {
         }
     }
 }
-unsafe fn elems_per_row(p: &CAggPlan) -> Result<f64, SiftError> {
+pub(crate) unsafe fn elems_per_row(p: &CAggPlan) -> Result<f64, SiftError> {
     unsafe {
         let v = rel_card_view(p.relid, p.is_table)?;
         let gl = lengths_leaf(p)?;

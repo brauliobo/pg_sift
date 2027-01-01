@@ -3,7 +3,7 @@ use crate::plan::consts::OID_DATE;
 use crate::plan::host::client::{node_tags, read};
 use sift_abi::PgNode;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_scope_plan::window::{WindowBoundItem, windows_partial_month_count, windows_whole_units};
+use sift_scope_plan::window::{WindowBoundItem, month_reads, windows_whole_units};
 
 struct WindowBounds {
     periods: usize,
@@ -53,20 +53,12 @@ unsafe fn collect_window_bounds(plan: &ScopePlan<'_>) -> WindowBounds {
     bounds
 }
 
-pub(crate) unsafe fn sift_agg_scope_partial_month_periods(plan: &ScopePlan<'_>) -> i32 {
+pub(crate) unsafe fn scope_month_reads(plan: &ScopePlan<'_>) -> sift_scope_plan::window::MonthReads {
     if !plan.spec.ranged {
-        return 0;
+        return Default::default();
     }
     let bounds = unsafe { collect_window_bounds(plan) };
-    windows_partial_month_count(
-        true,
-        bounds.periods,
-        bounds.nlo,
-        bounds.nhi,
-        plan.spec.time_type,
-        &bounds.lo,
-        &bounds.hi,
-    ) as i32
+    month_reads(true, bounds.periods, bounds.nlo, bounds.nhi, plan.spec.time_type, &bounds.lo, &bounds.hi)
 }
 
 pub unsafe fn sift_agg_scope_windows_whole_units(plan: &ScopePlan<'_>) -> bool {

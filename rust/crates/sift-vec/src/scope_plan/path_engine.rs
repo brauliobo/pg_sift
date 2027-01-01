@@ -7,7 +7,6 @@ pub(crate) const SCOPE_OPEN_PART_OPS: f64 = 7_000.0;
 pub(crate) const SCOPE_OPEN_F2_PART_OPS: f64 = 1_000.0;
 pub(crate) const SCOPE_PAGE_OPS: f64 = 200.0;
 pub(crate) const SCOPE_PART_META_PAGES: f64 = 1.0;
-pub(crate) const SCOPE_DIST_DAY_MAX_CANDS: f64 = 512.0;
 pub(crate) const SCOPE_DIST_DAY_PAGES_PER_ENT: f64 = 3.5;
 pub(crate) const SCOPE_DIST_DAY_CPU_OPS_PER_ENT: f64 = 1_000.0;
 
@@ -116,6 +115,16 @@ pub struct ReadPriceIn {
     pub want_dist_days: bool,
     pub dist_day_members: f64,
     pub dist_day_periods: i32,
+    pub map_slots: i32,
+    pub mask_granules: u64,
+    pub slice_rows: u64,
+    pub mask_measures: i32,
+    pub bin_measures: u32,
+    pub shared_day_mask: bool,
+    pub monthly_groups: bool,
+    pub dimension_bins: f64,
+    pub section_pages: f64,
+    pub whole_months: i32,
 }
 
 /// Pure safe-Rust summary read costing matching `sift_agg_scope_read_price`.
@@ -124,15 +133,42 @@ pub fn read_price_compute(i: ReadPriceIn) -> (f64, f64) {
     let read_pages = i.sum_pages.min((i.nkeys / 32.0).ceil().max(2.0) * f64::from(i.nperiods.max(1)));
     let startup = i.parts * (i.cpu_tuple_cost + page);
     let mut total = startup + read_pages * page;
-    if i.want_dist_days {
-        // Partial-month COUNT(DISTINCT member) runs `range_fill_dsets`, probing
-        // `entity_month` day-presence per candidate member (capped at 512).
-        let cands = i.dist_day_members.clamp(1.0, SCOPE_DIST_DAY_MAX_CANDS);
+    let slots = f64::from(i.map_slots.max(1));
+    let members = i.dist_day_members.max(1.0);
+    let cands = members * slots;
+    if i.mask_granules > 0 {
+        // In member order a new run starts at each member or granule boundary.
+        let runs = members + i.mask_granules as f64 - 1.0;
+        // The merge reads the stored record even for a scalar projection.
+        // Each measure adds a non-null count and sum, each bucketed measure five counters.
+        let fields = 2.0 * f64::from(i.mask_measures.max(0)) + 5.0 * f64::from(i.bin_measures);
+        total += runs * fields.max(slots) * i.dimension_bins.max(1.0) * i.cpu_operator_cost;
+    }
+    if i.slice_rows > 0 {
+        // Distinct counts grouped by dimension rebuild each cut month from the key's fact granules.
+        let edges = f64::from(i.dist_day_periods);
+        total += edges * (i.slice_rows as f64 * i.cpu_operator_cost + i.mask_granules as f64 * page);
+    } else if i.want_dist_days {
         let periods = f64::from(if i.dist_day_periods > 0 { i.dist_day_periods } else { i.nperiods.max(1) });
-        let probe_pages = (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
-        let probe_page_cost = page.max(i.random_page_cost * 0.25);
-        let probe_cpu = cands * SCOPE_DIST_DAY_CPU_OPS_PER_ENT * i.cpu_operator_cost * periods;
-        total += probe_pages * probe_page_cost + probe_cpu;
+        let probes = if i.shared_day_mask { members } else { cands };
+        let probe_pages = (probes * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
+        if i.shared_day_mask && i.section_pages > 0.0 {
+            let pages = probe_pages.min(i.section_pages);
+            let lookups = pages / SCOPE_DIST_DAY_PAGES_PER_ENT;
+            total += pages * page + (lookups * SCOPE_DIST_DAY_CPU_OPS_PER_ENT + probes * periods) * i.cpu_operator_cost;
+        } else {
+            let probe_page_cost = page.max(i.random_page_cost * 0.25);
+            let probe_cpu = probes * SCOPE_DIST_DAY_CPU_OPS_PER_ENT * i.cpu_operator_cost * periods;
+            let decoded = i.section_pages.min(probe_pages);
+            total += probe_pages * probe_page_cost + probe_cpu + decoded * SCOPE_PAGE_OPS * i.cpu_operator_cost;
+        }
+    }
+    if i.section_pages > 0.0 {
+        let rollups = f64::from(i.whole_months) * cands;
+        total += rollups * i.cpu_operator_cost;
+        if i.monthly_groups {
+            total += rollups * i.dimension_bins.max(1.0) * i.cpu_operator_cost;
+        }
     }
     if i.has_key_state {
         if (!i.published && i.dirty_members == 0) || i.dirty_members < 0 {
