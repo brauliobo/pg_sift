@@ -152,6 +152,7 @@ TESTING_REGRESS += col/f2/f25_col_lineage_digest
 TESTING_REGRESS += col/f2/f25_derived_epoch_tree
 TESTING_REGRESS += col/f2/f25_derived_epoch_tree_multipart
 TESTING_REGRESS += col/f2/f25_derived_v4_status_health
+TESTING_REGRESS += col/f2/f25_derived_v4_validation_stride
 TESTING_REGRESS += col/f2/f25_pag2_sparse_seek
 TESTING_REGRESS += col/f2/f25_plan_synopses
 TESTING_REGRESS += col/f2/f25_scope_opt_split

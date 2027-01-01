@@ -11,16 +11,14 @@ use sift_f2_wire::epoch_wire::{
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
 
-use crate::dir_codec::{check_dir_record, check_v3_branch};
+use crate::dir_codec::check_dir_record;
 use crate::epoch_tree::inline_epoch_bytes;
 use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER};
 use crate::v4::Lz4Codec;
 use crate::v4::V4LeafReadMode;
 use crate::v4::decode_v4_leaf;
 
-use super::dir_read::{
-    DecodedDirRoot, check_non_root_magic, decode_branch_entries_stride, decode_root_header, parse_dir_page_prefix,
-};
+use super::dir_read::{DecodedDirRoot, check_non_root_magic, decode_branch, decode_root_header, parse_dir_page_prefix};
 use super::epochs::{read_epoch_chain_io, read_epoch_tree_io};
 use super::{DerivedPageHost, corrupt_blk};
 
@@ -163,10 +161,8 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
 
     if level > 0 {
         let (v3_branches, v2_branches) = if eff_v3 {
-            let (bents, _) = decode_branch_entries_stride(entries, n, v4_leaf_hash);
             host.note_v3_check_branch();
-            check_v3_branch(&bents, is_root, nrecords as i32)
-                .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;
+            let (bents, _) = decode_branch(blk, entries, n, v4_leaf_hash, is_root, nrecords)?;
             (bents, Vec::new())
         } else {
             let mut b2 = Vec::with_capacity(n);

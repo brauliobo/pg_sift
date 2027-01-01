@@ -118,8 +118,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
     validate_only: bool,
-    root_branches: *const DerivedBranchEntry,
-    nroot_branches: c_int,
     generation: u64,
     below: u32,
     allow_lz4: bool,
@@ -141,7 +139,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
                 blocks,
                 root_blk: p.root_blk,
                 validate_only,
-                root_branches: opt_slice(root_branches, nroot_branches.max(0) as usize),
                 old_epoch_tree: has_epoch_tree.then(|| OldEpochTree {
                     epochs: &p.epochs,
                     leaf_ends: &p.epoch_leaf_ends,

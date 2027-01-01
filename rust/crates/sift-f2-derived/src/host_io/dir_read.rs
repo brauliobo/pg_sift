@@ -110,27 +110,33 @@ fn decode_raw_root_v3(b: &[u8]) -> Result<RawRootV3, SiftError> {
     })
 }
 
-pub(super) fn decode_branch_entries_stride(
+pub(super) fn decode_branch(
+    blk: u32,
     raw: &[u8],
     n: usize,
     has_leaf_hash: bool,
-) -> (Vec<DerivedBranchEntry>, Vec<u64>) {
-    let stride = if has_leaf_hash { V4_BRANCH_ENTRY_V2_BYTES } else { 24 };
+    is_root: bool,
+    nrecords: usize,
+) -> Result<(Vec<DerivedBranchEntry>, Vec<u64>), SiftError> {
+    let stride = if has_leaf_hash { V4_BRANCH_ENTRY_V2_BYTES } else { DerivedBranchEntry::WIRE_SIZE };
+    if raw.len() != n * stride {
+        return Err(corrupt_blk(blk, "derived directory branch size"));
+    }
     let mut out = Vec::with_capacity(n);
     let mut hashes = if has_leaf_hash { Vec::with_capacity(n) } else { Vec::new() };
-    for i in 0..n {
-        let b = &raw[i * stride..(i + 1) * stride];
-        out.push(DerivedBranchEntry {
-            max_src_gen: u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8])),
-            max_subkey: u64::from_le_bytes(b[8..16].try_into().unwrap_or([0; 8])),
-            child_blk: u32::from_le_bytes(b[16..20].try_into().unwrap_or([0; 4])),
-            subtree_records: u32::from_le_bytes(b[20..24].try_into().unwrap_or([0; 4])),
-        });
+    for entry in raw.chunks_exact(stride) {
+        let (sep, hash) = entry.split_at(DerivedBranchEntry::WIRE_SIZE);
+        out.push(DerivedBranchEntry::decode(sep)?);
         if has_leaf_hash {
-            hashes.push(u64::from_le_bytes(b[24..32].try_into().unwrap_or([0; 8])));
+            let Ok(bytes) = <[u8; 8]>::try_from(hash) else {
+                return Err(corrupt_blk(blk, "derived directory branch size"));
+            };
+            hashes.push(u64::from_le_bytes(bytes));
         }
     }
-    (out, hashes)
+    check_v3_branch(&out, is_root, nrecords as i32)
+        .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;
+    Ok((out, hashes))
 }
 
 pub(super) fn decode_root_header(
@@ -459,10 +465,9 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
 
         let entries = &payload[DIR_HEADER + extra..DIR_HEADER + extra + bytes];
         if level > 0 && self.root.v3 {
-            let (bents, hashes) = decode_branch_entries_stride(entries, n, self.root.v4_has_leaf_hash());
             self.host.note_v3_check_branch();
-            check_v3_branch(&bents, is_root, self.nrecords_expected as i32)
-                .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;
+            let (_, hashes) =
+                decode_branch(blk, entries, n, self.root.v4_has_leaf_hash(), is_root, self.nrecords_expected)?;
             if level == 1 && !self.header_only && self.root.v4_has_leaf_hash() {
                 let base = at * self.root.fan;
                 self.leaf_hashes[base..base + n].copy_from_slice(&hashes);

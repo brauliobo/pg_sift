@@ -158,7 +158,6 @@ fn old_v4_dir<'a>(nrecords: usize, r: &'a DirReadOut, root_blk: u32) -> OldV4Dir
         blocks: &r.blocks,
         root_blk,
         validate_only: false,
-        root_branches: &[],
         old_epoch_tree: None,
     }
 }
@@ -807,4 +806,43 @@ fn v4_leaf_hash_50k_cow_vs_legacy_bench() {
     let (r_v2, out_v2) = read_v4_all(&mut host_v2, &lz4, w_v2.root_blk, 401, N);
     assert_eq!(r_v2.root.v4_flags, V4_FLAG_LEAF_HASH);
     assert_eq!(out_v2, new_recs);
+}
+
+#[test]
+fn v4_validation_preserves_root_separators() {
+    for (legacy, count, levels) in [(false, 4000, 2), (true, 4000, 2), (false, 80000, 3)] {
+        let records: Vec<_> = (0..count).map(|i| make_compact_raw_rec(i + 1, 1_000 + i, 0, 1)).collect();
+        let meta = default_v4_meta(records.len());
+        let mut host = MemPageHost::default();
+        let lz4 = CountingLz4::default();
+        let mut stream = VecStream { items: records.clone(), pos: 0 };
+        let original = write_v4_dir_stream_io(&mut host, &mut stream, &lz4, &meta, 300, false).unwrap();
+        let root = original.root_blk;
+        if legacy {
+            downgrade_v4_root_to_v0_flags(&mut host, root, 300);
+        }
+        let (directory, _) = read_v4_all(&mut host, &lz4, root, 300, records.len());
+        assert_eq!(directory.root.levels, levels, "leaves={}", directory.leaf_ends.len());
+        assert!(directory.root.count[levels - 2] >= 3);
+        let offset = DIR_HEADER + DerivedRootV4::WIRE_SIZE;
+        let page = PageReader::open(&host.pages[&root]).unwrap();
+        let before = page.payload()[offset..].to_vec();
+        let mut old = old_v4_dir(records.len(), &directory, root);
+        old.validate_only = true;
+        let rewritten = write_v4_dir_io(
+            &mut host,
+            &mut VecReader(records.clone()),
+            None::<&mut VecReader>,
+            &lz4,
+            &meta,
+            Some(old),
+            301,
+            INVALID_BLOCK_NUMBER,
+            false,
+        )
+        .unwrap();
+        let after = PageReader::open(&host.pages[&rewritten.root_blk]).unwrap();
+        assert!(before == after.payload()[offset..], "changed root separators for legacy={legacy}");
+        assert_eq!(read_v4_all(&mut host, &lz4, rewritten.root_blk, 301, records.len()).1, records);
+    }
 }

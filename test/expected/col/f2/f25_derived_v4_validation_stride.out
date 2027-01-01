@@ -1,0 +1,9 @@
+\set ECHO none
+built|t|t|t|1366
+maintain|t|done
+after|t|t|t|1366
+check|t
+rows|21855
+revalidate|t|done
+after_revalidate|t|t|t
+check_revalidate|t
