@@ -9,7 +9,6 @@ pub use sift_plan_ir::cte_leaf_consts::*;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::c_char;
-use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
@@ -60,13 +59,6 @@ pub fn cstr_eq_str(a: Option<PgRef<'_, c_char>>, b: &str) -> bool {
 }
 fn name_bytes(p: Option<PgRef<'_, c_char>>) -> &[u8] {
     p.map_or(&[], |r| unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) })
-}
-
-/// Reads a nullable C string address into a stack-backed `SmallStr` (zero heap alloc for PG names).
-#[inline]
-pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
-    // SAFETY: `p` is 0 or a live NUL-terminated PG string pointer.
-    small_cstr_ref(unsafe { PgRef::from_raw(crate::pg::u64_const::<c_char>(p)) })
 }
 
 /// Reads a nullable C string handle into a stack-backed `SmallStr` (zero heap alloc for PG names).
@@ -215,9 +207,6 @@ pub fn join_origins_new<'pg>() -> Result<NodeOpt<'pg>, SiftError> {
 }
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::append(l, v)
-}
-pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
-    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, crate::pg::node_ptr(elem)))
 }
 pub fn p_i32s_to_bms<'pg>(xs: &[i32]) -> Result<NodeOpt<'pg>, SiftError> {
     xs.iter().try_fold(None, |bms, &x| crate::plan::host::cte::expressions::bitmap_add(bms, x as u64))

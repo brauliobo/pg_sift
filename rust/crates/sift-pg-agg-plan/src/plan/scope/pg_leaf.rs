@@ -145,10 +145,6 @@ impl ScopeHost for PgOnlyHost {
         Ok([0; 4])
     }
 }
-#[inline]
-pub const fn pg_only_host() -> PgOnlyHost {
-    PgOnlyHost
-}
 /// The address of an object that a plan may not have.
 pub fn raw<T, U>(object: Option<PgRef<'_, T>>) -> *mut U {
     object.map_or(ptr::null_mut(), |object| object.as_ptr().cast())

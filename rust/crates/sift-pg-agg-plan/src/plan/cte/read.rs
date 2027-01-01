@@ -15,14 +15,13 @@ use crate::plan::cte::leaf::{
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, snapshot};
-use crate::plan::join::pg::u64_p;
 use core::cell::RefCell;
 
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 
 use crate::plan::bridge::pg_ast::pg_list_from;
-use crate::plan::cte::leaf::child;
+use crate::plan::cte::leaf::{child, node_list};
 use sift_host::SiftError;
 use sift_plan_ir::cte::barrier_driver::{run_mat_barrier_props, run_query_mat_barrier};
 use sift_plan_ir::cte::body_driver::{
@@ -91,7 +90,8 @@ fn independent_agg_branch_rs(
     flags: u8,
     full_join_leaves: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let sub = if cte.is_some() { fd_ptr(cte.node(), FD_CTE_QUERY) } else { fd_ptr(rte.node(), FD_RTE_SUBQUERY) };
+    let subquery = if cte.is_some() { child(cte, FD_CTE_QUERY) } else { child(rte, FD_RTE_SUBQUERY) };
+    let sub = subquery.node();
     let jt = fd_ptr(q.node(), FD_Q_JOINTREE);
     if (flags & 3) != 3
         || fd_get(rte.node(), FD_RTE_LATERAL) != 0
@@ -131,7 +131,8 @@ fn independent_agg_branch_rs(
     if fd_get(sub, FD_Q_HAS_AGGS) != 0 || !fd_ptr(sub, FD_Q_GCLAUSE).is_null() {
         return Ok(true);
     }
-    let sjt = fd_ptr(sub, FD_Q_JOINTREE);
+    let join_tree = child(subquery, FD_Q_JOINTREE);
+    let sjt = join_tree.node();
     if sjt.is_null()
         || !fd_ptr(sjt, FD_FROM_QUALS).is_null()
         || !fd_ptr(sub, FD_Q_HAVING).is_null()
@@ -139,17 +140,17 @@ fn independent_agg_branch_rs(
     {
         return Ok(false);
     }
-    let sj = p_list_nth(fd_ptr(sjt, FD_FROM_LIST), 0);
+    let first = node_list(child(join_tree, FD_FROM_LIST)).get(0);
+    let sj = first.node();
     if node_tags(sj).1 != NK_JOIN || fd_get(sj, FD_JOIN_TYPE) != PG_JOIN_LEFT || fd_get(sj, FD_JOIN_QUALS) == 0 {
         return Ok(false);
     }
     let skip = if cte.is_some() { fd_get(rte.node(), FD_RTE_CTE_LVL) as usize } else { 0 };
-    let mut sub_stack = vec![u64_p(sub)];
+    let mut sub_stack = vec![subquery];
     if skip < stack.len() {
-        sub_stack.extend(stack[skip..].iter().map(|n| u64_p(n.node())));
+        sub_stack.extend_from_slice(&stack[skip..]);
     }
-    let mut host = LeftHost { cx: None };
-    run_left_spine_ok(&mut host, u64_p(sub), &sub_stack, u64_p(sj))
+    run_left_spine_ok(&mut LeftHost::default(), subquery, &sub_stack, first)
 }
 
 fn post_srf_whole_reader_rs(
@@ -158,7 +159,7 @@ fn post_srf_whole_reader_rs(
     rti: u32,
     body: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    use super::leaf::{FD_Q_RTABLE, node_list};
+    use super::leaf::FD_Q_RTABLE;
     let mut srf_rtis = None;
     let table = node_list(child(body, FD_Q_RTABLE));
     for (idx, rte) in table.iter().enumerate() {
@@ -493,10 +494,7 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
     }
     fn values_or_series(&self, a: NodeOpt<'pg>, series: bool, stack: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
         let mut h = PgCteHost::default();
-        let ok = if run_values_query_quiet_direct(
-            u64_p(a.node()),
-            &stack.iter().map(|n| u64_p(n.node())).collect::<Vec<_>>(),
-        )? {
+        let ok = if run_values_query_quiet_direct(a, stack)? {
             true
         } else if series {
             let oq = pg_list_from(stack.iter().copied())?;
@@ -698,28 +696,23 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
     }
     fn left_nonempty(&self, q: NodeOpt<'pg>, stack: &[NodeOpt<'pg>], larg: NodeOpt<'pg>) -> Result<bool, SiftError> {
         sift_vec::cte_plan::left_engine::run_left_nonempty_walk(
-            &mut LeftHost { cx: None },
-            u64_p(q.node()),
-            &stack.iter().map(|n| u64_p(n.node())).collect::<Vec<_>>(),
-            u64_p(larg.node()),
+            &mut LeftHost::default(),
+            q,
+            stack,
+            larg,
             sift_vec::cte_plan::left_spine::SPINE_PROOF_NONEMPTY,
             &[],
         )
     }
     fn left_spine(&self, q: NodeOpt<'pg>, stack: &[NodeOpt<'pg>], join: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        run_left_spine_ok(
-            &mut LeftHost { cx: None },
-            u64_p(q.node()),
-            &stack.iter().map(|n| u64_p(n.node())).collect::<Vec<_>>(),
-            u64_p(join.node()),
-        )
+        run_left_spine_ok(&mut LeftHost::default(), q, stack, join)
     }
     fn fold_constants(&self, a: NodeOpt<'pg>, depth: i32) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         let (ok, folded) = super::fold::fold_expression(a, 2, depth)?;
         Ok(ok.then_some(folded))
     }
     fn true_const(&self, a: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        Ok(super::engines::rewrite_const(a)?[3] != 0)
+        Ok(super::engines::rewrite_const(a).is_true)
     }
 }
 #[derive(Debug)]

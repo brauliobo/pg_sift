@@ -201,17 +201,6 @@ pub fn opexpr_binary(n: *const PgNode) -> Option<(*mut PgNode, *mut PgNode, u32,
     Some((list_nth(args, 0), list_nth(args, 1), opno, coll))
 }
 #[inline]
-pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: *mut i64) -> bool {
-    let Some((lo, hi)) = val else {
-        return false;
-    };
-    unsafe {
-        sift_pg_base::guard::write_opt(lo_out, lo);
-        sift_pg_base::guard::write_opt(hi_out, hi);
-    }
-    true
-}
-#[inline]
 pub fn saop_or_binary(n: *const PgNode) -> Option<(*mut PgNode, *mut PgNode, u32, u32)> {
     if n.is_null() || node_tag(n) != TAG_SCALAR_ARRAY_OP {
         return None;

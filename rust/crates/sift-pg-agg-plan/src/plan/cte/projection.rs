@@ -2,7 +2,6 @@
 use super::leaf::child;
 use crate::pg::NodeOpt;
 
-use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS,
@@ -84,8 +83,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         stack: &[NodeOpt<'pg>],
         var: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        let stk: Vec<u64> = stack.iter().copied().map(ptr_u).collect();
-        run_left_column_nonconstant_rs(crate::plan::join::pg::u64_p(q.node()), &stk, var)
+        run_left_column_nonconstant_rs(q, stack, var)
     }
     fn projection_source(
         &mut self,
@@ -94,8 +92,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         rti: u32,
         cross: bool,
     ) -> Result<bool, SiftError> {
-        let stk: Vec<u64> = stack.iter().copied().map(ptr_u).collect();
-        run_projection_source_rs((q.node()) as usize as u64, &stk, rti, cross)
+        run_projection_source_rs(q, stack, rti, cross)
     }
     fn right_grouped_barrier(
         &mut self,
@@ -103,8 +100,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         stack: &[NodeOpt<'pg>],
         node: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        let stk: Vec<u64> = stack.iter().copied().map(ptr_u).collect();
-        run_right_grouped_barrier_rs(q, &stk, node)
+        run_right_grouped_barrier_rs(q, stack, node)
     }
     fn collect_proj_expr_items(
         &mut self,

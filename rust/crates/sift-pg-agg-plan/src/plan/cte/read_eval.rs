@@ -12,7 +12,7 @@ use crate::plan::cte::leaf::{
     FD_SL_TESTEXPR, FD_SL_TYPE, NK_AGGREF, NK_COALESCE, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL,
     NK_SUBLINK, NK_VAR, PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ALL, PG_SL_ANY,
     PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_ptr, fd_set_ptr, node_tags, p_bms_add, p_bms_empty,
-    p_bms_free, p_list_free, p_list_slice, p_u64s_to_list,
+    p_bms_free, p_list_free, p_list_slice,
 };
 use crate::plan::cte::left::{LeftLatCx, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
@@ -285,10 +285,9 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         stack: NodeOpt<'pg>,
         varno: u32,
     ) -> Result<Option<(NodeOpt<'pg>, NodeOpt<'pg>)>, SiftError> {
-        let stk = client::ptr_list_vec(stack.cast());
+        let stk = super::leaf::p_list_vec(stack);
         if let Some((sub, new_stk)) = run_rte_subquery_rs(q, &stk, varno as i32, true)? {
-            let sl = p_u64s_to_list(&new_stk)?;
-            return Ok(Some((unsafe { borrow_node(crate::pg::node_ptr(sub)) }, unsafe { borrow_node(sl) })));
+            return Ok(Some((sub, crate::plan::bridge::pg_ast::pg_list_from(new_stk)?)));
         }
         Ok(None)
     }

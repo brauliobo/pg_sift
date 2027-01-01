@@ -2,17 +2,24 @@ use super::*;
 use crate::pg::borrow_node;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
-use crate::plan::cte::leaf::fd_ptr;
+use crate::plan::cte::leaf::{FD_TE_SGREF, fd_ptr};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, fields};
 use crate::plan::join::pg::u64_p;
 use sift_planner::plan_rewrites::{ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead};
+fn word(node: NodeOpt<'_>) -> u64 {
+    u64_p(node.node())
+}
+fn tag_of_word<'pg>(node: u64) -> Result<NodeInfo<NodeOpt<'pg>>, SiftError> {
+    // SAFETY: the rewrite engine passes back a node it read from this query, or null.
+    rewrite_tag(unsafe { borrow_node(crate::pg::node_ptr(node)) }, false)
+}
 impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     type Error = SiftError;
     fn not_arg(&self, ptr: u64) -> Result<Option<u64>, Self::Error> {
-        let r = rewrite_tag(ptr, 0)?;
-        Ok((r[0] == NT_NOT).then_some(r[1]))
+        let r = tag_of_word(ptr)?.map(word);
+        Ok((r.tag == NT_NOT).then_some(r.node))
     }
     fn query_head(&self, q: u64) -> Result<QueryHead, Self::Error> {
         if q == 0 {
@@ -36,20 +43,17 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
-        let r = rewrite_rte(unsafe { borrow_node(crate::pg::node_ptr(rte)) })?;
-        Ok(RteHead { kind: (r[0] & 0xF) as u8, flags: r[0] as u16, payload: r[1], ctelevelsup: r[2] as u32 })
+        Ok(rewrite_rte(unsafe { borrow_node(crate::pg::node_ptr(rte)) }).map(word))
     }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         let fp = crate::pg::u64_const::<c_void>(node);
         Ok((u64_p(read::from_list(fp)), u64_p(read::from_quals(fp))))
     }
     fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
-        let r = rewrite_join(unsafe { borrow_node(crate::pg::node_ptr(node)) })?;
-        Ok(JoinHead { kind: r[0] as u8, larg: r[1], rarg: r[2], quals: r[3] })
+        Ok(rewrite_join(unsafe { borrow_node(crate::pg::node_ptr(node)) }).map(word))
     }
     fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
-        let r = rewrite_const(unsafe { borrow_node(crate::pg::node_ptr(node)) })?;
-        Ok(ConstHead { is_null: r[0] != 0, typid: r[1] as u32, datum: r[2], is_true: r[3] != 0 })
+        Ok(rewrite_const(unsafe { borrow_node(crate::pg::node_ptr(node)) }))
     }
     fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         let nt = fd_get(crate::pg::node_ptr(node), FD_NTEST_TYPE);
@@ -61,7 +65,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         ))
     }
     fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
-        Ok(rewrite_tag(ptr, 0)?[0])
+        Ok(tag_of_word(ptr)?.tag)
     }
     fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
         Ok(p_list_len(crate::pg::node_ptr(list)))
@@ -101,10 +105,12 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_operator(unsafe { borrow_node(crate::pg::node_ptr(node)) })
+        let r = rewrite_operator(unsafe { borrow_node(crate::pg::node_ptr(node)) })?.map(word);
+        Ok([r.args, u64::from(r.opno), u64::from(r.builtin), u64::from(r.hashjoin)])
     }
     fn func_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_function(unsafe { borrow_node(crate::pg::node_ptr(node)) })
+        let r = rewrite_function(unsafe { borrow_node(crate::pg::node_ptr(node)) })?.map(word);
+        Ok([r.args, u64::from(r.funcid), u64::from(r.retset), u64::from(r.jsonb_srf)])
     }
     fn nodes_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
         Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)

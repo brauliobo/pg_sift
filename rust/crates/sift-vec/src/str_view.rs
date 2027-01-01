@@ -89,15 +89,6 @@ impl<'a> StrView<'a> {
         }
     }
 
-    /// Returns `Some(&'a [u8])` for out-of-line borrowed views without copying.
-    #[inline]
-    pub const fn as_borrowed(&self) -> Option<&'a [u8]> {
-        match self.storage {
-            StrStorage::Borrowed(s) => Some(s),
-            StrStorage::Inline(_) => None,
-        }
-    }
-
     /// Copies the view contents into an owned `Vec<u8>`.
     pub fn to_vec(&self) -> Vec<u8> {
         let mut buf = [0u8; STRVIEW_INLINE_MAX];

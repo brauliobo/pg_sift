@@ -1,9 +1,13 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
+use crate::plan::cte::leaf;
 mod rewrite_ast;
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
+use super::leaf::{
+    FD_FE_ARGS, FD_OPER_ARGS, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS,
+    FD_Q_TLIST, FD_TE_EXPR, FD_VAR_NULLING, child, node_list,
+};
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_list_from};
 use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
@@ -11,36 +15,37 @@ use crate::plan::cte::leaf::{
     F_GENERATE_SERIES_INT8_INT8_INT8, F_GENERATE_SERIES_NUMERIC_NUMERIC, F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC,
     F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL, F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, FD_CTE_NAME,
     FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_CTEST_COLL, FD_CTEST_TYPID, FD_CTEST_TYPMOD, FD_FE_COLLID,
-    FD_FE_RETSET, FD_FE_RETTYPE, FD_JOIN_ALIAS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
-    FD_JOIN_USING, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_RETSET, FD_RTE_CTE_LVL, FD_RTE_CTENAME,
-    FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_LATERAL, FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF,
-    FD_RTE_SUBQUERY, FD_RTE_VALUES, FD_RTF_EXPR, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP,
-    FD_SET_COMBINE_RARG, FD_TE_SGREF, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLTEST, NK_OP,
-    NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT, PG_JOIN_FULL, PG_JOIN_INNER,
-    PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION,
-    PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID, fd_get,
-    fd_ptr, fd_set, node_tags, p_bms_add, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len,
-    p_list_nth, p_list_nth_oid, p_u64s_to_list, pg_is_18_plus,
+    FD_FE_RETSET, FD_FE_RETTYPE, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_ALIAS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG,
+    FD_JOIN_RTI, FD_JOIN_TYPE, FD_JOIN_USING, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_RETSET,
+    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_LATERAL, FD_RTE_SEC_BARRIER,
+    FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTE_VALUES, FD_RTF_EXPR, FD_SET_COMBINE_ALL,
+    FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN,
+    NK_LIST, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT,
+    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL,
+    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION,
+    PL_FIRST_NORMAL_OID, fd_get, fd_ptr, fd_set, node_tags, p_bms_free, p_bms_member, p_bms_members, p_lappend,
+    p_list_free, p_list_len, p_list_nth, p_list_nth_oid, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{
-    WalkCtrl, fold_values_expr, make_int_const, mutate_expr, planner_replaces, series_subst_mutator, unwrap_relabel,
-    walk_expr,
+    WalkCtrl, fold_values_expr, mutate, planner_replaces, series_subst_mutator, unwrap_relabel, visit_nodes,
 };
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{cte, fields, pg};
-use crate::plan::join::pg::u64_p;
+use crate::plan::host::{cte, pg};
 pub(crate) use checks::resolve_values as resolve_values_rtes_rs;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
 use sift_plan_ir::cte::props_driver::{
     SPINE_NONEMPTY, run_rel_unnullable_in_from, run_series_eval_fn, run_series_nonempty_ex,
 };
 use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::query::records::{
+    ConstHead, FuncHead, JoinHead, NodeInfo, OpHead, QueryHead, QueryTail, RteHead, TleHead, VarHead,
+};
+use sift_vec::cte_plan::series_engine::{SeriesEval, SeriesExt, SeriesInterval};
 
 use sift_vec::cte_plan::pg::PgAstHost;
 use sift_vec::cte_plan::series_engine::{
@@ -97,44 +102,54 @@ pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
     }
     packed
 }
-pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0; 4];
-    let input = unsafe { borrow_node(crate::pg::node_ptr(a)) };
-    let current = if b == 1 { unwrap_relabel(input) } else { input };
+pub(super) fn rewrite_tag(node: NodeOpt<'_>, strip: bool) -> Result<NodeInfo<NodeOpt<'_>>, SiftError> {
+    let current = if strip { unwrap_relabel(node) } else { node };
     let n = current.node();
-    if !n.is_null() {
-        if expressions::is_not(current)? != 0 {
-            out[0] = 14;
-            out[1] = (expressions::not_arg(current)?.node()) as usize as u64;
-        } else {
-            let (_, k, _) = node_tags(n.cast());
-            out[0] = match k {
-                NK_QUERY => 1,
-                NK_RTE => 2,
-                NK_VAR => 3,
-                NK_CONST => 4,
-                NK_RELABEL => 5,
-                NK_FROM => 6,
-                NK_JOIN => 7,
-                NK_RTR => 8,
-                NK_SETOP => 9,
-                NK_OP => 10,
-                NK_NULLTEST => 11,
-                NK_FUNC => 12,
-                NK_DISTINCT => 13,
-                NK_SUBLINK => 15,
-                NK_LIST => 16,
-                _ => 17,
-            };
-            out[1] = (n) as usize as u64;
-        }
+    if n.is_null() {
+        return Ok(NodeInfo::default());
     }
-    Ok(out)
+    if expressions::is_not(current)? != 0 {
+        return Ok(NodeInfo { tag: 14, node: expressions::not_arg(current)? });
+    }
+    let tag = match node_tags(n).1 {
+        NK_QUERY => 1,
+        NK_RTE => 2,
+        NK_VAR => 3,
+        NK_CONST => 4,
+        NK_RELABEL => 5,
+        NK_FROM => 6,
+        NK_JOIN => 7,
+        NK_RTR => 8,
+        NK_SETOP => 9,
+        NK_OP => 10,
+        NK_NULLTEST => 11,
+        NK_FUNC => 12,
+        NK_DISTINCT => 13,
+        NK_SUBLINK => 15,
+        NK_LIST => 16,
+        _ => 17,
+    };
+    Ok(NodeInfo { tag, node: current })
 }
-pub(super) fn rewrite_rte(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let a = a.node();
-    let rk = read::rte_kind(a);
-    let k = match rk {
+pub(super) fn query_head(q: NodeOpt<'_>) -> QueryHead<NodeOpt<'_>> {
+    QueryHead {
+        flags: pack_qflags_rs(q),
+        rtable: child(q, FD_Q_RTABLE),
+        jointree: child(q, FD_Q_JOINTREE),
+        tlist: child(q, FD_Q_TLIST),
+    }
+}
+pub(super) fn query_tail(q: NodeOpt<'_>) -> QueryTail<NodeOpt<'_>> {
+    QueryTail {
+        setops: child(q, FD_Q_SETOPS),
+        ctes: child(q, FD_Q_CTES),
+        having: child(q, FD_Q_HAVING),
+        sort: child(q, FD_Q_SCLAUSE),
+    }
+}
+pub(super) fn rewrite_rte(rte: NodeOpt<'_>) -> RteHead<NodeOpt<'_>> {
+    let a = rte.node();
+    let kind = match read::rte_kind(a) {
         PG_RTE_VALUES => 1,
         PG_RTE_SUBQUERY => 2,
         PG_RTE_CTE => 3,
@@ -143,357 +158,377 @@ pub(super) fn rewrite_rte(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
         PG_RTE_GROUP if pg_is_18_plus() => 6,
         _ => 0,
     };
-    let flags = k
+    let flags = u64::from(kind)
         | (u64::from(fd_get(a, FD_RTE_LATERAL) != 0) << 4)
         | (u64::from(fd_get(a, FD_RTE_SEC_QUALS) != 0) << 5)
         | (u64::from(fd_get(a, FD_RTE_SELF_REF) != 0) << 6)
         | (u64::from(!fd_ptr(a, FD_RTE_VALUES).is_null()) << 7)
         | (u64::from(fd_get(a, FD_RTE_SEC_BARRIER) != 0) << 8);
-    let aux = match k {
-        2 => fd_ptr(a, FD_RTE_SUBQUERY),
-        1 => fd_ptr(a, FD_RTE_VALUES),
-        4 => fd_ptr(a, FD_RTE_FUNCS),
-        6 => fd_ptr(a, FD_RTE_GROUPEXPRS),
-        _ => fd_ptr(a, FD_RTE_CTENAME),
+    let payload = match kind {
+        2 => FD_RTE_SUBQUERY,
+        1 => FD_RTE_VALUES,
+        4 => FD_RTE_FUNCS,
+        6 => FD_RTE_GROUPEXPRS,
+        _ => FD_RTE_CTENAME,
     };
-    Ok([flags, u64_p(aux), fd_get(a, FD_RTE_CTE_LVL), u64_p(a)])
+    let ctelevelsup = fd_get(a, FD_RTE_CTE_LVL) as u32;
+    RteHead { kind, flags, payload: child(rte, payload), ctelevelsup, node: rte }
 }
-pub(super) fn rewrite_join(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let a = a.node();
-    let jt = match fd_get(a, FD_JOIN_TYPE) {
+pub(super) fn rewrite_join(join: NodeOpt<'_>) -> JoinHead<NodeOpt<'_>> {
+    let kind = match fd_get(join.node(), FD_JOIN_TYPE) {
         PG_JOIN_INNER => 0,
         PG_JOIN_LEFT => 1,
         PG_JOIN_FULL => 2,
         PG_JOIN_RIGHT => 3,
         _ => 4,
     };
-    Ok([jt, fd_get(a, FD_JOIN_LARG), fd_get(a, FD_JOIN_RARG), fd_get(a, FD_JOIN_QUALS)])
+    let [larg, rarg, quals] = [FD_JOIN_LARG, FD_JOIN_RARG, FD_JOIN_QUALS].map(|field| child(join, field));
+    JoinHead { kind, larg, rarg, quals }
 }
-pub(super) fn rewrite_const(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let a = a.node();
-    let isnull = read::const_isnull(a);
-    let ty = read::const_type(a);
-    let val = read::const_value(a);
-    let is_true = if isnull == 0 && ty as u32 == BOOLOID { read::const_value(a) } else { 0 };
-    Ok([isnull, ty, val, is_true])
+pub(super) fn rewrite_const(node: NodeOpt<'_>) -> ConstHead {
+    let a = node.node();
+    let is_null = read::const_isnull(a) != 0;
+    let typid = read::const_type(a) as u32;
+    let datum = read::const_value(a);
+    ConstHead { is_null, typid, datum, is_true: !is_null && typid == BOOLOID && datum != 0 }
 }
-pub(super) fn rewrite_operator(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let args = super::leaf::child(a, super::leaf::FD_OPER_ARGS);
-    let cells = super::leaf::node_list(args);
-    let opno = read::op_no(a.node()) as u32;
-    let hj = if cells.len() == 2 {
+pub(super) fn target_head(target: NodeOpt<'_>) -> TleHead<NodeOpt<'_>> {
+    let a = target.node();
+    TleHead {
+        expr: child(target, FD_TE_EXPR),
+        resno: read::tle_resno(a) as i16,
+        resjunk: read::tle_resjunk(a) != 0,
+        sortgroupref: read::tle_sortgroupref(a) as u32,
+    }
+}
+pub(super) fn var_head(var: NodeOpt<'_>) -> VarHead<NodeOpt<'_>> {
+    let a = var.node();
+    VarHead {
+        varno: read::var_no(a) as u32,
+        attno: read::var_attno(a) as i16,
+        levelsup: read::var_levelsup(a) as u32,
+        nullingrels: child(var, FD_VAR_NULLING),
+    }
+}
+pub(super) fn rewrite_operator(node: NodeOpt<'_>) -> Result<OpHead<NodeOpt<'_>>, SiftError> {
+    let args = child(node, FD_OPER_ARGS);
+    let cells = node_list(args);
+    let opno = read::op_no(node.node()) as u32;
+    let hashjoin = cells.len() == 2 && {
         let t0 = expressions::expression_info(cells.get(0))?[0];
-        u64::from((cte::operator_flags(u64::from(opno), t0)? & 2) != 0)
-    } else {
-        0
+        (cte::operator_flags(u64::from(opno), t0)? & 2) != 0
     };
-    Ok([u64_p(args.node()), u64::from(opno), u64::from(opno < PL_FIRST_NORMAL_OID), hj])
+    Ok(OpHead { args, opno, builtin: opno < PL_FIRST_NORMAL_OID, hashjoin })
 }
-pub(super) fn rewrite_function(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let a = a.node();
-    let fid = read::func_id(a) as u32;
-    Ok([
-        crate::plan::host::client::fd_get(a, fields::FD_FUNCEXPR_ARGS),
-        u64::from(fid),
-        fd_get(a, FD_FE_RETSET),
-        u64::from(is_jsonb_srf_oid_rs(fid)?),
-    ])
+pub(super) fn rewrite_function(node: NodeOpt<'_>) -> Result<FuncHead<NodeOpt<'_>>, SiftError> {
+    let funcid = read::func_id(node.node()) as u32;
+    Ok(FuncHead {
+        args: child(node, FD_FE_ARGS),
+        funcid,
+        retset: fd_get(node.node(), FD_FE_RETSET) != 0,
+        jsonb_srf: is_jsonb_srf_oid_rs(funcid)?,
+    })
 }
 mod ast;
-struct SeriesHost;
-fn expr_of(target: NodeOpt<'_>) -> NodeOpt<'_> {
-    super::leaf::child(target, super::leaf::FD_TE_EXPR)
+#[derive(Default)]
+struct SeriesHost<'pg> {
+    cte: PgCteHost<'pg>,
 }
-impl PgAstHost for SeriesHost {
+impl<'pg> PgAstHost for SeriesHost<'pg> {
     type Error = SiftError;
-    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
-        &crate::plan::bridge::pg_ast::PgCteHost(core::marker::PhantomData)
+    type Node = NodeOpt<'pg>;
+    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError, Node = NodeOpt<'pg>> {
+        &self.cte
     }
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        _io_u8: &mut [u8],
-    ) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        let a_ptr = crate::pg::node_ptr(a);
-        let b_ptr = crate::pg::node_ptr(b);
-        // SAFETY: operations that read `a` as a node receive one from the engine, or null.
-        let node = unsafe { borrow_node(a_ptr) };
-        match op {
-            300 => {
-                let (mut count, mut series, mut bad) = (0u64, ptr::null_mut(), false);
-                walk_expr(a_ptr, true, &mut |n| {
-                    if bad {
-                        return Ok(WalkCtrl::Stop);
-                    }
-                    let (_, k, _) = node_tags(n);
-                    if k == NK_QUERY || (k == NK_OP && fd_get(n, FD_OPER_RETSET) != 0) {
-                        bad = true;
-                        return Ok(WalkCtrl::Stop);
-                    }
-                    if k == NK_FUNC && fd_get(n, FD_FE_RETSET) != 0 {
-                        let na = p_list_len(read::func_args(n).cast());
-                        let id = read::func_id(n) as u32;
-                        let ok = (na == 2
-                            && matches!(
-                                id,
-                                F_GENERATE_SERIES_INT4_INT4
-                                    | F_GENERATE_SERIES_INT8_INT8
-                                    | F_GENERATE_SERIES_NUMERIC_NUMERIC
-                            ))
-                            || (na == 3
-                                && matches!(
-                                    id,
-                                    F_GENERATE_SERIES_INT4_INT4_INT4
-                                        | F_GENERATE_SERIES_INT8_INT8_INT8
-                                        | F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC
-                                        | F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL
-                                        | F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL
-                                ));
-                        count += 1;
-                        if count > 1 || !ok {
-                            bad = true;
-                            return Ok(WalkCtrl::Stop);
-                        }
-                        series = n;
-                    }
-                    Ok(WalkCtrl::Recurse)
-                })?;
-                out = [count, u64_p(series), u64::from(bad), 0];
+}
+/// The order of a series step against the stop, and the stepped value.
+fn series_step<'pg>(
+    flags: u64,
+    temporal: i64,
+    [start, stop, step]: [NodeOpt<'pg>; 3],
+) -> Result<Option<(i32, NodeOpt<'pg>)>, SiftError> {
+    let r = pg::evaluate_step(flags, temporal, start.node(), stop.node(), step.node())?;
+    // SAFETY: a successful step returns a constant built in the planner context.
+    Ok((r.ok != 0).then(|| (r.comparison as i32, unsafe { borrow_node(r.node) })))
+}
+impl<'pg> SeriesExt for SeriesHost<'pg> {
+    fn find_srf(&self, expr: NodeOpt<'pg>) -> Result<(u32, NodeOpt<'pg>, bool), SiftError> {
+        let (mut count, mut series, mut bad) = (0u32, None, false);
+        visit_nodes(expr, None, |n, k| {
+            if bad {
+                return Ok(WalkCtrl::Stop);
             }
-            301 => {
-                let mut ok = true;
-                let rlen = p_list_len(b_ptr) as i32;
-                let res = mutate_expr(a_ptr, &mut |n| {
-                    if !ok {
-                        return Ok(Some(ptr::null_mut()));
-                    }
-                    if node_tags(n).1 == NK_VAR {
-                        let att = read::var_attno(n) as i32;
-                        if read::var_levelsup(n) != 0 || read::var_no(n) as i32 != c || att < 1 || att > rlen {
-                            ok = false;
-                            return Ok(Some(ptr::null_mut()));
-                        }
-                        return Ok(Some(
-                            expressions::copy_node(unsafe { borrow_node(p_list_nth(b_ptr, (att - 1) as usize)) })?
-                                .node(),
+            if k == NK_QUERY || (k == NK_OP && fd_get(n.node(), FD_OPER_RETSET) != 0) {
+                bad = true;
+                return Ok(WalkCtrl::Stop);
+            }
+            if k == NK_FUNC && fd_get(n.node(), FD_FE_RETSET) != 0 {
+                let na = node_list(child(n, FD_FE_ARGS)).len();
+                let id = read::func_id(n.node()) as u32;
+                let ok = (na == 2
+                    && matches!(
+                        id,
+                        F_GENERATE_SERIES_INT4_INT4 | F_GENERATE_SERIES_INT8_INT8 | F_GENERATE_SERIES_NUMERIC_NUMERIC
+                    ))
+                    || (na == 3
+                        && matches!(
+                            id,
+                            F_GENERATE_SERIES_INT4_INT4_INT4
+                                | F_GENERATE_SERIES_INT8_INT8_INT8
+                                | F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC
+                                | F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL
+                                | F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL
                         ));
-                    }
-                    Ok(None)
-                })?;
-                out[0] = u64::from(ok);
-                out[1] = u64_p(res);
-            }
-            302 => {
-                let repl = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
-                out[0] = u64_p(mutate_expr(a_ptr, &mut |n| {
-                    if n == b_ptr {
-                        Ok(Some(expressions::copy_node(unsafe { borrow_node(repl) })?.node()))
-                    } else {
-                        Ok(None)
-                    }
-                })?);
-            }
-            303 => {
-                if let Some(f) = fold_values_expr(node)? {
-                    out[0] = 1;
-                    out[1] = u64_p(f.node());
+                count += 1;
+                if count > 1 || !ok {
+                    bad = true;
+                    return Ok(WalkCtrl::Stop);
                 }
+                series = n;
             }
-            304 => {
-                let ct = expressions::new_case_test()?.node();
-                fd_set(ct, FD_CTEST_TYPID, fd_get(a_ptr, FD_FE_RETTYPE));
-                fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
-                fd_set(ct, FD_CTEST_COLL, fd_get(a_ptr, FD_FE_COLLID));
-                out[0] = u64_p(ct);
+            Ok(WalkCtrl::Recurse)
+        })?;
+        Ok((count, series, bad))
+    }
+    fn substitute_row(
+        &self,
+        expr: NodeOpt<'pg>,
+        row: NodeOpt<'pg>,
+        rti: i32,
+    ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        let mut ok = true;
+        let cells = node_list(row);
+        let substituted = mutate(expr, None, |n| {
+            if !ok {
+                return Ok(Some(None));
             }
-            305 => {
-                let id = a as u32;
-                out[0] = match id {
-                    F_GENERATE_SERIES_INT4_INT4 | F_GENERATE_SERIES_INT4_INT4_INT4 => 1,
-                    F_GENERATE_SERIES_INT8_INT8 | F_GENERATE_SERIES_INT8_INT8_INT8 => 2,
-                    F_GENERATE_SERIES_NUMERIC_NUMERIC | F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC => 3,
-                    F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL => 4,
-                    F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL => 5,
-                    _ => 0,
-                };
+            let a = n.node();
+            if node_tags(a).1 != NK_VAR {
+                return Ok(None);
             }
-            306 => {
-                let c2 =
-                    if c != 0 { crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0)) } else { ptr::null_mut() };
-                let f0 = pg::constant_value(a_ptr, 0)?.finite != 0;
-                let f1 = pg::constant_value(b_ptr, 0)?.finite != 0;
-                let f2 = c2.is_null() || pg::constant_value(c2, 0)?.finite != 0;
-                let bad = !(f0 && f1 && f2);
-                out[0] = u64::from(bad);
-                if !bad {
-                    use read::const_value;
-                    out[1] = if c2.is_null() { 1 } else { pg::numeric_compare(const_value(c2), 0, 0)? as u64 };
-                    out[2] = pg::numeric_compare(const_value(a_ptr), const_value(b_ptr), 0)? as u64;
-                } else {
-                    out[1] = 1;
-                }
+            let att = read::var_attno(a) as i32;
+            if read::var_levelsup(a) != 0 || read::var_no(a) as i32 != rti || att < 1 || att > cells.len() as i32 {
+                ok = false;
+                return Ok(Some(None));
             }
-            307 => {
-                let c2 = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
-                let r = pg::evaluate_step(u64::from(c != 0), 0, a_ptr, b_ptr, c2)?;
-                out[..3].copy_from_slice(&[r.ok, r.comparison, u64_p(r.node)]);
-            }
-            308 => {
-                let c2 = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
-                let i0 = pg::constant_value(a_ptr, 0)?;
-                let i1 = pg::constant_value(b_ptr, 0)?;
-                let i2 = pg::constant_value(c2, 0)?;
-                let bad = i0.finite == 0 || i1.finite == 0 || i2.finite == 0;
-                let month = (i2.months_days >> 32) as u32;
-                let day = i2.months_days as u32;
-                let sc = if !bad { i2.date_or_sign as u32 } else { 0 };
-                out[0] = u64::from(bad) | (u64::from(month) << 32);
-                out[1] = u64::from(day) | (u64::from(sc) << 32);
-                out[2] = i2.time;
-            }
-            309 => {
-                let c2 = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
-                let r = pg::evaluate_step(c as u64, 1, a_ptr, b_ptr, c2)?;
-                out[..3].copy_from_slice(&[r.ok, r.comparison, u64_p(r.node)]);
-            }
-            310 => {
-                out[0] = u64_p(make_int_const(a as u32, c == 1, b as i64)?);
-            }
-            311 => {
-                if !a_ptr.is_null() && read::tle_resjunk(a_ptr) == 0 {
-                    let row = if p_list_len(b_ptr) == 1 { p_list_nth(b_ptr, 0) } else { ptr::null_mut() };
-                    let keep_v = in_u64.first().copied().unwrap_or(0) as u32;
-                    let expr = if row.is_null() {
-                        Some(expr_of(node))
-                    } else {
-                        series_subst_mutator(expr_of(node), c as u32, keep_v, 0, None, None, unsafe {
-                            borrow_node(row)
-                        })?
-                    };
-                    if let Some(ex) = expr {
-                        let (ok, f) = fold_expression(ex, 2, 0)?;
-                        out[0] = u64::from(ok);
-                        out[1] = u64_p(f.node());
-                    }
-                }
-            }
-            312 => {
-                let mut host = PgCteHost::default();
-                if in_i32.first().copied().unwrap_or(0) == 0 {
-                    let want_c = in_u64.get(3).copied().unwrap_or(0) != 0;
-                    let (res, _) = run_series_eval_fn(
-                        &mut host,
-                        pg_ptr(a),
-                        c as u32,
-                        pg_ptr(b),
-                        0,
-                        None,
-                        None,
-                        want_c,
-                        want_c,
-                        true,
-                        false,
-                    )?;
-                    out[0] = u64::from(res.ok);
-                    out[1] = u64::from(res.multi);
-                    out[2] = (res.c0.node()) as usize as u64;
-                    out[3] = if res.ok { (res.c1.node()) as usize as u64 } else { u64::from(res.clean_empty) };
-                } else {
-                    let (res, expr) = run_series_eval_fn(
-                        &mut host,
-                        pg_ptr(a),
-                        c as u32,
-                        pg_ptr(b),
-                        in_u64.first().copied().unwrap_or(0) as u32,
-                        pg_ptr(in_u64.get(1).copied().unwrap_or(0)),
-                        pg_ptr(in_u64.get(2).copied().unwrap_or(0)),
-                        false,
-                        false,
-                        false,
-                        true,
-                    )?;
-                    out[0] = u64::from(res.ok);
-                    out[1] = (expr.node()) as usize as u64;
-                }
-            }
-            313 => out[0] = u64::from(a as u32 == F_DATE_TIMESTAMP),
-            _ => {}
+            Ok(Some(expressions::copy_node(cells.get((att - 1) as usize))?))
+        })?;
+        Ok(ok.then_some(substituted))
+    }
+    fn replace_node(
+        &self,
+        expr: NodeOpt<'pg>,
+        old: NodeOpt<'pg>,
+        new: NodeOpt<'pg>,
+    ) -> Result<NodeOpt<'pg>, SiftError> {
+        mutate(expr, None, |n| if n == old { Ok(Some(expressions::copy_node(new)?)) } else { Ok(None) })
+    }
+    fn fold_values(&self, expr: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        fold_values_expr(expr)
+    }
+    fn case_test(&self, call: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        let ct = expressions::new_case_test()?;
+        fd_set(ct.node(), FD_CTEST_TYPID, fd_get(call.node(), FD_FE_RETTYPE));
+        fd_set(ct.node(), FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
+        fd_set(ct.node(), FD_CTEST_COLL, fd_get(call.node(), FD_FE_COLLID));
+        Ok(ct)
+    }
+    fn series_kind(&self, funcid: u32) -> Result<u64, SiftError> {
+        Ok(match funcid {
+            F_GENERATE_SERIES_INT4_INT4 | F_GENERATE_SERIES_INT4_INT4_INT4 => 1,
+            F_GENERATE_SERIES_INT8_INT8 | F_GENERATE_SERIES_INT8_INT8_INT8 => 2,
+            F_GENERATE_SERIES_NUMERIC_NUMERIC | F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC => 3,
+            F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL => 4,
+            F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL => 5,
+            _ => 0,
+        })
+    }
+    fn numeric_series(
+        &self,
+        start: NodeOpt<'pg>,
+        stop: NodeOpt<'pg>,
+        step: NodeOpt<'pg>,
+    ) -> Result<(bool, i32, i32), SiftError> {
+        let f0 = pg::constant_value(start.node(), 0)?.finite != 0;
+        let f1 = pg::constant_value(stop.node(), 0)?.finite != 0;
+        let f2 = step.is_none() || pg::constant_value(step.node(), 0)?.finite != 0;
+        if !(f0 && f1 && f2) {
+            return Ok((true, 1, 0));
         }
-        Ok(out)
+        use read::const_value;
+        let [a, b, c] = [start, stop, step].map(|n| const_value(n.node()));
+        let sign = if step.is_none() { 1 } else { pg::numeric_compare(c, 0, 0)? as i32 };
+        Ok((false, sign, pg::numeric_compare(a, b, 0)? as i32))
+    }
+    fn time_series(
+        &self,
+        start: NodeOpt<'pg>,
+        stop: NodeOpt<'pg>,
+        step: NodeOpt<'pg>,
+    ) -> Result<SeriesInterval, SiftError> {
+        let i0 = pg::constant_value(start.node(), 0)?;
+        let i1 = pg::constant_value(stop.node(), 0)?;
+        let i2 = pg::constant_value(step.node(), 0)?;
+        let not_finite = i0.finite == 0 || i1.finite == 0 || i2.finite == 0;
+        Ok(SeriesInterval {
+            not_finite,
+            month: (i2.months_days >> 32) as i32,
+            day: i2.months_days as i32,
+            step_sign: if not_finite { 0 } else { i2.date_or_sign as i32 },
+            time: i2.time as i64,
+        })
+    }
+    fn numeric_second(
+        &self,
+        start: NodeOpt<'pg>,
+        stop: NodeOpt<'pg>,
+        step: NodeOpt<'pg>,
+        need_multi: bool,
+    ) -> Result<Option<(i32, NodeOpt<'pg>)>, SiftError> {
+        series_step(u64::from(need_multi), 0, [start, stop, step])
+    }
+    fn time_second(
+        &self,
+        start: NodeOpt<'pg>,
+        stop: NodeOpt<'pg>,
+        step: NodeOpt<'pg>,
+        need_multi: bool,
+        without_zone: bool,
+    ) -> Result<Option<(i32, NodeOpt<'pg>)>, SiftError> {
+        series_step(u64::from(need_multi) | (u64::from(without_zone) << 1), 1, [start, stop, step])
+    }
+    fn int_const(&self, typid: u32, value: i64, int4: bool) -> Result<NodeOpt<'pg>, SiftError> {
+        expressions::make_const(u64::from(typid), u64::from(int4), value as u64)
+    }
+    fn fold_target(
+        &self,
+        target: NodeOpt<'pg>,
+        rows: NodeOpt<'pg>,
+        rti: i32,
+        keep_varno: i32,
+    ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        if target.is_none() || read::tle_resjunk(target.node()) != 0 {
+            return Ok(None);
+        }
+        let cells = node_list(rows);
+        let row = if cells.len() == 1 { cells.get(0) } else { None };
+        let expr = match row {
+            None => Some(expr_of(target)),
+            Some(_) => series_subst_mutator(expr_of(target), rti as u32, keep_varno as u32, 0, None, None, row)?,
+        };
+        let Some(expr) = expr else { return Ok(None) };
+        let (ok, folded) = fold_expression(expr, 2, 0)?;
+        Ok(ok.then_some(folded))
+    }
+    fn eval_series(
+        &self,
+        call: NodeOpt<'pg>,
+        row: NodeOpt<'pg>,
+        rti: i32,
+        sample: bool,
+    ) -> Result<SeriesEval<NodeOpt<'pg>>, SiftError> {
+        let mut host = PgCteHost::default();
+        let (res, _) =
+            run_series_eval_fn(&mut host, call, rti as u32, row, 0, None, None, sample, sample, false, false)?;
+        Ok(SeriesEval { ok: res.ok, multi: res.multi, first: res.c0, second: res.c1, clean_empty: res.clean_empty })
+    }
+    fn eval_series_at(
+        &self,
+        expr: NodeOpt<'pg>,
+        row: NodeOpt<'pg>,
+        rti: i32,
+        fn_varno: i32,
+        call: NodeOpt<'pg>,
+        value: NodeOpt<'pg>,
+    ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        let mut host = PgCteHost::default();
+        let (res, substituted) = run_series_eval_fn(
+            &mut host,
+            expr,
+            rti as u32,
+            row,
+            fn_varno as u32,
+            call,
+            value,
+            false,
+            false,
+            false,
+            true,
+        )?;
+        Ok(res.ok.then_some(substituted))
+    }
+    fn date_timestamp_fn(&self, funcid: u32) -> Result<bool, SiftError> {
+        Ok(funcid == F_DATE_TIMESTAMP)
     }
 }
-pub fn run_resolve_rte_values_rows_rs(
-    q: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-    rte: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-    outer: &[u64],
-    depth: i32,
-) -> Result<u64, SiftError> {
-    let (Some(q), Some(rte)) = (q, rte) else {
-        return Ok(0);
-    };
-    let mut h = SeriesHost;
-    run_resolve_rte_values_rows(&mut h, u64_p(q.as_ptr()), u64_p(rte.as_ptr()), outer, depth)
+fn expr_of(target: NodeOpt<'_>) -> NodeOpt<'_> {
+    child(target, FD_TE_EXPR)
 }
-pub fn run_target_series_nonempty_ex_rs(q: u64, outer: &[u64], proof: u8, tracked: &[i32]) -> Result<bool, SiftError> {
+pub fn run_resolve_rte_values_rows_rs<'pg>(
+    q: NodeOpt<'pg>,
+    rte: NodeOpt<'pg>,
+    outer: &[NodeOpt<'pg>],
+    depth: i32,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    run_resolve_rte_values_rows(&mut SeriesHost::default(), q, rte, outer, depth)
+}
+pub fn run_target_series_nonempty_ex_rs<'pg>(
+    q: NodeOpt<'pg>,
+    outer: &[NodeOpt<'pg>],
+    proof: u8,
+    tracked: &[i32],
+) -> Result<bool, SiftError> {
     let need_multi = proof != SPINE_NONEMPTY;
-    let mut h = SeriesHost;
-    let (ne, _, m) =
-        run_values_query_inspect(&mut h, q, outer, if need_multi { tracked } else { &[] }, need_multi, proof == 2)?;
+    let tracked = if need_multi { tracked } else { &[] };
+    let (ne, _, m) = run_values_query_inspect(&mut SeriesHost::default(), q, outer, tracked, need_multi, proof == 2)?;
     Ok(ne && (!need_multi || m))
 }
-pub fn run_target_series_nonempty_direct(q: u64, outer: &[u64]) -> Result<bool, SiftError> {
+pub fn run_target_series_nonempty_direct<'pg>(q: NodeOpt<'pg>, outer: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
     run_target_series_nonempty_ex_rs(q, outer, SPINE_NONEMPTY, &[])
 }
-pub fn run_values_query_quiet_direct(q: u64, outer: &[u64]) -> Result<bool, SiftError> {
-    let mut h = SeriesHost;
-    let (_, quiet, _) = run_values_query_inspect(&mut h, q, outer, &[], false, false)?;
+pub fn run_values_query_quiet_direct<'pg>(q: NodeOpt<'pg>, outer: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
+    let (_, quiet, _) = run_values_query_inspect(&mut SeriesHost::default(), q, outer, &[], false, false)?;
     Ok(quiet)
 }
 pub fn run_series_nonempty_direct<'pg>(
     host: &mut PgCteHost<'pg>,
     q: NodeOpt<'pg>,
-    outer: &[u64],
+    outer: &[NodeOpt<'pg>],
 ) -> Result<bool, SiftError> {
-    let oq = p_u64s_to_list(outer)?;
-    let ok = run_series_nonempty_ex(host, q, unsafe { borrow_node(oq) }, SPINE_NONEMPTY, None)?;
-    p_list_free(oq.cast());
+    let outer = pg_list_from(outer.iter().copied())?;
+    let ok = run_series_nonempty_ex(host, q, outer, SPINE_NONEMPTY, None)?;
+    p_list_free(outer.node());
     Ok(ok)
 }
-pub fn run_series_column_ref_rs(
-    q: u64,
+pub fn run_series_column_ref_rs<'pg>(
+    q: NodeOpt<'pg>,
     r1: u32,
     r2: u32,
-    values_lists: u64,
-    tracked_bms: NodeOpt<'_>,
+    values_lists: NodeOpt<'pg>,
+    tracked_bms: NodeOpt<'pg>,
 ) -> Result<bool, SiftError> {
-    if q == 0 {
+    if q.is_none() {
         return Ok(false);
     }
     let tr: Vec<i32> = p_bms_members(tracked_bms).into_iter().map(|x| x as i32).collect();
-    let mut h = SeriesHost;
-    run_series_column_ref(&mut h, q, r1 as i32, r2 as i32, values_lists, &tr)
+    run_series_column_ref(&mut SeriesHost::default(), q, r1 as i32, r2 as i32, values_lists, &tr)
 }
-pub fn run_series_multi_ok_rs(
-    rq: u64,
-    values_lists: u64,
+pub fn run_series_multi_ok_rs<'pg>(
+    rq: NodeOpt<'pg>,
+    values_lists: NodeOpt<'pg>,
     rti: u32,
     fn_varno: u32,
-    fn_ptr: u64,
-    rtf: u64,
-    tracked_bms: NodeOpt<'_>,
+    fn_ptr: NodeOpt<'pg>,
+    rtf: NodeOpt<'pg>,
+    tracked_bms: NodeOpt<'pg>,
 ) -> Result<bool, SiftError> {
-    if rq == 0 || values_lists == 0 {
+    if rq.is_none() || values_lists.is_none() {
         return Ok(false);
     }
     let tracked: Vec<i32> = p_bms_members(tracked_bms).into_iter().map(|member| member as i32).collect();
     let (relation, function) = (rti as i32, fn_varno as i32);
-    run_series_multi_ok(&mut SeriesHost, rq, values_lists, relation, function, fn_ptr, rtf, &tracked)
+    let mut host = SeriesHost::default();
+    run_series_multi_ok(&mut host, rq, values_lists, relation, function, fn_ptr, rtf, &tracked)
 }
 pub use crate::plan::cte::left::*;
 pub use crate::plan::cte::read::*;

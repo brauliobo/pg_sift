@@ -252,27 +252,6 @@ pub fn fix_ops(a: *mut PgNode) -> Result<u64, SiftError> {
     pg::ast_fix_ops(a)?;
     Ok(0)
 }
-pub fn prepare_expression(a: NodeOpt<'_>, b: NodeOpt<'_>, c: u64) -> Result<[u64; 4], SiftError> {
-    let out = [0u64; 4];
-    match c {
-        0 => {
-            pg::ast_fix_ops(a.as_ptr())?;
-        }
-        1 => {
-            pg::add_column(a.as_ptr(), b.as_ptr(), 0)?;
-        }
-        2 => {
-            pg::cost_target(a.as_ptr(), b.as_ptr())?;
-        }
-        3 => {
-            pg::add_path(a.as_ptr(), b.as_ptr())?;
-        }
-        _ => {
-            pg::add_partial_path(a.as_ptr(), b.as_ptr())?;
-        }
-    };
-    Ok(out)
-}
 pub fn end_node(a: *mut PgNode) -> Result<u64, SiftError> {
     pg::end_node(a)?;
     Ok(0)

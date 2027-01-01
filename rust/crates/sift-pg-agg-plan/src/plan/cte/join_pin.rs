@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
-use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
@@ -31,10 +30,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         let anc_list = pg_list_from(ancestors.iter().copied())?;
         let resolved = crate::plan::cte::engines::resolve_values_rtes_rs(q, anc_list)?;
         let raises = body_may_raise(resolved)?
-            && !run_values_query_quiet_direct(
-                (q.node()) as usize as u64,
-                crate::plan::host::client::ptr_list_slice(anc_list.cast()),
-            )?
+            && !run_values_query_quiet_direct(q, ancestors)?
             && !run_series_query_safe(self, q, anc_list)?;
         p_list_free(anc_list.cast());
         Ok(raises)
@@ -59,11 +55,10 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         Ok(ok)
     }
     fn series_nonempty(&mut self, body: NodeOpt<'pg>, outer: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
-        let raw: Vec<u64> = outer.iter().copied().map(ptr_u).collect();
-        if run_target_series_nonempty_direct((body.node()) as usize as u64, &raw)? {
+        if run_target_series_nonempty_direct(body, outer)? {
             return Ok(true);
         }
-        run_series_nonempty_direct(self, body, &raw)
+        run_series_nonempty_direct(self, body, outer)
     }
     fn origins_find_or_add_cte(&mut self, origins: NodeOpt<'pg>, cte: NodeOpt<'pg>) -> Result<(i32, bool), SiftError> {
         Ok(with_join_origins_mut(origins, |o| {

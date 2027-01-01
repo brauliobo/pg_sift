@@ -538,9 +538,6 @@ pub(crate) fn contains_oid(l: *const PgList, v: u64) -> u64 {
 pub(crate) fn list_ptr(l: *const PgList, idx: i64) -> *mut PgList {
     (list_node(l, idx)).cast::<PgList>()
 }
-pub(crate) fn ptr_list_vec(l: *const PgList) -> Vec<u64> {
-    ptr_list_slice(l).to_vec()
-}
 pub fn fd_get(p: *const PgNode, id: u16) -> u64 {
     unsafe { pg::pg_ap_field(id).read(p.cast()) }
 }

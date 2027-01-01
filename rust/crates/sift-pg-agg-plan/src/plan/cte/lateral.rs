@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::{child, node_list};
 use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
 use crate::plan::abi::join;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::bridge::pg_ast::{NodePtr, pg_equal};
@@ -9,13 +8,12 @@ use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANY
 use crate::plan::cte::leaf::{
     FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST, FD_FROM_QUALS,
     FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE, FD_NTEST_ARG, FD_NTEST_LOC, FD_NTEST_TYPE,
-    FD_OPER_ARGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_TLIST, FD_RELABEL_ARG, FD_RTE_EREF, FD_RTE_JTYPE,
-    FD_RTE_LATERAL, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_RTR_RTI, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_TE_EXPR, FD_TE_RESNO,
-    FD_VAR_LVLSUP, FD_VAR_NULLING, NK_AGGREF, NK_CONST, NK_CVIO, NK_FUNC, NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK,
-    NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, arr_get, arr_set, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr,
-    node_tags, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice,
-    with_cstr,
+    FD_OPER_ARGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_RTABLE, FD_Q_TLIST, FD_RELABEL_ARG, FD_RTE_EREF,
+    FD_RTE_JTYPE, FD_RTE_LATERAL, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_RTR_RTI, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
+    FD_TE_EXPR, FD_TE_RESNO, FD_VAR_LVLSUP, FD_VAR_NULLING, NK_AGGREF, NK_CONST, NK_CVIO, NK_FUNC, NK_OP, NK_QUERY,
+    NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID,
+    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, fd_ptr, fd_set, fd_set_ptr,
+    node_tags, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{WalkCtrl, make_null_const_like, make_tle, make_var, mutate, walk_children, walk_expr};
 use crate::plan::host::client::read;
@@ -24,14 +22,15 @@ use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::join::pg::u64_p;
 use crate::plan::unnest::jsonb;
-use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::unnest::host::list_set_nth;
 use sift_vec::cte_plan::lateral_engine::{
-    run_drop_level, run_inline_laterals, run_inline_mappings, run_lateral_raising_ok, run_place_dimension_unnests,
+    InlineSite, LateralExt, UnnestMove, run_drop_level, run_inline_laterals, run_inline_mappings,
+    run_lateral_raising_ok, run_place_dimension_unnests,
 };
 use sift_vec::cte_plan::pg::PgAstHost;
 
@@ -306,343 +305,337 @@ fn reads_walk_rec(node: NodeOpt<'_>, rti: u32, jrti: u32, around: NodeOpt<'_>, l
     })
 }
 
-fn slot_op(c: i32, node: NodeOpt<'_>, value: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    let slot = node.map_or(ptr::null_mut(), PgRef::as_ptr);
-    match c {
-        0 => out[0] = arr_get(slot, 8, 0, false),
-        1 => {
-            out[0] = u64_p(fd_addr(slot, FD_JOIN_LARG));
-            out[1] = u64_p(fd_addr(slot, FD_JOIN_RARG));
-        }
-        -1 => arr_set(slot, 8, 0, value)?,
-        k if k >= 2 => out[0] = u64_p(expressions::list_slot(node, (k - 2) as u64)?),
-        _ => {}
-    }
-    Ok(out)
+/// A place in the join tree: a field of a join, or an item of a list.
+#[derive(Clone, Copy, Debug)]
+enum Slot<'pg> {
+    Field(NodeOpt<'pg>, u16),
+    Item(NodeOpt<'pg>, i32),
 }
 
-struct LatHost;
-impl PgAstHost for LatHost {
+#[derive(Default)]
+struct LatHost<'pg> {
+    cte: PgCteHost<'pg>,
+}
+impl<'pg> PgAstHost for LatHost<'pg> {
     type Error = SiftError;
-    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
-        &crate::plan::bridge::pg_ast::PgCteHost(core::marker::PhantomData)
+    type Node = NodeOpt<'pg>;
+    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError, Node = NodeOpt<'pg>> {
+        &self.cte
     }
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        _io_u8: &mut [u8],
-    ) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        let a_ptr = crate::pg::node_ptr(a);
-        let b_ptr = crate::pg::node_ptr(b);
-        let arg = |idx: usize| crate::pg::node_ptr(in_u64.get(idx).copied().unwrap_or(0));
-        if op == 400 {
-            // SAFETY: slot operations receive a live join or list node as `a`.
-            return slot_op(c, unsafe { borrow_node(a_ptr) }, b);
+}
+
+fn range_entry(query: NodeOpt<'_>, rti: u32) -> NodeOpt<'_> {
+    node_list(child(query, FD_Q_RTABLE)).get((rti as usize).saturating_sub(1))
+}
+
+/// Replaces `query` in place with its rewrite under `spec`.
+fn inline_into<'pg>(query: NodeOpt<'pg>, spec: &InlineSpec<'pg>, qtw_flags: u64) -> Result<(), SiftError> {
+    let rewritten = inline_mut_rec(query, spec, -1, qtw_flags)?;
+    let size = (expressions::plan_sizes()? >> 32) & 0xffff;
+    expressions::copy_bytes(query.node(), rewritten.node(), size)?;
+    Ok(())
+}
+
+fn casts_unnested_jsonb(list: NodeOpt<'_>, rti: i32) -> Result<bool, SiftError> {
+    walk_expr(list.node(), false, &mut |n| {
+        if node_tags(n).1 == NK_FUNC && matches!(read::func_id(n) as u32, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB) {
+            let a0 = p_list_nth(read::func_args(n).cast(), 0);
+            if node_tags(a0).1 == NK_VAR && read::var_levelsup(a0) == 0 && read::var_no(a0) as i32 == rti {
+                return Ok(WalkCtrl::Stop);
+            }
         }
-        // SAFETY: every other operation passes the query it is rewriting as `a`, then its nodes.
-        let (query, first, second) = unsafe { (borrow_node(a_ptr), borrow_node(arg(0)), borrow_node(arg(1))) };
-        match op {
-            401 => {
-                let ev = pg::evaluate_node(0, fd_ptr(a_ptr, FD_Q_LIMIT_CNT))?;
-                if ev.ok != 0 && !ev.node.is_null() && node_tags(ev.node).1 == NK_CONST {
-                    let ci = pg::constant_value(ev.node, 0)?;
-                    out[0] = u64::from(ci.is_null == 0 && ci.ty as u32 == INT8OID && ci.value == 1);
-                }
+        Ok(WalkCtrl::Recurse)
+    })
+}
+
+fn collect_sublinks_into<'pg>(n: NodeOpt<'pg>, drop_level: bool, out: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
+    super::tree::visit_nodes(n, None, |x, k| {
+        if k == NK_SUBLINK {
+            let sub = child(x, FD_SL_SUBSELECT);
+            if sub.is_some() && node_tags(sub.node()).1 == NK_QUERY {
+                *out = expressions::append(*out, sub)?;
             }
-            402 | 411 => {
-                let mut whole = false;
-                let mut read_cols = None;
-                if op == 411 {
-                    for ch in walk_children(query, true, QTW_IGNORE_JOINALIASES)? {
-                        cols_walk_rec(ch, c as u32, b as u32, None, 0, &mut whole, &mut read_cols)?;
-                    }
-                    out[0] = u64::from(whole);
+            if drop_level {
+                collect_sublinks_into(child(x, FD_SL_TESTEXPR), drop_level, out)?;
+                return Ok(WalkCtrl::Skip);
+            }
+        }
+        if k == NK_QUERY {
+            *out = expressions::append(*out, x)?;
+            return Ok(WalkCtrl::Skip);
+        }
+        Ok(WalkCtrl::Recurse)
+    })?;
+    Ok(())
+}
+
+impl<'pg> LateralExt for LatHost<'pg> {
+    type Slot = Slot<'pg>;
+    fn slot_node(&self, at: Slot<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(match at {
+            Slot::Field(node, field) => child(node, field),
+            Slot::Item(list, index) => node_list(list).get(index as usize),
+        })
+    }
+    fn join_slots(&self, join: NodeOpt<'pg>) -> Result<(Slot<'pg>, Slot<'pg>), SiftError> {
+        Ok((Slot::Field(join, FD_JOIN_LARG), Slot::Field(join, FD_JOIN_RARG)))
+    }
+    fn item_slot(&self, list: NodeOpt<'pg>, index: i32) -> Result<Slot<'pg>, SiftError> {
+        Ok(Slot::Item(list, index))
+    }
+    fn write_slot(&self, at: Slot<'pg>, node: NodeOpt<'pg>) -> Result<(), SiftError> {
+        match at {
+            Slot::Field(join, field) => fd_set_ptr(join.node(), field, node.node()),
+            Slot::Item(list, index) => list_set_nth(list.node(), index, node.node())?,
+        }
+        Ok(())
+    }
+    fn limit_is_one(&self, query: NodeOpt<'pg>) -> Result<bool, SiftError> {
+        let ev = pg::evaluate_node(0, child(query, FD_Q_LIMIT_CNT).node())?;
+        if ev.ok == 0 || ev.node.is_null() || node_tags(ev.node).1 != NK_CONST {
+            return Ok(false);
+        }
+        let ci = pg::constant_value(ev.node, 0)?;
+        Ok(ci.is_null == 0 && ci.ty as u32 == INT8OID && ci.value == 1)
+    }
+    fn raising_walk(&self, query: NodeOpt<'pg>, jrti: i32, rti: i32, raising: &[i32]) -> Result<bool, SiftError> {
+        let (rti, jrti) = (rti as u32, jrti as u32);
+        let (mut whole, mut read_cols, mut always) = (false, None, None);
+        let raising = super::leaf::p_i32s_to_bms(raising)?;
+        let tl = child(query, FD_Q_TLIST);
+        let hv = child(query, FD_Q_HAVING);
+        for input in [tl, hv] {
+            cols_walk_rec(input, rti, jrti, raising, 0, &mut whole, &mut read_cols)?;
+        }
+        for sgc in node_list(child(query, super::leaf::FD_Q_GCLAUSE)).iter() {
+            let e = expressions::sort_expression(sgc, tl)?;
+            let ug = checks::ungroup_expr(query, e)?;
+            always_read_rec(ug, rti, &mut always)?;
+        }
+        for input in [tl, hv] {
+            agg_args_walk(input, rti, &mut always)?;
+        }
+        let covered = expressions::bitmap_subset(read_cols, always)? != 0;
+        for set in [raising, read_cols, always] {
+            p_bms_free(set.node());
+        }
+        Ok(covered)
+    }
+    fn columns_read_whole(&self, query: NodeOpt<'pg>, jrti: i32, rti: i32) -> Result<bool, SiftError> {
+        let (mut whole, mut read_cols) = (false, None);
+        for ch in walk_children(query, true, QTW_IGNORE_JOINALIASES)? {
+            cols_walk_rec(ch, rti as u32, jrti as u32, None, 0, &mut whole, &mut read_cols)?;
+        }
+        Ok(whole)
+    }
+    fn apply_inline(&self, site: InlineSite<NodeOpt<'pg>, Slot<'pg>>, raising: &[i32]) -> Result<(), SiftError> {
+        let InlineSite { query, at, rti, join, rte, fromless } = site;
+        let sub = child(rte, FD_RTE_SUBQUERY);
+        let jrti = fd_get(join.node(), FD_JOIN_RTI) as u32;
+        let targets = node_list(child(sub, FD_Q_TLIST));
+        let mut cols: Vec<NodeOpt<'pg>> = Vec::new();
+        if !fromless {
+            let found_att = output_of(sub, rte, expressions::bool_const(1)?, "sift_found")?;
+            let found = make_var(rti as u32, found_att, BOOLOID, -1, 0, 0)?;
+            cols.resize(targets.len(), None);
+            for &idx in raising {
+                let index = (idx - 1) as usize;
+                let te = targets.get(index);
+                let orig = child(te, FD_TE_EXPR);
+                let hoisted = hoist_mut(orig, rti as u32, sub, rte)?;
+                cols[index] = checks::case_when(u64_p(found.node()), hoisted)?;
+                fd_set_ptr(te.node(), FD_TE_EXPR, make_null_const_like(orig)?);
+            }
+        } else {
+            let sub_quals = child(child(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
+            let jtype = fd_get(join.node(), FD_JOIN_TYPE);
+            for te in targets.iter() {
+                let e = lifted_expr(child(te, FD_TE_EXPR))?;
+                let col = if sub_quals.is_some() && jtype == PG_JOIN_LEFT {
+                    checks::case_when(u64_p(lifted_expr(sub_quals)?.node()), e)?
                 } else {
-                    let raising = super::leaf::p_i32s_to_bms(in_i32)?;
-                    let tl = super::leaf::child(query, FD_Q_TLIST);
-                    let hv = super::leaf::child(query, FD_Q_HAVING);
-                    for input in [tl, hv] {
-                        cols_walk_rec(input, c as u32, b as u32, raising, 0, &mut whole, &mut read_cols)?;
-                    }
-                    let mut always = None;
-                    let groups = super::leaf::node_list(super::leaf::child(query, super::leaf::FD_Q_GCLAUSE));
-                    for sgc in groups.iter() {
-                        let e = expressions::sort_expression(sgc, tl)?;
-                        let ug = checks::ungroup_expr(query, e)?;
-                        always_read_rec(ug, c as u32, &mut always)?;
-                    }
-                    for input in [tl, hv] {
-                        agg_args_walk(input, c as u32, &mut always)?;
-                    }
-                    out[0] = expressions::bitmap_subset(read_cols, always)?;
-                    for set in [raising, read_cols, always] {
-                        p_bms_free(set.node());
-                    }
-                }
-            }
-            403 => {
-                let (j, rte) = (arg(0), second);
-                let mode = in_u64.get(2).copied().unwrap_or(0);
-                let sub = super::leaf::child(rte, FD_RTE_SUBQUERY);
-                let jrti = fd_get(j, FD_JOIN_RTI) as u32;
-                let mut cols: Vec<NodeOpt<'_>> = Vec::new();
-                if mode == 0 {
-                    let found_att = output_of(sub, rte, expressions::bool_const(1)?, "sift_found")?;
-                    let found = make_var(c as u32, found_att, BOOLOID, -1, 0, 0)?;
-                    let targets = super::leaf::node_list(super::leaf::child(sub, super::leaf::FD_Q_TLIST));
-                    cols.resize(targets.len(), None);
-                    for &idx in in_i32 {
-                        let index = (idx - 1) as usize;
-                        let te = targets.get(index);
-                        let orig = super::leaf::child(te, FD_TE_EXPR);
-                        let hoisted = hoist_mut(orig, c as u32, sub, rte)?;
-                        cols[index] = checks::case_when(u64_p(found.node()), hoisted)?;
-                        fd_set_ptr(te.node(), FD_TE_EXPR, make_null_const_like(orig)?);
-                    }
-                } else {
-                    let sub_quals = super::leaf::child(super::leaf::child(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
-                    let jtype = fd_get(j, FD_JOIN_TYPE);
-                    let targets = super::leaf::node_list(super::leaf::child(sub, super::leaf::FD_Q_TLIST));
-                    for te in targets.iter() {
-                        let e = lifted_expr(super::leaf::child(te, FD_TE_EXPR))?;
-                        let col = if sub_quals.is_some() && jtype == PG_JOIN_LEFT {
-                            checks::case_when(u64_p(lifted_expr(sub_quals)?.node()), e)?
-                        } else {
-                            e
-                        };
-                        cols.push(col);
-                    }
-                    if jtype == PG_JOIN_INNER {
-                        let qjt = super::leaf::child(query, FD_Q_JOINTREE);
-                        let mut conds = expressions::implicit_and_list(super::leaf::child(qjt, FD_FROM_QUALS))?;
-                        let jq = super::leaf::child(first, FD_JOIN_QUALS);
-                        if jq.is_some() {
-                            conds = expressions::append(conds, jq)?;
-                        }
-                        if sub_quals.is_some() {
-                            conds = expressions::append(conds, lifted_expr(sub_quals)?)?;
-                        }
-                        fd_set_ptr(
-                            qjt.node(),
-                            FD_FROM_QUALS,
-                            if conds.is_none() { ptr::null_mut() } else { expressions::explicit_ands(conds)?.node() },
-                        );
-                    }
-                    if jrti != 0 {
-                        let jrte = p_list_nth(read::query_rtable(a_ptr).cast(), (jrti - 1) as usize);
-                        fd_set(jrte, FD_RTE_JTYPE, PG_JOIN_INNER);
-                    }
-                    arr_set(b_ptr, 8, 0, fd_get(j, FD_JOIN_LARG))?;
-                }
-                let spec = InlineSpec { rti: c as u32, outer_oj: 0, elem_rti: 0, dim_rti: 0, cols };
-                let new_q = inline_mut_rec(query, &spec, -1, 0)?.node();
-                let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
-                expressions::copy_bytes(a_ptr, new_q, q_sz)?;
-            }
-            404 => {
-                let rls = checks::rte_has_rls(unsafe { borrow_node(b_ptr) }, first)? != 0;
-                if !rls {
-                    let mut ur = join::CSiftAggElemRte::default();
-                    // SAFETY: the lateral pass supplies a live range function and its input.
-                    let valid = unsafe {
-                        jsonb::unnest_rte_function_inner(
-                            sift_pg_base::pg::planner::live(arg(1))?,
-                            PgRef::from_raw(arg(2).cast()),
-                            &mut ur,
-                        )?
-                    };
-                    if valid {
-                        let l2 = crate::plan::bridge::pg_ast::pg_list_from([
-                            super::leaf::child(query, FD_Q_TLIST),
-                            super::leaf::child(query, FD_Q_HAVING),
-                        ])?;
-                        let cast = walk_expr(l2.node(), false, &mut |n| {
-                            if node_tags(n).1 == NK_FUNC {
-                                let fid = read::func_id(n) as u32;
-                                if matches!(fid, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB) {
-                                    let a0 = p_list_nth(read::func_args(n).cast(), 0);
-                                    if node_tags(a0).1 == NK_VAR
-                                        && read::var_levelsup(a0) == 0
-                                        && read::var_no(a0) as i32 == c
-                                    {
-                                        return Ok(WalkCtrl::Stop);
-                                    }
-                                }
-                            }
-                            Ok(WalkCtrl::Recurse)
-                        })?;
-                        p_list_free(l2.node());
-                        out[0] = u64::from(!cast);
-                        out[1] = u64::from(
-                            !cast
-                                && matches!(
-                                    ur.r#fn,
-                                    crate::plan::consts::SAGG_E_EACH | crate::plan::consts::SAGG_E_EACH_TEXT
-                                ),
-                        );
-                    }
-                }
-            }
-            405 => {
-                let outer = arg(0);
-                let subquery = expressions::copy_node(second)?;
-                let s = subquery.node();
-                let nrt = p_list_len(read::query_rtable(a_ptr).cast()) as i32;
-                pg::ast_offset_vars(s, i64::from(nrt), 0)?;
-                pg::ast_increment_levels(s, -1, 1)?;
-                let map = p_list_nth(fd_ptr(fd_ptr(s, FD_Q_JOINTREE), FD_FROM_LIST), 0);
-                let elem_rti = fd_get(fd_ptr(map, FD_JOIN_LARG), FD_RTR_RTI) as u32;
-                let dim_rti = fd_get(fd_ptr(map, FD_JOIN_RARG), FD_RTR_RTI) as u32;
-                let is_left = fd_get(outer, FD_JOIN_TYPE) == PG_JOIN_LEFT;
-                let mut cols = Vec::new();
-                for te in node_list(child(subquery, FD_Q_TLIST)).iter() {
-                    let e = super::leaf::child(te, super::leaf::FD_TE_EXPR);
-                    cols.push(if is_left { gate_each_expr(elem_rti, dim_rti, e)? } else { e });
-                }
-                fd_set_ptr(outer, FD_JOIN_RARG, fd_ptr(map, FD_JOIN_LARG));
-                fd_set_ptr(map, FD_JOIN_LARG, outer);
-                arr_set(b_ptr, 8, 0, u64_p(map))?;
-                pg::ast_combine_tables(a_ptr, s)?;
-                let erte = p_list_nth(read::query_rtable(a_ptr).cast(), (elem_rti - 1) as usize);
-                fd_set(erte, FD_RTE_LATERAL, 1);
-                let spec = InlineSpec {
-                    rti: c as u32,
-                    outer_oj: if is_left { fd_get(outer, FD_JOIN_RTI) as u32 } else { 0 },
-                    elem_rti: if is_left { elem_rti } else { 0 },
-                    dim_rti: if is_left { dim_rti } else { 0 },
-                    cols,
+                    e
                 };
-                let new_q = inline_mut_rec(query, &spec, -1, QTW_IGNORE_CTE_SUBQUERIES)?.node();
-                let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
-                expressions::copy_bytes(a_ptr, new_q, q_sz)?;
+                cols.push(col);
             }
-            406 => {
-                let f = fd_ptr(a_ptr, FD_RTF_EXPR);
-                if node_tags(f).1 == NK_FUNC && read::func_id(f) as u32 == F_UNNEST_ANYARRAY {
-                    out[0] = 1;
-                    out[1] = u64_p(p_list_nth(read::func_args(f).cast(), 0));
+            if jtype == PG_JOIN_INNER {
+                let qjt = child(query, FD_Q_JOINTREE);
+                let mut conds = expressions::implicit_and_list(child(qjt, FD_FROM_QUALS))?;
+                let jq = child(join, FD_JOIN_QUALS);
+                if jq.is_some() {
+                    conds = expressions::append(conds, jq)?;
                 }
-            }
-            407 => {
-                let j = arg(0);
-                let member = arg(1);
-                let arr = arg(2);
-                let crossed = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
-                let nr = read::var_nulling(arr).cast::<PgNode>();
-                fd_set_ptr(
-                    arr,
-                    FD_VAR_NULLING,
-                    expressions::bitmap_remove(expressions::bitmap_copy(unsafe { borrow_node(nr) })?, crossed)?.node(),
-                );
-                arr_set(b_ptr, 8, 0, fd_get(j, FD_JOIN_LARG))?;
-                fd_set_ptr(j, FD_JOIN_LARG, crate::pg::node_ptr(arr_get(member, 8, 0, false)));
-                arr_set(member, 8, 0, u64_p(j))?;
-                if crossed.is_some() {
-                    ast_helpers::add_nulling_relids_impl(a_ptr, c as u32, crossed.node())?;
+                if sub_quals.is_some() {
+                    conds = expressions::append(conds, lifted_expr(sub_quals)?)?;
                 }
+                let conds = if conds.is_none() { None } else { expressions::explicit_ands(conds)? };
+                fd_set_ptr(qjt.node(), FD_FROM_QUALS, conds.node());
             }
-            408 => {
-                let around = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
-                let l2 = crate::plan::bridge::pg_ast::pg_list_from([first, second])?;
-                let mut bad = checks::dropped_raises(query, l2)? != 0;
-                p_list_free(l2.node());
-                if !bad {
-                    let quals = fd_get(b_ptr, FD_JOIN_QUALS);
-                    fd_set(b_ptr, FD_JOIN_QUALS, 0);
-                    let jrti = fd_get(b_ptr, FD_JOIN_RTI) as u32;
-                    let found = (|| -> Result<bool, SiftError> {
-                        for ch in walk_children(query, true, QTW_IGNORE_JOINALIASES)? {
-                            if reads_walk_rec(ch, c as u32, jrti, around, 0)? {
-                                return Ok(true);
-                            }
-                        }
-                        Ok(false)
-                    })();
-                    fd_set(b_ptr, FD_JOIN_QUALS, quals);
-                    bad = found?;
-                }
-                p_bms_free(around.node());
-                out[0] = u64::from(bad);
+            if jrti != 0 {
+                fd_set(range_entry(query, jrti).node(), FD_RTE_JTYPE, PG_JOIN_INNER);
             }
-            409 => {
-                let rte = p_list_nth(read::query_rtable(a_ptr).cast(), (c as usize).saturating_sub(1));
-                fd_set(rte, FD_RTE_JTYPE, PG_JOIN_INNER);
-            }
-            410 => {
-                let mut qs = None;
-                let drop_sl = c != 0;
-                fn collect_q<'pg>(n: NodeOpt<'pg>, drop_sl: bool, qs: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
-                    super::tree::visit_nodes(n, None, |x, k| {
-                        if k == NK_SUBLINK {
-                            let sub = super::leaf::child(x, FD_SL_SUBSELECT);
-                            if sub.is_some() && node_tags(sub.node()).1 == NK_QUERY {
-                                *qs = expressions::append(*qs, sub)?;
-                            }
-                            if drop_sl {
-                                collect_q(super::leaf::child(x, FD_SL_TESTEXPR), drop_sl, qs)?;
-                                return Ok(WalkCtrl::Skip);
-                            }
-                        }
-                        if k == NK_QUERY {
-                            *qs = expressions::append(*qs, x)?;
-                            return Ok(WalkCtrl::Skip);
-                        }
-                        Ok(WalkCtrl::Recurse)
-                    })?;
-                    Ok(())
-                }
-                super::tree::visit_nodes(query, Some(QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES), |x, _| {
-                    collect_q(x, drop_sl, &mut qs)?;
-                    Ok(WalkCtrl::Skip)
-                })?;
-                out[0] = u64_p(qs.node());
-            }
-            _ => {}
+            self.write_slot(at, child(join, FD_JOIN_LARG))?;
         }
+        inline_into(query, &InlineSpec { rti: rti as u32, outer_oj: 0, elem_rti: 0, dim_rti: 0, cols }, 0)
+    }
+    fn mapping_check(
+        &self,
+        query: NodeOpt<'pg>,
+        sub: NodeOpt<'pg>,
+        rti: i32,
+        dim_rte: NodeOpt<'pg>,
+        function: NodeOpt<'pg>,
+        argument: NodeOpt<'pg>,
+    ) -> Result<Option<bool>, SiftError> {
+        if checks::rte_has_rls(sub, dim_rte)? != 0 {
+            return Ok(None);
+        }
+        let mut ur = join::CSiftAggElemRte::default();
+        // SAFETY: the engine passes the range function of the mapping and the argument it read from it.
+        let (function, argument) =
+            unsafe { (sift_pg_base::pg::planner::live(function.node())?, PgRef::from_raw(argument.node().cast())) };
+        if !jsonb::unnest_rte_function_inner(function, argument, &mut ur)? {
+            return Ok(None);
+        }
+        let read = crate::plan::bridge::pg_ast::pg_list_from([child(query, FD_Q_TLIST), child(query, FD_Q_HAVING)])?;
+        let cast = casts_unnested_jsonb(read, rti)?;
+        p_list_free(read.node());
+        let each = matches!(ur.r#fn, crate::plan::consts::SAGG_E_EACH | crate::plan::consts::SAGG_E_EACH_TEXT);
+        Ok((!cast).then_some(each))
+    }
+    fn apply_mapping(
+        &self,
+        query: NodeOpt<'pg>,
+        at: Slot<'pg>,
+        rti: i32,
+        outer: NodeOpt<'pg>,
+        sub: NodeOpt<'pg>,
+    ) -> Result<(), SiftError> {
+        let subquery = expressions::copy_node(sub)?;
+        let s = subquery.node();
+        let nrt = node_list(child(query, FD_Q_RTABLE)).len() as i32;
+        pg::ast_offset_vars(s, i64::from(nrt), 0)?;
+        pg::ast_increment_levels(s, -1, 1)?;
+        let map = node_list(child(child(subquery, FD_Q_JOINTREE), FD_FROM_LIST)).get(0);
+        let elem = child(map, FD_JOIN_LARG);
+        let elem_rti = fd_get(elem.node(), FD_RTR_RTI) as u32;
+        let dim_rti = fd_get(child(map, FD_JOIN_RARG).node(), FD_RTR_RTI) as u32;
+        let is_left = fd_get(outer.node(), FD_JOIN_TYPE) == PG_JOIN_LEFT;
+        let mut cols = Vec::new();
+        for te in node_list(child(subquery, FD_Q_TLIST)).iter() {
+            let e = child(te, FD_TE_EXPR);
+            cols.push(if is_left { gate_each_expr(elem_rti, dim_rti, e)? } else { e });
+        }
+        fd_set_ptr(outer.node(), FD_JOIN_RARG, elem.node());
+        fd_set_ptr(map.node(), FD_JOIN_LARG, outer.node());
+        self.write_slot(at, map)?;
+        pg::ast_combine_tables(query.node(), s)?;
+        fd_set(range_entry(query, elem_rti).node(), FD_RTE_LATERAL, 1);
+        let spec = InlineSpec {
+            rti: rti as u32,
+            outer_oj: if is_left { fd_get(outer.node(), FD_JOIN_RTI) as u32 } else { 0 },
+            elem_rti: if is_left { elem_rti } else { 0 },
+            dim_rti: if is_left { dim_rti } else { 0 },
+            cols,
+        };
+        inline_into(query, &spec, QTW_IGNORE_CTE_SUBQUERIES)
+    }
+    fn unnest_argument(&self, function: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        let f = child(function, FD_RTF_EXPR);
+        let unnest = node_tags(f.node()).1 == NK_FUNC && read::func_id(f.node()) as u32 == F_UNNEST_ANYARRAY;
+        Ok(unnest.then(|| node_list(child(f, FD_FE_ARGS)).get(0)))
+    }
+    fn apply_place_dimension(
+        &self,
+        site: UnnestMove<NodeOpt<'pg>, Slot<'pg>>,
+        crossed: &[i32],
+    ) -> Result<(), SiftError> {
+        let UnnestMove { query, at, urti, join, member, array } = site;
+        let crossed = super::leaf::p_i32s_to_bms(crossed)?;
+        let nulling = expressions::bitmap_copy(child(array, FD_VAR_NULLING))?;
+        fd_set_ptr(array.node(), FD_VAR_NULLING, expressions::bitmap_remove(nulling, crossed)?.node());
+        self.write_slot(at, child(join, FD_JOIN_LARG))?;
+        fd_set_ptr(join.node(), FD_JOIN_LARG, self.slot_node(member)?.node());
+        self.write_slot(member, join)?;
+        if crossed.is_some() {
+            ast_helpers::add_nulling_relids_impl(query.node(), urti as u32, crossed.node())?;
+        }
+        Ok(())
+    }
+    fn prune_blocked(
+        &self,
+        query: NodeOpt<'pg>,
+        join: NodeOpt<'pg>,
+        rti: i32,
+        quals: NodeOpt<'pg>,
+        sub: NodeOpt<'pg>,
+        around: &[i32],
+    ) -> Result<bool, SiftError> {
+        let around = super::leaf::p_i32s_to_bms(around)?;
+        let l2 = crate::plan::bridge::pg_ast::pg_list_from([quals, sub])?;
+        let mut bad = checks::dropped_raises(query, l2)? != 0;
+        p_list_free(l2.node());
+        if !bad {
+            let own = child(join, FD_JOIN_QUALS);
+            fd_set(join.node(), FD_JOIN_QUALS, 0);
+            let jrti = fd_get(join.node(), FD_JOIN_RTI) as u32;
+            let found = (|| -> Result<bool, SiftError> {
+                for ch in walk_children(query, true, QTW_IGNORE_JOINALIASES)? {
+                    if reads_walk_rec(ch, rti as u32, jrti, around, 0)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })();
+            fd_set_ptr(join.node(), FD_JOIN_QUALS, own.node());
+            bad = found?;
+        }
+        p_bms_free(around.node());
+        Ok(bad)
+    }
+    fn set_join_inner(&self, query: NodeOpt<'pg>, jrti: i32) -> Result<(), SiftError> {
+        fd_set(range_entry(query, jrti as u32).node(), FD_RTE_JTYPE, PG_JOIN_INNER);
+        Ok(())
+    }
+    fn collect_sublinks(&self, query: NodeOpt<'pg>, drop_level: bool) -> Result<NodeOpt<'pg>, SiftError> {
+        let mut out = None;
+        let flags = QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES;
+        super::tree::visit_nodes(query, Some(flags), |x, _| {
+            collect_sublinks_into(x, drop_level, &mut out)?;
+            Ok(WalkCtrl::Skip)
+        })?;
         Ok(out)
     }
 }
 
-pub fn lateral_inline_laterals_rs(q: u64) -> Result<bool, SiftError> {
-    if q == 0 {
+pub fn lateral_inline_laterals_rs(q: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if q.is_none() {
         return Ok(false);
     }
-    let mut h = LatHost;
-    run_inline_laterals(&mut h, q)
+    run_inline_laterals(&mut LatHost::default(), q)
 }
-pub fn lateral_raising_ok_rs(q: u64, rti: u32, raising_bms: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
-    if q == 0 {
+pub fn lateral_raising_ok_rs<'pg>(q: NodeOpt<'pg>, rti: u32, raising_bms: NodeOpt<'pg>) -> Result<bool, SiftError> {
+    if q.is_none() {
         return Ok(false);
     }
     let rs: Vec<i32> = p_bms_members(raising_bms).into_iter().map(|x| x as i32).collect();
-    let mut h = LatHost;
-    run_lateral_raising_ok(&mut h, q, rti as i32, &rs)
+    run_lateral_raising_ok(&mut LatHost::default(), q, rti as i32, &rs)
 }
-pub fn lateral_inline_mappings_rs(q: u64) -> Result<bool, SiftError> {
-    if q == 0 {
+pub fn lateral_inline_mappings_rs(q: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if q.is_none() {
         return Ok(false);
     }
-    let mut h = LatHost;
-    run_inline_mappings(&mut h, q)
+    run_inline_mappings(&mut LatHost::default(), q)
 }
-pub fn lateral_place_dimension_unnests_rs(q: u64) -> Result<bool, SiftError> {
-    if q == 0 {
+pub fn lateral_place_dimension_unnests_rs(q: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if q.is_none() {
         return Ok(false);
     }
-    let mut h = LatHost;
-    run_place_dimension_unnests(&mut h, q)
+    run_place_dimension_unnests(&mut LatHost::default(), q)
 }
-pub fn lateral_drop_unused_rs(q: u64) -> Result<(), SiftError> {
-    if q != 0 {
-        let mut h = LatHost;
-        run_drop_level(&mut h, q)?;
+pub fn lateral_drop_unused_rs(q: NodeOpt<'_>) -> Result<(), SiftError> {
+    if q.is_some() {
+        run_drop_level(&mut LatHost::default(), q)?;
     }
     Ok(())
 }

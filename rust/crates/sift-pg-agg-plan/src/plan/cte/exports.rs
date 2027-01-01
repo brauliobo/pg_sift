@@ -73,19 +73,22 @@ pub unsafe extern "C" fn sift_agg_resolve_column(c: *mut PgNode, e: *mut PgNode,
     })
 }
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut PgNode) {
-    planner_entry(|| lateral_drop_unused_rs((q) as usize as u64))
+    planner_entry(|| {
+        // SAFETY: the caller passes null or a live query.
+        lateral_drop_unused_rs(unsafe { PgRef::from_raw(q) })
+    })
 }
 pub fn sift_agg_inline_laterals(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_inline_laterals_rs(crate::plan::join::pg::u64_pm(q.as_ptr()))
+    lateral_inline_laterals_rs(q)
 }
 pub fn sift_agg_inline_mappings(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_inline_mappings_rs(crate::plan::join::pg::u64_pm(q.as_ptr()))
+    lateral_inline_mappings_rs(q)
 }
 pub fn sift_agg_lateral_raising_ok(q: NodeOpt<'_>, rti: u32, r: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_raising_ok_rs(crate::plan::join::pg::u64_pm(q.as_ptr()), rti, r)
+    lateral_raising_ok_rs(q, rti, r)
 }
 pub fn sift_agg_place_dimension_unnests(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_place_dimension_unnests_rs(crate::plan::join::pg::u64_pm(q.as_ptr()))
+    lateral_place_dimension_unnests_rs(q)
 }
 pub unsafe extern "C" fn sift_agg_plain_grouping_sets(q: *mut PgNode) {
     planner_entry(|| unsafe {
@@ -228,9 +231,8 @@ pub fn sift_cte_resolve_rte_values_rows(
     oq: PgListRef<'_, Node>,
     d: c_int,
 ) -> Result<Option<*mut PgList>, SiftError> {
-    let outer: Vec<u64> = oq.iter().map(|c| c.map_or(0, |n| crate::plan::join::pg::u64_pm(n.as_ptr()))).collect();
-    let rows = crate::pg::u64_ptr::<PgList>(run_resolve_rte_values_rows_rs(q, r, &outer, d)?);
-    Ok((!rows.is_null()).then_some(rows))
+    let outer: Vec<NodeOpt<'_>> = oq.iter().map(crate::pg::opt_abi).collect();
+    Ok(run_resolve_rte_values_rows_rs(q, r, &outer, d)?.map(|rows| rows.as_ptr().cast()))
 }
 pub fn sift_cte_restore_deferred_fences(f: &[DeferredFence<crate::pg::NodeOpt<'_>>]) {
     run_restore_deferred_fences(&mut PgCteHost::default(), f);

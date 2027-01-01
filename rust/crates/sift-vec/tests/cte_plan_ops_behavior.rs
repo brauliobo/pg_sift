@@ -5,6 +5,11 @@
 use core::cell::RefCell;
 use std::collections::HashMap;
 
+use sift_plan_ir::query::records::{
+    ConstHead, CteHead, FromHead, FuncHead, JoinAlias, JoinHead, NodeInfo, OpHead, QueryHead, QueryTail, RteHead,
+    SetHead, TleHead, VarHead,
+};
+
 use sift_vec::cte_plan::JOIN_KIND_LEFT;
 use sift_vec::cte_plan::QF_HAS_AGGS;
 use sift_vec::cte_plan::QF_SELECT;
@@ -22,8 +27,10 @@ use sift_vec::cte_plan::pg::TAG_REF;
 struct MockPgHost {
     tags: HashMap<u64, u64>,
     lists: RefCell<HashMap<u64, Vec<u64>>>,
-    queries: HashMap<u64, [u64; 4]>,
-    fields: HashMap<(u64, i32), [u64; 4]>,
+    queries: HashMap<u64, u64>,
+    range_refs: HashMap<u64, i32>,
+    froms: HashMap<u64, FromHead<u64>>,
+    joins: HashMap<u64, JoinHead<u64>>,
     next_id: RefCell<u64>,
 }
 
@@ -33,7 +40,9 @@ impl MockPgHost {
             tags: HashMap::new(),
             lists: RefCell::new(HashMap::new()),
             queries: HashMap::new(),
-            fields: HashMap::new(),
+            range_refs: HashMap::new(),
+            froms: HashMap::new(),
+            joins: HashMap::new(),
             next_id: RefCell::new(1000),
         }
     }
@@ -41,8 +50,9 @@ impl MockPgHost {
 
 impl sift_vec::cte_plan::pg::CteRead for MockPgHost {
     type Error = ();
-    fn node_info(&self, node: u64, _strip: bool) -> Result<[u64; 4], ()> {
-        Ok([self.tags.get(&node).copied().unwrap_or(0), node, 0, 0])
+    type Node = u64;
+    fn node_info(&self, node: u64, _strip: bool) -> Result<NodeInfo<u64>, ()> {
+        Ok(NodeInfo { tag: self.tags.get(&node).copied().unwrap_or(0), node })
     }
     fn len(&self, list: u64) -> Result<i32, ()> {
         Ok(self.lists.borrow().get(&list).map_or(0, |v| v.len() as i32))
@@ -61,6 +71,25 @@ impl sift_vec::cte_plan::pg::CteRead for MockPgHost {
         self.lists.borrow_mut().entry(id).or_default().push(node);
         Ok(id)
     }
+    fn query_head(&self, q: u64) -> Result<QueryHead<u64>, ()> {
+        let flags = self.queries.get(&q).copied().unwrap_or(0);
+        Ok(QueryHead { flags, ..Default::default() })
+    }
+    fn range_ref(&self, node: u64) -> Result<i32, ()> {
+        Ok(self.range_refs.get(&node).copied().unwrap_or(0))
+    }
+    fn from_fields(&self, node: u64) -> Result<FromHead<u64>, ()> {
+        Ok(self.froms.get(&node).copied().unwrap_or_default())
+    }
+    fn join_fields(&self, node: u64) -> Result<JoinHead<u64>, ()> {
+        Ok(self.joins.get(&node).copied().unwrap_or_default())
+    }
+    fn equal(&self, a: u64, b: u64) -> Result<bool, ()> {
+        Ok(a == b)
+    }
+    fn ands_implicit(&self, node: u64) -> Result<u64, ()> {
+        Ok(node)
+    }
     fn free_list(&self, _list: u64) -> Result<(), ()> {
         Ok(())
     }
@@ -70,137 +99,108 @@ impl sift_vec::cte_plan::pg::CteRead for MockPgHost {
     fn bitmap_has(&self, _set: u64, _member: i32) -> Result<bool, ()> {
         Ok(false)
     }
-    fn bitmap_add(&self, _set: u64, _member: i32) -> Result<u64, ()> {
-        Ok(0)
-    }
     fn bitmap_overlap(&self, _a: u64, _b: u64) -> Result<bool, ()> {
         Ok(false)
     }
     fn free_bitmap(&self, _set: u64) -> Result<(), ()> {
         Ok(())
     }
-    fn query_head(&self, q: u64) -> Result<[u64; 4], ()> {
-        Ok(self.queries.get(&q).copied().unwrap_or([0; 4]))
+    fn query_tail(&self, _q: u64) -> Result<QueryTail<u64>, ()> {
+        Ok(Default::default())
     }
-    fn query_tail(&self, q: u64) -> Result<[u64; 4], ()> {
-        Ok(self.queries.get(&q).copied().unwrap_or([0; 4]))
+    fn rte_fields(&self, _rte: u64) -> Result<RteHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn rte_fields(&self, _rte: u64) -> Result<[u64; 4], ()> {
-        Ok([0; 4])
+    fn cte_fields(&self, _cte: u64, _rte: u64) -> Result<CteHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn cte_fields(&self, _a: u64, _b: u64) -> Result<[u64; 4], ()> {
-        Ok([0; 4])
+    fn set_fields(&self, _node: u64) -> Result<SetHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn range_ref(&self, a: u64) -> Result<i32, ()> {
-        Ok(self.fields.get(&(a, 0)).map_or(0, |v| v[0] as i32))
+    fn target_fields(&self, _node: u64) -> Result<TleHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn from_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 1)).copied().unwrap_or([0; 4]))
+    fn var_fields(&self, _node: u64) -> Result<VarHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn join_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 2)).copied().unwrap_or([0; 4]))
+    fn const_fields(&self, _node: u64) -> Result<ConstHead, ()> {
+        Ok(Default::default())
     }
-    fn set_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 3)).copied().unwrap_or([0; 4]))
+    fn operator_fields(&self, _node: u64) -> Result<OpHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn target_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 4)).copied().unwrap_or([0; 4]))
+    fn function_fields(&self, _node: u64) -> Result<FuncHead<u64>, ()> {
+        Ok(Default::default())
     }
-    fn var_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 5)).copied().unwrap_or([0; 4]))
+    fn join_alias(&self, _node: u64) -> Result<JoinAlias, ()> {
+        Ok(Default::default())
     }
-    fn const_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 6)).copied().unwrap_or([0; 4]))
-    }
-    fn operator_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 7)).copied().unwrap_or([0; 4]))
-    }
-    fn null_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 8)).copied().unwrap_or([0; 4]))
-    }
-    fn function_fields(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 9)).copied().unwrap_or([0; 4]))
-    }
-    fn join_alias(&self, a: u64) -> Result<[u64; 4], ()> {
-        Ok(self.fields.get(&(a, 2)).copied().unwrap_or([0; 4]))
-    }
-    fn range_function(&self, a: u64) -> Result<u64, ()> {
-        Ok(self.fields.get(&(a, 9)).map_or(0, |v| v[0]))
-    }
-    fn fold_constants(&self, _node: u64, _depth: i32) -> Result<[u64; 4], ()> {
-        Ok([0; 4])
-    }
-    fn equal(&self, a: u64, b: u64) -> Result<bool, ()> {
-        Ok(a == b)
-    }
-    fn ands_implicit(&self, a: u64) -> Result<u64, ()> {
-        Ok(a)
-    }
-    fn pull_vars(&self, _a: u64) -> Result<u64, ()> {
+    fn range_function(&self, _node: u64) -> Result<u64, ()> {
         Ok(0)
     }
-    fn pull_varnos(&self, _a: u64) -> Result<u64, ()> {
+    fn fold_constants(&self, _node: u64, _depth: i32) -> Result<Option<u64>, ()> {
+        Ok(None)
+    }
+    fn pull_vars(&self, _node: u64) -> Result<u64, ()> {
         Ok(0)
     }
-    fn relids_jt(&self, _a: u64) -> Result<u64, ()> {
+    fn pull_varnos(&self, _node: u64) -> Result<u64, ()> {
         Ok(0)
     }
-    fn get_tle(&self, _a: u64, _b: u64) -> Result<u64, ()> {
+    fn relids_jt(&self, _node: u64) -> Result<u64, ()> {
         Ok(0)
     }
-    fn volatile(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn replaces(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn outer_ref(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn may_raise(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn contain_var(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn contain_lvl0(&self, _a: u64) -> Result<bool, ()> {
-        Ok(true)
-    }
-    fn unnullable(&self, _a: u64, _b: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn qual_raise(&self, _a: u64, _b: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn expr_raise(&self, _a: u64, _b: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn sorts_raise(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn cte_raise(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn has_sublink(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn nonstrict(&self, _a: u64) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn vars_lvl(&self, _a: u64, _b: u64) -> Result<u64, ()> {
+    fn get_tle(&self, _targets: u64, _resno: u64) -> Result<u64, ()> {
         Ok(0)
     }
-    fn cte_inlined(&self, _a: u64) -> Result<bool, ()> {
+    fn volatile(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn replaces(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn outer_ref(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn may_raise(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn contain_var(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn unnullable(&self, _jointree: u64, _varno: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn qual_raise(&self, _node: u64, _query: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn expr_raise(&self, _node: u64, _query: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn sorts_raise(&self, _query: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn cte_raise(&self, _cte: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn has_sublink(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn nonstrict(&self, _node: u64) -> Result<bool, ()> {
+        Ok(false)
+    }
+    fn vars_lvl(&self, _node: u64, _level: u64) -> Result<u64, ()> {
+        Ok(0)
+    }
+    fn cte_inlined(&self, _cte: u64) -> Result<bool, ()> {
         Ok(false)
     }
 }
 impl PgAstHost for MockPgHost {
     type Error = ();
-    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = ()> {
+    type Node = u64;
+    fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = (), Node = u64> {
         self
-    }
-    fn ext(&self, _op: u32, _a: u64, _b: u64, _c: i32, _u: &[u64], _i: &[i32], _io: &mut [u8]) -> Result<[u64; 4], ()> {
-        Ok([0; 4])
     }
 }
 
@@ -213,17 +213,17 @@ fn left_engine_mock_host_walkers() {
     h.tags.insert(30, TAG_REF);
     h.tags.insert(31, TAG_REF);
     h.lists.borrow_mut().insert(11, vec![20]);
-    h.fields.insert((10, 1), [11, 0, 0, 0]);
-    h.fields.insert((20, 2), [u64::from(JOIN_KIND_LEFT), 30, 31, 0]);
-    h.fields.insert((30, 0), [1, 0, 0, 0]);
-    h.fields.insert((31, 0), [2, 0, 0, 0]);
+    h.froms.insert(10, FromHead { list: 11, quals: 0 });
+    h.joins.insert(20, JoinHead { kind: JOIN_KIND_LEFT as u8, larg: 30, rarg: 31, quals: 0 });
+    h.range_refs.insert(30, 1);
+    h.range_refs.insert(31, 2);
 
     assert!(run_from_contains_rti(&mut h, 10, 2).unwrap());
     assert!(!run_from_contains_rti(&mut h, 10, 9).unwrap());
     assert!(run_lat_join_after_uncond(&mut h, 10, 2, false).unwrap());
 
     // Grouped barrier query with hasAggs
-    h.queries.insert(50, [QF_SELECT | QF_HAS_AGGS, 0, 0, 0]);
+    h.queries.insert(50, QF_SELECT | QF_HAS_AGGS);
     assert!(run_grouped_barrier(&mut h, 50, &[], 0).unwrap());
 }
 #[test]

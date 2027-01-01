@@ -35,10 +35,10 @@ pub(crate) const RTE_K_FUNCTION: u8 = 4;
 pub(crate) const RTE_K_RELATION: u8 = 5;
 
 /// RTE flag bits in `OP_RTE` (`out[0]`).
-pub(crate) const RTE_F_LATERAL: u16 = 1 << 4;
-pub(crate) const RTE_F_HAS_SEC: u16 = 1 << 5;
-pub(crate) const RTE_F_SELF_REF: u16 = 1 << 6;
-pub(crate) const RTE_F_SEC_BARRIER: u16 = 1 << 8;
+pub(crate) const RTE_F_LATERAL: u64 = 1 << 4;
+pub(crate) const RTE_F_HAS_SEC: u64 = 1 << 5;
+pub(crate) const RTE_F_SELF_REF: u64 = 1 << 6;
+pub(crate) const RTE_F_SEC_BARRIER: u64 = 1 << 8;
 
 /// Query flag bits packed by `sift_cte_pack_qflags`.
 pub(crate) const QF_SELECT: u64 = 1 << 0;
@@ -131,68 +131,14 @@ pub(crate) const ENT_QUAL_CONJUNCTS: u32 = 39;
 pub(crate) const ENT_QUAL_GUARDED: u32 = 40;
 pub(crate) const ENT_QUAL_COMPILE: u32 = 41;
 
-/// Decoded `Query` primary fields.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct QueryHead {
-    pub flags: u64,
-    pub rtable: u64,
-    pub jointree: u64,
-    pub tlist: u64,
-}
-
-/// Decoded `Query` secondary fields.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct QueryTail {
-    pub setops: u64,
-    pub ctes: u64,
-    pub having: u64,
-    pub sort: u64,
-}
-
-/// Decoded `RangeTblEntry` header.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct RteHead {
-    pub kind: u8,
-    pub flags: u16,
-    pub payload: u64,
-    pub ctelevelsup: u32,
-}
-
-/// Decoded `Var` fields.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct VarHead {
-    pub varno: u32,
-    pub attno: i16,
-    pub levelsup: u32,
-    pub nullingrels: u64,
-}
-
-/// Decoded `TargetEntry` fields.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct TleHead {
-    pub expr: u64,
-    pub resno: i16,
-    pub resjunk: bool,
-    pub sortgroupref: u32,
-}
-
-/// Decoded `Const` fields.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct ConstHead {
-    pub is_null: bool,
-    pub typid: u32,
-    pub datum: u64,
-    pub is_true: bool,
-}
-
-/// Decoded `JoinExpr` fields.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct JoinHead {
-    pub kind: u8,
-    pub larg: u64,
-    pub rarg: u64,
-    pub quals: u64,
-}
+pub use records::ConstHead;
+use sift_plan_ir::query::records;
+pub type QueryHead = records::QueryHead<u64>;
+pub type QueryTail = records::QueryTail<u64>;
+pub type RteHead = records::RteHead<u64>;
+pub type VarHead = records::VarHead<u64>;
+pub type TleHead = records::TleHead<u64>;
+pub type JoinHead = records::JoinHead<u64>;
 
 /// Host trait implemented in `sift-ffi` (and mocked in unit tests) for safe-Rust
 /// planner rewrite engines.

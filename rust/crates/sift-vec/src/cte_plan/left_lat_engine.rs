@@ -1,6 +1,8 @@
 //! EC-safe quals and lateral-after-body walkers split from `left_engine`.
 
-use crate::cte_plan::left_engine::{LEXT_FOLDED_Q, LEXT_LAT_FN_OK};
+use sift_plan_ir::query::records::Handle;
+
+use crate::cte_plan::left_engine::LeftExt;
 use crate::cte_plan::left_spine::{lat_inner_subquery_ok, lat_outer_query_ok};
 use crate::cte_plan::pg::{
     CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RK_FUNCTION, RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_FUNC,
@@ -81,13 +83,13 @@ pub fn run_quals_ec_safe<N: Copy, E>(
 }
 
 /// Safe-Rust implementation of `lat_from_contains_rti`.
-pub fn run_from_contains_rti<H: PgAstHost>(h: &mut H, n: u64, rti: u32) -> Result<bool, H::Error> {
+pub fn run_from_contains_rti<H: PgAstHost>(h: &mut H, n: H::Node, rti: u32) -> Result<bool, H::Error> {
     let t = h.tag(n)?;
     if t == TAG_REF {
         return Ok(h.ast().range_ref(n)? as u32 == rti);
     }
     if t == TAG_FROM {
-        let fl = h.ast().from_fields(n)?[0];
+        let fl = h.ast().from_fields(n)?.list;
         for item in h.list_items(fl)? {
             if run_from_contains_rti(h, item, rti)? {
                 return Ok(true);
@@ -97,7 +99,7 @@ pub fn run_from_contains_rti<H: PgAstHost>(h: &mut H, n: u64, rti: u32) -> Resul
     }
     if t == TAG_JOIN {
         let jf = h.ast().join_fields(n)?;
-        return Ok(run_from_contains_rti(h, jf[1], rti)? || run_from_contains_rti(h, jf[2], rti)?);
+        return Ok(run_from_contains_rti(h, jf.larg, rti)? || run_from_contains_rti(h, jf.rarg, rti)?);
     }
     Ok(false)
 }
@@ -105,7 +107,7 @@ pub fn run_from_contains_rti<H: PgAstHost>(h: &mut H, n: u64, rti: u32) -> Resul
 /// Safe-Rust implementation of `lat_join_after_uncond_ok`.
 pub fn run_lat_join_after_uncond<H: PgAstHost>(
     h: &mut H,
-    n: u64,
+    n: H::Node,
     rti: u32,
     allow_where: bool,
 ) -> Result<bool, H::Error> {
@@ -115,10 +117,10 @@ pub fn run_lat_join_after_uncond<H: PgAstHost>(
     }
     if t == TAG_FROM {
         let ff = h.ast().from_fields(n)?;
-        if !allow_where && ff[1] != 0 {
+        if !allow_where && !ff.quals.is_null() {
             return Ok(false);
         }
-        for item in h.list_items(ff[0])? {
+        for item in h.list_items(ff.list)? {
             if run_from_contains_rti(h, item, rti)? {
                 return run_lat_join_after_uncond(h, item, rti, allow_where);
             }
@@ -127,58 +129,70 @@ pub fn run_lat_join_after_uncond<H: PgAstHost>(
     }
     if t == TAG_JOIN {
         let jf = h.ast().join_fields(n)?;
-        let jk = jf[0] as u32;
-        let tq = jf[3] == 0 || (h.tag(jf[3])? == TAG_CONST && h.ast().const_fields(jf[3])?[3] != 0);
-        if run_from_contains_rti(h, jf[1], rti)? {
+        let jk = u32::from(jf.kind);
+        let tq = jf.quals.is_null() || (h.tag(jf.quals)? == TAG_CONST && h.ast().const_fields(jf.quals)?.is_true);
+        if run_from_contains_rti(h, jf.larg, rti)? {
             return Ok((jk == JOIN_KIND_LEFT || (jk == JOIN_KIND_INNER && tq))
-                && run_lat_join_after_uncond(h, jf[1], rti, allow_where)?);
+                && run_lat_join_after_uncond(h, jf.larg, rti, allow_where)?);
         }
-        if run_from_contains_rti(h, jf[2], rti)? {
+        if run_from_contains_rti(h, jf.rarg, rti)? {
             return Ok((jk == JOIN_KIND_INNER || jk == JOIN_KIND_LEFT)
                 && tq
-                && run_lat_join_after_uncond(h, jf[2], rti, allow_where)?);
+                && run_lat_join_after_uncond(h, jf.rarg, rti, allow_where)?);
         }
     }
     Ok(false)
 }
 
 /// Safe-Rust implementation of `lat_sub_left_spine_ok`.
-pub(crate) fn run_lat_sub_left_spine<H: PgAstHost>(h: &mut H, mut n: u64, sub: u64) -> Result<Option<i32>, H::Error> {
+pub(crate) fn run_lat_sub_left_spine<H: PgAstHost>(
+    h: &mut H,
+    mut n: H::Node,
+    sub: H::Node,
+) -> Result<Option<i32>, H::Error> {
     while h.tag(n)? == TAG_JOIN {
         let jf = h.ast().join_fields(n)?;
-        if jf[0] as u32 != JOIN_KIND_LEFT || h.tag(jf[2])? != TAG_REF {
+        if u32::from(jf.kind) != JOIN_KIND_LEFT || h.tag(jf.rarg)? != TAG_REF {
             return Ok(None);
         }
-        if jf[3] != 0 && h.ast().qual_raise(jf[3], sub)? {
+        if !jf.quals.is_null() && h.ast().qual_raise(jf.quals, sub)? {
             return Ok(None);
         }
-        let rti = h.ast().range_ref(jf[2])?;
+        let rti = h.ast().range_ref(jf.rarg)?;
         let Some(ri) = h.rt_fetch(sub, rti)? else {
             return Ok(None);
         };
-        if (ri[0] & 0xF) != RK_SUBQUERY || ri[1] == 0 || (ri[0] & RF_HAS_SEC) != 0 || h.ast().cte_raise(ri[1])? {
+        let subquery = (ri.flags & 0xF) == RK_SUBQUERY && !ri.payload.is_null() && (ri.flags & RF_HAS_SEC) == 0;
+        if !subquery || h.ast().cte_raise(ri.payload)? {
             return Ok(None);
         }
-        n = jf[1];
+        n = jf.larg;
     }
     if h.tag(n)? != TAG_REF {
         return Ok(None);
     }
     let rti = h.ast().range_ref(n)?;
-    let nr = h.list_len(h.qinfo(sub)?[1])?;
+    let nr = h.list_len(h.qinfo(sub)?.rtable)?;
     Ok((rti >= 1 && rti <= nr).then_some(rti))
 }
 
-fn run_lat_fn_rte_ok<H: PgAstHost>(h: &mut H, fn_rte: u64, expr_q: u64, var_depth: i32) -> Result<bool, H::Error> {
+fn run_lat_fn_rte_ok<H: LeftExt>(
+    h: &mut H,
+    fn_rte: H::Node,
+    expr_q: H::Node,
+    var_depth: i32,
+) -> Result<bool, H::Error> {
     let ri = h.ast().rte_fields(fn_rte)?;
-    if (ri[0] & 0xF) != RK_FUNCTION || (ri[0] & RF_HAS_SEC) != 0 || h.list_len(ri[1])? != 1 {
+    if (ri.flags & 0xF) != RK_FUNCTION || (ri.flags & RF_HAS_SEC) != 0 || h.list_len(ri.payload)? != 1 {
         return Ok(false);
     }
-    let fr = h.ast().fold_constants(ri[1], var_depth)?;
-    if fr[0] == 0 || h.tag(fr[1])? != TAG_LIST {
+    let Some(folded) = h.ast().fold_constants(ri.payload, var_depth)? else {
+        return Ok(false);
+    };
+    if h.tag(folded)? != TAG_LIST {
         return Ok(false);
     }
-    let Some(rtf) = h.list_single(fr[1])? else {
+    let Some(rtf) = h.list_single(folded)? else {
         return Ok(false);
     };
     let fe = h.ast().range_function(rtf)?;
@@ -186,29 +200,29 @@ fn run_lat_fn_rte_ok<H: PgAstHost>(h: &mut H, fn_rte: u64, expr_q: u64, var_dept
         return Ok(false);
     }
     let ff = h.ast().function_fields(fe)?;
-    if ff[2] == 0 || h.ast().expr_raise(ff[0], expr_q)? {
+    if !ff.retset || h.ast().expr_raise(ff.args, expr_q)? {
         return Ok(false);
     }
-    Ok(h.ext_u64(LEXT_LAT_FN_OK, fe, fn_rte, var_depth)? != 0)
+    h.lateral_function_ok(fe, fn_rte, var_depth)
 }
 
 /// Safe-Rust implementation of `sift_cte_lateral_subq_after_body_ok`.
-pub fn run_lat_subq_after_body<H: PgAstHost>(
+pub fn run_lat_subq_after_body<H: LeftExt>(
     h: &mut H,
-    q: u64,
+    q: H::Node,
     lat_rti: i32,
     uncond_nonempty: bool,
 ) -> Result<bool, H::Error> {
     let qi = h.qinfo(q)?;
-    let nr = h.list_len(qi[1])?;
-    if !lat_outer_query_ok(qi[0], uncond_nonempty, lat_rti, nr) {
+    let nr = h.list_len(qi.rtable)?;
+    if !lat_outer_query_ok(qi.flags, uncond_nonempty, lat_rti, nr) {
         return Ok(false);
     }
-    let jt_quals = h.ast().from_fields(qi[2])?[1];
-    if jt_quals != 0 && h.ast().qual_raise(jt_quals, q)? {
+    let jt_quals = h.ast().from_fields(qi.jointree)?.quals;
+    if !jt_quals.is_null() && h.ast().qual_raise(jt_quals, q)? {
         return Ok(false);
     }
-    if !run_lat_join_after_uncond(h, qi[2], lat_rti as u32, true)? {
+    if !run_lat_join_after_uncond(h, qi.jointree, lat_rti as u32, true)? {
         return Ok(false);
     }
     let mut cur_q = q;
@@ -217,32 +231,32 @@ pub fn run_lat_subq_after_body<H: PgAstHost>(
         let Some(ri) = h.rt_fetch(cur_q, cur_rti)? else {
             return Ok(false);
         };
-        let rf = ri[0];
-        if (rf & 0xF) != RK_SUBQUERY || (rf & RF_LATERAL) == 0 || (rf & RF_HAS_SEC) != 0 || ri[1] == 0 {
+        let rf = ri.flags;
+        if (rf & 0xF) != RK_SUBQUERY || (rf & RF_LATERAL) == 0 || (rf & RF_HAS_SEC) != 0 || ri.payload.is_null() {
             return Ok(false);
         }
-        let sub = h.ext1(LEXT_FOLDED_Q, ri[1])?;
-        if sub == 0 {
+        let sub = h.folded_query(ri.payload)?;
+        if sub.is_null() {
             return Ok(false);
         }
         let sqi = h.qinfo(sub)?;
-        if !lat_inner_subquery_ok(sqi[0])
+        if !lat_inner_subquery_ok(sqi.flags)
             || h.ast().volatile(sub)?
             || h.ast().replaces(sub)?
             || h.ast().sorts_raise(sub)?
-            || h.ast().expr_raise(sqi[3], sub)?
+            || h.ast().expr_raise(sqi.tlist, sub)?
         {
             return Ok(false);
         }
-        let sjt = h.ast().from_fields(sqi[2])?;
-        if h.ast().qual_raise(sjt[1], sub)? {
+        let sjt = h.ast().from_fields(sqi.jointree)?;
+        if h.ast().qual_raise(sjt.quals, sub)? {
             return Ok(false);
         }
-        if (sqi[0] & QF_FROM_ONE_REF1_FN) != 0 {
-            let fn_rte = h.list_nth(sqi[1], 0)?;
+        if (sqi.flags & QF_FROM_ONE_REF1_FN) != 0 {
+            let fn_rte = h.list_nth(sqi.rtable, 0)?;
             return run_lat_fn_rte_ok(h, fn_rte, sub, var_depth);
         }
-        let Some(larg_rti) = run_lat_sub_left_spine(h, h.list_nth(sjt[0], 0)?, sub)? else {
+        let Some(larg_rti) = run_lat_sub_left_spine(h, h.list_nth(sjt.list, 0)?, sub)? else {
             return Ok(false);
         };
         cur_q = sub;
@@ -252,21 +266,21 @@ pub fn run_lat_subq_after_body<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `sift_cte_lateral_fn_after_body_ok`.
-pub fn run_lat_fn_after_body<H: PgAstHost>(
+pub fn run_lat_fn_after_body<H: LeftExt>(
     h: &mut H,
-    q: u64,
-    rte: u64,
+    q: H::Node,
+    rte: H::Node,
     uncond_nonempty: bool,
 ) -> Result<bool, H::Error> {
-    if q == 0 || rte == 0 || (h.ast().rte_fields(rte)?[0] & RF_LATERAL) == 0 {
+    if q.is_null() || rte.is_null() || (h.ast().rte_fields(rte)?.flags & RF_LATERAL) == 0 {
         return Ok(false);
     }
     let qi = h.qinfo(q)?;
-    let rts = h.list_items(qi[1])?;
+    let rts = h.list_items(qi.rtable)?;
     let nr = rts.len() as i32;
     let lat_rti = rts.iter().position(|&r| r == rte).map_or(0, |i| (i + 1) as i32);
-    if !lat_outer_query_ok(qi[0], uncond_nonempty, lat_rti, nr)
-        || !run_lat_join_after_uncond(h, qi[2], lat_rti as u32, true)?
+    if !lat_outer_query_ok(qi.flags, uncond_nonempty, lat_rti, nr)
+        || !run_lat_join_after_uncond(h, qi.jointree, lat_rti as u32, true)?
     {
         return Ok(false);
     }

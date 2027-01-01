@@ -490,13 +490,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         values_lists: NodeOpt<'pg>,
         tracked: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        run_series_column_ref_rs(
-            crate::plan::join::pg::u64_p(rq.node()),
-            r1,
-            r2,
-            crate::plan::join::pg::u64_p(values_lists.node()),
-            tracked,
-        )
+        run_series_column_ref_rs(rq, r1, r2, values_lists, tracked)
     }
     fn series_multi_ok(
         &mut self,
@@ -507,15 +501,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         rtf: NodeOpt<'pg>,
         tracked: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        run_series_multi_ok_rs(
-            crate::plan::join::pg::u64_p(rq.node()),
-            crate::plan::join::pg::u64_p(values_lists.node()),
-            r1,
-            r2,
-            0,
-            crate::plan::join::pg::u64_p(rtf.node()),
-            tracked,
-        )
+        run_series_multi_ok_rs(rq, values_lists, r1, r2, None, rtf, tracked)
     }
     fn qual_is_strict_or_nulltest(&mut self, qual: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(client::node_tags(qual.cast(), false).1 == NK_NULLTEST || checks::nonstrict(qual)? == 0)

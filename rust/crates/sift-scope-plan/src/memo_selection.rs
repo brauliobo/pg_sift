@@ -113,25 +113,3 @@ pub fn marker_join_reason(scope_enabled: bool, is_pushed_down: bool) -> &'static
         "scope qual in the ON clause of a join that keeps the scanned rows"
     }
 }
-
-/// Static shape refusal message lookup (`src/agg/scope/shape.c`).
-pub fn scope_shape_reason(code: u8) -> &'static str {
-    match code {
-        0 => {
-            "a sub-select reads the scope relation and is no select of it alone: the relation, a view or a sub-select that projects its columns, and the union of the two paths of a scope, are read from the units"
-        }
-        1 => "the table of keys is a sub-select, a function or a CTE",
-        2 => "the table of keys is a materialized view or a foreign table",
-        3 => "the table of keys is sampled, or an inheritance parent whose rows depend on its children",
-        4 => "the table of keys is read through a view",
-        5 => {
-            "a condition of the table of keys is volatile, reads a sub-select or an executor parameter, or may raise an error"
-        }
-        6 => "the table of keys is joined to another table",
-        7 => {
-            "the scope relation is a table inside a join in the sub-select of a semi join: only a semi join to the scope relation itself is read from the units"
-        }
-        8 => "a scan reads one scope relation: another join to a scope relation stays a join",
-        _ => "the table of keys may hold a key more than once, and the join counts a row for each of them",
-    }
-}

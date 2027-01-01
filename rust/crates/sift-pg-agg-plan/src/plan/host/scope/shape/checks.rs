@@ -1,8 +1,8 @@
 use super::*;
 use crate::ile::safety;
 use crate::pg::NodeOpt;
+use crate::plan::bridge::ast_helpers;
 use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::{ast_helpers, pg};
 use crate::plan::fuse::exec_safety::subplan_is_quiet;
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::datum;
@@ -115,9 +115,6 @@ pub(crate) fn type_support(node: u64) -> Result<u64, SiftError> {
 }
 pub(crate) fn external_param<'pg>(node: u64, other: u64, third: u64) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(unsafe { PgRef::from_raw(extern_param(1, node, other, third)?) })
-}
-pub(crate) fn range_ref(node: u64) -> Result<u64, SiftError> {
-    pg::make_rtr(node as u32)
 }
 pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut PgNode, SiftError> {
     Ok(store_ops_for_oid(node as u32, other != 0)?.cast_mut().cast::<PgNode>())

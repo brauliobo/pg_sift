@@ -242,13 +242,6 @@ pub fn mcxt_alloc_aligned(
     r.u64s[1] = align as u64;
     Ok(r.execute()?.arg0)
 }
-pub fn mcxt_repalloc(ptr: *mut PgNode, sz: usize) -> Result<*mut PgNode, SiftError> {
-    let mut r = requests::Allocate::default();
-    r.i32s[0] = 3;
-    r.arg1 = ptr;
-    r.u64s[0] = sz as u64;
-    Ok(r.execute()?.arg0)
-}
 pub unsafe fn mcxt_pfree(ptr: *mut PgNode) -> Result<(), SiftError> {
     if ptr.is_null() {
         return Ok(());
