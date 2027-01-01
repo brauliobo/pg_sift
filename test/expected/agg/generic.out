@@ -26,6 +26,9 @@ SELECT sift.table_maintain('gt') IS NOT NULL AS maintained;
 CREATE AGGREGATE sum_sq (float8) (sfunc = float8pl, stype = float8, initcond = '0');
 CREATE FUNCTION sq_add(s float8, x float8) RETURNS float8 LANGUAGE sql IMMUTABLE AS 'SELECT s + x * x';
 CREATE AGGREGATE sum_sq2 (float8) (sfunc = sq_add, stype = float8, initcond = '0');
+-- an ordered-set aggregate whose strict final function reads a direct argument
+CREATE FUNCTION shifted(s float8, k float8) RETURNS float8 LANGUAGE sql IMMUTABLE STRICT AS 'SELECT s + k';
+CREATE AGGREGATE sum_shifted (float8 ORDER BY float8) (sfunc = float8pl, stype = float8, initcond = '0', finalfunc = shifted);
 -- @T is the heap twin, the sift_col index or the sift_table
 CREATE FUNCTION parity(q text, with_table boolean DEFAULT true) RETURNS boolean LANGUAGE sql AS
 $$ SELECT sift_helpers.same_rows(replace(q, '@T', 'gc'), replace(q, '@T', 'gh')) AND (NOT with_table OR sift_helpers.same_rows(replace(q, '@T', 'gt'), replace(q, '@T', 'gh'))) $$;
@@ -146,6 +149,18 @@ SELECT parity('SELECT g, sum(DISTINCT b), avg(DISTINCT b), count(DISTINCT a), mi
 (1 row)
 
 -- ordered-set and hypothetical-set aggregates
+SELECT parity('SELECT g, round(sum_shifted(1000) WITHIN GROUP (ORDER BY f)::numeric, 6) FROM @T GROUP BY g') AS strict_final_direct_argument;
+ strict_final_direct_argument 
+------------------------------
+ t
+(1 row)
+
+SELECT plan_ok('SELECT g, sum_shifted(1000) WITHIN GROUP (ORDER BY f) FROM @T GROUP BY g', false) AS strict_final_plan;
+ strict_final_plan 
+-------------------
+ t
+(1 row)
+
 SELECT parity('SELECT g, mode() WITHIN GROUP (ORDER BY t), mode() WITHIN GROUP (ORDER BY a) FROM @T GROUP BY g', false) AS mode;
  mode 
 ------
@@ -265,6 +280,8 @@ SELECT par_same('SELECT g, array_length(array_agg(a), 1), length(string_agg(t, '
 DROP FUNCTION parity(text, boolean), plan_ok(text, boolean), par_ok(text), par_same(text);
 DROP AGGREGATE sum_sq (float8);
 DROP AGGREGATE sum_sq2 (float8);
+DROP AGGREGATE sum_shifted (float8 ORDER BY float8);
+DROP FUNCTION shifted(float8, float8);
 DROP FUNCTION sq_add(float8, float8);
 DROP TABLE gt, gc, gh;
 DROP EXTENSION pg_sift_helpers;

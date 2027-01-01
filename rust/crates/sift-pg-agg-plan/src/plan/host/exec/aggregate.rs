@@ -402,7 +402,6 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             }
             fd_set(acc.cast(), FD_AGGACC_V0, nv);
             fd_set(acc.cast(), FD_AGGACC_N, ((f & !6) | if nl { 2 } else { 0 }) as u64);
-            fd_set(acc.cast(), FD_AGGACC_V0, nv);
             if a.kind == 3 {
                 inlines::reset_expr_context(field_pointer(gn.cast_const().cast(), FD_AGGGEN_TMP))?;
             }
@@ -431,6 +430,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     (0, true)
                 };
                 fc_set_arg(ffc, idx, v, nl);
+                *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[u64::from(nl)]);
             } else {
                 let ffc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_FFC);
                 let rbv = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_RBYVAL);

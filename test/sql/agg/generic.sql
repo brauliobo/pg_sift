@@ -23,6 +23,9 @@ SELECT sift.table_maintain('gt') IS NOT NULL AS maintained;
 CREATE AGGREGATE sum_sq (float8) (sfunc = float8pl, stype = float8, initcond = '0');
 CREATE FUNCTION sq_add(s float8, x float8) RETURNS float8 LANGUAGE sql IMMUTABLE AS 'SELECT s + x * x';
 CREATE AGGREGATE sum_sq2 (float8) (sfunc = sq_add, stype = float8, initcond = '0');
+-- an ordered-set aggregate whose strict final function reads a direct argument
+CREATE FUNCTION shifted(s float8, k float8) RETURNS float8 LANGUAGE sql IMMUTABLE STRICT AS 'SELECT s + k';
+CREATE AGGREGATE sum_shifted (float8 ORDER BY float8) (sfunc = float8pl, stype = float8, initcond = '0', finalfunc = shifted);
 
 -- @T is the heap twin, the sift_col index or the sift_table
 CREATE FUNCTION parity(q text, with_table boolean DEFAULT true) RETURNS boolean LANGUAGE sql AS
@@ -61,6 +64,8 @@ SELECT plan_ok('SELECT g, bit_or(a), sum_sq2(f) FROM @T GROUP BY g') AS bit_user
 -- DISTINCT of numeric and of several columns
 SELECT parity('SELECT g, sum(DISTINCT b), avg(DISTINCT b), count(DISTINCT a), min(DISTINCT b), round(corr(DISTINCT b, f)::numeric, 9) FROM @T GROUP BY g') AS distinct_numeric;
 -- ordered-set and hypothetical-set aggregates
+SELECT parity('SELECT g, round(sum_shifted(1000) WITHIN GROUP (ORDER BY f)::numeric, 6) FROM @T GROUP BY g') AS strict_final_direct_argument;
+SELECT plan_ok('SELECT g, sum_shifted(1000) WITHIN GROUP (ORDER BY f) FROM @T GROUP BY g', false) AS strict_final_plan;
 SELECT parity('SELECT g, mode() WITHIN GROUP (ORDER BY t), mode() WITHIN GROUP (ORDER BY a) FROM @T GROUP BY g', false) AS mode;
 SELECT parity('SELECT g, percentile_disc(0.5) WITHIN GROUP (ORDER BY a), percentile_disc(ARRAY[0.1, 0.9]) WITHIN GROUP (ORDER BY d), percentile_disc(0.3) WITHIN GROUP (ORDER BY b DESC) FROM @T GROUP BY g') AS percentile_disc;
 SELECT parity('SELECT g, percentile_cont(0.5) WITHIN GROUP (ORDER BY f), percentile_cont(ARRAY[0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY f) FROM @T GROUP BY g') AS percentile_cont;
@@ -107,6 +112,8 @@ SELECT par_same('SELECT g, array_length(array_agg(a), 1), length(string_agg(t, '
 DROP FUNCTION parity(text, boolean), plan_ok(text, boolean), par_ok(text), par_same(text);
 DROP AGGREGATE sum_sq (float8);
 DROP AGGREGATE sum_sq2 (float8);
+DROP AGGREGATE sum_shifted (float8 ORDER BY float8);
+DROP FUNCTION shifted(float8, float8);
 DROP FUNCTION sq_add(float8, float8);
 DROP TABLE gt, gc, gh;
 DROP EXTENSION pg_sift_helpers;
