@@ -64,7 +64,7 @@ impl<'t> GatheredDocs<'t> {
         // SAFETY: the index is open.
         let fields = unsafe { index_analyzer_config(index.as_ptr()) }?.nfields.max(0) as usize;
         // SAFETY: the index is open.
-        let large = guard(|| unsafe { sift_store_meta_has_flag(index.as_ptr(), SIFT_META_BM25_64BIT) })?;
+        let large = guard(|| unsafe { sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) })?;
         let work = IndexWorkspace { budget, columns: TableColumns::open(index, cx)?, progress: None };
         let attributes = work.layout();
         let (format, stored) = segment_format(large, fields, attributes);

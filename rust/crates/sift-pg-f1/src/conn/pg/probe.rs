@@ -27,8 +27,7 @@ unsafe fn open_scan(
     nkeys: c_int,
     atts: Option<&[i16]>,
 ) -> Result<CSiftIxScan, SiftError> {
-    unsafe { pg::run(|eb| pg::raw::ixscan_init(rel, idx, snap, nkeys, atts, eb))? }
-        .ok_or_else(|| SiftError::invariant("index scan initializer returned no scan"))
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_ixscan_init(rel, idx, snap, nkeys, atts)) }
 }
 fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftError> {
     // SAFETY: the body owns no value.
@@ -90,18 +89,25 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
     unsafe {
         for km in [km1, km2] {
             if !km.is_null() {
-                pg::run(|eb| pg::raw::keymap_hold(km, eb))?;
+                sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(km))?;
             }
         }
         let res = (|| -> Result<(), SiftError> {
             if pred_index != 0 {
-                let idx = pg::run(|eb| pg::raw::index_open(u64::from(pred_index), eb))?;
+                if rel.is_null() || snap.is_null() {
+                    return Err(SiftError::invariant("index scan requires an open relation and snapshot"));
+                };
+                let idx = sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_base::pg::server::index_open(pred_index, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
+                })?;
                 let atts = [key, key2];
                 let natts = if key2 == 0 { 1 } else { 2 };
                 let ires = (|| -> Result<(), SiftError> {
                     let mut ix = open_scan(&*rel, &*idx, &*snap, 0, Some(&atts[..natts]))?;
                     let sres = (|| -> Result<(), SiftError> {
-                        pg::run(|eb| pg::raw::ixscan_rescan(ptr::from_mut(&mut ix).cast(), ptr::null_mut(), eb))?;
+                        sift_pg_base::pg::pg_try_call(|| {
+                            sift_pg_col::am::tramps::sift_ixscan_rescan(ptr::from_mut(&mut ix).cast(), ptr::null_mut())
+                        })?;
                         loop {
                             let sl = pg::run(|eb| pg::raw::ixscan_next_slot(ptr::from_mut(&mut ix).cast(), eb))?;
                             if sl.is_null() {
@@ -111,7 +117,9 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                         }
                         Ok(())
                     })();
-                    let _ = pg::run(|eb| pg::raw::ixscan_end(ptr::from_mut(&mut ix).cast(), eb));
+                    let _ = sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_col::am::connection_api::sift_ixscan_end(ptr::from_mut(&mut ix).cast())
+                    });
                     sres
                 })();
                 let _ = pg::run(|eb| pg::raw::index_close(idx, eb));
@@ -123,7 +131,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
         })();
         for km in [km1, km2] {
             if !km.is_null() {
-                let _ = pg::run(|eb| pg::raw::keymap_release(km, eb));
+                let _ = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(km));
             }
         }
         res
@@ -171,8 +179,12 @@ pub(crate) unsafe fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnP
         } else {
             Some(pr.reads.get(..pr.nreads as usize).ok_or_else(|| SiftError::invariant("invalid probe read count"))?)
         };
-        let heap = pg::run(|eb| pg::raw::table_open(u64::from(pr.parent), eb))?;
-        let idx = pg::run(|eb| pg::raw::index_open(u64::from(pr.index), eb))?;
+        let heap = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::table_open(pr.parent, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
+        })?;
+        let idx = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::index_open(pr.index, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
+        })?;
         let ix = open_scan(&*heap, &*idx, &*pr.snap, 1, reads)?;
         Ok(SiftConnProbeScanC { heap, idx, ix })
     }
@@ -263,7 +275,7 @@ pub(crate) unsafe fn conn_probe_keys_rs(
 }
 pub(crate) unsafe fn conn_probe_close_rs(s: &mut SiftConnProbeScanC) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::ixscan_end((&raw mut s.ix).cast(), eb))?;
+        sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::connection_api::sift_ixscan_end((&raw mut s.ix).cast()))?;
         pg::run(|eb| pg::raw::index_close(s.idx.cast(), eb))?;
         pg::run(|eb| pg::raw::table_close(s.heap, eb))
     }

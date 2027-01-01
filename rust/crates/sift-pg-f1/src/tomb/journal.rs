@@ -1,7 +1,7 @@
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::store::shims::{
-    sift_f1lt_check_interrupts_try, sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note,
-    sift_f1lt_read_tomb_page_try, sift_f1lt_visit_journal_phase,
+    sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note, sift_f1lt_read_tomb_page_try,
+    sift_f1lt_visit_journal_phase,
 };
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
@@ -13,7 +13,6 @@ use sift_maint::pjdir::PjdirError;
 use sift_maint::tomb::{
     PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle, should_skip_journal_page,
 };
-use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
 const JPAGES_SLOTS: usize = 512;
 #[repr(C)]
@@ -105,7 +104,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin<'a>(
             let (mut blk, mut vis) = (pg.dir_blk, 0u32);
             let mut tmp_ents = [PairJournalSummary::default(); 150];
             while blk != INVALID_BLOCK_NUMBER {
-                host_result!(sift_f1lt_check_interrupts_try())?;
+                crate::store::host::try_check_interrupts()?;
                 vis = vis.saturating_add(1);
                 if vis > 4096 {
                     let nblks = crate::store::host::try_rel_nblocks(rel)?;
@@ -156,7 +155,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             if w.remaining == 0 {
                 return Ok(None);
             }
-            host_result!(sift_f1lt_check_interrupts_try())?;
+            crate::store::host::try_check_interrupts()?;
             w.ordinal = w.ordinal.saturating_add(1);
             let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
                 true

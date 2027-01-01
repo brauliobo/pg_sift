@@ -5,19 +5,19 @@ use crate::core::unit_read::{sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
 use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
 use crate::host::sift_cdict_retire;
 use crate::seg::core::{
-    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit_view, full_unit_view, seg_is_scope, sift_r3_dir_copy,
-    sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan, sift_r3_live_ndead,
-    sift_r3_sr_read_ranges, unit_head_span,
+    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit_view, full_unit_view, sift_r3_live_dirty_scan,
+    sift_r3_live_ndead, sift_r3_sr_read_ranges, unit_head_span,
 };
 use crate::seg::segment::Segment;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
-use core::ffi::{c_int, c_void};
+use crate::store::ops::{Directory, try_dir_read};
+use crate::store::types::CSiftSegEntry;
 use core::ptr;
-use sift_abi::handles::SiftDirSnapshot;
+
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 /* ---------- FFI entrypoints ---------- */
 pub unsafe extern "C" fn sift_rs_cseg_open(
@@ -29,8 +29,8 @@ pub unsafe extern "C" fn sift_rs_cseg_open(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let p = cseg_open_impl(index, entry, sift_pg_base::pg::context(mcxt))?;
-            *out = p;
+            let p = cseg_open_impl(&*index, &*entry, sift_pg_base::pg::context(mcxt))?;
+            *out = ptr::from_ref(p.record()).cast_mut();
             Ok(())
         };
         sift_pg_base::guard::run_ffi(err, _f)
@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_rs_cseg_open(
 }
 pub unsafe extern "C" fn sift_rs_cseg_close(seg: *mut SiftColSegmentC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let _f = || cseg_close_impl(seg);
+        let _f = || cseg_close_impl(Segment::from_ref(&*seg));
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
@@ -76,19 +76,16 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let ok = cseg_unit_view(Segment::from_raw(seg), u, &mut *v)?;
+            let ok = cseg_unit_view(Segment::from_ref(&*seg), u, &mut *v)?;
             *out = ok;
             Ok(())
         };
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
-    let mut nsegs: c_int = 0;
-    let segs_ptr = unsafe { sift_r3_dir_segs(dir.cast(), &mut nsegs) };
-    let n = nsegs.max(0) as usize;
-    let mut imm: Vec<(u32, u32)> = Vec::with_capacity(n);
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs_ptr, n) } {
+pub(crate) fn sift_cseg_dir_units(entries: &[CSiftSegEntry]) -> u64 {
+    let mut imm = Vec::with_capacity(entries.len());
+    for e in entries {
         if e.kind == SIFT_SEG_IMMUTABLE {
             imm.push((e.sb_lo, e.sb_hi));
         }
@@ -105,51 +102,32 @@ pub unsafe fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
     }
     units
 }
-pub unsafe fn sift_col_dir_family(snap: &sift_abi::HostSnap, scope: bool) {
-    unsafe {
-        let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs(snap.as_ptr().cast(), &mut nsegs);
-        let segs_sl = opt_slice_mut(segs_ptr, nsegs.max(0) as usize);
-        let out = sift_pg_base::guard::retain_prefix(segs_sl, |e| seg_is_scope(e) == scope);
-        sift_r3_dir_set_nsegs(snap.as_ptr().cast(), out as c_int);
-    }
+fn read_segments(index: &HostRel, segments_only: bool) -> Result<Directory, SiftError> {
+    let dir = if segments_only { Directory::read_segments(index)? } else { Directory::read(index)? };
+    unsafe { sift_cdict_retire(index.as_ptr().cast(), dir.0.cast()) };
+    Ok(dir)
 }
-pub unsafe fn sift_rs_col_dir_read(
+pub(crate) fn column_directory(index: &HostRel, scope: bool, segments_only: bool) -> Result<Directory, SiftError> {
+    let mut dir = read_segments(index, segments_only)?;
+    dir.retain_family(scope);
+    Ok(dir)
+}
+pub(crate) fn scan_directory(
     index: &HostRel,
-    kind: c_int,
     scope: bool,
-    keys: *const c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let snap = sift_r3_dir_read(&*index.as_ptr(), kind, keys)?;
-            if kind != 2 {
-                sift_cdict_retire(index.as_ptr().cast(), snap.cast());
-            }
-            sift_col_dir_family(&*snap.cast::<sift_abi::HostSnap>(), scope);
-            *out = snap;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
+    keys: Option<&sift_abi::range::SiftKeyRange>,
+) -> Result<Directory, SiftError> {
+    let Some(keys) = keys else { return column_directory(index, scope, false) };
+    let mut dir = try_dir_read(index, true, Some(keys))?;
+    dir.retain_family(scope);
+    Ok(dir)
 }
-pub unsafe fn sift_rs_col_dir_read_families(
-    index: &HostRel,
-    entity: *mut *mut c_void,
-    scope: *mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let ent = sift_r3_dir_read(&*index.as_ptr(), 1, ptr::null())?;
-        sift_cdict_retire(index.as_ptr().cast(), ent.cast());
-        let scp = sift_r3_dir_copy(&*ent.cast::<sift_abi::HostSnap>())?;
-        sift_col_dir_family(&*ent.cast::<sift_abi::HostSnap>(), false);
-        sift_col_dir_family(&*scp.cast::<sift_abi::HostSnap>(), true);
-        *entity = ent;
-        *scope = scp;
-        Ok(())
-    }
+pub(crate) fn column_families(index: &HostRel) -> Result<(Directory, Directory), SiftError> {
+    let mut entities = read_segments(index, true)?;
+    let mut scopes = entities.copy_segments()?;
+    entities.retain_family(false);
+    scopes.retain_family(true);
+    Ok((entities, scopes))
 }
 fn dirty_scan(seg: Segment<'_>, first: u32, n: u32, out: Option<&mut [u64]>) -> Result<bool, SiftError> {
     let end = u64::from(first) + u64::from(n);

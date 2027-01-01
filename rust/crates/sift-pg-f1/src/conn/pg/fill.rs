@@ -36,8 +36,11 @@ pub(crate) unsafe fn conn_fill_batch_rs(hook: *mut SiftColFillC, view: *mut Sift
             let null = !kv.nulls.is_null() && unsafe { (*kv.nulls.add(row / 64) >> (row % 64)) & 1 != 0 };
             let mut one = false;
             if !null && !fc.keys.is_null() {
-                one =
-                    pg::run(|err| unsafe { pg::raw::conn_keyset_has_one(fc.keys.cast(), *kv.key.add(row), err) })? != 0;
+                one = unsafe {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        u64::from(crate::conn::keys_probe::sift_conn_keyset_has_one(fc.keys.cast(), *kv.key.add(row)))
+                    })
+                }? != 0;
                 fc.orphans |= !one;
             } else if !null && !fc.probe.is_null() {
                 one = answers[row];
@@ -84,7 +87,9 @@ pub(crate) unsafe fn conn_fill_end_rs(hook: *mut SiftColFillC) -> Result<(), Sif
     }
 }
 unsafe fn conn_probe_oid(key: i16, parent: *mut c_void) -> Result<u32, SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::col_row_key_unique(parent.cast(), i64::from(key), err) })?;
+    let c = unsafe {
+        sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::rowkey::sift_col_row_key_unique(parent.cast(), key)))
+    }?;
     Ok(c as u32)
 }
 /// The table of an index and the snapshot to read its parents with. `register` keeps the snapshot after the statement; the second value says that a parallel worker has to use the one it was given.
@@ -137,7 +142,11 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                 }
                 let parent = parent.as_deref().ok_or_else(|| SiftError::invariant("serving index has no parent"))?;
                 let (key, parent_rows) = (rc.4 as i16, rc.5);
-                let pindex = pg::run(|err| unsafe { pg::raw::index_open(u64::from(pidx), err) })?;
+                let pindex = unsafe {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_base::pg::server::index_open(pidx, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
+                    })
+                }?;
                 let inner = (|| -> Result<(), SiftError> {
                     let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.as_ptr().cast(), err) })? != 0;
                     let filled = unsafe {
@@ -256,7 +265,9 @@ pub unsafe fn sift_conn_probe_begin(
 ) -> *mut SiftConnProbeC {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(parent, ptr::null_mut(), |out| {
-            let uc = pg::run(|eb| pg::raw::col_row_key_unique(parent.cast(), i64::from(key), eb))?;
+            let uc = sift_pg_base::pg::pg_try_call(|| {
+                u64::from(crate::root::rowkey::sift_col_row_key_unique(parent.cast(), key))
+            })?;
             *out = conn_probe_begin_on_rs(sift_pg_base::pg::context(cx), parent.cast(), uc as u32, key, &*snap)?;
             Ok(())
         })

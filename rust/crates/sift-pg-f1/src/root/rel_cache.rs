@@ -15,7 +15,6 @@ use crate::root::relation_access::{
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg_super::{groups_with_rollup, groups_with_sets};
 use crate::seg::prune::{pre_census, zone_sample};
-use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_stats;
 use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC};
 use crate::table::col::api::SiftColSchema;
@@ -231,10 +230,9 @@ pub(super) fn fold_segments(
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let seg =
-                    unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, sift_pg_base::pg::context(cx))? };
+                let seg = unsafe { cseg_open_impl(index, e, sift_pg_base::pg::context(cx))? };
                 let step_res: Result<(), SiftError> = (|| {
-                    let handle = unsafe { Segment::from_raw(seg) };
+                    let handle = seg;
                     match &mut target {
                         FoldTarget::Pre(pre_out) => {
                             let minor = sift_col_format_minor.load(Ordering::Relaxed);
@@ -326,12 +324,10 @@ pub(crate) fn leaf_cache_entry(
         let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
         (ptr::null_mut(), sd, sp.version, unsafe { sp.segs_ptr().cast::<SiftSegEntry>() }, sp.nsegs, s1, c1)
     } else {
-        let mut p1 = ptr::null_mut();
-        let mut p2 = ptr::null_mut();
+        let (entities, scopes) = crate::seg::core_exports::column_families(index)?;
+        let p1 = core::mem::ManuallyDrop::new(entities).0.cast::<sift_abi::handles::SiftDirSnapshot>();
+        let p2 = core::mem::ManuallyDrop::new(scopes).0;
         unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::leaf::segment_exports::sift_col_dir_read_families(index, &mut p1, &mut p2)
-            })?;
             let s0 = &*p1.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
             let s1 = &*p2.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
             (

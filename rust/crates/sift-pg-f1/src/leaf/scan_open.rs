@@ -8,7 +8,7 @@ use crate::host::vis_begin;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::sift_col_segments_opened;
 use crate::leaf::scan_visibility::*;
-use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
+use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::scan::SiftColVisibilityC;
 use crate::scan::source::ops::sift_rs_col_check_access;
 use crate::scan::unit::seg::sift_rs_segments_pin;
@@ -38,7 +38,11 @@ pub(crate) unsafe fn cdict_match_try(
     lut: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::cdict_match(d.cast(), i64::from(op), c_val.cast(), lut.cast(), err) }.0
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            sift_pg_table::col::dict_order::sift_cdict_match(d.cast(), op, c_val.cast(), 1, lut.cast());
+        })
+    }
 }
 pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     seg: Segment<'_>,
@@ -47,8 +51,16 @@ pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     b: &mut SiftColBatchC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::cseg_decode_unit_leaves(seg.as_ptr(), u64::from(u), want.as_ptr(), ptr::from_mut(b).cast(), err) }
-        .0
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            crate::leaf::segment_exports::sift_cseg_decode_unit_leaves(
+                core::ptr::from_ref(seg.record()).cast_mut().cast(),
+                u,
+                want.as_ptr(),
+                ptr::from_mut(b).cast(),
+            )
+        })
+    }
 }
 pub(crate) unsafe fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_order_fail(err) }.0
@@ -143,7 +155,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(o: &mut ColDvOvC, seg: Segment<'_>, u: u32) -
                     (COL_DV_UNIT_PRICE as u64) + u64::from(ndead) * (COL_DV_ROW_PRICE as u64),
                 );
             }
-            pg_global::call(|eb| sift_r3_mem_assert_within(&mut o.mt, eb));
+            pg_global::result(|| pg_mem_assert_within(&mut o.mt));
             let _ = out_err_ptr;
         }
         if o.cur_val.ndead > 0 { &raw const o.cur_val } else { ptr::null() }
@@ -170,12 +182,7 @@ pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBu
             let o = &mut *raw.cast::<ColDvOvC>();
             o.cx = crate::common::allocset_create(src.mcxt, c"sift_col deletion records")?;
             let budget = sift_cpg_mem_budget(1, 1, 1);
-            sift_pg_base::host_result!(sift_r3_mem_init_sub(
-                &mut o.mt,
-                c"col_dv_overlay".as_ptr(),
-                sift_pg_base::pg::context(o.cx),
-                budget
-            ))?;
+            pg_mem_init_sub(&mut o.mt, c"col_dv_overlay", sift_pg_base::pg::context(o.cx), budget)?;
             o.rec = crate::common::pg_alloc_aligned(o.cx, size_of::<CSiftDvRec>(), 8, true)?.cast();
             o.scratch = crate::common::pg_alloc_aligned(o.cx, SIFT_COL_NWORDS_MAX * size_of::<u64>(), 8, false)?.cast();
             o.unit_fn = (pg::c_dvec_open_try() as *const u8).cast();
@@ -233,10 +240,9 @@ pub(crate) unsafe fn open_table_pg_try(
                 SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE,
             )?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
-            let mut nsegs = 0;
-            let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-            let nsegs_u = nsegs.max(0) as usize;
-            let segs_sl = opt_slice(segs, nsegs_u);
+            let segs_sl = crate::store::ops::column_entries(&*dir.cast());
+            let nsegs_u = segs_sl.len();
+
             let lay_sl = opt_slice(layouts, nsegs_u);
             let shash = (&*schema).hash;
             let mut nseg = 0usize;
@@ -306,12 +312,16 @@ pub(crate) unsafe fn open_pg_try(
                     sift_pg_base::host_result!(sift_rs_col_check_access(heap, flags))?;
                 }
                 if is_ser {
-                    pg::run(|eb| pg::raw::predicate_lock_relation(heap.as_ptr(), snapshot.as_ptr(), eb))?;
+                    sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_base::pg::server::PredicateLockRelation(heap.as_ptr(), snapshot.as_ptr())
+                    })?;
                 }
                 src.snap = if (flags & SIFT_COLO_SNAP_HELD) != 0 {
                     snapshot.as_ptr()
                 } else {
-                    pg::run(|eb| pg::raw::register_snapshot(snapshot.as_ptr(), eb))?
+                    sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_agg_exec::abi::pg_sys::RegisterSnapshot(snapshot.as_ptr())
+                    })?
                 };
                 let leader_end = scan_view_load_impl(
                     src,
@@ -333,9 +343,8 @@ pub(crate) unsafe fn open_pg_try(
                 if (meta_flags & SIFT_COL_META_FLAG) == 0 || dc != 0 {
                     pg::run(|eb| pg::raw::lane_layout_error(true, index.as_ptr().cast(), 0, eb))?;
                 }
-                let mut nsegs = 0;
-                let segs = sift_r3_dir_segs(src.dir.cast(), &mut nsegs);
-                let nsegs_u = nsegs.max(0) as usize;
+                let segs = crate::store::ops::column_entries(&*src.dir.cast());
+                let nsegs_u = segs.len();
                 src.seg = crate::common::pg_alloc_aligned(
                     ptr::null_mut(),
                     nsegs_u.max(1) * size_of::<ColCursorC>(),
@@ -344,7 +353,7 @@ pub(crate) unsafe fn open_pg_try(
                 )?
                 .cast();
                 let dst_segs = opt_slice_mut(src.seg, nsegs_u);
-                for e in opt_slice(segs, nsegs_u) {
+                for e in segs {
                     if e.kind == SIFT_SEG_IMMUTABLE {
                         let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
                             sift_rs_cseg_open(index.as_ptr(), e, mcxt.as_ptr(), o, eb)
@@ -383,7 +392,7 @@ pub(crate) unsafe fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf
                 sift_pg_base::host_result!(sift_rs_cseg_close(cur.seg))?;
             }
             if (src.flags & COLO_TABLE) == 0 {
-                pg::run(|eb| pg::raw::maint_release_buffer(i64::from(src.dirbuf), eb))?;
+                pg::maint_release_buffer(i64::from(src.dirbuf))?;
                 pg::run(|eb| pg::raw::vis_end(&raw mut src.vis, eb))?;
                 if (src.flags & SIFT_COLO_SNAP_HELD) == 0 {
                     pg::run(|eb| pg::raw::unregister_snapshot(src.snap, eb))?;

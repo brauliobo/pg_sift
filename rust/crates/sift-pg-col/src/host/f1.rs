@@ -479,7 +479,6 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw_c sift_scope_paid(_index: *mut sift_abi::HostRel, meta: *const u8, ord: i32) -> u64;
     #[cfg(feature = "host-pg")]
-    safe sift_scope_paid_flush(_index: *mut sift_abi::HostRel);
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_col_pagg_fold(
         src: *mut sift_abi::HostColSource,

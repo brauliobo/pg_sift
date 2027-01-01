@@ -69,10 +69,6 @@ fn ip_to_key(ip: CItemPointerData) -> u64 {
 pub(crate) fn tomb_view(e: &CSiftTomb) -> F1TombView {
     F1TombView { key: e.key, xid: e.xid, cid: e.cid, succ: e.succ, kind: e.kind, flags: e.flags }
 }
-pub(crate) unsafe extern "C" fn vac_dead_has(ip: *mut CItemPointerData, batch: *mut F1VacBatch) -> bool {
-    // SAFETY: the bulk delete passes a row address and the batch it was started with.
-    unsafe { (*batch).dead_has(ip_to_key(*ip)) }
-}
 pub(crate) unsafe extern "C" fn vac_index_dead_has(ip: *mut CItemPointerData, batch: *mut F1VacBatch) -> bool {
     // SAFETY: the index bulk delete passes a row address and the batch it was started with.
     unsafe { (*batch).index_dead_has(ip_to_key(*ip)) }

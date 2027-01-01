@@ -10,11 +10,11 @@ use crate::col::pg_prim::{
 use crate::common::host_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
+use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::maint::maintenance_dispatch::{aborted, committed};
 use crate::maint::maintenance_hooks::{DvSettleC, dv_settle_begin_rs, dv_settle_end_rs};
 use crate::seg::SiftColSegmentC;
-use crate::seg::core_exports::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::seg::core_exports::{column_directory, sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::seg::maint_exports::clear_keys;
 use crate::seg::segment::Segment;
 use crate::table::col::gorder::StringInfoDataC;
@@ -116,7 +116,7 @@ impl<'a> Fold<'a> {
             let cur = sift_cpg_mcxt_current();
             let cxt =
                 host_out(ptr::null_mut(), |o, eb| sift_cpg_mcxt_create(cur, c"sift fold keys".as_ptr(), false, o, eb))?;
-            pg::run(|eb| pg::raw::tomb_sync_all(index.cast(), log, eb))?;
+            sift_pg_base::pg::pg_try_call(|| crate::tomb::entry::sift_tomb_sync_all(&*index, &mut *log.cast()))?;
             let horizon = oldest_visible_xid()?;
             let budget = sift_cpg_mem_budget(2, 1, 1);
             let most = ((budget as u64 / 2 / 8).min(i32::MAX as u64)) as u32;
@@ -145,12 +145,7 @@ impl<'a> Fold<'a> {
                 removed: 0,
                 budget: SiftMemTrackerC::default(),
             });
-            host_result!(sift_r3_mem_init_sub(
-                &raw mut fold.budget,
-                c"col_fold_keys".as_ptr(),
-                sift_pg_base::pg::context(cxt),
-                budget
-            ))?;
+            pg_mem_init_sub(&mut fold.budget, c"col_fold_keys", sift_pg_base::pg::context(cxt), budget)?;
             fold.walk = Some(TombWalk::new(log.cast::<CSiftTombLog>().as_mut())?);
             Ok(Some((fold, horizon, most)))
         }
@@ -160,7 +155,7 @@ impl<'a> Fold<'a> {
         self.walk = None;
         unsafe {
             if self.buf != 0 {
-                let _ = pg::run(|eb| pg::raw::maint_release_buffer(self.buf, eb));
+                let _ = pg::maint_release_buffer(self.buf);
                 self.buf = 0;
             }
             sift_cpg_table_close(self.heap, ACCESS_SHARE_LOCK);
@@ -173,7 +168,7 @@ impl<'a> Fold<'a> {
     /// Takes the first `n` keys of the batch out of all segments.
     pub(super) fn clear(&mut self, n: u32) -> Result<(), SiftError> {
         unsafe {
-            host_result!(sift_r3_mem_assert_within(&mut self.budget))?;
+            pg_mem_assert_within(&mut self.budget)?;
             let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(&*self.index)?;
             let mut order = vec![0; nsegs.max(1) as usize];
             let listed = crate::table::col::live::sift_rs_dir_clear_order(segs.cast(), nsegs, order.as_mut_ptr());
@@ -205,7 +200,7 @@ impl<'a> Fold<'a> {
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx, o, eb))?;
-                let cleared = clear_keys(Segment::from_raw(seg), opt_slice(dead.keys, dead.n as usize));
+                let cleared = clear_keys(Segment::from_ref(&*seg), opt_slice(dead.keys, dead.n as usize));
                 let _ = host_result!(sift_rs_cseg_close(seg));
                 self.removed += cleared? as u64;
                 let _ = host_mcxt_reset(scx);
@@ -328,13 +323,11 @@ pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftE
         if q.5 {
             return Ok(FoldDue::Yes);
         }
-        let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(&*index, 0, false, ptr::null(), o, eb))?;
-        let mut nsegs = 0;
-        let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
-        let segments = opt_slice(segs, nsegs.max(0) as usize);
+        let snap = column_directory(&*index, false, false)?;
+        let segments = snap.columns();
         let rows = segments.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.ndocs).sum();
-        let paid = pg::run(|eb| pg::raw::col_marks_paid(index.cast(), snap.cast(), q.2, eb));
-        sift_cpg_dir_free(snap.cast());
+        let paid = pg::run(|eb| pg::raw::col_marks_paid(index.cast(), snap.0.cast(), q.2, eb));
+
         Ok(FoldDue::Maybe { log, foldable: q.3, foldable_dv: q.4, rows, paid: paid? })
     }
 }
@@ -406,7 +399,7 @@ pub unsafe extern "C" fn sift_col_net_write(
                 .ok_or_else(|| SiftError::invariant("missing write transaction"))?;
             *out = crate::maint::maintenance_hooks::col_net_write_rs(
                 wt,
-                Segment::from_raw(seg),
+                Segment::from_ref(&*seg),
                 &*entry,
                 &mut *net,
                 &mut *nextents,

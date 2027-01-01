@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
             }
             visited += 1;
         }
-        crate::leaf::pg::run(|eb| crate::leaf::pg::raw::col_choices_say(index.as_ptr(), eb))?;
+        sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_choices_say(&index))?;
         *done_out = done;
         *left_out = n - visited;
         Ok(())

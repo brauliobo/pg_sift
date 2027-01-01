@@ -424,7 +424,7 @@ pub unsafe fn sift_rs_test_col_zone_flags(
             units += 1;
             let mut flagged = false;
             for col in 0..ncols {
-                let z = leaf_zone(Segment::from_raw(seg), col, u)?;
+                let z = leaf_zone(Segment::from_ref(&*seg), col, u)?;
                 if (z.flags & SIFT_COLZ_JNULL) != 0 {
                     flagged = true;
                 }

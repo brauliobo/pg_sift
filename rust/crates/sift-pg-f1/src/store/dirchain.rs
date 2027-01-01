@@ -1,5 +1,5 @@
 use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc};
+use crate::common::corrupt_index_err;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use crate::store::dirchain_memo::{memo_keep, memo_lookup};
 use crate::store::shims::{
@@ -8,8 +8,6 @@ use crate::store::shims::{
 };
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftDirChain, CSiftSegEntry};
-use core::mem::size_of;
-use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::HostRel;
@@ -19,6 +17,7 @@ use sift_f1_store::dir_substrate::wire::{SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CA
 use sift_f1_store::dirchain::{Chain, ChainPages, ChainRef, read_chain};
 use sift_host::SiftError;
 use sift_page::page::{SiftPageOpaque, page_layout_ok, page_used};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice, PgVec};
 use std::rc::Rc;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
@@ -137,32 +136,30 @@ pub(crate) fn load_directory_chain(index: &HostRel, root: u32, version: u64) -> 
     memo_keep(index, root, version, Rc::clone(&chain))?;
     Ok(chain)
 }
-pub(crate) fn fill_c_chain_outputs(
+pub(crate) fn fill_c_chain_outputs<'a>(
+    cx: McxtRef<'a>,
     root: u32,
     room: i32,
     chain: &Chain,
-) -> Result<(*mut CSiftSegEntry, CSiftDirChain, i32), SiftError> {
-    fn alloc_copy_t<T: Copy>(src: &[T], cap: usize) -> Result<*mut T, SiftError> {
-        unsafe {
-            let p = (pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<T>(), false))?.cast::<T>();
-            sift_pg_base::guard::write_slice(p, src.as_ref());
-            Ok(p)
-        }
-    }
-    let n = chain.segs.len();
-    let segs = alloc_copy_t(&chain.segs, n + room.max(0) as usize)?;
+) -> Result<(PgSlice<'a, CSiftSegEntry>, CSiftDirChain), SiftError> {
+    let mut segs = PgVec::with_capacity_in(cx, (chain.segs.len() + room.max(0) as usize).max(1))?;
+    segs.extend_from_slice(&chain.segs)?;
+    let segs = segs.into_slice()?;
+    let inner = cx.copy_slice(&chain.inner)?;
+    let leaves = cx.copy_slice(&chain.leaves)?;
+    let blocks = cx.copy_slice(&chain.blocks)?;
     let out = CSiftDirChain {
         root,
         nall: chain.nall,
         ninner: chain.inner.len() as u32,
         _pad0: 0,
-        inner: alloc_copy_t(&chain.inner, chain.inner.len())?,
+        inner: inner.into_raw().cast(),
         nleaves: chain.leaves.len() as u32,
         _pad1: 0,
-        leaf: alloc_copy_t(&chain.leaves, chain.leaves.len())?,
-        blocks: alloc_copy_t(&chain.blocks, chain.blocks.len())?,
+        leaf: leaves.into_raw().cast(),
+        blocks: blocks.into_raw().cast(),
         nblocks: chain.blocks.len() as i32,
         maxblocks: chain.blocks.len().max(1) as i32,
     };
-    Ok((segs, out, n as i32))
+    Ok((segs, out))
 }

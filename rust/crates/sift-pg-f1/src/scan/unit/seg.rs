@@ -52,7 +52,7 @@ unsafe fn seg_overflows_impl(seg: Segment<'_>, col: c_int) -> Result<bool, SiftE
         let nsb = seg_nsb(&*seg);
         let mut z = SiftCZoneC::default();
         for u in 0..nsb {
-            host_result!(cseg_zone_try(seg.as_ptr(), col, u, &mut z))?;
+            host_result!(cseg_zone_try(core::ptr::from_ref(seg.record()).cast_mut(), col, u, &mut z))?;
             if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
                 return Ok(true);
             }
@@ -101,7 +101,7 @@ pub(crate) unsafe fn col_super_take_impl(
     cu: &mut ColUnitC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         if c.cur + SIFT_SUPER_MIN_FAN > c.end
             || c.cur < c.nosuper_to
             || cseg_super_fan(seg) == 0
@@ -132,7 +132,7 @@ pub(crate) unsafe fn col_super_take_impl(
             for i in 0..n {
                 rows += (*sbdir.add((c.cur + i) as usize)).nrows;
             }
-            cu.seg = seg.as_ptr();
+            cu.seg = core::ptr::from_ref(seg.record()).cast_mut();
             cu.u = c.cur;
             cu.nsu = n;
             cu.sb = (*sbdir.add(c.cur as usize)).id;
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_rs_col_zone(unit: &SiftColUnitC, col: c_int) -> Result
         let z = if cu.seg.is_null() {
             *cu.mzones.add(col as usize)
         } else {
-            seg_checked(Segment::from_raw(cu.seg), |s| crate::seg::zone_prune::leaf_zone(s, col, cu.u))?
+            seg_checked(Segment::from_ref(&*cu.seg), |s| crate::seg::zone_prune::leaf_zone(s, col, cu.u))?
         };
         let inl = z.flags & SIFT_COLZ_INLINE != 0;
         Ok(SiftColZoneC {
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_col_unit_seg_count(
         if cu.seg.is_null() || src.flags & COLO_TABLE != 0 {
             return Ok(None);
         }
-        let seg = Segment::from_raw(cu.seg);
+        let seg = Segment::from_ref(&*cu.seg);
         if !cseg_dict_counted(seg, col) || !seg_exact_impl(src, seg)? {
             return Ok(None);
         }
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
         if cu.seg.is_null() || src.flags & COLO_TABLE != 0 {
             return Ok(None);
         }
-        let seg = Segment::from_raw(cu.seg);
+        let seg = Segment::from_ref(&*cu.seg);
         let group = i32::from(seg.columns()[p.col as usize].parent);
         if group < 0 || seg_overflows_impl(seg, p.col)? || seg_overflows_impl(seg, group)? {
             return Ok(None);
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(unit: &SiftColUnitC, col: c_int) -> Resu
         if cu.seg.is_null() {
             return Ok(None);
         }
-        let seg = Segment::from_raw(cu.seg);
+        let seg = Segment::from_ref(&*cu.seg);
         let Some(kt) = seg_checked(seg, |s| crate::seg::sets_exports::key_table(s, col))? else { return Ok(None) };
         Ok(seg_exact_impl(src, seg)?.then_some(kt))
     }
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
         if cu.seg.is_null() || src.flags & COLO_TABLE != 0 {
             return Ok(None);
         }
-        let seg = Segment::from_raw(cu.seg);
+        let seg = Segment::from_ref(&*cu.seg);
         if seg_checked(seg, |s| crate::seg::gorder::core_exports::gorder_info(s, col))?.is_none()
             || cseg_gorder_group(seg, col) >= 0
         {
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_col_unit_super(unit: &SiftColUnitC) -> Option<(Segment
         if cu.nsu == 0 {
             return None;
         }
-        let seg = Segment::from_raw(cu.seg);
+        let seg = Segment::from_ref(&*cu.seg);
         Some((seg, cseg_super_of(seg, cu.u, cu.nsu)?))
     }
 }

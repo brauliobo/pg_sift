@@ -36,7 +36,7 @@ pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp:
                 sum = sift_rs_f1_inspect_dir_summary(dir.segments(), dir.header().meta_u32(20), false);
                 last_maint = dir.header().meta_u64(672) as i64;
                 if am == SIFT_API_COL {
-                    granules = sift_cseg_dir_units(dir.as_ptr().cast()) as i64;
+                    granules = sift_cseg_dir_units(dir.segments()) as i64;
                 }
             }
         }
@@ -132,7 +132,7 @@ pub(crate) fn insp_maint_dir_rs(
             res.blocks_after = i64::from(try_rel_nblocks(&*index.cast())?);
             Ok(())
         })();
-        let close = crate::store::host::close_idx_op(index, PG_ROW_EXCLUSIVE_LOCK);
+        let close = crate::store::host::close_idx_op(&*index.cast(), PG_ROW_EXCLUSIVE_LOCK);
         run.and(close)
     }
 }

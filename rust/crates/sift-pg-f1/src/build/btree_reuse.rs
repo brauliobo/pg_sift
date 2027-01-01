@@ -104,7 +104,12 @@ pub(super) unsafe fn open_old_index(
     let Some((spc, db, relnum)) = (unsafe { replaced_locator(index)? }) else {
         return Ok(None);
     };
-    let rvw = unsafe { pg::col_rel_file_view(index.as_ptr().cast(), spc, db, relnum) }?;
+    let rvw = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let loc = sift_abi::ffi::CRelFileLocator { spc_oid: spc, db_oid: db, rel_number: relnum };
+            sift_pg_col::am::index_api::sift_col_rel_file_view(index, &loc)
+        })
+    }?;
     let view = rvw;
     let mut o = ColOld { view: view.cast(), in_segs: Vec::new(), buffers: Vec::new(), why: None, rows: 0, blocks: 0 };
     let cr = col_rel_info(
@@ -163,7 +168,9 @@ pub(super) unsafe fn open_old_index(
 }
 impl Drop for ColOld {
     fn drop(&mut self) {
-        let _ = unsafe { pg::col_rel_file_view_close(self.view) };
+        let _ = unsafe {
+            sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::index_api::sift_col_rel_file_view_close(&*self.view))
+        };
     }
 }
 pub(super) unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut ColOld) -> Result<*mut c_void, SiftError> {
@@ -194,14 +201,17 @@ pub(super) unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut Col
                 let extents = rebuild_buffers(index, &*o.view, wt, cx_r, &cr, &o.buffers, &mut in_arr)?;
                 Some((wt, extents))
             };
-            let nin = in_arr.len() as c_int;
-            let rmf = pg::col_merge_from(
-                index.as_ptr().cast(),
-                o.view.cast(),
-                in_arr.as_mut_ptr().cast(),
-                nin,
-                n_base as i32,
-            )?;
+            let rmf = sift_pg_base::pg::pg_try_call(|| {
+                let mut nout = 0;
+                let made = crate::maint::maintenance_exports::sift_col_merge_from(
+                    index,
+                    &*o.view,
+                    &in_arr,
+                    n_base as i32,
+                    &mut nout,
+                );
+                (made, nout)
+            })?;
             let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
             if let Some((wt, mut extents)) = pending {
                 let rel = if extents.is_empty() { ptr::null_mut() } else { extents.as_mut_ptr().cast() };

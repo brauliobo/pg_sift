@@ -6,23 +6,22 @@ use core::cell::Cell;
 use core::fmt;
 use core::mem;
 use core::ops::{Deref, Range};
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
 /// A blob that was read. Dropped, it gives its bytes back for the next blob of the same kind.
 pub(crate) struct Blob<'s> {
     home: &'s Cell<Room<'s>>,
     room: Room<'s>,
-    len: usize,
+    range: Range<usize>,
 }
 impl<'s> Blob<'s> {
     pub(crate) fn empty(home: &'s Cell<Room<'s>>) -> Self {
-        Self { home, room: home.take(), len: 0 }
+        Self { home, room: home.take(), range: 0..0 }
     }
     pub(super) fn read(mut self, seg: Segment<'s>, at: u64, len: usize) -> Result<Self, SiftError> {
         if len > 0 {
             seg.read(at, self.room.bytes(seg.memory(), len)?)?;
-            self.len = len;
+            self.range = 0..len;
         }
         Ok(self)
     }
@@ -30,27 +29,28 @@ impl<'s> Blob<'s> {
     pub(crate) fn kept(home: &'s Cell<Room<'s>>, at: u32) -> Option<Self> {
         let mut blob = Self::empty(home);
         let (holds, len) = blob.room.holds?;
-        blob.len = len;
+        blob.range = 0..len;
         (holds == at).then_some(blob)
     }
     /// Lets [`Blob::kept`] find this content as blob `at`.
     pub(crate) const fn keep_as(&mut self, at: u32) {
-        self.room.holds = Some((at, self.len));
+        self.room.holds = Some((at, self.range.end));
     }
-    /// The address and the length, null when the blob is empty: good until the next read of the same kind.
-    pub(crate) fn address(&self) -> (*const u8, u32) {
-        (if self.is_empty() { ptr::null() } else { self.as_ptr() }, self.len as u32)
+    pub(crate) fn into_range(mut self, range: Range<usize>) -> Self {
+        assert!(range.start <= range.end && range.end <= self.len());
+        self.range = self.range.start + range.start..self.range.start + range.end;
+        self
     }
 }
 impl fmt::Debug for Blob<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Blob").field("len", &self.len).finish_non_exhaustive()
+        f.debug_struct("Blob").field("range", &self.range).finish_non_exhaustive()
     }
 }
 impl Deref for Blob<'_> {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
-        self.room.kept(self.len)
+        &self.room.kept(self.range.end)[self.range.clone()]
     }
 }
 impl Drop for Blob<'_> {

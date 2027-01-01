@@ -284,7 +284,12 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
             sp.rd = ptr::from_ref(rd).cast();
             let lay = rd_layout_try(rd, target_rel)?;
             sp.lay = lay;
-            crate::leaf::pg::f1_src_bridge_begin(ptr::from_mut(sp).cast(), scan.bridge.cast())?;
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::store::eng_tbl::sift_f1_src_bridge_begin(
+                    sp,
+                    scan.bridge.cast::<sift_abi::handles::SiftTidBridge>().as_ref(),
+                )
+            })?;
             bind_columns(sp)?;
             bind_elems(sp, opt_slice(scan.elem, scan.nelem.max(0) as usize), scan.nelem)?;
             src_open_mid_try(sp, quals.map_or(ptr::null(), ptr::from_ref))?;

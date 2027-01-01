@@ -110,19 +110,11 @@ pub(crate) unsafe fn dir_read_snap(
     scope: bool,
     plain_segs: bool,
 ) -> Result<(*mut c_void, *const SiftSegEntry, c_int, u32, u32, u64, c_int, u32, *const c_void), SiftError> {
-    let snap = unsafe {
-        sift_pg_base::pg::pg_try_call(|| match kind {
-            0 => crate::store::abi::sift_dir_read(rel.as_ptr()),
-            1 => crate::leaf::segment_exports::sift_col_dir_read(rel, scope).cast(),
-            3 => {
-                if plain_segs {
-                    crate::store::abi::sift_dir_read_segs(rel.as_ptr())
-                } else {
-                    crate::leaf::segment_exports::sift_col_dir_read_segs(rel, scope).cast()
-                }
-            }
-            _ => ptr::null_mut(),
-        })?
+    let snap = match kind {
+        0 => core::mem::ManuallyDrop::new(crate::store::ops::Directory::read(rel)?).0,
+        3 if plain_segs => core::mem::ManuallyDrop::new(crate::store::ops::Directory::read_segments(rel)?).0,
+        1 | 3 => core::mem::ManuallyDrop::new(crate::seg::core_exports::column_directory(rel, scope, kind == 3)?).0,
+        _ => ptr::null_mut(),
     };
     if snap.is_null() {
         return Ok((ptr::null_mut(), ptr::null(), 0, 0, 0, 0, 0, 0, ptr::null()));
@@ -142,7 +134,7 @@ pub(crate) unsafe fn dir_read_snap(
     ))
 }
 pub(crate) unsafe fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index.as_ptr())) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index)) }
 }
 pub(crate) unsafe fn snap_version(snap: &sift_abi::HostSnap) -> u32 {
     unsafe { (*snap.as_ptr().cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }

@@ -69,7 +69,7 @@ pub(crate) fn seg_write_rs(index: &HostRel, nbytes: u64, seed: u64, piece: u32, 
 }
 pub(crate) fn seg_drop_rs(index: &HostRel, mut generation: u64) -> CtResult<i64> {
     maint_lock(index, false)?;
-    if let Err(e) = host_result!(lock_page(index, SIFT_DIRECTORY_BLKNO, true)) {
+    if let Err(e) = try_lock_page(index, SIFT_DIRECTORY_BLKNO, true) {
         maint_unlock(index, false);
         return Err(e);
     }
@@ -168,10 +168,10 @@ pub(crate) fn alloc_many_rs(index: &HostRel, nblocks: u32, count: i32, release: 
 }
 pub(super) fn tomb_pjdir_head(rel: &HostRel) -> CtResult<u32> {
     unsafe {
-        let snap = read_full_directory(rel)?;
-        let ep = sift_tomb_find_seg(snap.cast());
+        let snap = Directory::read(rel)?;
+        let ep = sift_tomb_find_seg(ptr::from_ref(snap.header()).cast());
         let hdr_blk = if ep.is_null() { None } else { Some((*ep).header_blk) };
-        sift_dir_free(snap);
+        drop(snap);
         let Some(hblk) = hdr_blk else {
             return Ok(INVALID_BLOCK_NUMBER);
         };
@@ -201,8 +201,8 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let blk = fc_i64(fc, 1)? as u32;
             let g = fc_i64(fc, 2)? as u64;
-            let (buf, _) = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?;
-            let r = host_result!(check_page_rs(&idx, buf, SIFT_PT_SEGHEADER, g));
+            let (buf, _) = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?.into_raw();
+            let r = try_check_page(&idx, buf, SIFT_PT_SEGHEADER, g);
             unsafe { UnlockReleaseBuffer(buf) };
             idx.close()?;
             r.map(|()| Some(0))
@@ -229,9 +229,9 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         18 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             srf_init(fc)?;
-            let snap = read_full_directory(&idx)?;
-            let gens: Vec<u64> = unsafe { (*snap).segs_slice() }.iter().map(|s| s.generation).collect();
-            unsafe { sift_dir_free(snap) };
+            let snap = Directory::read(&idx)?;
+            let gens: Vec<u64> = snap.segments().iter().map(|s| s.generation).collect();
+            drop(snap);
             for g in gens {
                 if let Some(seg) = find_segment_rs(&idx, g)? {
                     srf_put(
@@ -268,8 +268,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         21 => {
             let rel = OpenRel::<HostRel>::open(fc_oid(fc, 0)?, LockMode::ACCESS_SHARE)?;
             let dh = tomb_pjdir_head(&rel)?;
-            let mut nblks = 0u32;
-            let _ = host_result!(rel_nblocks(&rel, &mut nblks));
+            let nblks = try_rel_nblocks(&rel).unwrap_or_default();
             let mut mn = 0u16;
             if nblks > 0 {
                 let mut b = INVALID_BUFFER;
@@ -314,18 +313,12 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
                 let mut p = ptr::null_mut();
                 if host_result!(lane_read_locked_rs(&rel, dh, PG_BUF_EXCL as i32, &mut db, &mut p,)).is_ok() {
                     if Pjdir::read(unsafe { &*p.cast() }).is_ok_and(|dir| dir.v2) {
-                        let mut xs = CSiftXlog::default();
-                        let mut wp = ptr::null_mut();
-                        if host_result!(xlog_start(&rel, &mut xs)).is_ok()
-                            && host_result!(xlog_register(&mut xs, db, 0, &mut wp)).is_ok()
-                        {
-                            unsafe {
-                                let cp = wp.add(SIFT_PAGE_DATA_OFFSET + 16).cast::<u32>();
-                                ptr::write_unaligned(cp, ptr::read_unaligned(cp) ^ 1);
-                            }
-                            let _ = host_result!(xlog_finish(&mut xs));
-                            fl = true;
-                        }
+                        fl = try_xlog_edit_one(&rel, db, 0, |wp| {
+                            let offset = SIFT_PAGE_DATA_OFFSET + 16;
+                            let count = sift_abi::bytes::u32_at(wp, offset);
+                            wp[offset..offset + 4].copy_from_slice(&(count ^ 1).to_ne_bytes());
+                        })
+                        .is_ok();
                     }
                     unsafe { UnlockReleaseBuffer(db) };
                 }

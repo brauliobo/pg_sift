@@ -49,15 +49,13 @@ pub(crate) fn schema_of_rs<'a>(
     Ok(sc)
 }
 fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, SiftError> {
-    let rel_ptr = rel.as_ptr();
     fcache_sweep_dropped(st, false);
     let dir_ver = st.dir_version();
     // SAFETY: `TransactionXmin` is a plain `u32` PostgreSQL global.
     let tx_xmin = unsafe { TransactionXmin };
     fcache_drain_if_invalid(st, dir_ver, tx_xmin, || {
         sift_pg_base::fault_point!();
-        // SAFETY: `rel` is open.
-        unsafe { sift_dir_version(rel_ptr) }
+        unsafe { sift_dir_version(rel) }
     })?;
     if let Some(existing) = fcache_find(st, sb) {
         return Ok(existing);

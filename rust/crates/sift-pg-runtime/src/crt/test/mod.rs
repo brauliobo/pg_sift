@@ -10,14 +10,15 @@ pub mod root;
 pub mod store;
 pub mod store_ops_live;
 use crate::crt::test;
+use crate::f1::store::host::PG_ELEVEL_ERROR;
 pub(crate) use crate::f1::store::host::make_sqlstate;
-use crate::f1::store::host::{PG_ELEVEL_ERROR, raise_ereport};
+pub(crate) use crate::f1::store::host::try_raise_ereport as ct_ereport;
 use core::ffi::{c_char, c_void};
 use core::ptr::NonNull;
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, opt_slice, write_error};
+use sift_pg_base::guard::{opt_slice, write_error};
 use sift_pg_base::pg::{McxtOps, McxtRef, check_interrupts, pg_try_call, server};
 use sift_pg_base::pg_leaf;
 pub(crate) type CtResult<T> = Result<T, SiftError>;
@@ -31,15 +32,6 @@ unsafe extern "C" {
     pub(crate) fn sift_core_test_guc_var(id: u32) -> *mut c_void;
     pub(crate) static mut sift_ring_test_start: u32;
     pub(crate) static mut sift_lease_block0_x_locks: [u64; 4];
-}
-pub(crate) fn ct_ereport(
-    elevel: i64,
-    sqlstate: u32,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> CtResult<()> {
-    call_host(|eb| raise_ereport(elevel, sqlstate, msg, detail, hint, eb))
 }
 pub(crate) fn ct_err(msg: &str) -> SiftError {
     match ct_ereport(PG_ELEVEL_ERROR, 0, msg, None, None) {

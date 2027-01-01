@@ -10,7 +10,7 @@ use crate::amscan::SiftOrdBoundC;
 use crate::core::store_card::SiftSrcLayoutC;
 pub(crate) use crate::engine::BT_EQUAL;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_pair, rel_meta_info};
+use crate::root::pg_callbacks::{list_pair, rel_meta_info};
 pub(crate) use crate::scan::SIFT_CORDER_MAX_ROWS;
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
 use crate::store_run::indexed_leaf;
@@ -244,13 +244,13 @@ pub(crate) unsafe fn cmp_clause(
     att: &mut i16,
     val: &mut i64,
 ) -> Result<i32, SiftError> {
-    let ni = unsafe { pg::inspect_node(n.as_ptr().cast()) }.unwrap_or_default();
-    if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
+    let ni = unsafe { pg::inspect_node(Some(n)) }.unwrap_or_default();
+    if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
         return Ok(0);
     }
-    let (a0, a1) = unsafe { list_pair(ni.3.cast()) };
-    let i0 = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
-    let i1 = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
+    let (a0, a1) = unsafe { list_pair(ni.args().as_ptr().cast()) };
+    let i0 = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
+    let i1 = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
     let swap = i0.0 == TAG_CONST;
     let (vi, ci) = if swap { (&i1, &i0) } else { (&i0, &i1) };
     if vi.0 != TAG_VAR
@@ -275,13 +275,13 @@ pub(crate) unsafe fn pin_values(
     att: &mut i16,
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
 ) -> Result<usize, SiftError> {
-    let ni = unsafe { pg::inspect_node(n.as_ptr().cast()) }.unwrap_or_default();
+    let ni = unsafe { pg::inspect_node(Some(n)) }.unwrap_or_default();
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let (a0, a1) = unsafe { list_pair(ni.3.cast()) };
-    let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
-    let ci = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
+    let (a0, a1) = unsafe { list_pair(ni.args().as_ptr().cast()) };
+    let vi = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
+    let ci = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
     if !ni.4 || vi.0 != TAG_VAR || ci.0 != TAG_CONST || vi.7 != relid as i32 || vi.9 != 0 || ci.4 || !int_key_type(vi.1)
     {
         return Ok(0);
@@ -364,7 +364,9 @@ impl WalkHost<'_> {
                 }
             }
             if !said {
-                let ra = unsafe { pg::scan_lappend(rest.cast(), q.as_ptr().cast()) }?;
+                let ra = unsafe {
+                    sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(rest.cast(), q.as_ptr().cast()))
+                }?;
                 rest = ra.cast();
             }
         }

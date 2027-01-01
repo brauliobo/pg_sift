@@ -11,22 +11,21 @@ use crate::store::ops::Directory;
 use crate::store::relocate::RsShrinkLayout;
 pub(crate) use crate::store::shims::sift_store_space_exclusive;
 pub(crate) use crate::store::shims::{
-    sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_check_interrupts_try, sift_f1s_cut_lock_try,
-    sift_f1s_imm_extents_rs, sift_f1s_lane_extents_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try,
-    sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index,
-    sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try,
-    sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
-    sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
+    immutable_extents, sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_cut_lock_try,
+    sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try,
+    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try,
+    sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level,
+    sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try,
+    sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_fits};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::cell::Cell;
-use core::ffi::{CStr, c_void};
+use core::ffi::CStr;
 use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::pg_leaf;
 const SPACE_MIN_RUN: u32 = 16;
 const SPACE_SMALL_RUN_FRACTION: i64 = 5;
@@ -50,22 +49,6 @@ struct SpaceSeg {
     generation: u64,
     blocks: u64,
     end: u32,
-}
-struct FreeProfileGuard(*mut c_void);
-impl FreeProfileGuard {
-    fn open(rel: &HostRel, min_run: u32) -> Result<Self, SiftError> {
-        Ok(Self(store_free_profile_rs(rel, min_run)?))
-    }
-    fn below(&self, limit: u32) -> i64 {
-        unsafe { crate::core::freelist_profile::sift_free_profile_below(self.0.cast(), limit) }
-    }
-}
-impl Drop for FreeProfileGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { crate::core::freelist_profile::sift_free_profile_free(self.0.cast()) };
-        }
-    }
 }
 #[inline]
 pub(crate) fn worth(blocks: i64, nblocks: u32) -> bool {
@@ -150,20 +133,11 @@ pub(crate) fn online_cut(index: &HostRel, elevel: i32) -> Result<u32, SiftError>
     Ok(freed)
 }
 pub(crate) fn seg_extents(rel: &HostRel, e: &CSiftSegEntry) -> Result<Vec<CSiftExtent>, SiftError> {
-    unsafe {
-        let (ext_p, n) = if e.kind == SiftSegKind::Immutable as u8 {
-            sift_f1s_imm_extents_rs(rel, e)?
-        } else {
-            sift_f1s_lane_extents_try(rel, e)?
-        };
-        let v = if n > 0 && !ext_p.is_null() {
-            let out = crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec();
-            crate::common::pg_free(ext_p);
-            out
-        } else {
-            Vec::new()
-        };
-        Ok(v)
+    if e.kind == SiftSegKind::Immutable as u8 {
+        immutable_extents(rel, e)
+    } else {
+        let blocks = crate::lane::lane::lane_block_list(rel, e)?;
+        Ok(crate::lane::lane::blocks_to_extents(blocks, e.header_blk))
     }
 }
 fn space_segments(rel: &HostRel, segs: &[CSiftSegEntry]) -> Result<Vec<SpaceSeg>, SiftError> {
@@ -184,7 +158,7 @@ fn space_plan_pass(
     segs: &[SpaceSeg],
     min_run: u32,
 ) -> Result<(usize, i64, u32), SiftError> {
-    let fp = FreeProfileGuard::open(rel, min_run)?;
+    let fp = store_free_profile_rs(rel, min_run)?;
     let top = segs.first().map_or(0, |s| s.end);
     let (mut best, mut step, mut moved, mut gain) = (0usize, 0usize, 0u64, 0i64);
     let (mut all, mut limit, mut step_limit) = (0i64, 0u32, 0u32);
@@ -329,7 +303,7 @@ fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
             sift_f1s_space_test_point(2);
             budget = budget.saturating_sub(written);
             SPACE_COPIED.with(|c| c.set(c.get() + written));
-            host_result!(sift_f1s_check_interrupts_try())?;
+            crate::store::host::try_check_interrupts()?;
         }
     }
     Ok(())
@@ -344,7 +318,7 @@ fn space_chain(rel: &HostRel) -> Result<u64, SiftError> {
         0
     };
     let hi = if !chain.is_empty() { hwm } else { 0 };
-    let fp = FreeProfileGuard::open(rel, 1)?;
+    let fp = store_free_profile_rs(rel, 1)?;
     let lo = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
         let mid = mid as u32;
         let above = chain.iter().filter(|&&b| b >= mid).count();

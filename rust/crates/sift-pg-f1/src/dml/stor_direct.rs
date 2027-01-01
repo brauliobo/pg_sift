@@ -156,12 +156,9 @@ stor_fns! {
     pub(super) cseg_open(
         relation: &HostRel, entry: &CSiftSegEntry, context: Option<&HostMemCtx>,
     ) -> *mut SiftColSegmentC => {
-        cseg_open_impl(
-            relation.as_ptr().cast(), ptr::from_ref(entry).cast(),
-             sift_pg_base::pg::context(context.map_or_else(|| mcxt_current(), HostMemCtx::as_ptr)) ,
-        )
+        cseg_open_impl(relation, &*ptr::from_ref(entry).cast(), context.unwrap_or_else(|| sift_pg_base::pg::context(mcxt_current()))).map(|seg| core::ptr::from_ref(seg.record()).cast_mut())
     };
-    pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg.as_ptr());
+    pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg);
     pub(super) col_open_table<'a>(
         rel: &'a HostRel, schema: &'a SiftColSchema => ptr::from_ref(schema),
         dir: &'a SiftDirSnapshotC => ptr::from_ref(dir).cast_mut().cast(),
@@ -275,7 +272,7 @@ stor_fns! {
         seg: Segment<'_>, batch: &mut sift_table_f1::vac_engine::F1VacBatch,
         stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult,
     ) -> u64 => {
-        bulkdelete(seg, (super::vac::vac_dead_has as *mut u8).cast(), ptr::from_mut(batch).cast(), stats)
+        bulkdelete(seg, |key| Ok(batch.dead_has(key)), stats)
         .map(|out| out as u64)
     };
     pub(super) col_key_attr(
@@ -284,8 +281,8 @@ stor_fns! {
     ) -> bool => {
         key_attr_impl(heap, attno, schema, column)
     };
-    pub(super) cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC => ptr::from_mut(dst), u: u64) -> () =>
-        decode_unit(seg, u as u32, dst.cast(), None, (ptr::null(), ptr::null_mut()));
+    pub(super) cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC, u: u64) -> () =>
+        decode_unit(seg, u as u32, dst, None, None);
     pub(super) src_def_leaf(
         i: usize, cols: &[SiftColDef], desc: &sift_abi::PgTupleDesc, l: &mut SiftSrcLeafC,
     ) -> () => {

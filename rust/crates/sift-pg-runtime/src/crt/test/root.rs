@@ -9,7 +9,7 @@ use crate::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get, sift_rs_ring_test_note,
     sift_rs_ring_test_walk,
 };
-use crate::f1::store::host::{PG_ELEVEL_LOG, raise_ereport};
+use crate::f1::store::host::{PG_ELEVEL_LOG, try_raise_ereport};
 use crate::f1::store::ops::sift_wal_flush_inserted;
 use crate::pg::externs::kill;
 use crate::root::filter::{SiftFilter, sift_filter_block, sift_filter_has, sift_filter_sb};
@@ -17,7 +17,7 @@ use crate::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHI
 use core::ffi::{CStr, c_char};
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostCallInfo, HostRel, SiftErrBuf};
+use sift_abi::{HostCallInfo, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{LockMode, McxtOps, OpenRel};
 use sift_pg_base::pg_leaf;
@@ -124,9 +124,8 @@ pub extern "C" fn sift_crash_point(cp: i32) {
         if cp != crash_point_armed() {
             return;
         }
-        let mut eb = SiftErrBuf::default();
         let tag = CRASH_POINT_NAMES.get(cp as usize).copied().unwrap_or("unknown");
-        let _ = raise_ereport(PG_ELEVEL_LOG, 0, &format!("sift test: crash point {tag}"), None, None, &mut eb);
+        let _ = try_raise_ereport(PG_ELEVEL_LOG, 0, &format!("sift test: crash point {tag}"), None, None);
         sift_wal_flush_inserted();
         use crate::abi::externs::getpid;
         kill(getpid(), 9);

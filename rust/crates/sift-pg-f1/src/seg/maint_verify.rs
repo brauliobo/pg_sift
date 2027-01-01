@@ -14,9 +14,9 @@ use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCUnitViewC};
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::SiftCLeafAggC;
-use crate::seg::core::{cseg_close_impl, cseg_unit, sift_r3_live_ndead};
+use crate::seg::core::{cseg_unit, sift_r3_live_ndead};
 use crate::seg::dict::{cseg_dict, dict_look};
-use crate::seg::dict_search::{dict_count_check, dict_tsig_check, dict_verify_hash};
+use crate::seg::dict_search_exports::{dict_count_check, dict_tsig_check, dict_verify_hash};
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::net_verify;
 use crate::seg::pagg::{unit_agg, unit_cube, unit_ecube, unit_xcube, unit_xecube};
@@ -282,7 +282,7 @@ fn verify_dict(handle: Segment<'_>, c: i32, counts: &mut DictCounts) -> Result<(
     let d = cseg_dict(handle, c)?;
     let _stream = handle.leaf(c).stream.map(|s| s.memory.borrow());
     // SAFETY: the cache or the stream borrow holds the parsed dictionary through verification.
-    let dr = unsafe { d.as_ref() }.ok_or_else(|| seg_corrupt(format!("Leaf {c} has no dictionary.")))?;
+    let dr = &d.map(core::cell::Cell::get).ok_or_else(|| seg_corrupt(format!("Leaf {c} has no dictionary.")))?;
     counts.entries = dr.n;
     if !dr.blocked {
         return Ok(());
@@ -430,7 +430,6 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
             let ndead = sift_r3_live_ndead(s)?;
             live -= ndead;
         }
-        cseg_close_impl(s.as_ptr())?;
         Ok(live)
     }
 }

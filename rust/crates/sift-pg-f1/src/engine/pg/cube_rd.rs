@@ -131,7 +131,7 @@ pub(crate) fn sift_cpg_f1rd_unit_seg(u: &UnitReader<'_>) -> Result<Option<Segmen
         if r.p3.is_null() {
             return Ok(None);
         }
-        let seg = crate::seg::segment::Segment::from_raw(r.p3.cast());
+        let seg = crate::seg::segment::Segment::from_ref(&*r.p3.cast());
         Ok(Some(SegmentId {
             locator: crate::leaf::segment_callbacks::sift_r3_rel_locator(seg),
             generation: seg.entry.seg_gen,

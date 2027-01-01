@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_col_unit_dict_match(
                 if r.cu().seg.is_null() || r.is_inline(col)? {
                     return Ok(false);
                 }
-                let Some(dict) = cseg_dict_search_try(Segment::from_raw(r.cu().seg), col, op)? else {
+                let Some(dict) = cseg_dict_search_try(Segment::from_ref(&*r.cu().seg), col, op)? else {
                     return Ok(false);
                 };
                 let d = dict.as_ptr();
@@ -60,14 +60,10 @@ pub unsafe fn sift_rs_col_unit_dict_match(
                     host_result!(cdict_match_try(d, op, c, lut))?;
                 } else {
                     let code = if !(*d).look.is_null() {
-                        let mut c_out = -1i64;
-                        crate::seg::dict_search_exports::sift_rs_look_find(
-                            (*d).look,
-                            (*c).v as *const c_char,
-                            (*c).len,
-                            &mut c_out,
-                        )?;
-                        c_out
+                        crate::seg::dict_search_exports::look_find(
+                            &*(*d).look.cast(),
+                            opt_slice((*c).as_str_ptr(), (*c).len as usize),
+                        )?
                     } else {
                         crate::table::col::dict::sift_cdict_find(d, (*c).v as *const c_char, (*c).len)
                     };
@@ -129,7 +125,7 @@ pub unsafe fn sift_rs_col_read_text(
                 let m = if !sel.is_null() { (*sel).count } else { r.cu().v.nrows };
                 let lazy = !r.cu().seg.is_null()
                     && !r.is_inline(col)?
-                    && cseg_dict_lazy(Segment::from_raw(r.cu().seg), col, m);
+                    && cseg_dict_lazy(Segment::from_ref(&*r.cu().seg), col, m);
                 let arena_ptr = r.src().arena;
                 let arena = McxtRef::from_raw(arena_ptr);
                 let vo = alloc_zero_in_typed::<u64>(arena_ptr, m as usize + 1)?;
@@ -144,7 +140,7 @@ pub unsafe fn sift_rs_col_read_text(
                     if !(!c.nulls.is_null() && bit_test(c.nulls, k)) {
                         let code = *c.codes.add(k as usize);
                         if lazy {
-                            append_dict_entry(&mut bytes, Segment::from_raw(seg), col, code, &mut buf)?;
+                            append_dict_entry(&mut bytes, Segment::from_ref(&*seg), col, code, &mut buf)?;
                         } else {
                             let d = &*c.dict;
                             let o0 = *d.off.add(code as usize);
@@ -215,7 +211,7 @@ pub unsafe fn sift_rs_col_read_rows(
                 let rows = Some(opt_slice(idx, m as usize));
                 let schema: *const SiftColSchema = r.src().schema;
                 let store = (*(*schema).cols_ptr().add(col as usize)).store;
-                let res = if store == SIFT_COLS_STR && cseg_dict_inplace(Segment::from_raw(r.cu().seg), col) {
+                let res = if store == SIFT_COLS_STR && cseg_dict_inplace(Segment::from_ref(&*r.cu().seg), col) {
                     r.read_strs_inplace(col, rows, m, cx, &mut *vec)
                 } else {
                     r.read_idx(col, rows, m, cx, false, &mut *vec)
@@ -273,7 +269,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                 if lane == SIFT_COLL_CODE {
                     let mut lazy_ok = false;
                     if !r.cu().seg.is_null() && !r.is_inline(col)? {
-                        cseg_dict_view_lazy_try(Segment::from_raw(r.cu().seg), col, &mut (*info).dict, &mut lazy_ok)?;
+                        cseg_dict_view_lazy_try(Segment::from_ref(&*r.cu().seg), col, &mut (*info).dict, &mut lazy_ok)?;
                     }
                     if lazy_ok {
                         (*info).dict.id = r.dict_id(col);
@@ -347,7 +343,7 @@ pub unsafe fn sift_rs_col_group_offsets(
 pub(crate) unsafe fn sift_col_unit_ref(unit: &SiftColUnitC) -> Option<(Segment<'_>, u32)> {
     unsafe {
         let cu = &*unit.priv_ptr.cast::<ColUnitC>();
-        Some((Segment::from_raw(cu.seg.as_ref()?), cu.u))
+        Some((Segment::from_ref(cu.seg.as_ref()?), cu.u))
     }
 }
 pub(crate) unsafe fn sift_rs_col_row_tids(

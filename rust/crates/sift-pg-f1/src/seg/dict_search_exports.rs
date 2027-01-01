@@ -1,84 +1,54 @@
 //! Format 1 segment dictionary search operations and callback entrypoints.
 
-use super::dict_exports::{DictPeekResult, dict_peek_or_look};
+use super::dict_exports::{DictPeekResult, Dictionary, dict_peek_or_look};
 use super::dict_search::*;
 use crate::abi::bm::SIFT_COL_FORMAT_TSIG;
 use crate::core::ctest::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS};
 use crate::host::{sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent};
 use crate::seg::dict::{
     borrow_lookup, cdict_hash_cb, cdict_hash_pos, cdict_hash_slot, cdict_hash_slots, cseg_dict, dict_count_nb,
-    dict_look, dict_perm_read, look_bytes, lookup_stub,
+    dict_look, dict_perm_read,
 };
 use crate::seg::segment::Segment;
 use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, seg_corrupt};
-use crate::table::col::dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};
+use crate::table::col::dict::{SiftCDictC, SiftColValueC};
 use crate::table::col::dict_order::sift_cdict_match;
 use crate::table::col::dict_ser::sift_cdict_tsig;
 use crate::table::views::CDictView;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_col::host::types::DictLookup;
 
-/* ---------- FFI entrypoints ---------- */
-
-/// FFI entrypoint for `look_str` callback.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_look_str(
-    look: *const SiftCDictLookC,
-    code: u32,
-    len: *mut u32,
-    out: &mut *const c_char,
-) -> Result<(), SiftError> {
-    let mut record = unsafe { borrow_lookup(&*look.cast::<DictLookup<'_>>()) };
-    let bytes = look_bytes(&mut record, code)?;
-    unsafe { *len = bytes.len() as u32 };
-    *out = bytes.as_ptr().cast();
-    Ok(())
+pub(crate) fn look_find(owner: &DictLookup<'_>, key: &[u8]) -> Result<i64, SiftError> {
+    let l = &mut *borrow_lookup(owner);
+    unsafe { if l.hash_at != 0 { look_find_hash(l, key) } else { Bisection::new(l).find(key) } }
 }
 
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_look_find(
-    look: *const SiftCDictLookC,
-    s: *const c_char,
-    len: u32,
-    out: &mut i64,
-) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let l = &mut *borrow_lookup(&*look.cast::<DictLookup<'_>>());
-        let key = opt_slice(s.cast::<u8>(), len as usize);
-        *out = if l.hash_at != 0 { look_find_hash(l, key)? } else { Bisection::new(l).find(key)? };
-        Ok(())
-    }
-}
-
-/// FFI entrypoint for `look_match` callback.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_look_match(
-    look: *const SiftCDictLookC,
+pub(crate) unsafe fn look_match(
+    l: &mut DictLookC<'_>,
     op: c_int,
-    c: *const SiftColValueC,
-    nvals: c_int,
-    lut: *mut u64,
-    out: &mut u32,
-) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    values: &[SiftColValueC],
+    lut_sl: &mut [u64],
+    blocks: bool,
+) -> Result<u32, SiftError> {
     unsafe {
-        let l = &mut *borrow_lookup(&*look.cast::<DictLookup<'_>>());
-        let lut_sl = opt_slice_mut(lut, (l.n as usize).div_ceil(64));
-        if colop_scans(op) {
-            *out = look_contains(l, op, opt_slice(c, nvals as usize), lut_sl)?.0;
-            return Ok(());
+        if blocks && !matches!(op as u32, SIFT_COL_CMP_CONTAINS | SIFT_COL_CMP_ICONTAINS) {
+            let d = cseg_dict(Segment::for_lookup(l), l.col)?;
+            return Ok(sift_cdict_match(
+                d.map_or(ptr::null_mut(), core::cell::Cell::as_ptr),
+                op,
+                values.as_ptr(),
+                values.len() as c_int,
+                lut_sl.as_mut_ptr(),
+            ));
         }
-        let key = opt_slice((*c).as_str_ptr(), (*c).len as usize);
+        if colop_scans(op) {
+            return Ok(look_contains(l, op, values, lut_sl)?.0);
+        }
+        let key = opt_slice(values[0].as_str_ptr(), values[0].len as usize);
         let (from, to) = Bisection::new(l).range(op, key)?;
         let lr = &*l;
         let mut codes = [0u32; 1024];
@@ -95,39 +65,9 @@ pub unsafe fn sift_rs_look_match(
                 lut_sl[(code >> 6) as usize] |= 1u64 << (code & 63);
             }
         }
-        *out = to - from;
-        Ok(())
+        Ok(to - from)
     }
 }
-
-/// FFI entrypoint for `look_match_blocks` callback.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_look_match_blocks(
-    look: *const SiftCDictLookC,
-    op: c_int,
-    c: *const SiftColValueC,
-    nvals: c_int,
-    lut: *mut u64,
-    out: &mut u32,
-) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let l = &mut *borrow_lookup(&*look.cast::<DictLookup<'_>>());
-        let cnt = if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
-            let words = opt_slice_mut(lut, (l.n as usize).div_ceil(64));
-            look_contains(l, op, opt_slice(c, nvals as usize), words)?.0
-        } else {
-            let lr = &*l;
-            let d = cseg_dict(Segment::for_lookup(lr), lr.col)?;
-            sift_cdict_match(d, op, c, nvals, lut)
-        };
-        *out = cnt;
-        Ok(())
-    }
-}
-
 pub(crate) fn dict_verify_hash(seg: Segment<'_>, col: c_int, d: CDictView<'_>, hash_at: u64) -> Result<(), SiftError> {
     let n = d.raw.n;
     let ns = cdict_hash_slots(n);
@@ -231,34 +171,35 @@ pub(crate) unsafe fn dict_count(
     Ok(Some(u64::from(c1 - c0)))
 }
 
-pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<*mut SiftCDictC, SiftError> {
+pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<Option<Dictionary<'_>>, SiftError> {
     let l = match dict_peek_or_look(seg, col)? {
-        DictPeekResult::NotStr => return Ok(ptr::null_mut()),
-        DictPeekResult::Cached(d) => return Ok(d.as_ptr()),
+        DictPeekResult::NotStr => return Ok(None),
+        DictPeekResult::Cached(d) => return Ok(Some(Dictionary::Parsed(d))),
         DictPeekResult::Look(l) => l,
     };
     if let Some(owner) = l {
         let lr = borrow_lookup(owner);
         unsafe {
-            let nokeep = sift_cseg_dict_nokeep(seg.as_ptr().cast(), col);
+            let nokeep = sift_cseg_dict_nokeep(core::ptr::from_ref(seg.record()).cast_mut().cast(), col);
             let can_in_place =
                 lr.searchable || lr.hash_at != 0 || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
             if can_in_place {
                 let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
                 let under_cost = if lr.hash_at != 0 {
-                    sift_cseg_dict_spent(seg.as_ptr().cast(), col, 0) < parse_cost
+                    sift_cseg_dict_spent(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, 0) < parse_cost
                 } else if let Some(bc) = lr.bc {
                     bc.spent.get() < parse_cost
                 } else {
-                    sift_cseg_dict_asked(seg.as_ptr().cast(), col) <= DICT_PARSE_THRESHOLD
+                    sift_cseg_dict_asked(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
+                        <= DICT_PARSE_THRESHOLD
                 };
                 if under_cost || nokeep {
-                    return Ok(lookup_stub(owner));
+                    return Ok(Some(Dictionary::Lazy(owner)));
                 }
             }
         }
     }
-    cseg_dict(seg, col)
+    Ok(cseg_dict(seg, col)?.map(Dictionary::Parsed))
 }
 
 /// # Safety

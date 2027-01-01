@@ -1,7 +1,7 @@
 use crate::bm25::bm25::LaneCheck;
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
-use crate::store::host::{page_mut, page_set_used};
+use crate::store::host::page_set_used;
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::ffi::{c_char, c_void};
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
         let data = page.add(SIFT_PAGE_DATA_OFFSET);
         sift_pg_base::zero::zero_slice(data, hdrsize);
         ptr::write_unaligned(data.cast::<u32>(), INVALID_BLOCK_NUMBER);
-        page_set_used(page_mut(page), hdrsize);
+        page_set_used(&mut *page.cast::<sift_abi::bytes::PageBytes>(), hdrsize);
     }
 }
 pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, nlanes: i32) {
@@ -49,7 +49,7 @@ pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, 
     }
     unsafe {
         ptr::write_unaligned(page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftWbufHeaderData>(), hdr);
-        page_set_used(page_mut(page), size_of::<CSiftWbufHeaderData>());
+        page_set_used(&mut *page.cast::<sift_abi::bytes::PageBytes>(), size_of::<CSiftWbufHeaderData>());
     }
 }
 pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u32 {
@@ -124,6 +124,21 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
         n as i32
     }
 }
+pub(crate) fn blocks_to_extents(mut v: Vec<u32>, header: u32) -> Vec<CSiftExtent> {
+    v.push(header);
+    v.sort_unstable();
+    let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
+    for blk in v {
+        if let Some(last) = exts.last_mut()
+            && last.start + last.nblocks == blk
+        {
+            last.nblocks += 1;
+        } else {
+            exts.push(CSiftExtent { start: blk, nblocks: 1 });
+        }
+    }
+    exts
+}
 pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     blks: *mut u32,
     nb: i32,
@@ -136,19 +151,8 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
         if nb > 0 && !blks.is_null() {
             v.extend_from_slice(crate::guard::opt_slice(blks, nb.max(0) as usize));
         }
-        v.push(header);
         pg_free(blks);
-        v.sort_unstable();
-        let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
-        for blk in v {
-            if let Some(last) = exts.last_mut()
-                && last.start + last.nblocks == blk
-            {
-                last.nblocks += 1;
-            } else {
-                exts.push(CSiftExtent { start: blk, nblocks: 1 });
-            }
-        }
+        let exts = blocks_to_extents(v, header);
         let out_p =
             pg_alloc(ptr::null_mut(), exts.len().max(1) * size_of::<CSiftExtent>(), false)?.cast::<CSiftExtent>();
         sift_pg_base::guard::write_slice(out_p, exts.as_ref());

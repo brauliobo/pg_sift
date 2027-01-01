@@ -182,8 +182,8 @@ pub(crate) unsafe fn net_unit(
         let record = cseg_unit(seg, u)?;
         let base = unit_cube(seg, u)?;
         let elements = unit_ecube(seg, u)?;
-        let (cb, clen) = base.address();
-        let (eb_ptr, elen) = elements.address();
+        let (cb, clen) = (if base.is_empty() { ptr::null() } else { base.as_ptr() }, base.len() as u32);
+        let (eb_ptr, elen) = (if elements.is_empty() { ptr::null() } else { elements.as_ptr() }, elements.len() as u32);
         if (base.is_empty() && elements.is_empty()) || !unit_xcube(seg, u)?.is_empty() {
             return Ok(false);
         }

@@ -1,15 +1,15 @@
 use crate::abi::F1SchemaView;
 use crate::core::wide::SiftW128C;
+#[cfg(feature = "host-pg")]
+use crate::pagg::types::SiftCPaggCensusC;
 use crate::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, Rd, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
     SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_SPEC_DIMS,
-    SiftCHistC, SiftCHistDimC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupNeedC, cal_type_inner,
-    sift_cpagg_cal_key_ok,
+    SiftCHistC, SiftCHistDimC, SiftCPaggSpecC, SiftCRollupNeedC, cal_type_inner, sift_cpagg_cal_key_ok,
 };
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 pub(crate) struct OwnedMeas {
@@ -377,35 +377,17 @@ pub(crate) unsafe fn decode_dim(
     }
     0
 }
-pub fn sift_cpagg_elem_cube(
-    s: Option<F1SchemaView<'_>>,
-    eblob: &[u8],
-    elen: u32,
-    group: c_int,
-    len_out: &mut u32,
-) -> *const u8 {
-    *len_out = 0;
-    let Some(sr) = s else {
-        *len_out = u32::MAX;
-        return ptr::null();
-    };
-    if eblob.is_empty() || elen == 0 {
-        *len_out = u32::MAX;
-        return ptr::null();
-    }
-    let raw = eblob;
-    let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) else {
-        *len_out = u32::MAX;
-        return ptr::null();
-    };
-    for (lf, blen) in entries {
-        if lf == group {
-            *len_out = blen as u32;
-            return p.as_ptr();
+#[cfg(feature = "host-pg")]
+pub(crate) fn element_range(s: F1SchemaView<'_>, blob: &[u8], group: c_int) -> Option<core::ops::Range<usize>> {
+    let (entries, payload) = read_dir(s, blob, SIFT_PAGG_SPEC_DIMS, false)?;
+    let mut offset = blob.len() - payload.len();
+    for (leaf, len) in entries {
+        if leaf == group {
+            return Some(offset..offset + len);
         }
-        p = &p[blen..];
+        offset += len;
     }
-    ptr::null()
+    Some(0..0)
 }
 fn peek_dim(s: F1SchemaView<'_>, p: &[u8]) -> Option<(u8, Vec<i16>)> {
     if p.len() < 3 {
@@ -515,27 +497,27 @@ pub(crate) fn mirror_inner(
     }
     Some(out)
 }
+#[cfg(feature = "host-pg")]
 fn leaves_within(have: &[i16], spec: &[i16], exact: bool) -> bool {
     if exact && have.len() != spec.len() {
         return false;
     }
     have.iter().all(|h| spec.contains(h))
 }
-pub fn sift_cpagg_census(
-    s: Option<F1SchemaView<'_>>,
+#[allow(clippy::too_many_arguments)]
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_cpagg_census(
+    sr: F1SchemaView<'_>,
     sp: &SiftCPaggSpecC,
     minmax: bool,
-    raw: &[u8],
-    eraw: &[u8],
+    blob: &[u8],
+    eblob: &[u8],
     cr: &mut SiftCPaggCensusC,
 ) {
-    let Some(sr) = s else {
-        return;
-    };
     let mut odd = false;
     cr.units += 1;
-    if !raw.is_empty() {
-        match read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) {
+    if !blob.is_empty() {
+        match read_dir(sr, blob, SIFT_PAGG_MAX_DIMS, true) {
             None => odd = true,
             Some((entries, mut p)) => {
                 for (lf, blen) in entries {
@@ -566,8 +548,8 @@ pub fn sift_cpagg_census(
             }
         }
     }
-    if !eraw.is_empty() {
-        match read_dir(sr, eraw, SIFT_PAGG_SPEC_DIMS, false) {
+    if !eblob.is_empty() {
+        match read_dir(sr, eblob, SIFT_PAGG_SPEC_DIMS, false) {
             None => odd = true,
             Some((entries, mut p)) => {
                 for (lf, blen) in entries {

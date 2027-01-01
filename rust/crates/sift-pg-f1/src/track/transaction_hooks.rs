@@ -57,7 +57,7 @@ pub(super) fn ereport_b2(
     }
 }
 pub(super) fn trk_stmt_cid() -> Result<u32, SiftError> {
-    Ok(unsafe { pg::run(|eb| pg::raw::col_stmt_cid(eb))? } as u32)
+    Ok(unsafe { sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::am::sift_col_stmt_cid()))? } as u32)
 }
 #[inline]
 pub(crate) fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
@@ -73,11 +73,11 @@ pub(super) fn sift_r3_trk_recovery_in_progress() -> bool {
 }
 #[inline]
 pub(super) fn trk_is_heap_am(rel: &HostRel) -> bool {
-    unsafe { pg::relam(rel.as_ptr()) != 0 }
+    unsafe { sift_pg_base::sys::pg_pg_class_am(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) == 2 }
 }
 #[inline]
 pub(super) fn trk_index_is_valid(index: &HostRel) -> bool {
-    unsafe { pg::indisvalid(index.as_ptr().cast()) != 0 }
+    unsafe { pg::indisvalid(index) }
 }
 #[inline]
 pub(super) fn trk_index_ready(index: &HostRel) -> bool {
@@ -170,7 +170,7 @@ pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> 
             Ok(())
         })();
         if vmbuf != 0 {
-            let _ = pg::run(|eb| pg::raw::maint_release_buffer(vmbuf, eb));
+            let _ = pg::maint_release_buffer(vmbuf);
         }
         res
     }
@@ -182,7 +182,8 @@ pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut 
         if !oid_is_valid(oheap) || !oid_is_valid(oindex) {
             return Ok(());
         }
-        let orig = pg::run(|eb| pg::raw::try_relation_open(u64::from(oindex), i64::from(ACCESS_SHARE_LOCK), eb))?;
+        let orig =
+            sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(oindex, ACCESS_SHARE_LOCK))?;
         let Some(orig_r) = orig.cast::<HostRel>().as_ref() else {
             return Ok(());
         };
@@ -214,9 +215,10 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
         let may = sift_rs_col_hear_may_make(heap, index, concurrent)?;
         pg::run(|eb| pg::raw::track_gate(1, eb))?;
         if !may {
-            let fc = pg::run(|eb| pg::raw::col_final_name(idx_p.cast(), eb))?;
+            let fc =
+                sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(idx_p.cast()))?;
             let fname = sift_pg_base::cstr::cstr_lossy(fc as *const c_char);
-            let rc = pg::run(|eb| pg::raw::col_index_ref(idx_p.cast(), eb))?;
+            let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(idx_p.cast()))?;
             let iref = sift_pg_base::cstr::cstr_lossy(rc as *const c_char);
             let qc = pg::run(|eb| pg::raw::quote_literal_cstr(idx_p.cast(), eb))?;
             let rk = sift_pg_base::cstr::cstr_lossy(qc as *const c_char);
@@ -246,7 +248,9 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
         sift_rs_col_hear_create(heap, index)?;
         pg::run(|eb| pg::raw::command_counter_increment(eb))?;
         if concurrent {
-            let ric = pg::run(|eb| pg::raw::col_ric_origin(idx_p.cast(), eb))? as u32;
+            let ric = sift_pg_base::pg::pg_try_call(|| {
+                u64::from(sift_pg_col::track::swap::sift_col_ric_origin(idx_p.cast()))
+            })? as u32;
             if oid_is_valid(ric) {
                 sift_rs_col_hear_defer_swap(ric, index)?;
             }
@@ -257,8 +261,8 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
 fn trk_index_notice(index: &HostRel, msg_tail: &str, hint_tail: impl FnOnce(&str) -> String) -> Result<(), SiftError> {
     let idx_p = index.as_ptr();
     let (fname, iref) = unsafe {
-        let fc = pg::run(|eb| pg::raw::col_final_name(idx_p.cast(), eb))?;
-        let rc = pg::run(|eb| pg::raw::col_index_ref(idx_p.cast(), eb))?;
+        let fc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(idx_p.cast()))?;
+        let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(idx_p.cast()))?;
         (sift_pg_base::cstr::cstr_lossy(fc as *const c_char), sift_pg_base::cstr::cstr_lossy(rc as *const c_char))
     };
     let msg = format!("sift_col index \"{fname}\": {msg_tail}");

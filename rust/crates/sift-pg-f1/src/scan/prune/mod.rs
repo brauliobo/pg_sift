@@ -72,7 +72,7 @@ unsafe fn range_hint(
             if is_range && rc.first[i] == i {
                 let col = preds[i].col;
                 let cnt = crate::seg::gorder::scan::gorder_count(
-                    Segment::from_raw(c.seg),
+                    Segment::from_ref(&*c.seg),
                     col,
                     false,
                     false,

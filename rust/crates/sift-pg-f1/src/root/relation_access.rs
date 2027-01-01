@@ -22,8 +22,8 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
-use crate::seg::core_exports::sift_cseg_dir_units;
-use crate::seg::zone_prune::sift_col_leaf_stats_init;
+
+use crate::seg::zone_prune::leaf_stats_init;
 use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
 use crate::table::col::gorder::meta::{
@@ -442,7 +442,7 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
 }
 pub(crate) fn rc_fold_init_leaf_rs(stats: &mut [SiftColLeafStatsC], zs: &mut SiftColZonesC) {
     for slot in stats {
-        unsafe { sift_col_leaf_stats_init(slot) };
+        leaf_stats_init(slot);
     }
     zs.n = 0;
     zs.units = 0;
@@ -562,9 +562,13 @@ pub(crate) unsafe fn rc_index_meta_read_rs(index: &HostRel) -> Result<(*mut c_vo
     if stats.nrows > 0 {
         stats.keyed_frac /= stats.nrows as f64;
     }
-    stats.nunits = unsafe { sift_cseg_dir_units(snap.cast()) } as u32;
-    stats.wbuf_ovf = sift_cwbuf_overflow(unsafe { snap.cast::<crate::abi::src::SiftDirSnapshotC>().as_ref() });
-    stats.wbuf_jnull = sift_cwbuf_jnull(unsafe { snap.cast::<crate::abi::src::SiftDirSnapshotC>().as_ref() });
+    stats.nunits = unsafe {
+        crate::seg::core_exports::sift_cseg_dir_units(
+            (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).segs_slice(),
+        )
+    } as u32;
+    stats.wbuf_ovf = unsafe { sift_cwbuf_overflow(snap.cast::<crate::abi::src::SiftDirSnapshotC>().as_ref()) };
+    stats.wbuf_jnull = unsafe { sift_cwbuf_jnull(snap.cast::<crate::abi::src::SiftDirSnapshotC>().as_ref()) };
     let heap = sift_pg_base::pg::OpenRel::<sift_pg_base::pg::TableRel>::open(
         heapoid,
         sift_pg_base::pg::LockMode::ACCESS_SHARE,

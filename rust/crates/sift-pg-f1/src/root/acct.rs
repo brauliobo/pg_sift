@@ -1,6 +1,5 @@
 use crate::abi::bm::{BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_IMMUTABLE};
 use crate::abi::pg_req::{RootArgument, RootFormat, RootStats};
-use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
 use crate::root::pg_callbacks::{ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info};
@@ -118,18 +117,14 @@ unsafe fn col_f1_sections_impl(
                 if e.kind != SIFT_SEG_IMMUTABLE || (only_gen != 0 && (e.seg_gen as i64) != only_gen) {
                     continue;
                 }
-                let seg = cseg_open_impl(
-                    rel.as_ptr(),
-                    e as *const SiftSegEntry,
-                    sift_pg_base::pg::context(cur_mcxt.as_ptr()),
-                )?;
+                let seg = cseg_open_impl(rel, e, cur_mcxt)?;
                 if schema_ptr.is_null() {
                     schema_ptr = (*seg).schema;
                     let nc = (*schema_ptr).ncols();
                     chunks.resize(nc, 0);
                     dicts.resize(nc, 0);
                 }
-                let add_r = add_segment(Segment::from_raw(seg), &mut chunks, &mut dicts, &mut sums);
+                let add_r = add_segment(seg, &mut chunks, &mut dicts, &mut sums);
                 let close_r = cseg_close_impl(seg);
                 add_r?;
                 close_r?;

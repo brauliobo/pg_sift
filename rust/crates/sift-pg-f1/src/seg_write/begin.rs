@@ -1,8 +1,7 @@
 use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mem_init_sub, sift_r3_mem_rebase,
+    SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, pg_mem_init_sub, sift_r3_mem_rebase,
 };
 use crate::c::sift_host_pin_heap;
-use crate::common::host_out;
 use crate::common::{invalid_err, zero_si};
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
@@ -41,9 +40,8 @@ pub unsafe fn sift_rs_colw_begin(
             sift_host_pin_heap();
             let s = &*schema;
             let ncols = s.ncols();
-            let mut tracker = host_out(SiftMemTrackerC::default(), |tracker, eb| {
-                sift_r3_mem_init_sub(tracker, c"col_writer".as_ptr(), sift_pg_base::pg::context(mcxt), budget, eb)
-            })?;
+            let mut tracker = SiftMemTrackerC::default();
+            pg_mem_init_sub(&mut tracker, c"col_writer", sift_pg_base::pg::context(mcxt), budget)?;
             let mut scxt = ptr::null_mut();
             let mut dcxt = ptr::null_mut();
             let mut pcxt = ptr::null_mut();

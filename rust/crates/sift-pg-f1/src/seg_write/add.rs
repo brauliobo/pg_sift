@@ -2,7 +2,7 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE, SIFT_CPOINT_SEG_ROWS,
     SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT, SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT,
-    SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES, SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_init_sub,
+    SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES, SiftMemTrackerC, VU_FROZEN, VU_VEC, pg_mem_init_sub,
 };
 use crate::common::xid_precedes;
 use crate::core::spool::sift_eset_init;
@@ -97,9 +97,9 @@ pub(super) fn init_writer_sub_tracker(
     w: &ColSegWriter,
     name: &'static core::ffi::CStr,
 ) -> Result<SiftMemTrackerC, SiftError> {
-    sift_pg_base::guard::host_out(SiftMemTrackerC::default(), |output, eb| unsafe {
-        sift_r3_mem_init_sub(output, name.as_ptr(), sift_pg_base::pg::context(w.scxt), w.tracker.budget, eb)
-    })
+    let mut mt = SiftMemTrackerC::default();
+    pg_mem_init_sub(&mut mt, name, unsafe { sift_pg_base::pg::context(w.scxt) }, w.tracker.budget)?;
+    Ok(mt)
 }
 fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {
     unsafe {
@@ -242,7 +242,7 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
                 }
             }
         }
-        crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
+        crate::leaf::segment_callbacks::pg_mem_assert_within(&mut mt)?;
         Ok(())
     }
 }

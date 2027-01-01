@@ -8,18 +8,14 @@ use crate::seg::core::{UnitRecord, cseg_unit};
 use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, unit_run};
 use crate::seg::sets_exports::run_blob;
-use crate::seg::test::damage_span;
 use crate::table::col::runs::SIFT_CRUN_IDENT;
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_entries, sift_crun_head, sift_crun_matches};
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES};
 use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
 use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
-use core::ffi::c_int;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
@@ -51,258 +47,225 @@ fn chunk_column(chunk: &Chunk<'_>, keys: &[i64]) -> SiftCPaggColC {
     }
 }
 pub unsafe fn sift_rs_test_unit_set_damage(
-    seg: *mut SiftColSegmentC,
+    seg: &SiftColSegmentC,
     u: u32,
     max_blobs: i64,
-    d: *mut CBlobDamage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    d: &mut CBlobDamage,
+) -> Result<(), SiftError> {
     unsafe {
-        let _f = || {
-            let seg = Segment::from_raw(seg);
-            let (_record, uv) = parse_seg_unit_view(seg, u)?;
-            let d = &mut *d;
-            for c in 0..seg.columns().len() {
-                if d.blobs >= max_blobs {
-                    break;
+        let seg = Segment::from_ref(seg);
+        let (_record, uv) = parse_seg_unit_view(seg, u)?;
+        for c in 0..seg.columns().len() {
+            if d.blobs >= max_blobs {
+                break;
+            }
+            let orig = SETS.blob(seg, c as i32, u)?.to_vec();
+            if orig.is_empty() {
+                continue;
+            }
+            d.blobs += 1;
+            let (len_u, len) = (orig.len(), orig.len() as u32);
+            let mut copy = orig.clone();
+            let (ch, raw_keys) = decode_unit_chunk_keys(&uv, c)?;
+            let pcol = chunk_column(&ch, &raw_keys);
+            let mut keys = Vec::new();
+            sift_cset_keys(&pcol, &mut keys);
+            let mut s = SiftCSetC::default();
+            if sift_cset_open(orig.as_ptr(), len, &raw mut s) {
+                let sv = s;
+                d.intact += 1;
+                if sv.kind == SIFT_CSET_EXACT {
+                    d.kinds[0] += 1;
                 }
-                let orig = SETS.blob(seg, c as i32, u)?.to_vec();
-                if orig.is_empty() {
+                if sv.kind == SIFT_CSET_BLOOM {
+                    d.kinds[1] += 1;
+                }
+                if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
+                    d.matching += 1;
+                }
+            }
+            for l in 0..len {
+                d.cut += 1;
+                if sift_cset_open(copy.as_ptr(), l, &raw mut s) {
+                    d.cut_accepted += 1;
+                }
+            }
+            for i in 0..len_u {
+                if len_u > 512 && i >= 64 && i + 64 < len_u && (i + d.blobs as usize) % (len_u / 256) != 0 {
                     continue;
                 }
-                d.blobs += 1;
-                let (len_u, len) = (orig.len(), orig.len() as u32);
-                let mut copy = orig.clone();
-                let (ch, raw_keys) = decode_unit_chunk_keys(&uv, c)?;
-                let pcol = chunk_column(&ch, &raw_keys);
-                let mut keys = Vec::new();
-                sift_cset_keys(&pcol, &mut keys);
-                let mut s = SiftCSetC::default();
-                if sift_cset_open(orig.as_ptr(), len, &raw mut s) {
-                    let sv = s;
-                    d.intact += 1;
-                    if sv.kind == SIFT_CSET_EXACT {
-                        d.kinds[0] += 1;
-                    }
-                    if sv.kind == SIFT_CSET_BLOOM {
-                        d.kinds[1] += 1;
-                    }
-                    if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
-                        d.matching += 1;
-                    }
-                }
-                for l in 0..len {
-                    d.cut += 1;
-                    if sift_cset_open(copy.as_ptr(), l, &raw mut s) {
-                        d.cut_accepted += 1;
-                    }
-                }
-                for i in 0..len_u {
-                    if len_u > 512 && i >= 64 && i + 64 < len_u && (i + d.blobs as usize) % (len_u / 256) != 0 {
+                for &vbyte in &TEST_VALS {
+                    if orig[i] == vbyte {
                         continue;
                     }
-                    for &vbyte in &TEST_VALS {
-                        if orig[i] == vbyte {
-                            continue;
+                    if i == 0 && orig[0] == SIFT_CSET_PLIST && vbyte == SIFT_CSET_EXACT {
+                        continue;
+                    }
+                    copy[i] = vbyte;
+                    d.damaged += 1;
+                    if sift_cset_open(copy.as_ptr(), len, &raw mut s) {
+                        d.accepted += 1;
+                        let sv = s;
+                        if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
+                            d.missed += 1;
                         }
-                        if i == 0 && orig[0] == SIFT_CSET_PLIST && vbyte == SIFT_CSET_EXACT {
-                            continue;
+                    }
+                }
+                copy[i] = orig[i];
+            }
+            for f in 0..11 {
+                copy.copy_from_slice(&orig);
+                let (mut skip, mut test_len) = (false, len);
+                match f {
+                    0 => copy[2] = 1,
+                    1 => copy[3] = 0x80,
+                    2 => copy[0] = 0,
+                    3 => copy[0] = 6,
+                    4 => copy[4..8].copy_from_slice(&0u32.to_ne_bytes()),
+                    5 => copy[4..8].copy_from_slice(&u32::MAX.to_ne_bytes()),
+                    6 => {
+                        if orig[0] == SIFT_CSET_PRES {
+                            skip = true;
+                        } else {
+                            copy[1] = 0;
                         }
-                        copy[i] = vbyte;
-                        d.damaged += 1;
-                        if sift_cset_open(copy.as_ptr(), len, &raw mut s) {
+                    }
+                    7 => {
+                        copy[1] = if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST { 3 } else { 17 };
+                    }
+                    8 => {
+                        if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST {
+                            skip = true;
+                        } else {
+                            copy[8..16].copy_from_slice(&u64::MAX.to_ne_bytes());
+                        }
+                    }
+                    9 => {
+                        if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST {
+                            let w = orig[1] as usize;
+                            if w > 8 || len_u < SIFT_CSET_HDR + 2 * w {
+                                skip = true;
+                            } else {
+                                copy[SIFT_CSET_HDR..SIFT_CSET_HDR + w]
+                                    .copy_from_slice(&orig[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w]);
+                                copy[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w]
+                                    .copy_from_slice(&orig[SIFT_CSET_HDR..SIFT_CSET_HDR + w]);
+                            }
+                        } else {
+                            copy[SIFT_CSET_HDR..].fill(0);
+                        }
+                    }
+                    _ => test_len = len - 1,
+                }
+                if skip {
+                    continue;
+                }
+                d.named += 1;
+                if sift_cset_open(copy.as_ptr(), test_len, &raw mut s) {
+                    d.named_accepted += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_test_unit_run_damage(
+    seg: &SiftColSegmentC,
+    u: u32,
+    max_blobs: i64,
+    d: &mut CBlobDamage,
+) -> Result<(), SiftError> {
+    unsafe {
+        let seg = Segment::from_ref(seg);
+        let sb_id = seg.units()[u as usize].id;
+        let (_record, mut uv) = parse_seg_unit_view(seg, u)?;
+        let mut addr = vec![0u64; uv.nrows as usize];
+        host_result!(sift_rs_cunit_keys(&raw mut uv, sb_id, addr.as_mut_ptr()))?;
+        for c in 0..seg.columns().len() {
+            if d.blobs >= max_blobs {
+                break;
+            }
+            let Some((r, at)) = unit_run(seg, c as i32, u)? else {
+                continue;
+            };
+            d.blobs += 1;
+            let orig = run_blob(seg, at, &r)?;
+            let (len_u, len) = (orig.len(), orig.len() as u32);
+            let mut copy = vec![0u8; len_u];
+            let mut ords = vec![0u32; r.n as usize + 1];
+            let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
+
+            let pcol = SiftCPaggColC {
+                key: keys.as_ptr(),
+                nulls: stored_bits(ch.nulls),
+                ovf: stored_bits(ch.ovf),
+                n: ch.n,
+                ready: true,
+                ranged: false,
+                lo: 0,
+                hi: 0,
+            };
+            let def = &seg.columns()[c];
+            if r.kind == SIFT_CRUN_ORD {
+                d.kinds[0] += 1;
+            }
+            if r.kind == SIFT_CRUN_IDENT {
+                d.kinds[1] += 1;
+            }
+            if sift_crun_head(&orig, len, r.n).is_some() {
+                d.intact += 1;
+                if sift_crun_matches(def, &pcol, addr.as_ptr(), orig.as_ptr(), len) {
+                    d.matching += 1;
+                }
+            }
+            for l in 0..len {
+                d.cut += 1;
+                if sift_crun_head(&orig, l, r.n).is_some() {
+                    d.cut_accepted += 1;
+                }
+            }
+            for i in 0..len_u {
+                for &vbyte in &TEST_VALS {
+                    copy.copy_from_slice(&orig);
+                    if copy[i] == vbyte {
+                        continue;
+                    }
+                    copy[i] = vbyte;
+                    d.damaged += 1;
+                    if let Some(r2v) = sift_crun_head(&copy, len, r.n) {
+                        if sift_crun_entries(
+                            &r2v,
+                            copy.as_ptr().add(SIFT_CRUN_HDR as usize),
+                            0,
+                            r2v.n,
+                            ords.as_mut_ptr(),
+                        ) {
                             d.accepted += 1;
-                            let sv = s;
-                            if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
+                            if sift_crun_matches(def, &pcol, addr.as_ptr(), copy.as_ptr(), len) {
                                 d.missed += 1;
                             }
                         }
                     }
-                    copy[i] = orig[i];
-                }
-                for f in 0..11 {
-                    copy.copy_from_slice(&orig);
-                    let (mut skip, mut test_len) = (false, len);
-                    match f {
-                        0 => copy[2] = 1,
-                        1 => copy[3] = 0x80,
-                        2 => copy[0] = 0,
-                        3 => copy[0] = 6,
-                        4 => copy[4..8].copy_from_slice(&0u32.to_ne_bytes()),
-                        5 => copy[4..8].copy_from_slice(&u32::MAX.to_ne_bytes()),
-                        6 => {
-                            if orig[0] == SIFT_CSET_PRES {
-                                skip = true;
-                            } else {
-                                copy[1] = 0;
-                            }
-                        }
-                        7 => {
-                            copy[1] = if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST { 3 } else { 17 };
-                        }
-                        8 => {
-                            if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST {
-                                skip = true;
-                            } else {
-                                copy[8..16].copy_from_slice(&u64::MAX.to_ne_bytes());
-                            }
-                        }
-                        9 => {
-                            if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST {
-                                let w = orig[1] as usize;
-                                if w > 8 || len_u < SIFT_CSET_HDR + 2 * w {
-                                    skip = true;
-                                } else {
-                                    copy[SIFT_CSET_HDR..SIFT_CSET_HDR + w]
-                                        .copy_from_slice(&orig[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w]);
-                                    copy[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w]
-                                        .copy_from_slice(&orig[SIFT_CSET_HDR..SIFT_CSET_HDR + w]);
-                                }
-                            } else {
-                                copy[SIFT_CSET_HDR..].fill(0);
-                            }
-                        }
-                        _ => test_len = len - 1,
-                    }
-                    if skip {
-                        continue;
-                    }
-                    d.named += 1;
-                    if sift_cset_open(copy.as_ptr(), test_len, &raw mut s) {
-                        d.named_accepted += 1;
-                    }
                 }
             }
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_test_unit_run_damage(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    max_blobs: i64,
-    d: *mut CBlobDamage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let seg = Segment::from_raw(seg);
-            let sb_id = seg.units()[u as usize].id;
-            let (_record, mut uv) = parse_seg_unit_view(seg, u)?;
-            let mut addr = vec![0u64; uv.nrows as usize];
-            host_result!(sift_rs_cunit_keys(&raw mut uv, sb_id, addr.as_mut_ptr()))?;
-            let d = &mut *d;
-            for c in 0..seg.columns().len() {
-                if d.blobs >= max_blobs {
-                    break;
+            for f in 0..8 {
+                copy.copy_from_slice(&orig);
+                match f {
+                    0 => copy[2] = 1,
+                    1 => copy[3] = 0x80,
+                    2 => copy[0] = 0,
+                    3 => copy[0] = 3,
+                    4 => copy[4..8].copy_from_slice(&(r.n + 1).to_ne_bytes()),
+                    5 => copy[8..12].copy_from_slice(&u32::MAX.to_ne_bytes()),
+                    6 => copy[12..16].copy_from_slice(&u32::MAX.to_ne_bytes()),
+                    _ => copy[1] = if copy[1] == 4 { 1 } else { 4 },
                 }
-                let Some((r, at)) = unit_run(seg, c as i32, u)? else {
-                    continue;
-                };
-                d.blobs += 1;
-                let orig = run_blob(seg, at, &r)?;
-                let (len_u, len) = (orig.len(), orig.len() as u32);
-                let mut copy = vec![0u8; len_u];
-                let mut ords = vec![0u32; r.n as usize + 1];
-                let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
-
-                let pcol = SiftCPaggColC {
-                    key: keys.as_ptr(),
-                    nulls: stored_bits(ch.nulls),
-                    ovf: stored_bits(ch.ovf),
-                    n: ch.n,
-                    ready: true,
-                    ranged: false,
-                    lo: 0,
-                    hi: 0,
-                };
-                let def = &seg.columns()[c];
-                if r.kind == SIFT_CRUN_ORD {
-                    d.kinds[0] += 1;
-                }
-                if r.kind == SIFT_CRUN_IDENT {
-                    d.kinds[1] += 1;
-                }
-                if sift_crun_head(&orig, len, r.n).is_some() {
-                    d.intact += 1;
-                    if sift_crun_matches(def, &pcol, addr.as_ptr(), orig.as_ptr(), len) {
-                        d.matching += 1;
-                    }
-                }
-                for l in 0..len {
-                    d.cut += 1;
-                    if sift_crun_head(&orig, l, r.n).is_some() {
-                        d.cut_accepted += 1;
-                    }
-                }
-                for i in 0..len_u {
-                    for &vbyte in &TEST_VALS {
-                        copy.copy_from_slice(&orig);
-                        if copy[i] == vbyte {
-                            continue;
-                        }
-                        copy[i] = vbyte;
-                        d.damaged += 1;
-                        if let Some(r2v) = sift_crun_head(&copy, len, r.n) {
-                            if sift_crun_entries(
-                                &r2v,
-                                copy.as_ptr().add(SIFT_CRUN_HDR as usize),
-                                0,
-                                r2v.n,
-                                ords.as_mut_ptr(),
-                            ) {
-                                d.accepted += 1;
-                                if sift_crun_matches(def, &pcol, addr.as_ptr(), copy.as_ptr(), len) {
-                                    d.missed += 1;
-                                }
-                            }
-                        }
-                    }
-                }
-                for f in 0..8 {
-                    copy.copy_from_slice(&orig);
-                    match f {
-                        0 => copy[2] = 1,
-                        1 => copy[3] = 0x80,
-                        2 => copy[0] = 0,
-                        3 => copy[0] = 3,
-                        4 => copy[4..8].copy_from_slice(&(r.n + 1).to_ne_bytes()),
-                        5 => copy[8..12].copy_from_slice(&u32::MAX.to_ne_bytes()),
-                        6 => copy[12..16].copy_from_slice(&u32::MAX.to_ne_bytes()),
-                        _ => copy[1] = if copy[1] == 4 { 1 } else { 4 },
-                    }
-                    d.named += 1;
-                    if sift_crun_head(&copy, len, r.n).is_some() {
-                        d.named_accepted += 1;
-                    }
+                d.named += 1;
+                if sift_crun_head(&copy, len, r.n).is_some() {
+                    d.named_accepted += 1;
                 }
             }
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_test_seg_span(
-    which: c_int,
-    seg: *mut SiftColSegmentC,
-    off: *mut u64,
-    len: *mut u64,
-    used: *mut *mut u8,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let cx = McxtRef::from_raw(core::ptr::null_mut());
-            let span = damage_span(Segment::from_raw(seg), cx, which)?;
-            *out = span.is_some();
-            if let Some(span) = span {
-                *off = span.offset;
-                *len = span.len;
-                *used = span.used.map_or(core::ptr::null_mut(), <[u8]>::as_mut_ptr);
-            }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }

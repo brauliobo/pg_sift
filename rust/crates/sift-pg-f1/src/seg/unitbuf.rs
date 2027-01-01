@@ -1,4 +1,3 @@
-use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
 use crate::seg::{SIFT_COL_PAD, SegPriv, SiftColSegmentC};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -39,7 +38,7 @@ fn spare(buf: ManuallyDrop<UnitBuffer>) {
         pool.tick = crate::host::sift_cache_tick();
     });
 }
-fn unit_give_back(state: &SegPriv<'_>) {
+pub(crate) fn unit_give_back(state: &SegPriv<'_>) {
     if let Some(buf) = state.unitbuf.take() {
         spare(buf);
     }
@@ -72,9 +71,6 @@ impl Drop for UnitHold<'_> {
 }
 pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
     unsafe { unit_give_back(&*arg.cast::<SegPriv<'_>>()) };
-}
-pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
-    unsafe { unit_give_back((*seg).state()) };
 }
 pub fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
     UnitHold::of(seg.state()).len()
@@ -109,7 +105,7 @@ pub(crate) unsafe fn unit_room<'s>(
             cx
         } else {
             // SAFETY: the registered pool context lives for the backend.
-            let cx = unsafe { McxtRef::from_raw(sift_r3_unit_cache_init()?) };
+            let cx = unsafe { McxtRef::from_raw(crate::leaf::pg::unit_cache_create()?) };
             UNIT_POOL.with_borrow_mut(|pool| pool.memory = Some(cx));
             cx
         };

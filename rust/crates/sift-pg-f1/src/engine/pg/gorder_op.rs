@@ -15,7 +15,6 @@ use crate::engine::{sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range};
 use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::group_topk::CSiftAggTopKItem;
 use crate::execution_kernels::topn_rows::sift_agg_rows_bound;
-use crate::leaf::pg;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_reset, palloc_cur, rel_meta_info};
 use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::store_run::indexed_leaf;
@@ -324,7 +323,14 @@ pub(crate) unsafe fn prepare_rows<'a, 'k>(
     {
         let _in_cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
         let quals = key_clauses(index, keys)?;
-        sh.clauses = unsafe { PgListRef::from_raw(pg::list_concat(quals.as_ptr().cast(), spec.vqual.cast())?.cast()) };
+        sh.clauses = unsafe {
+            PgListRef::from_raw(
+                sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_base::pg::server::list_concat(quals.as_ptr().cast(), spec.vqual.cast())
+                })?
+                .cast(),
+            )
+        };
     }
     let Some(kr) = keep else { return Ok((sh, None)) };
     if kr.state.is_null() {

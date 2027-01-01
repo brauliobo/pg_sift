@@ -1,14 +1,11 @@
-use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 pub(crate) mod prelude {
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
-    pub(crate) use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
 
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate};
     pub(crate) use crate::store::host::{
-        PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO, UnlockRelation, check_interrupts, lock_page,
-        rel_info, rel_locator, sift_cache_limit_bytes, sift_maint_standby_info, sift_mem_maint_kb, unlock_page,
-        visit_phase,
+        PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO, UnlockRelation, rel_info, rel_locator,
+        sift_cache_limit_bytes, sift_maint_standby_info, sift_mem_maint_kb, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_dir_memo_cache_register, sift_f1c_dirchain_cache_register,
@@ -36,9 +33,9 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::ops::sift_dir_version_peek;
 
     pub(crate) use crate::store::space_relocation::{
-        cut_say_skipped_rs, f1i_verify_run_rs, f1s_cut_lock_rs, f1s_lock_for_cut_rs, f1s_note_shrink_rs,
-        f1s_online_fallback_possible, f1s_orphan_sweep_rs, f1s_read_checked_page_rs, f1s_run_chain_step_rs,
-        f1s_run_move_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
+        cut_say_skipped_rs, f1s_cut_lock_rs, f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
+        f1s_orphan_sweep_rs, f1s_read_checked_page_rs, f1s_run_chain_step_rs, f1s_run_move_step_rs,
+        f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     };
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
 
@@ -47,19 +44,17 @@ pub(crate) mod prelude {
     pub(crate) use core::ffi::c_int;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::ffi::CRelFileLocator;
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
 }
 pub(crate) use self::prelude::*;
 #[cfg(feature = "testing")]
 use crate::store::host::InspectLimits;
 use crate::store::host::{StoreGate, StoreLock, StoreWal};
 pub(crate) use crate::store::relation_hooks::{
-    sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1s_cut_lock_try, sift_f1s_lock_for_cut_try,
-    sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new,
-    sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try,
-    sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point,
-    sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try,
-    sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
+    sift_f1s_cut_lock_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible,
+    sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try,
+    sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped,
+    sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
+    sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 pub(crate) use crate::tomb::shims::{
     sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note, sift_f1lt_read_tomb_page_try, sift_f1lt_stats_add,
@@ -100,7 +95,7 @@ pub(crate) fn sift_f1c_read_locked_try(
     blk: u32,
     mode: i32,
 ) -> Result<i32, sift_host::SiftError> {
-    Ok(crate::store::host::try_read_buf(index, blk, 1, mode as u32)?.0)
+    Ok(crate::store::host::try_read_buf(index, blk, 1, mode as u32)?.into_raw().0)
 }
 pub(crate) use crate::store::shims::prelude::f1c_meta_set_fl_hwm_rs as sift_f1c_meta_set_fl_hwm_try;
 pub(crate) fn sift_f1c_rel_truncate_inval_try(
@@ -115,11 +110,7 @@ pub(crate) fn sift_f1c_read_page_raw_try(
     blk: u32,
     page_out: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(), sift_host::SiftError> {
-    let (b, p) = crate::store::host::try_read_buf(index, blk, 0, PG_BUF_SHARE)?;
-    unsafe {
-        page_out.copy_from_slice(&*p.cast::<[u8; SIFT_BLCKSZ]>());
-        UnlockReleaseBuffer(b);
-    }
+    page_out.copy_from_slice(crate::store::host::try_read_buf(index, blk, 0, PG_BUF_SHARE)?.bytes());
     Ok(())
 }
 pub(crate) use crate::store::shims::prelude::f1c_err_format_newer_rs as sift_f1c_err_format_newer_try;
@@ -129,9 +120,8 @@ pub(crate) use crate::store::shims::prelude::f1c_live_rewrite_page_rs as sift_f1
 pub(crate) use crate::store::shims::prelude::f1c_ref_span_rs as sift_f1c_ref_span_try;
 pub(crate) use crate::store::shims::prelude::f1c_write_new_pages_rs as sift_f1c_write_new_pages_try;
 pub(crate) fn sift_f1c_dir_version_pin_peek_try(index: &sift_abi::HostRel) -> Result<u32, sift_host::SiftError> {
-    let (b, _) = crate::store::host::try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
-    let ver = unsafe { sift_dir_version_peek(b) };
-    unsafe { ReleaseBuffer(b) };
+    let pin = crate::store::host::try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
+    let ver = unsafe { sift_dir_version_peek(pin.buf) };
     Ok(ver)
 }
 pub(crate) use crate::store::shims::prelude::f1c_dir_has_page_rs as sift_f1c_dir_has_page_try;
@@ -148,7 +138,6 @@ pub(crate) fn sift_f1c_test_is_bgworker() -> bool {
 #[cfg(feature = "testing")]
 pub(crate) use crate::store::ops::f1c_test_sigkill_rs as sift_f1c_test_sigkill;
 /* ---- Space / Relocate / Inspect (`sift_f1s_*`, `sift_f1i_*`) ---- */
-pub(crate) use crate::store::shims::prelude::check_interrupts as sift_f1s_check_interrupts_try;
 pub(crate) fn sift_f1s_wt_reserve_try(
     wt: &sift_abi::HostWriteTarget,
     nblocks: u32,
@@ -191,27 +180,17 @@ pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError
     let mut a = pg_leaf!(StoreGate; n0: 0);
     unsafe { a.try_call() }
 }
-pub(crate) unsafe fn sift_f1s_imm_extents_rs(
+pub(crate) fn immutable_extents(
     rel: &sift_abi::HostRel,
     e: &CSiftSegEntry,
-) -> Result<(*mut CSiftExtent, i32), sift_host::SiftError> {
+) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
     let (mut raw, mut n) = (ptr::null_mut(), 0i32);
     sift_pg_base::guard::call_host(|eb| unsafe {
         sift_rs_r3_store_immutable_extents(rel.as_ptr(), ptr::from_ref(e).cast(), &mut n, &mut raw, eb)
     })?;
-    Ok((raw, n))
-}
-pub(crate) unsafe fn sift_f1s_lane_extents_try(
-    rel: &sift_abi::HostRel,
-    e: &CSiftSegEntry,
-) -> Result<(*mut CSiftExtent, i32), sift_host::SiftError> {
-    unsafe {
-        let (mut nb, mut blks, mut ext, mut n) = (0, ptr::null_mut(), ptr::null_mut(), 0i32);
-        let hdr = e.header_blk;
-        sift_pg_base::guard::call_host(|eb| sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, eb))?;
-        sift_rs_f1_blocks_to_extents(blks, nb, hdr, &mut n, &mut ext)?;
-        Ok((ext, n))
-    }
+    let extents = unsafe { crate::guard::opt_slice(raw, n as usize) }.to_vec();
+    unsafe { crate::common::pg_free(raw) };
+    Ok(extents)
 }
 pub(crate) use crate::store::space_relocation::{
     cut_say_relocated_rs as sift_cut_say_relocated, cut_say_truncated_rs as sift_cut_say_truncated,

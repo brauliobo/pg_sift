@@ -2,7 +2,7 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::{PAGG_MAGIC, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, SuperHeaderC};
 use crate::common::align8;
 use crate::core::wide::SiftW128C;
-use crate::pagg::read::sift_cpagg_elem_cube;
+use crate::pagg::read::element_range;
 use crate::pagg::types::SiftCAggC;
 use crate::seg::blob::{Blob, BlobSection};
 use crate::seg::pagg_super::{SuperPart, super_blob, super_count};
@@ -12,7 +12,6 @@ use crate::seg::{PaggHeader, UnitBlobs, as_cells, seg_corrupt, u32_pair};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
 #[inline]
@@ -158,20 +157,16 @@ pub(crate) fn unit_xcube(seg: Segment<'_>, u: u32) -> Result<Blob<'_>, SiftError
 pub(crate) fn unit_xecube(seg: Segment<'_>, u: u32) -> Result<Blob<'_>, SiftError> {
     later_blob(seg, u, 6, 10, &seg.state().xecube)
 }
-/// The element cube of `list` in unit `u`, null when there is none: good until the next element cubes are read.
-pub(crate) fn unit_rollup(seg: Segment<'_>, u: u32, list: c_int) -> Result<(*const u8, u32), SiftError> {
-    let cubes = unit_ecube(seg, u)?;
+pub(crate) fn unit_rollup(seg: Segment<'_>, u: u32, list: c_int, net: bool) -> Result<Blob<'_>, SiftError> {
+    let cubes = if net { crate::seg::net::net_blob(seg, u, 1)? } else { unit_ecube(seg, u)? };
     if cubes.is_empty() {
-        return Ok((ptr::null(), 0));
+        return Ok(cubes);
     }
-    let mut len = 0u32;
-    // SAFETY: an open segment has its schema.
-    let rollup =
-        unsafe { sift_cpagg_elem_cube(F1SchemaView::from_ptr(seg.schema), &cubes, cubes.len() as u32, list, &mut len) };
-    if len == u32::MAX {
-        return Err(seg_corrupt(format!("The rollups of unit {u} do not decode.")));
-    }
-    Ok((rollup, len))
+    let range = element_range(F1SchemaView::from_ref(seg.schema()), &cubes, list).ok_or_else(|| {
+        let kind = if net { "net rollups" } else { "rollups" };
+        seg_corrupt(format!("The {kind} of unit {u} do not decode."))
+    })?;
+    Ok(cubes.into_range(range))
 }
 /// The sums of leaf `c`, which are `off` behind the header of the pre-aggregates.
 fn leaf_sums(seg: Segment<'_>, c: usize, off: u64) -> Result<&[u64], SiftError> {
@@ -220,17 +215,9 @@ pub(crate) fn rollup_bytes(seg: Segment<'_>, sample: u32) -> Result<f64, SiftErr
     }
     for i in 0..n {
         let u = (u64::from(i) * u64::from(nsb) / u64::from(n)) as u32;
-        let (rollup, len) = unit_rollup(seg, u, -1)?;
-        if !rollup.is_null() {
-            bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
-        }
+        bytes += unit_rollup(seg, u, -1, false)?.len() as f64 * f64::from(nsb) / f64::from(n);
     }
     Ok(bytes)
-}
-/// The cube that has dimension `dim` in unit `u`: of the rows, or of the elements of its list.
-pub(crate) fn unit_dim_cube(seg: Segment<'_>, u: u32, dim: c_int) -> Result<(*const u8, u32), SiftError> {
-    let list = seg.columns()[dim as usize].parent;
-    if list < 0 { unit_cube(seg, u).map(|cube| cube.address()) } else { unit_rollup(seg, u, list.into()) }
 }
 /// The bytes of the part whose length is word `slot` behind the sums of the leaves, since `version`.
 fn part_bytes(h: &PaggHeader<'_>, version: u32, slot: usize) -> u64 {

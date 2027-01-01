@@ -1,4 +1,3 @@
-use crate::abi::bm::SiftMemTrackerC;
 pub(crate) use crate::abi::consts::{
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_SEG_SCOPE, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED,
 };
@@ -28,7 +27,7 @@ use crate::scope::fill::SiftScopeFillHeadC;
 pub(crate) use crate::seg::SIFT_SB_SHIFT;
 use crate::seg_write::types::ColSegWriter;
 use crate::table::col::api::SiftColSchema;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::SiftColRel;
@@ -131,17 +130,7 @@ pub(crate) fn pg_mem_budget(parts: i32) -> usize {
     let r = unsafe { pg::maint_budget(parts, 1) }.unwrap_or_default();
     r as usize
 }
-pub(crate) fn pg_mem_init_sub(
-    mt: &mut SiftMemTrackerC,
-    name: &'static CStr,
-    cx: McxtRef<'_>,
-    budget: usize,
-) -> Result<(), SiftError> {
-    unsafe { pg::scan_mem_init_sub(ptr::from_mut(mt).cast(), name.as_ptr().cast(), cx.as_ptr().cast(), budget as u64) }
-}
-pub(crate) fn pg_mem_assert_within(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
-    unsafe { pg::scan_mem_assert_within(ptr::from_mut(mt).cast()) }
-}
+pub(crate) use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 pub(crate) fn pg_rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
     let r = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()? };
     Ok(r.u32s_1)

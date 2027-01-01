@@ -66,8 +66,15 @@ pub(crate) unsafe fn list_path_prefix_eq_try(
     path: *const sift_abi::PgList,
     lpath: *const sift_abi::PgList,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::equal(path, lpath.cast()) }?;
-    Ok(c != 0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let n = sift_pg_base::sys::pg_list_len(path.cast()) as i32;
+            sift_pg_base::pg::server::equal(
+                sift_pg_base::pg::server::list_copy_head(path.cast_mut(), n - 1).cast(),
+                lpath.cast(),
+            )
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn list_last_str(path: *const sift_abi::PgList) -> *const c_char {
@@ -75,7 +82,7 @@ pub(crate) unsafe fn list_last_str(path: *const sift_abi::PgList) -> *const c_ch
 }
 #[inline]
 pub(crate) unsafe fn const_val(c_ptr: *const sift_pg_base::sys::pg::Const) -> usize {
-    unsafe { pg::constvalue(c_ptr) as usize }
+    unsafe { sift_pg_base::sys::pg_const_value(c_ptr.cast()) as usize }
 }
 #[inline]
 pub(crate) fn f8_exact_int(f: f64) -> bool {
@@ -234,7 +241,11 @@ pub(crate) unsafe fn zone_scankey_quals_try(
     keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
 ) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
-    unsafe { pg::parallel_quals(index.as_ptr().cast(), keys, i64::from(nkeys)) }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_col::fold_driver::sift_srcfold_scankey_quals(index.as_ptr(), keys.cast_mut(), nkeys)
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn zone_table_quals(

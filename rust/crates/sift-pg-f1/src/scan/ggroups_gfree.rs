@@ -15,8 +15,8 @@ use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
     ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, bit_test, cbatch_dead, cgord_free_cap,
     cgord_mem_cap, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_group_at_try,
-    cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_rows_try, cseg_live_try,
-    cseg_unit_fill_try, cseg_unit_view_try, gkept_stat_bump, host_fail, status_out,
+    cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_try, cseg_unit_fill_try,
+    cseg_unit_view_try, gkept_stat_bump, host_fail, status_out,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
@@ -246,8 +246,7 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
         for i in 0..nseg as usize {
             let c = segs.add(i);
             if (*c).gfree {
-                let mut live = 0u64;
-                cseg_live_rows_try(Segment::from_raw((*c).seg), &mut live)?;
+                let live = crate::seg::seg_checked(Segment::from_ref(&*(*c).seg), crate::seg::core_exports::live_rows)?;
                 *tok.add(n as usize) = GFreeTokC { seg_gen: (*(*c).seg).entry.seg_gen, live };
                 n += 1;
             }
@@ -296,7 +295,7 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
                 }
                 let nsb = seg_nsb(&*(*c).seg);
                 for u in 0..nsb {
-                    if !gord_load_unit(Segment::from_raw((*c).seg), u, &mut f)? {
+                    if !gord_load_unit(Segment::from_ref(&*(*c).seg), u, &mut f)? {
                         sift_r3_mcxt_delete(tmp);
                         return Ok(false);
                     }
@@ -383,7 +382,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
             }
             let nsb = seg_nsb(&*(*c).seg);
             for u in 0..nsb {
-                let seg = Segment::from_raw((*c).seg);
+                let seg = Segment::from_ref(&*(*c).seg);
                 let b = cbatch_create_try(McxtRef::from_raw(cx), seg.schema())?;
                 host_result!(cseg_decode_unit_leaves_try(seg, u, &want, b))?;
                 *gb.add(ngb) = b;
@@ -401,7 +400,7 @@ unsafe fn seg_head(c: &mut SiftColGroupsC, s: *mut GroupSegC, j: usize) -> Resul
             let segs = c.cursors;
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
             cseg_gorder_group_at_try(
-                Segment::from_raw((*segs.add(j)).seg),
+                Segment::from_ref(&*(*segs.add(j)).seg),
                 (*s).slot,
                 (*s).at as u32,
                 &mut (*s).head,
@@ -432,7 +431,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                 let segs: *mut ColCursorC = src.seg;
                 let (mut freerows, mut nfree) = (0u64, 0);
                 for j in 0..nseg as usize {
-                    let seg = Segment::from_raw((*segs.add(j)).seg);
+                    let seg = Segment::from_ref(&*(*segs.add(j)).seg);
                     if !cseg_gorder_has(seg, kcol) {
                         nfree += 1;
                         freerows += (*seg).entry.ndocs;
@@ -472,7 +471,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                 }
                 (*c).seg = alloc_zero_in_typed::<GroupSegC>(cxt.as_ptr(), nseg.max(1) as usize)?;
                 for j in 0..nseg as usize {
-                    let seg = Segment::from_raw((*segs.add(j)).seg);
+                    let seg = Segment::from_ref(&*(*segs.add(j)).seg);
                     if !cseg_gorder_has(seg, kcol) {
                         continue;
                     }
@@ -498,7 +497,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                         }
                     }
                     for cur in sv.segs() {
-                        let seg = Segment::from_raw(cur.seg);
+                        let seg = Segment::from_ref(&*cur.seg);
                         if !cseg_gorder_has(seg, kcol) && !gord_free_group_values_impl(seg, gcol, mb, &mut m)? {
                             return Ok(ptr::null_mut());
                         }

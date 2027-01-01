@@ -7,7 +7,7 @@ use crate::col::pg_prim::{
 use crate::common::host_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::sift_r3_dir_segs;
+
 use crate::root::am::sift_col_format_minor;
 use crate::root::c_logic_exports::{
     RollupDoneC, RollupReqC, sift_rs_col_rollup_find_finish, sift_rs_col_rollup_find_pop, sift_rs_col_rollup_is_done,
@@ -110,9 +110,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
                 pg::spin_release(&raw mut (*sh_ptr).lock);
             }
             6 | 7 if id == 6 || !p1.is_null() => {
-                let mut n = 0;
-                let entries = crate::leaf::segment_callbacks::sift_r3_dir_segs_raw_ptr(p0, &mut n);
-                let segs = crate::guard::opt_slice_mut(entries, n as usize);
+                let segs = (*p0.cast::<crate::store::types::CSiftF1DirHeader>()).entries_mut();
                 if id == 6 {
                     crate::leaf::write_buffer_hooks::wbuf_or_ovf_cb_rs(segs, &*p1.cast());
                 } else {
@@ -139,7 +137,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
         match id {
             2 => crate::leaf::scan_visibility::dv_unit_cb_rs(
                 &mut *p0.cast(),
-                crate::seg::segment::Segment::from_raw(p1.cast()),
+                crate::seg::segment::Segment::from_ref(&*p1.cast()),
                 a as u32,
             ) as usize as u64,
             3 => u64::from(crate::leaf::predicate_hooks::bound_keys_cb_rs(
@@ -251,8 +249,8 @@ pub(crate) unsafe fn begin_refresh(
         }
         let start = sift_cpg_now_ts();
         let name = pg::index_state(index.as_ptr()).3;
-        let sc = pg::run(|eb| pg::raw::memory_context_strdup(rcx.cast(), name, eb))?;
-        *name_slot = core::ptr::with_exposed_provenance::<c_char>(sc as usize);
+        let sc = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::MemoryContextStrdup(rcx.cast(), name))?;
+        *name_slot = sc.cast_const();
         Ok(Some((index, start)))
     }
 }
@@ -333,10 +331,8 @@ pub(crate) unsafe fn refresh_segment_op(
         crate::maint::sift_test_col_refresh_sleep_armed.store(0, core::sync::atomic::Ordering::Relaxed);
         res?;
         let CpgDirRead { snap: after, segs: asegs, nsegs: ansegs, .. } = cpg_dir_read(index)?;
-        let mut bn = 0;
-        let bsegs = sift_r3_dir_segs(snap.cast(), &mut bn);
-        let new_gen =
-            sift_rs_col_rollup_new_gen(opt_slice(bsegs, bn.max(0) as usize), opt_slice(asegs, ansegs.max(0) as usize));
+        let bsegs = crate::store::ops::column_entries(&*snap.cast());
+        let new_gen = sift_rs_col_rollup_new_gen(bsegs, opt_slice(asegs, ansegs.max(0) as usize));
         sift_cpg_dir_free(after);
         Ok(new_gen)
     }
@@ -496,7 +492,7 @@ unsafe fn leaf_label_rs_cb(index: &HostRel, d: *const crate::table::col::api::Si
     if !dr.path.is_null() && unsafe { *dr.path } != 0 {
         return dr.path;
     }
-    unsafe { crate::leaf::pg::attname(index.as_ptr(), i64::from(dr.attno)) }
+    unsafe { crate::leaf::pg::attname(index, dr.attno).as_ptr() }
 }
 unsafe fn rollup_is_done_rs_cb(index: &HostRel, seg_gen: u64, hash: u32) -> bool {
     unsafe {

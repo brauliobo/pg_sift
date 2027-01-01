@@ -2,8 +2,6 @@
 use crate::abi::bm::{DICTS_MAGIC, SIFT_SEC_DICT};
 pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
-pub(crate) use crate::leaf::segment_callbacks::sift_r3_set_lazy_view;
-use crate::leaf::segment_callbacks::{sift_r3_dict_cached, sift_r3_set_dict_look};
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
@@ -18,7 +16,6 @@ use core::cell::{Cell, RefCell, RefMut};
 use core::ffi::c_int;
 use core::mem::ManuallyDrop;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
@@ -140,17 +137,21 @@ pub(super) fn loaded_dict(seg: Segment<'_>, col: c_int) -> Option<&Cell<SiftCDic
     let leaf = seg.leaf(col);
     leaf.dict.or_else(|| leaf.stream.filter(|s| s.memory.borrow().is_some()).map(|s| &s.dict))
 }
-pub(crate) fn cseg_dict(seg: Segment<'_>, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
+pub(crate) fn cseg_dict(seg: Segment<'_>, col: c_int) -> Result<Option<&Cell<SiftCDictC>>, SiftError> {
     if !seg.is_str(col) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if let Some(dict) = loaded_dict(seg, col) {
-        return Ok(dict.as_ptr());
+        return Ok(Some(dict));
     }
     // SAFETY: the backend pins the dictionary until segment close. Searches may update its indexes.
-    let dict = unsafe { sift_r3_dict_cached(seg, col)?.cast::<Cell<SiftCDictC>>().as_ref() };
+    let dict = unsafe {
+        crate::leaf::pg::cseg_dict_cached(core::ptr::from_ref(seg.record()).cast_mut().cast(), i64::from(col))?
+            .cast::<Cell<SiftCDictC>>()
+            .as_ref()
+    };
     seg.change_leaf(col, |leaf| leaf.dict = dict);
-    Ok(dict.map_or(ptr::null_mut(), Cell::as_ptr))
+    Ok(dict)
 }
 pub(crate) fn cseg_dict_release(seg: Segment<'_>) -> Result<(), SiftError> {
     for leaf in seg.state().leaves.get() {
@@ -162,7 +163,7 @@ pub(crate) fn cseg_dict_release(seg: Segment<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(super) fn look_bytes<'a>(lr: &'a mut DictLookC<'_>, code: u32) -> Result<&'a [u8], SiftError> {
+pub(crate) fn look_bytes<'a>(lr: &'a mut DictLookC<'_>, code: u32) -> Result<&'a [u8], SiftError> {
     if code >= lr.n {
         return Err(seg_corrupt(format!(
             "Code {code} is beyond the {} strings of the dictionary of leaf {}.",
@@ -221,20 +222,16 @@ fn seg_look_alloc(seg: Segment<'_>, col: c_int, kind: c_int) -> Result<&DictLook
     unsafe {
         let look = owner.cast::<DictLookC<'_>>();
         (*look).seg = seg.record();
-        sift_r3_set_dict_look(look, kind);
+        crate::leaf::pg::look(look.cast(), i64::from(kind));
         (*look).col = col;
         (*look).stub.look = owner.cast();
         (&raw mut (*owner).access).write(RefCell::new(()));
         Ok(&*owner)
     }
 }
-pub(super) fn borrow_lookup<'a, 's>(owner: &'a DictLookup<'s>) -> RefMut<'a, DictLookC<'s>> {
+pub(crate) fn borrow_lookup<'a, 's>(owner: &'a DictLookup<'s>) -> RefMut<'a, DictLookC<'s>> {
     // SAFETY: each reader and callback takes the same exclusive borrow before accessing the record.
     RefMut::map(owner.access.borrow_mut(), |_| unsafe { &mut *owner.record.get() })
-}
-pub(super) fn lookup_stub(owner: &DictLookup<'_>) -> *mut SiftCDictC {
-    // SAFETY: the owner pins this field for the segment lifetime.
-    unsafe { &raw mut (*owner.record.get()).stub }
 }
 fn look_sig(seg: Segment<'_>, lr: &mut DictLookC<'_>, off: u64, len: u64, end: u64) -> Result<(), SiftError> {
     let at = off + (end - off).div_ceil(8) * 8;
@@ -362,7 +359,11 @@ fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64) -> Result<Option<&D
             lr.searchable = true;
             if lr.n >= BISECT_MIN && head_cached() {
                 // SAFETY: `seg` is an open segment; `sift_cseg_bisect` returns null or a cache entry.
-                lr.bc = unsafe { sift_cseg_bisect(seg.as_ptr().cast(), col).cast::<SiftCBisectC>().as_ref() };
+                lr.bc = unsafe {
+                    sift_cseg_bisect(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
+                        .cast::<SiftCBisectC>()
+                        .as_ref()
+                };
                 if let Some(bcr) = lr.bc {
                     bcr.head.set(DictLookHeadC {
                         n: lr.n,
@@ -419,7 +420,11 @@ fn validate_dict_hash_and_sig(
 fn read_lookup(seg: Segment<'_>, col: c_int) -> Result<Option<&DictLookup<'_>>, SiftError> {
     if head_cached() {
         // SAFETY: the cache pins the bisect entry for this segment on the backend thread.
-        let cached = unsafe { sift_cseg_bisect_find(seg.as_ptr().cast(), col).cast::<SiftCBisectC>().as_ref() };
+        let cached = unsafe {
+            sift_cseg_bisect_find(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
+                .cast::<SiftCBisectC>()
+                .as_ref()
+        };
         if let Some(bc) = cached.filter(|bc| bc.have_head.get()) {
             return look_from_head(seg, col, bc).map(Some);
         }

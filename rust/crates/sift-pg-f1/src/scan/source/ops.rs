@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_col_begin_zones(
                 (*c).ahead_kept = ahead_kept;
                 (*c).super_flag = src.super_flag;
                 if !ahead_kept.is_null() {
-                    sr_ahead_attach(Segment::from_raw((*c).seg), &mut *c);
+                    sr_ahead_attach(Segment::from_ref(&*(*c).seg), &mut *c);
                 }
             }
             if src.ptid_unsorted {
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 } else {
                     let next_k = cursor_next_kept(back, best, u);
                     ScanUnit::from_parts(src, &mut *cu).load_stored(best, u, next_k)?;
-                    let dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(best.seg), u)?;
+                    let dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_ref(&*best.seg), u)?;
                     if dirty {
                         src.cnt.dirty_rows += (*(*best.seg).sbdir.add(u as usize)).nrows as u64;
                     }
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                         (*cu).nprow = (hi - lo) as u32;
                         (*cu).ppred = best.ppred;
                     } else if !best.ptidv.is_null() {
-                        let usb = cseg_unit_sb(Segment::from_raw(best.seg), u);
+                        let usb = cseg_unit_sb(Segment::from_ref(&*best.seg), u);
                         let ptidv = crate::guard::opt_slice(best.ptidv, best.nptidv as usize);
                         let lo = ptidv.partition_point(|&k| ((k >> 16) as u32) / sb_pages() < usb);
                         let hi =
@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
                     sift_pg_base::guard::copy_opt(r.cu().live, (*sel).bits, (*sel).nwords as usize);
                 } else {
                     cseg_live_try(
-                        Segment::from_raw(r.cu().seg),
+                        Segment::from_ref(&*r.cu().seg),
                         r.cu().u,
                         crate::guard::opt_slice_mut((*sel).bits, (*sel).nwords as usize),
                     )?;

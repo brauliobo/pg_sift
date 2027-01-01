@@ -1,7 +1,6 @@
 use crate::abi::F1SchemaView;
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
 use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootStats};
-use crate::bm25::SiftSegEntry;
 use crate::consts::SIFT_COL_META_FLAG;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
@@ -276,11 +275,7 @@ unsafe fn f1_rekey_layout_impl(
                     break;
                 }
                 if e.kind == SIFT_SEG_IMMUTABLE {
-                    let seg = cseg_open_impl(
-                        index.as_ptr(),
-                        e as *const SiftSegEntry,
-                        sift_pg_base::pg::context(cur_mcxt.as_ptr()),
-                    )?;
+                    let seg = cseg_open_impl(index, e, cur_mcxt)?;
                     let sl_res = crate::pg::pg_try_call(|| {
                         let desc = sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast());
                         sift_pg_table::col_am::rel::sift_cschema_same_leaves(

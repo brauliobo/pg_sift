@@ -1,6 +1,5 @@
 use super::host;
 use super::open_segment::TextSegment;
-use super::pg_syms::pg_try;
 use super::seg_sql::{each_segment, kind_name, report_rows};
 use super::sql_open::{with_index, wrong_object};
 use super::sql_row::{ResultSet, Value, result};
@@ -179,8 +178,7 @@ pub(super) fn segment_formats(call: &HostCallInfo) -> Result<Option<u64>, SiftEr
 pub(super) fn upgrade_format(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     let index = text_index::open_named(host::arg(call, 0) as u32, LockMode::ROW_EXCLUSIVE)?;
     let text = TextIndex::of(&index)?.ok_or_else(|| wrong_object(&index, "is not a sift BM25 index", None))?;
-    // SAFETY: the index is open.
-    let upgraded = pg_try(|| unsafe { sift_store_meta_upgrade_bm25_f21(text.as_ptr()) })?;
+    let upgraded = sift_store_meta_upgrade_bm25_f21(text)?;
     if upgraded {
         wbuf_rotate(text)?;
     }

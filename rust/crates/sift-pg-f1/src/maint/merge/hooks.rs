@@ -6,7 +6,7 @@ use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::common::host_out;
 use crate::conn::pg::dispatch::{StaleParents, conn_fill_begin_rs, sift_conn_fill_end};
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
+use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::maint::MAINT_PART_KB;
 use crate::maint::maintenance_hooks::{DirMutArg, RefillArg};
 use crate::maint::merge::driver::{sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_share_due_idx};
@@ -30,8 +30,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
+
 use sift_pg_core::sys::root::range::SiftBound;
 pub(crate) unsafe fn maint_scope_fill_begin_rs(
     index: &HostRel,
@@ -84,13 +83,12 @@ pub(crate) unsafe fn view_open_rs(
         host_out(ptr::null_mut(), |p, eb| unsafe { sift_cpg_palloc(cx, bytes, true, p, eb) })
     };
     let v = alloc_z(size_of::<RewriteViewC>())?.cast::<RewriteViewC>();
-    let mut nsegs = 0;
-    let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
-    let room = nsegs.max(1) as usize;
+    let segs = unsafe { crate::store::ops::column_entries(&*snap.cast()) };
+    let room = segs.len().max(1);
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(relation) };
     let kc = q.8 && q.9;
     let conn = unsafe { StaleParents::open(index, cx)? };
-    let scope = pg::run(|eb| unsafe { pg::raw::scope_stale_begin(index.cast(), cx.cast(), eb) })?;
+    let mut scope = unsafe { sift_pg_col::scope::stale::sift_rs_scope_stale_begin(relation, &*cx)? };
     let vr = unsafe { &mut *v };
     vr.imm = alloc_z(room * size_of::<SiftSegEntry>())?.cast();
     vr.seg = alloc_z(room * size_of::<*mut SiftColSegmentC>())?.cast();
@@ -131,13 +129,13 @@ pub(crate) unsafe fn view_open_rs(
         sift_rs_maint_view_open_segs(
             relation,
             &*cx,
-            opt_slice(segs, nsegs.max(0) as usize),
+            segs,
             v,
             units,
             kc,
             cut_leaf,
             conn.as_deref(),
-            scope.cast(),
+            scope.as_deref_mut(),
             entries.cast(),
             part.cast(),
             nrec,
@@ -145,10 +143,6 @@ pub(crate) unsafe fn view_open_rs(
     };
     if let Some(conn) = conn {
         let _ = conn.close();
-    }
-    if !scope.is_null() {
-        let mut eb2 = SiftErrBuf::default();
-        let _ = unsafe { pg::raw::scope_stale_end(scope, &mut eb2).0 };
     }
     res?;
     Ok(v)
@@ -159,7 +153,7 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(index: &HostRel, e: &SiftSegEntry) -> Re
 pub(crate) unsafe fn maint_buffer_request_rs(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let env = pg::worker_env();
-        if !env.5 || pg::recovery_in_progress() != 0 || pg::relpersistence(index.as_ptr().cast()) != 0 {
+        if !env.5 || pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) {
             return Ok(());
         }
         let mut due = false;
@@ -179,7 +173,13 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
     let mut eb = SiftErrBuf::default();
     unsafe {
         ({
-            let (status, value) = pg::raw::cschema_same_leaves(a.cast(), b.cast(), idx.cast(), &mut eb);
+            let (status, value) = sift_pg_base::pg::pg_try_eb_or(&mut eb, 0, || {
+                u64::from(sift_pg_table::col_am::rel::sift_cschema_same_leaves(
+                    a.cast(),
+                    b.cast(),
+                    sift_pg_base::sys::pg_relation_desc(idx.cast()).cast(),
+                ))
+            });
             c = value;
             status
         }) == SiftStatus::Ok
@@ -226,8 +226,10 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info<'a>(
         }
         let rc = pg::run(|eb| pg::raw::private_relation(idx.cast(), true, cx.cast(), eb))?;
         let mut eb = SiftErrBuf::default();
-        let (_, ac) = pg::raw::colk_aim_rows(idx.cast(), &mut eb);
-        let (_, sc) = pg::raw::colk_heap_sbs(idx.cast(), &mut eb);
+        let (_, ac) = sift_pg_base::pg::pg_try_eb_or(&mut eb, 0, || {
+            u64::from(crate::store::eng::sift_colk_aim_rows(&*idx.cast()))
+        });
+        let (_, sc) = sift_pg_base::pg::pg_try_eb_or(&mut eb, 0, || crate::store::eng::sift_colk_heap_sbs(&*idx));
         o.is_index = true;
         o.r = rc.1;
         o.schema = rc.2.as_ref();
@@ -261,16 +263,15 @@ pub(crate) unsafe fn report_scope(
     ab: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| {
-            pg::raw::scope_report(
-                index.as_ptr().cast(),
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::build::pg::ops::sift_scope_report(
+                sift_pg_base::pg::held(index.as_ptr()),
                 rel.as_ptr().cast(),
-                i64::from(scope),
+                scope,
                 rows,
                 cnt,
                 eb_sum,
                 ab,
-                eb,
             )
         })
     }
@@ -347,11 +348,8 @@ pub(crate) unsafe fn check_memory(
     b: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> Result<(), SiftError> {
     unsafe {
-        if let Some(a) = a {
-            host_result!(sift_r3_mem_assert_within(a.as_ptr().cast()))?;
-        }
-        if let Some(b) = b {
-            host_result!(sift_r3_mem_assert_within(b.as_ptr().cast()))?;
+        for tracker in [a, b].into_iter().flatten() {
+            pg_mem_assert_within(&mut *tracker.as_ptr().cast())?
         }
         Ok(())
     }
@@ -368,20 +366,10 @@ pub(crate) unsafe fn allocate_trackers(
         let m1 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
         let m2 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
         let m3 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
-        host_result!(sift_r3_mem_init_sub(m1.cast(), c"col_merge".as_ptr(), sift_pg_base::pg::context(cx), budget))?;
-        host_result!(sift_r3_mem_init_sub(
-            m2.cast(),
-            c"col_merge_inputs".as_ptr(),
-            sift_pg_base::pg::context(icx),
-            budget * 2 / 5
-        ))?;
+        pg_mem_init_sub(&mut *m1.cast(), c"col_merge", sift_pg_base::pg::context(cx), budget)?;
+        pg_mem_init_sub(&mut *m2.cast(), c"col_merge_inputs", sift_pg_base::pg::context(icx), budget * 2 / 5)?;
         pg::parent(m2.cast(), m1.cast());
-        host_result!(sift_r3_mem_init_sub(
-            m3.cast(),
-            c"col_merge_window".as_ptr(),
-            sift_pg_base::pg::context(wcx),
-            budget / 5
-        ))?;
+        pg_mem_init_sub(&mut *m3.cast(), c"col_merge_window", sift_pg_base::pg::context(wcx), budget / 5)?;
         Ok((m2, m3))
     }
 }

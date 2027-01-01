@@ -56,7 +56,7 @@ pub(super) fn run_live_clear(fc: &HostCallInfo, is_v2: bool) -> CtResult<u64> {
                 sift_live_clear(&l, sbidx, &dead, 1);
             }
             for i in 0..l.npages {
-                let (buf, p) = try_read_buf(&idx, l.first + i, 0, PG_BUF_SHARE)?;
+                let (buf, p) = try_read_buf(&idx, l.first + i, 0, PG_BUF_SHARE)?.into_raw();
                 let op = p.add(SIFT_BLCKSZ - 16);
                 let bad = u32::from(ptr::read_unaligned(op.cast::<u16>())) != SIFT_PT_LIVE
                     || ptr::read_unaligned(op.add(2).cast::<u16>()) != 0
@@ -93,7 +93,7 @@ pub(super) fn run_test_write(fc: &HostCallInfo) -> CtResult<()> {
     if off < 0 || len < 1 || off + len > SIFT_BLCKSZ as i32 {
         return Err(ct_err("invalid write"));
     }
-    let (buf, _) = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?;
+    let (buf, _) = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?.into_raw();
     let r = if edit {
         let mut ed = vec![0u8; 8448];
         unsafe {
@@ -104,14 +104,7 @@ pub(super) fn run_test_write(fc: &HostCallInfo) -> CtResult<()> {
         }
         Ok(())
     } else {
-        let mut xs = CSiftXlog::default();
-        let mut wp = ptr::null_mut();
-        sift_pg_base::host_result!(xlog_start(&idx, &mut xs))
-            .and_then(|()| sift_pg_base::host_result!(xlog_register(&mut xs, buf, 0, &mut wp)))
-            .and_then(|()| {
-                unsafe { sift_pg_base::guard::opt_slice_mut(wp.add(off as usize), len as usize).fill(0xFF) };
-                sift_pg_base::host_result!(xlog_finish(&mut xs))
-            })
+        try_xlog_edit_one(&idx, buf, 0, |wp| wp[off as usize..][..len as usize].fill(0xFF))
     };
     unsafe { UnlockReleaseBuffer(buf) };
     idx.close()?;
@@ -134,7 +127,7 @@ pub(super) fn run_test_seghdr(fc: &HostCallInfo) -> CtResult<u64> {
         };
         let hdr_blk = sa.n1;
         let _ = wt.finish();
-        let (buf, _) = try_read_buf(&idx, hdr_blk, 0, PG_BUF_SHARE)?;
+        let (buf, _) = try_read_buf(&idx, hdr_blk, 0, PG_BUF_SHARE)?.into_raw();
         let used = buf_page_info(buf).used;
         unsafe { UnlockReleaseBuffer(buf) };
         Ok(used)
@@ -150,9 +143,9 @@ pub(super) fn run_test_churn(fc: &HostCallInfo) -> CtResult<u64> {
     let maxbytes = fc_i64(fc, 2)?.max(1) as u64;
     let op = sift_mix64(rng) % 100;
     rng = rng.wrapping_add(1);
-    let snap = read_full_directory(&idx)?;
-    let (nsegs, pick) = unsafe {
-        let sl = (*snap).segs_slice();
+    let snap = Directory::read(&idx)?;
+    let (nsegs, pick) = {
+        let sl = snap.segments();
         let p = if !sl.is_empty() {
             let i = (sift_mix64(rng) as usize) % sl.len();
             rng = rng.wrapping_add(1);
@@ -162,7 +155,7 @@ pub(super) fn run_test_churn(fc: &HostCallInfo) -> CtResult<u64> {
         };
         (sl.len(), p)
     };
-    unsafe { sift_dir_free(snap) };
+    drop(snap);
     let what = if op < 35 && nsegs < 96 {
         let r = sift_mix64(rng);
         let piece = if (r >> 40) % 3 == 0 { 0 } else { (1 + (r >> 20) % 70000) as u32 };

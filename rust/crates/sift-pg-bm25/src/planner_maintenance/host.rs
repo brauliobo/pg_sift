@@ -161,7 +161,7 @@ pub(crate) fn merge_limits(index: &HostRel) -> Result<MergeLimits, SiftError> {
     unsafe {
         let temp_limit = i64::from(pg::externs::temp_file_limit);
         let wide = pg::pg_try_call(|| {
-            crate::bm25::sift_store_meta_has_flag(index.as_ptr(), sift_pg_base::abi::consts::SIFT_META_BM25_64BIT)
+            crate::bm25::sift_store_meta_has_flag(index, sift_pg_base::abi::consts::SIFT_META_BM25_64BIT)
         })?;
         Ok(MergeLimits { temp_limit, max_bytes, wide })
     }

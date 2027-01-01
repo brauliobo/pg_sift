@@ -1,17 +1,16 @@
 //! Caches and resolves dead-row heap addresses for dirty Format 1 segment units.
 use crate::core::SiftCUnitViewC;
-use crate::host::{sift_cache_room, sift_r3_cache_delete_context};
+use crate::host::sift_cache_room;
 use crate::leaf::segment_callbacks::{
-    sift_r3_cunit_row_keys, sift_r3_dead_cache_init, sift_r3_dead_entry_alloc, sift_r3_live_ndead, sift_r3_rel_locator,
-    sift_r3_work_mem_kb,
+    sift_r3_cunit_row_keys, sift_r3_live_ndead, sift_r3_rel_locator, sift_r3_work_mem_kb,
 };
 use crate::seg::core::{cseg_live, cseg_unit_view, scan_bound, unit_stored_dirty};
 use crate::seg::segment::Segment;
 use core::cell::RefCell;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -23,19 +22,13 @@ struct DeadUnitKey {
     unit: u32,
 }
 struct CachedRows {
-    cx: *mut HostMemCtx,
+    _cx: PgMemCtx<'static>,
     rows: *const [u64],
 }
 impl CachedRows {
     fn rows(&self) -> &[u64] {
         // SAFETY: the entry owns the initialized allocation until its last reader drops it.
         unsafe { &*self.rows }
-    }
-}
-impl Drop for CachedRows {
-    fn drop(&mut self) {
-        // SAFETY: each allocation has its own child context.
-        unsafe { sift_r3_cache_delete_context(self.cx) };
     }
 }
 struct DeadEnt {
@@ -105,7 +98,7 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
         parent
     } else {
         // SAFETY: the registered cache context lives for the backend.
-        let cx = unsafe { McxtRef::from_raw(sift_r3_dead_cache_init()?) };
+        let cx = unsafe { McxtRef::from_raw(crate::leaf::pg::dead_cache_create()?) };
         DEAD_CACHE.with_borrow_mut(|c| c.parent = Some(cx));
         cx
     };
@@ -113,10 +106,9 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
     if !unsafe { sift_cache_room(size_of_val(dead) + 4096) } {
         return Ok(());
     }
-    // SAFETY: the new child context supplies enough slots for the whole unit.
-    let (cx, dst) = unsafe { sift_r3_dead_entry_alloc(sift_pg_base::pg::context(parent.as_ptr()), dead.len() as u32)? };
-    unsafe { sift_pg_base::guard::write_slice(dst, dead) };
-    let rows = Rc::new(CachedRows { cx, rows: ptr::slice_from_raw_parts(dst, dead.len()) });
+    let cx = PgMemCtx::small(parent, c"sift cache dead rows entry")?;
+    let rows = ptr::from_ref::<[u64]>(cx.mcxt().alloc_slice(dead)?);
+    let rows = Rc::new(CachedRows { _cx: cx, rows });
     let tick = crate::host::sift_cache_tick();
     DEAD_CACHE.with_borrow_mut(|cache| {
         cache.lru.insert((tick, key));
@@ -210,26 +202,4 @@ impl<'a> SegmentDeadRows<'a> {
         dead_stat(1);
         Ok(true)
     }
-}
-/// # Safety
-/// The scan exclusively owns the initialized chunk returned by its previous call.
-pub(crate) unsafe fn unit_dead(
-    seg: Segment<'_>,
-    u: u32,
-    memory: McxtRef<'_>,
-    dead: &mut *mut u64,
-    ndead: &mut u32,
-    room: &mut u32,
-) -> Result<bool, SiftError> {
-    let values = unsafe { crate::guard::opt_slice_mut(*dead, *room as usize) };
-    let mut rows = SegmentDeadRows { memory, values, len: *ndead as usize };
-    let result = rows.add_unit(seg, u);
-    if rows.values.len() > *room as usize {
-        *dead = rows.values.as_mut_ptr();
-        *room = rows.values.len() as u32;
-    }
-    if result.is_ok() {
-        *ndead = rows.len as u32;
-    }
-    result
 }

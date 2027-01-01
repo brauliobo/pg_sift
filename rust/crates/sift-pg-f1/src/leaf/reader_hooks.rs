@@ -31,7 +31,7 @@ pub(crate) unsafe fn allocset_create(
 }
 #[inline]
 pub(crate) unsafe fn rel_tuples(rel: &HostRel) -> f64 {
-    unsafe { pg::reltuples(rel.as_ptr()) }
+    unsafe { sift_pg_base::sys::pg_pg_class_tuples(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) as f64 }
 }
 #[inline]
 pub(crate) fn dict_full_cb() -> unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC) {
@@ -66,15 +66,15 @@ pub(crate) unsafe fn ctest_make_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pg::raw::ctest_make(
-            ptr::from_ref(def).cast(),
-            dict.map_or(ptr::null_mut(), |d| d.as_ptr().cast()),
-            ptr::from_ref(p).cast(),
-            ptr::from_mut(t).cast(),
-            err,
-        )
+        sift_pg_base::pg::pg_try_eb(err, || {
+            crate::core::ctest::sift_ctest_make(
+                ptr::from_ref(def).cast(),
+                dict.map_or(ptr::null_mut(), |d| d.as_ptr().cast()),
+                ptr::from_ref(p).cast(),
+                ptr::from_mut(t).cast(),
+            )
+        })
     }
-    .0
 }
 /// The alternatives of a shape test: each is a list of predicates that all have to hold.
 ///
@@ -197,7 +197,7 @@ pub(crate) fn crun_head_info(rr: &SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bo
 }
 #[inline]
 pub(crate) unsafe fn tupdesc_attname(desc: &PgTupleDesc, attno: c_int) -> &[u8] {
-    unsafe { sift_pg_base::cstr::cstr_bytes(pg::reader_attname(desc, i64::from(attno))) }
+    unsafe { pg::reader_attname(desc, attno).to_bytes() }
 }
 pub(crate) unsafe fn def_typid_try(
     desc: &sift_abi::PgTupleDesc,
@@ -220,14 +220,28 @@ pub(crate) unsafe fn list_append_ptr_try(
 pub(crate) unsafe fn index_meta_copy_try(
     index: &HostRel,
 ) -> Result<(u32, c_int, c_int, *const SiftColDef, *const PgTupleDesc), SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::col_index_defs(index.as_ptr().cast(), err) })?;
-    Ok((c.0 as u32, c.1 as c_int, c.2 as c_int, c.3.cast(), c.4.cast()))
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let m = *sift_pg_col::am::index_api::sift_col_index_defs(index.as_ptr());
+            (
+                m.heapoid,
+                m.natts,
+                m.ncols,
+                m.cols.cast_const().cast(),
+                sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()).cast_const().cast(),
+            )
+        })
+    }
 }
 pub(crate) unsafe fn col_att_expr_try(
     index: &HostRel,
     attno: c_int,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>, sift_host::SiftError> {
-    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(pg::col_att_expr(index.as_ptr(), i64::from(attno))?) })
+    Ok(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_col::am::index_api::sift_col_att_expr(index, attno as i32)
+        })?)
+    })
 }
 #[inline]
 pub(crate) fn inval_counter() -> u64 {
@@ -262,8 +276,19 @@ pub(crate) unsafe fn srczone_preds_try(
     nprune: c_int,
     preds: *mut SiftColPredC,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::srczone_preds(zones.cast(), mcxt.as_ptr(), prune.cast(), i64::from(nprune), preds.cast()) }?;
-    Ok(c as i64 as c_int)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::core::src_zone::sift_srczone_preds(
+                zones.cast(),
+                mcxt.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                prune.cast(),
+                nprune,
+                preds.cast(),
+            )
+        })
+    }
 }
 pub(crate) unsafe fn srcfold_bounds_try(
     quals: *const sift_abi::PgList,

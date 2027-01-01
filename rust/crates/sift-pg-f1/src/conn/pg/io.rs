@@ -13,7 +13,6 @@ use crate::conn::{
 };
 use crate::dml::open_table::in_context;
 use crate::host::{sift_catalog, sift_col_int_datum, sift_keymap_column_refusal, sift_keymap_type, sift_member_hash};
-use crate::leaf::pg;
 use crate::root::am::sift_col_stmt_cid;
 use crate::root::pg_callbacks::{
     NO_LOCK, cstr_of, dir_read_snap, list_free, pfree, pg_error, pstrdup, rel_meta_info, xid_op,
@@ -304,7 +303,7 @@ pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError
 pub(crate) fn vec_to_oid_list(oids: &[u32]) -> Result<*mut c_void, SiftError> {
     let mut lst: *mut c_void = ptr::null_mut();
     for &o in oids {
-        let r = unsafe { pg::lappend_oid(lst.cast(), o) }?;
+        let r = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(lst.cast(), o)) }?;
         lst = r.cast();
     }
     Ok(lst)

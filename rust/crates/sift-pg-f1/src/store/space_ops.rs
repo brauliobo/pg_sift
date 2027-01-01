@@ -6,8 +6,8 @@ use crate::store::space::{
     CUT_BUSY, CUT_BUSY_MS, CUT_FALLBACK, CUT_NOWAIT, SHRINK_SHARE, SIFT_SHRINK_OPEN, SKIP_FALLBACK, SPACE_COPIED,
     SPACE_QUANTUM, SPACE_RESUME, SPACE_ROUNDS, cut_locked, cut_skipped, free_stats, lock_for_cut, note_shrink,
     online_cut, online_cut_wanted, rel_nblocks, seg_extents, shrink_chain, shrink_fit, shrink_keep,
-    sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_check_interrupts_try, sift_f1s_orphan_sweep_try,
-    sift_f1s_rel_file_is_new, sift_f1s_run_shrink_step_try, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
+    sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new,
+    sift_f1s_run_shrink_step_try, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
     sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs, worth,
 };
 use core::cell::Cell;
@@ -165,7 +165,7 @@ pub(crate) fn sift_rs_f1_maint_shrink(rel: &HostRel, elevel: i32) -> Result<u64,
         }
         budget = budget.saturating_sub(moved);
         total += moved;
-        sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
+        crate::store::host::try_check_interrupts()?;
     }
     if total > 0 {
         sift_cut_say_relocated(rel, elevel, total);
@@ -196,7 +196,7 @@ pub(crate) fn sift_rs_f1_space_rounds(rel: &HostRel, elevel: i32, mut budget: u6
                 break;
             }
             SPACE_RESUME.with(|c| c.set(round_copied > 0));
-            sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
+            crate::store::host::try_check_interrupts()?;
         }
         Ok(())
     })();

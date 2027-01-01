@@ -12,7 +12,7 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS,
     SIFT_COL_FORMAT_SUPER, SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP,
     SIFT_COLK_SCALAR, SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
-    SiftColSBRefC, VersUnitC, sift_r3_first_unit_cb, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    SiftColSBRefC, VersUnitC, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32};
 use crate::core::batch_copy::sift_cbatch_kinds_exact;
@@ -38,7 +38,6 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 pub use types::ColSegWriter;
 pub(crate) use types::{CountAcc, MirrorPiece, MirrorPrio, OrdBlock, PointAcc, SetAcc};
 pub(crate) const CDICT_LOOKUP_MIN: i64 = 1024;
@@ -71,7 +70,7 @@ pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
     let pad = (align8_u64(pos) - pos) as usize;
     if pad > 0 {
         let zeros = [0u8; 8];
-        unsafe { sift_r3_sw_write(sw, zeros.as_ptr().cast(), pad) }?;
+        unsafe { sift_r3_sw_write(&mut *sw.cast(), &zeros[..pad]) }?;
     }
     Ok(())
 }
@@ -266,8 +265,12 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
                 w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS as u8), false);
             }
         }
-        if w.first_fn.is_some() && w.nsb == 0 {
-            host_result!(sift_r3_first_unit_cb(w.first_fn, w.first_arg, b))?;
+        if let Some(f) = w.first_fn
+            && w.nsb == 0
+        {
+            crate::leaf::pg::run(|err| {
+                crate::leaf::pg::raw::first_unit_cb((f as *mut u8).cast(), w.first_arg, ptr::from_ref(b).cast(), err)
+            })?;
         }
         if w.nsb > 0 {
             let prev_id = opt_slice(w.sbdir, w.nsb as usize)[(w.nsb - 1) as usize].id;
@@ -329,7 +332,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         segw_add_vers(w, b)?;
         segw_sw_pad8(w.sw)?;
         let off = sift_sw_tell(w.sw.cast());
-        sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len)?;
+        sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(w.buf.data.byte_add(start).cast(), unit_len))?;
         opt_slice_mut(w.sbdir, w.capsb as usize)[w.nsb as usize] =
             SiftColSBRefC { id: b.sb, nrows: b.nrows, off, rank_base: w.rows, len: unit_len as u32, pad: 0 };
         if w.nsb == 0 {

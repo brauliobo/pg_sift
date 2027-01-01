@@ -126,23 +126,26 @@ fn unit_emit(
                 }
                 key = i64::from(cur);
             } else {
-                let mut slen = 0u32;
-                let sdict_look = sdict.look;
-                let s = if !sdict_look.is_null() {
+                #[cfg(feature = "host-pg")]
+                let mut lookup;
+                let s_bytes = if !sdict.look.is_null() {
                     #[cfg(feature = "host-pg")]
                     {
-                        let mut out = core::ptr::null();
-                        crate::seg::dict_search_exports::sift_rs_look_str(sdict_look, key as u32, &mut slen, &mut out)?;
-                        out
+                        lookup = crate::seg::dict::borrow_lookup(&*sdict.look.cast());
+                        crate::seg::dict::look_bytes(&mut lookup, key as u32)?
                     }
                     #[cfg(not(feature = "host-pg"))]
                     {
-                        ((&*sdict_look).str_fn)(sdict_look, key as u32, &mut slen)
+                        let mut len = 0;
+                        let s = ((*sdict.look).str_fn)(sdict.look, key as u32, &mut len);
+                        opt_slice(s.cast::<u8>(), len as usize)
                     }
                 } else {
-                    sift_cdict_str(sdict, key as u32, &mut slen)
+                    let mut len = 0;
+                    let s = sift_cdict_str(sdict, key as u32, &mut len);
+                    opt_slice(s.cast::<u8>(), len as usize)
                 };
-                let s_bytes = opt_slice(s.cast::<u8>(), slen as usize);
+                let slen = s_bytes.len() as u32;
                 if !leaf_fits_inner(dst, col, Some(s_bytes), slen) {
                     vals_put_inner(mcxt, &mut opt_slice_mut(dst.col, ncols)[col], 0, true, true, SIFT_COLTAG_UNKNOWN);
                     return Ok(());

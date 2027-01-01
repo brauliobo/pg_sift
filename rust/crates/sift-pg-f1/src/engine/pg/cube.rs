@@ -25,7 +25,7 @@ use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAg
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::root::pg_callbacks::{cur_mcxt, list_len, list_pair};
+use crate::root::pg_callbacks::{cur_mcxt, list_pair};
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
@@ -288,16 +288,16 @@ unsafe fn text_test_of(
     clause: PgRef<'_, Node>,
 ) -> Result<Option<TextTest>, SiftError> {
     unsafe {
-        let ni = pg::inspect_node(clause.as_ptr().cast()).unwrap_or_default();
-        if ni.0 != TAG_OPER_EXPR || list_len(ni.3.cast()) != 2 {
+        let ni = pg::inspect_node(Some(clause)).unwrap_or_default();
+        if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
             return Ok(None);
         }
-        let (a0, a1) = list_pair(ni.3.cast());
-        let mut vi = pg::inspect_node(a0.cast()).unwrap_or_default();
+        let (a0, a1) = list_pair(ni.args().as_ptr().cast());
+        let mut vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())).unwrap_or_default();
         if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
-            vi = pg::inspect_node(vi.3.cast()).unwrap_or_default();
+            vi = pg::inspect_node(vi.3).unwrap_or_default();
         }
-        let ki = pg::inspect_node(a1.cast()).unwrap_or_default();
+        let ki = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())).unwrap_or_default();
         if vi.0 != TAG_VAR
             || vi.7 != 1
             || vi.9 != 0
@@ -317,7 +317,7 @@ unsafe fn text_test_of(
         };
         let (data, len) = pg::scan_datum_get_text_pp(ki.6)?;
         let constant = opt_slice(data.cast::<u8>(), len as usize);
-        let ropc = pg::operator_name(ni.1)?;
+        let ropc = sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::get_opname(ni.1))?;
         let is_like = !ropc.is_null() && core::ffi::CStr::from_ptr(ropc.cast()).to_bytes() == b"~~";
         let (op, text) = if is_like {
             let (mut literal, mut kept) = (vec![0u8; constant.len() + 1], 0);

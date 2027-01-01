@@ -2,7 +2,6 @@ use crate::abi::src::SiftColSourceC;
 use crate::common::{alloc_in_typed, alloc_zero_in_typed, allocset_create, palloc_typed, pg_free};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
-use crate::leaf::pg;
 use crate::scan::ggroups_gfree::gord_mem_load_impl;
 use crate::scan::gmem::{gord_mem_batch, gord_mem_impl, gord_mem_rows_impl};
 use crate::scan::unit::{col_blocks_allvisible_impl, col_hf_page_clear_impl, segments_current_impl};
@@ -15,8 +14,8 @@ use crate::scan::{
     cseg_dirty_any_try, cseg_dirty_units_try, cseg_gorder_before_try, cseg_gorder_collation, cseg_gorder_compact,
     cseg_gorder_ends_try, cseg_gorder_fill_try, cseg_gorder_group, cseg_gorder_group_at_try, cseg_gorder_grouped_by,
     cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_range_try, cseg_gorder_seek_try,
-    cseg_gorder_slot, cseg_gorder_str_try, cseg_gorder_strrank_try, cseg_keyed, cseg_unit_dead_try, cseg_unit_sb,
-    cseg_unit_view_try, jitter, result_to_status, sb_pages, status_out, vis_has_heap, vis_sb_mask_try,
+    cseg_gorder_slot, cseg_gorder_strrank_try, cseg_keyed, cseg_unit_sb, cseg_unit_view_try, jitter, result_to_status,
+    sb_pages, status_out, vis_has_heap, vis_sb_mask_try,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
@@ -32,9 +31,11 @@ use sift_host::SiftError;
 /// # Safety
 /// Both pointers have as many bytes as their length says.
 unsafe fn text_order(a: (*const c_char, u32), b: (*const c_char, u32), collation: u32) -> Result<Ordering, SiftError> {
-    let order = pg::run(|err| unsafe {
-        pg::raw::cgord_str_order(a.0, u64::from(a.1), b.0, u64::from(b.1), u64::from(collation), err)
-    })?;
+    let order = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_table::col::gorder::meta::sift_cgord_str_order(a.0, a.1, b.0, b.1, collation)
+        })
+    }?;
     Ok((order as i64).cmp(&0))
 }
 
@@ -311,7 +312,7 @@ fn gorder_mem(src: &SiftColSourceC, j: c_int, v: c_int) -> *mut ColGOrdMemC {
 #[inline]
 unsafe fn gorder_slot(src: &SiftColSourceC, j: c_int, col: c_int) -> c_int {
     unsafe {
-        let seg = Segment::from_raw((*src.seg.add(j as usize)).seg);
+        let seg = Segment::from_ref(&*(*src.seg.add(j as usize)).seg);
         let galeaf1: c_int = src.galeaf1;
         if galeaf1 > 0 {
             return cseg_gorder_slot(seg, galeaf1 - 1, true);
@@ -339,7 +340,7 @@ unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<*mut HostMemCtx, Si
 }
 unsafe fn gorder_view(cur: &mut ColCursorC, col: c_int, want: *const SiftCGOrdWantC) -> Result<bool, SiftError> {
     unsafe {
-        let seg = Segment::from_raw(cur.seg);
+        let seg = Segment::from_ref(&*cur.seg);
         let (mut entries, mut values, mut head, mut vtotal) = (0u32, 0u32, 0u32, 0u32);
         let mut gends = false;
         cseg_gorder_ends_try(seg, col, &mut entries, &mut values, &mut head, &mut vtotal, &mut gends)?;
@@ -413,7 +414,7 @@ unsafe fn gorder_all(
             if (*c).gfree {
                 continue;
             }
-            let seg = Segment::from_raw((*c).seg);
+            let seg = Segment::from_ref(&*(*c).seg);
             let slot = cseg_gorder_slot(seg, col, grouped);
             if slot < 0 {
                 return Ok(false);
@@ -470,7 +471,7 @@ unsafe fn gorder_by_group(src: &mut SiftColSourceC, col: c_int) -> Result<c_int,
             }
             let mut all = false;
             for cur in segs {
-                let seg = Segment::from_raw(cur.seg);
+                let seg = Segment::from_ref(&*cur.seg);
                 if !cseg_gorder_has(seg, a) {
                     continue;
                 }
@@ -515,7 +516,7 @@ pub unsafe fn sift_rs_col_gorder_open(
                 let segs: *mut ColCursorC = src.seg;
                 let mut nfree = 0;
                 for i in 0..nseg as usize {
-                    let gf = !cseg_gorder_has(Segment::from_raw((*segs.add(i)).seg), col);
+                    let gf = !cseg_gorder_has(Segment::from_ref(&*(*segs.add(i)).seg), col);
                     (*segs.add(i)).gfree = gf;
                     nfree += c_int::from(gf);
                 }
@@ -550,7 +551,7 @@ pub unsafe fn sift_rs_col_gorder_open(
                     gleaf = -1;
                     nfree = 0;
                     for i in 0..nseg as usize {
-                        let gf = !cseg_gorder_has(Segment::from_raw((*segs.add(i)).seg), a);
+                        let gf = !cseg_gorder_has(Segment::from_ref(&*(*segs.add(i)).seg), a);
                         (*segs.add(i)).gfree = gf;
                         nfree += c_int::from(gf);
                     }

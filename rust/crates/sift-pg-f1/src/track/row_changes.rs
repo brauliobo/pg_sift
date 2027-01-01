@@ -11,7 +11,7 @@ use crate::col::track::hear::{
 use crate::col::track::swap::{sift_rs_col_hear_apply, sift_rs_col_hear_remove, sift_rs_col_track_trigger_index};
 use crate::common::host_out;
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
+use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::store::ops::CSiftDirSnapshot;
 use crate::store::ops::try_dir_reload;
 use crate::track::{SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, TrackSegInfoC};
@@ -20,7 +20,7 @@ use core::ptr::{self, NonNull};
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostF1Log, HostRel, HostSlot, HostSnap, PgBitmapset};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::RelFields;
@@ -104,7 +104,8 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
             )
         })?;
         for &tbl in &tbls[..(lc as usize)] {
-            let heap = pg::run(|eb| pg::raw::try_relation_open(u64::from(tbl), i64::from(ACCESS_SHARE_LOCK), eb))?;
+            let heap =
+                sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(tbl, ACCESS_SHARE_LOCK))?;
             let Some(heap_r) = heap.cast::<HostRel>().as_ref() else {
                 continue;
             };
@@ -177,7 +178,11 @@ pub(super) fn trk_open_heap_briefly(
     close_lock: c_int,
     what: &'static CStr,
 ) -> Result<OpenTableGuard, SiftError> {
-    let c = unsafe { pg::col_open_heap_briefly(index.as_ptr().cast(), i64::from(open_lock), what.as_ptr().cast())? };
+    let c = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_col::track::host::sift_col_open_heap_briefly(index.as_ptr(), open_lock, what.as_ptr())
+        })?
+    };
     let ptr = NonNull::new(ptr::with_exposed_provenance_mut::<HostRel>(c as usize))
         .ok_or_else(|| SiftError::invariant("null brief heap"))?;
     Ok(OpenTableGuard(ptr, close_lock))
@@ -302,9 +307,7 @@ pub(super) fn dv_dir_read(
         })?;
         let mut guard =
             TrackDirSnap { snap: snap.cast(), partial: (*snap.cast::<CSiftDirSnapshot>()).partial, segs: Vec::new() };
-        let mut nsegs = 0;
-        let raw_segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
-        let slice = opt_slice(raw_segs, nsegs.max(0) as usize);
+        let slice = crate::store::ops::column_entries(&*snap.cast());
         guard.segs.reserve(slice.len());
         for e in slice {
             guard.segs.push(TrackSegInfoC::from_entry(e));
@@ -314,7 +317,7 @@ pub(super) fn dv_dir_read(
 }
 
 pub(super) fn dv_append_many(index: &HostRel, log: &HostF1Log, ents: &[SiftTombC]) -> Result<(), SiftError> {
-    unsafe { pg::tomb_append_many(index.as_ptr().cast(), log.as_ptr(), ents.as_ptr().cast(), ents.len() as i64) }
+    unsafe { pg::tomb_append_many(index, log, ents) }
 }
 
 pub(super) fn dv_lock_tomb(index: &HostRel) -> Result<TombLockGuard<'_>, SiftError> {
@@ -330,7 +333,10 @@ pub(super) fn dv_stamp_format(index: &HostRel, log: &HostF1Log, fmt: u8) -> Resu
         let cur_dir = *dir_slot.cast::<*const c_void>();
         let e = sift_cpg_tomb_find_seg(cur_dir.cast());
         if !e.is_null() && (*e).format < fmt {
-            pg::run(|eb| pg::raw::tomb_set_format(index.as_ptr().cast(), u64::from(fmt), eb))?;
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::tomb::page_access::sift_tomb_set_format(index, fmt);
+                sift_pg_base::pg::externs::CacheInvalidateRelcache(index.as_ptr());
+            })?;
         }
         Ok(())
     }
@@ -341,14 +347,13 @@ pub(super) fn dv_addr_idx_make(keys: &[u64], mcxt: McxtRef<'_>) -> Result<*mut c
 }
 
 pub(super) fn dv_mem_begin(mcxt: McxtRef<'_>) -> Result<SiftMemTrackerC, SiftError> {
-    host_out(SiftMemTrackerC::default(), |o, eb| unsafe {
-        let budget = sift_cpg_mem_budget(0, 1, 1);
-        sift_r3_mem_init_sub(o, c"col_dead_keys".as_ptr(), sift_pg_base::pg::context(mcxt.as_ptr()), budget, eb)
-    })
+    let mut mt = SiftMemTrackerC::default();
+    pg_mem_init_sub(&mut mt, c"col_dead_keys", mcxt, unsafe { sift_cpg_mem_budget(0, 1, 1) })?;
+    Ok(mt)
 }
 
 pub(super) fn dv_mem_check(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_mem_assert_within(mt)) }
+    pg_mem_assert_within(mt)
 }
 
 pub(super) fn dv_test_phase_wait() -> Result<(), SiftError> {

@@ -10,8 +10,8 @@ use crate::seg::dict_exports::{DictPeekResult, dict_peek_or_look};
 use crate::seg::segment::Segment;
 use crate::seg::{
     BOFF_WIN, DICT_BLOCK, DICT_BLOCK_HEAD, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC, KeptBlock,
-    LOOK_KEEP, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_colz_decompress,
-    sift_r3_keystore_close, sift_r3_keystore_open_epoch, sift_r3_keystore_string, sift_r3_live_corrupt_report,
+    LOOK_KEEP, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_r3_keystore_close,
+    sift_r3_keystore_string,
 };
 use crate::table::col::dict::SiftCDictC;
 use core::ffi::c_int;
@@ -170,7 +170,9 @@ pub(crate) fn live_verify(seg: Segment<'_>) -> Result<(), SiftError> {
     };
     if let Some(m) = msg {
         // SAFETY: `seg` is an open segment, and `m` is NUL-terminated.
-        unsafe { sift_r3_live_corrupt_report(seg, m.as_ptr().cast())? };
+        unsafe {
+            crate::leaf::pg::damage_index(core::ptr::from_ref(seg.record()).cast_mut().cast(), m.as_ptr().cast())?
+        };
     }
     Ok(())
 }
@@ -192,8 +194,15 @@ pub(crate) fn dict_ref_load<'cx>(
     plain_dict(mcxt, col, head[1], |d_off| {
         // SAFETY: the header identifies the keystore epoch and d_off covers all keys and the end offset.
         unsafe {
-            let ks =
-                host_out(ptr::null_mut(), |output, err| sift_r3_keystore_open_epoch(head[3], head[4], output, err))?;
+            let ks = host_out(ptr::null_mut(), |output, err| {
+                crate::ks::run::sift_rs_ks_open_epoch(
+                    head[3],
+                    crate::abi::consts::ACCESS_SHARE_LOCK,
+                    u64::from(head[4]),
+                    output,
+                    err,
+                )
+            })?;
             let mut all: Vec<u8> = Vec::new();
             let read_res = (|| -> Result<(), SiftError> {
                 for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
@@ -257,19 +266,19 @@ pub(crate) fn look_load_impl(l: &mut DictLookC<'_>, b: u32) -> Result<(), SiftEr
     match alg {
         0 if stored.len() == rawlen => raw.copy_from_slice(stored),
         SIFT_CC_ALG_ZSTD | SIFT_CC_ALG_LZ4 => {
-            // SAFETY: the input and output slices are disjoint and bounded by the block header.
-            let ok = host_out(false, |output, err| unsafe {
+            use crate::col::compress::{sift_colz_available, sift_colz_decompress};
+            if !sift_colz_available(c_int::from(alg)) {
+                return Err(SiftError::unsupported(format!("codec {alg} unavailable for dictionary block"), ""));
+            }
+            let ok = unsafe {
                 sift_colz_decompress(
-                    alg,
-                    c"dictionary block".as_ptr(),
-                    stored.as_ptr(),
+                    c_int::from(alg),
+                    stored.as_ptr().cast(),
                     stored.len(),
-                    raw.as_mut_ptr(),
-                    rawlen,
-                    output,
-                    err,
+                    raw.as_mut_ptr().cast(),
+                    raw.len(),
                 )
-            })?;
+            };
             if !ok {
                 return Err(malformed());
             }

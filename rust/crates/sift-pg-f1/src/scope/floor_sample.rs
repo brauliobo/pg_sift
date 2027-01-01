@@ -10,9 +10,9 @@ use crate::scope::fill::{
     sift_scope_fill_stamps, sift_scope_stamp_older,
 };
 use crate::scope::fill_expand::expand_scope_count;
-use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::{TableRows, guard};
@@ -27,8 +27,7 @@ unsafe extern "C" {
     static sift_test_scope_sample_blocks: c_int;
 }
 use crate::conn::pg::dispatch::{
-    ScopeMembers, scope_attribute, sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get,
-    sift_r3_meta_floor_put, sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
+    ScopeMembers, scope_attribute, sift_r3_meta_floor_get, sift_r3_meta_floor_put, sift_r3_scope_carry_info,
     sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse,
 };
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
@@ -67,9 +66,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
     mine: *const SiftScopeStampsC,
 ) {
     unsafe {
-        let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs_raw(dir.cast(), &mut nsegs);
-        let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
+        let segs = (*dir.cast::<crate::store::types::CSiftF1DirHeader>()).entries();
         let entities = has_entities(segs);
         let mr = &*mine;
         for s in 0..(mr.n as usize) {
@@ -94,33 +91,19 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
         }
     })
 }
-pub unsafe fn sift_rs_scope_floor_lower(
-    index: Option<&HostRel>,
-    mine: *const SiftScopeStampsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (dir, meta) = sift_r3_dir_read_full(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()))?;
-            let mut nsegs: c_int = 0;
-            let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-            let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
-            let entities = has_entities(segs);
-            let (mr, mut change) = (&*mine, false);
-            for s in 0..(mr.n as usize) {
-                change |= lowered(meta, entities, mr, s).1;
-            }
-            crate::execution_kernels::sift_dir_free(dir.cast());
-            if change {
-                crate::leaf::pg::lower_directory(
-                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                    mine.cast(),
-                )?;
-            }
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+pub(crate) fn sift_rs_scope_floor_lower(index: &HostRel, mine: &SiftScopeStampsC) -> Result<(), SiftError> {
+    let dir = crate::store::ops::Directory::read(index)?;
+    let meta = dir.header().meta.as_ptr().cast();
+    let entities = has_entities(dir.columns());
+    let mut change = false;
+    for s in 0..mine.n as usize {
+        change |= unsafe { lowered(meta, entities, mine, s) }.1;
     }
+    drop(dir);
+    if change {
+        unsafe { crate::leaf::pg::lower_directory(index.as_ptr(), core::ptr::from_ref(mine).cast())? };
+    }
+    Ok(())
 }
 pub unsafe fn sift_scope_floor_raise(
     meta: *mut c_void,
@@ -130,9 +113,7 @@ pub unsafe fn sift_scope_floor_raise(
     nents: c_int,
 ) {
     unsafe {
-        let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
-        let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
+        let segs = (*dir.cast::<crate::store::types::CSiftF1DirHeader>()).entries();
         let ent_sl = if nents <= 0 { &[][..] } else { crate::guard::opt_slice(ents, nents.max(0) as usize) };
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
@@ -173,12 +154,10 @@ pub(crate) fn with_switched_mcxt<T>(
 pub unsafe fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         with_switched_mcxt(c"sift_col scope floor", |cx| {
-            let (dir, _) = sift_r3_dir_read_full(index.as_ptr())?;
+            let dir = crate::store::ops::Directory::read(index)?;
             let mut fs = SiftScopeStampsC::default();
             fs.n = sift_r3_scope_carry_info(index, fs.nj.as_mut_ptr())?;
-            let mut nsegs: c_int = 0;
-            let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-            let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
+            let segs = dir.columns();
             if !has_entities(segs) {
                 let f = sift_rs_scope_fill_begin(Some(index), sift_pg_base::pg::context(cx), 0)?;
                 sift_scope_fill_stamps(ScopeFillState::borrow(&*f), &mut fs);
@@ -189,7 +168,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), Sif
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let seg = cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(cx))?;
+                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(cx))?;
                 let sr = &*seg;
                 for s in 0..(fs.n as usize) {
                     for j in 0..(fs.nj[s] as usize) {
@@ -244,13 +223,15 @@ pub unsafe fn sift_rs_scope_precheck(heap: Option<&HostRel>, index: Option<&Host
                 for s in 0..(nscopes as usize) {
                     let attribute = scope_attribute(index, heap, s as c_int)?;
                     let mut prng = [0u64; 2];
-                    sift_r3_pg_prng_seed(prng.as_mut_ptr(), SCOPE_SAMPLE_SEED);
+                    crate::leaf::pg::pg_prng_seed(prng.as_mut_ptr().cast(), SCOPE_SAMPLE_SEED);
                     let mut runs = [(0u32, 0u32); SCOPE_SAMPLE_RUNS];
                     let (mut n, mut rows_sum, mut entries_sum) = (0usize, 0.0f64, 0.0f64);
                     for _ in 0..SCOPE_SAMPLE_RUNS {
-                        let start =
-                            sift_r3_pg_prng_range(prng.as_mut_ptr(), 0, u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS))
-                                as u32;
+                        let start = crate::leaf::pg::pg_prng_uint64_range(
+                            &mut prng,
+                            0,
+                            u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
+                        ) as u32;
                         let blocks = start..start + SCOPE_SAMPLE_RUN_BLOCKS;
                         members.read(table, blocks, attribute, |type_id, datum| {
                             let mut member = 0;

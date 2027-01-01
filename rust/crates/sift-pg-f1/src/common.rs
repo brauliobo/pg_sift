@@ -266,29 +266,31 @@ pub use sift_abi::align::align8_u64;
 
 pub use sift_abi::xid::{xid_is_normal, xid_precedes, xid_precedes_or_equals};
 
-/// RAII guard for a pinned and locked PostgreSQL buffer.
-/// Calls `UnlockReleaseBuffer` on drop unless released via `into_raw`.
+/// Releases the pin and any content lock still held at drop.
 #[cfg(feature = "host-pg")]
-pub(crate) struct LockedBuf {
-    pub buf: i32,
-    pub page: *mut u8,
+#[derive(Debug)]
+pub struct LockedBuf {
+    pub(crate) buf: i32,
+    pub(crate) page: *mut u8,
+    pub(crate) locked: bool,
 }
 
 #[cfg(feature = "host-pg")]
 impl LockedBuf {
     #[inline]
-    pub const fn new(buf: i32, page: *mut u8) -> Self {
-        Self { buf, page }
+    pub(crate) const fn new(buf: i32, page: *mut u8) -> Self {
+        Self { buf, page, locked: true }
     }
 
     #[inline]
-    pub const fn invalid() -> Self {
-        Self { buf: sift_abi::pg::INVALID_BUFFER, page: ptr::null_mut() }
+    pub(crate) const fn invalid() -> Self {
+        Self::new(sift_abi::pg::INVALID_BUFFER, ptr::null_mut())
     }
 
     /// The page of the locked buffer.
     #[inline]
-    pub fn bytes(&self) -> &sift_abi::bytes::PageBytes {
+    pub(crate) fn bytes(&self) -> &sift_abi::bytes::PageBytes {
+        assert!(self.locked);
         // SAFETY: the guard holds the pin and the content lock of a buffer, which maps one page.
         unsafe { &*crate::store::host::buf_page_info(self.buf).page.cast() }
     }
@@ -306,7 +308,11 @@ impl Drop for LockedBuf {
     #[inline]
     fn drop(&mut self) {
         if self.buf != sift_abi::pg::INVALID_BUFFER {
-            unsafe { crate::pg::buf::unlock_release_buffer(self.buf) };
+            if self.locked {
+                unsafe { crate::pg::buf::unlock_release_buffer(self.buf) };
+            } else {
+                unsafe { sift_pg_sys::pg::ReleaseBuffer(self.buf) };
+            }
         }
     }
 }

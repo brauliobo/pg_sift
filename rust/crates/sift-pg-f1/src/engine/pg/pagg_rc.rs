@@ -17,7 +17,7 @@ use crate::engine::{
 use crate::host::sift_col_key_numeric;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{cstr_of, list_len, list_pair, palloc_cur, pg_error};
+use crate::root::pg_callbacks::{cstr_of, list_pair, palloc_cur, pg_error};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::ktab::sift_ktab_spec;
 use core::ffi::CStr;
@@ -196,7 +196,7 @@ fn rc_offer_impl(c: &mut RangeCount, reader: &UnitReader<'_>) -> Result<bool, Si
         c.segs.len() - 1
     };
     let sc = &c.segs[idx];
-    let rbm = unsafe { pg::bms_is_member(u.sb as i32, sc.read.cast()) };
+    let rbm = unsafe { sift_pg_base::pg::externs::bms_is_member(u.sb as i32, sc.read.cast()) };
     if !sc.counted || rbm {
         return next_call(c);
     }
@@ -229,21 +229,21 @@ unsafe fn rc_bind(
     clause: PgRef<'_, Node>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let rni = pg::inspect_node(clause.as_ptr().cast()).unwrap_or_default();
-        if rni.0 != TAG_OPER_EXPR || list_len(rni.3.cast()) != 2 {
+        let rni = pg::inspect_node(Some(clause)).unwrap_or_default();
+        if rni.0 != TAG_OPER_EXPR || rni.args().len() != 2 {
             return Ok(false);
         }
         let opno = rni.1;
-        let (a0, a1) = list_pair(rni.3.cast());
-        let rki = pg::inspect_node(a1.cast()).unwrap_or_default();
+        let (a0, a1) = list_pair(rni.args().as_ptr().cast());
+        let rki = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())).unwrap_or_default();
         if rki.0 != TAG_CONST || rki.4 {
             return Ok(false);
         }
         let mut vn = a0;
-        let mut rvi = pg::inspect_node(vn.cast()).unwrap_or_default();
+        let mut rvi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(vn.cast())).unwrap_or_default();
         if rvi.0 == TAG_RELABEL {
-            vn = rvi.3.cast();
-            rvi = pg::inspect_node(vn.cast()).unwrap_or_default();
+            vn = rvi.3.map_or(core::ptr::null_mut(), |n| n.as_ptr()).cast();
+            rvi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(vn.cast())).unwrap_or_default();
         }
         if rvi.0 != TAG_VAR || rvi.7 != 1 || rvi.9 != 0 || rvi.8 <= 0 {
             return Ok(false);

@@ -154,11 +154,9 @@ pub(super) fn any_array(queries: PlanList<'_>) -> Result<bool, SiftError> {
 }
 pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
     let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(oid as u32, LockMode::ACCESS_SHARE)?;
-    // SAFETY: `idx` is open for the duration of the call.
-    pg_try(|| unsafe {
-        let (mut nd, mut dl, mut sb) = (0u64, 0u64, 0u64);
-        let ok = crate::bm25::sift_dir_corpus_stats(idx.as_ptr(), &mut nd, &mut dl, &mut sb);
-        CorpusStats { docs: nd, length: dl, bytes: sb, valid: ok }
+    crate::bm25::sift_dir_corpus_stats(&idx).map(|stats| {
+        let (docs, length, bytes) = stats.unwrap_or_default();
+        CorpusStats { docs, length, bytes, valid: stats.is_some() }
     })
 }
 pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {

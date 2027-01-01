@@ -19,7 +19,6 @@ use crate::core::batch_copy::{sift_cbatch_kinds_exact, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{RowBatch, RowBuf};
 use crate::leaf::helpers::create_context;
-use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::am::sift_col_format_minor;
@@ -159,7 +158,7 @@ pub(crate) fn scope_refuse(
     };
     let per_row = (entries as f64) / (rows as f64);
     let est_s = if estimated { ", from a sample" } else { "" };
-    use crate::store::host::{PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, raise_ereport};
+    use crate::store::host::{PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, try_raise_ereport};
     let msg = format!(
         "scope \"{what}\": {about}{eb1} entries for {about}{eb2} rows ({per_row:.2} per row{est_s}) is over the limit of {limit} entries a row{growth}"
     );
@@ -168,7 +167,7 @@ pub(crate) fn scope_refuse(
         "from a table of them (docs/INDEX-RECIPES.md). max_multiplicity(n) in the scope option raises ",
         "the limit, as SET sift.scope_max_multiplicity does for the next declaration."
     );
-    host_result!(raise_ereport(PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, &msg, None, Some(hint)))
+    try_raise_ereport(PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, &msg, None, Some(hint))
 }
 pub(crate) fn scope_report_msg(
     ws: &str,
@@ -250,7 +249,9 @@ pub(super) unsafe fn rebuild_buffers(
                         b1,
                         &mut w,
                     )?;
-                    let fl = pg::conn_fill_begin(index.as_ptr(), run, br)?;
+                    let fl = sift_pg_base::pg::pg_try_call(|| {
+                        crate::conn::pg::fill::sift_conn_fill_begin(index, sift_pg_base::pg::context(run), br)
+                    })?;
                     if !fl.is_null() {
                         sift_rs_colw_set_fill(w, fl.cast())?;
                     }
@@ -270,7 +271,7 @@ pub(super) unsafe fn rebuild_buffers(
                     let mut dst = SiftSegEntry::default();
                     sift_rs_colw_finish(w, &mut dst)?;
                     dst.flags |= be.flags & SIFT_SEG_ROOTS;
-                    pg::conn_fill_end(fl)?;
+                    sift_pg_base::pg::pg_try_call(|| crate::conn::pg::fill::sift_conn_fill_end(fl))?;
                     if cr.track {
                         let mut wait = crate::store::eng::CSiftXWait { top: xw.top, n: xw.n, xid: xw.xid };
                         crate::maint::merge::exec::seg_set_xstamp(

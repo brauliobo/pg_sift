@@ -79,15 +79,19 @@ pub(crate) unsafe fn wbuf_key_leaf_pg(index: &sift_abi::HostRel) -> c_int {
 }
 #[inline]
 pub(crate) unsafe fn rel_tablespace(index: &HostRel) -> u32 {
-    unsafe { pg::reltablespace(index.as_ptr()) as u32 }
+    unsafe {
+        sift_pg_base::sys::pg_pg_class_tablespace(sift_pg_base::sys::pg_relation_class(index.as_ptr().cast())) as u32
+    }
 }
 #[inline]
 pub(crate) unsafe fn rel_needs_wal(index: &sift_abi::HostRel) -> bool {
-    unsafe { pg::relation_needs_wal(index.as_ptr()) != 0 }
+    unsafe {
+        sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(index.as_ptr().cast())) == b'p'
+    }
 }
 #[inline]
 pub(crate) unsafe fn rel_uses_local_bufs(index: &sift_abi::HostRel) -> bool {
-    unsafe { pg::relation_uses_local_buffers(index.as_ptr()) != 0 }
+    unsafe { pg::relation_uses_local_buffers(index) }
 }
 pub(crate) unsafe fn rel_schema_and_hint<'a>(
     index: &'a HostRel,
@@ -180,8 +184,19 @@ pub(crate) unsafe fn lane_lock_tail_try(
     seg_gen: u64,
     tails: &[u32; crate::wbuf::SIFT_LANES],
 ) -> Result<(c_int, c_int), SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::lane_lock_tail(index.as_ptr().cast(), seg_gen, tails.as_ptr(), err) })?;
-    Ok((c.1 as c_int, c.0 as i64 as c_int))
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut lane = 0;
+            let buf = crate::lane::write::sift_lane_lock_tail(
+                index.as_ptr(),
+                seg_gen,
+                tails.as_ptr(),
+                sift_pg_base::abi::consts::SIFT_LANES as i32,
+                &mut lane,
+            );
+            (lane, buf)
+        })
+    }
 }
 pub(crate) fn wbuf_write_row_impl(
     index: &HostRel,

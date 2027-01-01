@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             let nsb = (*seg).nsb;
             out_ev.units += u64::from(nsb);
             for u in 0..nsb {
-                let z = leaf_zone(Segment::from_raw(seg), cut_leaf, u)?;
+                let z = leaf_zone(Segment::from_ref(&*seg), cut_leaf, u)?;
                 if z.nvals != 0 {
                     sp.push(KeySpanC { lo: z.min, hi: z.max });
                     out_ev.sum += (z.max as f64) - (z.min as f64) + 1.0;
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
                 rsr.win.unit_base = rsr.win.unit_base.min(imm.sb_lo);
             }
             if tk {
-                let lrows = live_rows(Segment::from_raw(segs[i]))?;
+                let lrows = live_rows(Segment::from_ref(&*segs[i]))?;
                 let live = if imm.ndocs > 0 { (imm.bytes as f64) * (lrows as f64) / (imm.ndocs as f64) } else { 0.0 };
                 let (lo_f, hi_f) = (klo as f64, (khi as f64) + 1.0);
                 if !ov || lo_f >= hi_f {
@@ -365,45 +365,36 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
             return Ok(());
         }
         let mut dead = false;
-        with_open_seg(
-            {
-                let _h: *const sift_abi::HostRel = index;
-                _h.as_ref()
-            },
-            ent,
-            sift_pg_base::pg::context(mcxt),
-            |seg| {
-                let live = live_rows(seg)?;
-                dead = if dead_rewrite_pct != 0 {
-                    live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
-                } else if live.saturating_mul(2) <= ent.ndocs {
-                    true
-                } else {
-                    let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
-                    let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-                    let mut scan = 0u64;
-                    for (u, sb) in opt_slice(seg.sbdir, seg.nsb as usize).iter().enumerate() {
-                        let u = u as u32;
-                        if !cseg_dirty_any(seg, u, 1)? {
-                            continue;
-                        }
-                        cseg_live(seg, u, &mut bits)?;
-                        let nw = (sb.nrows as usize).div_ceil(64);
-                        let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
-                        let d = sb.nrows.saturating_sub(live_u);
-                        if !net_has(seg, u, d)? {
-                            scan +=
-                                (u64::from(d) * SIFT_COL_DEAD_ROW).min(u64::from(sb.nrows) * SIFT_COL_DEAD_SCAN_ROW);
-                        }
+        with_open_seg(&*index, ent, sift_pg_base::pg::context(mcxt), |seg| {
+            let live = live_rows(seg)?;
+            dead = if dead_rewrite_pct != 0 {
+                live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
+            } else if live.saturating_mul(2) <= ent.ndocs {
+                true
+            } else {
+                let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
+                let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+                let mut scan = 0u64;
+                for (u, sb) in opt_slice(seg.sbdir, seg.nsb as usize).iter().enumerate() {
+                    let u = u as u32;
+                    if !cseg_dirty_any(seg, u, 1)? {
+                        continue;
                     }
-                    scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
-                };
-                if !dead {
-                    dead = stale_ovf(seg)?;
+                    cseg_live(seg, u, &mut bits)?;
+                    let nw = (sb.nrows as usize).div_ceil(64);
+                    let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
+                    let d = sb.nrows.saturating_sub(live_u);
+                    if !net_has(seg, u, d)? {
+                        scan += (u64::from(d) * SIFT_COL_DEAD_ROW).min(u64::from(sb.nrows) * SIFT_COL_DEAD_SCAN_ROW);
+                    }
                 }
-                Ok(())
-            },
-        )?;
+                scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
+            };
+            if !dead {
+                dead = stale_ovf(seg)?;
+            }
+            Ok(())
+        })?;
         *out_dead = dead;
         Ok(())
     }
@@ -461,7 +452,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             let d = if stale_i {
                 nsb
             } else if (imm.flags & SIFT_SEG_DIRTY) != 0 {
-                net_uncovered(Segment::from_raw(seg))?
+                net_uncovered(Segment::from_ref(&*seg))?
             } else {
                 0
             };

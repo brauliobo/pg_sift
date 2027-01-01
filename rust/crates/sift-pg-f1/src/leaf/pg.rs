@@ -23,7 +23,7 @@ use sift_abi::{
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftKeyMap, CSiftVis};
 use sift_pg_sys::pg::{
-    ArrayType, BitmapHeapPath, BufferAccessStrategyData, ErrorContextCallback, Expr, FmgrInfo, FromExpr, HeapTupleData,
+    ArrayType, BitmapHeapPath, BufferAccessStrategyData, ErrorContextCallback, Expr, FmgrInfo, HeapTupleData,
     IndexBuildResult, IndexBulkDeleteResult, IndexFetchTableData, IndexPath, IndexTupleData, IndexVacuumInfo, Path,
     RestrictInfo, ScanKeyData, TableScanDescData, Tuplesortstate,
 };
@@ -51,8 +51,6 @@ macro_rules! leaves {
         $( $(#[$attr])* leaves!(@$kind $name($($arg: $ty),*) -> ($($out: $ret),*));)*
         pub(crate) mod raw {
         use super::*;
-        pub(crate) use super::super::pg_direct::raw_direct::*;
-        pub(crate) use super::super::pg_direct::raw_direct::{index_get_relation, recycle, register_snapshot};
         $(
         $(#[$attr])*
         #[inline]
@@ -98,21 +96,6 @@ pub(crate) type IndexInfo = (
 );
 pub(crate) type RelationInfo =
     (*mut PgList, *mut PgList, *mut PgList, *mut PgList, *mut PgBitmapset, *mut PgBitmapset, u32, i32, f64, f64, f64);
-pub(crate) type PlannerInfo = (
-    *mut HostPlannerInfo,
-    *mut HostRelOptInfo,
-    *mut PgList,
-    *mut FromExpr,
-    *mut sift_abi::PgNode,
-    *mut sift_abi::PgNode,
-    *mut PgList,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-);
-pub(crate) type NodeInfo = (i32, u32, u32, *mut c_void, bool, bool, u64, i32, i32, i32);
 pub(crate) type AttributeInfo = (u64, i64, i64, bool, *mut c_void, u64, i64, i64);
 pub(crate) type MaintenanceSettings = (u64, u64, u64, u64, i64, i64, i64, i64, bool, bool);
 leaves! {
@@ -126,9 +109,7 @@ leaves! {
     result cbatch_add_from = sift_pg_f1_cbatch_add_from(dst: *mut SiftColBatch, src: *const SiftColBatch, value: u64) -> ();
     result col_rel = sift_pg_f1_col_rel(ptr: *mut HostRel, cut_out: *mut c_void) -> (out_result: u64);
     result memory_context_switch_to = sift_pg_f1_memory_context_switch_to(cx: *mut HostMemCtx, si: *mut CStringInfoData) -> ();
-    status mem_init_sub = sift_pg_f1_mem_init_sub(ptr: *mut HostMemTracker, name: *const c_char, cx: *mut HostMemCtx, budget: u64) -> ();
     result mem_rebase = sift_pg_f1_mem_rebase(ptr: *mut HostMemTracker) -> ();
-    status mem_assert_within = sift_pg_f1_mem_assert_within(ptr: *mut HostMemTracker) -> ();
     result sw_begin = sift_pg_f1_sw_begin(wt: *mut HostWriteTarget, seg_gen: u64) -> (out_result: *mut SiftStreamWriter);
     status sw_write_file = sift_pg_f1_sw_write_file(sw: *mut SiftStreamWriter, file: *mut HostBufFile, len: u64) -> ();
     status live_write = sift_pg_f1_live_write(wt: *mut HostWriteTarget, seg_gen: u64, nsb_span: u64, rows: u64) -> (out_result: u64, out_nsb_span: u64);
@@ -174,7 +155,7 @@ leaves! {
     result make_string_info = sift_pg_f1_make_string_info() -> (out_result: *mut CStringInfoData);
     result unit_cache_create = sift_pg_f1_unit_cache_create() -> (out_result: *mut HostMemCtx);
     result dead_cache_create = sift_pg_f1_dead_cache_create() -> (out_result: *mut HostMemCtx);
-    result dead_entry_create = sift_pg_f1_dead_entry_create(parent: *mut HostMemCtx, value: u64) -> (out_result: u64, out_ptr: *mut c_void);
+
     result cseg_dict_cached = sift_pg_f1_cseg_dict_cached(seg: *mut SiftColSegment, col: i64) -> (out_result: *mut SiftCDict);
     result relation_get = sift_pg_f1_relation_get(hrel: u64, hatt: i64) -> (out_result: u64, out_ptr: *mut HostRel, out_flag: bool, out_num: i64, out_flag2: bool, out_value: u64);
     result read_buffer = sift_pg_f1_read_buffer(ptr: *mut HostRel, value: u64, blk: u64, att: i64, wide: bool, two: bool) -> (out_result: u64, out_num: i64);

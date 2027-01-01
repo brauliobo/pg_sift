@@ -66,9 +66,8 @@ pub(crate) fn seg_read_header_used_rs(
     entry: &CSiftSegEntry,
 ) -> Result<(u32, *mut u8), SiftError> {
     unsafe {
-        let (buf, page) =
+        let guard =
             try_read_checked_buf(index, entry.header_blk, PG_BUF_SHARE, SIFT_PT_SEGHEADER as u32, entry.generation)?;
-        let guard = LockedBuf::new(buf, page);
         let used = buf_page_info(guard.buf).used;
         let h = guard.page.add(SIFT_PAGE_DATA_OFFSET);
         if SegHeaderPage::parse(opt_slice(h, used as usize)).is_none() {
@@ -111,12 +110,12 @@ fn live_ensure_buf(l: &LivePages<'_>, b: u64, slot: &mut i32, lock_share: bool) 
             }
             *slot = INVALID_BUFFER;
         }
-        let (nb, _) = if lock_share {
+        let nb = if lock_share {
             try_read_checked_buf(l.index, blk, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?
         } else {
             try_read_buf(l.index, blk, 0, 0)?
         };
-        *slot = nb;
+        *slot = nb.into_raw().0;
     }
     Ok(blk)
 }
@@ -238,7 +237,7 @@ impl LiveEdit {
         };
         for &pno in &pg[..n] {
             let (buf, _) = match try_read_checked_buf(l.index, l.first + pno, PG_BUF_EXCL, SIFT_PT_LIVE, l.generation) {
-                Ok(v) => v,
+                Ok(v) => v.into_raw(),
                 Err(e) => {
                     abort_all(&mut x);
                     return Err(e);
@@ -360,9 +359,8 @@ pub(crate) fn live_written_bytes_rs(l: &LivePages<'_>) -> Result<u64, SiftError>
     if l.npages == 0 {
         return Ok(0);
     }
-    let (buf, _) = try_read_checked_buf(l.index, l.first + l.npages - 1, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?;
-    let used = buf_page_info(buf).used;
-    unsafe { UnlockReleaseBuffer(buf) };
+    let page = try_read_checked_buf(l.index, l.first + l.npages - 1, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?;
+    let used = buf_page_info(page.buf).used;
     Ok(payload_bytes(l.npages - 1) + u64::from(used))
 }
 pub(crate) fn live2_changed_pages_rs(

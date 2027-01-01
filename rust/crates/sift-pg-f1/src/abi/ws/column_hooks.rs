@@ -1,10 +1,10 @@
 use super::*;
 pub(crate) use crate::core::wide::sift_col_numimg_to_text;
-pub(crate) use crate::pagg::unit::sift_rs_col_unit_except;
 pub use crate::pagg::unit::{
-    col_unit_src_presence, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_hll,
-    sift_rs_col_unit_keeps_except, sift_rs_col_unit_rollup,
+    col_unit_src_presence, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_keeps_except,
+    sift_rs_col_unit_rollup,
 };
+pub(crate) use crate::pagg::unit::{sift_rs_col_unit_except, sift_rs_col_unit_hll};
 pub(crate) use crate::scan::filter::sift_rs_col_filter_tids;
 pub(crate) use crate::scan::point_scope::sift_rs_col_point_narrow;
 pub(crate) use crate::scan::read::ops::{
@@ -57,10 +57,10 @@ pub unsafe fn cseg_zone_try(
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
-            *z = crate::seg::zone_prune::leaf_zone(crate::seg::segment::Segment::from_raw(seg), col, u)?;
+            *z = crate::seg::zone_prune::leaf_zone(crate::seg::segment::Segment::from_ref(&*seg), col, u)?;
             Ok(())
         });
-        crate::seg::hooks::seg_direct_status(seg, st)
+        crate::seg::hooks::seg_direct_status(&*seg, st)
     }
 }
 /// The sorted run of leaf `col` in unit `u`, and where it is in the stream.
@@ -70,7 +70,7 @@ pub(crate) unsafe fn cseg_run_try(
     col: c_int,
     u: u32,
 ) -> Result<Option<(SiftCRunC, u64)>, sift_host::SiftError> {
-    seg_checked(unsafe { Segment::from_raw(seg) }, |seg| unit_run(seg, col, u))
+    seg_checked(unsafe { Segment::from_ref(&*seg) }, |seg| unit_run(seg, col, u))
 }
 /// Reads the heads of a run to `e`, which has room for all.
 #[inline]
@@ -80,7 +80,7 @@ pub(crate) unsafe fn cseg_run_heads_try(
     run: &SiftCRunC,
     e: &mut [SiftCHeadEntC],
 ) -> Result<(), sift_host::SiftError> {
-    let seg = unsafe { Segment::from_raw(seg) };
+    let seg = unsafe { Segment::from_ref(&*seg) };
     let heads = &mut e[..run_head_count(run)];
     seg_checked(seg, |seg| read_run_heads(seg, at, run, heads))
 }

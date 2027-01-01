@@ -58,7 +58,8 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
     }
     if head_cached() {
         // SAFETY: `seg` is an open segment.
-        let kept: *mut SegGOrdHeadC = unsafe { sift_cseg_gordh_find(seg.as_ptr().cast(), col).cast() };
+        let kept: *mut SegGOrdHeadC =
+            unsafe { sift_cseg_gordh_find(core::ptr::from_ref(seg.record()).cast_mut().cast(), col).cast() };
         if let Some(kr) = unsafe { kept.as_ref() } {
             gr.hdr = kr.hdr;
             gr.gat = kr.gat;
@@ -90,7 +91,7 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
     gr.head = hd;
     if head_cached() {
         // SAFETY: the cache pins the complete head in its own context.
-        unsafe { sift_cseg_gordh_keep(seg.as_ptr().cast(), col, cx, gr.head.cast()) };
+        unsafe { sift_cseg_gordh_keep(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, cx, gr.head.cast()) };
     }
     Ok(Some(g))
 }
@@ -108,7 +109,7 @@ pub(crate) unsafe fn gord_dir_read(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_
             seg.read(gr.at + SIFT_CGORD_HDR, entries)?;
             hd.ents = entries.as_mut_ptr();
             if head_cached() {
-                sift_cseg_gordh_grew(seg.as_ptr().cast(), col, len);
+                sift_cseg_gordh_grew(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, len);
             }
         }
         gr.ents = hd.ents;
@@ -194,18 +195,7 @@ pub(crate) fn gord_perm(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int, r: u32
     seg.read(base + 16 + bit / 8, &mut buf[..nb])?;
     Ok(ckeyed_get(&buf[..nb], (bit & 7) as usize, pbits))
 }
-pub(crate) fn gorder_str(seg: Segment<'_>, col: c_int, r: u32) -> Result<(*const c_char, u32), SiftError> {
-    let Some(g) = gord_leaf(seg, col)? else {
-        return Err(seg_corrupt(format!("The global order of leaf {col} has no strings.")));
-    };
-    leaf_str(seg, &mut g.borrow_mut(), col, r)
-}
-pub(crate) fn leaf_str(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
-    col: c_int,
-    r: u32,
-) -> Result<(*const c_char, u32), SiftError> {
+pub(crate) fn leaf_str<'a>(seg: Segment<'_>, gr: &'a mut GOrdLeafC, col: c_int, r: u32) -> Result<&'a [u8], SiftError> {
     if gr.hdr.strbytes == 0 {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no strings.")));
     }
@@ -225,24 +215,28 @@ pub(crate) fn leaf_str(
         // SAFETY: `seg` is an open segment; `sblk` lives in `seg.mcxt`.
         unsafe {
             if gr.sdict.is_null() {
-                gr.sdict = sift_cseg_dict_peek(seg.as_ptr().cast(), col).cast();
+                gr.sdict = sift_cseg_dict_peek(core::ptr::from_ref(seg.record()).cast_mut().cast(), col).cast();
             }
             if gr.sdict.is_null()
-                && sift_cseg_dict_spent(seg.as_ptr().cast(), col, 0) >= u64::from(gr.nstr) * DICT_PARSE_COST
-                && !sift_cseg_dict_nokeep(seg.as_ptr().cast(), col)
+                && sift_cseg_dict_spent(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, 0)
+                    >= u64::from(gr.nstr) * DICT_PARSE_COST
+                && !sift_cseg_dict_nokeep(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
             {
-                gr.sdict = cseg_dict(seg, col)?;
+                gr.sdict = cseg_dict(seg, col)?.map_or(ptr::null_mut(), core::cell::Cell::as_ptr);
             }
             if !gr.sdict.is_null() {
                 let p = sift_cdict_str(gr.sdict, code, &mut len_out);
-                return Ok((p, len_out));
+                return Ok(sift_pg_base::guard::opt_slice(p.cast(), len_out as usize));
             }
             if gr.sblk.is_null() {
                 gr.sblk = seg.memory().alloc_zeroed_slice::<u8>(SIFT_CGORD_STR_MAX)?.as_mut_ptr();
             }
-            sift_cseg_dict_spent(seg.as_ptr().cast(), col, DICT_ZSTD_COST + DICT_READ_COST);
-            let p = dict_get(seg, col, code, &mut len_out, gr.sblk.cast())?;
-            return Ok((p, len_out));
+            sift_cseg_dict_spent(
+                core::ptr::from_ref(seg.record()).cast_mut().cast(),
+                col,
+                DICT_ZSTD_COST + DICT_READ_COST,
+            );
+            return dict_get(seg, col, code, opt_slice_mut(gr.sblk, SIFT_CGORD_STR_MAX));
         }
     }
     let b = r / SIFT_CGORD_STR_BLK;
@@ -281,7 +275,7 @@ pub(crate) fn leaf_str(
                 "The strings of the global order of leaf {col} have a malformed block {b}."
             )));
         }
-        Ok((str_out, len_out))
+        Ok(sift_pg_base::guard::opt_slice(str_out.cast(), len_out as usize))
     }
 }
 /* ---------- gorder_group.c ---------- */

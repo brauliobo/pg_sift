@@ -15,7 +15,7 @@ macro_rules! seg_try {
                 $($arg: $ty),*
             ) -> Result<(), SiftError> {
                 // SAFETY: caller upholds segment and pointer validity for the delegated op.
-                unsafe { seg_direct_result($seg.as_ptr(), $body) }
+                unsafe { seg_direct_result(&$seg, $body) }
             }
         )*
     };
@@ -34,7 +34,7 @@ seg_try! {
         Ok(())
     };
     cseg_dict_view_lazy_try(seg, col: c_int, d: *mut SiftColDictC, out: &mut bool) => {
-        *out = crate::seg::dict_exports::dict_view_lazy(seg, col, d)?;
+        *out = crate::seg::dict_exports::dict_view_lazy(seg, col, &mut *d)?;
         Ok(())
     };
     cseg_gorder_group_at_try(seg, slot: c_int, gi: u32, group: *mut i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) => {
@@ -104,12 +104,6 @@ seg_try! {
             w,
             &mut *buf.cast::<crate::seg::SiftCGOrdBufC>(),
         );
-    cseg_gorder_str_try(seg, slot: c_int, key: u32, len: &mut u32, out: &mut *const c_char) => {
-        let (p, n) = crate::seg::gorder::sub::gorder_str(seg, slot, key)?;
-        *len = n;
-        *out = p;
-        Ok(())
-    };
     cseg_gorder_strrank_try(seg, slot: c_int, s: *const c_char, len: u32, after: bool, out: &mut u32) => {
         *out = crate::seg::gorder::exports::gorder_strrank(
             seg,
@@ -119,22 +113,7 @@ seg_try! {
         )?;
         Ok(())
     };
-    cseg_live_rows_try(seg, out: &mut u64) => {
-        *out = crate::seg::core_exports::live_rows(seg)?;
-        Ok(())
-    };
-    cseg_unit_dead_try(seg, u: u32, cx: *mut HostMemCtx, dead: &mut *mut u64, ndead: &mut u32, room: &mut u32, out: &mut bool) => {
-        use sift_pg_base::pg::McxtOps;
-        *out = crate::seg::dead::unit_dead(
-            seg,
-            u,
-            sift_pg_base::pg::McxtRef::from_raw(cx),
-            dead,
-            ndead,
-            room,
-        )?;
-        Ok(())
-    };
+
 }
 
 #[inline]

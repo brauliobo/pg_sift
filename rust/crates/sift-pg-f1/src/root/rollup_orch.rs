@@ -12,7 +12,6 @@ use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::pg_callbacks::cstr_of;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::prune::{pre_census, pre_stale};
-use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
 use crate::seg::zone_prune::kinds_exact;
 use crate::table::col::api::SiftColDef;
@@ -50,10 +49,10 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                 if is_done_fn(index, e.seg_gen, opt_hash) {
                     continue;
                 }
-                let seg = cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(cx))?;
-                let handle = Segment::from_raw(seg);
-                let step =
-                    pre_census(handle, spec, format_minor, 0).and_then(|c| pre_stale(handle, spec, format_minor, &c));
+                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(cx))?;
+                let handle = seg;
+                let step = pre_census(handle, &*spec, format_minor, 0)
+                    .and_then(|c| pre_stale(handle, &*spec, format_minor, &c));
                 let r3 = cseg_close_impl(seg);
                 let r4 = host_mcxt_reset(cx);
                 let stale = step?;
@@ -130,71 +129,62 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let step = crate::seg::with_open_seg(
-                    {
-                        let _h: *const sift_abi::HostRel = index.as_ptr();
-                        _h.as_ref()
-                    },
-                    e,
-                    sift_pg_base::pg::context(cx),
-                    |seg| {
-                        let exact_kinds = kinds_exact(seg)?;
-                        let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
-                        let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
-                        let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
-                        let c = pre_census(seg, sp, format_minor, 0)?;
-                        let (cv, nsb, s_ncols) = (c, seg.nsb, seg.schema().ncols());
-                        units += nsb;
-                        if sets_ok {
-                            sets_units += nsb;
-                        }
-                        if pres_ok {
-                            pres_units += nsb;
-                        }
+                let step = crate::seg::with_open_seg(index, e, sift_pg_base::pg::context(cx), |seg| {
+                    let exact_kinds = kinds_exact(seg)?;
+                    let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
+                    let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
+                    let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
+                    let c = pre_census(seg, sp, format_minor, 0)?;
+                    let (cv, nsb, s_ncols) = (c, seg.nsb, seg.schema().ncols());
+                    units += nsb;
+                    if sets_ok {
+                        sets_units += nsb;
+                    }
+                    if pres_ok {
+                        pres_units += nsb;
+                    }
+                    if rows_ok {
+                        rows_units += nsb;
+                    }
+                    for d in 0..(sp.ndims as usize) {
+                        with_dim[d] += cv.dim[d];
+                    }
+                    for r in 0..(sp.nrollups as usize) {
                         if rows_ok {
-                            rows_units += nsb;
+                            with_roll[r] += cv.roll[r];
                         }
-                        for d in 0..(sp.ndims as usize) {
-                            with_dim[d] += cv.dim[d];
+                    }
+                    for l in 0..s_ncols {
+                        if !sp.set[l] && !sp.pres[l] {
+                            continue;
                         }
-                        for r in 0..(sp.nrollups as usize) {
-                            if rows_ok {
-                                with_roll[r] += cv.roll[r];
-                            }
-                        }
-                        for l in 0..s_ncols {
-                            if !sp.set[l] && !sp.pres[l] {
-                                continue;
-                            }
-                            for u in 0..nsb {
-                                let blob = SETS.blob(seg, l as i32, u)?;
-                                let mut s = SiftCSetC::default();
-                                let open =
-                                    !blob.is_empty() && sift_cset_open(blob.as_ptr(), blob.len() as u32, &raw mut s);
-                                if open {
-                                    let sv = s;
-                                    if sv.kind == SIFT_CSET_BLOOM {
-                                        bloom[l] += 1;
-                                    }
-                                    if sp.pres[l]
-                                        && pres_ok
-                                        && !matches!(sv.kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS)
-                                    {
-                                        no_pres[l] += 1;
-                                    }
-                                } else {
-                                    if sp.set[l] && sets_ok {
-                                        no_set[l] += 1;
-                                    }
-                                    if sp.pres[l] && pres_ok {
-                                        no_pres[l] += 1;
-                                    }
+                        for u in 0..nsb {
+                            let blob = SETS.blob(seg, l as i32, u)?;
+                            let mut s = SiftCSetC::default();
+                            let open = !blob.is_empty() && sift_cset_open(blob.as_ptr(), blob.len() as u32, &raw mut s);
+                            if open {
+                                let sv = s;
+                                if sv.kind == SIFT_CSET_BLOOM {
+                                    bloom[l] += 1;
+                                }
+                                if sp.pres[l]
+                                    && pres_ok
+                                    && !matches!(sv.kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS)
+                                {
+                                    no_pres[l] += 1;
+                                }
+                            } else {
+                                if sp.set[l] && sets_ok {
+                                    no_set[l] += 1;
+                                }
+                                if sp.pres[l] && pres_ok {
+                                    no_pres[l] += 1;
                                 }
                             }
                         }
-                        Ok(())
-                    },
-                );
+                    }
+                    Ok(())
+                });
                 let rs = host_mcxt_reset(cx);
                 step?;
                 rs?;

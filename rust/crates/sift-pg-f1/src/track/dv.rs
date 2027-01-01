@@ -4,10 +4,8 @@ use super::row_changes::{
 };
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE};
 use crate::dml::tomb_dv::DeletionSlots;
-use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint_exports::find_live;
-use crate::seg::segment::Segment;
 use crate::table::host_helpers::{host_alloc, host_realloc};
 use crate::track::{SIFT_COL_FORMAT_TOMBDV, SIFT_TOMB_DELETE, SiftTombC};
 use core::ffi::{c_int, c_void};
@@ -70,7 +68,7 @@ fn record_found_unit(f: &mut FoundState<'_>, u: u32, rows: &[u32], at: &[u64]) -
     }
     // SAFETY: `f.mcxt` is live and `rows` has `nrows` elements.
     unsafe {
-        DeletionSlots::borrow(&mut *ptr::from_mut(&mut f.slots).cast(), &mut f.nslots, &mut f.capslots, Some(f.mcxt))
+        DeletionSlots::borrow(&mut f.slots, &mut f.nslots, &mut f.capslots, Some(f.mcxt))
             .encode(f.seg_gen, u, f.xid, f.cid, rows)?;
     }
     let mut k = 0usize;
@@ -188,14 +186,12 @@ impl SiftColDeadRs {
                 SIFT_COL_DEAD_SEGMENTS.fetch_add(1, Ordering::Relaxed);
                 found.seg_gen = s.seg_gen;
                 let (find_res, close_res) = unsafe {
-                    let seg: *mut SiftColSegmentC =
-                        cseg_open_impl(self.index, s.entry_ptr(), sift_pg_base::pg::context(tmp_mcxt.as_ptr()))?;
-                    let fr = find_live(
-                        Segment::from_raw(seg),
-                        keys,
-                        addr_idx.cast::<crate::core::SiftAddrIdxC>().as_ref(),
-                        |u, rows, at| record_found_unit(&mut found, u, rows, at),
-                    );
+                    let seg =
+                        cseg_open_impl(&*self.index, &*s.entry_ptr(), sift_pg_base::pg::context(tmp_mcxt.as_ptr()))?;
+                    let fr =
+                        find_live(seg, keys, addr_idx.cast::<crate::core::SiftAddrIdxC>().as_ref(), |u, rows, at| {
+                            record_found_unit(&mut found, u, rows, at)
+                        });
                     let cr = cseg_close_impl(seg);
                     (fr, cr)
                 };

@@ -1,6 +1,5 @@
 use crate::abi::bm::SiftMemTrackerC;
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
 use crate::core::batch_unit::sift_cbatch_reserve;
@@ -28,9 +27,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_col_merge_eager: bool;
 }
-use crate::leaf::segment_callbacks::{
-    sift_r3_ord_batch_add_from, sift_r3_ord_first_unit, sift_r3_ord_slice_bounds, sift_r3_ord_unit_head,
-};
+use crate::leaf::segment_callbacks::{sift_r3_ord_batch_add_from, sift_r3_ord_first_unit, sift_r3_ord_unit_head};
 struct MergeIn {
     seg: *mut SiftColSegmentC,
     seg_gen: u64,
@@ -55,8 +52,7 @@ pub(super) struct MergeSrc<'c> {
     free_list: Vec<usize>,
     inputs_vec: Vec<MergeIn>,
     ctx: OrderCtxC,
-    freeze: *const c_void,
-    freeze_arg: *mut c_void,
+    freeze: crate::seg::maint::Freeze<'c>,
     scratch: PgMemCtx<'c>,
     sorter: Option<MergeSorter<'c>>,
     presorted: bool,
@@ -111,7 +107,7 @@ impl MergeSrc<'_> {
                             && inp.bounded
                             && prev.is_none()
                         {
-                            let fu = sift_r3_ord_first_unit(&self.ctx, Segment::from_raw(inp.seg), lo)?;
+                            let fu = sift_r3_ord_first_unit(&self.ctx, Segment::from_ref(&*inp.seg), lo)?;
                             inp.next_unit = fu;
                         }
                         let nsb = (*inp.seg).nsb;
@@ -120,19 +116,19 @@ impl MergeSrc<'_> {
                             inp.next_unit += 1;
                             let nr = (*(*inp.seg).sbdir.add(u as usize)).nrows;
                             sift_cbatch_reserve(b.as_mut(), nr);
-                            decode_unit(Segment::from_raw(inp.seg), u, b, None, (self.freeze, self.freeze_arg))?;
+                            decode_unit(Segment::from_ref(&*inp.seg), u, &mut *b, None, self.freeze)?;
                         }
                     } else {
                         let one = sift_cbatch_create(self.cx.as_ptr(), self.ctx.schema);
                         (*b).keyed = true;
                         (*b).unsorted = true;
-                        let live_rows = live_rows(Segment::from_raw(inp.seg))?;
+                        let live_rows = live_rows(Segment::from_ref(&*inp.seg))?;
                         sift_cbatch_reserve(b.as_mut(), live_rows as u32);
                         let nsb = (*inp.seg).nsb;
                         while inp.next_unit < nsb {
                             let u = inp.next_unit;
                             inp.next_unit += 1;
-                            decode_unit(Segment::from_raw(inp.seg), u, one, None, (self.freeze, self.freeze_arg))?;
+                            decode_unit(Segment::from_ref(&*inp.seg), u, &mut *one, None, self.freeze)?;
                             let nr = (*one).nrows;
                             for r in 0..nr {
                                 sift_r3_ord_batch_add_from(&mut *b, &*one, r)?;
@@ -150,7 +146,7 @@ impl MergeSrc<'_> {
                 self.inputs_vec[idx].chunk = Some(cur);
                 self.inputs_vec[idx].pos = 0;
                 if !self.tracker.is_null() {
-                    crate::leaf::segment_callbacks::mem_assert_within(self.tracker)?;
+                    crate::leaf::segment_callbacks::pg_mem_assert_within(&mut *self.tracker)?;
                 }
                 if nr == 0 {
                     self.inputs_vec[idx].done = true;
@@ -231,13 +227,7 @@ impl MergeSrc<'_> {
                     self.inputs_vec[idx].next_unit += 1;
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.scratch.mcxt().as_ptr());
                     let res = (|| -> Result<(), SiftError> {
-                        decode_unit(
-                            Segment::from_raw(self.inputs_vec[idx].seg),
-                            u,
-                            one,
-                            None,
-                            (self.freeze, self.freeze_arg),
-                        )?;
+                        decode_unit(Segment::from_ref(&*self.inputs_vec[idx].seg), u, &mut *one, None, self.freeze)?;
                         let nr = (*one).nrows;
                         let bounded = self.inputs_vec[idx].bounded;
                         for r in 0..nr {
@@ -282,7 +272,7 @@ impl MergeSrc<'_> {
             if let Some(ref lo) = self.lo
                 && self.inputs_vec[idx].bounded
             {
-                let fu = sift_r3_ord_first_unit(&self.ctx, Segment::from_raw(self.inputs_vec[idx].seg), lo)?;
+                let fu = sift_r3_ord_first_unit(&self.ctx, Segment::from_ref(&*self.inputs_vec[idx].seg), lo)?;
                 self.inputs_vec[idx].next_unit = fu;
             }
             if self.inputs_vec[idx].next_unit >= (*self.inputs_vec[idx].seg).nsb {
@@ -292,7 +282,7 @@ impl MergeSrc<'_> {
             let mut head = BoundKeyC::default();
             sift_r3_ord_unit_head(
                 &self.ctx,
-                Segment::from_raw(self.inputs_vec[idx].seg),
+                Segment::from_ref(&*self.inputs_vec[idx].seg),
                 self.inputs_vec[idx].next_unit,
                 &mut head,
             )?;
@@ -382,7 +372,7 @@ impl MergeSrc<'_> {
                     self.chunks[ch].held = false;
                     self.chunk_free(ch);
                 }
-                cseg_dict_release(Segment::from_raw(self.inputs_vec[bidx].seg))?;
+                cseg_dict_release(Segment::from_ref(&*self.inputs_vec[bidx].seg))?;
                 self.inputs_vec[bidx].done = true;
                 self.heap.swap_remove(0);
                 self.restore_top();
@@ -418,8 +408,7 @@ pub(crate) unsafe fn colk_merge_rs(
     ent: *const SiftSegEntry,
     seg: *const *mut SiftColSegmentC,
     n: c_int,
-    freeze: *const c_void,
-    freeze_arg: *mut c_void,
+    freeze: crate::seg::maint::Freeze<'_>,
     schema: *const SiftColSchema,
     leaf: *const c_int,
     nleaf: c_int,
@@ -473,26 +462,27 @@ pub(crate) unsafe fn colk_merge_rs(
             }
         }
         if nslices > 1 {
-            let mut nb = 0u64;
-            let bk: *mut BoundKeyC = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_ord_slice_bounds(&ctx, crate::guard::opt_slice(seg.cast(), n_usize), &mut nb, output, err)
-            })?;
-            if nb == 0 {
+            let mut keys = sift_pg_base::pg::PgVec::new_in(scratch.mcxt());
+            let segments = inputs_vec.iter().map(|input| Segment::from_ref(&*input.seg));
+            sift_pg_base::pg::pg_try_call(|| crate::store::eng::sift_colk_slice_bounds(&ctx, segments, &mut keys))??;
+            if keys.is_empty() {
                 return Ok(0);
             }
+            let bound = |at| {
+                crate::core::order_bound::sift_colk_slice_bound(&keys, at, nslices, SIFT_SLICE_SLACK_PCT)
+                    .map(|(key, _)| *key)
+            };
             if slice > 0 {
-                let p = sift_r3_ord_slice_bound(bk, nb, slice, nslices, SIFT_SLICE_SLACK_PCT);
-                lo = Some(*p);
+                lo = bound(slice);
             }
             if slice < nslices - 1 {
-                let p = sift_r3_ord_slice_bound(bk, nb, slice + 1, nslices, SIFT_SLICE_SLACK_PCT);
-                hi = Some(*p);
+                hi = bound(slice + 1);
             }
         }
         let mut loose = 0u64;
         for i in 0..n_usize {
             if !*stream.add(i) {
-                let lr = live_rows(Segment::from_raw(*seg.add(i)))?;
+                let lr = live_rows(Segment::from_ref(&**seg.add(i)))?;
                 loose += lr;
             }
         }
@@ -526,7 +516,6 @@ pub(crate) unsafe fn colk_merge_rs(
             inputs_vec,
             ctx,
             freeze,
-            freeze_arg,
             scratch,
             sorter,
             presorted,
@@ -549,15 +538,5 @@ use crate::core::order_bound::sift_colk_bound_cmp as sift_r3_ord_bound_cmp;
 #[inline]
 unsafe fn sift_r3_ord_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
     unsafe { crate::core::order_bound::sift_colk_bound_order(a.cast(), b.cast()) }
-}
-#[inline]
-unsafe fn sift_r3_ord_slice_bound(
-    bk: *const BoundKeyC,
-    n: u64,
-    j: c_int,
-    nslices: c_int,
-    slack_pct: u32,
-) -> *const BoundKeyC {
-    unsafe { crate::core::order_bound::sift_colk_slice_bound(bk, n, j, nslices, slack_pct, core::ptr::null_mut()) }
 }
 use crate::core::order_bound::sift_colk_row_bytes as sift_r3_ord_row_bytes;

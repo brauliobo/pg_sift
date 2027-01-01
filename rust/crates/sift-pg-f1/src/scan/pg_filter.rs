@@ -16,7 +16,7 @@ use crate::seg::core_exports::{cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::segment::Segment;
 use crate::seg::sets::unit_run;
 use crate::seg::sets_exports::read_run_rows;
-use crate::seg::unitbuf::sift_cseg_unit_release;
+use crate::seg::unitbuf::unit_give_back;
 use crate::seg::zone_prune::leaf_zone;
 use crate::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow};
 use crate::table::col::gorder::StringInfoDataC;
@@ -141,7 +141,7 @@ impl ScanUnit<'_> {
             if (*(*src.schema).cols_ptr().add(col as usize)).store != SIFT_COLS_INT {
                 return Ok(false);
             }
-            let z = leaf_zone(Segment::from_raw(unit.seg), col, unit.u)?;
+            let z = leaf_zone(Segment::from_ref(&*unit.seg), col, unit.u)?;
             if (z.flags & SIFT_COLZ_INLINE) == 0
                 && z.max > z.min
                 && ((test.hi.min(z.max) as f64) - (test.lo.max(z.min) as f64)) * 4.0 > (z.max as f64) - (z.min as f64)
@@ -151,7 +151,7 @@ impl ScanUnit<'_> {
             if !unit.run.known || unit.run.col != col {
                 unit.run.col = col;
                 unit.run.known = true;
-                let run = unit_run(Segment::from_raw(unit.seg), col, unit.u)?;
+                let run = unit_run(Segment::from_ref(&*unit.seg), col, unit.u)?;
                 unit.run.found = run.is_some();
                 (unit.run.r, unit.run.at) = run.unwrap_or_default();
             }
@@ -165,7 +165,7 @@ impl ScanUnit<'_> {
         if run.kind == SIFT_CRUN_ORD {
             rows.resize(run.nvals as usize * width + 1, 0);
             // SAFETY: the buffer has room for the entries of the run.
-            unsafe { read_run_rows(Segment::from_raw(unit.seg), unit.run.at, run, &mut rows) }?;
+            unsafe { read_run_rows(Segment::from_ref(&*unit.seg), unit.run.at, run, &mut rows) }?;
         }
         let packed =
             (chunk.enc == SIFT_COLENC_CC).then(|| CcChunk::open_rows(chunk.payload, false, chunk.n, &CAbiHost));
@@ -276,7 +276,7 @@ impl ScanUnit<'_> {
             let seg_ref = &*seg;
             let reads = sift_cpg_shared_blks_read();
             if !src.unit_seg.is_null() && src.unit_seg != seg.cast() {
-                sift_cseg_unit_release(src.unit_seg.cast());
+                unit_give_back((*src.unit_seg.cast::<crate::seg::SiftColSegmentC>()).state());
             }
             src.unit_seg = seg.cast();
             cur.seg = seg;
@@ -310,7 +310,7 @@ impl ScanUnit<'_> {
                 {
                     *dst = u8::from(cu_val == ul);
                 }
-                let handle = Segment::from_raw(seg);
+                let handle = Segment::from_ref(&*seg);
                 let planned = cseg_unit_plan(
                     handle,
                     u,

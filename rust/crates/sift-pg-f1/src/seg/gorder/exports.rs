@@ -36,9 +36,10 @@ pub(crate) fn gorder_strrank(seg: Segment<'_>, col: c_int, s: &[u8], after: bool
     let _ = gord_strs(seg, gr, col)?;
     let (collid, hi) = (gr.hdr.collid, gr.nstr);
     Ok(sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| {
-        let (rstr, rlen) = leaf_str(seg, gr, col, mid as u32)?;
-        // SAFETY: `rstr` holds `rlen` bytes and `s` is a valid byte slice.
-        let cmp = unsafe { sift_cgord_str_order(rstr, rlen, s.as_ptr().cast(), s.len() as u32, collid) };
+        let rstr = leaf_str(seg, gr, col, mid as u32)?;
+        let cmp = unsafe {
+            sift_cgord_str_order(rstr.as_ptr().cast(), rstr.len() as u32, s.as_ptr().cast(), s.len() as u32, collid)
+        };
         Ok(if after { cmp <= 0 } else { cmp < 0 })
     })? as u32)
 }

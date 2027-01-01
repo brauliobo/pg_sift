@@ -146,8 +146,6 @@ c_unsafe fn sift_member_hash(typid: u32, d: usize) -> u64;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_unnest_float_int(bits: i32, f: f64, out: *mut i64) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx);
-#[cfg(feature = "host-pg")]
 c_safe fn sift_cache_limit_bytes() -> usize;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cache_register(kind: *const CCacheKind);

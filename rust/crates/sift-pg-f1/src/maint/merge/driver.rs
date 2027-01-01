@@ -122,7 +122,7 @@ fn close_view_segs(v: &RewriteViewC) -> Result<(), SiftError> {
         let n = v.n.max(0) as usize;
         for i in 0..n {
             let seg = *v.seg.add(i);
-            cseg_close_impl(seg)?;
+            cseg_close_impl(crate::seg::segment::Segment::from_ref(&*seg))?;
         }
         Ok(())
     }

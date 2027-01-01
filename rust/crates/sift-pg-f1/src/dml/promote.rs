@@ -121,8 +121,7 @@ impl SealedBuffer<'_> {
         let _cx = out.enter();
         let rel_ptr = self.rel.as_ptr();
         let old = host::lane_extents(rel_ptr, ptr::from_ref(self.entry).cast_mut().cast())?;
-        let mut switch =
-            SiftMaintSwitch::one(&self.entry.generation, written.as_ref().map_or(ptr::null(), ptr::from_ref));
+        let mut switch = SiftMaintSwitch::one(&self.entry.generation, written.as_ref());
         unsafe {
             try_dir_update(
                 self.rel,

@@ -11,7 +11,7 @@ use crate::crt::test::{
     CtResult, TestMaintenance, TestMemory, TestRoot, ct_ereport, ct_err, fc_bool, fc_i32, fc_oid, fc_text, res_row,
     sift_core_test_guc_var, srf_init, srf_per_query_mcxt, srf_put, text_datum,
 };
-use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport};
+use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, try_raise_ereport};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -79,7 +79,6 @@ pub(crate) fn leaked_contexts_exit_cb() {
     }
 }
 pub(crate) fn log_marks_exit_cb() {
-    let mut eb = SiftErrBuf::default();
     let n = sift_rs_memt_mark_count();
     for i in 0..n {
         let mut name: [c_char; 64] = [0; 64];
@@ -99,7 +98,7 @@ pub(crate) fn log_marks_exit_cb() {
         } {
             let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
             let msg = format!("SIFTMEM_SCOPE name={ns} peak={} budget={} checks={}", v[0], v[1], v[3]);
-            let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, &mut eb);
+            let _ = try_raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
         }
     }
 }

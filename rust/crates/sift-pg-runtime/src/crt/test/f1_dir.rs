@@ -31,9 +31,7 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::host::{
         FIRST_DATA_BLKNO, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_ROW_EXCLUSIVE_LOCK, rel_name_string,
     };
-    pub(crate) use crate::f1::store::ops::{
-        CSiftDirChange, freelist_walk_rs, read_full_directory, sift_dir_free, try_dir_update,
-    };
+    pub(crate) use crate::f1::store::ops::{CSiftDirChange, Directory, freelist_walk_rs, try_dir_update};
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::root::range::{
@@ -248,10 +246,13 @@ impl DirPartsSnap {
     }
 }
 pub(crate) fn dir_parts_srf_rs(fcinfo: &HostCallInfo, index: &HostRel) -> CtResult<DirPartsSnap> {
-    let snap = read_full_directory(index)?;
+    let snap = Directory::read(index)?;
     let (mut segs, mut parts) = (ptr::null_mut(), ptr::null_mut());
-    let np = unsafe { sift_dir_parts_read(index.as_ptr(), snap, &mut segs, &mut parts) };
+    let np = unsafe { sift_dir_parts_read(index.as_ptr(), snap.header(), &mut segs, &mut parts) };
     srf_init(fcinfo)?;
+    if np == 0 {
+        segs = ptr::null_mut();
+    }
     Ok(DirPartsSnap { segs, parts, np })
 }
 pub unsafe extern "C" fn sift_test_dir_parts_srf(
@@ -293,9 +294,9 @@ pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
         let op_s = fc_text(fc, 1)?;
         let pos = fc_i32(fc, 2)?;
         let n = fc_i32(fc, 3)?;
-        let cur = read_full_directory(&idx)?;
-        let cur_nsegs = (*cur).nsegs;
-        sift_dir_free(cur);
+        let cur = Directory::read(&idx)?;
+        let cur_nsegs = cur.header().nsegs;
+        drop(cur);
         let op_code = match op_s.as_str() {
             "ins" => Some(0u8),
             "del" => Some(1),
@@ -344,25 +345,23 @@ pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
     }
 }
 pub(super) fn run_dir_list(fc: &HostCallInfo) -> CtResult<()> {
-    unsafe {
-        let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        srf_init(fc)?;
-        let snap = read_full_directory(&idx)?;
-        let segs = (*snap).segs_slice();
-        for (i, s) in segs.iter().enumerate() {
-            let v = [i as u64, s.generation, s.ndocs];
-            let n = [false; 3];
-            srf_put(fc, &v, &n)?;
-        }
-        sift_dir_free(snap);
-        idx.close()
+    let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+    srf_init(fc)?;
+    let snap = Directory::read(&idx)?;
+    let segs = snap.segments();
+    for (i, s) in segs.iter().enumerate() {
+        let v = [i as u64, s.generation, s.ndocs];
+        let n = [false; 3];
+        srf_put(fc, &v, &n)?;
     }
+    drop(snap);
+    idx.close()
 }
 pub(super) fn run_dir_info(fc: &HostCallInfo) -> CtResult<u64> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let snap = read_full_directory(&idx)?;
-        let s = &*snap;
+        let snap = Directory::read(&idx)?;
+        let s = snap.header();
         let minor = u16::from_ne_bytes(s.meta[6..8].try_into().unwrap_or([0; 2]));
         let mut top = 0u32;
         for i in 0..s.nchain.max(0) as usize {
@@ -377,7 +376,7 @@ pub(super) fn run_dir_info(fc: &HostCallInfo) -> CtResult<u64> {
             u64::from(top),
         ];
         let nulls = [false; 6];
-        sift_dir_free(snap);
+        drop(snap);
         idx.close()?;
         tuple_row(fc, &vals, &nulls)
     }
@@ -385,15 +384,15 @@ pub(super) fn run_dir_info(fc: &HostCallInfo) -> CtResult<u64> {
 pub(super) fn run_dir_read_stale(fc: &HostCallInfo) -> CtResult<()> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let snap = read_full_directory(&idx)?;
-        let s = &*snap;
+        let snap = Directory::read(&idx)?;
+        let s = snap.header();
         if s.nchain == 0 {
             let name = rel_name_string(&idx);
-            sift_dir_free(snap);
+            drop(snap);
             return Err(ct_err(&format!("sift test: the directory of \"{name}\" is not chained")));
         }
         let (root, ver) = (*s.chain, u64::from(s.version) + 1);
-        sift_dir_free(snap);
+        drop(snap);
         read_directory_chain(&idx, root, ver, None).map(|_| ())
     }
 }
@@ -409,13 +408,13 @@ pub(super) fn run_dir_parts(fc: &HostCallInfo) -> CtResult<()> {
 pub(super) fn run_dir_blocks(fc: &HostCallInfo) -> CtResult<()> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let snap = read_full_directory(&idx)?;
+        let snap = Directory::read(&idx)?;
         srf_init(fc)?;
-        let s = &*snap;
+        let s = snap.header();
         for (i, &blk) in (sift_pg_base::guard::opt_slice(s.chain, s.nchain.max(0) as usize)).iter().enumerate() {
             srf_put(fc, &[i as u64, u64::from(blk)], &[false; 2])?;
         }
-        sift_dir_free(snap);
+        drop(snap);
         idx.close()
     }
 }
@@ -488,7 +487,7 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
         let digits = fc_array_slice::<i32>(fc, 1)?;
         let tid = fc_i64(fc, 2)?;
-        let snap = read_full_directory(&idx)?;
+        let snap = Directory::read(&idx)?;
         let mut prefix: SiftBound = FromZeros::new_zeroed();
         let mut kr = SiftKeyRange::default();
         {
@@ -502,13 +501,13 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
             sift_prefix_range(&prefix, 3, &mut kr.keys);
         }
         srf_init(fc)?;
-        let s = &*snap;
+        let s = snap.header();
         let read = if s.nchain > 0 {
             Some(read_directory_chain(&idx, *s.chain, u64::from(s.version), Some(&kr)))
         } else {
             None
         };
-        sift_dir_free(snap);
+        drop(snap);
         if let Some(chain) = read.transpose()? {
             for entry in &chain.segs {
                 srf_put(fc, &[entry.generation, chain.blocks.len() as u64], &[false; 2])?;
@@ -520,22 +519,22 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
 pub(super) fn run_dir_check(fc: &HostCallInfo) -> CtResult<u64> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let snap = read_full_directory(&idx)?;
-        let s = &*snap;
+        let snap = Directory::read(&idx)?;
+        let s = snap.header();
         let hwm = s.meta_u32(52);
         let nchain = s.nchain;
         let mut set = HashSet::new();
         for &blk in sift_pg_base::guard::opt_slice(s.chain, nchain.max(0) as usize) {
             if blk < FIRST_DATA_BLKNO || blk >= hwm {
-                sift_dir_free(snap);
+                drop(snap);
                 return Err(ct_err(&format!("directory chain block {blk} lies outside [{FIRST_DATA_BLKNO}, {hwm})")));
             }
             if !set.insert(blk) {
-                sift_dir_free(snap);
+                drop(snap);
                 return Err(ct_err(&format!("directory chain block {blk} appears twice")));
             }
         }
-        sift_dir_free(snap);
+        drop(snap);
         let res = freelist_walk_rs(&idx, |blk, exts| {
             if set.contains(&blk) {
                 return Err(ct_err(&format!("free list page {blk} is a block of the directory chain")));

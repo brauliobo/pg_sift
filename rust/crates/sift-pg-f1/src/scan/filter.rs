@@ -97,7 +97,7 @@ impl ScanUnit<'_> {
                     crate::core::ctest::sift_ctest_make_strs(p, &raw mut t);
                 } else if !self.cu().seg.is_null() && !nulltest && (*def).store == SIFT_COLS_STR {
                     let (src, cu) = self.parts_mut();
-                    seg_test_impl(src, Segment::from_raw(cu.seg), def, p, &mut t)?;
+                    seg_test_impl(src, Segment::from_ref(&*cu.seg), def, p, &mut t)?;
                 } else {
                     let d = if nulltest { None } else { self.dict(p.col)? };
                     make_test_impl(&mut self.src_mut().cnt.tests_made, def, d, p, &mut t)?;

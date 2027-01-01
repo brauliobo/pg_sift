@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 pstream += 1;
                 continue;
             }
-            let seg = crate::seg::segment::Segment::from_raw(c.seg);
+            let seg = crate::seg::segment::Segment::from_ref(&*c.seg);
             let nsb = seg.nsb;
             let want = (max - n).min(buf.len() as u32);
             let got = match (&mut *c.ps.cast::<crate::seg::points_stream::PointStream<'_>>())

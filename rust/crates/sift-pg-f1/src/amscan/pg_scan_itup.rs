@@ -172,7 +172,15 @@ pub(crate) unsafe fn scan_begin_pg_try(
                             &mut wt,
                         )?;
                     }
-                    pg::col_begin(&mut *so.src, so.preds.cast(), so.npreds)?;
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::leaf::reader_exports::sift_col_begin(
+                            &mut *so.src,
+                            so.preds.cast(),
+                            so.npreds,
+                            0,
+                            u32::MAX,
+                        )
+                    })?;
                     let tids = sift_col_point_tids(&*so.src, ptr::addr_of_mut!(so.ndtids));
                     if !tids.is_null() {
                         let nt = so.ndtids as usize;
@@ -252,7 +260,14 @@ pub(crate) unsafe fn tbm_add_tuples_try(
     recheck: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_res(unsafe { pg::tbm_add_tuples(tbm.cast(), tids.cast(), ntids, recheck) }, err)
+    status_from_res(
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::externs::tbm_add_tuples(tbm.cast(), tids.cast_mut(), ntids, recheck)
+            })
+        },
+        err,
+    )
 }
 pub(crate) unsafe fn returns_str_pg(desc: *const sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
     let (t, _, _, _) = unsafe { tdesc_attr(desc, a - 1, 0) };
@@ -389,7 +404,7 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
 }
 #[inline]
 unsafe fn bms_member(bms: *mut sift_abi::PgBitmapset, x: i32) -> bool {
-    unsafe { pg::bms_is_member(x, bms.cast()) }
+    unsafe { sift_pg_base::pg::externs::bms_is_member(x, bms.cast()) }
 }
 unsafe fn am_can_return_bool(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;

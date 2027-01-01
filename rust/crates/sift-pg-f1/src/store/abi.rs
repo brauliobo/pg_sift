@@ -3,8 +3,8 @@ use crate::store::ops::Directory;
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
     CSiftDirChange, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS, SIFT_FREELIST_CAP, SIFT_META_OFF_ANALYZER_HASH,
-    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
-    dir_is_chained, fl_used, try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
+    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_NEXT_GEN, dir_is_chained, fl_used,
+    try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
 };
 use crate::store::upd_run::try_store_update;
 use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
@@ -24,8 +24,7 @@ pub(crate) fn f1c_init_new_pages_rs(
     let srcs = [&tmpl; MAX_LOCKED_ALLOCATION_BLOCKS as usize];
     let held = &mut guards[..bufs.len()];
     for (i, guard) in held.iter_mut().enumerate() {
-        let (buf, page) = try_read_buf(index, first + i as u32, 2, 0)?;
-        *guard = LockedBuf::new(buf, page);
+        *guard = try_read_buf(index, first + i as u32, 2, 0)?;
     }
     try_log_pages(index, &guards, &srcs[..bufs.len()])?;
     for (buf, guard) in bufs.iter_mut().zip(guards) {
@@ -86,8 +85,8 @@ pub(crate) fn f1c_live_rewrite_page_rs(
     nbytes: u32,
     head: &[u8],
 ) -> Result<bool, SiftError> {
-    let (buf, page) = try_read_buf(index, blk, 0, PG_BUF_EXCL)?;
-    let guard = LockedBuf::new(buf, page);
+    let guard = try_read_buf(index, blk, 0, PG_BUF_EXCL)?;
+    let buf = guard.buf;
     let nb = nbytes as usize;
     let mut image = [0u8; SIFT_PAGE_PAYLOAD];
     let current = guard.bytes();
@@ -137,8 +136,7 @@ pub(crate) fn f1c_write_new_pages_rs(
     assert!(cnt <= MAX_GENERIC_XLOG_PAGES);
     let mut pages = [&[0u8; SIFT_BLCKSZ]; MAX_GENERIC_XLOG_PAGES];
     for (i, &blk) in blks.iter().enumerate() {
-        let (buf, page) = try_read_buf(index, blk, 2, 0)?;
-        guards[i] = LockedBuf::new(buf, page);
+        guards[i] = try_read_buf(index, blk, 2, 0)?;
         pages[i] = &images[i];
     }
     try_log_pages(index, &guards, &pages[..cnt])
@@ -234,39 +232,19 @@ pub(crate) fn f1c_meta_peek_rs(index: &sift_abi::HostRel) -> Result<(u32, u32, b
     let flags = snap.header().meta_u32(SIFT_META_OFF_FLAGS);
     Ok((hash, flags, segs_have_layout(snap.segments())))
 }
-#[repr(C)]
-pub(crate) struct F21Arg {
-    pub(crate) flag: u32,
-    pub(crate) minor: u16,
-    pub(crate) changed: bool,
-}
-pub(crate) unsafe extern "C" fn stamp_f21_cb(m: *mut c_void, arg: *mut c_void) -> bool {
-    unsafe {
-        let a = &mut *(arg.cast::<F21Arg>());
-        let fp = m.byte_add(SIFT_META_OFF_FLAGS).cast::<u32>();
-        let mp = m.byte_add(SIFT_META_OFF_MINOR).cast::<u16>();
-        let cur_f = ptr::read_unaligned(fp);
-        let cur_m = ptr::read_unaligned(mp);
-        if (cur_f & a.flag) != 0 && cur_m >= a.minor {
-            a.changed = false;
-            return false;
-        }
-        ptr::write_unaligned(fp, cur_f | a.flag);
-        if cur_m < a.minor {
-            ptr::write_unaligned(mp, a.minor);
-        }
-        a.changed = true;
-        true
-    }
-}
 pub(crate) fn f1c_meta_upgrade_bm25_f21_rs(
     index: &sift_abi::HostRel,
     flag: u32,
     minor: u16,
 ) -> Result<bool, SiftError> {
-    let mut a = F21Arg { flag, minor, changed: false };
-    unsafe { try_meta_update(index, stamp_f21_cb, ptr::from_mut(&mut a).cast()) }?;
-    Ok(a.changed)
+    try_meta_update(index, |meta| {
+        if meta.flags & flag != 0 && meta.format_minor >= minor {
+            return Ok(false);
+        }
+        meta.flags |= flag;
+        meta.format_minor = meta.format_minor.max(minor);
+        Ok(true)
+    })
 }
 pub(crate) fn f1c_rekey_layout_rs(index: &sift_abi::HostRel, hash: u32) -> Result<(), SiftError> {
     update_dir(index, 0, |dir| dir.meta.analyzer_hash = hash)
@@ -289,10 +267,10 @@ pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -
         })
     }
 }
-pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
+pub unsafe fn sift_dir_version(index: &sift_abi::HostRel) -> u32 {
     unsafe {
-        pg_result_out(index, 0u32, |v| {
-            let b = try_lock_dir_alone(&*index, PG_BUF_SHARE as i32)?;
+        pg_result_out(index.as_ptr(), 0u32, |v| {
+            let b = try_lock_dir_alone(index, PG_BUF_SHARE as i32)?;
             *v = sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET);
             Ok(())
         })
@@ -302,7 +280,7 @@ pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
 pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = try_dir_read(&*index, true, None)?.into_raw();
+            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, None)?).0;
             Ok(())
         })
     }
@@ -314,7 +292,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 ) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = try_dir_read(&*index, true, keys.cast::<SiftKeyRange>().as_ref())?.into_raw();
+            *s = core::mem::ManuallyDrop::new(try_dir_read(&*index, true, keys.cast::<SiftKeyRange>().as_ref())?).0;
             Ok(())
         })
     }
@@ -323,7 +301,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 pub unsafe extern "C" fn sift_dir_read_segs(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = dir_read_segs_rs(&*index)?.into_raw();
+            *s = core::mem::ManuallyDrop::new(dir_read_segs_rs(&*index)?).0;
             Ok(())
         })
     }

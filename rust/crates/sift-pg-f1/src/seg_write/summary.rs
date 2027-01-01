@@ -2,8 +2,8 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     HLL_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, PAGG_MAGIC, RUNS_MAGIC, SETS_MAGIC, SIFT_COL_FORMAT_KEYGROUPS,
     SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SUPER_MAGIC, SetsHeaderC, SetsLeafC, SiftSectionRefC,
-    SuperHeaderC, VERS_MAGIC, VersHeaderC, VersUnitC, ZONES_MAGIC, ZoneArraysC, sift_lst_leaf, sift_lst_nsample,
-    sift_lst_sampled, sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    SuperHeaderC, VERS_MAGIC, VersHeaderC, VersUnitC, ZONES_MAGIC, sift_lst_nsample, sift_lst_sampled,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::common::{align8, zero_si};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC, f1_limit};
@@ -97,9 +97,9 @@ unsafe fn write_dir_and_si(
         if pad {
             segw_sw_pad8(sw)?;
         }
-        sift_r3_sw_write(sw, dir.cast(), dir_bytes)?;
+        sift_r3_sw_write(&mut *sw.cast(), crate::guard::opt_slice(dir.cast(), dir_bytes))?;
         if write_empty_data || si.len > 0 {
-            (sift_r3_sw_write(sw, si.data.cast(), si.len as usize))?;
+            (sift_r3_sw_write(&mut *sw.cast(), crate::guard::opt_slice(si.data.cast(), si.len as usize)))?;
         }
         Ok(())
     }
@@ -256,9 +256,15 @@ unsafe fn write_blobs(w: &mut ColSegWriter, acc: *const SetAcc, magic: u32, sl: 
         for rec in sl {
             let a = &acc_sl[rec.leaf as usize];
             segw_sw_pad8(w.sw)?;
-            sift_r3_sw_write(w.sw, a.off.cast(), ((w.nsb as usize) + 1) * size_of::<u64>())?;
+            sift_r3_sw_write(
+                &mut *w.sw.cast(),
+                crate::guard::opt_slice(a.off.cast(), ((w.nsb as usize) + 1) * size_of::<u64>()),
+            )?;
             if a.blobs.len > 0 {
-                sift_r3_sw_write(w.sw, a.blobs.data.cast(), a.blobs.len as usize)?;
+                sift_r3_sw_write(
+                    &mut *w.sw.cast(),
+                    crate::guard::opt_slice(a.blobs.data.cast(), a.blobs.len as usize),
+                )?;
             }
         }
         segw_sw_pad8(w.sw)
@@ -370,7 +376,7 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 blk[qhi_off..qhi_off + 8].copy_from_slice(&a.sumsq.hi.to_ne_bytes());
                 blk[fl_off..fl_off + 4].copy_from_slice(&a.flags.to_ne_bytes());
             }
-            sift_r3_sw_write(w.sw, blk.as_ptr().cast(), lb_sz)?;
+            sift_r3_sw_write(&mut *w.sw.cast(), &blk)?;
         }
         let dir_bytes = ((nsb as usize) + 1) * size_of::<u64>();
         if w.cube.len > 0 {
@@ -384,7 +390,7 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
         }
         if has_super {
             segw_sw_pad8(w.sw)?;
-            sift_r3_sw_write(w.sw, super_buf.as_ptr().cast(), super_buf.len())?;
+            sift_r3_sw_write(&mut *w.sw.cast(), &super_buf)?;
         }
         if let Some(ref sl) = runs {
             write_blobs(w, w.run, RUNS_MAGIC, sl)?;
@@ -400,7 +406,7 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
         }
         if ver > 7 && w.ktab.len > 0 {
             segw_sw_pad8(w.sw)?;
-            sift_r3_sw_write(w.sw, w.ktab.data.cast(), w.ktab.len as usize)?;
+            sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(w.ktab.data.cast(), w.ktab.len as usize))?;
         }
         Ok(())
     }
@@ -473,19 +479,16 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
                 let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
                 let any_ovf = flags.iter().any(|&f| (f & SIFT_COLZ_OVERFLOW) != 0);
                 let any_inl = flags.iter().any(|&f| (f & SIFT_COLZ_INLINE) != 0);
-                let za = ZoneArraysC {
-                    min: mn_ptr.cast(),
-                    max: mx_ptr.cast(),
-                    sum: sum_ptr.cast(),
-                    nnull: nnull_ptr,
-                    nvals: nvals_ptr,
-                    flags: flags_ptr,
-                    set: ptr::null(),
-                    wmin: ptr::null(),
-                    wmax: ptr::null(),
-                    wbad: ptr::null(),
+                let za = sift_pg_col::host::types::Zones {
+                    min: opt_slice(mn.as_ptr().cast(), nsb),
+                    max: opt_slice(mx.as_ptr().cast(), nsb),
+                    sum: opt_slice(sum.as_ptr().cast(), nsb),
+                    nnull,
+                    nvals,
+                    flags,
                     any_ovf,
                     any_inl,
+                    ..Default::default()
                 };
                 let lo: *mut i64 = if sift_lst_sampled(def) {
                     let prev_sampled = scols[..c].iter().filter(|d| sift_lst_sampled(d)).count();
@@ -496,8 +499,9 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
                 } else {
                     ptr::null_mut()
                 };
-                let hi = if lo.is_null() { ptr::null_mut() } else { lo.add(lh.nsample as usize) };
-                sift_lst_leaf(def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
+                let n = if lo.is_null() { 0 } else { lh.nsample as usize };
+                let samples = opt_slice_mut(lo, 2 * n).split_at_mut(n);
+                rec.write(crate::seg::zone_prune::stats_record(def, c_int::from(w.format), &za, samples));
                 if !lo.is_null() {
                     (*rec).sample_off = (lo.cast::<u8>()).offset_from(w.lst) as u64;
                 }
@@ -523,10 +527,16 @@ pub(crate) fn segw_write_vers(w: &ColSegWriter) -> Result<(), SiftError> {
             max_xid: w.vmax,
             blob_bytes: w.vblob.len as u64,
         };
-        (sift_r3_sw_write(w.sw, (&raw const h).cast(), size_of::<VersHeaderC>()))?;
-        (sift_r3_sw_write(w.sw, w.vunit.cast(), (w.nsb as usize) * size_of::<VersUnitC>()))?;
+        (sift_r3_sw_write(
+            &mut *w.sw.cast(),
+            crate::guard::opt_slice((&raw const h).cast(), size_of::<VersHeaderC>()),
+        ))?;
+        (sift_r3_sw_write(
+            &mut *w.sw.cast(),
+            crate::guard::opt_slice(w.vunit.cast(), (w.nsb as usize) * size_of::<VersUnitC>()),
+        ))?;
         if w.vblob.len > 0 {
-            (sift_r3_sw_write(w.sw, w.vblob.data.cast(), w.vblob.len as usize))?;
+            (sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(w.vblob.data.cast(), w.vblob.len as usize)))?;
         }
         segw_sw_pad8(w.sw)
     }

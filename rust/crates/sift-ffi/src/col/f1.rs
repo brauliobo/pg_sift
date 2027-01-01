@@ -1,5 +1,21 @@
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::McxtOps;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+macro_rules! wbuf_test {
+    ($run:ident, $args:ident { $($field:ident),+ $(,)? }) => {
+        |$($field),+| unsafe {
+            crate::f1::wbuf::test_sql::$run(crate::f1::wbuf::test_sql::$args { $($field),+ })
+        }
+    };
+}
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+macro_rules! unit_damage {
+    ($run:ident) => {
+        |seg, u, max_blobs, d, err| unsafe {
+            sift_pg_base::guard::run_ffi(err, || crate::f1::seg::test_set_damage::$run(&*seg, u, max_blobs, &mut *d))
+        }
+    };
+}
 pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::F1Host {
     #[cfg(feature = "host-pg")]
     sift_col_returns_str: crate::f1::amscan::core::sift_col_returns_str,
@@ -282,19 +298,48 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_rs_cseg_unit_view: crate::f1::seg::core_exports::sift_rs_cseg_unit_view,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_seg_span: crate::f1::seg::test_set_damage::sift_rs_test_seg_span,
+    sift_rs_test_seg_span: |which, seg, off, len, used, out, err| unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            let cx = sift_pg_base::pg::McxtRef::from_raw(core::ptr::null_mut());
+            let span = crate::f1::seg::test::damage_span(&*seg, cx, which)?;
+            *out = span.is_some();
+            if let Some(span) = span {
+                *off = span.offset;
+                *len = span.len;
+                *used = span.used.map_or(core::ptr::null_mut(), <[u8]>::as_mut_ptr);
+            }
+            Ok(())
+        })
+    },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_unit_run_damage: crate::f1::seg::test_set_damage::sift_rs_test_unit_run_damage,
+    sift_rs_test_unit_run_damage: unit_damage!(sift_rs_test_unit_run_damage),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_unit_set_damage: crate::f1::seg::test_set_damage::sift_rs_test_unit_set_damage,
+    sift_rs_test_unit_set_damage: unit_damage!(sift_rs_test_unit_set_damage),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_col_damage_step: crate::f1::seg::test_unit_cube_damage::sift_rs_test_col_damage_step,
+    sift_rs_test_col_damage_step: |section, sc, seg, u, tally, flags| unsafe {
+        crate::f1::seg::test_unit_cube_damage::sift_rs_test_col_damage_step(
+            section,
+            &*sc,
+            seg.as_ref(),
+            u,
+            &mut *tally.cast(),
+            &mut *flags,
+        )
+    },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_unit_cube_damage: crate::f1::seg::test_unit_cube_damage::sift_rs_test_unit_cube_damage,
+    sift_rs_test_unit_cube_damage: |seg, u, rows, spec, cx, r| unsafe {
+        crate::f1::seg::test_unit_cube_damage::sift_rs_test_unit_cube_damage(
+            &*seg,
+            u,
+            rows,
+            spec.as_ref(),
+            sift_pg_base::pg::McxtRef::from_raw(cx),
+            &mut *r,
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_scope_paid: crate::f1::store::eng::sift_scope_paid,
     #[cfg(feature = "host-pg")]
-    sift_scope_paid_flush: crate::f1::store::eng::sift_scope_paid_flush,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_col_pagg_fold: |src,
                                  sc,
@@ -399,64 +444,26 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_rs_cwbuf_seal: crate::f1::wbuf::pending::sift_rs_cwbuf_seal,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_append: |index, sc, seed, first, n, busy, cbs, crossed_out| unsafe {
-        crate::f1::wbuf::test_sql::sift_rs_test_wbuf_append(crate::f1::wbuf::test_sql::SiftRsTestWbufAppendArgs {
-            index,
-            sc,
-            seed,
-            first,
-            n,
-            busy,
-            cbs,
-            crossed_out,
-        })
-    },
+    sift_rs_test_wbuf_append: wbuf_test!(
+        sift_rs_test_wbuf_append,
+        SiftRsTestWbufAppendArgs { index, sc, seed, first, n, busy, cbs, crossed_out }
+    ),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_batches: |rsinfo, index, sc, mcxt, segs, nsegs, snap_ver, seed, shared, dirver, cbs| unsafe {
-        crate::f1::wbuf::test_sql::sift_rs_test_wbuf_batches(crate::f1::wbuf::test_sql::SiftRsTestWbufBatchesArgs {
-            rsinfo,
-            index,
-            sc,
-            mcxt,
-            segs,
-            nsegs,
-            snap_ver,
-            seed,
-            shared,
-            dirver,
-            cbs,
-        })
-    },
+    sift_rs_test_wbuf_batches: wbuf_test!(
+        sift_rs_test_wbuf_batches,
+        SiftRsTestWbufBatchesArgs { rsinfo, index, sc, mcxt, segs, nsegs, snap_ver, seed, shared, dirver, cbs }
+    ),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_wbuf_delete: crate::f1::wbuf::test_sql::sift_rs_test_wbuf_delete,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_inspect: |rsinfo, index, sc, segs, nsegs, want_pages, cbs, err| unsafe {
-        crate::f1::wbuf::test_sql::sift_rs_test_wbuf_inspect(crate::f1::wbuf::test_sql::SiftRsTestWbufInspectArgs {
-            rsinfo,
-            index,
-            sc,
-            segs,
-            nsegs,
-            want_pages,
-            cbs,
-            err,
-        })
-    },
+    sift_rs_test_wbuf_inspect: wbuf_test!(
+        sift_rs_test_wbuf_inspect,
+        SiftRsTestWbufInspectArgs { rsinfo, index, sc, segs, nsegs, want_pages, cbs, err }
+    ),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_keyed: |rsinfo,
-                              index,
-                              sc,
-                              mcxt,
-                              segs,
-                              nsegs,
-                              snap_ver,
-                              seed,
-                              key_leaf,
-                              any_range,
-                              lo,
-                              hi,
-                              cbs| unsafe {
-        crate::f1::wbuf::test_sql::sift_rs_test_wbuf_keyed(crate::f1::wbuf::test_sql::SiftRsTestWbufKeyedArgs {
+    sift_rs_test_wbuf_keyed: wbuf_test!(
+        sift_rs_test_wbuf_keyed,
+        SiftRsTestWbufKeyedArgs {
             rsinfo,
             index,
             sc,
@@ -469,22 +476,14 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
             any_range,
             lo,
             hi,
-            cbs,
-        })
-    },
+            cbs
+        }
+    ),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_rows: |rsinfo, index, sc, mcxt, segs, nsegs, seed, cbs| unsafe {
-        crate::f1::wbuf::test_sql::sift_rs_test_wbuf_rows(crate::f1::wbuf::test_sql::SiftRsTestWbufRowsArgs {
-            rsinfo,
-            index,
-            sc,
-            mcxt,
-            segs,
-            nsegs,
-            seed,
-            cbs,
-        })
-    },
+    sift_rs_test_wbuf_rows: wbuf_test!(
+        sift_rs_test_wbuf_rows,
+        SiftRsTestWbufRowsArgs { rsinfo, index, sc, mcxt, segs, nsegs, seed, cbs }
+    ),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_wbuf_set_small: crate::f1::wbuf::test_sql::sift_rs_test_wbuf_set_small,
     #[cfg(all(feature = "host-pg", feature = "testing"))]

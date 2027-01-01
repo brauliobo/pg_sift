@@ -11,7 +11,7 @@ use crate::engine::pg::gorder_op::{OrderScan, OrderSource, rows_shape};
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, mcxt_delete, rel_meta_info};
+use crate::root::pg_callbacks::{mcxt_delete, rel_meta_info};
 use crate::store_run::indexed_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -29,13 +29,11 @@ use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
 unsafe fn pinned_leaf(lay: &SiftSrcLayoutC, q: PgRef<'_, Node>) -> Result<c_int, SiftError> {
-    let qi = unsafe { pg::inspect_node(q.as_ptr().cast()) }.unwrap_or_default();
-    if qi.0 != TAG_OPER_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
+    let qi = unsafe { pg::inspect_node(Some(q)) }.unwrap_or_default();
+    if qi.0 != TAG_OPER_EXPR || qi.args().len() != 2 {
         return Ok(-1);
     }
-    let (i0, i1) = crate::engine::pg::preagg_pred::binary_args(unsafe {
-        sift_pg_base::pg::borrow::PgListRef::from_raw(qi.3.cast())
-    });
+    let (i0, i1) = crate::engine::pg::preagg_pred::binary_args(qi.args());
     if i0.0 != TAG_VAR || !(i1.0 == TAG_CONST || i1.0 == TAG_PARAM) {
         return Ok(-1);
     }

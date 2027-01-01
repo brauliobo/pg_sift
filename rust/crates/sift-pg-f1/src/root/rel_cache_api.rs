@@ -1,13 +1,11 @@
 use super::rel_cache::*;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::ws::SiftColLeafMemoC;
-use crate::bm25::SiftSegEntry;
 use crate::root::pg_callbacks::{dir_read_snap, mcxt_delete};
 use crate::root::relation_access::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::prune::gorder_chunks;
-use crate::seg::segment::Segment;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -30,12 +28,8 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
                     let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
                     for e in slice {
                         if e.kind == SIFT_SEG_IMMUTABLE {
-                            let seg = cseg_open_impl(
-                                index.as_ptr(),
-                                e as *const SiftSegEntry,
-                                sift_pg_base::pg::context(cx),
-                            )?;
-                            let r = gorder_chunks(Segment::from_raw(seg), leaf, flags, complete_only);
+                            let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(cx))?;
+                            let r = gorder_chunks(seg, leaf, flags, complete_only);
                             let cr = cseg_close_impl(seg);
                             let c = r?;
                             cr?;

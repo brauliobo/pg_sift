@@ -67,7 +67,9 @@ fn cached_points(seg: Segment<'_>) -> Result<bool, SiftError> {
         return Ok(false);
     }
     // SAFETY: `seg` is an open segment; `sift_cseg_pts_find` returns a pinned `CachedPoints` or null.
-    let cached = unsafe { sift_cseg_pts_find(seg.as_ptr().cast()).cast::<CachedPoints>().as_ref() };
+    let cached = unsafe {
+        sift_cseg_pts_find(core::ptr::from_ref(seg.record()).cast_mut().cast()).cast::<CachedPoints>().as_ref()
+    };
     let Some(cached) = cached else {
         return Ok(false);
     };
@@ -97,7 +99,9 @@ fn keep_points(seg: Segment<'_>, points: &[PointLeafC], orders: &[GOrdLeafC]) ->
         go: kept.alloc_slice(orders)?,
     })?;
     // SAFETY: `cached` lives in `cx`, and `sift_cseg_pts_keep` takes ownership of `cx`.
-    unsafe { sift_cseg_pts_keep(seg.as_ptr().cast(), cx, core::ptr::from_mut(cached).cast()) };
+    unsafe {
+        sift_cseg_pts_keep(core::ptr::from_ref(seg.record()).cast_mut().cast(), cx, core::ptr::from_mut(cached).cast())
+    };
     Ok(())
 }
 pub(crate) fn point_leaves<'s>(seg: Segment<'s>) -> Result<&'s [PointLeafC], SiftError> {

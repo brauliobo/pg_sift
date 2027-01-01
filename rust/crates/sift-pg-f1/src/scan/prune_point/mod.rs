@@ -136,7 +136,7 @@ unsafe fn emit_tids(
 ) -> Result<bool, SiftError> {
     unsafe {
         let n = tids.len() as u32;
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         let (nsb, flags, mut nptid, mut capptid, mut ptid) = (seg.nsb, src.flags, src.nptid, src.capptid, src.ptid);
         let nw = col_nwords(nsb as usize);
         let emit = (flags & SIFT_COLO_POINT_TIDS) != 0;
@@ -207,7 +207,7 @@ unsafe fn prune_point_tids(
     keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         let (nsb, seg_gen, flags, mcxt) = {
             let sg = &*seg;
             (sg.nsb, sg.entry.seg_gen, src.flags, src.mcxt)
@@ -269,7 +269,7 @@ unsafe fn intersect_tids(
     tids: &[u64],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         let n = tids.len() as u32;
         let (nsb, nptid, ptid) = (seg.nsb, src.nptid, src.ptid);
         let nw = col_nwords(nsb as usize);
@@ -366,7 +366,7 @@ pub(crate) unsafe fn scan_prune_range_tids_impl(
     hi: i64,
     keep: &mut [u64],
 ) -> Result<bool, SiftError> {
-    let seg = unsafe { Segment::from_raw(c.seg) };
+    let seg = unsafe { Segment::from_ref(&*c.seg) };
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, false) else { return Ok(false) };
         let tids = match scan::gorder_tids(seg, col, false, (lo, hi), limit)? {

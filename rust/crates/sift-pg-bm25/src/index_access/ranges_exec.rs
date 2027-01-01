@@ -532,14 +532,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     pl.copied + starts_ref.len,
                     pl.peak + cut_starts_sz as usize,
                 );
-                let _ = crate::bm25::raise_ereport(
-                    sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1,
-                    0,
-                    &msg,
-                    None,
-                    None,
-                    &mut SiftErrBuf::default(),
-                );
+                let _ = crate::bm25::raise_ereport(sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1, 0, &msg, None, None);
             }
             let mut nm = [0u8; 48];
             unwrap_or_raise(pg_spool_delete(

@@ -11,12 +11,12 @@ pub(crate) mod prelude {
         MAX_GENERIC_XLOG_PAGES, PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ELEVEL_WARNING,
         PG_ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
         PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_ACTIVE_LOCK_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER,
-        SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, buf_page_info, page_mut, page_set_used,
+        SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, buf_page_info, page_set_used,
         rel_name_string, try_check_interrupts, try_check_page, try_lock_buf, try_lock_page, try_quote_ident,
         try_raise_ereport, try_raise_store_corrupt, try_read_buf, try_read_buf_full, try_read_checked_buf,
         try_rel_nblocks, try_xlog_edit_one, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
     };
-    pub(crate) use crate::store::ops::{CSiftDirSnapshot, sift_dir_free, try_dir_read};
+    pub(crate) use crate::store::ops::{Directory, try_dir_read};
     pub(crate) use crate::store::store::try_store_new_gen;
     pub(crate) use crate::store::types::CSiftSegEntry;
     pub(crate) use core::ffi::{c_char, c_int, c_void};
@@ -78,7 +78,7 @@ pub(crate) fn try_lane_read_locked(
     blk: u32,
     mode: i32,
 ) -> Result<(i32, *mut u8), SiftError> {
-    try_read_buf(index, blk, 0, mode as u32)
+    try_read_buf(index, blk, 0, mode as u32).map(LockedBuf::into_raw)
 }
 pub fn lane_read_locked_rs(
     index: &sift_abi::HostRel,
@@ -101,8 +101,8 @@ pub(crate) fn lane_read_header_rs(
     index: &sift_abi::HostRel,
     e: &CSiftSegEntry,
 ) -> Result<CSiftWbufHeaderData, SiftError> {
-    let (buf, page) = try_read_checked_buf(index, e.header_blk, PG_BUF_SHARE, SIFT_PT_WBUFHEADER as u32, e.generation)?;
-    let _guard = LockedBuf::new(buf, page);
+    let _guard = try_read_checked_buf(index, e.header_blk, PG_BUF_SHARE, SIFT_PT_WBUFHEADER as u32, e.generation)?;
+    let page = _guard.page;
     Ok(unsafe { *lane_hdr_ptr(page) })
 }
 /// Copies a page of write buffer `generation`, only its header when `skip` leaves it out. Returns whether it did.
@@ -114,8 +114,8 @@ pub(crate) fn lane_copy_page_rs(
     hdrsize: usize,
     skip: Option<LaneSkip<'_>>,
 ) -> Result<bool, SiftError> {
-    let (buf, ptr) = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
-    let held = LockedBuf::new(buf, ptr);
+    let held = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
+    let buf = held.buf;
     let used = buf_page_info(buf).used as usize;
     let skipped = skip.map_or(Ok(false), |skip| skip(held.bytes()))?;
     let len = if skipped { SIFT_PAGE_DATA_OFFSET + hdrsize } else { SIFT_BLCKSZ };
@@ -149,10 +149,8 @@ pub fn sift_lane_next(
     Ok(Some(skipped))
 }
 pub(crate) fn f1lt_read_next_blk_rs(index: &sift_abi::HostRel, blk: u32, generation: u64) -> Result<u32, SiftError> {
-    let (buf, page) = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
-    let next = unsafe { (*lane_head_ptr(page)).next };
-    unsafe { UnlockReleaseBuffer(buf) };
-    Ok(next)
+    let guard = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
+    Ok(unsafe { (*lane_head_ptr(guard.page)).next })
 }
 /// Flags the records of dead rows in the write buffer `entry`, adds to `stats`, and returns how many.
 ///
@@ -225,13 +223,13 @@ pub(crate) fn links_to_rs(
     }
     Ok((last, n))
 }
-pub(crate) fn find_kind(snap: *const CSiftDirSnapshot, kind: u8) -> Option<CSiftSegEntry> {
-    let segs = unsafe { (*snap).segs_slice() };
+pub(crate) fn find_kind(snap: &Directory, kind: u8) -> Option<CSiftSegEntry> {
+    let segs = snap.segments();
     segs.iter().copied().find(|s| s.kind == kind)
 }
-pub(crate) fn last_failure_str(snap: *const CSiftDirSnapshot) -> Option<String> {
+pub(crate) fn last_failure_str(snap: &Directory) -> Option<String> {
     unsafe {
-        let meta = &(*snap).meta;
+        let meta = &snap.header().meta;
         let flags = u32::from_ne_bytes(meta[SIFT_META_OFF_FLAGS..SIFT_META_OFF_FLAGS + 4].try_into().ok()?);
         let failed_at =
             i64::from_ne_bytes(meta[SIFT_META_OFF_MAINT_FAILED_AT..SIFT_META_OFF_MAINT_FAILED_AT + 8].try_into().ok()?);
@@ -277,7 +275,8 @@ pub(crate) fn new_wbuf_seg_rs(
                 let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
                 let mut xs = try_xlog_start(index)?;
                 for j in 0..n {
-                    let p = try_xlog_register(&mut xs, bufs[i + j], 0)?;
+                    let page = try_xlog_register(&mut xs, bufs[i + j], 0)?;
+                    let p = page.as_mut_ptr();
                     if i + j == 0 {
                         sift_lane_init_header(p, generation, first, SIFT_LANES as i32);
                         if flags == 0 {
@@ -288,7 +287,7 @@ pub(crate) fn new_wbuf_seg_rs(
                                 p.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF),
                                 size_of::<CSiftWbufSummaryData>(),
                             );
-                            page_set_used(page_mut(p), SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>());
+                            page_set_used(page, SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>());
                         }
                     } else {
                         sift_lane_init_page(p, hdrsize);
@@ -326,8 +325,9 @@ pub(crate) fn f1lt_flag_chains_rs(
             let mut steps = 0u32;
             while blk != INVALID_BLOCK_NUMBER {
                 lane_step_rs(index, entry.generation, &mut steps)?;
-                let (b, p) = try_read_checked_buf(index, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, entry.generation)?;
-                let _guard = LockedBuf::new(b, p);
+                let _guard = try_read_checked_buf(index, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, entry.generation)?;
+                let b = _guard.buf;
+                let p = _guard.page;
                 let head = *lane_head_ptr(p);
                 blk = head.next;
                 if (whole || blk == INVALID_BLOCK_NUMBER) && (head.flags & SIFT_WBUFPAGE_SEALED) == 0 {

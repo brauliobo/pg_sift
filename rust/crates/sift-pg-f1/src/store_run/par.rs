@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_f1_par_plan(
             let staged = memory.alloc_zeroed_slice::<u64>(plan.nstaged.max(1) as usize)?;
             plan.staged_dead = staged.as_mut_ptr();
             if bytes > 0 {
-                crate::leaf::pg::reader_view_export(rd, src, plan.staged_dead.cast())?;
+                sift_pg_base::pg::pg_try_call(|| (rd.view_export)(src, plan.staged_dead.cast()))?;
             }
         }
         rd_close_try(rd, src.cast())?;

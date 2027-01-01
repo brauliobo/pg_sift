@@ -84,7 +84,7 @@ impl<'a> ScanUnit<'a> {
         (self.src, self.cu)
     }
     fn segment(&self) -> Option<Segment<'a>> {
-        unsafe { self.cu.seg.as_ref().map(|s| Segment::from_raw(s)) }
+        unsafe { self.cu.seg.as_ref().map(|s| Segment::from_ref(s)) }
     }
     pub(crate) fn dict_id(&self, col: c_int) -> u64 {
         unsafe {
@@ -103,14 +103,14 @@ impl<'a> ScanUnit<'a> {
             let ci = col as usize;
             if !self.cu.loaded.is_null() && *self.cu.loaded.add(ci) == 0 && *self.cu.v.chunk_len.add(ci) > 0 {
                 host_result!(cseg_unit_fill_try(
-                    Segment::from_raw(self.cu.seg),
+                    Segment::from_ref(&*self.cu.seg),
                     self.cu.u,
                     *self.cu.v.chunk_off.add(ci),
                     *self.cu.v.chunk_len.add(ci)
                 ))?;
                 *self.cu.loaded.add(ci) = 1;
                 if self.src.chunk_units.is_null() {
-                    let ncols = Segment::from_raw(self.cu.seg).schema().ncols();
+                    let ncols = Segment::from_ref(&*self.cu.seg).schema().ncols();
                     self.src.chunk_units = alloc_zero_in_typed::<u32>(self.src.mcxt, ncols)?;
                 }
                 *self.src.chunk_units.add(ci) += 1;
@@ -176,7 +176,10 @@ impl<'a> ScanUnit<'a> {
             let d = if self.cu.seg.is_null() {
                 *(*self.cu.batch).dict.add(col as usize)
             } else if !self.is_inline(col)? {
-                crate::seg::hooks::seg_checked(Segment::from_raw(self.cu.seg), |s| crate::seg::dict::cseg_dict(s, col))?
+                crate::seg::hooks::seg_checked(Segment::from_ref(&*self.cu.seg), |s| {
+                    crate::seg::dict::cseg_dict(s, col)
+                })?
+                .map_or(core::ptr::null_mut(), core::cell::Cell::as_ptr)
             } else {
                 self.chunk(col)?;
                 if self.cu.istr.is_null() {
@@ -271,7 +274,7 @@ impl<'a> ScanUnit<'a> {
             unsafe {
                 jitter();
                 let dirty =
-                    crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(self.cu.seg), self.cu.u)?;
+                    crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_ref(&*self.cu.seg), self.cu.u)?;
                 self.cu.clean = !dirty;
             }
             self.cu.clean_ready = true;
@@ -310,7 +313,7 @@ impl<'a> ScanUnit<'a> {
         unsafe {
             if self.cu.live.is_null() {
                 self.cu.live = alloc_zero_in_typed::<u64>(self.src.arena, col_nwords(nrows))?;
-                let seg = crate::seg::segment::Segment::from_raw(self.cu.seg);
+                let seg = crate::seg::segment::Segment::from_ref(&*self.cu.seg);
                 let dead = live_dead(seg, self.cu.u, crate::guard::opt_slice_mut(self.cu.live, col_nwords(nrows)))?;
                 if net_has(seg, self.cu.u, dead)? {
                     self.cu.net_dead = dead;

@@ -11,11 +11,11 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_TWOHOP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP,
     SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC, SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED,
     SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC,
-    sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write,
-    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_mcxt_current, sift_r3_si_init,
+    sift_r3_sw_finish, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
-use crate::common::{align8, corrupt_err, host_out};
+use crate::common::{align8, corrupt_err};
 use crate::core::f1_limit;
 use crate::leaf::pg;
 use crate::seg_write::dict::segw_write_dicts;
@@ -31,7 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f1_store::mirror::{MIRROR_HEAD, MIRROR_RANGE, MirrorRange, seal_mirror};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+
 use sift_pg_base::zero::FromZeros;
 const LST_SHARE_DIV: i64 = 33;
 const SEG_MIRROR_BYTES: i64 = 6144;
@@ -72,7 +72,7 @@ pub(crate) fn segw_write_mirrored(w: &mut ColSegWriter, prio: MirrorPrio, data: 
     let off = unsafe { sift_sw_tell(w.sw.cast()) };
     segw_mirror(w, prio, off, data);
     if !data.is_empty() {
-        unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len()) }?;
+        unsafe { sift_r3_sw_write(&mut *w.sw.cast(), data) }?;
     }
     Ok(())
 }
@@ -155,7 +155,7 @@ fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftError> {
         return Ok(1);
     }
     // SAFETY: invokes `fill->scope_journals` under `SIFT_HOST_TRY`.
-    let out = unsafe { sift_r3_fill_scope_journals(w.fill, s) }?;
+    let out = unsafe { sift_r3_fill_scope_journals(&*w.fill, s) }?;
     Ok(out)
 }
 fn segw_scope_multi(w: &ColSegWriter) -> Result<bool, SiftError> {
@@ -179,7 +179,7 @@ fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), Sif
         for i in 0..nconn {
             let mut st_val = SiftConnStampC::default();
             if !w.fill.is_null() {
-                sift_r3_fill_stamp(w.fill, i, &mut st_val)?;
+                sift_r3_fill_stamp(&*w.fill, i, &mut st_val)?;
             }
             schema_buf.extend_from_slice(&st_val.lineage.to_ne_bytes());
             schema_buf.extend_from_slice(&st_val.xmin.to_ne_bytes());
@@ -192,7 +192,7 @@ fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), Sif
             for j in 0..nj {
                 let mut st_val = SiftConnStampC::default();
                 if !w.fill.is_null() && (*w.fill).scope_stamp.is_some() {
-                    sift_r3_fill_scope_stamp(w.fill, s, j, &mut st_val)?;
+                    sift_r3_fill_scope_stamp(&*w.fill, s, j, &mut st_val)?;
                 }
                 schema_buf.extend_from_slice(&st_val.lineage.to_ne_bytes());
                 schema_buf.extend_from_slice(&st_val.xmin.to_ne_bytes());
@@ -419,32 +419,24 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         let lst_div = f1_limit(c"lst_share_div", LST_SHARE_DIV).max(0) as u64;
         if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= sift_sw_tell(w.sw.cast()) {
             segw_sw_pad8(w.sw)?;
-            sift_r3_sw_write(w.sw, w.lst.cast(), w.lstlen)?;
+            sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(w.lst.cast(), w.lstlen))?;
         } else {
             w.lst = ptr::null_mut();
         }
-        let mut nextents = 0i32;
-        let ext = host_out(ptr::null_mut(), |output, err| sift_r3_sw_finish(w.sw, &mut nextents, output, err))?;
-        host_result!(sift_r3_live_write(
-            w.wt,
-            w.seg_gen,
-            w.sb_hi - w.sb_lo + 1,
-            w.rows,
-            &mut h.live_first,
-            &mut h.live_npages
-        ))?;
+        let ext = sift_r3_sw_finish(&mut *w.sw.cast())?;
+        let (first, npages) =
+            pg::run(|err| pg::raw::live_write(w.wt.cast(), w.seg_gen, u64::from(w.sb_hi - w.sb_lo + 1), w.rows, err))?;
+        h.live_first = first as u32;
+        h.live_npages = npages as u32;
         h.seg_gen = w.seg_gen;
         h.ndocs = w.rows;
         h.nterms = ncols as u64;
         h.sb_lo = w.sb_lo;
         h.sb_hi = w.sb_hi;
         h.dictroot_n = w.nsb;
-        h.nextents = nextents as u32;
-        let mut blocks = 1u64 + u64::from(h.live_npages);
-        for i in 0..(nextents as usize) {
-            blocks += u64::from((*ext.add(i)).nblocks);
-        }
-        let mirror = segw_mirror_block(w, nextents as u32);
+        h.nextents = ext.len() as u32;
+        let blocks = 1 + u64::from(h.live_npages) + ext.iter().map(|e| u64::from(e.nblocks)).sum::<u64>();
+        let mirror = segw_mirror_block(w, h.nextents);
         let (m_ptr, m_len) = match mirror {
             Some(ref v) => (v.as_ptr().cast(), v.len() as u32),
             None => (ptr::null(), 0u32),
@@ -452,8 +444,8 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         let header_blk = pg::wt_write_seghdr(
             w.wt.cast(),
             (&raw const h).cast(),
-            ext.cast(),
-            nextents as u64,
+            ext.as_ptr().cast(),
+            ext.len() as u64,
             m_ptr,
             u64::from(m_len),
         )? as u32;

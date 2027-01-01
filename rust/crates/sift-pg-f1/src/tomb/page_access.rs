@@ -73,8 +73,7 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
                 &*rel,
                 hb,
                 SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 16,
-                ptr::from_ref(&ck).cast(),
-                if trim { 32 } else { 16 },
+                sift_pg_base::guard::opt_slice(ptr::from_ref(&ck).cast(), if trim { 32 } else { 16 }),
             )?;
             if trim {
                 t.keys.trim = ck.keys.trim;
@@ -100,8 +99,7 @@ pub unsafe extern "C" fn sift_tomb_set_keys(
                 &*rel,
                 hb,
                 SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 32,
-                ptr::from_ref(&keys).cast(),
-                16,
+                sift_pg_base::guard::opt_slice(ptr::from_ref(&keys).cast(), size_of::<CSiftTombKeys>()),
             )?;
             t.keys = keys;
             t.keys_cover = true;

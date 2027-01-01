@@ -338,7 +338,9 @@ unsafe fn jsonb_key_leaf_impl(
                     && l.name[0] != b'#' as c_char
                     && typed_leaf(l.typid)
                 {
-                    let req = pg::scan_equal(l.path.cast(), path.as_ptr().cast())?;
+                    let req = sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_base::pg::server::equal(l.path.cast(), path.as_ptr().cast())
+                    })?;
                     if req {
                         return Ok(i as c_int);
                     }
@@ -415,7 +417,9 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                             for (a, b) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(path.cast())
                                 .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(l.path.cast()))
                             {
-                                if !pg::scan_equal(a, b)? {
+                                if !sift_pg_base::pg::pg_try_call(|| {
+                                    sift_pg_base::pg::server::equal(a.cast(), b.cast())
+                                })? {
                                     ok_eq = false;
                                     break;
                                 }
@@ -425,7 +429,9 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                             }
                         }
                     } else {
-                        let req = pg::scan_equal(l.path.cast(), path.cast())?;
+                        let req = sift_pg_base::pg::pg_try_call(|| {
+                            sift_pg_base::pg::server::equal(l.path.cast(), path.cast())
+                        })?;
                         if req {
                             return Ok(true);
                         }

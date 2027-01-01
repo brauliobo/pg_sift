@@ -18,7 +18,6 @@ use crate::root::chunk_spool::{
 use crate::root::rowfile::{PackedRowFile, Sink};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg::rollup_bytes;
-use crate::seg::segment::Segment;
 use crate::seg::zone_prune::kinds_exact;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -331,8 +330,8 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let seg = cseg_open_impl(index.as_ptr(), e, mcxt)?;
-            let r = rollup_bytes(Segment::from_raw(seg), 64);
+            let seg = cseg_open_impl(index, e, mcxt)?;
+            let r = rollup_bytes(seg, 64);
             let cl = cseg_close_impl(seg);
             let scope_bytes = r?;
             cl?;
@@ -381,7 +380,7 @@ pub(super) unsafe fn check_old_segments(
                 why = Some("the index has scope segments");
                 break;
             }
-            let seg = cseg_open_impl(view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
+            let seg = cseg_open_impl(&*view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
             let r = (|| -> Result<(), SiftError> {
                 if !crate::pg::pg_try_call(|| {
                     let desc = sift_pg_base::sys::pg_relation_desc(view.cast());
@@ -390,7 +389,7 @@ pub(super) unsafe fn check_old_segments(
                 .unwrap_or(false)
                 {
                     why = Some("the index has other column leaves");
-                } else if !kinds_exact(Segment::from_raw(seg))? {
+                } else if !kinds_exact(seg)? {
                     why = Some("a segment does not keep the kinds of its values");
                 }
                 Ok(())
@@ -420,9 +419,17 @@ pub(super) unsafe fn check_old_segments(
             if why.is_some() {
                 break;
             }
-            let seg = cseg_open_impl(view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
+            let seg = cseg_open_impl(&*view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
             let (mut st, mut loose) = (false, false);
-            let r = sift_rs_colk_streams(&mut st, &seg, 1, cr.cut, cr.ncut, &*seg_cx, &mut loose);
+            let r = sift_rs_colk_streams(
+                &mut st,
+                &core::ptr::from_ref(seg.record()).cast_mut(),
+                1,
+                cr.cut,
+                cr.ncut,
+                &*seg_cx,
+                &mut loose,
+            );
             let cl = cseg_close_impl(seg);
             r?;
             cl?;

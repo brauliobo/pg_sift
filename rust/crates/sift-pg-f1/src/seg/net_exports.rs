@@ -1,37 +1,21 @@
 //! High-level net pre-aggregate operations on `Segment`.
-use crate::abi::F1SchemaView;
 use crate::abi::bm::{sift_r3_mcxt_current, sift_r3_si_init};
 use crate::common::zero_si;
 use crate::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::leaf::helpers::create_context;
-use crate::pagg::read::sift_cpagg_elem_cube;
 use crate::pagg::types::SiftCAggC;
 use crate::seg::net::{
     NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, col_nwords, live_dead, net_agg, net_blob, net_has,
     net_schema_ok, net_unit, put_agg, seg_net,
 };
 use crate::seg::segment::Segment;
-use crate::seg::{SEGMENT_PAGE_PAYLOAD_BYTES, payload_bytes, payload_pages, seg_corrupt, sift_r3_make_stringinfo};
+use crate::seg::{SEGMENT_PAGE_PAYLOAD_BYTES, payload_bytes, payload_pages, seg_corrupt};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
-use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-pub(crate) fn net_rollup(seg: Segment<'_>, u: u32, list: c_int) -> Result<(*const u8, u32), SiftError> {
-    let e = net_blob(seg, u, 1)?;
-    if e.is_empty() {
-        return Ok((ptr::null(), 0));
-    }
-    let mut len = 0u32;
-    // SAFETY: the blob holds the rollups for this segment schema through decoding.
-    let r = unsafe { sift_cpagg_elem_cube(F1SchemaView::from_ptr(seg.schema), &e, e.len() as u32, list, &mut len) };
-    if len == u32::MAX {
-        return Err(seg_corrupt(format!("The net rollups of unit {u} do not decode.")));
-    }
-    Ok((r, len))
-}
 pub(crate) fn net_uncovered(seg: Segment<'_>) -> Result<u32, SiftError> {
     let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
     let mut d = 0u32;
@@ -56,7 +40,7 @@ pub(crate) fn net_due(seg: Segment<'_>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) fn net_build(seg: Segment<'_>) -> Result<*mut StringInfoDataC, SiftError> {
+pub(crate) fn net_build(seg: Segment<'_>) -> Result<Option<&mut StringInfoDataC>, SiftError> {
     let (ncols, nsb) = (seg.columns().len(), seg.nsb as usize);
     let mut units = vec![NetUnitC::default(); nsb];
     let mut aggs = vec![NetAggC::default(); ncols * nsb];
@@ -124,7 +108,7 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<*mut StringInfoDataC, SiftEr
         host_free(ecube.data);
         loop_res?;
         if blobs.is_empty() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let units_off = size_of::<NetHeaderC>() as u64;
         let agg_off = units_off + (nsb as u64) * (size_of::<NetUnitC>() as u64);
@@ -139,7 +123,7 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<*mut StringInfoDataC, SiftEr
             blob_off,
             len: blob_off + (blobs.len() as u64),
         };
-        let res_si = sift_r3_make_stringinfo()?;
+        let res_si = crate::leaf::pg::make_string_info()?.cast::<StringInfoDataC>();
         for bytes in [
             crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
             crate::guard::opt_slice(units.as_ptr().cast(), size_of_val(units.as_slice())),
@@ -148,19 +132,19 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<*mut StringInfoDataC, SiftEr
         ] {
             si_append(res_si.cast(), bytes)?;
         }
-        Ok(res_si)
+        Ok(Some(&mut *res_si))
     }
 }
-pub(crate) unsafe fn net_finish(net: *mut StringInfoDataC, at: u64) -> Result<(), SiftError> {
+pub(crate) unsafe fn net_finish(net: &mut StringInfoDataC, at: u64) -> Result<(), SiftError> {
     unsafe {
-        let cur_len = (*net).len as u64;
+        let cur_len = net.len as u64;
         let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
         let pad = (total - (cur_len + NET_TRAILER)) as usize;
-        si_append(net.cast(), &vec![0u8; pad])?;
+        si_append(ptr::from_mut(net).cast(), &vec![0u8; pad])?;
         let mut trailer = [0u8; 16];
         trailer[0..8].copy_from_slice(&u64::from(NET_MAGIC).to_ne_bytes());
         trailer[8..16].copy_from_slice(&at.to_ne_bytes());
-        si_append(net.cast(), &trailer)
+        si_append(ptr::from_mut(net).cast(), &trailer)
     }
 }
 pub(crate) fn net_pages(seg: Segment<'_>) -> Result<(u64, u32), SiftError> {

@@ -233,7 +233,7 @@ pub(crate) unsafe fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC
 }
 #[inline]
 pub(crate) unsafe fn page_lsn(page: &PageBytes) -> u64 {
-    unsafe { pg::page_get_lsn(page.as_ptr().cast()) }
+    unsafe { sift_pg_base::pg::buf::page_lsn(page.as_ptr().cast()) }
 }
 pub(crate) unsafe fn read_wbuf_page_try(
     index: &HostRel,

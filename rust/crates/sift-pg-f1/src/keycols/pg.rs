@@ -26,21 +26,26 @@ use std::ffi::CString;
 const SIFT_COL_AUTO_PATHS_SAMPLE: i64 = 2000;
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, JSONBOID, TIMESTAMPOID, TIMESTAMPTZOID};
 pub(crate) unsafe fn sift_r3_kc_leaf_name(index: &sift_abi::HostRel, attno: i16) -> &str {
-    unsafe { cstr_or_empty(pg::attname(index.as_ptr(), i64::from(attno))) }
+    unsafe { cstr_or_empty(pg::attname(index, attno).as_ptr()) }
 }
 pub(crate) unsafe fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: &SiftColDef) -> i16 {
     unsafe { pg::attno(ptr::from_ref(d).cast(), index.as_ptr().cast()) as i64 as i16 }
 }
 pub(crate) unsafe fn sift_r3_kc_attr_type(index: &sift_abi::HostRel, attno: i16) -> u32 {
-    unsafe { pg::atttypid(index.as_ptr().cast(), i64::from(attno)) as u32 }
+    unsafe {
+        sift_pg_base::sys::pg_att_type(sift_pg_base::sys::pg_tupdesc_full_attr(
+            sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()),
+            (attno - 1) as usize,
+        )) as u32
+    }
 }
 pub(crate) unsafe fn sift_r3_kc_is_fk(heap: &HostRel, hatt: i16) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::attr_is_unique(false, heap.as_ptr(), i64::from(hatt)) }?;
-    Ok(c != 0)
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::connection_api::sift_attr_is_fk(heap.as_ptr(), hatt)) }
 }
 pub(crate) unsafe fn sift_r3_kc_is_unique(heap: &HostRel, hatt: i16) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::attr_is_unique(true, heap.as_ptr(), i64::from(hatt)) }?;
-    Ok(c != 0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::connection_api::sift_attr_is_unique(heap.as_ptr(), hatt))
+    }
 }
 unsafe fn sampled_density(heap: &HostRel, nblocks: u32) -> Result<f64, SiftError> {
     unsafe {

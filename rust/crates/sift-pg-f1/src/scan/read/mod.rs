@@ -94,13 +94,8 @@ fn append_dict_entry(
     code: u32,
     buf: &mut [u8; SIFT_COL_DICT_MAX_ENTRY as usize],
 ) -> Result<(), SiftError> {
-    let mut len = 0;
-    // SAFETY: the entry is either in the open dictionary or copied into the caller's scratch space.
-    unsafe {
-        let entry = crate::seg::dict_exports::dict_get(seg, col, code, &mut len, buf.as_mut_ptr().cast());
-        let data = crate::seg::hooks::seg_direct_result(seg.as_ptr(), entry)?;
-        bytes.extend_from_slice(opt_slice(data.cast(), len as usize))
-    }
+    let data = crate::seg::seg_checked(seg, |seg| crate::seg::dict_exports::dict_get(seg, col, code, buf))?;
+    bytes.extend_from_slice(data)
 }
 impl<'unit> ScanUnit<'unit> {
     #[allow(clippy::too_many_arguments)]
@@ -159,7 +154,7 @@ impl<'unit> ScanUnit<'unit> {
                         let d = alloc_in_typed::<SiftColDictC>(arena_ptr, 1)?;
                         let mut lazy_ok = false;
                         if self.cu().dict_lazy && !self.cu().seg.is_null() && !self.is_inline(col)? {
-                            cseg_dict_view_lazy_try(Segment::from_raw(self.cu().seg), col, d, &mut lazy_ok)?;
+                            cseg_dict_view_lazy_try(Segment::from_ref(&*self.cu().seg), col, d, &mut lazy_ok)?;
                         }
                         if lazy_ok {
                             (*d).id = self.dict_id(col);
@@ -340,7 +335,7 @@ impl<'unit> ScanUnit<'unit> {
                 let code = (cur >> 32) as u32;
                 if previous != Some(code) {
                     offsets.push(bytes.len() as u32)?;
-                    append_dict_entry(&mut bytes, Segment::from_raw(self.cu().seg), col, code, &mut buf)?;
+                    append_dict_entry(&mut bytes, Segment::from_ref(&*self.cu().seg), col, code, &mut buf)?;
                     previous = Some(code);
                 }
                 codes[cur as u32 as usize] = offsets.len() as u32 - 1;

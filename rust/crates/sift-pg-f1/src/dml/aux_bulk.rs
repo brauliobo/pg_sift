@@ -21,7 +21,7 @@ use crate::dml::seg_layout::{layout_of_rs, seg_is_unfrozen};
 use crate::dml::segment::OpenSegment;
 use crate::dml::vac_exec::maintain_rs;
 use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
-use crate::seg::zone_prune::sift_col_leaf_stats_init;
+use crate::seg::zone_prune::leaf_stats_init;
 use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::f1_opt_str_rs;
@@ -571,8 +571,7 @@ pub(crate) fn path_stats_rs(
     wjnull[..nc].fill(false);
     if view.shred.is_none() {
         for chunk in &mut ls_buf[..nc] {
-            // SAFETY: the accumulator is a live SiftColLeafStatsC.
-            unsafe { sift_col_leaf_stats_init(ptr::from_mut(chunk).cast()) };
+            leaf_stats_init(chunk);
         }
         return Ok(());
     }
@@ -590,8 +589,7 @@ pub(crate) fn path_stats_rs(
     } else {
         let mut buf = vec![crate::seg::SiftColLeafStatsC::default(); nc];
         for chunk in &mut buf {
-            // SAFETY: the accumulator is a live SiftColLeafStatsC.
-            unsafe { sift_col_leaf_stats_init(ptr::from_mut(chunk).cast()) };
+            leaf_stats_init(chunk);
         }
         for seg in segs.iter().filter(|seg| seg.kind == SIFT_SEG_IMMUTABLE) {
             let tmp = small_mcxt(c"sift_table path stats")?;

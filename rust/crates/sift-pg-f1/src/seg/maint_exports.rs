@@ -1,16 +1,15 @@
 //! High-level segment maintenance operations on `Segment`.
 use super::maint::*;
-use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_init_sub};
+use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, pg_mem_init_sub};
 use crate::core::batch::sift_cbatch_create;
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC};
 use crate::seg::core::{cseg_live, cseg_unit_view, unit_dirty};
 use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
-use core::ffi::c_void;
+
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 fn mark_dead_and_check(seg: Segment<'_>, r: &super::SiftColSBRefC, dead: &[u64]) -> Result<(), SiftError> {
     let sbidx = r.id - seg.header().sb_lo;
@@ -56,11 +55,12 @@ pub(crate) fn stale_ovf(seg: Segment<'_>) -> Result<bool, SiftError> {
                         continue;
                     }
                     if !decoded {
-                        decode_unit(seg, u, live, None, (core::ptr::null(), core::ptr::null_mut()))?;
+                        decode_unit(seg, u, &mut *live, None, None)?;
                         decoded = true;
                     }
                     let col = &opt_slice((&*live).col, ncols)[c];
-                    stale = !vals_have_ovf(col.ovf, col.n);
+                    stale = col.ovf.is_null()
+                        || opt_slice(col.ovf, (col.n as usize).div_ceil(64)).iter().all(|&word| word == 0);
                 }
             }
             Ok(stale)
@@ -69,19 +69,13 @@ pub(crate) fn stale_ovf(seg: Segment<'_>) -> Result<bool, SiftError> {
 }
 pub(crate) unsafe fn reap_overflow(
     seg: Segment<'_>,
-    dead_fn: *const c_void,
-    arg: *mut c_void,
+    mut dead: impl FnMut(u64) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {
     unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col reap overflow", |cx| {
             let mut mt = SiftMemTrackerC::default();
             let budget = crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 1);
-            host_result!(sift_r3_mem_init_sub(
-                &mut mt,
-                c"col_orphan_sweep".as_ptr(),
-                sift_pg_base::pg::context(cx),
-                budget
-            ))?;
+            pg_mem_init_sub(&mut mt, c"col_orphan_sweep", sift_pg_base::pg::context(cx), budget)?;
             let b = sift_cbatch_create(cx, seg.schema);
             let ncols = seg.columns().len();
             let sbdir = seg.units();
@@ -98,8 +92,8 @@ pub(crate) unsafe fn reap_overflow(
                 if !flagged {
                     continue;
                 }
-                decode_unit(seg, u, b, None, (core::ptr::null(), core::ptr::null_mut()))?;
-                crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
+                decode_unit(seg, u, &mut *b, None, None)?;
+                crate::leaf::segment_callbacks::pg_mem_assert_within(&mut mt)?;
                 cseg_live(seg, u, &mut live)?;
                 let br = &*b;
                 let bkeys = opt_slice(br.keys, br.nrows as usize);
@@ -111,7 +105,7 @@ pub(crate) unsafe fn reap_overflow(
                     }
                     let row_j = j;
                     j += 1;
-                    if batch_row_ovf(br, row_j) && sift_r3_call_dead_cb(dead_fn, arg, bkeys[row_j as usize])? {
+                    if batch_row_ovf(br, row_j) && dead(bkeys[row_j as usize])? {
                         gone[nd] = r.rank_base + u64::from(i);
                         nd += 1;
                     }
@@ -128,9 +122,8 @@ pub(crate) unsafe fn reap_overflow(
 }
 pub(crate) unsafe fn bulkdelete(
     seg: Segment<'_>,
-    cb: *const c_void,
-    cbstate: *mut c_void,
-    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
+    mut is_dead: impl FnMut(u64) -> Result<bool, SiftError>,
+    stats: &mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
 ) -> Result<i64, SiftError> {
     unsafe {
         let scope = (seg.entry.flags & SIFT_SEG_SCOPE) != 0;
@@ -152,8 +145,7 @@ pub(crate) unsafe fn bulkdelete(
                 if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
                     continue;
                 }
-                let is_dead = sift_r3_call_dead_cb(cb, cbstate, keys[i as usize])?;
-                if is_dead {
+                if is_dead(keys[i as usize])? {
                     dead[nd] = r.rank_base + u64::from(i);
                     nd += 1;
                 } else if !scope {
@@ -166,7 +158,10 @@ pub(crate) unsafe fn bulkdelete(
             mark_dead_and_check(seg, r, &dead[..nd])?;
             removed += nd as i64;
         }
-        sift_r3_bulkdelete_stats_add(stats, kept_tuples, if scope { 0 } else { removed });
+        stats.num_index_tuples += kept_tuples as f64;
+        if !scope {
+            stats.tuples_removed += removed as f64;
+        }
         Ok(removed)
     }
 }

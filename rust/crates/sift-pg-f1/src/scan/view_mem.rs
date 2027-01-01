@@ -2,7 +2,7 @@ use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
 use crate::abi::ws::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
-use crate::common::host_out;
+
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_free;
 use crate::core::SiftColBatchC;
@@ -85,17 +85,8 @@ pub(crate) unsafe fn scan_view_load_impl(
         let _ = cwbuf_flush_impl(index)?;
         let nblocks = heap.blocks()?;
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
-        let dir = host_out(ptr::null_mut(), |output, err| {
-            crate::seg::core_exports::sift_rs_col_dir_read(
-                index,
-                if keys.is_some() { 2 } else { 0 },
-                scope,
-                keys.map_or(ptr::null(), ptr::from_ref).cast(),
-                output,
-                err,
-            )
-        })?;
-        src.dir = dir.cast::<SiftDirSnapshotC>();
+        let dir = crate::seg::core_exports::scan_directory(index, scope, keys.map(|k| &*ptr::from_ref(k).cast()))?;
+        src.dir = core::mem::ManuallyDrop::new(dir).0.cast();
         src.heap_sbs = if nblocks == 0 { 0 } else { block_sb(nblocks - 1) + 1 };
         if let Some(keys) = keys {
             src.keys = *keys;

@@ -21,8 +21,8 @@ pub const SIFT_TOMB_FIXED: u32 = 0x0002;
 pub const SIFT_TOMB_CURRENT: u32 = SIFT_TOMB_COMPLETE | SIFT_TOMB_FIXED;
 pub const SIFT_COL_FORMAT_TOMBDV: u8 = 52;
 pub(crate) use crate::store::eng::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
+pub use sift_abi::ffi::CSiftTomb as SiftTombC;
 pub use sift_abi::pg::{FIRST_NORMAL_XID, INVALID_OID, INVALID_XID};
-pub use sift_pg_col::host::types::SiftTombC;
 /// C-ABI mirror of `SiftTombChan` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]

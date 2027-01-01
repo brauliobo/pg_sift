@@ -2,7 +2,7 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
+
 use crate::keycols::{
     SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS,
     append_name, key_shaped_impl, set_chosen, sift_catalog_write_ok, sift_col_format_minor, sift_r3_kc_close_heap,
@@ -11,13 +11,12 @@ use crate::keycols::{
 use crate::leaf::helpers::create_context;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
-use crate::seg::core_exports::sift_rs_col_dir_read;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
+use crate::seg::core_exports::column_directory;
 use crate::seg::prune::pre_census;
-use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
 use crate::table::col::setsum::sift_cset_pres_leaf_ok;
-use core::ffi::c_int;
+
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -48,9 +47,9 @@ pub unsafe fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEnt
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let scan_res = (|| -> Result<(), SiftError> {
             for entry in in_segs {
-                let seg = cseg_open_impl(index.as_ptr(), entry, sift_pg_base::pg::context(cx))?;
+                let seg = cseg_open_impl(index, entry, sift_pg_base::pg::context(cx))?;
                 units += (*seg).nsb;
-                let census = pre_census(Segment::from_raw(seg), &*rel.pagg, minor, 0)?;
+                let census = pre_census(seg, &*rel.pagg, minor, 0)?;
                 for d in 0..(pagg.ndims as usize) {
                     if !pagg.dim[d].cal {
                         cubed[pagg.dim[d].leaf as usize] += census.dim[d];
@@ -108,11 +107,11 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         let (ncols, mut kept) = ((*rel.schema).ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for entry in in_segs {
-                let seg = cseg_open_impl(index.as_ptr(), entry, sift_pg_base::pg::context(cx))?;
+                let seg = cseg_open_impl(index, entry, sift_pg_base::pg::context(cx))?;
                 for l in 0..ncols {
                     let def = &(*rel.schema).cols()[l];
                     if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema.as_ref(), def) {
-                        if SETS.kinds(Segment::from_raw(seg), l as i32)? != 0 {
+                        if SETS.kinds(seg, l as i32)? != 0 {
                             sr.set[l] = true;
                             sr.pres[l] = true;
                             sr.lookup[l] |= dl_auto;
@@ -129,7 +128,9 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         scan_res?;
         if kept {
             sr.keyauto = true;
-            crate::leaf::pg::ktab_spec(rel.schema.cast(), ptr::from_mut(sr).cast())?;
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_table::col::ktab::sift_ktab_spec(&*rel.schema.cast(), &mut *ptr::from_mut(sr).cast())
+            })?;
         }
         Ok(())
     }
@@ -140,25 +141,20 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
         let spec = &*rel.pagg;
         let cur = sift_r3_mcxt_current();
         let cx: *mut HostMemCtx = create_context(cur, c"sift_col auto keys", false)?;
-        let snap: *mut sift_abi::HostSnap = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_dir_read(&*index.as_ptr(), 0, false, ptr::null(), output, err)
-        })?
-        .cast();
-        let mut nsegs: c_int = 0;
-        let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
+        let snap = column_directory(index, false, false)?;
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let mut units = 0u32;
         let mut have = [0u32; SIFT_COL_MAX_COLS];
         let mut cubed = [0u32; SIFT_COL_MAX_COLS];
         let scan_res = (|| -> Result<(), SiftError> {
-            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            for e in snap.columns() {
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
                     continue;
                 }
-                let seg = cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(cx))?;
+                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(cx))?;
                 let (nsb, ncols) = ((*seg).nsb, (*(*seg).schema).ncols());
                 units += nsb;
-                let census = pre_census(Segment::from_raw(seg), &*rel.pagg, minor, 0)?;
+                let census = pre_census(seg, &*rel.pagg, minor, 0)?;
                 for d in 0..(spec.ndims as usize) {
                     if !spec.dim[d].cal {
                         cubed[spec.dim[d].leaf as usize] += census.dim[d];
@@ -169,7 +165,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
                         continue;
                     }
                     for u in 0..nsb {
-                        let kind = SETS.blob(Segment::from_raw(seg), l as i32, u)?.first().copied();
+                        let kind = SETS.blob(seg, l as i32, u)?.first().copied();
                         if let Some(SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS | SIFT_CSET_BLOOM) = kind {
                             *hslot += 1;
                         }
@@ -181,7 +177,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
             Ok(())
         })();
         pg_mcxt_delete(cx);
-        crate::execution_kernels::sift_dir_free(snap.cast());
+        drop(snap);
         scan_res?;
         let (ncols, mut kept) = ((*rel.schema).ncols(), String::new());
         let mut left = String::new();

@@ -1,10 +1,10 @@
 use crate::abi::bm::{
     DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICTS_MAGIC, SIFT_BUDGET_MAINT_MEM, SIFT_COL_FORMAT_DICTIDX,
     SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TSIG, SiftSectionRefC, sift_r3_mcxt_current,
-    sift_r3_si_init, sift_r3_sw_write, sift_r3_sw_write_file, sift_sw_tell,
+    sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes};
-use crate::common::{check_host_st, zero_si};
+use crate::common::zero_si;
 use crate::core::f1_limit;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
 use crate::seg_write::points::segw_write_points;
@@ -15,7 +15,7 @@ use crate::table::host_helpers::{host_free, si_append, si_reset};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostBufFile, SiftErrBuf};
+use sift_abi::HostBufFile;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 const CDICT_TSIG_MIN_KB: i64 = 1024;
@@ -130,15 +130,16 @@ impl DictSpool {
     }
     unsafe fn flush(mut self, sw: *mut c_void) -> Result<(), SiftError> {
         unsafe {
-            let mut eb = SiftErrBuf::default();
             if !self.file.is_null() {
-                let st = sift_r3_sw_write_file(sw, self.file, self.total, &mut eb);
+                let st = crate::leaf::pg::run(|err| {
+                    crate::leaf::pg::raw::sw_write_file(sw.cast(), self.file, self.total, err)
+                });
                 let f = self.file;
                 self.file = ptr::null_mut();
                 sift_host_buffile_close(f);
-                check_host_st(st, &eb)?;
+                st?;
             } else if !self.mem.is_empty() {
-                sift_r3_sw_write(sw, self.mem.as_ptr().cast(), self.mem.len())?;
+                sift_r3_sw_write(&mut *sw.cast(), &self.mem)?;
             }
             Ok(())
         }
@@ -218,7 +219,7 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         })();
         host_free(one.data);
         loop_res?;
-        sift_r3_sw_write(w.sw, offs.as_ptr().cast(), offs.len())?;
+        sift_r3_sw_write(&mut *w.sw.cast(), &offs)?;
         spool.flush(w.sw)?;
         segw_sw_pad8(w.sw)?;
         segw_write_points(w, sec)?;

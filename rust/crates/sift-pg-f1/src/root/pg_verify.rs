@@ -233,7 +233,9 @@ impl VfyHost for ColVerifyRs<'_> {
     }
     fn rows_within(&self, seg: Segment<'_>, lo: &SiftBound, hi: Option<&SiftBound>) -> Result<bool, SiftError> {
         let hi_p = hi.map_or(ptr::null(), ptr::from_ref);
-        Ok(unsafe { crate::store::eng::sift_colk_rows_within(seg.as_ptr().cast(), lo, hi_p) })
+        Ok(unsafe {
+            crate::store::eng::sift_colk_rows_within(core::ptr::from_ref(seg.record()).cast_mut().cast(), lo, hi_p)
+        })
     }
 }
 pub(super) unsafe fn vfy_step_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {

@@ -363,7 +363,8 @@ pub unsafe fn sift_f1_src_put_num_match(s: Option<&mut SiftF1SrcC>, i: c_int, r:
         if !ovf && !v.isnull.is_null() && opt_slice(v.isnull, ru + 1)[ru] != 0 {
             return;
         }
-        let ci = pg::inspect_node(s.r#in.col[idx].numeric_match.cast()).unwrap_or_default();
+        let ci = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(s.r#in.col[idx].numeric_match.cast()))
+            .unwrap_or_default();
         let wanted = ci.6 as i64;
         let f = ptr::read_unaligned(v.data.cast::<f64>().add(ru));
         let (out_v, exact) = sift_f1_num_match(f, wanted);

@@ -6,7 +6,6 @@ use crate::conn::fill_found::{sift_conn_probe_cheaper, sift_fill_list_limit};
 use crate::conn::keys_probe::sift_rs_conn_keyset_load;
 use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnSpecsC, connection_generation, sift_rs_conn_take};
 use crate::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
-use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::SiftColDef;
 use core::ffi::{CStr, c_int, c_void};
@@ -239,12 +238,11 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                 continue;
             }
-            let seg: *mut SiftColSegmentC =
-                unsafe { cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(mcxt))? };
+            let seg = unsafe { cseg_open_impl(index, e, sift_pg_base::pg::context(mcxt))? };
             segments += 1;
-            let sn = unsafe { (*seg).nconn.max(0) as usize }.min(nspecs);
+            let sn = (seg.nconn.max(0) as usize).min(nspecs);
             for c in 0..sn {
-                if unsafe { (*seg).conn[c].lineage } != 0 {
+                if seg.conn[c].lineage != 0 {
                     filled[c] += 1;
                 }
             }

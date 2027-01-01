@@ -151,7 +151,9 @@ pub(crate) fn say_same_layout(heap: &HostRel, index: &HostRel) -> Result<(), Sif
                 if om.relam == im.relam && om.indisvalid {
                     let onm = sift_pg_base::guard::cstr_or_empty(col_final_name_impl(&*o.cast())?);
                     if onm != nm {
-                        let req = pg::scan_equal(rom.p6.cast(), idx_pred.cast())?;
+                        let req = sift_pg_base::pg::pg_try_call(|| {
+                            sift_pg_base::pg::server::equal(rom.p6.cast(), idx_pred.cast())
+                        })?;
                         if req
                             && same_opt(opt_c(opt_str(&*o.cast(), 2)), opt_c(opt_str(index, 2)))
                             && same_opt(opt_c(opt_str(&*o.cast(), 5)), opt_c(opt_str(index, 5)))
@@ -303,7 +305,12 @@ pub(crate) fn unindexed_fk_names(heap: &HostRel, index: &HostRel) -> Result<*con
     let rfk = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid).try_run()? };
     let mut fk = rfk.p1;
     for i in 0..im.natts as usize {
-        fk = unsafe { pg::bms_del_member(fk.cast(), i32::from(*im.indkey.add(i))) }?.cast();
+        fk = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_exec::shared::externs::bms_del_member(fk.cast(), i32::from(*im.indkey.add(i)))
+            })
+        }?
+        .cast();
     }
     let mut nm = String::new();
     for an in unsafe { sift_pg_base::pg::ast::bms_iter(fk.cast()) } {
@@ -497,7 +504,7 @@ unsafe fn peak_walk(cx: &sift_abi::HostMemCtx, top: &mut [(*const c_char, usize)
 pub(crate) fn peak_begin() {
     let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
     let stmt = r.0;
-    let now = r.2 as usize;
+    let now = r.1;
     let same = PEAK_STMT.with(|s| {
         if s.get() == stmt {
             true
@@ -526,8 +533,8 @@ pub unsafe fn sift_colb_peak_note() {
     #[cfg(feature = "testing")]
     {
         let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
-        let now = r.2 as usize;
-        let top_cx = r.1;
+        let now = r.1;
+        let top_cx = unsafe { sift_pg_base::pg::externs::TopMemoryContext };
         let max_prev = PEAK_MAX.with(Cell::get);
         if now <= max_prev {
             return;

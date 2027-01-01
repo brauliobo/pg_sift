@@ -241,8 +241,7 @@ pub(crate) struct TidMergeRs<'a, 'b> {
     pub(crate) seg: &'a [*mut SiftColSegmentC],
     pub(crate) cur: Vec<u32>,
     pub(crate) o: &'a mut MergeOutRs<'b>,
-    pub(crate) freeze: *const c_void,
-    pub(crate) freeze_arg: *mut c_void,
+    pub(crate) freeze: crate::seg::maint::Freeze<'a>,
     pub(crate) inputs_mt: *mut c_void,
     pub(crate) window_mt: *mut c_void,
 }
@@ -278,7 +277,7 @@ impl TidMergeRs<'_, '_> {
                 sift_cbatch_reserve(bp.as_mut(), nr);
                 let u = t.next;
                 t.next += 1;
-                decode_unit(Segment::from_raw(seg), u, bp, None, (self.freeze, self.freeze_arg))?;
+                decode_unit(Segment::from_ref(&*seg), u, &mut *bp, None, self.freeze)?;
                 t.pos = 0;
             }
         }
@@ -328,9 +327,9 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 self.cur[i] += 1;
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
                 sift_cbatch_reserve(b.as_mut(), nr);
-                decode_unit(Segment::from_raw(seg), u, b, None, (self.freeze, self.freeze_arg))?;
+                decode_unit(Segment::from_ref(&*seg), u, &mut *b, None, self.freeze)?;
                 if self.cur[i] >= (*seg).nsb {
-                    crate::seg::dict::cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;
+                    crate::seg::dict::cseg_dict_release(crate::seg::segment::Segment::from_ref(&*seg))?;
                 }
             }
             if (*b).nrows > 0 {

@@ -41,13 +41,13 @@ impl DvSettleRs {
         if !self.seg.is_null() {
             let old = self.seg;
             self.seg = ptr::null_mut();
-            unsafe { cseg_close_impl(old) }?;
+            unsafe { cseg_close_impl(Segment::from_ref(&*old)) }?;
         }
         unsafe { host_mcxt_reset(self.segcx) }?;
         self.cur_gen = gen_id;
         if let Ok(pos) = self.segs.binary_search_by_key(&gen_id, |e| e.seg_gen) {
-            let seg = unsafe { cseg_open_impl(self.index, &self.segs[pos], sift_pg_base::pg::context(self.segcx)) }?;
-            self.seg = seg;
+            let seg = unsafe { cseg_open_impl(&*self.index, &self.segs[pos], sift_pg_base::pg::context(self.segcx)) }?;
+            self.seg = core::ptr::from_ref(seg.record()).cast_mut();
         }
         unsafe {
             sift_pg_base::host_result!(crate::col::pg_prim::sift_cpg_mem_assert(
@@ -62,7 +62,7 @@ impl DvSettleRs {
         if !self.seg.is_null() {
             let old = self.seg;
             self.seg = ptr::null_mut();
-            unsafe { cseg_close_impl(old) }?;
+            unsafe { cseg_close_impl(Segment::from_ref(&*old)) }?;
         }
         Ok(())
     }
@@ -121,7 +121,7 @@ impl DvSettleRs {
         self.mask[..words].fill(0);
         unsafe {
             sift_cpg_mnt_dv_or_bits_cb(rec, &mut self.mask)?;
-            cseg_live(Segment::from_raw(seg), rec.desc.part, &mut self.live)?;
+            cseg_live(Segment::from_ref(&*seg), rec.desc.part, &mut self.live)?;
         }
         Ok(self.mask[..words].iter().zip(&self.live).any(|(m, l)| m & l != 0))
     }
@@ -129,7 +129,7 @@ impl DvSettleRs {
     pub(super) fn keys(&mut self, rec: &CSiftDvRec, keys: &mut [u64]) -> Result<usize, SiftError> {
         let Some((seg, _)) = self.open_unit(rec)? else { return Ok(0) };
         let rows = self.expand_rows(rec)?;
-        row_keys(unsafe { Segment::from_raw(seg) }, rec.desc.part, rows, keys)
+        row_keys(unsafe { Segment::from_ref(&*seg) }, rec.desc.part, rows, keys)
     }
     /// As `keys`, for the rows that are live. `any_live` of the same record comes first.
     pub(super) fn live_keys(&mut self, rec: &CSiftDvRec, keys: &mut [u64]) -> Result<usize, SiftError> {
@@ -137,13 +137,13 @@ impl DvSettleRs {
         self.expand_rows(rec)?;
         let (rows, live) = (&mut self.rows[..rec.desc.count as usize], &self.live);
         let n = retain_prefix(rows, |&r| (live[r as usize / 64] >> (r % 64)) & 1 != 0);
-        row_keys(unsafe { Segment::from_raw(seg) }, rec.desc.part, &rows[..n], keys)
+        row_keys(unsafe { Segment::from_ref(&*seg) }, rec.desc.part, &rows[..n], keys)
     }
     /// Takes the rows of a record out of their segment and returns how many were live.
     pub(super) fn clear(&mut self, rec: &CSiftDvRec) -> Result<u64, SiftError> {
         let Some((seg, _)) = self.open_unit(rec)? else { return Ok(0) };
         let rows = self.expand_rows(rec)?;
-        let cleared = clear_rows(unsafe { Segment::from_raw(seg) }, rec.desc.part, rows)?;
+        let cleared = clear_rows(unsafe { Segment::from_ref(&*seg) }, rec.desc.part, rows)?;
         Ok(cleared.max(0) as u64)
     }
 }
@@ -204,12 +204,12 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             let step = (|| -> Result<(), SiftError> {
-                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
+                let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
                 let mut net = ptr::null_mut();
                 let inner = (|| -> Result<(), SiftError> {
-                    let handle = Segment::from_raw(seg);
+                    let handle = seg;
                     if net_due(handle)? {
-                        net = net_build(handle)?;
+                        net = net_build(handle)?.map_or(ptr::null_mut(), ptr::from_mut);
                     }
                     Ok(())
                 })();

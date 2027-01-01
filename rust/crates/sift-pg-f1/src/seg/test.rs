@@ -51,7 +51,8 @@ pub fn unit_room_at_exit() -> Result<bool, SiftError> {
     check_interrupts()?;
     Ok(buf.is_empty())
 }
-pub(super) struct DamageSpan<'a> {
+#[derive(Debug)]
+pub struct DamageSpan<'a> {
     pub offset: u64,
     pub len: u64,
     pub used: Option<&'a mut [u8]>,
@@ -131,11 +132,12 @@ fn point_span<'a>(s: Segment<'_>, cx: McxtRef<'a>) -> Result<Option<DamageSpan<'
     Ok(Some(DamageSpan { offset, len, used: Some(map) }))
 }
 
-pub(super) fn damage_span<'a>(
-    seg: Segment<'_>,
+pub unsafe fn damage_span<'a>(
+    seg: &crate::seg::SiftColSegmentC,
     cx: McxtRef<'a>,
     which: i32,
 ) -> Result<Option<DamageSpan<'a>>, SiftError> {
+    let seg = unsafe { Segment::from_ref(seg) };
     match which {
         0 => Ok(super_span(seg)?.map(|(offset, len)| DamageSpan { offset, len, used: None })),
         1 => {

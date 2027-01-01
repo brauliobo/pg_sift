@@ -33,10 +33,8 @@ pub(crate) fn sift_f1s_space_test_point(phase: i32) {
     unsafe { a.read() };
 }
 pub(crate) use crate::store::shims::prelude::{
-    f1i_verify_run_rs as sift_f1i_verify_run_try, f1s_orphan_sweep_rs as sift_f1s_orphan_sweep_try,
-    f1s_run_chain_step_rs as sift_f1s_run_chain_step_try, f1s_run_move_step_rs as sift_f1s_run_move_step_try,
-    f1s_run_shift_step_rs as sift_f1s_run_shift_step_try, f1s_run_shrink_step_rs as sift_f1s_run_shrink_step_try,
-    f1s_test_space_error_rs as sift_f1s_test_space_error_try,
+    f1s_orphan_sweep_rs as sift_f1s_orphan_sweep_try, f1s_run_chain_step_rs as sift_f1s_run_chain_step_try,
+    f1s_run_move_step_rs as sift_f1s_run_move_step_try, f1s_run_shift_step_rs as sift_f1s_run_shift_step_try,
+    f1s_run_shrink_step_rs as sift_f1s_run_shrink_step_try, f1s_test_space_error_rs as sift_f1s_test_space_error_try,
 };
 /* ---- Lane & Tomb (`sift_f1lt_*`, `sift_f1tw_*`) ---- */
-pub(crate) use crate::store::shims::prelude::check_interrupts as sift_f1lt_check_interrupts_try;

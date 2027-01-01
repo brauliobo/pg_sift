@@ -9,13 +9,13 @@ use crate::common::host_out;
 use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_rekey_slots};
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::sift_r3_dir_segs;
+
 use crate::maint::MAINT_PART_KB;
 use crate::maint::dv_net_orch::DvSettleRs;
 use crate::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
 use crate::maint::fold_hooks::xid_precedes;
 use crate::maint::merge::driver::{sift_rs_maint_wbuf_read_due_idx, sift_rs_maint_wbuf_share_due_idx};
-use crate::seg::core_exports::sift_rs_col_dir_read;
+use crate::seg::core_exports::column_directory;
 use crate::tomb::iter::TombWalk;
 use crate::track::SiftTombC;
 use crate::wbuf::pending::sift_rs_cwbuf_seal;
@@ -25,7 +25,7 @@ use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::dv_rekey_lookup;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -71,20 +71,20 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
         };
         let q = crate::leaf::helpers::maintenance_index_info(relation);
         if q.8 && q.9 && pg::rows_test_no_track().3 {
-            let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(&*index, 0, false, ptr::null(), o, eb))?;
-            maint_use_partitions_rs(&*snap.cast());
-            let ver = (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).version;
+            let dir = column_directory(&*index, false, false)?;
+            let snap = dir.0;
+            maint_use_partitions_rs(&*snap);
+            let ver = dir.header().version;
             let myoid = (*index).oid();
             if MAINT_PART_KB.load(core::sync::atomic::Ordering::Relaxed) != 0
                 && !(tried_idx == myoid && tried_ver == u64::from(ver))
                 && pg::run(|eb| pg::raw::dir_parts_read(index.cast(), snap.cast(), eb))?.0 == 0
             {
                 let cxc = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
-                let mut nsegs = 0;
-                out.segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
+                out.segs = snap.add(1).cast();
                 out.scx = ptr::with_exposed_provenance_mut(cxc as usize);
-                out.snap = snap.cast();
-                out.nsegs = nsegs;
+                out.nsegs = dir.header().nsegs;
+                out.snap = core::mem::ManuallyDrop::new(dir).0.cast();
                 out.oid = myoid;
                 out.ver = u64::from(ver);
                 out.ready = true;
@@ -100,9 +100,7 @@ pub(crate) unsafe fn adopt_commit(
 ) -> Result<(), SiftError> {
     let snap = snap.as_ptr();
     unsafe {
-        let mut nsegs = 0;
-        let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
-        let segs = opt_slice(segs, nsegs.max(0) as usize);
+        let segs = crate::store::ops::column_entries(&*snap.cast());
         let mut neu: Vec<SiftSegEntry> = parts.iter().map(|&(at, _)| segs[at]).collect();
         let mut gens: Vec<u64> = neu.iter().map(|e| e.seg_gen).collect();
         let mut lo_buf = vec![[0u8; 40]; parts.len()];
@@ -230,15 +228,13 @@ impl DvWalkState<'_> {
     }
     fn append_moved(&mut self, generation: u64, unit: u32) -> Result<(), SiftError> {
         sift_dv_rekey_slots(&mut self.cur, generation, unit);
-        unsafe {
-            pg::tomb_append_many(self.index.cast(), self.log, self.cur.as_mut_ptr().cast(), self.cur.len() as i64)
-        }
+        unsafe { pg::tomb_append_many(&*self.index, &*self.log, &self.cur) }
     }
     fn append_deletes(&mut self, keys: &[u64]) -> Result<(), SiftError> {
         let (_, &CSiftDvRec { xid, cid, .. }) = self.record();
         let mark = |&key| SiftTombC { key, xid, cid, succ: 0, kind: SIFT_TOMB_DELETE as u16, flags: 0, seq: 0 };
-        let mut marks: Vec<SiftTombC> = keys.iter().map(mark).collect();
-        unsafe { pg::tomb_append_many(self.index.cast(), self.log, marks.as_mut_ptr().cast(), marks.len() as i64) }
+        let marks: Vec<SiftTombC> = keys.iter().map(mark).collect();
+        unsafe { pg::tomb_append_many(&*self.index, &*self.log, &marks) }
     }
 }
 pub(crate) unsafe fn net_refresh_begin(
@@ -246,7 +242,7 @@ pub(crate) unsafe fn net_refresh_begin(
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
     let index = relation.as_ptr();
     unsafe {
-        if pg::recovery_in_progress() != 0 || pg::relpersistence(index.cast()) != 0 || !pg::rows_test_no_track().4 {
+        if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(&*index) || !pg::rows_test_no_track().4 {
             return Ok(None);
         }
         let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
@@ -328,7 +324,6 @@ pub(crate) unsafe fn run_worker_body_rs(
     mode: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cx_p = cx.as_ptr();
         let name = name_slot.as_ptr().cast::<*const c_char>();
         let open_rx = || -> Result<*mut c_void, SiftError> {
             pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
@@ -347,7 +342,9 @@ pub(crate) unsafe fn run_worker_body_rs(
                 if !idx.is_null() {
                     let qc = pg::index_state(idx.cast());
                     let mut eb = SiftErrBuf::default();
-                    let (_, dup) = pg::raw::memory_context_strdup(cx_p.cast(), qc.3, &mut eb);
+                    let (_, dup) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null_mut(), || {
+                        sift_pg_base::pg::externs::MemoryContextStrdup(cx.as_ptr().cast(), qc.3)
+                    });
                     *name = dup as *const c_char;
                     if qc.1 {
                         if pass == 0 {
@@ -397,7 +394,9 @@ pub(crate) unsafe fn run_worker_body_rs(
             let mut eb = SiftErrBuf::default();
             if qc.1 {
                 let began = sift_cpg_now_ts();
-                let (_, dup) = pg::raw::memory_context_strdup(cx_p.cast(), qc.3, &mut eb);
+                let (_, dup) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null_mut(), || {
+                    sift_pg_base::pg::externs::MemoryContextStrdup(cx.as_ptr().cast(), qc.3)
+                });
                 *name = dup as *const c_char;
                 let pc = match pg::run(|eb| pg::raw::mops_promote(idx.cast(), eb)) {
                     Ok(v) => v,

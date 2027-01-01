@@ -8,7 +8,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 
-enum Step<'a> {
+pub(super) enum Step<'a> {
     Move {
         entry: &'a CSiftSegEntry,
         release: &'a [CSiftExtent],
@@ -98,8 +98,8 @@ impl Step<'_> {
         Ok(())
     }
 }
-pub(crate) unsafe fn space_step_cb_dispatch(rel: &HostRel, wt: &HostWriteTarget, arg: *mut c_void) {
-    unsafe { pg_result(rel.as_ptr(), || (&mut *arg.cast::<Step<'_>>()).execute(rel, wt)) };
+pub(super) unsafe fn space_step_cb_dispatch(rel: &HostRel, wt: &HostWriteTarget, arg: &mut Step<'_>) {
+    unsafe { pg_result(rel.as_ptr(), || arg.execute(rel, wt)) };
 }
 fn publish_change(wt: &HostWriteTarget, chg: &CSiftDirChange) -> Result<(), SiftError> {
     let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt.as_ptr(), p1: ptr::from_ref(chg).cast_mut());
@@ -114,7 +114,7 @@ fn publish(
     chain_below: u32,
     chain_below_mode: u32,
 ) -> Result<(), SiftError> {
-    let mut sw = SiftMaintSwitch::one(&entry.generation, fresh);
+    let mut sw = SiftMaintSwitch::one(&entry.generation, Some(fresh));
     let chg = CSiftDirChange {
         fn_cb: Some(sift_maint_switch_segments),
         arg: ptr::from_mut(&mut sw).cast(),
@@ -175,7 +175,7 @@ pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32) -> Result<(), SiftErr
     unsafe { qa.read() };
     if qa.b1 {
         let msg = format!("sift test: error after open buffer relocation publication (header {old_hdr} to {new_hdr})");
-        return sift_pg_base::host_result!(raise_ereport(PG_ELEVEL_ERROR, 0, &msg, None, None));
+        return try_raise_ereport(PG_ELEVEL_ERROR, 0, &msg, None, None);
     }
     Ok(())
 }

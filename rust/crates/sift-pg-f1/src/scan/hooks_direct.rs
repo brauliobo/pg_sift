@@ -40,10 +40,7 @@ pub(crate) unsafe fn cseg_unit_fill_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        seg_direct_status(
-            seg.as_ptr(),
-            crate::guard::run_ffi(err, || crate::seg::core::cseg_unit_fill(seg, u, off, len)),
-        )
+        seg_direct_status(&seg, crate::guard::run_ffi(err, || crate::seg::core::cseg_unit_fill(seg, u, off, len)))
     }
 }
 
@@ -53,6 +50,12 @@ pub(crate) fn cseg_dict_search_try(
     op: c_int,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'_, SiftCDictC>>, SiftError> {
     let dict = seg_checked(seg, |s| crate::seg::dict_search_exports::dict_search(s, col, op))?;
+    use crate::seg::dict_exports::Dictionary;
+    let dict = match dict {
+        Some(Dictionary::Parsed(d)) => d.as_ptr(),
+        Some(Dictionary::Lazy(owner)) => unsafe { &raw mut (*owner.record.get()).stub },
+        None => core::ptr::null_mut(),
+    };
     // SAFETY: the dictionary belongs to the open segment.
     Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(dict) })
 }

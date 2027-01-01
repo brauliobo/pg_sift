@@ -243,7 +243,7 @@ unsafe fn keyed_body(v: &mut SiftCUnitViewC) -> Result<(), SiftError> {
     if !v.fill_seg.is_null() {
         let (seg, len) = (v.fill_seg.cast(), v.kbody_end - v.kbody_at);
         crate::seg::core::cseg_unit_fill(
-            unsafe { crate::seg::segment::Segment::from_raw(seg) },
+            unsafe { crate::seg::segment::Segment::from_ref(&*seg) },
             v.fill_u,
             v.kbody_at,
             len,

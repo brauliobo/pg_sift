@@ -179,7 +179,18 @@ unsafe fn merge_slices(sh: *mut c_void, out: *mut SiftSegEntry, index: &HostRel)
                 break;
             }
             let dst = out.add((i as usize) * (nmax as usize));
-            pg::col_merge_slice(index.as_ptr().cast(), in_p.cast(), n, i, nslices, npart, nmax, dst.cast())?;
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::maint::maintenance_exports::sift_col_merge_slice(
+                    index.as_ptr(),
+                    in_p.cast(),
+                    n,
+                    i as i32,
+                    nslices,
+                    npart,
+                    nmax,
+                    dst.cast(),
+                )
+            })?;
         }
         Ok(())
     }
@@ -238,15 +249,20 @@ unsafe fn colp_merge_impl(
             }
         }
         let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
-        (pg::col_merge_switch(
-            index.as_ptr().cast(),
-            in_segs.cast(),
-            n,
-            made.cast(),
-            nout,
-            start,
-            if partitions { nout } else { 0 },
-        ))?;
+        (sift_pg_base::pg::pg_try_call(|| {
+            crate::maint::maintenance_exports::sift_col_merge_switch(
+                index,
+                in_segs.cast(),
+                n,
+                made.cast(),
+                nout,
+                start,
+                0,
+                if partitions { nout } else { 0 },
+                ptr::null(),
+                ptr::null(),
+            )
+        }))?;
         Ok(true)
     }
 }

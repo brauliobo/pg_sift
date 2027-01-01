@@ -101,7 +101,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_lane_lock_tail: crate::f1::lane::write::sift_lane_lock_tail,
     #[cfg(feature = "host-pg")]
-    raise_ereport: crate::f1::store::host::raise_ereport,
+    raise_ereport: crate::f1::store::host::try_raise_ereport,
     #[cfg(feature = "host-pg")]
     sift_dir_copy: crate::f1::store::store_abi2::sift_dir_copy,
     #[cfg(feature = "host-pg")]
@@ -115,13 +115,13 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_dir_version: crate::f1::store::abi::sift_dir_version,
     #[cfg(feature = "host-pg")]
-    sift_dir_corpus_stats: crate::f1::store::entry::sift_dir_corpus_stats,
+    sift_dir_corpus_stats: crate::f1::store::store::sift_rs_f1_dir_corpus_stats,
     #[cfg(feature = "host-pg")]
     sift_dir_read_memo: crate::f1::store::entry::sift_dir_read_memo,
     #[cfg(feature = "host-pg")]
     sift_recycle: crate::f1::store::entry::sift_recycle,
     #[cfg(feature = "host-pg")]
-    sift_store_meta_upgrade_bm25_f21: crate::f1::store::entry::sift_store_meta_upgrade_bm25_f21,
+    sift_store_meta_upgrade_bm25_f21: crate::f1::store::store::sift_rs_f1_store_meta_upgrade_bm25_f21,
     #[cfg(feature = "host-pg")]
     sift_store_new_gen: crate::f1::store::entry::sift_store_new_gen,
     #[cfg(feature = "host-pg")]

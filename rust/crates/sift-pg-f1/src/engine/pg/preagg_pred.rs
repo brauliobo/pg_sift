@@ -42,7 +42,7 @@ fn pred_comparable(vt: u32, ct: u32) -> bool {
 }
 fn pred_cmp_op(opno: u32) -> Result<c_int, SiftError> {
     unsafe {
-        let r = pg::operator_name(opno)?;
+        let r = sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::get_opname(opno))?;
         Ok(sift_rs_eng_pred_cmp_op_name((!r.is_null()).then(|| core::ffi::CStr::from_ptr(r.cast()))))
     }
 }
@@ -117,12 +117,12 @@ unsafe fn text_constant(datum: u64) -> Result<Vec<u8>, SiftError> {
 }
 fn leaf_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
     unsafe {
-        let ni = pg::inspect_node(clause.as_ptr().cast()).unwrap_or_default();
+        let ni = pg::inspect_node(Some(clause)).unwrap_or_default();
         if ni.0 == TAG_NULL_TEST {
             if ni.4 {
                 return Ok(None);
             }
-            let vi = pg::inspect_node(ni.3.cast()).unwrap_or_default();
+            let vi = pg::inspect_node(ni.3).unwrap_or_default();
             if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
                 return Ok(None);
             }
@@ -130,7 +130,7 @@ fn leaf_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -
             let kind = if ni.5 { F1P_NULL } else { F1P_NOTNULL };
             return Ok(leaf.map(|l| Pred { kind, leaf: l.id, ..Pred::default() }));
         }
-        let args = PgListRef::from_raw(ni.3.cast());
+        let args = ni.args();
         if (ni.0 != TAG_OPER_EXPR && ni.0 != TAG_SAO_EXPR) || args.len() != 2 {
             return Ok(None);
         }
@@ -169,13 +169,14 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
         }
         let vars = rv.p1;
         let v0 = list_at(vars.cast(), 0);
-        let vi = pg::inspect_node(v0.cast()).unwrap_or_default();
+        let vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(v0.cast())).unwrap_or_default();
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(None);
         }
         let Some(lr) = pred_qual_leaf(host, lay, vi.8)?.filter(|l| leaf_int(*l)) else { return Ok(None) };
-        let ret = pg::expr_type(clause_ptr.cast())?;
-        let rvol = pg::contain_volatile_functions(clause_ptr.cast())?;
+        let ret = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(clause_ptr.cast()))?;
+        let rvol =
+            sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::contain_volatile_functions(clause_ptr.cast()))?;
         let rpw = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 1, p0: clause_ptr).try_run()?;
         if ret != BOOLOID || rvol || rpw.b0 {
             return Ok(None);
@@ -193,11 +194,11 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
     }
 }
 fn pred_and_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
-    let ni = unsafe { pg::inspect_node(clause.as_ptr().cast()) }.unwrap_or_default();
+    let ni = unsafe { pg::inspect_node(Some(clause)) }.unwrap_or_default();
     if !(ni.0 == TAG_BOOL_EXPR && ni.4) {
         return leaf_pred_of(host, lay, clause);
     }
-    compound_pred(unsafe { PgListRef::from_raw(ni.3.cast()) }, F1P_AND, |arg| leaf_pred_of(host, lay, arg))
+    compound_pred(ni.args(), F1P_AND, |arg| leaf_pred_of(host, lay, arg))
 }
 /// The test that `clause` makes on a leaf of `host`, or none when stored groups cannot answer it.
 pub(crate) fn pred_of(
@@ -205,14 +206,14 @@ pub(crate) fn pred_of(
     lay: &SiftSrcLayoutC,
     mut clause: PgRef<'_, Node>,
 ) -> Result<Option<Pred>, SiftError> {
-    let mut ni = unsafe { pg::inspect_node(clause.as_ptr().cast()) }.unwrap_or_default();
+    let mut ni = unsafe { pg::inspect_node(Some(clause)) }.unwrap_or_default();
     if ni.0 == TAG_RESTRICT_INFO {
-        let Some(inner) = (unsafe { PgRef::from_raw(ni.3.cast()) }) else { return Ok(None) };
+        let Some(inner) = ni.3 else { return Ok(None) };
         clause = inner;
-        ni = unsafe { pg::inspect_node(clause.as_ptr().cast()) }.unwrap_or_default();
+        ni = unsafe { pg::inspect_node(Some(clause)) }.unwrap_or_default();
     }
     if ni.0 == TAG_BOOL_EXPR && ni.5 {
-        return compound_pred(unsafe { PgListRef::from_raw(ni.3.cast()) }, F1P_OR, |arg| pred_and_of(host, lay, arg));
+        return compound_pred(ni.args(), F1P_OR, |arg| pred_and_of(host, lay, arg));
     }
     match leaf_pred_of(host, lay, clause)? {
         Some(pred) => Ok(Some(pred)),
@@ -290,13 +291,13 @@ pub(super) unsafe fn count_clauses(a: &SiftSrcFoldArgsC) -> impl Iterator<Item =
         PgListRef::from_raw(spec.vqual.cast()).iter().chain(PgListRef::from_raw(a.quals.cast()))
     }
 }
-pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo, pg::NodeInfo) {
+pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo<'_>, pg::NodeInfo<'_>) {
     let (a0, a1) = unsafe { list_pair(args.as_ptr().cast()) };
-    let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
-    let ki = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
+    let vi = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
+    let ki = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
     (vi, ki)
 }
-fn comparison_args(args: PgListRef<'_, Node>) -> Option<(pg::NodeInfo, pg::NodeInfo)> {
+fn comparison_args(args: PgListRef<'_, Node>) -> Option<(pg::NodeInfo<'_>, pg::NodeInfo<'_>)> {
     let (vi, ki) = binary_args(args);
     if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 || ki.0 != TAG_CONST || ki.4 {
         return None;

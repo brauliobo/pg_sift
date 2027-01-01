@@ -29,7 +29,7 @@ use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
 unsafe fn decode_unit_full(seg: Segment<'_>, u: u32, batch: &mut SiftColBatchC) -> Result<(), SiftError> {
-    unsafe { decode_unit(seg, u, batch, None, (ptr::null(), ptr::null_mut())) }
+    unsafe { decode_unit(seg, u, batch, None, None) }
 }
 use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 pub use sift_pg_col::host::types::SiftDirPartC;
@@ -209,9 +209,8 @@ pub(crate) unsafe fn vfy_step_segment_impl(
             host_mcxt_reset(segcx_p)?;
             let mut nscope_cnt = *nscope_io;
             if ent.kind == SIFT_SEG_IMMUTABLE {
-                let seg = cseg_open_impl(index_p, ent, sift_pg_base::pg::context(segcx_p))?;
+                let handle = cseg_open_impl(index, ent, segcx)?;
                 let step = (|| -> Result<(), SiftError> {
-                    let handle = Segment::from_raw(seg);
                     let live = verify_segment(handle)?;
                     let live_rows = live_rows(handle)?;
                     if live != live_rows {
@@ -258,7 +257,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     }
                     Ok(())
                 })();
-                let cl = cseg_close_impl(seg);
+                let cl = cseg_close_impl(handle);
                 step?;
                 cl?;
             } else if ent.kind != SIFT_SEG_TOMB {
@@ -343,24 +342,16 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
             }
             host_mcxt_reset(segcx_p)?;
             if e.kind == SIFT_SEG_IMMUTABLE {
-                crate::seg::with_open_seg(
-                    {
-                        let _h: *const sift_abi::HostRel = index_p;
-                        _h.as_ref()
-                    },
-                    e,
-                    sift_pg_base::pg::context(segcx_p),
-                    |seg| {
-                        let nsb = seg.nsb;
-                        for u in 0..nsb {
-                            decode_unit_full(seg, u, batch)?;
-                            for &k in opt_slice(batch.keys, batch.nrows as usize) {
-                                host.put_key(k)?;
-                            }
+                crate::seg::with_open_seg(&*index_p, e, sift_pg_base::pg::context(segcx_p), |seg| {
+                    let nsb = seg.nsb;
+                    for u in 0..nsb {
+                        decode_unit_full(seg, u, batch)?;
+                        for &k in opt_slice(batch.keys, batch.nrows as usize) {
+                            host.put_key(k)?;
                         }
-                        Ok(())
-                    },
-                )?;
+                    }
+                    Ok(())
+                })?;
             } else {
                 let mut n: c_int = 0;
                 let mut bs = ptr::null_mut();

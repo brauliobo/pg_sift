@@ -21,12 +21,12 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
     pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_alloc_extent;
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO,
-        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, check_page_rs, lock_page, page_init,
-        page_set_used, raise_damage_index, rel_name_string, rel_nblocks, try_read_buf, unlock_page, xlog_finish,
-        xlog_register, xlog_start,
+        PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO,
+        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, page_init, page_set_used, rel_name_string,
+        try_check_page, try_lock_page, try_raise_damage_index, try_read_buf, try_rel_nblocks, try_xlog_edit_one,
+        unlock_page,
     };
-    pub(crate) use crate::f1::store::ops::{CSiftDirChange, read_full_directory, sift_dir_free, try_dir_update};
+    pub(crate) use crate::f1::store::ops::{CSiftDirChange, Directory, try_dir_update};
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::f1::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
@@ -109,7 +109,7 @@ impl TestWriteTxn {
     }
 }
 pub(crate) fn maint_lock(idx: &HostRel, excl: bool) -> CtResult<()> {
-    sift_pg_base::guard::call_host(|eb| lock_page(&idx, SIFT_MAINT_LOCK_BLKNO, excl, eb))
+    try_lock_page(&idx, SIFT_MAINT_LOCK_BLKNO, excl)
 }
 pub(crate) fn maint_unlock(idx: &HostRel, excl: bool) {
     unlock_page(&idx, SIFT_MAINT_LOCK_BLKNO, excl);
@@ -261,14 +261,14 @@ pub(crate) fn write_test_segment_rs(
 }
 pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Option<TestSegRs>> {
     unsafe {
-        let snap = read_full_directory(index)?;
-        let hit = ((*snap).segs_slice()).iter().copied().find(|s| s.generation == generation);
-        sift_dir_free(snap);
+        let snap = Directory::read(index)?;
+        let hit = snap.segments().iter().copied().find(|s| s.generation == generation);
+        drop(snap);
         let Some(s) = hit else {
             return Ok(None);
         };
-        let (buf, p) = try_read_buf(index, s.header_blk, 0, PG_BUF_SHARE)?;
-        if let Err(e) = sift_pg_base::host_result!(check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation)) {
+        let (buf, p) = try_read_buf(index, s.header_blk, 0, PG_BUF_SHARE)?.into_raw();
+        if let Err(e) = try_check_page(index, buf, SIFT_PT_SEGHEADER, generation) {
             UnlockReleaseBuffer(buf);
             return Err(e);
         }
@@ -303,7 +303,7 @@ pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Opti
 pub(super) fn mismatch_err(index: &HostRel, seg: &TestSegRs, off: u64) -> sift_host::SiftError {
     let rname = rel_name_string(index);
     let msg = format!("sift test segment {} of \"{rname}\" differs at offset {off}", seg.generation);
-    match sift_pg_base::guard::call_host(|eb| raise_damage_index(index, &msg, None, None, eb)) {
+    match try_raise_damage_index(index, &msg, None, None) {
         Err(e) => e,
         Ok(()) => sift_host::SiftError::corrupt_index(msg),
     }

@@ -78,7 +78,7 @@ pub(crate) unsafe fn eset_seal(s: &mut SiftEntSetC, map: *const i64) -> Result<(
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
     unsafe { segw_sw_pad8(w.sw) }?;
     let off = unsafe { sift_sw_tell(w.sw.cast()) };
-    unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len()) }?;
+    unsafe { sift_r3_sw_write(&mut *w.sw.cast(), data) }?;
     Ok(off)
 }
 pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
@@ -412,7 +412,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     build_order(w, slot, c, true)?;
                 }
                 w.anydual |= (*w.pt.add(c)).ob[1].nch > 0;
-                crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
+                crate::leaf::segment_callbacks::pg_mem_assert_within(&mut mt)?;
             }
             let a = &mut *w.pt.add(c);
             if a.want && !a.bad && a.n > 0 {
@@ -484,7 +484,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
 unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     if b.head.len > 0 {
-        unsafe { sift_r3_sw_write(sw, b.head.data.cast(), b.head.len as usize) }?;
+        unsafe { sift_r3_sw_write(&mut *sw.cast(), crate::guard::opt_slice(b.head.data.cast(), b.head.len as usize)) }?;
     }
     if !b.file.is_null() {
         let st = unsafe { sift_host_buffile_seek(b.file, 0, 0, SEEK_SET, &mut eb) };
@@ -496,12 +496,12 @@ unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
         while left > 0 {
             let n = (left as usize).min(BLOB_COPY);
             unsafe { sift_pg_base::c::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
-            unsafe { sift_r3_sw_write(sw, buf.as_ptr().cast(), n) }?;
+            unsafe { sift_r3_sw_write(&mut *sw.cast(), &buf[..n]) }?;
             left -= n as u64;
         }
     }
     if b.tail.len > 0 {
-        unsafe { sift_r3_sw_write(sw, b.tail.data.cast(), b.tail.len as usize) }?;
+        unsafe { sift_r3_sw_write(&mut *sw.cast(), crate::guard::opt_slice(b.tail.data.cast(), b.tail.len as usize)) }?;
     }
     Ok(())
 }
@@ -595,7 +595,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         }
         for a in opt_slice(w.pt, ncols) {
             if a.nslots > 0 && a.tab.len > 0 {
-                sift_r3_sw_write(w.sw, a.tab.data.cast(), a.tab.len as usize)?;
+                sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(a.tab.data.cast(), a.tab.len as usize))?;
             }
         }
         for k in 0..(2 * ncols) {

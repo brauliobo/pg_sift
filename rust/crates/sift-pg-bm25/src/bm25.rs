@@ -11,8 +11,6 @@ use sift_abi::ffi::CSiftExtent as CExtent;
 #[cfg(feature = "host-pg")]
 use sift_abi::handles::{SiftDirSnapshot, SiftLive2BoundEntry, SiftSegHeaderData, SiftSpool};
 #[cfg(feature = "host-pg")]
-use sift_abi::{SiftErrBuf, SiftStatus};
-#[cfg(feature = "host-pg")]
 use sift_f1_store::lane::LaneCursor;
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
@@ -238,8 +236,7 @@ rs_safe fn raise_ereport(
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CSiftDirSnapshot;
 #[cfg(feature = "host-pg")]
@@ -247,24 +244,19 @@ c_unsafe fn sift_dir_free(snap: *mut CSiftDirSnapshot);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_store_free_stats(index: *mut sift_abi::HostRel) -> CFreeStats;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool;
+rs_unsafe fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32;
+rs_unsafe fn sift_dir_version(index: &sift_abi::HostRel) -> u32;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_dir_corpus_stats(
-    index: *mut sift_abi::HostRel,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-    seg_bytes: *mut u64,
-) -> bool;
+rs_safe fn sift_dir_corpus_stats(index: &sift_abi::HostRel) -> Result<Option<(u64,u64,u64)>,SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_dir_read_memo(index: *mut sift_abi::HostRel) -> *mut SiftDirSnapshot;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_recycle(index: *mut sift_abi::HostRel) -> c_int;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_store_meta_upgrade_bm25_f21(index: *mut sift_abi::HostRel) -> bool;
+rs_safe fn sift_store_meta_upgrade_bm25_f21(index: &sift_abi::HostRel) -> Result<bool,SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_store_new_gen(index: *mut sift_abi::HostRel) -> u64;
 #[cfg(feature = "host-pg")]

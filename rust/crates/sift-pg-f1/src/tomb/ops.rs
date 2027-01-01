@@ -22,7 +22,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::tomb::runtime::tomb_segment;
     pub(crate) use crate::tomb::tomb::CSiftTomb;
     pub(crate) use crate::tomb::write::{CSiftTombChan, sift_rs_f1_tomb_chan_same};
-    pub(crate) use core::ffi::{c_int, c_void};
+    pub(crate) use core::ffi::c_int;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use core::sync::atomic::{AtomicU32, AtomicU64 as A64, Ordering as AOrd};
@@ -44,7 +44,7 @@ pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub use sift_f1_store::tomb_ops_records::CSiftTombAppend;
 pub(crate) use sift_f1_store::tomb_ops_records::{
-    CSiftTombPage, MinorArg, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE,
+    CSiftTombPage, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE,
     SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
 };
 use sift_pg_base::pg_leaf;
@@ -114,25 +114,18 @@ pub(crate) fn store_meta_minor_rs(idx: &sift_abi::HostRel) -> Result<u16, SiftEr
         Ok(if magic == SIFT_MAGIC && major == SIFT_FORMAT_MAJOR { minor } else { 0 })
     }
 }
-pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -> bool {
-    unsafe {
-        let ma = &mut *(a.cast::<MinorArg>());
-        let mp = &raw mut (*m.cast::<crate::store::types::CSiftF1MetaPage>()).format_minor;
-        let cur = ptr::read_unaligned(mp);
-        if cur >= ma.target {
-            return false;
-        }
-        ptr::write_unaligned(mp, ma.target);
-        ma.changed = true;
-        true
-    }
-}
 pub(crate) fn store_meta_upgrade_minor_rs(idx: &sift_abi::HostRel, target: u16) -> Result<(), SiftError> {
     if try_rel_nblocks(idx)? == 0 {
         return Ok(());
     }
-    let mut a = MinorArg { target, changed: false };
-    unsafe { try_meta_update(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast()) }
+    try_meta_update(idx, |meta| {
+        if meta.format_minor >= target {
+            return Ok(false);
+        }
+        meta.format_minor = target;
+        Ok(true)
+    })
+    .map(drop)
 }
 /* ---- HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
 impl CSiftTombLog {
@@ -164,7 +157,7 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
         {
             return Ok(None);
         }
-        let (b, page) = try_read_buf(rel, seg.header_blk, 0, 0)?;
+        let (b, page) = try_read_buf(rel, seg.header_blk, 0, 0)?.into_raw();
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
         if let Err(err) = try_check_page(rel, b, SIFT_PT_WBUFHEADER, seg.generation) {
@@ -182,8 +175,7 @@ pub(crate) fn read_tomb_head(
     mode: u32,
     generation: u64,
 ) -> Result<LockedBuf, SiftError> {
-    let (b, p) = try_read_checked_buf(rel, blk, mode, u32::from(SIFT_PT_WBUFHEADER), generation)?;
-    Ok(LockedBuf::new(b, p))
+    try_read_checked_buf(rel, blk, mode, u32::from(SIFT_PT_WBUFHEADER), generation)
 }
 pub(crate) fn f1lt_read_tomb_hdr_rs(rel: &sift_abi::HostRel, seg: &CSiftSegEntry) -> Result<CTombHdrInfo, SiftError> {
     let head = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
@@ -217,7 +209,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let mode = if published { 0 } else { PG_BUF_SHARE };
-        let (buf, p) = try_read_buf(rel, blk, 0, mode)?;
+        let (buf, p) = try_read_buf(rel, blk, 0, mode)?.into_raw();
         let release = |b: i32| {
             if !published {
                 crate::store::host::LockBuffer(b, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());

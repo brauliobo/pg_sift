@@ -61,7 +61,7 @@ unsafe fn col_maint_tick_kind(
     unsafe {
         pg_result_out(index.as_ptr(), false, |out| {
             let env = pg::worker_env();
-            if !env.5 || pg::recovery_in_progress() != 0 || pg::relpersistence(index.as_ptr().cast()) != 0 {
+            if !env.5 || pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) {
                 return Ok(());
             }
             let mut due = false;
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
             if sift_pg_base::sys::pg_ivinfo_report_progress(info.cast()) {
                 let rc = pg::run(|eb| pg::raw::private_relation(index, false, core::ptr::null_mut(), eb))?;
                 if rc.8 > 0 {
-                    pg::run(|eb| pg::raw::scope_journals_validate(eb))?;
+                    sift_pg_base::pg::pg_try_call(|| sift_pg_col::scope::tramps::sift_scope_journals_validate())?;
                     sift_pg_base::host_result!(sift_rs_scope_stamp_concurrent(sift_pg_base::pg::held(
                         index.cast::<sift_abi::HostRel>()
                     )))?;

@@ -152,7 +152,8 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
                 let nrows = seg.units()[u_idx].nrows;
                 let u = u_idx as u32;
                 let sum = crate::seg::vers_live::version_summary(seg, u)?;
-                let dirty = crate::table::f2::pg::segment_dirty(seg.as_ptr().cast(), u)?;
+                let dirty =
+                    crate::table::f2::pg::segment_dirty(core::ptr::from_ref(seg.record()).cast_mut().cast(), u)?;
                 let mut has_live = !dirty;
                 if !has_live {
                     crate::dml::stor_direct::cseg_live(seg, &mut live, u)?;
@@ -229,7 +230,9 @@ pub(crate) fn aborted_runs_rs(
                             for [lo, hi] in aborted {
                                 runs.push((keys[lo], keys[hi]));
                             }
-                            let usb = unsafe { crate::table::f2::pg::unit_sb(seg.as_ptr().cast(), u) }?;
+                            let usb = unsafe {
+                                crate::table::f2::pg::unit_sb(core::ptr::from_ref(seg.record()).cast_mut().cast(), u)?
+                            };
                             *sb_lo = (*sb_lo).min(usb);
                             *sb_hi = (*sb_hi).max(usb);
                         }

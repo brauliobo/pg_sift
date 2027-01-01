@@ -176,24 +176,21 @@ pub fn sift_rs_f1_dir_test_chain_point(kind_out: &mut i32, updates_out: &mut i32
     true
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *mut i32) -> i32 {
+pub fn sift_rs_f1_dir_test_leave(publish: bool) -> Option<i32> {
     if !dir_fault_here(true) {
-        return 0;
+        return None;
     }
     if publish {
         let kind = sift_test_crash_kind.load(Ordering::Relaxed);
         if kind == 2 {
             dir_wait();
         } else if kind == 1 {
-            if let Some(out) = unsafe { updates_out.as_mut() } {
-                *out = sift_test_dir_updates.load(Ordering::Relaxed);
-            }
-            return 1;
+            return Some(sift_test_dir_updates.load(Ordering::Relaxed));
         }
     } else {
         DIR_BOOKS_PENDING.store(true, Ordering::Relaxed);
     }
-    0
+    None
 }
 #[cfg(feature = "testing")]
 #[cfg(feature = "testing")]

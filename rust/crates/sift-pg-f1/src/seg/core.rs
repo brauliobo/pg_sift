@@ -3,8 +3,8 @@ use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
     SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE, SIFT_COL_MAX_COLS, SIFT_SCOPE_JOURNALS,
     SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_CUTREC,
-    SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC,
-    SiftSegHeaderDataC, VersHeaderC, VersUnitC,
+    SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSegHeaderDataC, VersHeaderC,
+    VersUnitC,
 };
 pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
@@ -52,21 +52,14 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_seg_flip_mask: u8;
 }
-pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan,
-    sift_r3_live_ndead, sift_r3_sr_read_ranges,
-};
 use crate::leaf::segment_callbacks::{
-    sift_r3_dv_bits, sift_r3_dv_has_unit, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept,
-    sift_r3_seg_read_header_used, sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
+    sift_r3_dv_has_unit, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept, sift_r3_set_unit_view_fill,
+    sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
 };
+pub(crate) use crate::leaf::segment_callbacks::{sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges};
 #[inline]
 pub(super) fn seg_is_keyed(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED
-}
-#[inline]
-pub(crate) fn seg_is_scope(e: &SiftSegEntry) -> bool {
-    (e.flags & SIFT_SEG_SCOPE) != 0
 }
 pub(crate) fn seg_read_stream<'a, const OPEN: bool>(
     seg: SegmentReader<'_, OPEN>,
@@ -262,29 +255,30 @@ fn head_read<'a>(sr: Stream<'_>, cx: McxtRef<'a>) -> Result<&'a mut SegHeadC, Si
         Ok(hdr_ref)
     }
 }
-pub(crate) unsafe fn cseg_open_impl(
-    index: *mut HostRel,
-    entry: *const SiftSegEntry,
-    mcxt: &HostMemCtx,
-) -> Result<*mut SiftColSegmentC, SiftError> {
+pub(crate) unsafe fn cseg_open_impl<'s>(
+    index: &'s HostRel,
+    entry: &SiftSegEntry,
+    mcxt: &'s HostMemCtx,
+) -> Result<Segment<'s>, SiftError> {
     unsafe {
         let er = *entry;
         if er.kind != SIFT_SEG_IMMUTABLE {
             return Err(seg_corrupt("The segment is not immutable."));
         }
         if i32::from(er.format) < SIFT_COL_FORMAT_MIN_READ || i32::from(er.format) > SIFT_COL_FORMAT_MAX_READ {
-            sift_r3_format_error(&*index, i32::from(er.format))?;
+            sift_r3_format_error(index, i32::from(er.format))?;
         }
         let memory = McxtRef::from_raw(mcxt.as_ptr());
         memory.switch(|| {
             let seg: *mut SiftColSegmentC = palloc_aligned_in_checked(mcxt.as_ptr(), size_of::<SiftColSegmentC>(), 8, true)?.cast();
             let pvr = &*memory.alloc(SegPriv::default())?;
             let sr = &mut *seg;
-            sr.index = index;
+            sr.index = index.as_ptr();
             sr.entry = er;
             sr.mcxt = mcxt.as_ptr();
             sr.set_state(pvr);
-            let (hdr, used) = sift_r3_seg_read_header_used(&*index, entry)?;
+            let (used, header) = crate::lane::live::seg_read_header_used_rs(index, &*ptr::from_ref(entry).cast())?;
+            let hdr=header.cast::<SiftSegHeaderDataC>();
             sr.hdr = hdr;
             let h = &*hdr;
             if h.seg_gen != er.seg_gen
@@ -305,7 +299,7 @@ pub(crate) unsafe fn cseg_open_impl(
                 )));
             }
             sift_r3_sr_init(&*seg)?;
-            let stream = Stream::from_raw(seg);
+            let stream = Stream::from_ref(&*seg);
             let size = payload_bytes(stream.npages());
             let secs = &h.sections;
             if secs[SIFT_SEC_POSTINGS].off != 0
@@ -320,7 +314,7 @@ pub(crate) unsafe fn cseg_open_impl(
             }
             mirror_attach(stream, opt_slice(hdr.cast(), used as usize))?;
             let cached = head_cached();
-            let found = if cached { sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt.as_ptr()).cast::<SegHeadC>().as_ref() } else { None };
+            let found = if cached { sift_cseg_head_find(index.as_ptr().cast(), ptr::from_ref(entry).cast(), hdr.cast(), mcxt.as_ptr()).cast::<SegHeadC>().as_ref() } else { None };
             let hr = if let Some(head) = found {
                 head
             } else {
@@ -328,7 +322,7 @@ pub(crate) unsafe fn cseg_open_impl(
                 let hd = head_read(stream, McxtRef::from_raw(cx))?;
                 hd.mirror_sound.set(pvr.mirror_sound.get());
                 if cached {
-                    sift_cseg_head_keep(index.cast(), entry.cast(), cx, ptr::from_mut(hd).cast(), mcxt.as_ptr());
+                    sift_cseg_head_keep(index.as_ptr().cast(), ptr::from_ref(entry).cast(), cx, ptr::from_mut(hd).cast(), mcxt.as_ptr());
                 }
                 &*hd
             };
@@ -376,21 +370,17 @@ pub(crate) unsafe fn cseg_open_impl(
             live_check(crate::lane::live::LivePages::open(&pvr.live.get()))?;
             let nterms = h.nterms as usize;
             pvr.leaves.set(as_cells(memory.alloc_slice(&vec![SegLeaf::default(); nterms])?));
-            Ok(seg)
+            Ok(Segment::from_ref(&*seg))
         })
     }
 }
-/// What the segment keeps for leaf `col`.
-///
-pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+pub(crate) unsafe fn cseg_close_impl(seg: Segment<'_>) -> Result<(), SiftError> {
     unsafe {
-        release_buffer((*seg).state().live_pin.replace(INVALID_BUFFER));
-        cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;
-        {
-            sift_r3_sr_release(&*seg);
-            Ok(())
-        }
+        release_buffer(seg.state().live_pin.replace(INVALID_BUFFER));
+        cseg_dict_release(seg)?;
+        sift_r3_sr_release(&seg);
     }
+    Ok(())
 }
 fn unit_lower_bound(dir: &[crate::abi::bm::SiftColSBRefC], sb: u32) -> u32 {
     let nsb = dir.len() as u32;
@@ -437,10 +427,6 @@ pub(crate) fn unit_of_sb(seg: crate::seg::segment::Segment<'_>, sb: u32) -> u32 
     let u = unit_lower_bound(dir, sb);
     if dir.get(u as usize).is_some_and(|e| e.id == sb) { u } else { seg.nsb }
 }
-pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
-    // SAFETY: the caller passes an open segment.
-    unit_of_sb(unsafe { crate::seg::segment::Segment::from_raw(seg) }, sb)
-}
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
     unsafe { seg_sec_ref(&*seg, SIFT_SEC_POSTINGS).len }
 }
@@ -454,13 +440,13 @@ pub(crate) struct UnitRecord<'s> {
     len: u32,
 }
 impl UnitRecord<'_> {
-    pub(crate) fn address(&self) -> (*const u8, u32) {
-        (self.buf.as_ptr().cast(), self.len)
+    pub(crate) fn bytes(&self) -> &[u8] {
+        // SAFETY: the complete record was filled and the exclusive guard excludes partial fills.
+        unsafe { opt_slice(self.buf.as_ptr().cast(), self.len as usize) }
     }
     pub(crate) fn parse(&self, view: &mut SiftCUnitViewC) -> bool {
-        let (rec, len) = self.address();
-        // SAFETY: only complete records are exposed and the record holds the buffer through parsing.
-        unsafe { sift_cunit_parse(rec, len, self.seg.schema, view) }
+        // SAFETY: only complete records are exposed and the borrow pins the buffer through parsing.
+        unsafe { sift_cunit_parse(self.buf.as_ptr().cast(), self.len, self.seg.schema, view) }
     }
 }
 pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<UnitRecord<'_>, SiftError> {
@@ -559,8 +545,6 @@ pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<()
     if u >= seg.nsb {
         return Err(seg_corrupt(format!("Unit {u} of {} is not a unit of this segment.", seg.nsb)));
     }
-    // SAFETY: `seg` is an open segment.
-    let dv_bits = unsafe { sift_r3_dv_bits(seg, u) };
     let r = &seg.units()[u as usize];
     let n = r.nrows;
     let nw = crate::seg::net::col_nwords(n);
@@ -573,6 +557,8 @@ pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<()
         live.fill(u64::MAX);
         padding.fill(0);
     }
+    let dv_bits = unsafe { crate::leaf::pg::unit(core::ptr::from_ref(seg.record()).cast_mut().cast(), u64::from(u)) }
+        .cast::<u64>();
     if !dv_bits.is_null() {
         // SAFETY: `dv_bits` has at least `nw` words when non-null.
         for (b, &dv) in sl.iter_mut().zip(unsafe { opt_slice(dv_bits, nw) }) {

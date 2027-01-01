@@ -13,10 +13,10 @@ pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u
         if image >= (SIFT_BLCKSZ + SIFT_PAGE_DATA_OFFSET) as u64 {
             return Ok(());
         }
-        let (first, fp) = try_read_buf(index, l.first, 0, 0)?;
+        let (first, fp) = try_read_buf(index, l.first, 0, 0)?.into_raw();
         let rblk = l.first + (b / SIFT_PAGE_PAYLOAD as u64) as u32;
         let (right, rp) = match try_read_buf(index, rblk, 0, PG_BUF_EXCL) {
-            Ok(v) => v,
+            Ok(v) => v.into_raw(),
             Err(e) => {
                 ReleaseBuffer(first);
                 return Err(e);
@@ -34,7 +34,7 @@ pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u
         } else {
             let hblk = l.first + (row / SIFT_PAGE_PAYLOAD as u64) as u32;
             match try_read_buf(index, hblk, 0, PG_BUF_EXCL) {
-                Ok(v) => v,
+                Ok(v) => v.into_raw(),
                 Err(e) => {
                     ReleaseBuffer(first);
                     return Err(e);

@@ -134,7 +134,7 @@ pub(crate) fn cseg_unit_of_block(seg: Segment<'_>, blk: u32) -> u32 {
 }
 #[inline]
 pub(crate) unsafe fn sr_ahead_attach(seg: Segment<'_>, c: &mut ColCursorC) {
-    unsafe { pg::sr_ahead(seg.as_ptr(), core::ptr::from_mut(c).cast()) };
+    unsafe { pg::sr_ahead(core::ptr::from_ref(seg.record()).cast_mut(), core::ptr::from_mut(c).cast()) };
 }
 #[inline]
 pub(crate) fn gkept_register() {
@@ -159,8 +159,8 @@ pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), Sift
     if skip || (src.flags & COLO_TABLE) != 0 || is_ser {
         return Ok(());
     }
-    let sq = unsafe { pg::reader_xmin(src.snap) };
-    let xmin = sq.0 as u32;
+    let sq = unsafe { pg::reader_xmin(&*src.snap) };
+    let xmin = sq.0;
     let snap_type = sq.1;
     if snap_type == i64::from(SNAPSHOT_MVCC)
         && xid_is_normal(xmin)
@@ -226,8 +226,8 @@ pub(crate) unsafe fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
         if tq.3 {
             return true;
         }
-        let sq = pg::reader_xmin(src.snap);
-        let xmin = sq.0 as u32;
+        let sq = pg::reader_xmin(&*src.snap);
+        let xmin = sq.0;
         xid_is_normal(stamp) && xid_precedes_or_eq(stamp, xmin)
     }
 }

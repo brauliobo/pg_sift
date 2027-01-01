@@ -1,8 +1,6 @@
 use crate::store::host::StoreWal;
 use crate::store::ops::prelude::*;
-use crate::store::ops::{
-    SIFT_FREELIST_CAP, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM, fl_used, meta_ptr, try_lock_meta,
-};
+use crate::store::ops::{SIFT_FREELIST_CAP, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM, fl_used, try_lock_meta};
 use sift_abi::HostRel;
 use sift_abi::bytes::{PageBytes, put_u32_at, put_u64_at, u32_at};
 use sift_pg_base::pg_leaf;
@@ -17,8 +15,8 @@ where
             let msg = format!("Free list chain reaches block {blk} after {hops} pages.");
             return try_raise_store_corrupt(index, &msg);
         }
-        let (buf, page) = try_read_buf(index, blk, 1, PG_BUF_SHARE)?;
-        let guard = LockedBuf::new(buf, page);
+        let guard = try_read_buf(index, blk, 1, PG_BUF_SHARE)?;
+        let buf = guard.buf;
         try_check_page(index, buf, SIFT_PT_FREELIST, 0)?;
         let info = buf_page_info(buf);
         let fl = &guard.bytes()[SIFT_PAGE_DATA_OFFSET..];
@@ -104,7 +102,7 @@ pub(crate) fn store_free_below_rs(index: &HostRel, limit: u32, min_run: u32) -> 
     })?;
     Ok(blocks)
 }
-pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<*mut c_void, SiftError> {
+pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<FreeProfile, SiftError> {
     let mut exts = Vec::<CSiftFreeExtent>::new();
     freelist_walk_rs(index, |_blk, sl| {
         for &e in sl {
@@ -115,12 +113,12 @@ pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<*mu
         }
         Ok(true)
     })?;
-    Ok(unsafe { sift_rs_free_profile_build(exts.as_ptr(), exts.len() as i32, min_run) }.cast())
+    Ok(FreeProfile::new(exts, min_run))
 }
 /* ---- `sift_f1c_*` compatibility ops ---- */
 pub(crate) fn f1c_meta_hwm_head(metabuf: i32) -> (u32, u32) {
     unsafe {
-        let m = meta_ptr(buf_page_info(metabuf).page);
+        let m = buf_page_info(metabuf).page.add(SIFT_PAGE_DATA_OFFSET);
         let hwm = ptr::read_unaligned(m.add(SIFT_META_OFF_HWM).cast::<u32>());
         let fl_head = ptr::read_unaligned(m.add(SIFT_META_OFF_FL_HEAD).cast::<u32>());
         (hwm, fl_head)
@@ -153,8 +151,8 @@ pub(crate) fn f1c_apply_free_page(
     }
 }
 pub(crate) fn f1c_take_free_rs(index: &HostRel, blk: u32, idx: usize, n: u32) -> Result<u32, SiftError> {
-    let (buf, page) = try_read_buf(index, blk, 1, PG_BUF_EXCL)?;
-    let _guard = LockedBuf::new(buf, page);
+    let _guard = try_read_buf(index, blk, 1, PG_BUF_EXCL)?;
+    let buf = _guard.buf;
     let mut start = 0;
     try_xlog_edit_one(index, buf, 0, |wp| {
         let fl = &mut wp[SIFT_PAGE_DATA_OFFSET..];
@@ -190,9 +188,10 @@ pub(crate) unsafe fn f1c_extend_rs(
         let guard = LockedBuf::new(ea.i0 as i32, ptr::null_mut());
         let mut update = PendingUpdate::start(index)?;
         let mp = try_xlog_register(&mut update.wal, metabuf, 0)?;
+        let offset = SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_HWM;
+        mp[offset..offset + 4].copy_from_slice(&(first + n).to_ne_bytes());
         let bp = try_xlog_register(&mut update.wal, guard.buf, GENERIC_XLOG_FULL_IMAGE as i64)?;
-        ptr::write_unaligned(meta_ptr(mp).add(SIFT_META_OFF_HWM).cast::<u32>(), first + n);
-        page_init(page_mut(bp), ptype, generation, 0);
+        page_init(bp, ptype, generation, 0);
         update.finish()?;
         Ok((first, guard.into_raw().0))
     }

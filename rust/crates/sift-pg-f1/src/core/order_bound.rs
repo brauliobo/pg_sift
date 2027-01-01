@@ -2,7 +2,6 @@ use crate::core::{SiftColBatchC, bit_test};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_f1_store::dir_substrate::wire::SiftBound;
@@ -227,47 +226,39 @@ pub unsafe fn sift_colk_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) ->
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_colk_slice_bound(
-    bk: *const BoundKeyC,
-    n: u64,
+pub fn sift_colk_slice_bound(
+    slice: &[BoundKeyC],
     j: c_int,
     nslices: c_int,
     slack_pct: u32,
-    depth: *mut u32,
-) -> *const BoundKeyC {
-    unsafe {
-        if bk.is_null() || n == 0 || nslices <= 0 {
-            return ptr::null();
-        }
-        let nu = n as usize;
-        let slice = crate::guard::opt_slice(bk, nu);
-        let total: u64 = slice.iter().map(|e| u64::from(e.rows)).sum();
-        let want = (total * (j.max(0) as u64)) / (nslices as u64);
-        let slack = (total / (nslices as u64)) * u64::from(slack_pct) / 100;
-        let (mut exact, mut before) = (nu - 1, 0u64);
-        for (i, e) in slice.iter().enumerate() {
-            if before >= want {
-                exact = i;
-                break;
-            }
-            before += u64::from(e.rows);
-        }
-        let bound_depth = |e: &BoundKeyC| -> u32 { if e.k[1] == i64::MIN && !e.nul[1] { 1 } else { 2 } };
-        let mut best: Option<(usize, u64)> = None;
-        let mut seen = 0u64;
-        for (i, e) in slice.iter().enumerate() {
-            let gap = seen.abs_diff(want);
-            if gap <= slack && bound_depth(e) == 1 && best.is_none_or(|(_, bg)| gap < bg) {
-                best = Some((i, gap));
-            }
-            seen += u64::from(e.rows);
-        }
-        let pick = best.map_or(exact, |(i, _)| i);
-        if !depth.is_null() {
-            *depth = if best.is_some() { 1 } else { bound_depth(&slice[exact]) };
-        }
-        bk.add(pick)
+) -> Option<(&BoundKeyC, u32)> {
+    if slice.is_empty() || nslices <= 0 {
+        return None;
     }
+    let nu = slice.len();
+    let total: u64 = slice.iter().map(|e| u64::from(e.rows)).sum();
+    let want = (total * (j.max(0) as u64)) / (nslices as u64);
+    let slack = (total / (nslices as u64)) * u64::from(slack_pct) / 100;
+    let (mut exact, mut before) = (nu - 1, 0u64);
+    for (i, e) in slice.iter().enumerate() {
+        if before >= want {
+            exact = i;
+            break;
+        }
+        before += u64::from(e.rows);
+    }
+    let bound_depth = |e: &BoundKeyC| -> u32 { if e.k[1] == i64::MIN && !e.nul[1] { 1 } else { 2 } };
+    let mut best: Option<(usize, u64)> = None;
+    let mut seen = 0u64;
+    for (i, e) in slice.iter().enumerate() {
+        let gap = seen.abs_diff(want);
+        if gap <= slack && bound_depth(e) == 1 && best.is_none_or(|(_, bg)| gap < bg) {
+            best = Some((i, gap));
+        }
+        seen += u64::from(e.rows);
+    }
+    let pick = best.map_or(exact, |(i, _)| i);
+    Some((&slice[pick], bound_depth(&slice[pick])))
 }
 pub fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool {
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))

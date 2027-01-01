@@ -135,8 +135,8 @@ pub(crate) fn pre_census(
     for k in 0..n {
         let u = (u64::from(k) * u64::from(seg.nsb) / u64::from(n)) as u32;
         let cube = unit_cube(seg, u)?;
-        let ecube = unit_ecube(seg, u)?;
-        sift_cpagg_census(unsafe { F1SchemaView::from_ptr(seg.schema) }, spec, minmax, &cube, &ecube, &mut c);
+        let elements = unit_ecube(seg, u)?;
+        sift_cpagg_census(F1SchemaView::from_ref(seg.schema()), spec, minmax, &cube, &elements, &mut c);
     }
     Ok(c)
 }

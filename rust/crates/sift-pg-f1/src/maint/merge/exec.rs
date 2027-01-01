@@ -3,7 +3,7 @@ pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_SEG_SCOPE, SIFT_
 use crate::bm25::SiftSegEntry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
-    sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec,
+    sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec,
     sift_cpg_mcxt_register_drop, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
 };
 use crate::common::host_out;
@@ -36,7 +36,7 @@ use crate::root::am::sift_col_format_minor;
 use crate::scope::fill::sift_scope_stamp_older;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_close_impl;
-use crate::seg::core_exports::{live_rows, sift_rs_col_dir_read};
+use crate::seg::core_exports::{column_directory, live_rows};
 use crate::seg::maint::decode_unit;
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, sift_cschema_nconn, sift_cschema_nscope};
@@ -164,22 +164,12 @@ fn maint_floor_rows_rs(info: &MergeRelInfoC<'_>) -> u32 {
 pub(crate) fn merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, np, 1) * 2 / 5 }
 }
-/// RAII guard for a `sift_rs_col_dir_read` snapshot.
-struct MergeDirSnap(*mut c_void);
-impl Drop for MergeDirSnap {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { sift_cpg_dir_free(self.0.cast()) };
-        }
-    }
-}
 struct MergeExecOpts<'a> {
     schema_in: Option<&'a SiftColSchema>,
     policy_in: *const c_void,
     pagg_in: Option<&'a SiftCPaggSpecC>,
     format_in: c_int,
-    freeze: *const c_void,
-    freeze_arg: *mut c_void,
+    freeze: crate::seg::maint::Freeze<'a>,
     part_bytes: u64,
     window_parts: c_int,
     slice: Option<&'a MergeSliceC>,
@@ -278,19 +268,8 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 }
             }
             let dir_rel = if has_from { slice_r.map_or(index_p, |s| s.from) } else { index_p };
-            let dir_snap = MergeDirSnap(host_out(ptr::null_mut(), |output, err| {
-                sift_rs_col_dir_read(
-                    sift_pg_base::pg::held(dir_rel.cast::<sift_abi::HostRel>()),
-                    0,
-                    scope,
-                    ptr::null(),
-                    output,
-                    err,
-                )
-            })?);
-            let mut d_n = 0;
-            let d_segs = crate::leaf::segment_callbacks::sift_r3_dir_segs(dir_snap.0.cast(), &mut d_n);
-            let d_sl = opt_slice(d_segs, d_n.max(0) as usize);
+            let dir_snap = column_directory(sift_pg_base::pg::held(dir_rel.cast()), scope, false)?;
+            let d_sl = dir_snap.columns();
             let (mut largest, mut nimm) = (0u64, 0 as c_int);
             for &e in d_sl {
                 if e.kind == SIFT_SEG_IMMUTABLE {
@@ -299,7 +278,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                     nimm += i32::from((e.flags & SIFT_SEG_SCOPE) == 0);
                 }
             }
-            let ovr = sift_rs_maint_overlay_rows(d_sl, d_n, in_sl, n);
+            let ovr = sift_rs_maint_overlay_rows(d_sl, d_sl.len() as c_int, in_sl, n);
             drop(dir_snap);
             let mut seg = vec![ptr::null_mut::<SiftColSegmentC>(); in_sl.len()];
             let nsc = (nscope.max(0) as usize).min(SIFT_SCOPE_MAX);
@@ -348,7 +327,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                     .find(|&k| (&*seg[k]).nsb != 0)
                     .unwrap_or(in_sl.len().saturating_sub(1));
                 if (&*seg[ii]).nsb > 0 {
-                    decode_unit(Segment::from_raw(seg[ii]), 0, b, None, (ptr::null(), ptr::null_mut()))?;
+                    decode_unit(Segment::from_ref(&*seg[ii]), 0, &mut *b, None, None)?;
                 }
                 let rb = (sift_cpg_mcxt_mem_alloc_rec(pcx, true) as f64) / ((&*b).nrows.max(1) as f64);
                 drop(pcx_g);
@@ -381,7 +360,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 if !by_tid {
                     break;
                 }
-                let live_r = live_rows(Segment::from_raw(sg))?;
+                let live_r = live_rows(Segment::from_ref(&*sg))?;
                 let sbs = if (in_sl[i].flags & SIFT_SEG_KEYED) != 0 { hsbs } else { u64::from((&*sg).nsb) };
                 by_tid = sift_rs_maint_rows_sparse(live_r, sbs, unit);
             }
@@ -430,7 +409,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         seg.as_ptr(),
                         n,
                         opts.freeze,
-                        opts.freeze_arg,
                         schema,
                         cut.as_ptr(),
                         ncut,
@@ -466,13 +444,12 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 cur,
                 o: &mut o,
                 freeze: opts.freeze,
-                freeze_arg: opts.freeze_arg,
                 inputs_mt: mt_i,
                 window_mt: mt_w,
             };
             merge_by_superblock(&mut tids, in_sl.len())?;
             for &sg in &seg {
-                cseg_close_impl(sg)?;
+                cseg_close_impl(crate::seg::segment::Segment::from_ref(&*sg))?;
             }
             if o.w.is_some() {
                 o.finish()?;
@@ -539,6 +516,10 @@ pub(crate) unsafe fn sift_rs_maint_merge_segments(
 ) -> SiftStatus {
     unsafe {
         run_ffi(eb, || {
+            let check = |xmin: u32, cmin: u32| {
+                crate::leaf::pg::call_freeze_cb(freeze.cast_mut(), freeze_arg, u64::from(xmin), u64::from(cmin))
+                    .map(|v| v != 0)
+            };
             let r = merge_segments_ref(
                 &*index.as_ptr(),
                 opt_slice(in_segs, n.max(0) as usize),
@@ -547,8 +528,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_segments(
                     policy_in: policy,
                     pagg_in: pagg.as_ref(),
                     format_in: format,
-                    freeze,
-                    freeze_arg,
+                    freeze: if freeze.is_null() { None } else { Some(&check) },
                     part_bytes,
                     window_parts,
                     slice: slice.as_ref(),
@@ -589,8 +569,7 @@ pub(crate) fn roll_write_segments(
             policy_in: ptr::null(),
             pagg_in: None,
             format_in: sift_col_format_minor.load(Ordering::Relaxed),
-            freeze: ptr::null(),
-            freeze_arg: ptr::null_mut(),
+            freeze: None,
             part_bytes: 0,
             window_parts: parts,
             slice: Some(&sl),
@@ -613,8 +592,7 @@ pub(crate) fn merge_segments_simple(
                 policy_in: ptr::null(),
                 pagg_in: None,
                 format_in: sift_col_format_minor.load(Ordering::Relaxed),
-                freeze: ptr::null(),
-                freeze_arg: ptr::null_mut(),
+                freeze: None,
                 part_bytes,
                 window_parts: 1,
                 slice: None,

@@ -274,7 +274,7 @@ impl DirRead {
 
     pub(super) fn capacity(&self) -> i32 {
         // SAFETY: the snapshot starts with the metapage.
-        unsafe { sift_pg_f1::store::store::sift_dir_cap(self.snap().meta.as_ptr().cast()) }
+        sift_pg_f1::store::store::sift_dir_cap(&self.snap().meta)
     }
 }
 

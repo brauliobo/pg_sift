@@ -148,11 +148,9 @@ fn xstamp_order_bound_tbl_cost_and_contains1() {
         // SAFETY: pointers refer to valid `BoundKeyC` elements.
         unsafe { sift_colk_bound_order((&raw const bk[0]).cast(), (&raw const bk[1]).cast()) };
     assert!(cmp_ord < 0);
-    let mut depth = 0u32;
-    // SAFETY: `bk` has 2 elements and `depth` is valid for writes.
-    let pick = unsafe { sift_colk_slice_bound(bk.as_ptr(), 2, 1, 2, 12, &mut depth) };
-    assert!(!pick.is_null());
-    assert_eq!(depth, 1);
+    assert_eq!(sift_colk_slice_bound(&bk, 1, 2, 12).map(|(key, depth)| (key.k[0], depth)), Some((20, 1)));
+    assert!(sift_colk_slice_bound(&[], 1, 2, 12).is_none());
+    assert!(sift_colk_slice_bound(&bk, 1, 0, 12).is_none());
     assert!(sift_colk_cut_near(120, 100, 12, true));
     assert!(!sift_colk_cut_near(105, 100, 12, true));
     assert_eq!(sift_colk_unit_rows(0), 1024);

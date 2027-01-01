@@ -225,7 +225,7 @@ unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Resul
         let wide = pg_try(|| {
             let hint = &mut *hint_ptr.cast::<RsWbufHint>();
             if !hint.has_bm25_64bit {
-                hint.bm25_64bit = sift_store_meta_has_flag(call.index.as_ptr(), SIFT_META_BM25_64BIT);
+                hint.bm25_64bit = sift_store_meta_has_flag(call.index, SIFT_META_BM25_64BIT);
                 hint.has_bm25_64bit = true;
             }
             hint.bm25_64bit

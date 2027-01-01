@@ -16,7 +16,7 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
         let Some(limit) = gorder_tids_ok(src, c, true) else {
             return Ok(false);
         };
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         let Some(tids) = seg_checked(seg, |s| exports::gorder_tids_group(s, col, gcol, group, (lo, hi), limit))? else {
             return Ok(false);
         };
@@ -36,7 +36,7 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
     }
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, false) else { return Ok(false) };
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         let tids = match seg_checked(seg, |s| scan::gorder_tids_keys(s, col, set, limit))? {
             Some(tids) => tids,
             None => {
@@ -107,7 +107,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
     keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = Segment::from_raw(c.seg);
+        let seg = Segment::from_ref(&*c.seg);
         let (flags, nsb, sbdir) = {
             let sg = &*seg;
             (src.flags, sg.nsb, sg.sbdir)

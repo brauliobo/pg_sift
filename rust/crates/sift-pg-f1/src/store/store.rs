@@ -1,4 +1,3 @@
-use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::consts::SIFT_PAGE_DATA_OFFSET;
 use crate::store::host::buf_page_info;
 use crate::store::ops::{Directory, SIFT_META_SIZE};
@@ -11,10 +10,8 @@ use crate::store::shims::{
 use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::{PageBytes, u16_at, u32_at};
-use sift_abi::handles::SiftMetaPageData;
 use sift_f1_store::dir_substrate::wire::{
     SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR_BM25_F21,
     SIFT_MAGIC, SiftPageType, SiftSegKind,
@@ -24,12 +21,6 @@ use sift_page::page::{SiftPageOpaque, page_layout_ok};
 const DIR_MEMO_SIZE: usize = 8;
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_META_BM25_64BIT};
 use crate::consts::SIFT_COL_META_FLAG;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftSbRange {
-    pub lo: u32,
-    pub hi: u32,
-}
 struct CachedDirectory {
     meta: [u8; SIFT_META_SIZE],
     segments: Vec<CSiftSegEntry>,
@@ -131,7 +122,7 @@ pub(crate) fn sift_rs_f1_dir_read_memo(index: &HostRel) -> Result<Directory, Sif
                     None
                 });
                 if let Some(data) = cached {
-                    return Directory::cached(&data.meta, ver, &data.segments);
+                    return Directory::from_segments(false, &data.meta, ver, &data.segments);
                 }
             }
         }
@@ -171,7 +162,7 @@ pub(crate) fn sift_rs_f1_dir_read_memo(index: &HostRel) -> Result<Directory, Sif
     }
     Ok(snap)
 }
-pub(crate) fn sift_rs_f1_dir_corpus_stats(index: &HostRel) -> Result<Option<(u64, u64, u64)>, SiftError> {
+pub fn sift_rs_f1_dir_corpus_stats(index: &HostRel) -> Result<Option<(u64, u64, u64)>, SiftError> {
     let snap = sift_rs_f1_dir_read_memo(index)?;
     let (ndocs, sum_dl) = (snap.header().meta_u64(32), snap.header().meta_u64(40));
     if ndocs == 0 || sum_dl == 0 {
@@ -180,62 +171,29 @@ pub(crate) fn sift_rs_f1_dir_corpus_stats(index: &HostRel) -> Result<Option<(u64
     let bytes = snap.segments().iter().map(|s| s.bytes).sum();
     Ok(Some((ndocs, sum_dl, bytes)))
 }
-pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
-    segs_ptr: &[CSiftSegEntry],
-
-    ranges_out: *mut *mut CSiftSbRange,
-    nranges_out: *mut i32,
-    listed_out: &mut u64,
-    shared_out: &mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let segs = segs_ptr;
-        let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
-        for s in segs {
-            if s.kind == SiftSegKind::Immutable as u8 {
-                edges.push((u64::from(s.sb_lo), 1));
-                edges.push((u64::from(s.sb_hi) + 1, -1));
-            }
+pub(crate) fn shared_sbs(segs: &[CSiftSegEntry]) -> (u64, u64) {
+    let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
+    for s in segs {
+        if s.kind == SiftSegKind::Immutable as u8 {
+            edges.push((u64::from(s.sb_lo), 1));
+            edges.push((u64::from(s.sb_hi) + 1, -1));
         }
-        sift_host::sort::sort_unstable_by_key(&mut edges[..], |&(sb, _)| sb);
-        let mut ranges: Vec<CSiftSbRange> = Vec::new();
-        let (mut cover, mut shared, mut listed, mut i) = (0i32, 0u64, 0u64, 0usize);
-        for grp in edges.chunk_by(|a, b| a.0 == b.0) {
-            let sb = grp[0].0;
-            let before = cover;
-            for &(_, delta) in grp {
-                cover += delta;
-            }
-            i += grp.len();
-            if !ranges_out.is_null() {
-                if before < 2 && cover >= 2 {
-                    ranges.push(CSiftSbRange { lo: sb as u32, hi: 0 });
-                } else if before >= 2
-                    && cover < 2
-                    && let Some(last) = ranges.last_mut()
-                {
-                    last.hi = (sb - 1) as u32;
-                }
-            }
-            if cover >= 2 && i < edges.len() {
-                let span = edges[i].0 - sb;
-                shared += span;
-                listed += span * (cover as u64);
-            }
-        }
-        if !ranges_out.is_null() {
-            let alloc_n = ranges.len().max(segs.len()).max(1);
-            let out_p = pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false)?.cast::<CSiftSbRange>();
-            sift_pg_base::guard::write_slice(out_p, ranges.as_ref());
-            *ranges_out = out_p;
-        }
-        if !nranges_out.is_null() {
-            *nranges_out = ranges.len() as i32;
-        }
-        *listed_out = listed;
-        *shared_out = shared;
-        Ok(())
     }
+    sift_host::sort::sort_unstable_by_key(&mut edges[..], |&(sb, _)| sb);
+    let (mut cover, mut shared, mut listed, mut i) = (0i32, 0u64, 0u64, 0usize);
+    for grp in edges.chunk_by(|a, b| a.0 == b.0) {
+        let sb = grp[0].0;
+        for &(_, delta) in grp {
+            cover += delta;
+        }
+        i += grp.len();
+        if cover >= 2 && i < edges.len() {
+            let span = edges[i].0 - sb;
+            shared += span;
+            listed += span * (cover as u64);
+        }
+    }
+    (listed, shared)
 }
 pub(crate) fn sift_rs_f1_store_check_page(
     index: &HostRel,
@@ -335,9 +293,8 @@ pub(crate) fn sift_rs_f1_check_dir_payload(index: &HostRel, page: &PageBytes, us
     }
     Ok(())
 }
-pub unsafe fn sift_dir_cap(meta: *const SiftMetaPageData) -> i32 {
-    let mp = meta.cast::<crate::store::types::CSiftF1MetaPage>();
-    let flags = unsafe { ptr::read_unaligned(&raw const (*mp).flags) };
+pub fn sift_dir_cap(meta: &[u8; SIFT_META_SIZE]) -> i32 {
+    let flags = sift_abi::bytes::u32_at(meta, crate::consts::SIFT_META_OFF_FLAGS);
     if (flags & SIFT_COL_META_FLAG) != 0 {
         SIFT_DIR_WIDE_MAX as i32
     } else {
@@ -349,7 +306,7 @@ pub(crate) fn sift_rs_f1_store_meta_peek(index: &HostRel) -> Result<Option<(u32,
     let (hash, flags, written) = sift_f1c_meta_peek_try(index)?;
     Ok(written.then_some((hash, flags)))
 }
-pub(crate) fn sift_rs_f1_store_meta_upgrade_bm25_f21(index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_rs_f1_store_meta_upgrade_bm25_f21(index: &HostRel) -> Result<bool, SiftError> {
     sift_f1c_meta_upgrade_bm25_f21_try(index, SIFT_META_BM25_64BIT, SIFT_FORMAT_MINOR_BM25_F21)
 }
 pub(crate) fn sift_rs_f1_store_rekey_layout(index: &HostRel, hash: u32) -> Result<(), SiftError> {

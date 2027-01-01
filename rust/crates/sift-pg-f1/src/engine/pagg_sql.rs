@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
                 put_row(rsi, v, nl)?;
                 continue;
             };
-            let a = unit_agg(Segment::from_raw(seg), leaf, u)?;
+            let a = unit_agg(Segment::from_ref(&*seg), leaf, u)?;
             let mut exact = false;
             (sift_rs_pagg_unit_preagg_ok(&unit, &mut exact))?;
             let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;
@@ -114,7 +114,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             let mut hd: SiftCHistDimC = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut ok = false;
             sift_rs_pagg_seg_hist(
-                crate::seg::segment::Segment::from_raw(seg),
+                crate::seg::segment::Segment::from_ref(&*seg),
                 u,
                 dim,
                 &*mcxt.as_ptr(),
@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             let seg_gen = (&*seg).entry.seg_gen as usize;
             let mut dict = ptr::null_mut();
             if dd.store == SIFT_COLS_STR {
-                dict = cseg_dict(Segment::from_raw(seg), dim)?;
+                dict = cseg_dict(Segment::from_ref(&*seg), dim)?.map_or(ptr::null_mut(), core::cell::Cell::as_ptr);
             }
             let ng = hd.ngroups as usize;
             let keys_sl = opt_slice(hd.key, ng);

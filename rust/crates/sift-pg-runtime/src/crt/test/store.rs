@@ -39,21 +39,18 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::freelist_ops::recycle_rel;
     pub(crate) use crate::f1::store::host::try_read_buf;
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, GetCurrentTimestamp, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
+        GetCurrentTimestamp, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
         PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
         PG_ROW_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, bms_free, buf_page_info,
-        page_mut, page_set_used, rel_nblocks, sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register,
-        xlog_start,
+        page_set_used, sift_page_edit_begin, sift_page_edit_end, try_rel_nblocks, try_xlog_edit_one,
     };
     pub(crate) use crate::f1::store::ops::{
-        freelist_walk_rs, read_full_directory, sift_dir_free, sift_wal_flush_inserted, try_meta_update,
-        try_store_free_stats,
+        Directory, freelist_walk_rs, sift_wal_flush_inserted, try_meta_update, try_store_free_stats,
     };
     pub(crate) use crate::f1::store::space_ops::{sift_rs_f1_maint_truncate, sift_rs_f1_space_budget};
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::CSiftExtent;
     pub(crate) use crate::table::col::live::SiftLive2HeaderDataC;
-    pub(crate) use core::ffi::c_void;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -72,24 +69,13 @@ pub(super) const ERRCODE_DISK_FULL: u32 = make_sqlstate(*b"53100");
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(super) const SIFT_EDIT_HEAD: usize = 96;
 use crate::maint::vacuum::sift_vacuum_rewrite_cap;
-pub(super) unsafe extern "C" fn put_floor_xmin_cb(meta: *mut c_void, _arg: *mut c_void) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
-        unsafe {
-            ptr::addr_of_mut!((*meta.cast::<crate::maint::core::CMetaPageHead>()).scope_floor[0].xmin)
-                .write_unaligned(7u32);
-        }
-        true
-    })
-}
 pub(super) fn truncate_tail_rs(index: &HostRel) -> CtResult<i64> {
-    let mut before = 0u32;
-    sift_pg_base::host_result!(rel_nblocks(index, &mut before))?;
+    let before = try_rel_nblocks(index)?;
     maint_lock(index, true)?;
     let res = sift_rs_f1_maint_truncate(index, PG_ELEVEL_NOTICE);
     maint_unlock(index, true);
     res?;
-    let mut after = 0u32;
-    sift_pg_base::host_result!(rel_nblocks(index, &mut after))?;
+    let after = try_rel_nblocks(index)?;
     Ok(i64::from(before) - i64::from(after))
 }
 pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
@@ -178,18 +164,17 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         102 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             srf_init(fc)?;
-            let snap = read_full_directory(&idx)?;
+            let snap = Directory::read(&idx)?;
             let fs = match try_store_free_stats(&idx) {
                 Ok(fs) => fs,
                 Err(e) => {
-                    unsafe { sift_dir_free(snap) };
+                    drop(snap);
                     return Err(e);
                 }
             };
-            let mut nb = 0u32;
-            let _ = sift_pg_base::host_result!(rel_nblocks(&idx, &mut nb));
+            let nb = try_rel_nblocks(&idx).unwrap_or_default();
             let sa = unsafe { pg_leaf!(TestRelation; n0: 3, p0: idx.as_ptr()).try_run()? };
-            let s = unsafe { &*snap };
+            let s = snap.header();
             let flh = s.meta_u32(48);
             let rows: [(&str, i64); 11] = [
                 ("high_water", i64::from(s.meta_u32(52))),
@@ -207,23 +192,27 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             for (k, v) in rows {
                 srf_put(fc, &[text_datum(k)?, v as u64], &[false; 2])?;
             }
-            unsafe { sift_dir_free(snap) };
+            drop(snap);
             idx.close()?;
             Ok(Some(0))
         }
         103 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-            let res = read_full_directory(&idx);
+            let res = Directory::read(&idx);
             idx.close()?;
             let snap = res?;
-            let f = unsafe { (*snap).meta_u32(20) & SIFT_META_FAILURES_MASK };
-            unsafe { sift_dir_free(snap) };
+            let f = snap.header().meta_u32(20) & SIFT_META_FAILURES_MASK;
+            drop(snap);
             Ok(Some(u64::from(f)))
         }
         104 => run_meta_note(fc).map(|()| Some(0)),
         105 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let res = unsafe { try_meta_update(&idx, put_floor_xmin_cb, ptr::null_mut()) };
+            let res = try_meta_update(&idx, |meta| {
+                meta.scope_floor[0].xmin = 7;
+                Ok(true)
+            })
+            .map(drop);
             idx.close()?;
             res.map(|()| Some(0))
         }
@@ -251,7 +240,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         109 => {
             let idx = open_store(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK)?;
             let blk = fc_i64(fc, 1)? as u32;
-            let (buf, p) = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?;
+            let (buf, p) = try_read_buf(&idx, blk, 0, PG_BUF_SHARE)?.into_raw();
             let info = buf_page_info(buf);
             let (pt, g, lo, hi) = unsafe {
                 let lo = ptr::read_unaligned(p.add(12).cast::<u16>());
@@ -276,7 +265,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             if off < 0 || !(1..=8).contains(&width) || off + width > SIFT_BLCKSZ as i32 {
                 return Err(ct_err("invalid poke"));
             }
-            let (buf, p) = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?;
+            let (buf, p) = try_read_buf(&idx, blk, 0, PG_BUF_EXCL)?.into_raw();
             unsafe {
                 sift_pg_base::guard::copy_opt(val.to_le_bytes().as_ptr(), p.add(off as usize), width as usize);
                 MarkBufferDirty(buf);
@@ -349,24 +338,31 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
 pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
     let mode = fc_text(fc, 1)?;
-    let (buf, _) = try_read_buf(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_EXCL)?;
-    let mut xs = CSiftXlog::default();
-    let mut page = ptr::null_mut();
-    let res = (|| -> CtResult<()> {
-        sift_pg_base::host_result!(xlog_start(&idx, &mut xs))?;
-        sift_pg_base::host_result!(xlog_register(&mut xs, buf, 0, &mut page))?;
-        unsafe {
-            let m = page.add(SIFT_PAGE_DATA_OFFSET);
+    let (buf, _) = try_read_buf(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_EXCL)?.into_raw();
+    enum Note {
+        Old,
+        Junk,
+        Expired,
+    }
+    let note = match mode.as_str() {
+        "old" => Ok(Note::Old),
+        "junk" => Ok(Note::Junk),
+        "expired" => Ok(Note::Expired),
+        _ => Err(ct_err(&format!("sift test: unknown mode \"{mode}\""))),
+    };
+    let res = note.and_then(|mode| {
+        try_xlog_edit_one(&idx, buf, 0, |page| unsafe {
+            let m = page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
             let fl_p = m.add(20).cast::<u32>();
-            match mode.as_str() {
-                "old" => {
+            match mode {
+                Note::Old => {
                     sift_pg_base::zero::zero_slice(m.add(SIFT_META_BASE_SIZE), SIFT_META_SIZE - SIFT_META_BASE_SIZE);
-                    page_set_used(page_mut(page), SIFT_META_BASE_SIZE);
                     let f = ptr::read_unaligned(fl_p);
                     ptr::write_unaligned(fl_p, (f & !(SIFT_META_FAILURES_MASK | SIFT_META_LONG_WORDS)) | 1);
                     ptr::write_unaligned(m.add(56).cast::<i64>(), GetCurrentTimestamp());
+                    page_set_used(page, SIFT_META_BASE_SIZE);
                 }
-                "junk" => {
+                Note::Junk => {
                     sift_pg_base::guard::opt_slice_mut(
                         m.add(SIFT_META_BASE_SIZE),
                         SIFT_META_SIZE - SIFT_META_BASE_SIZE,
@@ -374,9 +370,9 @@ pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
                     .fill(0xFF);
                     let f = ptr::read_unaligned(fl_p);
                     ptr::write_unaligned(fl_p, (f & !SIFT_META_FAILURES_MASK) | 1);
-                    page_set_used(page_mut(page), SIFT_META_SIZE);
+                    page_set_used(page, SIFT_META_SIZE);
                 }
-                "expired" => {
+                Note::Expired => {
                     let past = GetCurrentTimestamp() - 3600 * 1_000_000;
                     let f = ptr::read_unaligned(fl_p);
                     ptr::write_unaligned(fl_p, (f & !SIFT_META_FAILURES_MASK) | 1);
@@ -389,16 +385,11 @@ pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
                     sift_pg_base::zero::zero_slice(m.add(76), 256);
                     let msg = b"injected failure\0";
                     sift_pg_base::guard::write_slice(m.add(76), msg.as_ref());
-                    page_set_used(page_mut(page), SIFT_META_SIZE);
-                }
-                _ => {
-                    let _ = sift_pg_base::host_result!(xlog_abort_safe(&mut xs));
-                    return Err(ct_err(&format!("sift test: unknown mode \"{mode}\"")));
+                    page_set_used(page, SIFT_META_SIZE);
                 }
             }
-        }
-        sift_pg_base::host_result!(xlog_finish(&mut xs))
-    })();
+        })
+    });
     unsafe { UnlockReleaseBuffer(buf) };
     if res.is_ok() && mode == "expired" {
         unsafe { pg_leaf!(TestRelation; n0: 20, p0: idx.as_ptr()).try_call()? };
@@ -406,7 +397,6 @@ pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
     idx.close()?;
     res
 }
-pub(super) use crate::f1::store::host::xlog_abort as xlog_abort_safe;
 pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
     let kind = fc_text(fc, 1)?;
@@ -420,8 +410,7 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
     unsafe { a.try_call()? };
     let r: CtResult<()> = (|| {
         if ext_first {
-            let mut nb = 0u32;
-            sift_pg_base::host_result!(rel_nblocks(&idx, &mut nb))?;
+            let nb = try_rel_nblocks(&idx)?;
             let mut ea = StoreWal::default();
             ea.p0 = idx.as_ptr().cast();
             ea.n0 = 6;

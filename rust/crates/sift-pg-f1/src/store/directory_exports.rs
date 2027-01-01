@@ -2,7 +2,7 @@ use crate::store::fl::{store_removable_rs, try_freelist_walk, try_store_free_sta
 use crate::store::host::{InspectRuntime, StoreCallback, StoreWal};
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
-    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr, try_lock_meta, try_meta_update,
+    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, try_lock_meta, try_meta_update,
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
@@ -19,13 +19,22 @@ pub unsafe extern "C" fn sift_meta_update(
     fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
     arg: *mut c_void,
 ) {
-    unsafe { pg_result(index, || try_meta_update(&*index, fn_cb, arg)) };
+    unsafe {
+        pg_result(index, || {
+            try_meta_update(&*index, |meta| {
+                Ok(pg_leaf!(StoreCallback; p2: arg, p1: ptr::from_mut(meta), p0: fn_cb as *mut u8, n1: 0, n0: 10)
+                    .try_run()?
+                    .b0)
+            })
+            .map(drop)
+        })
+    };
 }
 pub unsafe fn sift_wal_flush_inserted() {
     unsafe { pg_global::result(|| pg_leaf!(StoreWal; n0: 5).try_call()) };
 }
 pub(crate) fn dir_pin_rs(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
-    Ok(try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?.0)
+    Ok(try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?.into_raw().0)
 }
 #[pg_entry(abi = "C", relation = index)]
 pub fn sift_dir_pin(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
@@ -35,7 +44,7 @@ pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
     let mut ba = pg_leaf!(InspectRuntime; n0: 2);
     unsafe {
         ba.read();
-        ptr::read_volatile(dir_ptr(buf_page_info(dirbuf).page).cast::<u32>())
+        ptr::read_volatile(buf_page_info(dirbuf).page.add(SIFT_PAGE_DATA_OFFSET).cast::<u32>())
     }
 }
 #[pg_entry(abi = "C", relation = index)]
@@ -47,14 +56,13 @@ pub fn sift_store_meta_flags(index: &sift_abi::HostRel) -> Result<u32, SiftError
     let b = try_lock_meta(index, PG_BUF_SHARE as i32)?;
     Ok(sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_FLAGS))
 }
-pub unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool {
+pub unsafe fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
     unsafe {
-        pg_result_out(index, false, |out| {
-            if try_rel_nblocks(&*index)? == 0 {
+        pg_result_out(index.as_ptr(), false, |out| {
+            if try_rel_nblocks(index)? == 0 {
                 return Ok(());
             }
-            let (b, p) = try_read_buf(&*index, SIFT_METAPAGE_BLKNO, 1, PG_BUF_SHARE)?;
-            let guard = LockedBuf::new(b, p);
+            let guard = try_read_buf(index, SIFT_METAPAGE_BLKNO, 1, PG_BUF_SHARE)?;
             let m = &guard.bytes()[SIFT_PAGE_DATA_OFFSET..];
             let magic = sift_abi::bytes::u32_at(m, SIFT_META_OFF_MAGIC);
             let fl = sift_abi::bytes::u32_at(m, SIFT_META_OFF_FLAGS);
@@ -190,8 +198,7 @@ pub extern "C" fn sift_store_dir_test_chain_point() {
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_store_dir_test_leave(publish: bool) {
-    let mut updates = 0;
-    if unsafe { sift_rs_f1_dir_test_leave(publish, &mut updates) } == 1 {
+    if let Some(updates) = sift_rs_f1_dir_test_leave(publish) {
         f1c_test_fault_error(true, updates);
     }
 }

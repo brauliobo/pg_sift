@@ -636,7 +636,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 let _ = rend_sc.try_call();
                 let _ = rdrp_sl.try_call();
 
-                let _ = pg::scan_free_executor_state(estate.cast());
+                let _ = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(estate.cast()));
                 (*info.as_ptr().cast::<sift_pg_sys::pg::IndexInfo>()).ii_ExpressionsState = ptr::null_mut();
             }
             loop_res?;

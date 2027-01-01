@@ -6,33 +6,9 @@ pub(crate) use crate::pg::externs::{
 };
 pub use crate::pg::externs::{GetCurrentTimestamp, RecoveryInProgress, bms_free, hash_destroy};
 pub(crate) use crate::pg::pages::lock_buffer as LockBuffer;
-use core::ffi::c_void;
-use sift_abi::handles::SiftColSegment;
 #[inline]
 pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: &sift_abi::HostSnap) -> bool {
     unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.as_ptr()) }
-}
-#[inline]
-pub unsafe fn sift_cseg_close(seg: *mut SiftColSegment) {
-    unsafe { crate::leaf::segment_exports::sift_cseg_close(seg.cast()) };
-}
-#[inline]
-pub unsafe fn sift_cseg_live_rows(seg: *const c_void) -> u64 {
-    unsafe { crate::leaf::segment_exports::sift_cseg_live_rows(crate::seg::segment::Segment::from_raw(seg.cast())) }
-}
-#[inline]
-pub unsafe fn sift_cseg_preagg_bytes(seg: *const c_void) -> u64 {
-    unsafe { crate::leaf::segment_exports::sift_cseg_preagg_bytes(crate::seg::segment::Segment::from_raw(seg.cast())) }
-}
-#[inline]
-pub unsafe fn sift_cseg_ver_range(seg: *const c_void, lo: *mut u32, hi: *mut u32) {
-    unsafe {
-        crate::leaf::segment_exports::sift_cseg_ver_range(
-            crate::seg::segment::Segment::from_raw(seg.cast()),
-            &mut *lo,
-            &mut *hi,
-        )
-    };
 }
 #[inline]
 pub(crate) fn sift_horizon_removable(rel: &sift_abi::HostRel, xid: u64) -> bool {

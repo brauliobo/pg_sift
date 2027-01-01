@@ -103,7 +103,7 @@ pub(super) struct BufferOptions {
 pub(super) fn buffer_options(index: &TextIndex) -> Result<BufferOptions, SiftError> {
     pg_try(|| unsafe {
         let inf = host::wbuf_options(index);
-        let mut pos = sift_store_meta_has_flag(index.as_ptr(), SIFT_META_BM25_64BIT) && inf.positions;
+        let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
             pos = !unwrap_or_raise(config_of_options(inf.options.cast(), None)).keyword;
         }

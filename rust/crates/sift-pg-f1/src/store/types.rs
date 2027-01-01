@@ -21,32 +21,22 @@ pub struct CSiftF1DirHeader {
 const _: () = assert!(size_of::<CSiftF1DirHeader>() == 8);
 const _: () = assert!(offset_of!(CSiftF1DirHeader, nsegs) == 4);
 impl CSiftF1DirHeader {
-    /// Returns the number of segment entries in `dir`.
-    ///
-    /// # Safety
-    /// `dir` must point to a valid `SiftDirectoryData` page payload.
-    #[inline]
-    pub unsafe fn nsegs(dir: *const Self) -> u16 {
-        // SAFETY: caller guarantees `dir` points to a valid directory header.
-        unsafe { ptr::read_unaligned(&raw const (*dir).nsegs) }
+    pub(crate) unsafe fn entries(&self) -> &[crate::bm25::SiftSegEntry] {
+        unsafe { crate::guard::opt_slice(ptr::from_ref(self).add(1).cast(), usize::from(self.nsegs)) }
     }
-    /// Sets the number of segment entries in `dir`.
-    ///
-    /// # Safety
-    /// `dir` must point to a valid, writable `SiftDirectoryData` page payload.
-    #[inline]
-    pub unsafe fn set_nsegs(dir: *mut Self, n: u16) {
-        // SAFETY: caller guarantees `dir` points to a writable directory header.
-        unsafe { ptr::write_unaligned(&raw mut (*dir).nsegs, n) };
+    pub(crate) unsafe fn entries_mut(&mut self) -> &mut [crate::bm25::SiftSegEntry] {
+        unsafe { crate::guard::opt_slice_mut(ptr::from_mut(self).add(1).cast(), usize::from(self.nsegs)) }
     }
-    /// Returns a mutable pointer to the flexible `segs[]` array following the directory header.
-    ///
-    /// # Safety
-    /// `dir` must point to a valid `SiftDirectoryData` allocation.
-    #[inline]
-    pub unsafe fn segs_mut_ptr<T>(dir: *mut Self) -> *mut T {
-        // SAFETY: `segs[]` begins immediately after the 8-byte header.
-        unsafe { dir.add(1).cast::<T>() }
+
+    pub(crate) unsafe fn append(&mut self, kept: usize, new: &[crate::bm25::SiftSegEntry]) {
+        let count = kept + new.len();
+        unsafe {
+            sift_pg_base::guard::write_slice(
+                ptr::from_mut(self).add(1).cast::<crate::bm25::SiftSegEntry>().add(kept),
+                new,
+            )
+        };
+        self.nsegs = count as u16;
     }
 }
 /// Prefix of the internal write-target state mirroring `CSiftWriteTarget` in `sift-pg-runtime`.

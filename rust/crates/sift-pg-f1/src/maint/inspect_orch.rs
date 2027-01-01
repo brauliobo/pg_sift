@@ -16,7 +16,6 @@ use crate::seg::prune::preagg_units;
 use crate::seg::vers_live::{live_audit, live_repair};
 use crate::seg::with_open_seg;
 use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -50,29 +49,20 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
     segs: &[SiftSegEntry],
     out: &mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
-    let (index, mcxt) = (index.as_ptr(), mcxt.as_ptr());
     unsafe {
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
                 let mut live = 0u64;
-                with_open_seg(
-                    {
-                        let _h: *const sift_abi::HostRel = index;
-                        _h.as_ref()
-                    },
-                    e,
-                    sift_pg_base::pg::context(mcxt),
-                    |seg| {
-                        live = live_rows(seg)?;
-                        Ok(())
-                    },
-                )?;
+                with_open_seg(index, e, mcxt, |seg| {
+                    live = live_rows(seg)?;
+                    Ok(())
+                })?;
                 out.segments += 1;
                 out.rows += e.ndocs as i64;
                 out.dead_rows += (e.ndocs.saturating_sub(live)) as i64;
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
                 let (mut nr, mut np) = (0u64, 0u64);
-                sift_rs_cwbuf_summary(index, ptr::from_ref(e).cast(), &mut nr, &mut np)?;
+                sift_rs_cwbuf_summary(index.as_ptr(), ptr::from_ref(e).cast(), &mut nr, &mut np)?;
                 out.buffered_rows += nr as i64;
             }
         }
@@ -88,7 +78,6 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     dead_fn: *const c_void,
     dead_arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let (index, scx) = (index.as_ptr(), scx.as_ptr());
     unsafe {
         let ord_sl = opt_slice(ord, n.max(0) as usize);
         let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
@@ -98,19 +87,13 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            with_open_seg(
-                {
-                    let _h: *const sift_abi::HostRel = index;
-                    _h.as_ref()
-                },
-                e,
-                sift_pg_base::pg::context(scx),
-                |seg| {
-                    let _ = reap_overflow(seg, dead_fn, dead_arg)?;
-                    Ok(())
-                },
-            )?;
-            host_mcxt_reset(scx)?;
+            with_open_seg(index, e, scx, |seg| {
+                let _ = reap_overflow(seg, |key| {
+                    crate::leaf::pg::key_to_tid(key, dead_fn.cast_mut(), dead_arg).map(|v| v != 0)
+                })?;
+                Ok(())
+            })?;
+            host_mcxt_reset(scx.as_ptr())?;
         }
         Ok(())
     }
@@ -122,7 +105,6 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
     dry: bool,
     rsi: PgRef<'_, ReturnSetInfo>,
 ) -> Result<(), SiftError> {
-    let (index, mcxt) = (index.as_ptr(), mcxt.as_ptr());
     unsafe {
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
@@ -131,18 +113,10 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
             host_result!(sift_host_check_interrupts())?;
             pg::run(|eb| pg::raw::repair_gate(15, eb))?;
             let mut a = None;
-            with_open_seg(
-                {
-                    let _h: *const sift_abi::HostRel = index;
-                    _h.as_ref()
-                },
-                e,
-                sift_pg_base::pg::context(mcxt),
-                |seg| {
-                    a = Some(if dry { live_audit(seg)? } else { live_repair(seg)? });
-                    Ok(())
-                },
-            )?;
+            with_open_seg(index, e, mcxt, |seg| {
+                a = Some(if dry { live_audit(seg)? } else { live_repair(seg)? });
+                Ok(())
+            })?;
             pg::run(|eb| pg::raw::repair_gate(16, eb))?;
             let Some(a) = a else {
                 continue;
@@ -179,27 +153,18 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     pu_out: &mut i64,
     nwbuf_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let (index, mcxt) = (index.as_ptr(), mcxt.as_ptr());
     unsafe {
         let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
         let (mut nwbuf, mut nplain): (c_int, c_int) = (0, 0);
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let (mut s_pb, mut s_pu, mut nsb) = (0u64, 0u32, 0u32);
-                with_open_seg(
-                    {
-                        let _h: *const sift_abi::HostRel = index;
-                        _h.as_ref()
-                    },
-                    e,
-                    sift_pg_base::pg::context(mcxt),
-                    |seg| {
-                        nsb = seg.nsb;
-                        s_pb = pagg_bytes(seg)?.rest;
-                        s_pu = preagg_units(seg)?;
-                        Ok(())
-                    },
-                )?;
+                with_open_seg(index, e, mcxt, |seg| {
+                    nsb = seg.nsb;
+                    s_pb = pagg_bytes(seg)?.rest;
+                    s_pu = preagg_units(seg)?;
+                    Ok(())
+                })?;
                 if (e.flags & SIFT_SEG_SCOPE) == 0 {
                     rows += e.ndocs as i64;
                 }
@@ -237,41 +202,32 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     dn_sl: &mut [i64],
     db_sl: &mut [i64],
 ) -> Result<(), SiftError> {
-    let (index, mcxt) = (index.as_ptr(), mcxt.as_ptr());
     unsafe {
         let ncols = sc.ncols();
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            with_open_seg(
-                {
-                    let _h: *const sift_abi::HostRel = index;
-                    _h.as_ref()
-                },
-                e,
-                sift_pg_base::pg::context(mcxt),
-                |seg| {
-                    for u in 0..seg.nsb {
-                        let record = cseg_unit(seg, u)?;
-                        let (rec, len) = record.address();
-                        if !crate::maint::ops::sift_cpg_mnt_leaves_unit_cb(opt_slice(rec, len as usize), sc, ch, by) {
-                            return Err(SiftError::corrupt_index(format!(
-                                "Unit {u} of segment {} does not parse.",
-                                e.seg_gen
-                            )));
-                        }
+            with_open_seg(index, e, mcxt, |seg| {
+                for u in 0..seg.nsb {
+                    let record = cseg_unit(seg, u)?;
+                    let rec = record.bytes();
+                    if !crate::maint::ops::sift_cpg_mnt_leaves_unit_cb(rec, sc, ch, by) {
+                        return Err(SiftError::corrupt_index(format!(
+                            "Unit {u} of segment {} does not parse.",
+                            e.seg_gen
+                        )));
                     }
-                    for c in 0..ncols {
-                        let d: *mut SiftCDictC = cseg_dict(seg, c as i32)?;
-                        if let Some(dr) = d.as_ref() {
-                            dn_sl[c] += i64::from(dr.n);
-                            db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
-                        }
+                }
+                for c in 0..ncols {
+                    if let Some(dict) = cseg_dict(seg, c as i32)? {
+                        let dr = dict.get();
+                        dn_sl[c] += i64::from(dr.n);
+                        db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
                     }
-                    Ok(())
-                },
-            )?;
+                }
+                Ok(())
+            })?;
         }
         Ok(())
     }
@@ -302,7 +258,6 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
     segs: &[SiftSegEntry],
     tomb_entries: i64,
 ) -> Result<(), SiftError> {
-    let (index, mcxt) = (index.as_ptr(), mcxt.as_ptr());
     unsafe {
         for e in segs {
             let (mut v, mut nl) = ([0usize; 12], [false; 12]);
@@ -315,21 +270,13 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
             })?;
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let (mut live, mut pb, mut nsb, mut nextents) = (0u64, 0u64, 0u32, 0u32);
-                with_open_seg(
-                    {
-                        let _h: *const sift_abi::HostRel = index;
-                        _h.as_ref()
-                    },
-                    e,
-                    sift_pg_base::pg::context(mcxt),
-                    |seg| {
-                        nsb = seg.nsb;
-                        nextents = (&*seg.hdr).nextents;
-                        live = live_rows(seg)?;
-                        pb = pagg_bytes(seg)?.rest;
-                        Ok(())
-                    },
-                )?;
+                with_open_seg(index, e, mcxt, |seg| {
+                    nsb = seg.nsb;
+                    nextents = (&*seg.hdr).nextents;
+                    live = live_rows(seg)?;
+                    pb = pagg_bytes(seg)?.rest;
+                    Ok(())
+                })?;
                 v[2] = e.ndocs as usize;
                 v[3] = e.bytes as usize;
                 v[4] = e.sb_lo as usize;
@@ -349,7 +296,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 nl[10] = e.format < SIFT_COL_FORMAT_M1;
             } else {
                 let (mut nr, mut np) = (0u64, 0u64);
-                sift_rs_cwbuf_summary(index, ptr::from_ref(e).cast(), &mut nr, &mut np)?;
+                sift_rs_cwbuf_summary(index.as_ptr(), ptr::from_ref(e).cast(), &mut nr, &mut np)?;
                 v[2] = nr as usize;
                 v[3] = (np * (BLCKSZ as u64)) as usize;
                 for k in [4, 5, 6, 7, 8, 9, 11] {

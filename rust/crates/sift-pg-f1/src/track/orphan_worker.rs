@@ -70,7 +70,7 @@ pub(super) fn drop_convert_impl() -> Result<c_int, SiftError> {
         let triggers = scan_triggers(funcoid, 0, false, None)?;
         let mut n = 0;
         for t in triggers {
-            pg::run(|eb| pg::raw::lock_relation_oid(u64::from(t.relid), i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK), eb))?;
+            sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::LockRelationOid(t.relid, SHARE_UPDATE_EXCLUSIVE_LOCK))?;
             let idx = crate::col::track::hear::th_depend_index(t.oid, true)?;
             if oid_is_valid(idx) {
                 pg::run(|eb| pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb))?;

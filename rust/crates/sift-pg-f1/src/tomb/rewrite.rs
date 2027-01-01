@@ -14,8 +14,7 @@ use sift_maint::tomb::build_journal_summary;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn read_jdir_locked(rel: &sift_abi::HostRel, blk: u32, generation: u64) -> Result<(LockedBuf, Pjdir), SiftError> {
-    let (b, p) = try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, generation)?;
-    let guard = LockedBuf::new(b, p);
+    let guard = try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, generation)?;
     let dir = jdir_checked(rel, &guard, generation, blk)?;
     Ok((guard, dir))
 }
@@ -67,7 +66,7 @@ pub(crate) fn tomb_jdir_append_rs(
     let mut ps = [ptr::null_mut(); 3];
     for (k, &b) in bufs.iter().enumerate() {
         if b != INVALID_BUFFER {
-            ps[k] = try_xlog_register(&mut xs, b, 0)?;
+            ps[k] = try_xlog_register(&mut xs, b, 0)?.as_mut_ptr();
         }
     }
     let [np, hwp, owp] = ps;
@@ -317,8 +316,10 @@ pub(super) fn drain_and_publish(
         let mut ntail = 0u32;
         let mut text = Vec::<CSiftExtent>::with_capacity(64);
         let mut pg_buf = [CSiftTomb::default(); SIFT_TOMB_CAP];
-        let read_wbuf_page =
-            |blk: u32| try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, old_seg.generation);
+        let read_wbuf_page = |blk: u32| {
+            try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, old_seg.generation)
+                .map(LockedBuf::into_raw)
+        };
         while tb != INVALID_BLOCK_NUMBER {
             let (b, p) = read_wbuf_page(tb)?;
             vis += 1;

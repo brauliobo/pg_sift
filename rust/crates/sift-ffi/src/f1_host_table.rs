@@ -36,7 +36,6 @@ pg_services! {
     crate::agg::plan::unnest::pairs => [sift_un_month_column],
     crate::agg::plan::unnest::path_filter => [sift_agg_unnest_path_recheck_rows],
     crate::agg::plan::unnest::test_eval => [sift_agg_elem_leaf_pred, sift_agg_ext_required_elems],
-    crate::f2::manifest::fm => [sift_r3_cache_delete_context],
     crate::f2::scope::unnest::run::host => [sift_agg_spec_vatt_col],
     sift_pg_runtime::crt::cachebudget_evict => [
         sift_cache_limit_bytes, sift_cache_register, sift_cache_scan_bytes, sift_cache_tick,

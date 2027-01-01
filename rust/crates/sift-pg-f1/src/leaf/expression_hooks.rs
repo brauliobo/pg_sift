@@ -89,8 +89,12 @@ pub(crate) unsafe fn shape_ways_rs(
     ways: &mut Vec<SiftSrcPruneC>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if pg::is_orclause(q) != 0 {
-            let args = pg::args(q.cast()) as *const u8;
+        if {
+            let l = sift_pg_base::sys::pg_layout();
+            sift_pg_base::pg::ast::node_tag(q.cast()) == l.t_boolexpr
+                && sift_pg_base::sys::pg_bool_op(q.cast()) == l.or_expr
+        } {
+            let args = sift_pg_base::sys::pg_bool_args(q.cast()) as *const u8;
             for arm in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) {
                 if !shape_ways_rs(index, lay, arm, ways)? {
                     return Ok(false);
@@ -121,9 +125,10 @@ pub(crate) unsafe fn shape_ways_rs(
         if col < 0 {
             return Ok(false);
         }
-        let lc = pg::run(|err| pg::raw::f1_att_leaf(lay.cast(), i64::from(col + 1), err))?;
-        let l = lc as *const SiftSrcLeafC;
-        if l.is_null() || (*l).shape == 0 {
+        let Some(l) = sift_pg_base::pg::pg_try_call(|| crate::store_run::sift_f1_att_leaf(&*lay, col + 1))? else {
+            return Ok(false);
+        };
+        if l.shape == 0 {
             return Ok(false);
         }
         let cols_ptr = index_meta_copy_try(index)?.3;
@@ -243,7 +248,7 @@ pub(crate) unsafe fn expr_type_try(e: *const c_void) -> Result<(u32, i32), SiftE
 }
 #[inline]
 pub(crate) unsafe fn expr_var_attno(e: *const c_void) -> i16 {
-    unsafe { pg::varattno(e.cast_mut()) as i64 as i16 }
+    unsafe { sift_pg_base::pg::ast::var_info(e.cast()).map_or(0, |v| v.varattno) as i64 as i16 }
 }
 pub(crate) fn get_base_type_try(typid: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::get_base_type(u64::from(typid)) }?;
@@ -258,11 +263,10 @@ pub(crate) unsafe fn get_typlenbyval_try(
     typlen: *mut i16,
     typbyval: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::get_typlenbyval(u64::from(typid), typlen.cast(), typbyval.cast()) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::get_typlenbyval(typid, typlen, typbyval)) }
 }
 pub(crate) fn get_attname_try(relid: u32, attno: i16) -> Result<*mut c_char, sift_host::SiftError> {
-    let c = unsafe { pg::get_attname(u64::from(relid), i64::from(attno)) }?;
-    Ok(c as *mut c_char)
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::get_attname(relid, attno, false)) }
 }
 pub(crate) fn att_opfamily_try(typid: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::default_btree_opclass(u64::from(typid)) }?;
@@ -272,10 +276,10 @@ pub(crate) unsafe fn f1_owns_rel_try(relid: u32, is_table: bool) -> Result<bool,
     Ok(pg::run(|err| unsafe { pg::raw::get_rel_relkind(u64::from(relid), is_table, err) })? != 0)
 }
 pub(crate) unsafe fn f1_rel_open_try(relid: u32, is_table: bool, out: *mut SiftF1RelC) -> Result<(), SiftError> {
-    unsafe { pg::f1_rel_close(false, out.cast(), u64::from(relid), is_table) }.map(|_| ())
+    unsafe { sift_pg_base::pg::pg_try_call(|| out.write(crate::store::eng::sift_f1_rel_open(relid, is_table))) }
 }
 pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC) -> Result<(), SiftError> {
-    unsafe { pg::f1_rel_close(true, r.cast(), 0, false) }.map(|_| ())
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::eng::sift_f1_rel_close(r)) }
 }
 pub(crate) unsafe fn table_relation_size_try(heap: &HostRel) -> Result<u64, sift_host::SiftError> {
     let c = unsafe { pg::table_relation_size(heap.as_ptr()) }?;
@@ -286,8 +290,11 @@ pub(crate) unsafe fn f1_found_leaf_try(
     lay: *const SiftSrcLayoutC,
     attno: c_int,
 ) -> Result<*const SiftSrcLeafC, sift_host::SiftError> {
-    let c = unsafe { pg::f1_found_leaf(rel.map_or(ptr::null_mut(), HostRel::as_ptr), lay.cast(), i64::from(attno)) }?;
-    Ok(c as *const SiftSrcLeafC)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::conn::pg::walk::sift_f1_found_leaf(rel.map_or(ptr::null_mut(), HostRel::as_ptr), lay, attno)
+        })
+    }
 }
 pub(crate) unsafe fn delta_next_try(s: &mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::delta_next(ptr::from_mut(s).cast()) }?;
@@ -308,15 +315,19 @@ pub(crate) unsafe fn cube_offer_try(
     Ok(c != 0)
 }
 pub(crate) unsafe fn src_bridge_unit_try(s: &mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::f1_src_bridge_unit(ptr::from_mut(s).cast()) }?;
-    Ok(c != 0)
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::eng_tbl::sift_f1_src_bridge_unit(s)) }
 }
 pub(crate) unsafe fn src_filter_key_try(
     s: &mut SiftF1SrcC,
     t: *const SiftF1TypeTestC,
     bits: *mut u64,
 ) -> Result<bool, SiftError> {
-    Ok(pg::run(|err| unsafe { pg::raw::f1_src_filter_key(ptr::from_mut(s).cast(), t.cast(), bits.cast(), err) })? != 0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mask = sift_pg_base::guard::opt_slice_mut(bits, crate::engine::pg::src_docs::nwords(s.unit.nrow));
+            crate::engine::pg::src_jsonb::sift_f1_src_filter_key(s, &*t, mask)
+        })
+    }
 }
 pub(crate) unsafe fn src_filter_types_try(
     s: &mut SiftF1SrcC,
@@ -324,19 +335,21 @@ pub(crate) unsafe fn src_filter_types_try(
     types: u32,
     bits: *mut u64,
 ) -> Result<bool, SiftError> {
-    Ok(pg::run(|err| unsafe {
-        pg::raw::f1_src_filter_types(ptr::from_mut(s).cast(), l.cast(), u64::from(types), bits.cast(), err)
-    })? != 0)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mask = sift_pg_base::guard::opt_slice_mut(bits, crate::engine::pg::src_docs::nwords(s.unit.nrow));
+            crate::engine::pg::src_docs::sift_f1_src_filter_types(s, &*l, types, mask)
+        })
+    }
 }
 pub(crate) unsafe fn src_text_pass_try(s: &mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::f1_src_text_pass(ptr::from_mut(s).cast()) }?;
-    Ok(c != 0)
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_text_pass(s)) }
 }
 pub(crate) unsafe fn src_read_types_try(s: &mut SiftF1SrcC, i: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::f1_src_read_types(ptr::from_mut(s).cast(), i64::from(i)) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_read_types(s, i)) }
 }
 pub(crate) unsafe fn src_read_presence_try(s: &mut SiftF1SrcC, i: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::f1_src_read_presence(ptr::from_mut(s).cast(), i64::from(i)) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_read_presence(s, i)) }
 }
 pub(crate) unsafe fn src_put_num_match_try(
     s: &mut SiftF1SrcC,
@@ -344,18 +357,21 @@ pub(crate) unsafe fn src_put_num_match_try(
     r: u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::f1_src_put_num_match(ptr::from_mut(s).cast(), i64::from(i), u64::from(r), i64::from(n)) }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_num_match(Some(s), i, r, n))
+    }
 }
 pub(crate) unsafe fn src_put_f8_int_try(s: &mut SiftF1SrcC, i: c_int, n: c_int, f: f64) -> Result<(), SiftError> {
-    pg::run(|err| unsafe { pg::raw::f1_src_put_f8_int(ptr::from_mut(s).cast(), i64::from(i), i64::from(n), f, err) })
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_put_f8_int(Some(s), i, n, f)) }
 }
 pub(crate) fn numeric_datum_try(scale: c_int, val: i64, is_nan: bool) -> Result<usize, sift_host::SiftError> {
     let c = unsafe { pg::col_nan_numeric(is_nan, i64::from(scale), val) }?;
     Ok(c as usize)
 }
 pub(crate) unsafe fn cstring_to_text_datum_try(p: *const c_char, len: u32) -> Result<usize, sift_host::SiftError> {
-    let c = unsafe { pg::cstring_to_text_with_len(p, u64::from(len)) }?;
-    Ok(c as usize)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::cstring_to_text_with_len(p, len as i32) as usize)
+    }
 }
 #[inline]
 pub(crate) fn f8_datum(f: f64) -> usize {
@@ -369,7 +385,9 @@ pub(crate) unsafe fn src_fill_docs_try(
     s: &mut SiftF1SrcC,
     out: *const SiftAggBatchC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::f1_src_fill_docs(ptr::from_mut(s).cast(), out.cast()) }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_fill_docs(Some(s), out.as_ref()))
+    }
 }
 pub(crate) unsafe fn vexpr_filter_try(
     s: &mut SiftF1SrcC,
@@ -382,8 +400,7 @@ pub(crate) unsafe fn src_tid_narrow_try(
     s: &mut SiftF1SrcC,
     out: *mut SiftAggBatchC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::f1_src_tid_narrow(ptr::from_mut(s).cast(), out.cast()) }?;
-    Ok(c != 0)
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_tid_narrow(s, &mut *out)) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn src_fetch_row_try(
@@ -444,7 +461,10 @@ pub(crate) unsafe fn f1_open_estate(
     snap_out: &mut *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        let q = pg::es_snapshot(estate.cast_mut());
+        let q = (
+            sift_pg_base::sys::pg_estate_query_cxt(estate.cast()),
+            sift_pg_base::sys::pg_estate_snapshot(estate.cast()).cast(),
+        );
         *cx_out = q.0.cast();
         *snap_out = q.1;
     }

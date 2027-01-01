@@ -296,7 +296,6 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
             }
             19 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
-                crate::host::f1::sift_scope_paid_flush(idx.cast());
                 sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I);
                 Ok(0)
             }

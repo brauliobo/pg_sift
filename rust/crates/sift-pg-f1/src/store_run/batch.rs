@@ -548,6 +548,6 @@ pub(crate) unsafe fn sift_rs_f1_granules(sp: &SiftF1SrcC, o: &mut SiftAggGranCou
         o.bridge_rows += sp.rows_bridge;
         o.rows += sp.rows_read;
         o.reread += sp.rows_reread;
-        crate::leaf::pg::reader_pruned(sp.reader(), sp.src.cast(), ptr::from_mut(o).cast())
+        sift_pg_base::pg::pg_try_call(|| (sp.reader().pruned)(sp.src.cast(), ptr::from_mut(o).cast()))
     }
 }

@@ -21,6 +21,7 @@ use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::mcxt::pg_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 const DAMAGE_POSITIONS: u32 = 600;
@@ -60,27 +61,6 @@ fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
         true
     }
 }
-fn census_odd_units(
-    sc: *const SiftColSchema,
-    spec: *const SiftCPaggSpecC,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
-) -> i64 {
-    let mut c = SiftCPaggCensusC::default();
-    unsafe {
-        sift_cpagg_census(
-            F1SchemaView::from_ptr(sc),
-            &*spec,
-            (&*spec).minmax,
-            crate::guard::opt_slice(blob, len as usize),
-            crate::guard::opt_slice(eblob, elen as usize),
-            &mut c,
-        );
-        i64::from(c.odd)
-    }
-}
 pub unsafe extern "C" fn sift_test_cube_damage(
     sc: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
@@ -110,7 +90,14 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                 }
             }
         }
-        let eff_elen = if eblob.is_null() { 0 } else { elen };
+        let elements = opt_slice(eblob, if eblob.is_null() { 0 } else { elen as usize });
+        let census_odd = |bytes: &[u8]| {
+            let mut c = SiftCPaggCensusC::default();
+            if let (Some(view), Some(spec)) = (schema_view, spec.as_ref()) {
+                sift_cpagg_census(view, spec, spec.minmax, bytes, elements, &mut c);
+            }
+            i64::from(c.odd)
+        };
         for l in 0..len {
             pg_mcxt_reset(cx);
             copy[..l as usize].copy_from_slice(&orig[..l as usize]);
@@ -118,9 +105,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
             if sift_cpagg_decode(schema_view, &copy[..l as usize], &*cx, &mut h) {
                 r.cut_accepted += 1;
             }
-            if !spec.is_null() {
-                r.census_cut_odd += census_odd_units(sc, spec, copy.as_ptr(), l, eblob, eff_elen);
-            }
+            r.census_cut_odd += census_odd(&copy[..l as usize]);
         }
         for i in 0..len_u {
             for &vbyte in &TEST_VALS {
@@ -131,9 +116,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                 copy[i] = vbyte;
                 pg_mcxt_reset(cx);
                 r.damaged += 1;
-                if !spec.is_null() {
-                    r.census_odd += census_odd_units(sc, spec, copy.as_ptr(), len, eblob, eff_elen);
-                }
+                r.census_odd += census_odd(&copy);
                 if sift_cpagg_decode(schema_view, &copy[..len as usize], &*cx, &mut h) {
                     let hv = h;
                     r.accepted += 1;
@@ -146,27 +129,28 @@ pub unsafe extern "C" fn sift_test_cube_damage(
     }
 }
 pub unsafe fn sift_rs_test_unit_cube_damage(
-    seg: *mut SiftColSegmentC,
+    seg: &SiftColSegmentC,
     u: u32,
     rows: bool,
-    spec: *const SiftCPaggSpecC,
-    cx: *mut HostMemCtx,
-    r: *mut SiftTestDamageC,
+    spec: Option<&SiftCPaggSpecC>,
+    memory: McxtRef<'_>,
+    r: &mut SiftTestDamageC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = Segment::from_raw(seg);
-        let (blob, len) = if rows { unit_rollup(s, u, -1)? } else { unit_cube(s, u)?.address() };
-        if blob.is_null() {
+        let s = Segment::from_ref(seg);
+        let cx = memory.as_ptr();
+        let blob = if rows { unit_rollup(s, u, -1, false)? } else { unit_cube(s, u)? };
+        let len = blob.len() as u32;
+        if blob.is_empty() {
             return Ok(());
         }
         let sc = s.schema();
         let schema_view = Some(F1SchemaView::from_ref(sc));
         if rows {
             let len_u = len as usize;
-            let orig = crate::guard::opt_slice(blob, len_u).to_vec();
+            let orig = &*blob;
             let mut copy = vec![0u8; len_u];
             let mut ro: SiftCRollupC = FromZeros::new_zeroed();
-            let r = &mut *r;
             r.blobs += 1;
             pg_mcxt_reset(cx);
             if sift_cpagg_rollup_decode(schema_view, &orig, &*cx, &mut ro) {
@@ -182,7 +166,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             }
             for i in 0..len_u {
                 for &vbyte in &TEST_VALS {
-                    copy.copy_from_slice(&orig);
+                    copy.copy_from_slice(orig);
                     if copy[i] == vbyte {
                         continue;
                     }
@@ -195,8 +179,17 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                 }
             }
         } else {
-            let (ecube, elen) = unit_ecube(s, u)?.address();
-            sift_test_cube_damage(sc, spec, blob, len, ecube, elen, cx, r);
+            let ecube = unit_ecube(s, u)?;
+            sift_test_cube_damage(
+                sc,
+                spec.map_or(core::ptr::null(), core::ptr::from_ref),
+                blob.as_ptr(),
+                len,
+                ecube.as_ptr(),
+                ecube.len() as u32,
+                cx,
+                r,
+            );
         }
         Ok(())
     }
@@ -373,30 +366,29 @@ fn damage_object(d: &mut UnitDmgState<'_>, blob: &[u8], t: &mut [i64; 7]) {
 }
 pub unsafe fn sift_rs_test_col_damage_step(
     section: c_int,
-    sc: *const SiftColSchema,
-    seg: *mut SiftColSegmentC,
+    sc: &SiftColSchema,
+    seg: Option<&SiftColSegmentC>,
     u: u32,
-    tally_io: *mut i64,
-    flags_io: *mut u32,
+    tally_io: &mut [i64; 7],
+    flags_io: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"damage", false)?;
-        let mut t = [0i64; 7];
-        sift_pg_base::guard::copy_opt(tally_io, t.as_mut_ptr(), 7);
-        let mut d = UnitDmgState { section, sc: &*sc, cx, needed: 0, flags: *flags_io, sound: true };
+        let mut t = *tally_io;
+        let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {
             if section == 2 {
-                damage_object(&mut d, &cschema_serialize_vec(sc.as_ref()), &mut t);
+                damage_object(&mut d, &cschema_serialize_vec(Some(sc)), &mut t);
             } else {
-                let record = cseg_unit(Segment::from_raw(seg), u)?;
-                let (rec, rlen) = record.address();
-                let rslice = crate::guard::opt_slice(rec, rlen as usize);
+                let seg = seg.ok_or_else(|| SiftError::invariant("missing segment for unit damage"))?;
+                let record = cseg_unit(Segment::from_ref(seg), u)?;
+                let rslice = record.bytes();
                 if section == 0 {
                     damage_object(&mut d, rslice, &mut t);
                 } else {
                     let mut uv = SiftCUnitViewC::default();
-                    if sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
+                    if sift_cunit_parse(rslice.as_ptr(), rslice.len() as u32, sc, &raw mut uv) {
                         let vv = uv;
                         let ncols = d.sc.ncols();
                         let coff = opt_slice(vv.chunk_off, ncols);
@@ -415,7 +407,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let del_res = host_mcxt_delete(cx);
         res?;
         del_res?;
-        sift_pg_base::guard::copy_opt(t.as_ptr(), tally_io, 7);
+        *tally_io = t;
         *flags_io = d.flags;
         Ok(())
     }

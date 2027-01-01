@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                         .ok_or_else(|| sift_host::SiftError::invariant("missing write transaction"))?;
                     let res = col_net_write_rs(
                         wt,
-                        crate::seg::segment::Segment::from_raw(seg),
+                        crate::seg::segment::Segment::from_ref(&*seg),
                         &*st.entry,
                         &mut *st.net,
                         &mut ne,
@@ -232,10 +232,9 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             }
             let s = crate::guard::run_ffi(eb, || {
                 let _ = crate::seg::maint_exports::bulkdelete(
-                    crate::seg::segment::Segment::from_raw(seg),
-                    (cb as *const u8).cast(),
-                    st,
-                    res.cast(),
+                    crate::seg::segment::Segment::from_ref(&*seg),
+                    |key| crate::leaf::pg::key_to_tid(key, (cb as *mut u8).cast(), st).map(|v| v != 0),
+                    &mut *res.cast(),
                 )?;
                 Ok(())
             });

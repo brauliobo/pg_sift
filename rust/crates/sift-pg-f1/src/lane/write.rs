@@ -8,32 +8,26 @@ use crate::store::dir_edit::{DirEdit, update_dir};
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
-fn lock_active_read_dir(index: &sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
+fn lock_active_read_dir(index: &sift_abi::HostRel) -> Result<Directory, SiftError> {
     try_lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true)?;
-    try_dir_read(index, true, None)
-        .map(|dir| dir.into_raw())
-        .inspect_err(|_| unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true))
+    try_dir_read(index, true, None).inspect_err(|_| unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true))
 }
 #[allow(clippy::too_many_arguments)]
 fn publish_wbuf_swap(
     index: &sift_abi::HostRel,
-    snap: *mut CSiftDirSnapshot,
     hdrsize: usize,
     format: u16,
     flags: u16,
     edit: impl Fn(&mut DirEdit<'_>, CSiftSegEntry),
 ) -> Result<(), SiftError> {
-    unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let fresh = new_wbuf_seg_rs(index, hdrsize, format, flags)?;
-            update_dir(index, 1, |dir| edit(dir, fresh))
-        })();
-        if res.is_err() {
-            unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
-            sift_dir_free(snap);
-        }
-        res
+    let res = (|| -> Result<(), SiftError> {
+        let fresh = new_wbuf_seg_rs(index, hdrsize, format, flags)?;
+        update_dir(index, 1, |dir| edit(dir, fresh))
+    })();
+    if res.is_err() {
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
     }
+    res
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_seal_open_rs(
@@ -50,12 +44,12 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
     unsafe {
         let snap = lock_active_read_dir(index)?;
         let mut sealed = CSiftSegEntry::default();
-        if let Some(act) = find_kind(snap, SiftSegKind::WbufOpen as u8) {
+        if let Some(act) = find_kind(&snap, SiftSegKind::WbufOpen as u8) {
             let hdr = match lane_read_header_rs(index, &act) {
                 Ok(h) => h,
                 Err(e) => {
                     unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
-                    sift_dir_free(snap);
+                    drop(snap);
                     return Err(e);
                 }
             };
@@ -68,7 +62,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                     Ok(a) => a.b0,
                     Err(e) => {
                         unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
-                        sift_dir_free(snap);
+                        drop(snap);
                         return Err(e);
                     }
                 }
@@ -76,15 +70,15 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                 false
             };
             if should_seal {
-                let nsegs = (*snap).nsegs;
-                let cap = crate::store::store::sift_dir_cap((*snap).meta.as_ptr().cast());
+                let nsegs = snap.header().nsegs;
+                let cap = crate::store::store::sift_dir_cap(&snap.header().meta);
                 if nsegs < cap {
                     sealed = act;
-                    publish_wbuf_swap(index, snap, hdrsize, format, flags, |dir, fresh| {
+                    publish_wbuf_swap(index, hdrsize, format, flags, |dir, fresh| {
                         dir.swap_active(act.generation, fresh);
                     })?;
                 } else if force && sift_warn_due(index.as_ptr(), SIFT_WARN_BUFFER_OPEN as i32) {
-                    let why = last_failure_str(snap);
+                    let why = last_failure_str(&snap);
                     let rname = rel_name_string(index);
                     let qident = try_quote_ident(index, false).unwrap_or_default();
                     let msg =
@@ -99,7 +93,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         if sealed.generation != 0 {
             if let Err(e) = f1lt_flag_chains_rs(index, &sealed, false) {
-                sift_dir_free(snap);
+                drop(snap);
                 return Err(e);
             }
             if !sealed_out.is_null() {
@@ -107,7 +101,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                 *sealed_out = sealed;
             }
         }
-        sift_dir_free(snap);
+        drop(snap);
         Ok(sealed.generation)
     }
 }
@@ -128,16 +122,16 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
     unsafe {
         loop {
             try_check_interrupts()?;
-            let snap = try_dir_read(index, true, None)?.into_raw();
+            let snap = try_dir_read(index, true, None)?;
             let (meta_hash, has_layout) = {
-                let s = &*snap;
+                let s = snap.header();
                 let mh = u32::from_ne_bytes(
                     s.meta[SIFT_META_OFF_ANALYZER_HASH..SIFT_META_OFF_ANALYZER_HASH + 4].try_into().unwrap_or([0; 4]),
                 );
-                (mh, segs_have_layout(s.segs_slice()))
+                (mh, segs_have_layout(snap.segments()))
             };
             if has_layout && meta_hash != hash {
-                sift_dir_free(snap);
+                drop(snap);
                 let rname = rel_name_string(index);
                 let what_s = sift_pg_base::cstr::cstr_lossy(what);
                 return try_raise_ereport(
@@ -148,9 +142,9 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                     Some("Use REINDEX to apply the new options."),
                 );
             }
-            if let Some(act) = find_kind(snap, SiftSegKind::WbufOpen as u8) {
+            if let Some(act) = find_kind(&snap, SiftSegKind::WbufOpen as u8) {
                 let hdr = lane_read_header_rs(index, &act);
-                sift_dir_free(snap);
+                drop(snap);
                 let hdr = hdr?;
                 *gen_out = act.generation;
                 *hdr_blk_out = act.header_blk;
@@ -160,15 +154,15 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                 }
                 return Ok(());
             }
-            sift_dir_free(snap);
+            drop(snap);
             let s2 = lock_active_read_dir(index)?;
             let mut room = true;
-            if find_kind(s2, SiftSegKind::WbufOpen as u8).is_none() {
-                let n2 = (*s2).nsegs;
-                let cap2 = crate::store::store::sift_dir_cap((*s2).meta.as_ptr().cast());
+            if find_kind(&s2, SiftSegKind::WbufOpen as u8).is_none() {
+                let n2 = s2.header().nsegs;
+                let cap2 = crate::store::store::sift_dir_cap(&s2.header().meta);
                 room = n2 < cap2;
                 if room {
-                    publish_wbuf_swap(index, s2, hdrsize, format, flags, |dir, fresh| {
+                    publish_wbuf_swap(index, hdrsize, format, flags, |dir, fresh| {
                         if !segs_have_layout(dir.segs()) {
                             dir.meta.analyzer_hash = hash;
                         }
@@ -177,14 +171,14 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                 }
             }
             unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
-            sift_dir_free(s2);
+            drop(s2);
             if !room {
                 let made = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index.as_ptr()).try_run()?.b0;
                 if !made {
-                    let s3 = try_dir_read(index, true, None)?.into_raw();
-                    let why = last_failure_str(s3);
-                    let n3 = (*s3).nsegs;
-                    sift_dir_free(s3);
+                    let s3 = try_dir_read(index, true, None)?;
+                    let why = last_failure_str(&s3);
+                    let n3 = s3.header().nsegs;
+                    drop(s3);
                     let rname = rel_name_string(index);
                     let msg = format!("sift index \"{rname}\" has {n3} segments that cannot be merged");
                     let det = match why {
@@ -232,7 +226,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
         for i in 0..=nl {
             let l = (start + i) % nl;
             let blk = *tail.add(l);
-            let (mut buf, _) = try_read_buf(index, blk, 0, 0)?;
+            let (mut buf, _) = try_read_buf(index, blk, 0, 0)?.into_raw();
             loop {
                 if nl == 1 || i == nl {
                     if let Err(e) = try_lock_buf(buf, PG_BUF_EXCL) {
@@ -278,7 +272,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                     if nx == INVALID_BLOCK_NUMBER {
                         break;
                     }
-                    let (nb, _, _) = try_read_buf_full(Some(index), nx, 4, buf, 0)?;
+                    let nb = try_read_buf_full(Some(index), nx, 4, buf, 0)?.i0 as i32;
                     buf = nb;
                 }
             }
@@ -304,7 +298,8 @@ fn alloc_lane_page_and_hdr(
     let nb = try_alloc_page(index, SIFT_PT_WBUFDATA, generation)?;
     let nb_guard = LockedBuf::new(nb, ptr::null_mut());
     let (hb, counted) = if cond_lock {
-        let (b, _, c) = try_read_buf_full(Some(index), hdr_blk, 0, INVALID_BUFFER, PG_BUF_COND)?;
+        let read = try_read_buf_full(Some(index), hdr_blk, 0, INVALID_BUFFER, PG_BUF_COND)?;
+        let (b, c) = (read.i0 as i32, read.b0);
         (b, c)
     } else {
         (try_lane_read_locked(index, hdr_blk, PG_BUF_EXCL as i32)?.0, false)
@@ -363,8 +358,8 @@ pub(crate) unsafe fn lane_link_rs(
         };
         let step = (|| -> Result<bool, SiftError> {
             let mut xs = try_xlog_start(index)?;
-            let cp = try_xlog_register(&mut xs, cur, 0)?;
-            let np = try_xlog_register(&mut xs, nb, 0)?;
+            let cp = try_xlog_register(&mut xs, cur, 0)?.as_mut_ptr();
+            let np = try_xlog_register(&mut xs, nb, 0)?.as_mut_ptr();
             let nb_blk = buf_page_info(nb).blk;
             let cur_blk = buf_page_info(cur).blk;
             (*lane_head_ptr(cp)).next = nb_blk;
@@ -374,7 +369,7 @@ pub(crate) unsafe fn lane_link_rs(
             }
             let mut cr = false;
             if counted {
-                let hwp = try_xlog_register(&mut xs, hb, 0)?;
+                let hwp = try_xlog_register(&mut xs, hb, 0)?.as_mut_ptr();
                 let tail_blk = (*lane_hdr_ptr(hwp)).lanes[lane as usize].tail;
                 let (_, cnt) = links_to_rs(index, generation, tail_blk, cur_blk)?;
                 let hd = &mut *lane_hdr_ptr(hwp);

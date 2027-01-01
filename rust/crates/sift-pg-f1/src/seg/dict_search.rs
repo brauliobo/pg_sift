@@ -48,9 +48,13 @@ impl<'a, 's> Bisection<'a, 's> {
                 dict.bc_tried = true;
                 if dict.n >= BISECT_MIN && head_cached() {
                     if dict.bc.is_none() {
-                        dict.bc = sift_cseg_bisect(seg.as_ptr().cast(), dict.col).cast::<SiftCBisectC>().as_ref();
+                        dict.bc = sift_cseg_bisect(core::ptr::from_ref(seg.record()).cast_mut().cast(), dict.col)
+                            .cast::<SiftCBisectC>()
+                            .as_ref();
                     }
-                    dict.slots = sift_cseg_bisect_slots(seg.as_ptr().cast(), dict.col, dict.n).cast();
+                    dict.slots =
+                        sift_cseg_bisect_slots(core::ptr::from_ref(seg.record()).cast_mut().cast(), dict.col, dict.n)
+                            .cast();
                 }
             }
             let head = dict.slots.cast::<SiftCBisectSlotsC>();
@@ -192,7 +196,7 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Re
                 let loads = lr.loads;
                 let matched = look_bytes(lr, code)? == needle;
                 let cost = if lr.loads != loads { DICT_ZSTD_COST } else { DICT_READ_COST };
-                sift_cseg_dict_spent(seg.as_ptr().cast(), lr.col, cost);
+                sift_cseg_dict_spent(core::ptr::from_ref(seg.record()).cast_mut().cast(), lr.col, cost);
                 if matched {
                     return Ok(i64::from(code));
                 }
@@ -270,7 +274,13 @@ pub(super) unsafe fn look_contains(
     }
     if lr.sig_at != 0 && passed * 2 > nblks {
         // SAFETY: the lookup pins its segment through this scan.
-        unsafe { sift_cseg_dict_heavy(seg.as_ptr().cast(), lr.col, u64::from(lr.n) * DICT_PARSE_COST) };
+        unsafe {
+            sift_cseg_dict_heavy(
+                core::ptr::from_ref(seg.record()).cast_mut().cast(),
+                lr.col,
+                u64::from(lr.n) * DICT_PARSE_COST,
+            )
+        };
     }
     Ok((count, passed))
 }
@@ -335,4 +345,3 @@ pub(super) unsafe fn dict_places(l: &mut DictLookC<'_>, op: c_int, c: &SiftColVa
     let (mut search, key) = unsafe { (Bisection::new(l), opt_slice(c.as_str_ptr(), c.len as usize)) };
     if op as u32 == SIFT_COL_CMP_EQ { search.equal(key) } else { search.range(op, key) }
 }
-pub use super::dict_search_exports::*;

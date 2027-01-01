@@ -171,7 +171,9 @@ impl F1IndexBuild {
                 conn_build_impl(heap, index)?;
             }
         } else {
-            unsafe { pg::col_track_reconcile(index.as_ptr().cast()) }?;
+            unsafe {
+                sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::connection_api::sift_col_track_reconcile(index))
+            }?;
         }
         sift_rs_conn_lifecycle(heap, index, true)?;
         unsafe { sift_rs_scope_start(index, self.concurrent) }?;

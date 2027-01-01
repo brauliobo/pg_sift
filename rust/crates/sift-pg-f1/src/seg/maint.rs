@@ -6,18 +6,15 @@ use crate::core::batch_unit::sift_rs_cunit_decode;
 use crate::core::unit_find::sift_rs_cunit_find_addrs;
 use crate::core::unit_read::sift_rs_cunit_find_hits;
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_SB_PAGES, SiftCUnitViewC, SiftColBatchC};
-pub(super) use crate::leaf::segment_callbacks::{
-    sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_freeze_cb, sift_r3_cunit_row_keys,
-    sift_r3_mark_dirty_clear,
-};
+pub(super) use crate::leaf::segment_callbacks::{sift_r3_cunit_row_keys, sift_r3_mark_dirty_clear};
 use crate::seg::core::{cseg_live, cseg_unit_fill, cseg_unit_view, full_unit_view, unit_dirty};
 use crate::seg::dict::{cseg_dict, cseg_dict_release};
-use crate::seg::dict_exports::dict_stream;
+use crate::seg::dict_exports::{Dictionary, dict_stream};
 use crate::seg::segment::Segment;
 use crate::seg::vers_live::{version_summary, version_unit, version_units};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;
-use core::ffi::c_void;
+
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -27,12 +24,13 @@ pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_VERS) != 0
 }
 pub(super) use crate::common::bit_test;
+pub(crate) type Freeze<'a> = Option<&'a dyn Fn(u32, u32) -> Result<bool, SiftError>>;
 pub(crate) unsafe fn decode_unit(
     seg: Segment<'_>,
     u: u32,
-    dst: *mut SiftColBatchC,
+    dst: &mut SiftColBatchC,
     want: Option<&[bool]>,
-    freeze: (*const c_void, *mut c_void),
+    freeze: Freeze<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &seg.units()[u as usize];
@@ -55,14 +53,18 @@ pub(crate) unsafe fn decode_unit(
                     if clen > 0 {
                         cseg_unit_fill(seg, u, coff_sl[c], clen)?;
                     }
-                    *slot = cseg_dict(seg, c as i32)?;
+                    *slot = cseg_dict(seg, c as i32)?.map_or(ptr::null_mut(), core::cell::Cell::as_ptr);
                 }
             } else {
-                *slot = dict_stream(seg, c as i32)?;
+                *slot = match dict_stream(seg, c as i32)? {
+                    Some(Dictionary::Parsed(d)) => d.as_ptr(),
+                    Some(Dictionary::Lazy(owner)) => &raw mut (*owner.record.get()).stub,
+                    None => core::ptr::null_mut(),
+                };
             }
         }
         sift_cbatch_reset(dst, r.id);
-        (&mut *dst).keyed = v.keyed;
+        dst.keyed = v.keyed;
         let want_ptr = want.map_or(ptr::null(), |w| w.as_ptr());
         let nw = crate::seg::net::col_nwords(r.nrows).max(8);
         let mut live = vec![0u64; nw];
@@ -93,22 +95,19 @@ pub(crate) unsafe fn decode_unit(
                     }
                     let mut x = xm[i as usize];
                     let c = cm[i as usize];
-                    if x != 0 && !freeze.0.is_null() {
-                        let frz = sift_r3_call_freeze_cb(freeze.0, freeze.1, x, c)?;
-                        if frz {
-                            x = 0;
-                        }
+                    if x != 0
+                        && let Some(check) = freeze
+                        && check(x, c)?
+                    {
+                        x = 0;
                     }
-                    sift_cbatch_set_ver(&mut *dst, k, x, c);
+                    sift_cbatch_set_ver(dst, k, x, c);
                     k += 1;
                 }
             }
         }
         Ok(())
     }
-}
-pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
-    !ovf.is_null() && unsafe { opt_slice(ovf, (n as usize).div_ceil(64)) }.iter().any(|&w| w != 0)
 }
 pub(super) unsafe fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
     // SAFETY: Caller passes a valid initialized batch with valid schema and column arrays.

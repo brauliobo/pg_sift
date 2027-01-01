@@ -13,7 +13,6 @@ use crate::consts::{MAINT_HALF, SIFT_CONN_OK};
 use crate::core::SiftColBatchC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint::decode_unit;
-use crate::seg::segment::Segment;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLD_SCOPE;
@@ -64,12 +63,12 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
                     continue;
                 }
-                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(mcxt))?;
+                let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(mcxt))?;
                 let res = (|| -> Result<(), SiftError> {
                     let sg = &*seg;
                     let sc = &*sg.schema;
                     for u in 0..sg.nsb {
-                        decode_unit(Segment::from_raw(seg), u, batch, None, (ptr::null(), ptr::null_mut()))?;
+                        decode_unit(seg, u, &mut *batch, None, None)?;
                         let b = &*batch;
                         for (r, &k) in sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize).iter().enumerate() {
                             let mut tid = CItemPointerData {

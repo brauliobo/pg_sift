@@ -74,7 +74,7 @@ unsafe fn probe_tid_order(s: Segment<'_>, cx: McxtRef<'_>) -> Result<bool, SiftE
                 break;
             }
             sift_cbatch_reset(b, 0);
-            decode_unit(s, u, b, Some(&want), (ptr::null(), ptr::null_mut()))?;
+            decode_unit(s, u, &mut *b, Some(&want), None)?;
             let nr = (*b).nrows;
             for r in 0..nr {
                 let blk = ((*(*b).keys.add(r as usize)) >> 16) as u32;
@@ -103,7 +103,7 @@ unsafe fn probe_key_order(s: Segment<'_>, leaf: &[c_int], cx: McxtRef<'_>) -> Re
                 break;
             }
             sift_cbatch_reset(b[cur], 0);
-            decode_unit(s, u, b[cur], Some(&want), (ptr::null(), ptr::null_mut()))?;
+            decode_unit(s, u, &mut *b[cur], Some(&want), None)?;
             let c = b[cur];
             let nr = (*c).nrows;
             if nr == 0 {
@@ -159,7 +159,7 @@ pub unsafe fn sift_rs_colk_streams(
         let leaf_sl = if nleaf == 0 { &[][..] } else { crate::guard::opt_slice(leaf, nleaf.max(0) as usize) };
         let mut sorted = false;
         for (i, &seg) in sift_pg_base::guard::opt_slice(segs, n.max(0) as usize).iter().enumerate() {
-            let sr = Segment::from_raw(seg);
+            let sr = Segment::from_ref(&*seg);
             let known = cseg_cut_order(&sr, leaf_sl);
             #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
             let mut is_stream = match known {
@@ -206,12 +206,12 @@ pub unsafe fn sift_rs_colk_recorded(
     unsafe {
         let _f = || {
             let mut cut = [0; SIFT_COL_CUT_MAX];
-            let ncut = sift_r3_ord_index_cut(&*index.as_ptr(), cut.as_mut_ptr())?;
+            let ncut = sift_r3_ord_index_cut(index, &mut cut)?;
             let cur = sift_r3_mcxt_current();
             let cx = PgMemCtx::small(McxtRef::from_raw(cur), c"sift_col merge cut")?;
             let cut_sl = &cut[..(ncut as usize)];
             for i in 0..(n as usize) {
-                let seg = cseg_open_impl(index.as_ptr(), sel.add(i), sift_pg_base::pg::context(cx.mcxt().as_ptr()))?;
+                let seg = cseg_open_impl(index, &*sel.add(i), sift_pg_base::pg::context(cx.mcxt().as_ptr()))?;
                 let ok = cseg_cut_order(&*seg, cut_sl) == CutOrder::Yes;
                 cseg_close_impl(seg)?;
                 if !ok {

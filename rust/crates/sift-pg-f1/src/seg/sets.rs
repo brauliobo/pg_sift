@@ -304,8 +304,8 @@ fn read_open_sets<'s>(seg: Segment<'s>, col: c_int, record: &SetsLeafC) -> Resul
         next_range: Cell::new(0),
     })?;
     if head_cached() {
-        // SAFETY: the segment is open, and the cache takes `memory` with all that is in it.
-        unsafe { sift_cseg_sets_keep(seg.as_ptr().cast(), col, memory.as_ptr(), ptr::from_mut(open).cast()) };
+        let owner = core::ptr::from_ref(seg.record()).cast();
+        unsafe { sift_cseg_sets_keep(owner, col, memory.as_ptr(), ptr::from_mut(open).cast()) };
     }
     Ok(open)
 }
@@ -317,7 +317,11 @@ fn open_sets<'s>(seg: Segment<'s>, col: c_int, record: &SetsLeafC) -> Result<Opt
     }
     // SAFETY: the backend pins only OpenSets records created by read_open_sets.
     let cached = head_cached()
-        .then(|| unsafe { sift_cseg_sets_find(seg.as_ptr().cast(), col).cast::<OpenSets<'s>>().as_ref() })
+        .then(|| unsafe {
+            sift_cseg_sets_find(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
+                .cast::<OpenSets<'s>>()
+                .as_ref()
+        })
         .flatten();
     let open = match cached {
         Some(open) => open,

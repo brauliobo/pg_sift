@@ -57,7 +57,7 @@ fn build_estimate_key(index: &HostRel, srcs: *const CSiftQuerySrc, nqueries: c_i
     unsafe {
         let head = EstimateKeyHead {
             locator: *pg_rel_locator(index),
-            dirver: crate::bm25::sift_dir_version(index.as_ptr()),
+            dirver: crate::bm25::sift_dir_version(&*index),
             max_expansions: eval_max_expansions(),
         };
         let mut buf = Vec::with_capacity(128);

@@ -96,17 +96,13 @@ impl<'s> SegmentHeapProbe<'s> {
     }
     pub(crate) fn close(self) -> Result<(), SiftError> {
         // SAFETY: consuming the probe releases its one relation pin.
-        unsafe { crate::leaf::pg::relation_close(self.rel.into_raw()) }
+        unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::RelationClose(self.rel.into_raw())) }
     }
     pub(crate) fn key(&self, addr: u64) -> Result<Option<i64>, SiftError> {
         let blk = (addr >> 16) as u32;
         if blk >= self.nblocks || (!self.dead.is_empty() && self.dead_for(blk)?.binary_search(&addr).is_ok()) {
             return Ok(None);
         }
-        let mut key = 0;
-        // SAFETY: the probe holds the relation pin and the checked attribute.
-        let found =
-            unsafe { sift_r3_probe_read_key(&self.rel, blk, addr as u16, self.att, self.wide, self.two, &mut key)? };
-        Ok(found.then_some(key))
+        unsafe { sift_r3_probe_read_key(&self.rel, blk, addr as u16, self.att, self.wide, self.two) }
     }
 }

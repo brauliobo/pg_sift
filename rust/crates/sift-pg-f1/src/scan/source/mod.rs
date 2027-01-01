@@ -122,7 +122,7 @@ pub(crate) unsafe fn seg_test_impl(
             return make_test_impl(&mut src.cnt.tests_made, def, d, p, t);
         }
         let mut tests = src.tests.iter().take(src.ntests as usize).map(|slot| &*slot.as_ptr());
-        if let Some(hit) = tests.find(|e| e.seg == seg.as_ptr() && same_pred(&e.pred, p)) {
+        if let Some(hit) = tests.find(|e| core::ptr::eq(e.seg, seg.record()) && same_pred(&e.pred, p)) {
             *t = hit.t;
         } else {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(src.mcxt);
@@ -140,7 +140,7 @@ pub(crate) unsafe fn seg_test_impl(
                 test_drop(&mut *entry.as_mut_ptr());
             }
             let e = entry.write(ColTestC {
-                seg: seg.as_ptr(),
+                seg: seg.record(),
                 pred: SiftColPredC { vals, ..*p },
                 vals,
                 t: SiftCTestC::default(),
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, l
                 c.ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
             }
             if !c.ahead_skip {
-                (*off, *len) = crate::seg::core::unit_head_span(Segment::from_raw(seg), u);
+                (*off, *len) = crate::seg::core::unit_head_span(Segment::from_ref(&*seg), u);
                 c.ahead = u + 1;
                 return true;
             }
@@ -329,7 +329,7 @@ unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
         let segs: *mut ColCursorC = src.seg;
         if src.chead.is_null() {
             src.chead = alloc_in_typed::<u64>(
-                crate::leaf::pg::get_memory_chunk_context(segs.cast()) as *mut HostMemCtx,
+                sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(segs.cast()) as *mut HostMemCtx,
                 nseg.max(1) as usize,
             )?;
         }

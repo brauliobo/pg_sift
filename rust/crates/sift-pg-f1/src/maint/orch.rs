@@ -175,13 +175,10 @@ pub(super) unsafe fn scope_chain(
         chain.bytes += e.bytes;
         chain.rows += e.ndocs;
         unsafe {
-            let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
-            let range = sift_rs_maint_seg_key_range(Segment::from_raw(seg), leaf).map(|(a, b)| {
-                lo[i] = a;
-                hi[i] = b;
-            });
+            let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
+            let range = sift_rs_maint_seg_key_range(seg, leaf);
             let closed = cseg_close_impl(seg);
-            range?;
+            (lo[i], hi[i]) = range?;
             closed?;
             host_mcxt_reset(scx)?;
         }
@@ -236,9 +233,9 @@ pub(super) unsafe fn clean_apart(
         .map(|e| {
             let mut spans = SbSpansC { n: 0, _pad0: 0, r: ptr::null(), by_tid: false, _pad1: [0; 7] };
             unsafe {
-                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
+                let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
                 open.push(seg);
-                let _ = seg_spans_rs(Segment::from_raw(seg), &mut spans);
+                seg_spans_rs(seg, &mut spans)?;
             }
             Ok(spans)
         })
@@ -269,11 +266,9 @@ pub(super) unsafe fn adoptable_partitions(
             continue;
         }
         let range = unsafe {
-            let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
-            let handle = Segment::from_raw(seg);
-            let step = segment_bound(handle, false).and_then(|lo| {
-                lo.map_or(Ok(None), |lo| Ok(segment_bound(handle, true)?.map(|hi| SiftRange { lo, hi })))
-            });
+            let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
+            let step = segment_bound(seg, false)
+                .and_then(|lo| lo.map_or(Ok(None), |lo| Ok(segment_bound(seg, true)?.map(|hi| SiftRange { lo, hi }))));
             let closed = cseg_close_impl(seg);
             let range = step?;
             closed?;
@@ -415,7 +410,7 @@ pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> R
             tally.listed += units;
             tally.stale |= stale[i];
             if e.flags & SIFT_SEG_DIRTY != 0 {
-                let uncovered = net_uncovered(unsafe { Segment::from_raw(seg) })?;
+                let uncovered = net_uncovered(unsafe { Segment::from_ref(&*seg) })?;
                 tally.dirty += u64::from(uncovered);
             }
             let in_place = if by_partition { sift_rs_maint_is_partition(e) } else { !over[i] && !key_over[i] };
@@ -423,7 +418,7 @@ pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> R
                 tally.over_listed += units;
             }
         }
-        unsafe { cseg_close_impl(seg) }?;
+        unsafe { cseg_close_impl(Segment::from_ref(&*seg)) }?;
     }
     Ok(tally)
 }

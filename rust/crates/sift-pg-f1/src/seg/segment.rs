@@ -14,7 +14,7 @@ use core::cell::Cell;
 use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::Deref;
-use core::ptr;
+
 use sift_f1_store::seg_net_records::{NetAggC, NetHeaderC, NetUnitC};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -72,13 +72,11 @@ impl<'s, const OPEN: bool> SegmentReader<'s, OPEN> {
     /// The stream is initialized and OPEN requires a complete schema and directory.
     /// The segment and context stay alive without mutable borrows throughout 's.
     #[inline]
-    pub(crate) const unsafe fn from_raw(seg: *const SiftColSegmentC) -> Self {
-        // SAFETY: the caller keeps the segment open.
-        Self { seg: unsafe { &*seg }, exact: PhantomData }
+    pub(crate) const unsafe fn from_ref(seg: &'s SiftColSegmentC) -> Self {
+        Self { seg, exact: PhantomData }
     }
-    #[inline]
-    pub(crate) const fn as_ptr(self) -> *mut SiftColSegmentC {
-        ptr::from_ref(self.seg).cast_mut()
+    pub(crate) const fn record(self) -> &'s SiftColSegmentC {
+        self.seg
     }
     #[inline]
     pub(crate) fn state(self) -> &'s SegPriv<'s> {
@@ -110,11 +108,8 @@ impl<'s, const OPEN: bool> SegmentReader<'s, OPEN> {
     }
 }
 impl<'s> Segment<'s> {
-    pub(super) const fn for_lookup(lookup: &crate::seg::DictLookC<'s>) -> Self {
+    pub(crate) const fn for_lookup(lookup: &crate::seg::DictLookC<'s>) -> Self {
         Self { seg: lookup.seg, exact: PhantomData }
-    }
-    pub(super) const fn record(self) -> &'s SiftColSegmentC {
-        self.seg
     }
     #[inline]
     pub(crate) const fn schema(self) -> &'s SiftColSchema {

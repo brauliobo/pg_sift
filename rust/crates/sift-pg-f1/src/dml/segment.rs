@@ -27,7 +27,7 @@ impl<'a> OpenSegment<'a> {
     }
     pub(crate) fn get(&self) -> Segment<'_> {
         // SAFETY: the relation and context outlive the owner, which keeps the segment open.
-        unsafe { Segment::from_raw(self.as_ptr()) }
+        unsafe { Segment::from_ref(&*self.as_ptr()) }
     }
     pub(crate) const fn as_ptr(&self) -> *mut SiftColSegmentC {
         self.raw.as_ptr().cast()

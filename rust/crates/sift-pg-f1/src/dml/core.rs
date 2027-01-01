@@ -198,10 +198,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
 }
 pub(crate) fn refresh(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     // SAFETY: `rel` is open.
-    if st.initialized.get()
-        && st.has_wbuf_storage()
-        && unsafe { sift_dir_version(rel.as_ptr()) } == st.wbuf_version.get()
-    {
+    if st.initialized.get() && st.has_wbuf_storage() && unsafe { sift_dir_version(rel) } == st.wbuf_version.get() {
         return Ok(());
     }
     refresh_full(rel, st)

@@ -91,7 +91,11 @@ pub(super) unsafe fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &SiftCPag
             return Ok(());
         }
         let def = &s.columns()[c as usize];
-        let dict = if def.store == SIFT_COLS_STR { cseg_dict(s, c)? } else { ptr::null_mut() };
+        let dict = if def.store == SIFT_COLS_STR {
+            cseg_dict(s, c)?.map_or(ptr::null_mut(), core::cell::Cell::as_ptr)
+        } else {
+            ptr::null_mut()
+        };
         let mut want = vec![0u8; blob.len().max(2048)];
         let wlen = sift_hll_build_buf(
             def as *const SiftColDef,

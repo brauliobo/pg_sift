@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             })?;
             let mut rgf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: g, b1: true);
 
-            let _ = pg::scan_free_executor_state(estate.cast());
+            let _ = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(estate.cast()));
 
             rgf.try_call()?;
             let mut vals = [0usize; 4];

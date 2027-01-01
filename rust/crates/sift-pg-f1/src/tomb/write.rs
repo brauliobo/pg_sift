@@ -16,7 +16,6 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_CAP, tomb_chan_same};
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg_leaf;
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
@@ -39,7 +38,7 @@ fn rewrite_dv_inner(
     mut keep: impl FnMut(&mut [CSiftTomb]) -> Result<bool, SiftError>,
 ) -> Result<u64, SiftError> {
     loop {
-        host_result!(sift_f1tw_lock_try(rel, false))?;
+        sift_f1tw_lock_try(rel, false)?;
         let (dir_slot, cxt) = (t.dir, t.cxt);
         unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
         let Some(&old) = (unsafe { tomb_segment((*dir_slot).cast::<CSiftDirSnapshot>().as_ref()) }) else {
@@ -96,7 +95,7 @@ fn rewrite_dv_inner(
         }
         let _bd = BuiltDrop(built);
         sift_f1tw_unlock(rel, false);
-        host_result!(sift_f1tw_lock_try(rel, true))?;
+        sift_f1tw_lock_try(rel, true)?;
         unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
         let Some(&old2) = (unsafe { tomb_segment((*dir_slot).cast::<CSiftDirSnapshot>().as_ref()) }) else {
             sift_f1tw_unlock(rel, true);

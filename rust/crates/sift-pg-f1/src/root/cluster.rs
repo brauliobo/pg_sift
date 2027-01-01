@@ -1,6 +1,5 @@
 use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
 use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOptions};
-use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
 use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -97,18 +96,12 @@ unsafe fn col_f1_clustering_impl(
         let mut units: i64 = 0;
         for e in entries {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = unsafe {
-                    cseg_open_impl(
-                        index.as_ptr(),
-                        e as *const SiftSegEntry,
-                        sift_pg_base::pg::context(cur_mcxt.as_ptr()),
-                    )?
-                };
-                units += i64::from(unsafe { (*seg).nsb });
-                open_segs.push(seg);
+                let seg = unsafe { cseg_open_impl(index, e, cur_mcxt)? };
+                units += i64::from(seg.nsb);
+                open_segs.push(core::ptr::from_ref(seg.record()).cast_mut());
             }
         }
-        let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_raw(p) }).collect();
+        let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_ref(&*p) }).collect();
         let sc = unsafe { &*sc_ptr };
         for (c, def) in sc.cols().iter().enumerate() {
             let scored = def.store == SIFT_COLS_INT && def.kind == SIFT_COLK_SCALAR && def.lane == 0 && units > 0;
@@ -124,7 +117,7 @@ unsafe fn col_f1_clustering_impl(
         Ok(())
     })();
     for seg in open_segs {
-        let _ = unsafe { cseg_close_impl(seg) };
+        let _ = unsafe { cseg_close_impl(crate::seg::segment::Segment::from_ref(&*seg)) };
     }
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
@@ -178,11 +171,10 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
         let mut rows: f64 = 0.0;
         for e in entries {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg =
-                    unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, sift_pg_base::pg::context(cx))? };
-                units += i64::from(unsafe { (*seg).nsb });
+                let seg = unsafe { cseg_open_impl(index, e, sift_pg_base::pg::context(cx))? };
+                units += i64::from(seg.nsb);
                 rows += e.ndocs as f64;
-                open_segs.push(seg);
+                open_segs.push(core::ptr::from_ref(seg.record()).cast_mut());
             }
         }
         if units < 16 {
@@ -198,7 +190,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
             if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 || !is_cand {
                 continue;
             }
-            let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_raw(p) }).collect();
+            let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_ref(&*p) }).collect();
             let lc = leaf_clustering_impl(&handles, c as c_int, units, 0.01)?;
             if lc.has_range
                 && unsafe { sift_pg_base::guard::opt_cstr_bytes(lc.verdict) } == b"scattered"
@@ -221,7 +213,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
                 if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 {
                     continue;
                 }
-                let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_raw(p) }).collect();
+                let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_ref(&*p) }).collect();
                 let lc = leaf_clustering_impl(&handles, c as c_int, units, 0.01)?;
                 if lc.has_range && unsafe { sift_pg_base::guard::opt_cstr_bytes(lc.verdict) } != b"scattered" {
                     competing = true;
@@ -235,7 +227,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
         Ok(())
     })();
     for seg in open_segs {
-        let _ = unsafe { cseg_close_impl(seg) };
+        let _ = unsafe { cseg_close_impl(crate::seg::segment::Segment::from_ref(&*seg)) };
     }
     drop(_old_cx_mcxt);
     let out_name = if body_res.is_ok() && key_attno > 0 {

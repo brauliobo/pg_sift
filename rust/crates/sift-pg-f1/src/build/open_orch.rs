@@ -251,8 +251,8 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 for i in 0..n {
                     let ent = *(*env.segs).add(pick[i] as usize);
                     in_ents[i].write(ent);
-                    let sp = cseg_open_impl(env.index, in_ents[i].as_ptr(), sift_pg_base::pg::context(cx))?;
-                    segs[i] = sp;
+                    let sp = cseg_open_impl(&*env.index, &*in_ents[i].as_ptr(), sift_pg_base::pg::context(cx))?;
+                    segs[i] = core::ptr::from_ref(sp.record()).cast_mut();
                     opened = i + 1;
                     let mut next: c_int = 0;
                     let exts = host_out(ptr::null_mut(), |output, err| {
@@ -292,8 +292,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     in_ents[0].as_ptr(),
                     segs.as_ptr(),
                     n as i32,
-                    ptr::null(),
-                    ptr::null_mut(),
+                    None,
                     env.schema,
                     env.cut,
                     env.ncut,
@@ -316,7 +315,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
             drop(_old_mcxt);
             let mut close_err = Ok(());
             for s in segs.iter().take(opened) {
-                let r = cseg_close_impl(*s);
+                let r = cseg_close_impl(crate::seg::segment::Segment::from_ref(&**s));
                 if close_err.is_ok() {
                     close_err = r;
                 }
