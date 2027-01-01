@@ -304,16 +304,12 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
     }
 }
 pub unsafe fn sift_rs_f2a_l1_excl_write(
-    all: *const SiftScopeCubeAccC,
-    months: &SiftScopeMonthTableC,
-    days: &SiftScopeDayTableC,
+    ar: &SiftScopeCubeAccC,
+    months: &mut SiftScopeMonthTableC,
+    days: &mut SiftScopeDayTableC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if all.is_null() {
-            return Ok(());
-        }
-        let ar = &*all;
         if ar.row_count == 0 {
             return Ok(());
         }
@@ -406,7 +402,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                         if !compat {
                             c.bad = true;
                         } else {
-                            status = sift_rs_f2a_smonth_merge_cube(months, mc.shape, mid, mc);
+                            status = sift_rs_f2a_smonth_merge_cube(&mut *months, mc.shape, mid, mc);
                         }
                         mshape = mc.shape;
 
@@ -434,13 +430,13 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
         }
         if let Err(e) = status {
             if !all.is_null() {
-                sift_scube_free(all);
+                sift_scube_free(&mut *all);
             }
             return Err(e);
         }
         if c.bad || !c.is_empty() {
             if !all.is_null() {
-                sift_scube_free(all);
+                sift_scube_free(&mut *all);
             }
             return Ok(false);
         }
@@ -479,24 +475,14 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         months.write(Default::default());
-        sift_sday_init(&mut *days.cast());
-        match l1_excl_fold_inner(bytes, len, all, months, &mut *days) {
-            Ok(true) => {
-                *ok_out = true;
-                Ok(())
-            }
-            Ok(false) => {
-                sift_smonth_free(months);
-                sift_sday_free(days);
-                *ok_out = false;
-                Ok(())
-            }
-            Err(e) => {
-                sift_smonth_free(months);
-                sift_sday_free(days);
-                Err(e)
-            }
+        let days = sift_sday_init(&mut *days.cast());
+        let result = l1_excl_fold_inner(bytes, len, all, months, days);
+        if !matches!(result, Ok(true)) {
+            sift_smonth_free(&mut *months);
+            sift_sday_free(days);
         }
+        *ok_out = result?;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(

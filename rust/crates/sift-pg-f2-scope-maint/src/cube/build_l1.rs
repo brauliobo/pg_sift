@@ -105,8 +105,8 @@ pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
                 sift_rs_f2a_smonth_from_days(&mut ex.months, l1_shape, &ex.days)?;
             }
         }
-        sift_smonth_sort(&k.l1_months);
-        let excl = if excl { k.l1_excl.as_ref() } else { None };
+        sift_smonth_sort(&mut k.l1_months);
+        let excl = if excl { k.l1_excl.as_mut() } else { None };
         let top2_min = if no_opt_streams { 2u32 } else { ext_top2_key_min(k.l1_all.row_count) };
         sift_f2a_l1_encode_full_ex(
             &mut blk,
@@ -119,8 +119,8 @@ pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
             0,
             &k.l1_all,
             &k.l1_months,
-            &k.l1_days,
-            excl.map(|ex| (&ex.all, &ex.months, &ex.days)),
+            &mut k.l1_days,
+            excl.map(|ex| (&ex.all, &mut ex.months, &mut ex.days)),
             top2_min,
         )?;
         if time_leaf >= 0 && !months_cover(&k.l1_months, nr.d.row_count) {

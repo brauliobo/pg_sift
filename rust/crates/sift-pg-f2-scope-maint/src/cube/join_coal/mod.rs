@@ -89,8 +89,8 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     raw_bloom_len: u32,
     all: &SiftScopeCubeAccC,
     months: &SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
-    excl: Option<(&SiftScopeCubeAccC, &SiftScopeMonthTableC, &SiftScopeDayTableC)>,
+    days: &mut SiftScopeDayTableC,
+    excl: Option<(&SiftScopeCubeAccC, &mut SiftScopeMonthTableC, &mut SiftScopeDayTableC)>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -146,7 +146,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         let mut months_from_days = false;
         let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
         if !force_dense
-            && !days.is_null()
             && mr.n > 0
             && ar.shape.ndims == 0
             && ar.shape.nrollups == 0
@@ -195,14 +194,10 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 dr.month_dir_off = mdoff;
             }
         }
-        if !days.is_null() {
-            if (&*days).n > 0 {
-                dr.day_off = blk.len() as u32;
-                if !days.is_null() {
-                    sift_rs_f2a_l1_days_write(&mut *days.cast_mut(), blk)?;
-                }
-                dr.day_len = blk.len() as u32 - dr.day_off;
-            }
+        if days.n > 0 {
+            dr.day_off = blk.len() as u32;
+            sift_rs_f2a_l1_days_write(days, blk)?;
+            dr.day_len = blk.len() as u32 - dr.day_off;
         }
         if let Some((excl_all, excl_months, excl_days)) = excl {
             dr.excl_off = blk.len() as u32;

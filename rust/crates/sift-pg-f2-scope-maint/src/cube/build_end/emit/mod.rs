@@ -348,7 +348,7 @@ unsafe fn build_end_emit(
                                 l2,
                                 &mut rec.root,
                                 &k.l2_all,
-                                &k.l2_months,
+                                &mut k.l2_months,
                                 sift_emit_stream_opt(st).as_mut(),
                                 top2_min,
                             )?;
@@ -357,7 +357,7 @@ unsafe fn build_end_emit(
                         }
                         if has_time {
                             if k.l2_months.n > 1 {
-                                sift_rs_f2a_syear_from_months(l2_years, sp.shape, &k.l2_months)?;
+                                sift_rs_f2a_syear_from_months(l2_years, sp.shape, &mut k.l2_months)?;
                             }
                             rec.l2_years = l2_years;
                             rec.l2_days = &mut k.l2_days;
@@ -365,7 +365,7 @@ unsafe fn build_end_emit(
                     }
                     if !k.excl.is_null() && (&*k.excl).all.row_count > 0 {
                         let er = &mut *k.excl;
-                        sift_rs_f2a_syear_from_months(&mut excl_rec.years, sp.shape, &er.months)?;
+                        sift_rs_f2a_syear_from_months(&mut excl_rec.years, sp.shape, &mut er.months)?;
                         excl_rec.all = core::mem::take(&mut er.all);
                         excl_rec.months = er.months;
                         excl_rec.days = core::mem::take(&mut er.days);

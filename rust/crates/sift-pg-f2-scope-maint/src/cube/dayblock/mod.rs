@@ -241,13 +241,11 @@ pub fn sift_sday_init(slot: &mut core::mem::MaybeUninit<SiftScopeDayTableC>) -> 
 pub(crate) unsafe fn sift_sday_clear(t: &mut SiftScopeDayTableC) {
     (*t).clear();
 }
-pub unsafe fn sift_sday_free(t: *mut SiftScopeDayTableC) {
-    if !t.is_null() {
-        unsafe { (*t).reset() };
-    }
+pub fn sift_sday_free(t: &mut SiftScopeDayTableC) {
+    t.reset();
 }
-pub unsafe fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
-    unsafe { (*ct.cast_mut()).sort() };
+pub fn sift_sday_sort(t: &mut SiftScopeDayTableC) {
+    t.sort();
 }
 fn sday_slot(tr: &mut SiftScopeDayTableC, day_id: i32, shape: SiftScopeShapeC) -> Result<usize, sift_host::SiftError> {
     unsafe {

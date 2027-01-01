@@ -47,10 +47,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         Ok(())
     }
 }
-pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(*mut T)) {
+pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(&mut T)) {
     if !p.is_null() {
         unsafe {
-            free_inner(p);
+            free_inner(&mut *p);
             pfree(p);
         }
     }
@@ -146,11 +146,11 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             pr.kept_months = sift_pg_base::pg::alloc_typed::<SiftScopeMonthTableC>(1, true)?;
             pr.kept_days = sift_pg_base::pg::alloc_typed::<SiftScopeDayTableC>(1, true)?;
         }
-        let mp = if !pr.kept_months.is_null() { pr.kept_months } else { (&raw mut no_months) };
-        let dp = if !pr.kept_days.is_null() { pr.kept_days } else { (&raw mut no_days) };
+        let mp = pr.kept_months.as_mut().unwrap_or(&mut no_months);
+        let dp = pr.kept_days.as_mut().unwrap_or(&mut no_days);
         let end = buf.add(klen);
         let mut at = ptr::null();
-        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, &mut *dp, &mut at);
+        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, dp, &mut at);
         if !st.is_ok() {
             pfree(buf);
             return st;

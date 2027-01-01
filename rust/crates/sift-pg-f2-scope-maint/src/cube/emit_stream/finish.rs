@@ -388,7 +388,7 @@ pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
             pfree(rr.l2_years);
         }
         if !rr.l2_days.is_null() {
-            sift_sday_free(rr.l2_days);
+            sift_sday_free(&mut *rr.l2_days);
             pfree(rr.l2_days);
         }
         key_excl_free(&mut rr.excl);

@@ -189,7 +189,7 @@ pub(crate) unsafe fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
         let tr = &mut *t;
         let e_s = sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize);
         for e in e_s {
-            sift_scube_free(ptr::addr_of_mut!(e.cube));
+            sift_scube_free(&mut e.cube);
         }
         tr.n = 0;
         tr.last = 0;
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
         tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
     }
 }
-pub unsafe fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
+pub unsafe fn sift_smonth_free(t: &mut SiftScopeMonthTableC) {
     unsafe {
         sift_smonth_clear(&mut *t);
         pfree((&*t).e);
@@ -205,9 +205,8 @@ pub unsafe fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
         *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe fn sift_smonth_sort(ct: *const SiftScopeMonthTableC) {
+pub unsafe fn sift_smonth_sort(t: &mut SiftScopeMonthTableC) {
     unsafe {
-        let t = &mut *ct.cast_mut();
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.month_id);
     }
 }
@@ -335,7 +334,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     }
 }
 pub unsafe fn sift_rs_f2a_smonth_merge_cube(
-    t: *mut SiftScopeMonthTableC,
+    t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     month_id: i32,
     src: &SiftScopeCubeAccC,
@@ -351,7 +350,7 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_smonth_merge(
-    dst: *mut SiftScopeMonthTableC,
+    dst: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     src: &SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {

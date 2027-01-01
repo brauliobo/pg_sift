@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         all.time_min = tmin;
         all.time_max = tmax;
         if sc.time_leaf >= 0 {
-            sift_smonth_merge_cube(months, sc.shape, month_id, all);
+            sift_smonth_merge_cube(&mut *months, sc.shape, month_id, all);
             sift_sday_merge_cube(&mut *days, sc.shape, day_id, all);
         }
         true

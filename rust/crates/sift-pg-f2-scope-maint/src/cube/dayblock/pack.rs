@@ -28,7 +28,7 @@ pub(crate) fn day_entry_as_cube(
     day_entry_as_cube_direct(days, de, cshape)
 }
 pub unsafe fn sift_rs_f2a_smonth_from_days(
-    months: *mut SiftScopeMonthTableC,
+    months: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     days: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
 pub unsafe fn sift_rs_f2a_syear_from_months(
     y: *mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
-    months: &SiftScopeMonthTableC,
+    months: &mut SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *y = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -92,7 +92,7 @@ pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
         let yr = &mut *y;
         let e_s = sift_pg_base::guard::opt_slice_mut(yr.e, yr.n as usize);
         for e in e_s {
-            sift_scube_free(ptr::addr_of_mut!(e.cube));
+            sift_scube_free(&mut e.cube);
         }
         pfree(yr.e);
         *y = sift_pg_base::zero::FromZeros::new_zeroed();

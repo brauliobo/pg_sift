@@ -480,7 +480,7 @@ pub unsafe fn read_summary(
                     state_tail(st_ref).kr_mt = ptr::null_mut();
                     let emit_res = run_res.and_then(|()| {
                         if ok && !state_tail(st_ref).inexact {
-                            crate::f2::cube::cube::sift_smonth_sort(&raw const mt);
+                            crate::f2::cube::cube::sift_smonth_sort(&mut mt);
                             for i in 0..(mt.n as usize) {
                                 if state_tail(st_ref).inexact {
                                     break;
@@ -493,7 +493,7 @@ pub unsafe fn read_summary(
                         }
                         Ok(())
                     });
-                    crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
+                    crate::f2::cube::cube::sift_smonth_free(&mut mt);
                     emit_res?;
                 } else {
                     let saved = st.merge;

@@ -195,10 +195,10 @@ unsafe fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftEr
         sift_rs_f2a_smonth_merge_cube(&mut months, cube.shape, month, &cube)?;
         match kind {
             0 => sift_rs_f2a_l1_days_write(&mut days, out),
-            1 => sift_rs_f2a_l1_excl_write(&cube, &months, &days, out),
+            1 => sift_rs_f2a_l1_excl_write(&cube, &mut months, &mut days, out),
             _ => {
                 let (mut block, mut entry) = (Vec::new(), SiftScopeDayBlockEntryC::default());
-                sift_sday_sort(&days);
+                sift_sday_sort(&mut days);
                 sift_rs_f2a_dayblock_pack_month(0, month, &days, 0, days.n, &mut block, 0, &mut entry)?;
                 out.put(&entry)?;
                 out.append(&block)

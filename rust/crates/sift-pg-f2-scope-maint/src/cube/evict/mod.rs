@@ -319,7 +319,7 @@ unsafe fn unspill_months(
         }
         let mut off = 0usize;
         let mut merge_range = |range: core::ops::Range<usize>,
-                               dst: *mut SiftScopeMonthTableC,
+                               dst: &mut SiftScopeMonthTableC,
                                msg: &str|
          -> Result<(), sift_host::SiftError> {
             for i in range {
@@ -338,7 +338,7 @@ unsafe fn unspill_months(
                     return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
                 }
                 let res = sift_rs_f2a_smonth_merge_cube(dst, sp.shape, dir[2 * i] as i32, &cube);
-                sift_scube_free(&raw mut cube);
+                sift_scube_free(&mut cube);
                 res?;
                 off += clen as usize;
             }

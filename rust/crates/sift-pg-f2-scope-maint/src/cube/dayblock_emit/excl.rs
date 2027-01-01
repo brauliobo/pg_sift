@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         if rr.excl.is_null() {
             return Ok(());
         }
-        let ex = &*rr.excl;
+        let ex = &mut *rr.excl;
         if ex.all.row_count == 0 {
             return Ok(());
         }
@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         ek.year_dir_off = *ny;
         ek.nyears = ex.years.n as u16;
         emit_year_table_cells(key_ord, &ex.years, out, base, years, ny, cy, 32, dir_mcxt, opt.as_deref_mut())?;
-        sift_smonth_sort(&ex.months);
+        sift_smonth_sort(&mut ex.months);
         ek.month_dir_off = *nm;
         ek.nmonths = ex.months.n as u16;
         for me in sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) {
@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
             let cell = SiftScopeExclMonthCellC { month_id: me.month_id, cube_len: clen, cube_off: at };
             dir_push(dir_mcxt, months, nm, cm, 64, cell)?;
         }
-        pack_day_table(key_ord, Some(&ex.days), out, base, dbs, ndb, cdb, dir_mcxt)?;
+        pack_day_table(key_ord, Some(&mut ex.days), out, base, dbs, ndb, cdb, dir_mcxt)?;
         ek.ring_excl_mask = ex.ring_excl_mask;
         dir_push(dir_mcxt, keys, nk, ck, 32, ek)
     }

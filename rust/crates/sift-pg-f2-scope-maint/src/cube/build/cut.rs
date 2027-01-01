@@ -613,7 +613,7 @@ pub(super) unsafe fn granule_cut(
                 status = close_ref(b, k);
             }
             if stored {
-                sift_scube_free(&raw mut thin);
+                sift_scube_free(&mut thin);
             }
         }
         if !folds.is_null() {

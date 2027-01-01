@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         };
         if have {
             let st = scube_merge_inner(&mut *out, &added);
-            sift_scube_free(&raw mut added);
+            sift_scube_free(&mut added);
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;

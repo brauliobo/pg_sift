@@ -64,7 +64,7 @@ impl Drop for MemberDeltaBuf {
                     scube_free(c);
                 }
                 for mt in months.iter_mut() {
-                    crate::f2::cube::cube::sift_smonth_free(mt as *mut SiftScopeMonthTableC);
+                    crate::f2::cube::cube::sift_smonth_free(mt);
                 }
             }
         }

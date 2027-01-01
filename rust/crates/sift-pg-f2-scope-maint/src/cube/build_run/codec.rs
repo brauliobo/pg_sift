@@ -246,7 +246,7 @@ unsafe fn fold_tables(
     shape: SiftScopeShapeC,
     r: &mut RawRd,
     all: &mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
+    months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
     end: *const c_char,
     shape: SiftScopeShapeC,
     all: &mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
+    months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
     next_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {

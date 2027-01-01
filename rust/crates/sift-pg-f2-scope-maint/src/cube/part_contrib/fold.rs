@@ -120,11 +120,11 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             }
         }
 
-        sift_smonth_sort(&k.l2_months);
-        sift_sday_sort(&k.l2_days);
+        sift_smonth_sort(&mut k.l2_months);
+        sift_sday_sort(&mut k.l2_days);
         if !k.excl.is_null() {
-            sift_smonth_sort(&(&*k.excl).months);
-            sift_sday_sort(&(&*k.excl).days);
+            sift_smonth_sort(&mut (*k.excl).months);
+            sift_sday_sort(&mut (*k.excl).days);
         }
         Ok(!out_pcw.is_null() && nparts >= 2)
     }

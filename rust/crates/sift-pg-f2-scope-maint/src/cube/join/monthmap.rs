@@ -4,29 +4,25 @@ use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn merge_and_free_days(
-    td: *mut SiftScopeDayTableC,
+    td: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    months: Option<&mut SiftScopeMonthTableC>,
+    days: Option<&mut SiftScopeDayTableC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut st: Result<(), sift_host::SiftError> = Ok(());
-        if !months.is_null() {
-            st = sift_rs_f2a_smonth_from_days(months, shape, &*td);
-        }
-        if st.is_ok() && !days.is_null() {
-            st = sift_rs_f2a_sday_merge(&mut *days, shape, &*td);
-        }
+        let result = months
+            .map_or(Ok(()), |m| sift_rs_f2a_smonth_from_days(m, shape, td))
+            .and_then(|_| days.map_or(Ok(()), |d| sift_rs_f2a_sday_merge(d, shape, td)));
         sift_sday_free(td);
-        st
+        result
     }
 }
 unsafe fn merge_excl_into(
     shape: SiftScopeShapeC,
     dstp: &mut *mut SiftKeyExclC,
-    ea: *const SiftScopeCubeAccC,
-    em: *const SiftScopeMonthTableC,
-    ed: *const SiftScopeDayTableC,
+    ea: &SiftScopeCubeAccC,
+    em: &SiftScopeMonthTableC,
+    ed: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     let dst = unsafe {
         crate::cube::ensure_key_excl(dstp, shape)?;
@@ -112,7 +108,7 @@ pub(super) unsafe fn decode_node_block(
                 let mut mst: Result<(), sift_host::SiftError> = Ok(());
                 for (dst, sh) in [(months, spec_shape), (c_months, c_shape)] {
                     if mst.is_ok() && !dst.is_null() {
-                        mst = sift_rs_f2a_smonth_merge_cube(dst, sh, cell.month_id, &mc);
+                        mst = sift_rs_f2a_smonth_merge_cube(&mut *dst, sh, cell.month_id, &mc);
                     }
                 }
                 sift_scube_free(&mut mc);
@@ -160,15 +156,15 @@ pub(super) unsafe fn decode_node_block(
                     st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 day block"));
                 }
                 if st.is_ok() && need_mo && !months.is_null() {
-                    st = sift_rs_f2a_smonth_from_days(months, spec_shape, &td);
+                    st = sift_rs_f2a_smonth_from_days(&mut *months, spec_shape, &td);
                 }
                 if st.is_ok() && !days.is_null() {
                     st = sift_rs_f2a_sday_merge(&mut *days, spec_shape, &td);
                 }
                 let st2 = if st.is_ok() {
-                    merge_and_free_days(&raw mut td, c_shape, if need_mo { c_months } else { ptr::null_mut() }, c_days)
+                    merge_and_free_days(&mut td, c_shape, c_months.as_mut().filter(|_| need_mo), c_days.as_mut())
                 } else {
-                    sift_sday_free(&raw mut td);
+                    sift_sday_free(&mut td);
                     st
                 };
                 st2?;
@@ -194,15 +190,15 @@ pub(super) unsafe fn decode_node_block(
                 st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 excl block"));
             }
             if let Some(excl) = excl.as_mut().filter(|_| st.is_ok()) {
-                st = merge_excl_into(spec_shape, excl, &raw const ea, &raw const em, &raw const ed);
+                st = merge_excl_into(spec_shape, excl, &ea, &em, &ed);
             }
             if let Some(c_excl) = c_excl.as_mut().filter(|_| st.is_ok()) {
-                st = merge_excl_into(c_shape, c_excl, &raw const ea, &raw const em, &raw const ed);
+                st = merge_excl_into(c_shape, c_excl, &ea, &em, &ed);
             }
             if eok {
-                sift_scube_free(&raw mut ea);
-                sift_smonth_free(&raw mut em);
-                sift_sday_free(&raw mut ed);
+                sift_scube_free(&mut ea);
+                sift_smonth_free(&mut em);
+                sift_sday_free(&mut ed);
             }
             st?;
         }

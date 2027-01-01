@@ -261,7 +261,7 @@ pub(super) unsafe fn em_merge(
                     }
                 }
             }
-            sift_scube_free(&raw mut acc);
+            sift_scube_free(&mut acc);
         }
         for c in &mut cur {
             if c.valid && c.owns_cube {

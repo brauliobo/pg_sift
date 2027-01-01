@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             ..Default::default()
         };
         let mut new_blk = pg_bytes(1024)?;
-        let excl = g.excl.as_ref().filter(|e| e.all.row_count > 0);
+        let excl = g.excl.as_mut().filter(|e| e.all.row_count > 0);
         sift_f2a_l1_encode_full_ex(
             &mut new_blk,
             &mut d,
@@ -333,8 +333,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             raw_bloom_len,
             &g.all,
             &g.months,
-            &g.days,
-            excl.map(|ex| (&ex.all, &ex.months, &ex.days)),
+            &mut g.days,
+            excl.map(|ex| (&ex.all, &mut ex.months, &mut ex.days)),
             crate::cube::build_end::ext_top2_key_min(g.all.row_count),
         )?;
         if members.is_null() {

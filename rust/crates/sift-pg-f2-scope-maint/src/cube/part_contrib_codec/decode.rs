@@ -44,7 +44,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             if (has_time && !months.is_null()) || hdr.all_len == 0 {
                 let mp = if has_time { months } else { ptr::null_mut() };
                 let ap = (hdr.all_len == 0).then_some(all);
-                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp, ap)? {
+                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp.as_mut(), ap)? {
                     return Ok(false);
                 }
             }
@@ -239,14 +239,14 @@ pub(crate) unsafe fn load_cold_opts(
             }
         }
         if !tables.months.is_null() {
-            sift_smonth_sort(tables.months);
+            sift_smonth_sort(&mut *tables.months);
         }
         if !tables.days.is_null() {
-            sift_sday_sort(tables.days);
+            sift_sday_sort(&mut *tables.days);
         }
         if !tables.excl.is_null() {
-            sift_smonth_sort(&(&*tables.excl).months);
-            sift_sday_sort(&(&*tables.excl).days);
+            sift_smonth_sort(&mut (*tables.excl).months);
+            sift_sday_sort(&mut (*tables.excl).days);
         }
         Ok(Some(tables))
     }

@@ -151,11 +151,7 @@ unsafe fn pcw_merge_group(
         }
         let mut blob = Vec::new();
         let st = crate::cube::part_contrib_codec::sift_rs_f2a_pcontrib_encode_state_with_days(
-            all,
-            months,
-            core::ptr::null_mut(),
-            &mut excl,
-            &mut blob,
+            all, months, None, &mut excl, &mut blob,
         )
         .and_then(|()| (*dst).append(&blob));
         drop(_mcxt);
@@ -324,18 +320,9 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
             };
             sift_rs_f2a_pcw_init_budget(pcw, sift_pg_base::pg::context(run_cx), plim, pool_budget)?;
         }
-        sift_smonth_sort(&k.l2_months);
-        if has_excl {
-            sift_smonth_sort(&(&*k.excl).months);
-        }
         let mut buf = pg_bytes(1024)?;
-        let (ex_all, ex_mo) = if has_excl {
-            let ex = &*k.excl;
-            (ptr::from_ref(&ex.all), ptr::from_ref(&ex.months))
-        } else {
-            (ptr::null(), ptr::null())
-        };
-        sift_rs_f2a_pcontrib_encode(&k.l2_all, &k.l2_months, ptr::null(), ex_all, ex_mo, ptr::null(), &mut buf)?;
+        let excl = k.excl.as_mut().filter(|_| has_excl).map(|e| (&e.all, &mut e.months, None));
+        sift_rs_f2a_pcontrib_encode(&k.l2_all, Some(&mut k.l2_months), None, excl, &mut buf)?;
         let blob = buf.as_slice();
         sift_rs_f2a_pcw_add_bytes(&mut *pcw, k.ord, k.open_part_id, blob.as_ptr().cast(), blob.len() as u32)?;
         drop(buf);

@@ -57,9 +57,9 @@ unsafe fn spill_l2_months(
     };
     let ntotal = (h.nmonths as usize) + (h.nexcl_months as usize);
     unsafe {
-        sift_smonth_sort(&kr.l2_months);
+        sift_smonth_sort(&mut kr.l2_months);
         if h.nexcl_months > 0 {
-            sift_smonth_sort(&(&*kr.excl).months);
+            sift_smonth_sort(&mut (*kr.excl).months);
         }
     }
     let mut cubes = unsafe { pg_bytes(1024) }?;
@@ -466,7 +466,7 @@ pub(crate) unsafe fn ensure_l1_excl(
     Ok(())
 }
 pub(super) unsafe fn fold_months_leaves(
-    dst: *mut SiftScopeMonthTableC,
+    dst: &mut SiftScopeMonthTableC,
     l1_sh: SiftScopeShapeC,
     src: &SiftScopeMonthTableC,
     only_oob: bool,

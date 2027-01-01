@@ -295,7 +295,7 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     ctx_v: *mut PartSubCtx<'_>,
     gone: Option<&SiftDsetGoneC>,
-    l2: &SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
     p: &mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
             *ok_out = true;
             return Ok(());
         }
-        let (ctx, l2r, pr) = (&mut *ctx_v, &*l2, &mut *p);
+        let (ctx, l2r, pr) = (&mut *ctx_v, l2, p);
         if ctx.parts.is_empty() {
             *ok_out = true;
             return Ok(());
@@ -341,44 +341,18 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                 if e.st.all.row_count == 0 {
                     continue;
                 }
-                if ctx.has_time {
-                    sift_smonth_sort(&e.st.months);
-                    if e.has_days {
-                        sift_sday_sort(&e.st.days);
-                    }
-                }
-                if !e.st.excl.is_null() {
-                    {
-                        let ex = &mut *e.st.excl;
-                        sift_smonth_sort(&ex.months);
-                        if e.has_days {
-                            sift_sday_sort(&ex.days);
-                        }
-                    }
-                }
             } else if l2r.all.row_count == 0 {
                 continue;
             }
-            let st_ref = if e.loaded { &e.st } else { l2r };
             let has_days = if e.loaded { e.has_days } else { l2r.has_time };
-            let (ex_all, ex_mo, ex_day) = if !st_ref.excl.is_null() {
-                let ex = &*st_ref.excl;
-                (
-                    ptr::from_ref(&ex.all),
-                    if ctx.has_time { ptr::from_ref(&ex.months) } else { ptr::null() },
-                    if has_days { ptr::from_ref(&ex.days) } else { ptr::null() },
-                )
-            } else {
-                (ptr::null(), ptr::null(), ptr::null())
-            };
+            let state = if e.loaded { &mut e.st } else { &mut *l2r };
+            let excl = state.excl.as_mut().map(|ex| (&ex.all, &mut ex.months, has_days.then_some(&mut ex.days)));
             let encoded = pg_bytes(1024).and_then(|mut buf| {
                 sift_rs_f2a_pcontrib_encode(
-                    &st_ref.all,
-                    if ctx.has_time { &st_ref.months } else { ptr::null() },
-                    if has_days { &st_ref.days } else { ptr::null() },
-                    ex_all,
-                    ex_mo,
-                    ex_day,
+                    &state.all,
+                    ctx.has_time.then_some(&mut state.months),
+                    has_days.then_some(&mut state.days),
+                    excl,
                     &mut buf,
                 )?;
                 Ok(buf.into_raw())

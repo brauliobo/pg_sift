@@ -494,7 +494,7 @@ unsafe fn take_node(
                 status = fold_granule(dl, src, gref, &f);
                 if status.is_err() {
                     if sliced {
-                        sift_scube_free(&raw mut slice);
+                        sift_scube_free(&mut slice);
                     }
                     break;
                 }

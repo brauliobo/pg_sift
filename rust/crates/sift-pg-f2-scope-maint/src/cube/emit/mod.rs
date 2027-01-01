@@ -284,16 +284,17 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: &mut PgBytes<'_>,
     root: &mut SiftScopeL2RootC,
     all: &SiftScopeCubeAccC,
-    months: &SiftScopeMonthTableC,
+    months: &mut SiftScopeMonthTableC,
     mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (rr, mt) = (&mut *root, &*months);
+        let rr = root;
         rr.all_cube_off = blk.len() as u32;
         sift_rs_f2a_scube_write_ex(blk, &*all, opt.as_deref_mut(), top2_min_rows)?;
         rr.all_cube_len = blk.len() as u32 - rr.all_cube_off;
         sift_smonth_sort(months);
+        let mt = &*months;
         if mt.n > u32::from(u16::MAX) {
             let msg = format!("scope summary month count {} exceeds {} limit", mt.n, u16::MAX);
             return Err(crate::err_of_hint(SiftStatus::ErrLimit, &msg, "Narrow the timestamp range per scope key."));

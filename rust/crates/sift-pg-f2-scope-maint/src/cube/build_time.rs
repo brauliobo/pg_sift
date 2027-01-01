@@ -213,7 +213,7 @@ unsafe fn end_month(
     days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cr, dr) = (cube, &*days);
+        let cr = cube;
         if cr.row_count > 0 {
             let year = sift_scope_year_of(month);
             let n_ptr = if excl { &mut out.excl.nmonths } else { &mut (&mut *out.root).nmonths };
@@ -249,12 +249,12 @@ unsafe fn end_month(
                 (*out.directory).append(record_bytes(core::slice::from_ref(&cell)))?;
             }
         }
-        if dr.n > 0 {
+        if days.n > 0 {
             let mut entry = SiftScopeDayBlockEntryC::default();
             sift_sday_sort(days);
             let key_ord = *out.st.nkeys;
             let blocks = &mut *if excl { out.st.excl_pool } else { out.st.day_pool };
-            sift_rs_f2a_dayblock_pack_month(key_ord, month, days, 0, dr.n, blocks, 0, &mut entry)?;
+            sift_rs_f2a_dayblock_pack_month(key_ord, month, days, 0, days.n, blocks, 0, &mut entry)?;
             let pool = if excl { out.st.excl_db_pool } else { out.st.day_desc_pool };
             (*pool.cast::<crate::cube::abi::SiftScopePoolC>()).append(record_bytes(core::slice::from_ref(&entry)))?;
             if excl {
@@ -289,7 +289,7 @@ unsafe fn merge_time(
             let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
             let st = scube_init_inner(&mut cube, shape);
             if !st.is_ok() {
-                sift_sday_free(&raw mut days);
+                sift_sday_free(&mut days);
                 return st;
             }
             let (cube, days) = (&mut cube, &mut days);

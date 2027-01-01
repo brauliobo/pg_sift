@@ -38,8 +38,8 @@ fn shape_needs_pcontrib(shape: &SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
 }
 fn fill_bounds(
-    months: *const SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
+    months: &[crate::cube::abi::SiftScopeMonthEntryC],
+    days: Option<&SiftScopeDayTableC>,
     b: &mut SiftScopePartContribBoundsC,
 ) -> bool {
     let mut have_m = false;
@@ -62,16 +62,12 @@ fn fill_bounds(
         *have = true;
         b.sub_blocks += 1;
     };
-    if !months.is_null() {
-        let mr = unsafe { &*months };
-        for me in unsafe { opt_slice(mr.e, mr.n.max(0) as usize) } {
-            if me.cube.row_count > 0 {
-                note_bound(&mut have_m, &mut b.min_month, &mut b.max_month, me.month_id);
-            }
+    for me in months {
+        if me.cube.row_count > 0 {
+            note_bound(&mut have_m, &mut b.min_month, &mut b.max_month, me.month_id);
         }
     }
-    if !days.is_null() {
-        let dr = unsafe { &*days };
+    if let Some(dr) = days {
         for de in dr.entries() {
             if de.row_count > 0 {
                 note_bound(&mut have_d, &mut b.min_day, &mut b.max_day, de.day_id);
@@ -141,85 +137,56 @@ impl ColdTables {
     }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_encode(
-    all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
-    excl_all: *const SiftScopeCubeAccC,
-    excl_months: *const SiftScopeMonthTableC,
-    excl_days: *const SiftScopeDayTableC,
+    all: &SiftScopeCubeAccC,
+    months: Option<&mut SiftScopeMonthTableC>,
+    days: Option<&mut SiftScopeDayTableC>,
+    excl: Option<(&SiftScopeCubeAccC, &mut SiftScopeMonthTableC, Option<&mut SiftScopeDayTableC>)>,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut hdr = SiftScopePartContribBlobHdrC::default();
         let mut bounds = SiftScopePartContribBoundsC::default();
-        let has_bounds = fill_bounds(months, days, &mut bounds);
-        let has_days = if days.is_null() { false } else { (&*days).n > 0 };
-        let day_mask = if has_days && has_bounds && bounds.min_day <= bounds.max_day {
-            let dr = &*days;
-            let slice = dr.entries();
-            Some(pcontrib_day_mask_from_days(
+        let months = months.map_or(&[][..], |m| {
+            sift_smonth_sort(m);
+            opt_slice(m.e, m.n as usize)
+        });
+        let days = days.filter(|d| d.n > 0);
+        let has_bounds = fill_bounds(months, days.as_deref(), &mut bounds);
+        let day_mask = days.as_deref().filter(|_| has_bounds && bounds.min_day <= bounds.max_day).map(|dr| {
+            pcontrib_day_mask_from_days(
                 bounds.min_day,
-                slice.iter().filter(|de| de.row_count > 0).map(|de| de.day_id),
-            ))
-        } else {
-            None
-        };
+                dr.entries().iter().filter(|de| de.row_count > 0).map(|de| de.day_id),
+            )
+        });
         hdr.flags = if has_bounds { SIFT_PCONTRIB_FLAG_BOUNDS } else { 0 }
             | if day_mask.is_some() { SIFT_PCONTRIB_FLAG_DAY_MASK } else { 0 };
         let mut buf = Vec::new();
-        if !all.is_null() {
-            let ar = &*all;
-            if ar.row_count > 0 {
-                let mut mrows = 0u64;
-                let mut mn = 0u32;
-                if !months.is_null() {
-                    let mr = &*months;
-                    mn = mr.n;
-                    let e_s = opt_slice(mr.e, (mr.n) as usize);
-                    for i in 0..mr.n {
-                        mrows += e_s[i as usize].cube.row_count;
-                    }
-                }
-                if months.is_null() || mn == 0 || mrows != ar.row_count {
-                    let mark = buf.len();
-                    scube_write_ex_vec(&mut buf, ar, None, 2)?;
-                    hdr.all_len = (buf.len() - mark) as u32;
-                }
-            }
+        if all.row_count > 0 && months.iter().map(|m| m.cube.row_count).sum::<u64>() != all.row_count {
+            scube_write_ex_vec(&mut buf, all, None, 2)?;
+            hdr.all_len = buf.len() as u32;
         }
-        if !months.is_null() {
-            let mr = &*months;
-            if mr.n > 0 {
-                let mark = buf.len();
-                for me in opt_slice(mr.e, mr.n.max(0) as usize) {
-                    if me.cube.row_count == 0 {
-                        continue;
-                    }
-                    buf.extend_from_slice(&me.month_id.to_ne_bytes());
-                    let len_pos = buf.len();
-                    buf.extend_from_slice(&0u32.to_ne_bytes());
-                    scube_write_ex_vec(&mut buf, &me.cube, None, 2)?;
-                    let clen = (buf.len() - (len_pos + 4)) as u32;
-                    buf[len_pos..len_pos + 4].copy_from_slice(&clen.to_ne_bytes());
-                    hdr.nmonths += 1;
-                }
-                hdr.months_len = (buf.len() - mark) as u32;
+        let mark = buf.len();
+        for me in months {
+            if me.cube.row_count == 0 {
+                continue;
             }
+            buf.extend_from_slice(&me.month_id.to_ne_bytes());
+            let len_pos = buf.len();
+            buf.extend_from_slice(&0u32.to_ne_bytes());
+            scube_write_ex_vec(&mut buf, &me.cube, None, 2)?;
+            let clen = (buf.len() - (len_pos + 4)) as u32;
+            buf[len_pos..len_pos + 4].copy_from_slice(&clen.to_ne_bytes());
+            hdr.nmonths += 1;
         }
-        let has_excl = if excl_all.is_null() { false } else { (&*excl_all).row_count > 0 };
-        if has_days {
+        hdr.months_len = (buf.len() - mark) as u32;
+        if let Some(days) = days {
             let mark = buf.len();
-            if !days.is_null() {
-                sift_rs_f2a_l1_days_write(&mut *days.cast_mut(), &mut buf)?;
-            }
+            sift_rs_f2a_l1_days_write(days, &mut buf)?;
             hdr.days_len = (buf.len() - mark) as u32;
         }
-        if has_excl {
-            let empty_days: SiftScopeDayTableC = FromZeros::new_zeroed();
-            let empty_days = &empty_days;
-            let ed = if excl_days.is_null() { empty_days as *const SiftScopeDayTableC } else { excl_days };
+        if let Some((ea, em, ed)) = excl.filter(|(a, _, _)| a.row_count > 0) {
             let mark = buf.len();
-            sift_rs_f2a_l1_excl_write(excl_all, &*excl_months, &*ed, &mut buf)?;
+            sift_rs_f2a_l1_excl_write(ea, em, ed.unwrap_or(&mut SiftScopeDayTableC::default()), &mut buf)?;
             hdr.excl_len = (buf.len() - mark) as u32;
         }
         out.put(&hdr)?;
@@ -234,29 +201,18 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    all: &mut SiftScopeCubeAccC,
+    months: &mut SiftScopeMonthTableC,
+    mut days: Option<&mut SiftScopeDayTableC>,
     excl: &mut *mut SiftKeyExclC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_smonth_sort(months);
-        if !days.is_null() {
-            sift_sday_sort(days);
-        }
-        let ex = *excl;
-        let (ea, em, ed) = if ex.is_null() {
-            (ptr::null(), ptr::null(), ptr::null())
-        } else {
-            let ex = &*ex;
-            sift_sday_sort(&ex.days);
-            (ptr::addr_of!(ex.all), ptr::addr_of!(ex.months), ptr::addr_of!(ex.days))
-        };
-        let st = sift_rs_f2a_pcontrib_encode(all, months, days, ea, em, ed, out);
+        let ex = (*excl).as_mut().map(|e| (&e.all, &mut e.months, Some(&mut e.days)));
+        let st = sift_rs_f2a_pcontrib_encode(all, Some(months), days.as_deref_mut(), ex, out);
         sift_scube_free(all);
         sift_smonth_free(months);
-        if !days.is_null() {
+        if let Some(days) = days {
             sift_sday_free(days);
         }
         sift_pcontrib_free_excl(excl);
@@ -344,7 +300,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                 return st;
             }
         }
-        let st = sift_rs_f2a_pcontrib_encode_state_with_days(&mut all, &mut months, &mut days, &mut excl, out);
+        let st = sift_rs_f2a_pcontrib_encode_state_with_days(&mut all, &mut months, Some(&mut days), &mut excl, out);
         if st.is_ok() {
             *ok_out = true;
         }
@@ -355,7 +311,7 @@ unsafe fn fold_months_blob(
     p: &[u8],
     nmonths: u32,
     shape: SiftScopeShapeC,
-    months: *mut SiftScopeMonthTableC,
+    mut months: Option<&mut SiftScopeMonthTableC>,
     mut all_out: Option<&mut SiftScopeCubeAccC>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -364,7 +320,7 @@ unsafe fn fold_months_blob(
             if let Some(all) = all_out.as_deref_mut() {
                 scube_merge_inner(all, &mc.0)?;
             }
-            if !months.is_null() {
+            if let Some(months) = months.as_deref_mut() {
                 sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc.0)?;
             }
             Ok(true)

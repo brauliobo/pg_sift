@@ -683,12 +683,7 @@ pub unsafe fn add_row(
         }
         if !st.kr_mt.is_null() {
             if c.row_count > 0 {
-                crate::f2::cube::cube::sift_rs_f2a_smonth_merge_cube(
-                    st.kr_mt,
-                    *&raw const c.shape,
-                    month,
-                    &*(c as *const SiftScopeCubeAccC),
-                )?;
+                crate::f2::cube::cube::sift_rs_f2a_smonth_merge_cube(&mut *st.kr_mt, c.shape, month, c)?;
             }
             return Ok(());
         }

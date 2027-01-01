@@ -57,9 +57,9 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                             have = true;
                         }
                     }
-                    sift_scube_free(&raw mut ea);
-                    sift_smonth_free(&raw mut em);
-                    sift_sday_free(&raw mut ed);
+                    sift_scube_free(&mut ea);
+                    sift_smonth_free(&mut em);
+                    sift_sday_free(&mut ed);
                     if !mst.is_ok() {
                         if have {
                             sift_scube_free(out);
@@ -103,7 +103,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 if ex_ok {
                     if have {
                         let st = scube_merge_inner(&mut *out, &ex);
-                        sift_scube_free(&raw mut ex);
+                        sift_scube_free(&mut ex);
                         if !st.is_ok() {
                             sift_scube_free(out);
                             return st;
@@ -158,7 +158,7 @@ unsafe fn node_live(
             for i in 0..nrefs {
                 if want.is_none_or(|w| w[i] != 0) {
                     if let Err(e) = granule_contribution(m, r, &refs[i], dc[i], q, e, shape, &mut rebuilt, st_out) {
-                        sift_scube_free(&raw mut rebuilt);
+                        sift_scube_free(&mut rebuilt);
                         sift_scube_free(out);
                         return Err(e);
                     }
@@ -238,7 +238,7 @@ unsafe fn sum_nodes(
             };
             if got {
                 let mst = if l1_meas { sift_rs_f2a_scube_merge_leaves(sum, &nc) } else { scube_merge_inner(sum, &nc) };
-                sift_scube_free(&raw mut nc);
+                sift_scube_free(&mut nc);
                 mst?;
             }
             if nd_dead > 0 {
@@ -268,7 +268,7 @@ unsafe fn gone_taken_out(
             let mut ok = false;
             let res = sift_rs_f2a_scope_cube_take_out(out, &gone, q, &mut ok);
             st_out.dead_total = gone.row_count;
-            sift_scube_free(&raw mut gone);
+            sift_scube_free(&mut gone);
             res?;
             if ok {
                 return Ok(true);
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             sift_scube_free(out);
             *str_mut = SiftScopeDeltaStatsC { dead_total: total, ..Default::default() };
             if let Err(e) = sum_nodes(m, rr, &refs, want.as_deref(), &dc, &nr, qr, e, &mut sum, str_mut) {
-                sift_scube_free(&raw mut sum);
+                sift_scube_free(&mut sum);
                 return Err(e);
             }
             *out = sum;

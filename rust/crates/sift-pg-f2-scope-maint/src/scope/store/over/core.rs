@@ -157,7 +157,7 @@ impl CSiftF2sSink {
         for slot in unsafe { crate::guard::opt_slice_mut(self.day, self.nd as usize) } {
             if !slot.is_null() {
                 unsafe {
-                    sift_scube_free((*slot).cast());
+                    sift_scube_free(&mut *(*slot).cast());
                     host_pfree(*slot);
                 }
                 *slot = ptr::null_mut();
@@ -170,7 +170,7 @@ impl CSiftF2sSink {
             return Ok(());
         }
         unsafe {
-            sift_scube_free(self.one.cast());
+            sift_scube_free(&mut *self.one.cast());
             crate::cube::cube::init_cube(&mut *self.one.cast(), self.shape)
         }
     }

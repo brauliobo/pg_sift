@@ -316,7 +316,7 @@ impl ColdSource<'_> {
             }
             scube_merge_inner(&mut *tables.all, &state.all)?;
             if !tables.months.is_null() {
-                sift_rs_f2a_smonth_merge(tables.months, shape, &state.months)?;
+                sift_rs_f2a_smonth_merge(&mut *tables.months, shape, &state.months)?;
             }
             if !tables.days.is_null() {
                 sift_rs_f2a_sday_merge(&mut *tables.days, shape, &state.days)?;

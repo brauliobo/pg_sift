@@ -210,9 +210,9 @@ unsafe fn decode_end_block(
     nd: &SiftScopeL1NodeC,
     block: Section<'_>,
     mut c_all: Option<&mut SiftScopeCubeAccC>,
-    c_months: *mut SiftScopeMonthTableC,
-    c_days: *mut SiftScopeDayTableC,
-    c_excl: *mut *mut KeyExclAccC,
+    c_months: &mut SiftScopeMonthTableC,
+    c_days: &mut SiftScopeDayTableC,
+    c_excl: &mut *mut KeyExclAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
@@ -239,12 +239,12 @@ unsafe fn decode_end_block(
         if nd.day_len > 0 {
             let from_days = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0;
             let mut tmp_days = SiftScopeDayTableC::default();
-            let dtgt = if from_days { &raw mut tmp_days } else { c_days };
+            let dtgt = if from_days { &mut tmp_days } else { &mut *c_days };
             let bytes = match block.view(u64::from(nd.day_off), u64::from(nd.day_len)) {
                 Ok(v) => v,
                 Err(e) => {
                     if from_days {
-                        sift_sday_free(&raw mut tmp_days);
+                        sift_sday_free(&mut tmp_days);
                     }
                     return Err(e);
                 }
@@ -262,7 +262,7 @@ unsafe fn decode_end_block(
             drop(bytes);
             if res.is_err() || !ok {
                 if from_days {
-                    sift_sday_free(&raw mut tmp_days);
+                    sift_sday_free(&mut tmp_days);
                 }
                 res?;
                 return Err(crate::err_of(
@@ -271,7 +271,12 @@ unsafe fn decode_end_block(
                 ));
             }
             if from_days {
-                crate::f2::cube::join::monthmap::merge_and_free_days(&raw mut tmp_days, l1_sh, c_months, c_days)?;
+                crate::f2::cube::join::monthmap::merge_and_free_days(
+                    &mut tmp_days,
+                    l1_sh,
+                    Some(c_months),
+                    Some(c_days),
+                )?;
             }
         }
         if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 {
@@ -301,7 +306,7 @@ unsafe fn decode_end_block(
             }
             if c_all.is_some() {
                 let res = sift_rs_f2a_scube_merge(&mut ce.all, &ea);
-                sift_scube_free(&raw mut ea);
+                sift_scube_free(&mut ea);
                 res?;
             }
         }

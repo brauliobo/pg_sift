@@ -237,7 +237,7 @@ pub(crate) unsafe fn em_merge_sections(
                     Ok(())
                 })();
                 if have {
-                    sift_scube_free(&raw mut acc);
+                    sift_scube_free(&mut acc);
                 }
                 merge_res?;
             }

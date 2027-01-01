@@ -77,104 +77,97 @@ pub(crate) fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
         l.bin_n[b] = l.bin_n[b].wrapping_sub(o.bin_n[b]);
     }
 }
-unsafe fn sub_day_table(
-    dst: *mut SiftScopeDayTableC,
-    src: *const SiftScopeDayTableC,
+fn sub_day_table(
+    dr: &mut SiftScopeDayTableC,
+    sr: &SiftScopeDayTableC,
     loss: &mut SiftScopeSubLossC,
     time_lost: Option<&mut bool>,
     widen_days: bool,
 ) -> bool {
-    unsafe {
-        if src.is_null() {
-            return true;
+    if sr.n == 0 {
+        return true;
+    }
+    sift_sday_sort(dr);
+    let dshape = dr.shape;
+    let (mut tl, dnm) = (false, usize::from(dshape.nmeas));
+    for se in sr.entries() {
+        let Some(dj) = dr.entries().iter().position(|e| e.day_id == se.day_id) else {
+            return false;
+        };
+        let (de, dleaves) = dr.entry_and_leaves_mut(dj);
+        if de.row_count < se.row_count {
+            return false;
         }
-        let (dr, sr) = (&mut *dst, &*src);
-        if sr.n == 0 {
-            return true;
+        if de.row_count == se.row_count {
+            de.row_count = 0;
+            continue;
         }
-        sift_sday_sort(dst);
-        sift_sday_sort(src);
-        let dshape = dr.shape;
-        let (mut tl, dnm) = (false, usize::from(dshape.nmeas));
-        for se in sr.entries() {
-            let Some(dj) = dr.entries().iter().position(|e| e.day_id == se.day_id) else {
-                return false;
-            };
-            let (de, dleaves) = dr.entry_and_leaves_mut(dj);
-            if de.row_count < se.row_count {
-                return false;
-            }
-            if de.row_count == se.row_count {
-                de.row_count = 0;
+        let rem_rc = de.row_count - se.row_count;
+        let sleaves = sr.leaf_slice(se.slot);
+        for m in 0..dnm {
+            let (dl, sl) = (&mut dleaves[m], &sleaves[m]);
+            let fl = mm_test(dshape.float_meas, m as u32);
+            let gross = dl.sum_f;
+            let src_has = se.row_count > sl.nnull;
+            if (sl.zflags & SIFT_SLA_SKIP) != 0 {
+                dl.zflags |= SIFT_SLA_SKIP;
                 continue;
             }
-            let rem_rc = de.row_count - se.row_count;
-            let sleaves = sr.leaf_slice(se.slot);
-            for m in 0..dnm {
-                let (dl, sl) = (&mut dleaves[m], &sleaves[m]);
-                let fl = mm_test(dshape.float_meas, m as u32);
-                let gross = dl.sum_f;
-                let src_has = se.row_count > sl.nnull;
-                if (sl.zflags & SIFT_SLA_SKIP) != 0 {
-                    dl.zflags |= SIFT_SLA_SKIP;
-                    continue;
-                }
-                dl.nnull = dl.nnull.wrapping_sub(sl.nnull);
-                dl.sum = ci128_sub(dl.sum, sl.sum);
-                dl.sum_f -= sl.sum_f;
-                dl.sumsq = ci128_sub(dl.sumsq, sl.sumsq);
-                dl.zflags |= sl.zflags & SIFT_SLA_SUMSQ_OVF;
-                let ext_lost =
-                    crate::cube::extrema::dset::ext_sub2_leaf(&dshape, m as u32, src_has, rem_rc - dl.nnull, dl, sl);
-                if ext_lost {
-                    mm_set(&mut loss.leaves, m as u32);
-                }
-                if rem_rc == dl.nnull {
-                    dl.sum_f = 0.0;
-                } else if src_has && fl && sub_float_cancelled(gross, dl.sum_f) {
-                    mm_set(&mut loss.float_leaves, m as u32);
-                }
-                leaf_bin_sub(dl, sl);
+            dl.nnull = dl.nnull.wrapping_sub(sl.nnull);
+            dl.sum = ci128_sub(dl.sum, sl.sum);
+            dl.sum_f -= sl.sum_f;
+            dl.sumsq = ci128_sub(dl.sumsq, sl.sumsq);
+            dl.zflags |= sl.zflags & SIFT_SLA_SUMSQ_OVF;
+            let ext_lost =
+                crate::cube::extrema::dset::ext_sub2_leaf(&dshape, m as u32, src_has, rem_rc - dl.nnull, dl, sl);
+            if ext_lost {
+                mm_set(&mut loss.leaves, m as u32);
             }
-            de.row_count = rem_rc;
-            let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
-            let mut thi = u64::from(de.time_max_cnt);
-            let lost = time_sub(
-                &mut de.has_time,
-                &mut de.time_min,
-                &mut de.time_max,
-                &mut tnn,
-                &mut tlo,
-                &mut thi,
-                se.has_time,
-                se.time_min,
-                se.time_max,
-                u64::from(se.time_nn),
-                u64::from(se.time_min_cnt),
-                u64::from(se.time_max_cnt),
-                de.row_count,
-            );
-            de.time_nn = if tnn <= u64::from(u32::MAX) { tnn as u32 } else { 0 };
-            de.time_min_cnt = if tlo <= u64::from(u32::MAX) { tlo as u32 } else { 0 };
-            de.time_max_cnt = if thi <= u64::from(u32::MAX) { thi as u32 } else { 0 };
-            if lost {
-                tl = true;
-                if widen_days {
-                    de.time_min = sift_scope_day_start(de.day_id);
-                    de.time_max = sift_scope_day_end(de.day_id) - 1;
-                    de.time_min_cnt = 0;
-                    de.time_max_cnt = 0;
-                }
+            if rem_rc == dl.nnull {
+                dl.sum_f = 0.0;
+            } else if src_has && fl && sub_float_cancelled(gross, dl.sum_f) {
+                mm_set(&mut loss.float_leaves, m as u32);
+            }
+            leaf_bin_sub(dl, sl);
+        }
+        de.row_count = rem_rc;
+        let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
+        let mut thi = u64::from(de.time_max_cnt);
+        let lost = time_sub(
+            &mut de.has_time,
+            &mut de.time_min,
+            &mut de.time_max,
+            &mut tnn,
+            &mut tlo,
+            &mut thi,
+            se.has_time,
+            se.time_min,
+            se.time_max,
+            u64::from(se.time_nn),
+            u64::from(se.time_min_cnt),
+            u64::from(se.time_max_cnt),
+            de.row_count,
+        );
+        de.time_nn = if tnn <= u64::from(u32::MAX) { tnn as u32 } else { 0 };
+        de.time_min_cnt = if tlo <= u64::from(u32::MAX) { tlo as u32 } else { 0 };
+        de.time_max_cnt = if thi <= u64::from(u32::MAX) { thi as u32 } else { 0 };
+        if lost {
+            tl = true;
+            if widen_days {
+                de.time_min = sift_scope_day_start(de.day_id);
+                de.time_max = sift_scope_day_end(de.day_id) - 1;
+                de.time_min_cnt = 0;
+                de.time_max_cnt = 0;
             }
         }
-        if let Some(t) = time_lost
-            && tl
-        {
-            *t = true;
-        }
-        dr.retain_nonzero();
-        true
     }
+    if let Some(t) = time_lost
+        && tl
+    {
+        *t = true;
+    }
+    dr.retain_nonzero();
+    true
 }
 unsafe fn add_leaves(
     all: *mut SiftScopeCubeAccC,
@@ -228,22 +221,17 @@ unsafe fn sub_cube_proj(
     Ok(mask)
 }
 unsafe fn sub_month_table(
-    dst: *mut SiftScopeMonthTableC,
-    src: *const SiftScopeMonthTableC,
+    dr: &mut SiftScopeMonthTableC,
+    sr: &SiftScopeMonthTableC,
     loss: &mut SiftScopeSubLossC,
     time_lost: Option<&mut bool>,
     as_l1: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if src.is_null() {
-            return Ok(true);
-        }
-        let (dr, sr) = (&mut *dst, &*src);
         if sr.n == 0 {
             return Ok(true);
         }
-        sift_smonth_sort(dst);
-        sift_smonth_sort(src);
+        sift_smonth_sort(dr);
         let mut tl = false;
         for sme in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
             let Some(dmr) = dr.find_mut(sme.month_id) else { return Ok(false) };

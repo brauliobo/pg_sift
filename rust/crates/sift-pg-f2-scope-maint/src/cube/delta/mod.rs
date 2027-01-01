@@ -217,7 +217,7 @@ unsafe fn granule_gross(
             let whole = e.granule_cube(gref.global_granule_idx, month).inspect_err(|_| sift_scube_free(out))?;
             if let Some(mut c) = whole {
                 let st = fold_gran_cube(out, &c);
-                sift_scube_free(&raw mut c);
+                sift_scube_free(&mut c);
                 if !st.is_ok() {
                     sift_scube_free(out);
                     return st.map(|()| cube);
@@ -314,7 +314,7 @@ unsafe fn granule_contribution(
         if ndead == 0 && pure {
             let Some(mut c) = e.granule_cube(gref.global_granule_idx, month)? else { return Ok(()) };
             let st = fold_gran_cube(acc, &c);
-            sift_scube_free(&raw mut c);
+            sift_scube_free(&mut c);
             return st;
         }
         if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {

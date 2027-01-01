@@ -45,7 +45,7 @@ pub unsafe fn sift_sday_merge_cube(
     unsafe { rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(&mut *t, shape, day_id, &*src)) };
 }
 pub(crate) unsafe fn sift_smonth_add_rows(
-    t: *mut SiftScopeMonthTableC,
+    t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
     sel: *const u32,
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_smonth_add_rows(
     };
 }
 pub unsafe fn sift_smonth_merge_cube(
-    t: *mut SiftScopeMonthTableC,
+    t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     month_id: i32,
     src: &SiftScopeCubeAccC,

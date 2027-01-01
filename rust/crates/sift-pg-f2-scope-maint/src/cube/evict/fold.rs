@@ -3,7 +3,7 @@ use super::*;
 use sift_pg_base::zero::FromZeros;
 unsafe fn merge_gran_tables(
     dst_all: &mut SiftScopeCubeAccC,
-    dst_months: *mut SiftScopeMonthTableC,
+    dst_months: &mut SiftScopeMonthTableC,
     dst_days: &mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
     ht: bool,
@@ -36,21 +36,9 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
             sift_rs_f2a_sbld_ensure_excl(&*b, k)?;
             let l1e = &mut *k.l1_excl;
             let l2e = &mut *k.excl;
-            (
-                &mut l1e.all as *mut SiftScopeCubeAccC,
-                &mut l1e.months as *mut SiftScopeMonthTableC,
-                &mut l1e.days as *mut SiftScopeDayTableC,
-                &mut l2e.all as *mut SiftScopeCubeAccC,
-                &mut l2e.months as *mut SiftScopeMonthTableC,
-            )
+            (&mut l1e.all, &mut l1e.months, &mut l1e.days, &mut l2e.all, &mut l2e.months)
         } else {
-            (
-                &mut k.l1_all as *mut SiftScopeCubeAccC,
-                &mut k.l1_months as *mut SiftScopeMonthTableC,
-                &mut k.l1_days as *mut SiftScopeDayTableC,
-                &mut k.l2_all as *mut SiftScopeCubeAccC,
-                &mut k.l2_months as *mut SiftScopeMonthTableC,
-            )
+            (&mut k.l1_all, &mut k.l1_months, &mut k.l1_days, &mut k.l2_all, &mut k.l2_months)
         };
         let mut st = sift_rs_f2a_scube_merge(&mut *l2_all, &*gcr.all);
         if st.is_ok() {
@@ -163,17 +151,9 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             let mf = &mut sift_pg_base::guard::opt_slice_mut(folds, nuniq as usize)[rn.uid as usize];
             let is_excl = rn.excl != 0;
             let (all, mo, dy) = if is_excl {
-                (
-                    &mut mf.excl_all as *mut SiftScopeCubeAccC,
-                    &mut mf.excl_months as *mut SiftScopeMonthTableC,
-                    &mut mf.excl_days as *mut SiftScopeDayTableC,
-                )
+                (&mut mf.excl_all, &mut mf.excl_months, &mut mf.excl_days)
             } else {
-                (
-                    &mut mf.all as *mut SiftScopeCubeAccC,
-                    &mut mf.months as *mut SiftScopeMonthTableC,
-                    &mut mf.days as *mut SiftScopeDayTableC,
-                )
+                (&mut mf.all, &mut mf.months, &mut mf.days)
             };
             mf.member = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[rn.start as usize];
             let (has_flag, cnt_slot) =
@@ -184,7 +164,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                     break;
                 }
                 *mo = Default::default();
-                crate::cube::dayblock::sift_sday_init(&mut *dy.cast());
+                *dy = Default::default();
                 *has_flag = true;
             }
             *cnt_slot += u32::from(rn.len);
@@ -337,7 +317,7 @@ impl MonthAddCursor {
         Self { cur_mid: None, cur_c: ptr::null_mut(), cur_flat: false, cur_before: 0, cur_nl: SiftMeasMaskC::default() }
     }
     #[inline]
-    unsafe fn flush(&mut self, t: *mut SiftScopeMonthTableC) {
+    unsafe fn flush(&mut self, t: &mut SiftScopeMonthTableC) {
         if !self.cur_c.is_null() {
             unsafe {
                 let tr = &mut *t;
@@ -362,7 +342,7 @@ impl MonthAddCursor {
     #[inline]
     unsafe fn add_row(
         &mut self,
-        t: *mut SiftScopeMonthTableC,
+        t: &mut SiftScopeMonthTableC,
         shape: SiftScopeShapeC,
         mid: i32,
         sr: *const SiftScopeRowsC,

@@ -87,15 +87,8 @@ unsafe fn coalesce_end_run<'a>(
             if !status.is_ok() {
                 break;
             }
-            status = decode_end_block(
-                sp,
-                nd,
-                cur.block.get(),
-                Some(&mut c_all),
-                &raw mut c_months,
-                &raw mut c_days,
-                &mut c_excl,
-            );
+            status =
+                decode_end_block(sp, nd, cur.block.get(), Some(&mut c_all), &mut c_months, &mut c_days, &mut c_excl);
             if !status.is_ok() {
                 break;
             }
@@ -133,7 +126,8 @@ unsafe fn coalesce_end_run<'a>(
             }
             d.member_count = mcount_sum.min(u64::from(u32::MAX)) as u32;
             let top2_min = if sp.no_opt_streams { 2 } else { ext_top2_key_min(c_all.row_count) };
-            let excl = c_excl.as_ref().filter(|ex| ex.all.row_count > 0).map(|ex| (&ex.all, &ex.months, &ex.days));
+            let excl =
+                c_excl.as_mut().filter(|ex| ex.all.row_count > 0).map(|ex| (&ex.all, &mut ex.months, &mut ex.days));
             let mut blk = pg_bytes(1024)?;
             encode_coalesced_l1(
                 &mut blk,
@@ -146,8 +140,8 @@ unsafe fn coalesce_end_run<'a>(
                 bloom,
                 bloom_len,
                 &c_all,
-                &c_months,
-                &raw const c_days,
+                &mut c_months,
+                &mut c_days,
                 excl,
                 Some(top2_min),
             )?;
@@ -164,9 +158,9 @@ unsafe fn coalesce_end_run<'a>(
                 pfree(bloom);
             }
             sbld_excl_free(&mut c_excl);
-            sift_scube_free(&raw mut c_all);
-            sift_smonth_free(&raw mut c_months);
-            sift_sday_free(&raw mut c_days);
+            sift_scube_free(&mut c_all);
+            sift_smonth_free(&mut c_months);
+            sift_sday_free(&mut c_days);
         }
         Ok((blk?, j))
     }
@@ -182,9 +176,9 @@ pub(crate) unsafe fn encode_coalesced_l1(
     bloom: *const c_char,
     bloom_len: u32,
     c_all: &SiftScopeCubeAccC,
-    c_months: &SiftScopeMonthTableC,
-    c_days: *const SiftScopeDayTableC,
-    excl: Option<(&SiftScopeCubeAccC, &SiftScopeMonthTableC, &SiftScopeDayTableC)>,
+    c_months: &mut SiftScopeMonthTableC,
+    c_days: &mut SiftScopeDayTableC,
+    excl: Option<(&SiftScopeCubeAccC, &mut SiftScopeMonthTableC, &mut SiftScopeDayTableC)>,
     top2_min: Option<u32>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

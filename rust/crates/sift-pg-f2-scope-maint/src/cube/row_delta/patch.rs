@@ -325,7 +325,7 @@ unsafe fn patch_mem_node(
                 &mut gran_cx,
             );
             if status.is_err() {
-                sift_scube_free(&raw mut slice);
+                sift_scube_free(&mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -334,7 +334,7 @@ unsafe fn patch_mem_node(
             status = in_context(gran_cx, || src.rows(gidx, rows));
             if status.is_err() {
                 sift_f2a_mcxt_delete(gran_cx);
-                sift_scube_free(&raw mut slice);
+                sift_scube_free(&mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -374,7 +374,7 @@ unsafe fn patch_mem_node(
             }
             sift_f2a_mcxt_delete(gran_cx);
             if status.is_err() {
-                sift_scube_free(&raw mut slice);
+                sift_scube_free(&mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -398,7 +398,7 @@ unsafe fn patch_mem_node(
                     ok = false;
                 }
             }
-            sift_scube_free(&raw mut slice);
+            sift_scube_free(&mut slice);
             if rem_rows > 0 {
                 grans.push(g_st);
             } else {
