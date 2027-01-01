@@ -16,16 +16,15 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 pub(crate) fn net_rollup(seg: Segment<'_>, u: u32, list: c_int) -> Result<(*const u8, u32), SiftError> {
-    let (e, elen) = net_blob(seg, u, 1)?;
-    if e.is_null() {
+    let e = net_blob(seg, u, 1)?;
+    if e.is_empty() {
         return Ok((ptr::null(), 0));
     }
     let mut len = 0u32;
-    // SAFETY: `e` holds `elen` bytes in `seg.mcxt`, and `seg.schema` is valid.
-    let r = unsafe { sift_cpagg_elem_cube(seg.schema, opt_slice(e, elen as usize), elen, list, &mut len) };
+    // SAFETY: the blob holds the rollups for this segment schema through decoding.
+    let r = unsafe { sift_cpagg_elem_cube(seg.schema, &e, e.len() as u32, list, &mut len) };
     if len == u32::MAX {
         return Err(seg_corrupt(format!("The net rollups of unit {u} do not decode.")));
     }
@@ -49,12 +48,8 @@ pub(crate) fn net_due(seg: Segment<'_>) -> Result<bool, SiftError> {
     let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
     for u in 0..seg.nsb {
         let ndead = live_dead(seg, u, &mut live)?;
-        if ndead > 0 {
-            let n = seg_net(seg)?;
-            // SAFETY: `n` is null or allocated in `seg.mcxt` with `seg.nsb` units.
-            if n.is_null() || unsafe { opt_slice((*n).unit, seg.nsb as usize)[u as usize].ndead } != ndead {
-                return Ok(true);
-            }
+        if ndead > 0 && seg_net(seg)?.is_none_or(|net| net.units[u as usize].ndead != ndead) {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -167,17 +162,14 @@ pub(crate) unsafe fn net_finish(net: *mut StringInfoDataC, at: u64) -> Result<()
     }
 }
 pub(crate) fn net_pages(seg: Segment<'_>) -> Result<(u64, u32), SiftError> {
-    let n = seg_net(seg)?;
     let npages = seg.npages();
-    // SAFETY: `n` is null or allocated in `seg.mcxt`.
-    let Some(nr) = (unsafe { n.as_ref() }) else {
+    let Some(nr) = seg_net(seg)? else {
         return Ok((payload_bytes(npages), 0));
     };
     Ok((nr.at, npages - ((nr.at / SEGMENT_PAGE_PAYLOAD_BYTES) as u32)))
 }
 pub(crate) fn net_verify(seg: Segment<'_>) -> Result<(), SiftError> {
-    let n = seg_net(seg)?;
-    if n.is_null() {
+    if seg_net(seg)?.is_none() {
         return Ok(());
     }
     let ncols = seg.columns().len();
@@ -207,12 +199,10 @@ pub(crate) fn net_verify(seg: Segment<'_>) -> Result<(), SiftError> {
                     )));
                 }
                 for (kind, si, what) in [(0, &cube, "cube"), (1, &ecube, "rollups")] {
-                    let (b, blen) = net_blob(seg, u, kind)?;
-                    let same = blen == (si.len as u32)
-                        && (blen == 0
-                            || crate::guard::opt_slice(b, blen as usize)
-                                == crate::guard::opt_slice(si.data.cast::<u8>(), blen as usize));
-                    if !same {
+                    let blob = net_blob(seg, u, kind)?;
+                    if blob.len() != si.len as usize
+                        || &*blob != crate::guard::opt_slice(si.data.cast::<u8>(), blob.len())
+                    {
                         return Err(seg_corrupt(format!("The net {what} of unit {u} differs from its live rows.")));
                     }
                 }

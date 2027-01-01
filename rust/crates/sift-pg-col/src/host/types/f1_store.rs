@@ -26,6 +26,7 @@ pub use sift_col_api::f1_store_abi_types::{
     DictLookHeadC, SiftCBisectHeadC, SiftCBisectSlotsC, SiftColCountersFullC, SiftStreamReaderC, SiftWbufSetStatsC,
 };
 use sift_f1_store::mirror::Mirror;
+use sift_f1_store::seg_net_records::{NetAggC, NetHeaderC, NetUnitC};
 use sift_host::SiftError;
 use sift_keystore::VRunHead;
 use sift_pg_base::abi::engine::CSiftLiveBridge;
@@ -304,6 +305,18 @@ pub struct SegLeaf<'cx> {
     /// The opened small-set summaries of all units, when they are few bytes.
     pub set_open: *mut c_void,
 }
+pub struct NetSidecar<'cx> {
+    pub at: u64,
+    pub header: NetHeaderC,
+    pub units: &'cx [NetUnitC],
+    pub sums: &'cx [Cell<Option<&'cx [NetAggC]>>],
+    pub blobs: [Cell<Room<'cx>>; 2],
+}
+impl fmt::Debug for NetSidecar<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NetSidecar").field("at", &self.at).field("header", &self.header).finish_non_exhaustive()
+    }
+}
 /// What an open segment keeps between reads. The memory context of the segment owns it and all that it points to.
 #[derive(Default)]
 pub struct SegPriv<'cx> {
@@ -321,9 +334,7 @@ pub struct SegPriv<'cx> {
     pub pagg: Cell<Option<PaggHeader<'cx>>>,
     /// Offset of the sidecar in the ZONES section
     pub pagg_end: Cell<usize>,
-    /// The net pre-aggregates of the dirty units, NULL: the segment has none
-    pub net: Cell<*mut c_void>,
-    pub net_read: Cell<bool>,
+    pub net: Cell<Option<&'cx NetSidecar<'cx>>>,
     /// The copies of ranges of the stream in the header page.
     pub mirror: Cell<Option<Mirror<'cx>>>,
     /// Its checksum was checked, when a read first took from it or by the backend for the same header (`SegHeadC`).

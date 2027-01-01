@@ -19,6 +19,13 @@ impl<'s> Blob<'s> {
     pub(crate) fn empty(home: &'s Cell<Room<'s>>) -> Self {
         Self { home, room: home.take(), len: 0 }
     }
+    pub(super) fn read(mut self, seg: Segment<'s>, at: u64, len: usize) -> Result<Self, SiftError> {
+        if len > 0 {
+            seg.read(at, self.room.bytes(seg.memory(), len)?)?;
+            self.len = len;
+        }
+        Ok(self)
+    }
     /// The last content of `home`, when it is blob `at`.
     pub(crate) fn kept(home: &'s Cell<Room<'s>>, at: u32) -> Option<Self> {
         let mut blob = Self::empty(home);
@@ -68,7 +75,7 @@ impl BlobSection {
         starts: &Cell<Option<&'s [u64]>>,
         room: &'s Cell<Room<'s>>,
     ) -> Result<Blob<'s>, SiftError> {
-        let mut blob = Blob::empty(room);
+        let blob = Blob::empty(room);
         if self.dir_off == 0 {
             return Ok(blob);
         }
@@ -88,12 +95,7 @@ impl BlobSection {
             return Err(seg_corrupt(format!("The cube of group {at} is cut at {cut} of {len} bytes.")));
         }
         let need = part.end.min(len).saturating_sub(part.start) as usize;
-        if need > 0 {
-            let from = start + u64::from(self.count + 1) * 8 + first + part.start;
-            seg.read(from, blob.room.bytes(seg.memory(), need)?)?;
-            blob.len = need;
-        }
-        Ok(blob)
+        blob.read(seg, start + u64::from(self.count + 1) * 8 + first + part.start, need)
     }
     /// Reads the whole blob `at`.
     pub(crate) fn blob<'s>(self, seg: Segment<'s>, at: u32, kept: &'s UnitBlobs<'s>) -> Result<Blob<'s>, SiftError> {
