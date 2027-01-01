@@ -35,14 +35,6 @@ lookup_type_cache(Oid type_id, int flags)
 	return &ent;
 }
 
-void
-agg_gen_sort_each(struct AggGenSort *s, AggPairFn fn, void *arg)
-{
-	(void) s;
-	(void) fn;
-	(void) arg;
-}
-
 static void
 test_osa_hold_over_44m_groups(void)
 {
