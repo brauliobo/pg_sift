@@ -266,10 +266,11 @@ pub unsafe fn sift_r3_pin_open(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
+            let store = store.as_ref().ok_or_else(|| SiftError::invariant("part pin requires an open store"))?;
             let is_slab = desc_is_slab(&*(d));
             let cache_off = PIN_CACHE.with_data(|s| s.cache_off);
             let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
-                let (pin, rid, rhash) = sift_r3_gb_pin_build_try(&*rel, &*store, &*d, part_id)?;
+                let (pin, rid, rhash) = sift_r3_gb_pin_build_try(&*rel, store, &*d, part_id)?;
                 Ok((pin.cast(), rid, rhash))
             };
             if force_uncached || cache_off || is_slab {
@@ -279,7 +280,7 @@ pub unsafe fn sift_r3_pin_open(
                 return Ok(());
             }
             with_pin_cache(|pins_cx| {
-                let key = pin_key_of(&*rel, store.as_ref(), &*d);
+                let key = pin_key_of(&*rel, Some(store), &*d);
                 let hit = PIN_CACHE.with_data(|c| c.lookup(&key));
                 sift_r3_gb_stats_pin(hit.is_some());
                 let (slot_id, pin_p, built) = if let Some((id, addr)) = hit {
