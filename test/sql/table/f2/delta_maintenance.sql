@@ -33,6 +33,24 @@ UPDATE items SET label = repeat(md5((-id)::text), 10) WHERE id <= 25;
 SELECT delta_work('items', true) = 0 AS skip_small_saving;
 SELECT count(*) FROM items WHERE label <> CASE WHEN id <= 25 THEN repeat(md5((-id)::text), 10)
     WHEN id <= 600 THEN repeat(md5(id::text), 10) ELSE 'x' END;
+DO $$
+DECLARE head bigint;
+BEGIN
+    IF delta_work('items', false) <= 0 THEN
+        RAISE EXCEPTION 'expected a live delta trail';
+    END IF;
+    SELECT b INTO STRICT head FROM generate_series(0, pg_relation_size('items') / 8192 - 1) b,
+        LATERAL sift._test_page('items', b) p WHERE p.type = 33 ORDER BY p.gen DESC, b DESC LIMIT 1;
+    PERFORM sift._test_f2_poke_sealed('items', head, 24 + 12, head, 4);
+    BEGIN
+        PERFORM delta_work('items', false);
+        RAISE EXCEPTION 'classification accepted a looping part list';
+    EXCEPTION WHEN data_corrupted THEN
+        IF SQLERRM NOT LIKE '%part list of partition % loops at block %' THEN
+            RAISE;
+        END IF;
+    END;
+END $$;
 DROP TABLE items;
 CREATE TABLE batch (id int PRIMARY KEY, label text) USING sift_table;
 INSERT INTO batch SELECT i, 'x' FROM generate_series(1, 3200) i;

@@ -143,20 +143,19 @@ pub unsafe fn cd_test_classify_bytes(
     rel: *mut sift_abi::HostRel,
     e: *const SiftPartitionEntry,
     hz_u64: u64,
-    _t_rs: *mut c_void,
     npages: c_int,
     page_fn: unsafe extern "C" fn(*mut c_void, c_int, *mut u32, *mut u32) -> *const c_char,
     page_ctx: *mut c_void,
-) -> i64 {
+) -> Result<i64, SiftError> {
     unsafe {
-        let parts = read_parts_vec(&*rel, &*e, None, None, None, None).ok().flatten().unwrap_or_default();
+        let parts = read_parts_vec(&*rel, &*e, None, None, None, None)?
+            .ok_or_else(|| SiftError::invariant("incomplete unbounded part list read"))?;
+        let mut cx = ptr::null_mut();
+        host_result!(sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx))?;
         let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
         let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
         sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hz_u64 });
         let hz = CSiftColDeltaHorizon { ctx: &mut hc, status: sift_col_delta_horizon_status };
-        let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx, &mut eb);
         let _outer_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let pass = sift_col_delta_pass_begin(live, parts.len() as c_int, live, parts.len() as c_int, &hz, u32::MAX);
         for j in 0..npages {
@@ -182,7 +181,7 @@ pub unsafe fn cd_test_classify_bytes(
         drop(_outer_mcxt);
         pg_mcxt_delete(cx);
         sift_pg_base::guard::free_opt(live);
-        bytes
+        Ok(bytes)
     }
 }
 /* ---- CDDIR / ParView / Cov helpers (`cd_api.rs`) ---- */

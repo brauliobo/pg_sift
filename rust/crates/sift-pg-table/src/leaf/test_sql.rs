@@ -427,7 +427,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                             );
                             drop(_mcxt);
                             pg_mcxt_reset(work);
-                            bytes = bytes.max(b);
+                            bytes = bytes.max(b?);
                         }
                     }
                     Ok(())

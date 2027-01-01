@@ -295,23 +295,20 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
     Ok((ptr::null_mut(), 0))
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_tbl_cd_test_classify_entry(rel: *mut HostRel, e: *const c_void, hz: CFullTransactionId) -> i64 {
+pub unsafe fn sift_tbl_cd_test_classify_entry(
+    rel: *mut HostRel,
+    e: *const c_void,
+    hz: CFullTransactionId,
+) -> Result<i64, sift_host::SiftError> {
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
         if !trail_open(&mut t, rel, e, None) {
-            return 0;
+            return Ok(0);
         }
-        let bytes = sift_pg_cd_test_classify_bytes(
-            rel,
-            e.cast(),
-            hz.value,
-            t.rs,
-            t.npages,
-            trail_page_at_cb,
-            (&raw mut t).cast(),
-        );
+        let result =
+            sift_pg_cd_test_classify_bytes(rel, e.cast(), hz.value, t.npages, trail_page_at_cb, (&raw mut t).cast());
         trail_free(&mut t);
-        bytes
+        result
     }
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
