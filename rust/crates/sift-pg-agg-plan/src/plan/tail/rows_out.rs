@@ -10,6 +10,7 @@ use crate::plan::host::fields;
 use crate::plan::host::rewrite::{catalog, throwing};
 use core::ffi::c_void;
 use core::{mem, ptr};
+use sift_pg_base::pg::borrow::PgRef;
 
 use sift_abi::pg::INT8OID;
 use sift_cost::plan_tail::run_plan_tail_entry;
@@ -113,7 +114,7 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: PgPtr, entry: u64) -> Result<bool, SiftErr
         return Ok(false);
     }
     let rte = catalog::planner_rte(dr0 & 0xFFFF, ap.root.cast())?;
-    let rt0 = nodes::rte(rte)[0];
+    let rt0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[0];
     if (rt0 & 0xFF) != 1 || ((rt0 >> 8) & 0xFF) as u8 != RELKIND_RELATION || ((rt0 >> 16) & 1) != 0 {
         return Ok(false);
     }
@@ -172,16 +173,17 @@ fn rows_out_ext(
                 );
             }
             let ag = window_aggref(a)?.node();
-            if !unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ag.cast()) }
-                .map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))?
-            {
+            let (expr, root) =
+                unsafe { (PgRef::from_raw(ag.cast()), PgRef::<sift_pg_sys::PlannerInfo>::from_raw(ap.root.cast())) };
+            if !expr.map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))? {
                 return topn_refused(
                     PgPtr::new(catalog::pg_try_cat_format_string(function_name(fnoid)?.node())?),
                     AGG_REFUSE_AGGREGATE,
                 );
             }
             let rel0 = nodes::relation(ap.rel.cast());
-            let relid = nodes::rte(catalog::planner_rte(rel0[0] & 0xFFFF, ap.root.cast())?)[1];
+            let relid = crate::plan::host::join::complex::tail::planner_entry(root, rel0[0] & 0xFFFF)
+                .map_or(0, |r| u64::from(r.relid()));
             let named = crate::pg::node_ptr(copy_object(ag)?);
             let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
             let (vnos_set, rel_set) = unsafe {
@@ -192,11 +194,8 @@ fn rows_out_ext(
             };
             let desc = if !bms_is_subset(vnos_set, rel_set)? {
                 {
-                    use sift_pg_base::pg::borrow::PgRef;
-                    let root = unsafe { PgRef::from_raw(ap.root.cast()) }
-                        .ok_or_else(|| SiftError::invariant("missing planner root"))?;
-                    let expr = unsafe { PgRef::from_raw(ag.cast()) }
-                        .ok_or_else(|| SiftError::invariant("missing expression"))?;
+                    let root = root.ok_or_else(|| SiftError::invariant("missing planner root"))?;
+                    let expr = expr.ok_or_else(|| SiftError::invariant("missing expression"))?;
                     crate::plan::node::ca::deparse(true, root, expr)?.cast()
                 }
             } else {
@@ -357,7 +356,8 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
                     }
                 }
             }
-            let tbl_oid = nodes::rte(catalog::planner_rte(u64::from(relid), root.cast())?)[1];
+            let tbl_oid =
+                nodes::rte(unsafe { PgRef::from_raw(catalog::planner_rte(u64::from(relid), root.cast())?.cast()) })[1];
             // SAFETY: `atts` is a live PG `Bitmapset` allocated by `bms_copy`/`bms_add_member`.
             for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
@@ -382,7 +382,7 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
         3 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_PLANNERINFO_JOIN_INFO_LIST),
         4 => {
             let rte = catalog::planner_rte(b, ap)?;
-            out[0] = if (nodes::rte(rte)[0] & 0xFF) == 4 { 4 } else { 0 };
+            out[0] = if (nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[0] & 0xFF) == 4 { 4 } else { 0 };
         }
         5 => out[0] = (catalog::placeholder_eval(a, b)?) as usize as u64,
         6 => {

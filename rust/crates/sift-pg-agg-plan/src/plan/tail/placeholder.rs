@@ -4,8 +4,7 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_VAR as TAG_VAR,
 };
 use crate::plan::bridge::ast_helpers::{
-    collect_union_arms_impl, group_exprs_ptr, is_pg_count_agg_impl, query_is_simple_arm_impl, tree_any,
-    ungroup_expr_impl,
+    collect_union_arms_impl, group_entry, is_pg_count_agg_impl, query_is_simple_arm_impl, tree_any, ungroup_expr_impl,
 };
 use crate::plan::bridge::pg::{
     copy_node, copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first, list_len,
@@ -23,9 +22,14 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg::RTEKind;
 use sift_plan_ir::pg_ast::PgPtr;
 fn has_cte_ref_walk(n: PgPtr) -> Result<bool, SiftError> {
-    tree_any(n.node(), 0x10, &|nd, t| t == TAG_RTE && (nodes::rte(nd)[0] & 0xFF) == 6)
+    tree_any(n.node(), 0x10, &|nd, t| {
+        t == TAG_RTE && (nodes::rte(unsafe { PgRef::from_raw(nd.cast()) })[0] & 0xFF) == 6
+    })
 }
 fn to_arm_mut(n: PgPtr, rti: u32, cols: PgPtr) -> Result<PgPtr, SiftError> {
     if n.is_null() {
@@ -90,7 +94,9 @@ fn collect_plain_arms(s: PgPtr) -> Result<(bool, u64), SiftError> {
     }
     let rt = read::query_rtable(s.node()).cast::<c_void>();
     for r in list_ptrs(refs.cast()) {
-        let sub = crate::pg::node_ptr(nodes::rte_source(rt_fetch(read::range_index(r) as u32, rt.cast())?.cast())[0]);
+        let sub = crate::pg::node_ptr(
+            nodes::rte_source(unsafe { PgRef::from_raw(rt_fetch(read::range_index(r) as u32, rt.cast())?.cast()) })[0],
+        );
         if !query_is_simple_arm_impl(sub, false, true) {
             return Ok((false, 0));
         }
@@ -201,10 +207,8 @@ fn up_ext_dispatch(
             let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
             out[1] = to_comb_mut(PgPtr::new(crate::pg::node_ptr(q0[3])), b as u32, &keys, &aggs, &combs, &mut ok)?;
             out[2] = to_comb_mut(PgPtr::new(crate::pg::node_ptr(q1[2])), b as u32, &keys, &aggs, &combs, &mut ok)?;
-            let gep = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap.cast()) }
-                .map_or(core::ptr::null_mut(), group_exprs_ptr);
-            if !gep.is_null() {
-                let ge = PgPtr::new(unsafe { (*gep).cast::<PgNode>() });
+            if let Some((_, _, expr)) = group_entry(unsafe { PgRef::from_raw(ap.cast()) }) {
+                let ge = expr.map_or(PgPtr::default(), |e| PgPtr::new(e.as_ptr()));
                 out[3] = to_comb_mut(ge, b as u32, &keys, &aggs, &combs, &mut ok)?;
             }
             out[0] = u64::from(ok);
@@ -215,10 +219,11 @@ fn up_ext_dispatch(
             let s = copy_node(crate::pg::node_ptr(ct[1]))?;
             let (_, arms) = collect_plain_arms(PgPtr::new(s))?;
             set::cte_refs(bp, ((ct[3] as i64) - 1) as u64);
-            set::rte_kind(rte.cast(), 2);
+            let rte_entry = unsafe { live(rte)? };
+            set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
             set::subquery(rte.cast(), s);
             set::cte_name(rte.cast(), ptr::null_mut());
-            set::cte_reference(rte.cast(), 0, 0);
+            set::cte_reference(rte_entry, 0);
             out[0] = u64_p(s);
             out[1] = arms;
         }
@@ -269,7 +274,8 @@ fn up_ext_dispatch(
             let q_qual = read::from_quals(read::query_jointree(ap));
             for rf in list_ptrs(arms.cast()) {
                 let arm = rt_fetch(read::range_index(rf) as u32, srt.cast())?.cast::<c_void>();
-                let orig_sub = crate::pg::node_ptr(nodes::rte_source(arm.cast())[0]);
+                let arm_entry = unsafe { live(arm)? };
+                let orig_sub = crate::pg::node_ptr(nodes::rte_source(Some(arm_entry))[0]);
                 let mut acols = ptr::null_mut::<PgNode>();
                 for te in list_ptrs(read::query_target_list(orig_sub).cast()) {
                     let t = nodes::target_entry(u64_p(te));
@@ -334,17 +340,17 @@ fn up_ext_dispatch(
                 }
                 set::has_aggs(aq, 1);
                 set::subquery(arm.cast(), aq);
-                set::alias_columns(arm.cast(), list_copy(names.cast())?, 0);
+                set::alias_columns(arm_entry, unsafe { PgListRef::from_raw(list_copy(names.cast())?.cast()) });
             }
             let qrte = rt_fetch(rti, read::query_rtable(ap).cast())?.cast::<c_void>();
-            set::alias_columns(qrte.cast(), names.cast(), 0);
+            unsafe {
+                set::alias_columns(live(qrte)?, PgListRef::from_raw(names.cast()));
+            }
             set::target_list(ap, crate::pg::node_ptr(in_u64[6]));
             set::having(a, in_u64[7]);
             set::query_quals(ap, 0);
-            let gep = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap.cast()) }
-                .map_or(core::ptr::null_mut(), group_exprs_ptr);
-            if !gep.is_null() {
-                unsafe { *gep = in_u64[8] as *mut sift_pg_sys::List };
+            if let Some((_, entry, _)) = group_entry(unsafe { PgRef::from_raw(ap.cast()) }) {
+                set::group_exprs(entry, in_u64[8]);
             }
             if c != 0 {
                 set::group_clause(ap, copy_node(crate::pg::node_ptr(q2[0]))?);

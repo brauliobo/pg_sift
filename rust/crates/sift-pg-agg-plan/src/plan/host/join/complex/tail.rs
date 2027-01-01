@@ -1,28 +1,28 @@
 use super::*;
 use crate::hooks;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, read};
-use crate::plan::host::fields;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
 use crate::plan::host::snapshot;
 use crate::plan::host::{operations, pg};
 use core::ffi::c_void;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
-pub fn rte_info(a: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let rte = a;
-    let r = rte;
-    Ok((
-        read::rte_kind(r)
-            | (u64::from(read::rte_inh(r) != 0) << 8)
-            | (u64::from(read::rte_lateral(r) != 0) << 9)
-            | (u64::from(read::rte_self_reference(r) != 0) << 10)
-            | (u64::from(!read::rte_security_quals(r).is_null()) << 11)
-            | (u64::from(!read::rte_tablesample(r).is_null()) << 12)
-            | ((read::rte_relkind(r) & 0xFF) << 16),
-        read::rte_relid(r),
-        read::rte_ctelevelsup(r),
-    ))
+use sift_pg_sys::pg as sys;
+use sift_pg_sys::pg::{Node, PlannerInfo, RangeTblEntry};
+
+pub(crate) type Entry<'a> = Option<PgRef<'a, RangeTblEntry>>;
+
+pub(crate) fn planner_entry(root: Option<PgRef<'_, PlannerInfo>>, index: u64) -> Entry<'_> {
+    let rti = u32::try_from(index).ok()?;
+    if rti == 0 {
+        return None;
+    }
+    root?.rte(rti)
+}
+pub(crate) fn table_entry(table: PgListRef<'_, Node>, index: u64) -> Entry<'_> {
+    table.get(index.checked_sub(1)? as usize)?.cast()
 }
 pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -53,38 +53,6 @@ pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
         pi,
     ])
 }
-pub fn planner_rte_info(a: *mut PgNode, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let rte = {
-        let ap = pg::planner_rte(a.cast(), b)?;
-        ap
-    };
-    let r = rte;
-    Ok((
-        read::rte_kind(r)
-            | (u64::from(read::rte_inh(r) != 0) << 8)
-            | (u64::from(read::rte_lateral(r) != 0) << 9)
-            | (u64::from(read::rte_self_reference(r) != 0) << 10)
-            | (u64::from(!read::rte_security_quals(r).is_null()) << 11)
-            | (u64::from(!read::rte_tablesample(r).is_null()) << 12)
-            | ((read::rte_relkind(r) & 0xFF) << 16),
-        read::rte_relid(r),
-        read::rte_ctelevelsup(r),
-        (rte) as usize as u64,
-    ))
-}
-pub fn rte_children(a: *mut PgNode, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let rte = {
-        let ap = pg::planner_rte(a.cast(), b)?;
-        ap
-    };
-    let r = rte;
-    Ok((
-        crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_SUBQUERY),
-        crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_VALUES_LISTS),
-        crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_FUNCTIONS),
-        crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_CTENAME),
-    ))
-}
 pub fn register_relation_oid(root: *mut PgNode, relid: u64) -> Result<*mut PgNode, SiftError> {
     let global = field_pointer(root, FD_PLANNERINFO_GLOB);
     if relid != 0 && !global.is_null() {
@@ -92,11 +60,6 @@ pub fn register_relation_oid(root: *mut PgNode, relid: u64) -> Result<*mut PgNod
         fd_set_ptr(global, FD_PLANNERGLOBAL_RELATIONOIDS, pg::append_oid(relations, relid)?);
     }
     Ok(planned_subplans(root)?.0)
-}
-pub fn rte_subquery_node(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let rte = a;
-    let r = rte;
-    Ok(read::rte_ctename(r).cast())
 }
 pub fn planned_subplans(root: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let global = field_pointer(root, FD_PLANNERINFO_GLOB);
@@ -123,20 +86,6 @@ pub fn path_children(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     }
     Ok(out)
 }
-pub fn rte_by_index(a: *mut PgNode, b: u64) -> Result<(u64, u64), SiftError> {
-    let rte = list_node(a.cast(), (b as i64) - 1);
-    let r = rte.cast::<c_void>();
-    Ok((
-        read::rte_kind(r)
-            | (u64::from(read::rte_inh(r) != 0) << 8)
-            | (u64::from(read::rte_lateral(r) != 0) << 9)
-            | (u64::from(read::rte_self_reference(r) != 0) << 10)
-            | (u64::from(!read::rte_security_quals(r).is_null()) << 11)
-            | (u64::from(!read::rte_tablesample(r).is_null()) << 12)
-            | ((read::rte_relkind(r) & 0xFF) << 16),
-        (rte) as usize as u64,
-    ))
-}
 pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
     let ic_list = fd_ptr(a, FD_INDEXPATH_INDEXCLAUSES);
     let ix = fd_ptr(a, FD_INDEXPATH_INDEXINFO);
@@ -151,16 +100,13 @@ pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *
     }
     Ok((rinfos, ix, first_ri.cast()))
 }
-pub fn rte_subquery(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let rte = list_node(a.cast(), (b as i64) - 1);
-    let r = rte.cast::<c_void>();
-    Ok((read::rte_subquery(r).cast(), read::rte_values_lists(r).cast()))
+pub(crate) fn subpath_target(path: Option<PgRef<'_, sys::Path>>) -> u64 {
+    path.and_then(|p| p.pathtarget()).map_or(0, |target| crate::pg::p2u(target.as_ptr()))
 }
-pub fn immutable_tags(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let sp = fd_ptr(a, FD_UNIQUEPATH_SUBPATH);
-    let um = fd_get(a, FD_UNIQUEPATH_UMETHOD);
-    let pg_ver = snapshot::immutable_tags().pg_version;
-    Ok((crate::plan::host::client::fd_get(sp, fields::FD_PATH_PATHTARGET), u64::from(pg_ver < 190_000 && um == 1)))
+pub(crate) fn unique_target(path: PgRef<'_, sys::UniquePath>) -> (u64, u64) {
+    let sorted =
+        snapshot::immutable_tags().pg_version < 190_000 && fd_get(path.as_ptr().cast(), FD_UNIQUEPATH_UMETHOD) == 1;
+    (subpath_target(path.subpath()), u64::from(sorted))
 }
 fn join_custom_path(
     kind: u64,
@@ -260,148 +206,79 @@ pub fn left_join_paths(
     pg::left_join_paths(a, b, value0, value1, value2)?;
     Ok(0)
 }
-pub fn target_sort_cost(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let tc = fd_get(b, FD_PATH_TOTAL_COST);
-    let rw = fd_get(b, FD_PATH_ROWS);
-    let ptg = fd_ptr(b, FD_PATH_PATHTARGET);
-    let w = read::target_width(ptg);
-    let g0 = snapshot::planner_settings();
-    let ap = pg::sort_cost(a, f64::from_bits(tc), f64::from_bits(rw), w as i64, 0.0, g0.work_mem, -1.0)?;
-    Ok(ap.total.to_bits())
+pub(crate) fn target_sort_cost(root: PgRef<'_, PlannerInfo>, path: PgRef<'_, sys::Path>) -> Result<f64, SiftError> {
+    let width = path.pathtarget().map_or(0, |t| t.width());
+    Ok(pg::sort_cost(
+        root.as_ptr().cast(),
+        path.total_cost(),
+        path.rows(),
+        i64::from(width),
+        0.0,
+        snapshot::planner_settings().work_mem,
+        -1.0,
+    )?
+    .total)
 }
-pub fn cost_join_cb_0_5(
-    a: *mut PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: *mut PgNode,
-    value4: *mut PgNode,
-    value5: u64,
-    value6: u64,
-    value7: u64,
-) -> Result<[*mut PgNode; 4], SiftError> {
-    let mut out = [core::ptr::null_mut(); 4];
-    let m = join_cb(17 + 0)?;
-    let cp = {
-        let cp = pg::make_or_copy(21, core::ptr::null_mut())?;
-        let g6 = snapshot::immutable_tags();
-        let ca = pg::clamp_rows(f64::from_bits(value2))?;
-        let rt = read::relopt_reltarget(a);
-        fd_set(cp, FD_PATH_PATHTYPE, g6.custom_scan);
-        fd_set_ptr(cp, FD_PATH_PARENT, a);
-        fd_set_ptr(cp, FD_PATH_PATHTARGET, rt);
-        fd_set(cp, FD_PATH_ROWS, ca.to_bits());
-        fd_set(cp, FD_PATH_STARTUP_COST, value0);
-        fd_set(cp, FD_PATH_TOTAL_COST, value1);
-        fd_set(cp, FD_PATH_PARALLEL_AWARE, u64::from((value6 & 1) != 0));
-        fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((value6 & 2) != 0));
-        fd_set(cp, FD_PATH_PARALLEL_WORKERS, value7);
-        fd_set_ptr(cp, FD_CUSTOMPATH_CUSTOM_PATHS, value4);
-        fd_set_ptr(cp, FD_CUSTOMPATH_CUSTOM_PRIVATE, value3);
-        fd_set_ptr(cp, FD_CUSTOMPATH_METHODS, m);
-        cp
-    };
-    if (value5 as i64) >= 0 {
-        pg::set_disabled(cp, value5 as i64)?;
+pub(crate) fn add_join_path(
+    rel: PgRef<'_, sys::RelOptInfo>,
+    startup: f64,
+    total: f64,
+    rows: f64,
+    private: PgListRef<'_, Node>,
+    children: PgListRef<'_, sys::Path>,
+    disabled: i32,
+    parallel: bool,
+    safe: bool,
+    workers: i32,
+) -> Result<(), SiftError> {
+    let methods = join_cb(17)?;
+    let cp = pg::make_or_copy(21, core::ptr::null_mut())?;
+    let parent = rel.as_ptr().cast();
+    fd_set(cp, FD_PATH_PATHTYPE, snapshot::immutable_tags().custom_scan);
+    fd_set_ptr(cp, FD_PATH_PARENT, parent);
+    fd_set_ptr(cp, FD_PATH_PATHTARGET, rel.reltarget().map_or(core::ptr::null_mut(), |t| t.as_ptr()));
+    fd_set(cp, FD_PATH_ROWS, pg::clamp_rows(rows)?.to_bits());
+    fd_set(cp, FD_PATH_STARTUP_COST, startup.to_bits());
+    fd_set(cp, FD_PATH_TOTAL_COST, total.to_bits());
+    fd_set(cp, FD_PATH_PARALLEL_AWARE, u64::from(parallel));
+    fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from(safe));
+    fd_set(cp, FD_PATH_PARALLEL_WORKERS, workers as u64);
+    fd_set_ptr(cp, FD_CUSTOMPATH_CUSTOM_PATHS, children.as_ptr());
+    fd_set_ptr(cp, FD_CUSTOMPATH_CUSTOM_PRIVATE, private.as_ptr());
+    fd_set_ptr(cp, FD_CUSTOMPATH_METHODS, methods);
+    if disabled >= 0 {
+        pg::set_disabled(cp, i64::from(disabled))?;
     }
     summary::force_price(cp)?;
-    out[0] = cp.cast();
-    Ok(out)
+    if parallel {
+        pg::add_partial_path(parent, cp)?;
+    } else {
+        pg::add_path(parent, cp)?;
+    }
+    Ok(())
 }
 pub fn pathkeys_prefix(a: *mut PgNode, b: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let ap = pg::pathkeys_prefix(a, b)?;
     Ok((ap.contained, ap.prefix as u64))
 }
-pub fn cost(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    let mut out = [0u64; 4];
-    match c {
-        0 => {
-            let ap = pg::qual_cost(b, a, i64::from(g(0) == 0))?;
-            out = [ap.startup.to_bits(), ap.per_tuple.to_bits(), 0, 0];
-        }
-        1 => {
-            let ap = pg::pathkeys_prefix(a, b)?;
-            out = [ap.contained, ap.prefix as u64, 0, 0];
-        }
-        2 => {
-            let ap = pg::page_costs((a) as usize as u64)?;
-            out[0] = ap.random.to_bits();
-        }
-        3 => {
-            out[0] = target_sort_cost(a, b)?;
-        }
-        4 => {
-            pg::left_join_paths(a, b, u2p(g(0)), u2p(g(1)), u2p(g(2)))?;
-        }
-        5 => {
-            let m = join_cb(17 + (b as usize as u64))?;
-            let cp = if b.is_null() {
-                let cp = pg::make_or_copy(21, core::ptr::null_mut())?;
-                let g6 = snapshot::immutable_tags();
-                let ca = pg::clamp_rows(f64::from_bits(g(2)))?;
-                let rt = read::relopt_reltarget(a);
-                fd_set(cp, FD_PATH_PATHTYPE, g6.custom_scan);
-                fd_set_ptr(cp, FD_PATH_PARENT, a);
-                fd_set_ptr(cp, FD_PATH_PATHTARGET, rt);
-                fd_set(cp, FD_PATH_ROWS, ca.to_bits());
-                fd_set(cp, FD_PATH_STARTUP_COST, g(0));
-                fd_set(cp, FD_PATH_TOTAL_COST, g(1));
-                fd_set(cp, FD_PATH_PARALLEL_AWARE, u64::from((g(6) & 1) != 0));
-                fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((g(6) & 2) != 0));
-                fd_set(cp, FD_PATH_PARALLEL_WORKERS, g(7));
-                fd_set(cp, FD_CUSTOMPATH_CUSTOM_PATHS, g(4));
-                fd_set(cp, FD_CUSTOMPATH_CUSTOM_PRIVATE, g(3));
-                fd_set_ptr(cp, FD_CUSTOMPATH_METHODS, m);
-                cp
-            } else {
-                pg::custom_path(
-                    a,
-                    core::ptr::null_mut(),
-                    u2p(g(3)),
-                    u2p(g(4)),
-                    m,
-                    f64::from_bits(g(0)),
-                    f64::from_bits(g(1)),
-                    f64::from_bits(g(2)),
-                )?
-            };
-            if (g(5) as i64) >= 0 {
-                pg::set_disabled(cp, g(5) as i64)?;
-            }
-            summary::force_price(cp)?;
-            out[0] = (cp) as usize as u64;
-        }
-        6 => {
-            let m = join_cb(21 + (b as usize as u64))?;
-            let cs = new_node(
-                22,
-                [
-                    (FD_PLAN_TARGETLIST, g(0)),
-                    (FD_PLAN_QUAL, g(1)),
-                    (FD_CUSTOMSCAN_FLAGS, g(2) & 0xFFFF_FFFF),
-                    (FD_CUSTOMSCAN_CUSTOM_PLANS, g(3)),
-                ],
-            )?;
-            fd_set(cs, FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, g(4));
-            fd_set(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE, g(5));
-            fd_set(cs, FD_CUSTOMSCAN_CUSTOM_EXPRS, g(6));
-            fd_set_ptr(cs, FD_CUSTOMSCAN_METHODS, m);
-            out[0] = (cs) as usize as u64;
-        }
-        _ => {
-            pg::materialize_paths(
-                a,
-                b,
-                u2p(g(0)),
-                u2p(g(1)),
-                g(2),
-                inp[3..].as_ptr() as *mut sift_abi::PgNode,
-                (inp.len() - 3) as i64,
-            )?;
-        }
-    };
-    Ok(out)
+pub(crate) fn materialize_paths(
+    root: PgRef<'_, PlannerInfo>,
+    join: PgRef<'_, sys::RelOptInfo>,
+    inner: PgRef<'_, sys::RelOptInfo>,
+    extra: PgRef<'_, sys::JoinPathExtraData>,
+    kind: i32,
+    paths: &[u64],
+) -> Result<(), SiftError> {
+    pg::materialize_paths(
+        root.as_ptr().cast(),
+        join.as_ptr().cast(),
+        inner.as_ptr().cast(),
+        extra.as_ptr().cast(),
+        kind as u64,
+        paths.as_ptr().cast_mut().cast(),
+        paths.len() as i64,
+    )?;
+    Ok(())
 }
 pub fn slot_values(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
     let ap = pg::slot_info(a, i64::from(b != 0))?;

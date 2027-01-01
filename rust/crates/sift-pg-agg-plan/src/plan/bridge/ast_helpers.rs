@@ -27,8 +27,8 @@ use crate::plan::abi::rewrite::{
     TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
 };
 use crate::plan::bridge::pg::{
-    bms_union, copy_object, expr_type_mod_coll, lappend, list_len, list_make1, list_make1_oid, list_nth, list_to_vec,
-    make_arg_list, make_from_expr, make_null_const, make_rtr, rt_fetch, rte_kids, run_pg, tag_of,
+    bms_union, copy_object, expr_type_mod_coll, lappend, list_len, list_make1, list_make1_oid, list_nth, make_arg_list,
+    make_from_expr, make_null_const, make_rtr, rt_fetch, rte_kids, run_pg, tag_of,
 };
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::read;
@@ -258,10 +258,11 @@ pub fn collect_union_arms_impl(
         }
         let rti = read::range_index(node) as u32;
         let rte = rt_fetch(rti, read::query_rtable(sq).cast())?.cast::<core::ffi::c_void>();
-        let r0 = nodes::rte(rte.cast())[0];
+        let entry = unsafe { PgRef::from_raw(rte.cast()) };
+        let r0 = nodes::rte(entry)[0];
         let rkind = r0 & 0xFF;
         let sb = ((r0 >> 18) & 1) != 0;
-        let sub = crate::pg::node_ptr(nodes::rte_source(rte.cast())[0]);
+        let sub = crate::pg::node_ptr(nodes::rte_source(entry)[0]);
         if rkind != 2 || (rej_sb && sb) {
             return Ok(false);
         }
@@ -305,25 +306,15 @@ pub fn ungroup_expr_impl(q: *mut sift_abi::PgNode, n: *mut sift_abi::PgNode) -> 
     if q.is_null() || ((nodes::query(q)[0] >> 23) & 1) == 0 {
         return Ok(n as usize as u64);
     }
-    let rtable = read::query_rtable(q).cast::<sift_abi::PgNode>();
-    let mut rti = 0u32;
-    let mut exprs = core::ptr::null_mut::<core::ffi::c_void>();
-    for rte in list_to_vec(rtable.cast())? {
-        rti += 1;
-        if (nodes::rte(crate::pg::node_ptr(rte))[0] & 0xFF) == 7 {
-            exprs = crate::pg::node_ptr(nodes::rte_join(crate::pg::node_ptr(rte))[2]).cast();
-            break;
-        }
-    }
-    if exprs.is_null() {
+    let Some((rti, _, Some(exprs))) = group_entry(unsafe { PgRef::from_raw(q.cast()) }) else {
         return Ok(n as usize as u64);
-    }
+    };
     let mut depth = 0i32;
     mut_tree_with_depth(n, &mut depth, &|nd, d| {
         let v = nodes::var(nd);
         if (v[2] as u32 as i32) == d && (v[0] as u32) == rti {
             let att = v[1] as i64 as i32;
-            let r = copy_object(list_nth(exprs.cast(), att - 1)?.cast())?;
+            let r = copy_object(list_nth(exprs.as_ptr().cast(), att - 1)?.cast())?;
             let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
             return Ok(Some(r));
         }
@@ -393,18 +384,16 @@ where
         crate::plan::cte::tree::walk_expr(n, false, &mut visit)
     }
 }
-pub fn group_exprs_ptr(q: PgRef<'_, sys::Query>) -> *mut *mut sift_pg_sys::List {
+pub(crate) fn group_entry(
+    q: Option<PgRef<'_, sys::Query>>,
+) -> Option<(u32, PgRef<'_, sys::RangeTblEntry>, Option<PgRef<'_, Node>>)> {
     use crate::plan::host::fields::FD_RANGETBLENTRY_GROUPEXPRS;
-    use sift_pg_sys as pg;
-    unsafe {
-        let table = pg::pg_query_rtable(q.as_ptr().cast());
-        for rte in sift_pg_base::pg::ast::list_iter_ptr::<pg::RangeTblEntry>(table) {
-            if pg::pg_rte_kind(rte) == pg::pg_layout().sift_rte_group {
-                return pg::pg_ap_field(FD_RANGETBLENTRY_GROUPEXPRS).addr(rte.cast()).cast();
-            }
-        }
-    }
-    core::ptr::null_mut()
+    let (i, entry) = q?.rtable().iter().enumerate().find_map(|(i, node)| {
+        let r = node?.cast::<sys::RangeTblEntry>()?;
+        (r.rtekind().0 as i32 == sift_pg_sys::pg_layout().sift_rte_group).then_some((i, r))
+    })?;
+    let exprs = crate::plan::host::client::fd_ptr(entry.as_ptr().cast(), FD_RANGETBLENTRY_GROUPEXPRS);
+    Some((i as u32 + 1, entry, unsafe { PgRef::from_raw(exprs.cast()) }))
 }
 
 pub fn add_nulling_relids_impl(

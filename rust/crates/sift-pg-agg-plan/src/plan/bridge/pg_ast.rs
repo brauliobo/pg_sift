@@ -73,7 +73,7 @@ fn enc_jtype_u8(jt: u64) -> u8 {
         _ => 6,
     }
 }
-fn enc_rte_kind_u8(k: u64) -> u8 {
+pub(crate) fn enc_rte_kind_u8(k: u64) -> u8 {
     match k {
         PG_RTE_RELATION => 0,
         PG_RTE_SUBQUERY => 1,

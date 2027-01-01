@@ -210,16 +210,17 @@ pub fn rows_path(
             dims_total,
         );
         let gm = snapshot::plan_methods().group;
-        let path = make_path_impl(
-            ap.inputs().output,
+        let custom = make_path_impl(
+            PgRef::from_raw(ap.out.cast()),
             PgRef::from_raw(gm.cast()),
             pr1,
             pr2,
             sz1,
             PgListRef::from_raw(order.cast()),
             PgListRef::NIL,
-            dims,
+            PgListRef::from_raw(dims.as_ptr()),
         )?;
+        let path = custom.as_ptr().cast();
         let has_morsels = ap
             .inputs()
             .store
@@ -246,11 +247,10 @@ pub fn rows_path(
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
         set::custom_private(path, list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?);
         let inputs = ap.inputs();
-        let (Some(planner), Some(output), Some(input)) = (inputs.planner, inputs.output, PgRef::from_raw(path.cast()))
-        else {
+        let (Some(planner), Some(output)) = (inputs.planner, inputs.output) else {
             return Err(SiftError::invariant("incomplete row path"));
         };
-        rows_sorted(planner, output, input, sz3)
+        rows_sorted(planner, output, custom.path(), sz3)
     }
 }
 pub fn rows_add_impl(

@@ -182,7 +182,7 @@ fn pt_ext_dispatch(
                             let rte = catalog::planner_rte(lrelid, a)?;
                             let app = nodes::append_rel(a, lrelid);
                             let app_par = nodes::append_relation(app)[0];
-                            let r0 = nodes::rte(rte)[0];
+                            let r0 = nodes::rte(PgRef::from_raw(rte.cast()))[0];
                             let rk = ((r0 >> 8) & 0xFF) as u8;
                             let inh = ((r0 >> 16) & 1) != 0;
                             let rls = crate::ile::safety::root_rte_has_rls_impl(a.cast(), rte.cast())?;
@@ -387,7 +387,7 @@ fn pt_ext_dispatch(
                 let ps = read::relopt_scheme(b);
                 let lat = nodes::lateral_relations(b)[0];
                 let rte = catalog::planner_rte(relid, a)?;
-                let rt0 = nodes::rte(rte)[0];
+                let rt0 = nodes::rte(PgRef::from_raw(rte.cast()))[0];
                 let ok = is_simple
                     && !ps.is_null()
                     && ((rt0 >> 16) & 1) != 0
@@ -439,7 +439,9 @@ fn pt_ext_dispatch(
                         let a0 = nodes::append_relation(app);
                         if a0[0] == par_id {
                             let crte = catalog::planner_rte(a0[1], a)?;
-                            if ((nodes::rte(crte)[0] >> 8) & 0xFF) as u8 == RELKIND_PARTITIONED_TABLE {
+                            if ((nodes::rte(PgRef::from_raw(crte.cast()))[0] >> 8) & 0xFF) as u8
+                                == RELKIND_PARTITIONED_TABLE
+                            {
                                 one_lvl = false;
                             }
                         }

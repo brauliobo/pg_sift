@@ -109,7 +109,7 @@ fn rw_ext_dispatch(
             }
             2 => {
                 let rte = catalog::planner_rte(b, a_p)?;
-                out[0] = nodes::rte(rte)[1];
+                out[0] = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[1];
             }
             _ => {
                 let att = in_i32[0] as i16;

@@ -1,4 +1,5 @@
 use crate::plan::abi::join::CSiftAggJoinShape;
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
 use crate::plan::join::batch_agg;
@@ -18,7 +19,8 @@ use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, SIFT_AGG_RESID_COLS};
 use sift_pg_agg_exec::distinct_key::sift_distinct_type_ok;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 use sift_planner::join::pair_period::{pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan};
 #[repr(C)]
@@ -225,10 +227,10 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                 let mut ems = 0u64;
                 if phl != 0 {
                     let ecs = p_u64::<u8>(join_host::structs::planner_relids(a.cast())?[3]);
-                    for ec in super::super::list_iter::<c_void>(ecs.cast()) {
+                    for ec in client::list_ptrs(ecs.cast()) {
                         let eci = join_host::structs::equivalence(ec.cast())?;
                         if eci[3] != 0 {
-                            for em in super::super::list_iter::<c_void>(p_u64(eci[1])) {
+                            for em in client::list_ptrs(p_u64(eci[1])) {
                                 ems = list_append(ems, join_host::structs::member(em.cast())?[0])?;
                             }
                         }
@@ -259,7 +261,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     let cx = join_host::complex::build_expr_copy(crate::plan::join::search::ptr_cast(sx.cx), 0)?;
                     let args = p_u64::<u8>(join_host::structs::case_expr(cx)?[0]);
                     let mut ok = true;
-                    for w in super::super::list_iter::<c_void>(args.cast()) {
+                    for w in client::list_ptrs(args.cast()) {
                         let wres = p_u64::<u8>(join_host::structs::case_when(w.cast(), ptr::null_mut())?[1]);
                         let flag = crate::plan::unnest::exists::plan::unnest_split_flag_impl(
                             &*a.cast(),
@@ -353,21 +355,21 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     out[0] = u64::from(crate::ile::safety::query_sorts_raise_impl(crate::pg::node_ptr(
                         join_host::structs::planner(a.cast())?[0],
                     ))?);
-                    out[1] = join_host::structs::tail::sortpath_subpath_fields(b.cast())?;
+                    out[1] = join_host::complex::tail::subpath_target(live::<sys::SortPath, _>(b)?.subpath());
                 } else if c == 16 {
                     let parse = join_host::structs::planner(a.cast())?[0];
                     let q0 = join_host::structs::query_flags(parse)?;
                     let q1 = join_host::structs::query_clauses(parse)?;
-                    let ap = join_host::structs::tail::aggpath_subpath_fields(b.cast())?;
+                    let ap = live::<sys::AggPath, _>(b)?;
                     out[0] = u64::from(
                         crate::ile::safety::query_aggs_may_raise_impl(p_u64(parse))?
                             || crate::ile::safety::sort_raises_impl(p_u64(q1[1]), p_u64(q0[2]))?,
                     );
-                    out[1] = ap.0;
-                    out[2] = ap.1;
+                    out[1] = join_host::complex::tail::subpath_target(ap.subpath());
+                    out[2] = u64::from(matches!(ap.aggstrategy().0, 0 | 2));
                 } else if c == 17 {
                     let parse = join_host::structs::planner(a.cast())?[0];
-                    let up = join_host::complex::tail::immutable_tags(b.cast())?;
+                    let up = join_host::complex::tail::unique_target(live(b)?);
                     out[0] = u64::from(crate::ile::safety::query_sorts_raise_impl(crate::pg::node_ptr(parse))?);
                     out[1] = up.0;
                     out[2] = up.1;
@@ -401,7 +403,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     e = join_host::adjust_appendrel(a.cast(), e.cast(), b.cast(), top)?.cast();
                 }
                 let mut key = false;
-                for ix in super::super::list_iter::<c_void>(ixlist.cast()) {
+                for ix in client::list_ptrs(ixlist.cast()) {
                     if key {
                         break;
                     }
@@ -428,9 +430,9 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
 
 #[allow(clippy::too_many_arguments)]
 fn make_join_path(
-    joinrel: PgRef<'_, sys::Node>,
-    op: PgRef<'_, sys::Node>,
-    ip: u64,
+    joinrel: PgRef<'_, sys::RelOptInfo>,
+    op: PgRef<'_, sys::Path>,
+    ip: PgRef<'_, sys::Path>,
     jtype: u32,
     jointype: i32,
     restrictlist: u64,
@@ -444,16 +446,13 @@ fn make_join_path(
     rows: f64,
     parallel_aware: bool,
     parallel_workers: i32,
-) -> Result<*mut u8, SiftError> {
+) -> Result<(), SiftError> {
     let gucs = pg_cost_gucs()?;
     let hmem = join_host::ext::budgets(0)?[0];
     let dis_hj = !gucs.enable_hashjoin && (gucs.enable_mergejoin || gucs.enable_nestloop);
-    let op1 = join_host::structs::tail::path_costs(op.as_ptr().cast())?;
-    let op2 = join_host::structs::tail::path_keys(op.as_ptr().cast())?;
-    let ip1 = join_host::structs::tail::path_costs(p_u64(ip))?;
     let nparts =
         if build_bytes > (hmem / 2) as f64 { f64::from(sift_spill_nparts(build_bytes as u64, hmem / 2)) } else { 1.0 };
-    let probe_bytes = sift_shape_build_bytes(f64::from_bits(op1[0]), f64::from(op2[2] as i32)) as f64;
+    let probe_bytes = sift_shape_build_bytes(op.rows(), op.pathtarget().map_or(0.0, |t| f64::from(t.width()))) as f64;
     let costs = compute_join_path_costs(&JoinPathCostIn {
         build_bytes,
         hash_mem_bytes: hmem,
@@ -467,37 +466,36 @@ fn make_join_path(
         nequi,
         vec_child,
         dis_hj,
-        op_startup: f64::from_bits(op1[1]),
-        op_total: f64::from_bits(op1[2]),
-        op_rows: f64::from_bits(op1[0]),
-        ip_total: f64::from_bits(ip1[2]),
-        ip_rows: f64::from_bits(ip1[0]),
+        op_startup: op.startup_cost(),
+        op_total: op.total_cost(),
+        op_rows: op.rows(),
+        ip_total: ip.total_cost(),
+        ip_rows: ip.rows(),
         out_rows: rows,
     });
-    let dis_nodes = (op1[3] >> 32) as i32 + (ip1[3] >> 32) as i32 + i32::from(dis_hj);
-    let jr_par = ((join_host::structs::relation(joinrel.as_ptr().cast())?[0] >> 19) & 1) != 0;
-    let op_ps = ((join_host::complex::tail::path_info(op.as_ptr().cast())?[0] >> 11) & 1) != 0;
-    let ip_ps = ((join_host::complex::tail::path_info(p_u64(ip))?[0] >> 11) & 1) != 0;
-    let psafe = jr_par && op_ps && ip_ps;
+    let dis_nodes = crate::plan::host::pg::disabled_nodes(op.as_ptr().cast())? as i32
+        + crate::plan::host::pg::disabled_nodes(ip.as_ptr().cast())? as i32
+        + i32::from(dis_hj);
+    let psafe = joinrel.consider_parallel() && op.parallel_safe() && ip.parallel_safe();
     let bbu = build_bytes as u64;
     let hdr = list_make_ints(&[jtype as i32, (bbu as u32) as i32, ((bbu >> 32) as u32) as i32])?;
     let jt_node = join_host::make_integer(jointype as i64 as u64)?;
     let priv_list = list_make_ptrs(&[hdr, okeys, ikeys, resid, post, jt_node, restrictlist])?;
-    let cpaths = list_make_ptrs(&[u64_p(op.as_ptr()), ip])?;
-    let flags = u64::from(parallel_aware) | (u64::from(psafe) << 1);
-    join_host::complex::tail::cost_join_cb_0_5(
-        joinrel.as_ptr().cast(),
-        costs.startup.to_bits(),
-        costs.total.to_bits(),
-        rows.to_bits(),
-        priv_list,
-        cpaths,
-        dis_nodes as i64 as u64,
-        flags,
-        parallel_workers as i64 as u64,
+    let cpaths = list_make_ptrs(&[u64_p(op.as_ptr()), u64_p(ip.as_ptr())])?;
+    // SAFETY: the fresh lists contain private nodes and the two live input paths respectively.
+    let (private, children) = unsafe { (PgListRef::from_raw(priv_list.cast()), PgListRef::from_raw(cpaths.cast())) };
+    join_host::complex::tail::add_join_path(
+        joinrel,
+        costs.startup,
+        costs.total,
+        rows,
+        private,
+        children,
+        dis_nodes,
+        parallel_aware,
+        psafe,
+        parallel_workers,
     )
-    .map(|out| out[0])
-    .map(|p| p.cast())
 }
 pub(crate) fn handle_jp_ext(
     op: u32,
@@ -540,12 +538,16 @@ pub(crate) fn handle_jp_ext(
                 out[2] = jr_pl;
                 out[3] = ex[1];
             } else {
-                let mut args = Vec::with_capacity(in_u64.len() + 1);
-                args.push(in_u64[0]);
-                args.push(in_u64[1]);
-                args.push((c - 100) as i64 as u64);
-                args.extend_from_slice(&in_u64[2..]);
-                join_host::complex::tail::cost(p_u64(a), p_u64(b), 7, &args)?[0];
+                // SAFETY: the materialization callback supplies root, joinrel, innerrel and extra.
+                let (root, join, inner, extra) = unsafe {
+                    (
+                        live(p_u64::<u8>(a))?,
+                        live(p_u64::<u8>(b))?,
+                        live(p_u64::<u8>(in_u64[0]))?,
+                        live(p_u64::<u8>(in_u64[1]))?,
+                    )
+                };
+                join_host::complex::tail::materialize_paths(root, join, inner, extra, c - 100, &in_u64[2..])?;
             }
         }
         265 => {
@@ -592,13 +594,13 @@ pub(crate) fn handle_jp_ext(
         266 => {
             let op_p = in_u64[0];
             let ip_p = in_u64[1];
-            let ip1 = join_host::structs::tail::path_costs(p_u64(ip_p))?;
-            let ip2 = join_host::structs::tail::path_keys(p_u64(ip_p))?;
+            // SAFETY: the join shape callback supplies a live inner path.
+            let ip = unsafe { live::<sys::Path, _>(p_u64::<u8>(ip_p))? };
             let shape = SiftJoinShape {
                 join_type: c,
                 hash_mem_bytes: join_host::ext::budgets(0)?[0],
-                build_rows: f64::from_bits(ip1[0]),
-                build_width: f64::from(ip2[2] as i32),
+                build_rows: ip.rows(),
+                build_width: ip.pathtarget().map_or(0.0, |t| f64::from(t.width())),
                 nequi: in_u64[3] as i32,
                 nother: in_u64[4] as i32,
                 nunhashable: 0,
@@ -613,54 +615,53 @@ pub(crate) fn handle_jp_ext(
             {
                 return Ok(out);
             }
-            let bb = sift_shape_build_bytes(f64::from_bits(ip1[0]), f64::from(ip2[2] as i32)) as f64;
+            let bb = sift_shape_build_bytes(ip.rows(), ip.pathtarget().map_or(0.0, |t| f64::from(t.width()))) as f64;
             out[0] = 1;
             out[1] = jtype as u32 as u64;
             out[2] = bb.to_bits();
             out[3] = (jr0[0] >> 19) & 1;
         }
         267 => {
-            let op_p: *mut u8 = p_u64(in_u64[0]);
-            let ip_p = in_u64[1];
+            // SAFETY: join construction supplies a live join relation and both input paths.
+            let (jr, op, ip) = unsafe {
+                (
+                    live::<sys::RelOptInfo, _>(p_u64::<u8>(b))?,
+                    live::<sys::Path, _>(p_u64::<u8>(in_u64[0]))?,
+                    live(p_u64::<u8>(in_u64[1]))?,
+                )
+            };
             let is_par = (c & (1 << 9)) != 0;
             let bb = f64::from_bits(in_u64[8]);
-            let jr_rows = f64::from_bits(join_host::structs::relation_size(p_u64(b))?[0]);
             let rows = if is_par {
-                let op_par = p_u64::<u8>(join_host::complex::tail::path_info(op_p.cast())?[2]);
-                let base_op = p_u64::<u8>(join_host::structs::relation_paths(op_par.cast())?[2]);
-                let base_rows = f64::from_bits(join_host::structs::tail::path_costs(base_op.cast())?[0]);
-                let op_rows = f64::from_bits(join_host::structs::tail::path_costs(op_p.cast())?[0]);
-                jr_rows / (base_rows / op_rows.max(1.0)).max(1.0)
+                let base_rows = op.parent().and_then(|rel| rel.cheapest_total_path()).map_or(0.0, |p| p.rows());
+                jr.rows() / (base_rows / op.rows().max(1.0)).max(1.0)
             } else {
-                jr_rows
+                jr.rows()
             };
             let dup = |p: u64| -> Result<u64, SiftError> { if is_par { pg_copy_object(p_u64(p)) } else { Ok(p) } };
             let jt_raw = c & 0xff;
-            if let (Some(jr_r), Some(op_r)) = unsafe { (PgRef::from_raw(p_u64(b)), PgRef::from_raw(op_p.cast())) } {
-                let cp = make_join_path(
-                    jr_r,
-                    op_r,
-                    ip_p,
-                    in_u64[2] as u32,
-                    jt_raw,
-                    in_u64[3],
-                    in_u64[9] as i32,
-                    (c & (1 << 8)) != 0,
-                    dup(in_u64[4])?,
-                    dup(in_u64[5])?,
-                    dup(in_u64[6])?,
-                    dup(in_u64[7])?,
-                    bb,
-                    rows,
-                    is_par,
-                    in_i32[0],
-                )?;
-                join_host::prepare_expression(p_u64(b), cp.cast(), if is_par { 4 } else { 3 })?[0];
-            }
+            make_join_path(
+                jr,
+                op,
+                ip,
+                in_u64[2] as u32,
+                jt_raw,
+                in_u64[3],
+                in_u64[9] as i32,
+                (c & (1 << 8)) != 0,
+                dup(in_u64[4])?,
+                dup(in_u64[5])?,
+                dup(in_u64[6])?,
+                dup(in_u64[7])?,
+                bb,
+                rows,
+                is_par,
+                in_i32[0],
+            )?;
         }
         268 => {
             let or_par = p_u64::<u8>(join_host::structs::relation_paths(p_u64(a))?[1]);
-            if let Some(pop) = unsafe { super::super::list_iter::<c_void>(or_par.cast()).next() } {
+            if let Some(pop) = client::list_ptrs(or_par.cast()).next() {
                 let ip: *mut u8 = p_u64(in_u64[1]);
                 let ip_ps = ((join_host::complex::tail::path_info(ip.cast())?[0] >> 11) & 1) != 0;
                 let pip = if ip_ps {

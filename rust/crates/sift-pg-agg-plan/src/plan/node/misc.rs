@@ -116,7 +116,8 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handl
                 let new_expr = if let Some(wf) = expr_r.and_then(PgRef::cast::<WindowFunc>) {
                     let mut a_args = ptr::null_mut();
                     let mut a_types = ptr::null_mut();
-                    for (j, arg) in wf.args().iter().flatten().enumerate() {
+                    for (j, arg) in wf.args().iter().enumerate() {
+                        let Some(arg) = arg else { continue };
                         let te_arg = ca::entry_op(false, false, true, None, Some(arg), (j + 1) as i32, 0, 0, 0, 0, 0)?;
                         a_args = pg_lappend(a_args, te_arg.cast())?.cast();
                         a_types = pg_lappend_oid(a_types, native_ast::expr_type(arg.as_ptr().cast())? as u32)?.cast();

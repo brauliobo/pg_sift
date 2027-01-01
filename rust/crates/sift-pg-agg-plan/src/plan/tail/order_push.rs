@@ -2,10 +2,9 @@
 use crate::plan::abi::rewrite::{F_COUNT_STAR, F_FLOAT8_FLOAT4, F_FLOAT8_NUMERIC, F_NUMERIC_INT4, TAG_SETOP};
 use crate::plan::bridge::ast_helpers::make_simple_agg;
 use crate::plan::bridge::pg::{
-    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first, list_len, list_make1,
-    list_nth, list_nth_int, list_nth_oid, list_ptrs, make_alias, make_const, make_from_expr, make_int4_const,
-    make_int8_const, make_null_const, make_opclause, make_rtr, make_tlist_entry, make_var, pstrdup_bytes, rt_fetch,
-    tag_of,
+    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first, list_make1, list_nth,
+    list_ptrs, make_alias, make_const, make_from_expr, make_int4_const, make_int8_const, make_null_const,
+    make_opclause, make_rtr, make_tlist_entry, make_var, pstrdup_bytes, rt_fetch, tag_of,
 };
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::read;
@@ -18,8 +17,46 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT8OID, NUMERICOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
+
+use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg::RTEKind;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::plan_tail::{AvgNumCast, copies_cast_func_oid, plan_avg_outer_coercion};
+fn cte_columns(
+    entry: PgRef<'_, sift_pg_sys::RangeTblEntry>,
+    targets: PgListRef<'_, sift_pg_sys::pg::Node>,
+    visible_only: bool,
+) -> Result<(), SiftError> {
+    let (mut names, mut types, mut mods, mut collations) = (ptr::null_mut(), 0, ptr::null_mut(), 0);
+    for te in targets.iter().flatten() {
+        let t = nodes::target_entry(u64_p(te.as_ptr()));
+        if visible_only && t[2] >> 32 != 0 {
+            continue;
+        }
+        let name = if visible_only && t[3] == 0 {
+            pstrdup_bytes(b"c\0")?
+        } else {
+            crate::plan::host::pg::duplicate(t[3] as *mut _)?
+        };
+        names = lappend(names, throwing::make_string(name)?)?;
+        let (ty, tm, coll) = expr_type_mod_coll(crate::pg::node_ptr(t[0]))?;
+        types = lappend_oid(types, ty)?;
+        mods = lappend_int(mods, tm)?;
+        collations = lappend_oid(collations, coll)?;
+    }
+    unsafe {
+        set::alias_columns(entry, PgListRef::from_raw(names.cast()));
+        set::column_types(
+            entry,
+            PgOidList::from_raw(crate::pg::node_ptr(types).cast()),
+            PgIntList::from_raw(mods.cast()),
+        );
+        set::column_values(entry, PgOidList::from_raw(crate::pg::node_ptr(collations).cast()), PgListRef::NIL);
+    }
+    set::from_entry(entry);
+    Ok(())
+}
 fn make_sgc(sref: u32, typid: u32) -> Result<u64, SiftError> {
     let ops = catalog::sort_operators(u64::from(typid), 0)?;
     if ops[1] == 0 {
@@ -74,42 +111,27 @@ pub(crate) fn shared_reduce_build_impl(
             set::command_type(sq, 1);
             let rte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             let ct0 = nodes::cte(a);
-            set::rte_kind(rte, 6);
+            let rte_entry = unsafe { live(rte)? };
+            set::rte_kind(rte_entry, RTEKind::RTE_CTE);
             set::cte_name(rte, crate::plan::host::pg::duplicate(ct0[0] as *mut _)?);
-            set::cte_reference(rte, 1, 0);
+            set::cte_reference(rte_entry, 1);
             set::alias(rte, make_alias(b"_f", ptr::null_mut())?);
             set::eref(rte, make_alias(b"_f", ptr::null_mut())?);
-            let (mut cn, mut ct, mut ctm, mut cc) =
-                (ptr::null_mut::<sift_abi::PgNode>(), 0u64, ptr::null_mut::<sift_abi::PgNode>(), 0u64);
-            for te in list_ptrs(read::query_target_list(crate::pg::node_ptr(ct0[1])).cast()) {
-                let t = nodes::target_entry(u64_p(te));
-                if (t[2] >> 32) != 0 {
-                    continue;
-                }
-                let nm =
-                    if t[3] != 0 { crate::plan::host::pg::duplicate(t[3] as *mut _)? } else { pstrdup_bytes(b"c\0")? };
-                cn = lappend(cn.cast(), throwing::make_string(nm)?)?.cast();
-                let (et, etm, ec) = expr_type_mod_coll(crate::pg::node_ptr(t[0]))?;
-                ct = lappend_oid(ct, et)?;
-                ctm = lappend_int(ctm.cast(), etm)?.cast();
-                cc = lappend_oid(cc, ec)?;
-            }
-            set::alias_columns(rte, cn.cast(), 0);
-            set::column_types(rte, ct, ctm.cast());
-            set::column_values(rte, cc, ptr::null_mut());
-            set::rte_flags(rte, 0, 1);
+            let targets = unsafe { PgListRef::from_raw(read::query_target_list(crate::pg::node_ptr(ct0[1])).cast()) };
+            cte_columns(rte_entry, targets, true)?;
+            let (ct, ctm, cc) = (rte_entry.coltypes(), rte_entry.coltypmods(), rte_entry.colcollations());
             set::rtable(sq, list_make1(rte)?);
             set::jointree(sq, make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?);
             let (mut tl, mut gc, mut resno) =
                 (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), 0i16);
             for &fatt in in_i32 {
-                let typid = list_nth_oid(ct, fatt - 1)?;
+                let typid = ct.get((fatt - 1) as usize).unwrap_or_default();
                 let v = make_var(
                     1,
                     fatt as i16,
                     typid,
-                    list_nth_int(ctm.cast(), fatt - 1)?,
-                    list_nth_oid(cc, fatt - 1)?,
+                    ctm.get((fatt - 1) as usize).unwrap_or_default(),
+                    cc.get((fatt - 1) as usize).unwrap_or_default(),
                     0,
                 )?;
                 resno += 1;
@@ -134,26 +156,26 @@ pub(crate) fn shared_reduce_build_impl(
             let rt = crate::plan::bridge::pg::copy_node(orig_rt.cast())?.cast::<PgList>();
             set::rtable(dq, rt.cast());
             set::permissions(dq, copy_object((read::query_rteperminfos(ap)).cast())?);
-            for frte in list_ptrs(rt.cast()) {
-                if (nodes::rte(frte)[0] & 0xFF) == 4 {
-                    for rtf in list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::rte_join(frte)[1])) {
-                        let fe = nodes::range_function(rtf)[0];
+            let entries = unsafe { PgListRef::<sift_pg_sys::RangeTblEntry>::from_raw(rt.cast()) };
+            for entry in entries.iter().flatten() {
+                if entry.rtekind() == RTEKind::RTE_FUNCTION {
+                    for rtf in entry.functions().iter().flatten() {
+                        let fe = nodes::range_function(rtf.as_ptr().cast())[0];
                         let nf = sift_shared_flatten_join_vars(fe.cast(), orig_rt.cast())?;
-                        set::range_function(rtf, nf);
+                        set::range_function(rtf.as_ptr().cast(), nf);
                     }
                 }
             }
             let dummy = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-            set::rte_kind(dummy, 99);
+            let dummy_entry = unsafe { live(dummy)? };
+            set::rte_kind(dummy_entry, RTEKind::RTE_RESULT);
             set::eref(dummy, make_alias(b"_unused", ptr::null_mut())?);
             crate::plan::host::client::list_replace(rt, (in_i32[0] - 1) as u64 as i64, dummy);
-            for jrte in list_ptrs(rt.cast()) {
-                if (nodes::rte(jrte)[0] & 0xFF) == 3 {
-                    set::join_alias_vars(jrte, 0, 0);
-                    set::join_columns(jrte, 0, 0);
-                    if !read::rte_eref(jrte).is_null() {
-                        set::alias_columns(jrte, ptr::null_mut(), 0);
-                    }
+            for jrte_entry in entries.iter().flatten() {
+                if jrte_entry.rtekind() == RTEKind::RTE_JOIN {
+                    set::join_alias_vars(jrte_entry, PgListRef::NIL, Some(PgIntList::NIL));
+                    set::clear_join_columns(jrte_entry);
+                    set::alias_columns(jrte_entry, PgListRef::NIL);
                 }
             }
             set::jointree(dq, make_from_expr(list_make1(crate::plan::bridge::pg::copy_node(bp)?)?, copy_object(cp)?)?);
@@ -192,32 +214,21 @@ pub(crate) fn shared_reduce_build_impl(
             let aq = crate::plan::host::pg::make_or_copy(1, ptr::null_mut())?;
             set::command_type(aq, 1);
             let srte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-            set::rte_kind(srte, 6);
+            let srte_entry = unsafe { live(srte)? };
+            set::rte_kind(srte_entry, RTEKind::RTE_CTE);
             set::cte_name(srte, pstrdup_bytes(b"_sift_sr\0")?);
-            set::cte_reference(srte, 2, 0);
+            set::cte_reference(srte_entry, 2);
             set::alias(srte, make_alias(b"_s", ptr::null_mut())?);
             set::eref(srte, make_alias(b"_s", ptr::null_mut())?);
-            let (mut cn, mut ct, mut ctm, mut cc) =
-                (ptr::null_mut::<sift_abi::PgNode>(), 0u64, ptr::null_mut::<sift_abi::PgNode>(), 0u64);
-            let stl = read::query_target_list(ap).cast::<c_void>();
-            for te in list_ptrs(stl.cast()) {
-                let t = nodes::target_entry(u64_p(te));
-                cn = (lappend(cn.cast(), throwing::make_string(crate::plan::host::pg::duplicate(t[3] as *mut _)?)?)?)
-                    .cast();
-                let (et, etm, ec) = expr_type_mod_coll(crate::pg::node_ptr(t[0]))?;
-                ct = lappend_oid(ct, et)?;
-                ctm = lappend_int(ctm.cast(), etm)?.cast();
-                cc = lappend_oid(cc, ec)?;
-            }
-            set::alias_columns(srte, cn.cast(), 0);
-            set::column_types(srte, ct, ctm.cast());
-            set::column_values(srte, cc, ptr::null_mut());
-            set::rte_flags(srte, 0, 1);
+            let targets = unsafe { PgListRef::from_raw(read::query_target_list(ap).cast()) };
+            cte_columns(srte_entry, targets, false)?;
+            let (ct, ctm, cc) = (srte_entry.coltypes(), srte_entry.coltypmods(), srte_entry.colcollations());
             let mut rt = list_make1(srte)?;
             let (mut tl, mut resno) = (ptr::null_mut::<sift_abi::PgNode>(), 0i16);
             if !bp.is_null() {
                 let drte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut::<sift_abi::PgNode>())?;
-                set::rte_kind(drte, 2);
+                let drte_entry = unsafe { live(drte)? };
+                set::rte_kind(drte_entry, RTEKind::RTE_SUBQUERY);
                 set::subquery(drte, bp);
                 set::alias(drte, make_alias(b"_d", ptr::null_mut())?);
                 set::eref(drte, make_alias(b"_d", ptr::null_mut())?);
@@ -227,16 +238,16 @@ pub(crate) fn shared_reduce_build_impl(
                     let nm = crate::plan::host::pg::duplicate((read::tle_resname(te)).cast())?;
                     dcn = lappend(dcn.cast(), throwing::make_string(nm)?)?.cast();
                 }
-                set::alias_columns(drte, dcn.cast(), 0);
-                set::rte_flags(drte, 0, 1);
+                set::alias_columns(drte_entry, unsafe { PgListRef::from_raw(dcn.cast()) });
+                set::from_entry(drte_entry);
                 rt = lappend(rt, drte as usize as u64)?;
                 let dk_e = read::tle_expr(list_first(dtl.cast())?.cast::<c_void>()).cast::<c_void>();
                 let (dkt, dktm, dkc) = expr_type_mod_coll(dk_e.cast())?;
-                let kcoll = list_nth_oid(cc, 0)?;
+                let kcoll = cc.get(0).unwrap_or_default();
                 let eq = make_opclause(
                     c as u32,
                     BOOLOID,
-                    make_var(1, 1, list_nth_oid(ct, 0)?, list_nth_int(ctm.cast(), 0)?, kcoll, 0)?,
+                    make_var(1, 1, ct.get(0).unwrap_or_default(), ctm.get(0).unwrap_or_default(), kcoll, 0)?,
                     make_var(2, 1, dkt, dktm, dkc, 0)?,
                     kcoll,
                 )?;
@@ -273,14 +284,7 @@ pub(crate) fn shared_reduce_build_impl(
                 }
             }
             set::rtable(aq, rt);
-            for (idx, ((col_t, col_tm), col_c)) in unsafe {
-                sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(ct))
-                    .zip(sift_pg_base::pg::ast::list_iter_int(ctm.cast()))
-                    .zip(sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(cc)))
-            }
-            .take(list_len(stl.cast()) as usize)
-            .enumerate()
-            {
+            for (idx, ((col_t, col_tm), col_c)) in ct.iter().zip(ctm).zip(cc).enumerate() {
                 let v = make_var(1, (idx + 1) as i16, col_t, col_tm, col_c, 0)?;
                 resno += 1;
                 tl = lappend(
@@ -362,14 +366,17 @@ pub(crate) fn shared_reduce_build_impl(
                 names = lappend(names.cast(), throwing::make_string(nm)?)?.cast();
             }
             let setop_rte = rt_fetch(in_i32[1] as u32, read::query_rtable(ap).cast())?.cast::<c_void>();
-            let setop_q = crate::pg::node_ptr(nodes::rte_source(setop_rte.cast())[0]);
+            let setop_entry = unsafe { live(setop_rte)? };
+            let setop_q = crate::pg::node_ptr(nodes::rte_source(Some(setop_entry))[0]);
             let srt = read::query_rtable(setop_q).cast::<c_void>();
             for (i, &arm_q) in in_u64.iter().enumerate() {
                 let arte = rt_fetch(in_i32[2 + i] as u32, srt.cast())?.cast::<c_void>();
                 set::subquery(arte.cast(), crate::pg::node_ptr(arm_q));
-                set::alias_columns(arte.cast(), list_copy(names.cast())?, 0);
+                unsafe {
+                    set::alias_columns(live(arte)?, PgListRef::from_raw(list_copy(names.cast())?.cast()));
+                }
             }
-            set::alias_columns(setop_rte.cast(), names.cast(), 0);
+            set::alias_columns(setop_entry, unsafe { PgListRef::from_raw(names.cast()) });
         }
         7 => {
             let atl = read::query_target_list(bp).cast::<c_void>();

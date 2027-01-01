@@ -34,6 +34,9 @@ use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
 use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg::RTEKind;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::plan_tail::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
 fn add_mark_group_key(g: PgPtr, rti: u32, inner: PgPtr) -> Result<u64, SiftError> {
@@ -99,9 +102,10 @@ fn build_grouped_sub(
             if t[3] != 0 { crate::pg::node_ptr(t[3]) } else { pstrdup_bytes(format!("c{}", t[1] as i64).as_bytes())? };
         names = lappend(names.cast(), throwing::make_string(nm)?)?.cast();
     }
-    set::rte_kind(rte.node(), 2);
+    let rte_entry = unsafe { live(rte.node())? };
+    set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
     set::subquery(rte.node(), g.node());
-    set::rte_flags(rte.node(), 0, 1);
+    set::from_entry(rte_entry);
     set::eref(rte.node(), make_alias(b"sift_mark", names.cast())?);
     Ok(((on) as usize as u64, mark_col))
 }
@@ -117,10 +121,11 @@ fn unnest_left_join_impl(q: PgPtr, sl: u64, is_count: bool, in_u64: &[u64]) -> R
     }
     set::alias(rte.node(), make_alias(if is_count { b"sift_cnt" } else { b"sift_mark" }, ptr::null_mut())?);
     let mut rt = lappend(read::query_rtable(q.node()).cast(), rte.node() as usize as u64)?;
-    set::rte_kind(jrte, 3);
-    set::join_type(jrte, 1);
+    let jrte_entry = unsafe { live(jrte)? };
+    set::rte_kind(jrte_entry, RTEKind::RTE_JOIN);
+    set::join_type(jrte_entry, 1);
     set::eref(jrte, make_alias(b"unnamed_join", ptr::null_mut())?);
-    set::rte_flags(jrte, 0, 1);
+    set::from_entry(jrte_entry);
     rt = lappend(rt, jrte as usize as u64)?;
     set::rtable(q.node(), rt);
     let jrti = list_len(rt);
@@ -547,8 +552,9 @@ fn build_values_and_join_rs(
     }
     set::group_clause(inner, list_make1(sgc)?);
     let rte_val = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-    set::rte_kind(rte_val, 5);
-    set::rte_flags(rte_val, 0, 1);
+    let rte_val_entry = unsafe { live(rte_val)? };
+    set::rte_kind(rte_val_entry, RTEKind::RTE_VALUES);
+    set::from_entry(rte_val_entry);
     let (mut ct, mut ctm, mut cc) = (list_make1_oid(key_type)?, list_make1_int(key_typmod)?, list_make1_oid(key_coll)?);
     let s0 = nodes::set_operation(set.node());
     let s1 = nodes::set_columns(set.node());
@@ -568,7 +574,13 @@ fn build_values_and_join_rs(
         ctm = lappend_int(ctm, col_tm)?;
         cc = lappend_oid(cc, col_c)?;
     }
-    set::column_types(rte_val, ct, ctm);
+    unsafe {
+        set::column_types(
+            rte_val_entry,
+            PgOidList::from_raw(crate::pg::node_ptr(ct).cast()),
+            PgIntList::from_raw(ctm.cast()),
+        );
+    }
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
     let mut refs = ptr::null_mut::<sift_abi::PgNode>();
     let _ = collect_union_arms_impl(
@@ -584,7 +596,9 @@ fn build_values_and_join_rs(
     let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
     for (arm_i, rf) in list_ptrs(refs.cast()).enumerate() {
         let aq = crate::pg::node_ptr(
-            nodes::rte_source(rt_fetch(read::range_index(rf) as u32, read::query_rtable(q.node()).cast())?.cast())[0],
+            nodes::rte_source(unsafe {
+                PgRef::from_raw(rt_fetch(read::range_index(rf) as u32, read::query_rtable(q.node()).cast())?.cast())
+            })[0],
         );
         let mut row = list_make1(crate::pg::node_ptr(copy_object(crate::pg::node_ptr(meta[7 + arm_i]))?))?;
         let atl = read::query_target_list(aq).cast::<c_void>();
@@ -597,17 +611,25 @@ fn build_values_and_join_rs(
         }
         vlists = (lappend(vlists.cast(), (row) as usize as u64)?).cast();
     }
-    set::column_values(rte_val, cc, vlists.cast());
+    unsafe {
+        set::column_values(
+            rte_val_entry,
+            PgOidList::from_raw(crate::pg::node_ptr(cc).cast()),
+            PgListRef::from_raw(vlists.cast()),
+        );
+    }
     let rte_sub = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-    set::rte_kind(rte_sub, 2);
+    let rte_sub_entry = unsafe { live(rte_sub)? };
+    set::rte_kind(rte_sub_entry, RTEKind::RTE_SUBQUERY);
     set::subquery(rte_sub, inner);
     set::eref(rte_sub, make_alias(b"_sift_ua", sub_names)?);
-    set::rte_flags(rte_sub, 0, 1);
+    set::from_entry(rte_sub_entry);
     let rte_join = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-    set::rte_kind(rte_join, 3);
-    set::join_type(rte_join, 1);
+    let rte_join_entry = unsafe { live(rte_join)? };
+    set::rte_kind(rte_join_entry, RTEKind::RTE_JOIN);
+    set::join_type(rte_join_entry, 1);
     set::eref(rte_join, make_alias(b"unnamed_join", ptr::null_mut())?);
-    set::rte_flags(rte_join, 0, 1);
+    set::from_entry(rte_join_entry);
     let on_eq = make_opclause(
         eq_op,
         BOOLOID,

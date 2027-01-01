@@ -14,6 +14,8 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::planner::live;
 use sift_plan_ir::pg_ast::PgPtr;
 fn make_key_subquery(drte: PgPtr, perminfos: PgPtr, d: u32, dv: PgPtr, dconds: PgPtr) -> Result<PgPtr, SiftError> {
     let rte = copy_node(drte.node())?;
@@ -25,8 +27,7 @@ fn make_key_subquery(drte: PgPtr, perminfos: PgPtr, d: u32, dv: PgPtr, dconds: P
         set::var_source(u64_p(out), 1, att);
         set::var_syntax(u64_p(out), 1, att);
     }
-    let funcs = nodes::rte_join(rte)[1];
-    set::functions(rte, funcs, u64::from(!perminfos.is_null()));
+    set::permission_index(unsafe { live(rte)? }, u32::from(!perminfos.is_null()));
     let kn = pstrdup_bytes(b"k\0")?;
     Ok(PgPtr::new(single_rel_query_impl(
         rte,
@@ -44,7 +45,7 @@ pub(crate) fn key_sublink_impl(
     eq: PgPtr,
     dconds: PgPtr,
 ) -> Result<u64, SiftError> {
-    let pinfo = nodes::rte(drte.node())[3];
+    let pinfo = nodes::rte(unsafe { PgRef::from_raw(drte.node().cast()) })[3];
     let perms = if pinfo == 0 {
         PgPtr::default()
     } else {
@@ -112,7 +113,7 @@ pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
             let qp = read::query_rteperminfos(crate::pg::node_ptr(a)).cast::<c_void>();
             let perms = if d == 1 {
                 copy_node(qp.cast())?
-            } else if nodes::rte(bp)[3] == 0 {
+            } else if nodes::rte(unsafe { PgRef::from_raw(bp.cast()) })[3] == 0 {
                 ptr::null_mut()
             } else {
                 (list_make1(copy_node(throwing::permissions(qp.cast(), bp)?)?)?).cast()

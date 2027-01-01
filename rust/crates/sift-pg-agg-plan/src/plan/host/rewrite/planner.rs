@@ -79,82 +79,50 @@ pub(crate) fn statement(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [qs, loc, len, 0]
 }
 
-pub(crate) fn rte(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let [rk_raw, rkd, inh, lat, sb, sr, ts, sq] = [
-        read::rte_kind(a),
-        read::rte_relkind(a),
-        read::rte_inh(a),
-        read::rte_lateral(a),
-        read::rte_security_barrier(a),
-        read::rte_self_reference(a),
-        crate::plan::host::client::fd_get(a, fields::FD_RANGETBLENTRY_TABLESAMPLE),
-        crate::plan::host::client::fd_get(a, fields::FD_RANGETBLENTRY_SECURITYQUALS),
-    ];
-    let [ifc, fo, rid, clvl, pi] = [
-        read::rte_in_from_cl(a),
-        read::rte_funcordinality(a),
-        read::rte_relid(a),
-        read::rte_ctelevelsup(a),
-        read::rte_perminfoindex(a),
-    ];
-    let rk: u64 = if rk_raw as i32 == sift_pg_sys::pg_layout().sift_rte_group {
-        7
-    } else {
-        match rk_raw {
-            0 => 1, // RTE_RELATION
-            1 => 2, // RTE_SUBQUERY
-            2 => 3, // RTE_JOIN
-            3 => 4, // RTE_FUNCTION
-            5 => 5, // RTE_VALUES
-            6 => 6, // RTE_CTE
-            _ => 0,
-        }
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::RangeTblEntry;
+type Entry<'a> = Option<PgRef<'a, RangeTblEntry>>;
+
+pub(crate) fn rte(entry: Entry<'_>) -> [u64; 4] {
+    let Some(r) = entry else { return [1, 0, 0, 0] };
+    let kind = match r.rtekind().0 {
+        k if k as i32 == sift_pg_sys::pg_layout().sift_rte_group => 7,
+        k @ 0..=3 => u64::from(k) + 1,
+        k @ (5 | 6) => u64::from(k),
+        _ => 0,
     };
-    let flags = rk
-        | ((rkd & 0xFF) << 8)
-        | (u64::from(inh != 0) << 16)
-        | (u64::from(lat != 0) << 17)
-        | (u64::from(sb != 0) << 18)
-        | (u64::from(sr != 0) << 19)
-        | (u64::from(ts != 0) << 20)
-        | (u64::from(sq != 0) << 21)
-        | (u64::from(ifc != 0) << 22)
-        | (u64::from(fo != 0) << 23);
-    [flags, rid, clvl, pi]
+    let flags = kind
+        | (u64::from(r.relkind() as u8) << 8)
+        | (u64::from(r.inh()) << 16)
+        | (u64::from(r.lateral()) << 17)
+        | (u64::from(r.security_barrier()) << 18)
+        | (u64::from(r.self_reference()) << 19)
+        | (u64::from(r.tablesample().is_some()) << 20)
+        | (u64::from(!r.security_quals().is_empty()) << 21)
+        | (u64::from(r.in_from_cl()) << 22)
+        | (u64::from(r.funcordinality()) << 23);
+    [flags, u64::from(r.relid()), u64::from(r.ctelevelsup()), u64::from(r.perminfoindex())]
 }
 
-pub(crate) fn rte_source(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let [sq, cn, al, vl] = [
-        read::rte_subquery(a).cast::<c_void>(),
-        read::rte_ctename(a),
-        read::rte_alias(a),
-        read::rte_values_lists(a).cast::<c_void>(),
-    ];
-    let an = if !al.is_null() { fd_get(al.cast_const().cast(), FD_ALIAS_ALIASNAME) } else { 0 };
-    [(sq) as usize as u64, (cn) as usize as u64, an, (vl) as usize as u64]
+pub(crate) fn rte_source(entry: Entry<'_>) -> [u64; 4] {
+    let Some(r) = entry else { return [0; 4] };
+    let p = r.as_ptr().cast();
+    let [subquery, cte, values] =
+        fd_batch(p, [FD_RANGETBLENTRY_SUBQUERY, FD_RANGETBLENTRY_CTENAME, FD_RANGETBLENTRY_VALUES_LISTS]);
+    let name = r.alias().map_or(0, |a| fd_get(a.as_ptr().cast(), FD_ALIAS_ALIASNAME));
+    [subquery, cte, name, values]
 }
-
-pub(crate) fn rte_join(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let p = a.cast_const();
-    let [jav, fns, ge, jt] = [
-        crate::plan::host::client::fd_get(a, fields::FD_RANGETBLENTRY_JOINALIASVARS),
-        crate::plan::host::client::fd_get(a, fields::FD_RANGETBLENTRY_FUNCTIONS),
-        fd_get(p, FD_RANGETBLENTRY_GROUPEXPRS),
-        read::rte_jointype(a),
-    ];
-    [jav, fns, ge, pl_jc(jt)]
+pub(crate) fn rte_join(entry: Entry<'_>) -> [u64; 4] {
+    let Some(r) = entry else { return [0; 4] };
+    let [aliases, funcs, groups] = fd_batch(
+        r.as_ptr().cast(),
+        [FD_RANGETBLENTRY_JOINALIASVARS, FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_GROUPEXPRS],
+    );
+    [aliases, funcs, groups, pl_jc(u64::from(r.jointype().0))]
 }
-
-pub(crate) fn rte_alias(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let jmc = read::rte_joinmergedcols(a);
-    let al = read::rte_alias(a);
-    let jlc = read::rte_joinleftcols(a);
-    let er = read::rte_eref(a);
-    let ecn = if !er.is_null() { fd_get(er.cast(), FD_ALIAS_COLNAMES) } else { 0 };
-    let o3 = if !er.is_null() { fd_get(er.cast(), FD_ALIAS_ALIASNAME) } else { 0 };
-    [(jmc & 0xFFFF_FFFF) | (u64::from(!al.is_null()) << 32), jlc as usize as u64, ecn, o3]
+pub(crate) fn column_names(entry: Entry<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node> {
+    entry.and_then(|r| r.eref()).map(|a| a.colnames()).unwrap_or_default()
 }
-
 pub(crate) fn planner(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
     let p = node.cast();
     fd_batch(
@@ -369,14 +337,6 @@ pub(crate) fn ordering(a: *mut sift_abi::PgNode) -> [u64; 4] {
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_SORTCLAUSE),
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITCOUNT),
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITOFFSET),
-    ]
-}
-pub(crate) fn rte_columns(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
-    [
-        read::rte_coltypes(a).cast(),
-        read::rte_coltypmods(a).cast(),
-        read::rte_colcollations(a).cast(),
-        read::rte_eref(a).cast(),
     ]
 }
 pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {

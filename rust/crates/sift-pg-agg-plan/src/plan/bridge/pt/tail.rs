@@ -6,6 +6,7 @@ use crate::plan::host::pg;
 use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::join::pg::u64_p;
 use core::ptr;
+use sift_pg_base::pg::borrow::PgRef;
 impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     type Error = SiftError;
     fn mutate_expr(
@@ -437,13 +438,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(nodes::dependencies(crate::pg::node_ptr(a)))
     }
     fn read_rte(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::rte(crate::pg::node_ptr(a)))
+        Ok(nodes::rte(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn read_rte_source(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::rte_source(crate::pg::node_ptr(a)))
+        Ok(nodes::rte_source(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn read_rte_join(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::rte_join(crate::pg::node_ptr(a)))
+        Ok(nodes::rte_join(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn build_bool(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok((throwing::bool_expr(a, crate::pg::node_ptr(b))?) as usize as u64)
@@ -796,7 +797,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::target_list(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
     }
     fn set_rte_groupexprs(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::group_exprs(crate::pg::node_ptr(a), b))
+        Ok(set::group_exprs(unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(a))? }, b))
     }
     fn set_rte_subq(&self, a: u64, b: u64) -> Result<(), Self::Error> {
         Ok(set::subquery(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))

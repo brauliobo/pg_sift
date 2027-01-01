@@ -1,6 +1,7 @@
 use crate::plan::abi::join::{
     CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
 };
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     bms_copy, bms_del, bms_from_u32s, bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_overlap,
@@ -57,7 +58,7 @@ pub fn join_make_dims(
     let root: *mut PgNode = root_r.as_ptr().cast();
     let r1 = join_host::structs::planner_relids_ptrs(root);
     let sj_list = r1[2];
-    let sj_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sj_list.cast()) };
+    let sj_iter = client::list_ptrs(sj_list.cast());
     let mut sjs = Vec::with_capacity(sj_iter.len());
     for sj in sj_iter {
         let s0 = join_host::structs::tail::special_join(sj)?;
@@ -160,7 +161,7 @@ pub fn join_one_dim(root: PgRef<'_, sys::Node>, rels: u64, sh: &mut CSiftAggJoin
         return Ok(false);
     }
     let frelid = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
-    for sj in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sj_list.cast()) } {
+    for sj in client::list_ptrs(sj_list.cast()) {
         let s0 = join_host::structs::tail::special_join(sj)?;
         if bms_is_member(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[2]), frelid)?
             || bms_is_member(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[3]), frelid)?
@@ -299,7 +300,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
             return Ok(false);
         }
     }
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sh.resid.cast()) } {
+    for ri in client::list_ptrs(sh.resid.cast()) {
         let cr = join_host::structs::restriction(ri, 0)?[2];
         if bms_overlap(cr, en)? {
             return Ok(false);
@@ -576,7 +577,7 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
             if non_elem {
                 break;
             }
-            for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(lst.cast()) } {
+            for ri in client::list_ptrs(lst.cast()) {
                 let cl = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
                 let vn = pg_pull_varnos(root, cl)?;
                 non_elem |= bms_overlap(vn, u64_p(drels))? && !bms_overlap(vn, elem)?;
@@ -661,8 +662,10 @@ pub fn join_demotes_lateral_fact(
             continue;
         }
         let orelid = join_host::structs::relation(other)?[0] >> 32;
-        let rte0 = join_host::complex::tail::planner_rte_info(root, orelid)?;
-        if (rte0.0 & 0xff) != 0 || join_host::ext::rel_scannable(rte0.1)? == 0 {
+        let entry = join_host::complex::tail::planner_entry(root_r.cast(), orelid);
+        if entry.map_or(0, |r| r.rtekind().0) != 0
+            || join_host::ext::rel_scannable(entry.map_or(0, |r| u64::from(r.relid())))? == 0
+        {
             continue;
         }
         for &r in &ids {

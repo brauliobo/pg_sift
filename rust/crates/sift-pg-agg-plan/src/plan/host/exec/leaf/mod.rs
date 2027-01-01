@@ -29,14 +29,14 @@ use crate::plan::host::externs::{
     CreateStandaloneExprContext, ExecInitQual, ScanKeyInit, index_getnext_slot, index_rescan,
 };
 use crate::plan::node::datum::sift_agg_result_put;
+use crate::plan::node::direct;
 use crate::plan::order::bsort::bsort_begin_tuple_impl;
-use crate::plan::order::bsort_cursor::bsort_next_raw_impl;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
-    CreateExprContext, ExecDropSingleTupleTableSlot, FreeExprContext, FunctionCall2Coll, GetActiveSnapshot,
-    MemoryContextDelete, RelationGetNumberOfBlocksInFork, TupleDescInitEntry, TupleDescInitEntryCollation,
-    cstring_to_text_with_len, fmgr_info_cxt, index_close, index_endscan, table_slot_create, try_index_open,
+    CreateExprContext, ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
+    RelationGetNumberOfBlocksInFork, TupleDescInitEntry, TupleDescInitEntryCollation, cstring_to_text_with_len,
+    fmgr_info_cxt, index_close, index_endscan, table_slot_create, try_index_open,
 };
 unsafe extern "C" {
     pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
@@ -238,17 +238,11 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                         })
                     }?;
                 }
-                10 => {
-                    a.action = u64::from(
-                        unsafe {
-                            pg_try_call(|| (FunctionCall2Coll(p0.cast(), (a.value) as u32, a.flags, a.count)) as u64)
-                        }? != 0,
-                    )
-                }
-                12 => match unsafe { bsort_next_raw_impl(p0.cast())? } {
+                10 => a.action = u64::from(direct::fn_call2_coll(p0.cast(), a.value as u32, a.flags, a.count)?),
+                12 => match direct::bsort_next_raw(p0.cast())? {
                     Some((raw, _len)) => {
                         a.action = 1;
-                        a.state = raw.cast_mut().cast();
+                        a.state = raw.cast();
                     }
                     None => {
                         a.action = 0;

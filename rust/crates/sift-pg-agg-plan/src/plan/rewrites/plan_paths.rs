@@ -218,8 +218,8 @@ pub fn add_join_path_impl(
             child_paths
         };
         let gm = snapshot::plan_methods().group;
-        let cp = make_path_impl(
-            inputs.output,
+        let custom = make_path_impl(
+            PgRef::from_raw(out_rel),
             PgRef::from_raw(gm.cast()),
             0.0,
             0.0,
@@ -228,16 +228,19 @@ pub fn add_join_path_impl(
             PgListRef::NIL,
             PgListRef::from_raw(cpaths.cast()),
         )?;
+        let cp = custom.as_ptr().cast::<sift_abi::PgNode>();
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
         let (cp_st, cp_tot) = crate::plan::ir::emit_cost::plan_scan_cost_impl(ap, groups)?;
-        set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
+        sift_pg_base::pg::planner::set_costs(custom.path(), cp_st, cp_tot);
         let scan = super::node_ptr(ap.inputs().price);
         ap.spec.prune_share_ppm =
             if !scan.is_null() { single_prune_share_ppm(f64::from_bits(nodes::range_prune(scan)[0])) } else { 0 };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
-        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(PgRef::from_raw(out_rel.cast()), cp_tot)? || arms_noted {
+        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(PgRef::from_raw(out_rel.cast()), cp_tot)?
+            || arms_noted
+        {
             agg_rows = pg_try_call(|| {
                 sift_agg_price_preagg(
                     root.cast(),
@@ -312,7 +315,7 @@ pub fn add_join_path_impl(
                 has_parent_root: !read::planner_parent(root).is_null(),
             });
         ap.spec.groups_est = groups_est;
-        set::path_cost(cp, fin_st.to_bits(), fin_tot.to_bits());
+        sift_pg_base::pg::planner::set_costs(custom.path(), fin_st, fin_tot);
         let serial_total = sift_agg_forced(fin_tot);
         let open_c = crate::plan::pb::cost_scan::open_cost_rs(
             root.cast(),
@@ -369,8 +372,7 @@ pub fn add_join_path_impl(
                     child_paths.cast(),
                 )
             })?;
-        let old_pa = (nodes::path(cp.cast())[0] >> 16) & 1;
-        set::parallelism(cp, old_pa | (u64::from(psafe) << 1), 0);
+        set::parallelism(custom.path(), custom.path().parallel_aware(), psafe, 0);
         ap.spec.date_range_raises = false;
         ap.spec.fuse_paths_flags = 0;
         if let Some(planner) = ap.inputs().planner
@@ -398,7 +400,7 @@ pub fn add_join_path_impl(
         ap.spec.derived_list_veto = ptr::null_mut();
         ap.spec.derived_quals_implied = false;
         ap.spec.prune_share_ppm = 0;
-        let cp_tot_fin = f64::from_bits(read::path_total(cp));
+        let cp_tot_fin = custom.path().total_cost();
         if arms_noted {
             let norm_c = crate::plan::pb::rules::normal_cost_rs(out_rel.cast(), -1.0);
             let detail = if spill > 0.0 {
@@ -637,7 +639,10 @@ pub fn upper_paths_impl(
             group_exprs = lappend(group_exprs.cast(), adj)?.cast();
         }
         let ps = read::relopt_scheme(input_rel);
-        let inh = !ps.is_null() && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
+        let inh = !ps.is_null()
+            && ((nodes::rte(unsafe { PgRef::from_raw(catalog::planner_rte(ir0[0] & 0xFFFF, root)?.cast()) })[0] >> 16)
+                & 1)
+                != 0;
         let ge_list = unsafe { PgListRef::from_raw(group_exprs.cast()) };
         if inh {
             partition_paths_impl(
@@ -688,7 +693,9 @@ pub(crate) fn subquery_scope_upper_paths(
                     let Ok(brel) = catalog::base_rel(root, rti) else { continue };
                     if !brel.is_null()
                         && (!read::relopt_subroot(brel).is_null()
-                            || (nodes::rte(catalog::planner_rte(rti, root)?)[0] & 0xF) == 2)
+                            || (nodes::rte(unsafe { PgRef::from_raw(catalog::planner_rte(rti, root)?.cast()) })[0]
+                                & 0xF)
+                                == 2)
                     {
                         ok = true;
                         break;

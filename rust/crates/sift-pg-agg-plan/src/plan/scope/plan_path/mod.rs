@@ -709,8 +709,8 @@ pub fn plan_topk_emit<'p>(
         )?;
         (private, sift_pg_base::pg::borrow::PgListRef::from_raw(sort_pks.cast()))
     };
-    let inputs = list(plan.memory(), &[Some(join.node())])?;
-    let cp = crate::plan::rewrites::path_build::make_path_impl(
+    let inputs = PgListBuf::<PgRef<'_, sys::Path>>::list_in(plan.memory(), &[Some(join)])?;
+    let custom = crate::plan::rewrites::path_build::make_path_impl(
         Some(out),
         cat::scope_methods(),
         st,
@@ -720,11 +720,12 @@ pub fn plan_topk_emit<'p>(
         private,
         inputs,
     )?;
+    let cp = custom.as_ptr().cast();
     if !target.is_null() {
         crate::plan::host::client::fd_set_ptr(cp, crate::plan::host::fields::FD_PATH_PATHTARGET, target);
     }
     crate::plan::host::scope::summary::force_price(cp)?;
-    let cp_tot = unsafe { sift_pg_base::pg::planner::live::<sys::Path, _>(cp)? }.total_cost();
+    let cp_tot = custom.path().total_cost();
     if pl.spec.summary_oid != 0 {
         let scope_am = tail::catalog_state()?.0;
         let _ =

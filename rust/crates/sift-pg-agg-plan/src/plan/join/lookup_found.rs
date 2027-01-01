@@ -478,7 +478,11 @@ pub fn sift_agg_found_planned(
     let heap_oid = join_host::structs::tail::relation_info(index)?[2];
     let heap = join_host::open_table(heap_oid)?;
     let child_relid = r0[0] >> 32;
-    let parent_oid = join_host::complex::tail::planner_rte_info(root.as_ptr().cast(), child_relid)?.1;
+    let parent_oid = join_host::complex::tail::planner_entry(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.as_ptr().cast()) },
+        child_relid,
+    )
+    .map_or(0, |r| u64::from(r.relid()));
     let conn = join_host::complex::tail::dimension_cache_open(
         ops.as_ptr().cast(),
         heap,

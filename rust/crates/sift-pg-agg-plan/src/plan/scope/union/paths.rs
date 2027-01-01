@@ -304,7 +304,7 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
     if member.is_some() {
         private.push(member)?;
     }
-    let inputs = PgListBuf::<PgRef<'_, Node>>::list_in(plan.memory(), &[Some(input.node())])?;
+    let inputs = PgListBuf::<PgRef<'_, sift_pg_sys::pg::Path>>::list_in(plan.memory(), &[Some(input)])?;
     let path = crate::plan::rewrites::path_build::make_path_impl(
         Some(join.rel),
         unsafe { plan.given(PATH.as_ptr().cast()) },
@@ -315,7 +315,7 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
         private.into_list(),
         inputs,
     )?;
-    cat::add_path(join.rel.as_ptr().cast(), path)
+    cat::add_path(join.rel.as_ptr().cast(), path.as_ptr().cast())
 }
 
 /// # Safety

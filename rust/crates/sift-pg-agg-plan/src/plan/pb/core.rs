@@ -288,16 +288,14 @@ pub fn plan_fact_ok_rs(
     if ca != 0 {
         return Ok(false);
     }
-    let rta = query::planner_rt(root, relid);
-    let rte = rta;
-    let rti = query::rte_info(rte.cast());
+    let rti = query::rte_info(query::planner_rt(root, relid).cast());
     let inh = (rti.flags & (1 << 0)) != 0;
     let tablesample = rti.sample;
     if inh || !tablesample.is_null() {
         return Ok(false);
     }
-    let cb = backend::sift_range::stored_source(root, rel, rte.cast())?;
-    Ok(cb != 0)
+    Ok(crate::plan::host::inlines::stored_relation(rti.kind, rti.relkind)
+        && crate::ile::keys_src::rel_has_source_impl(root, rel)?)
 }
 pub fn plan_base_relids_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -343,9 +341,7 @@ pub fn plan_shape_rs(
     if !lateral_relids.is_null() || ori.target.is_null() {
         return Ok(false);
     }
-    let rta = query::planner_rt(root, relid);
-    let rte = rta;
-    let rti = query::rte_info(rte.cast());
+    let rti = query::rte_info(query::planner_rt(root, relid).cast());
     let rtekind = rti.kind;
     let relkind = rti.relkind;
     let inh = (rti.flags & (1 << 0)) != 0;
@@ -353,10 +349,8 @@ pub fn plan_shape_rs(
     if rtekind != RTE_RELATION || !tablesample.is_null() {
         return Ok(false);
     }
-    let ca = backend::sift_range::relation_flags(root, input_rel, rte.cast())?;
-    let sec_ok = (ca & 1) != 0;
-    let rte_stored = (ca & 2) != 0;
-    if !sec_ok {
+    let rte_stored = crate::plan::host::inlines::stored_relation(rtekind, relkind);
+    if !crate::ile::safety::rel_security_ok_impl(root, input_rel)? {
         return Ok(false);
     }
     Ok((rte_stored && !inh) || (relkind == RELKIND_PARTITIONED_TABLE && inh && !part_scheme.is_null()))

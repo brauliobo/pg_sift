@@ -25,10 +25,9 @@ use sift_plan_ir::pg_ast::{
     PG_NODE_SAOP, PG_NODE_SETOP, PG_NODE_SUBLINK, PG_NODE_TARGET_ENTRY, PG_NODE_VAR, PG_Q_HAS_AGGS, PG_Q_HAS_CTES,
     PG_Q_HAS_DISTINCT, PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT,
     PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
-    PG_Q_HAS_SORT, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE,
-    PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER, PG_RTE_RELATION, PG_RTE_SEC_BARRIER,
-    PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PG_RTE_VALUES, PgAstRead, PgCteInfo,
-    PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo,
+    PG_Q_HAS_SORT, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_FOREIGN_TABLE,
+    PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF,
+    PG_RTE_TABLESAMPLE, PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo,
 };
 pub fn cstr_str(p: u64) -> String {
     if p == 0 {
@@ -152,60 +151,34 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn rte_info(&self, r: PgPtr) -> PgRteInfo {
-        let u = (r.node()).cast::<c_void>();
-        if u.is_null() {
+        let Some(entry) =
+            (unsafe { sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::RangeTblEntry>::from_raw(r.cast()) })
+        else {
             return PgRteInfo::default();
-        }
-        let r0 = nodes::rte(u.cast());
-        let r1 = nodes::rte_source(u.cast());
-        let r2 = nodes::rte_join(u.cast());
-        let rk = (r0[0] & 0xFF) as u8;
-        let kind = match rk {
-            1 => PG_RTE_RELATION,
-            2 => PG_RTE_SUBQUERY,
-            3 => PG_RTE_JOIN,
-            4 => PG_RTE_FUNCTION,
-            5 => PG_RTE_VALUES,
-            6 => PG_RTE_CTE,
-            7 => PG_RTE_GROUP,
-            _ => PG_RTE_OTHER,
         };
-        let bit = |b: u32| ((r0[0] >> b) & 1) != 0;
-        let relkind = ((r0[0] >> 8) & 0xFF) as u8;
-        let mut flags = 0u32;
-        if bit(17) {
-            flags |= PG_RTE_LATERAL;
-        }
-        if bit(19) {
-            flags |= PG_RTE_SELF_REF;
-        }
-        if bit(21) {
-            flags |= PG_RTE_SEC_QUALS;
-        }
-        if bit(20) {
-            flags |= PG_RTE_TABLESAMPLE;
-        }
-        if bit(18) {
-            flags |= PG_RTE_SEC_BARRIER;
-        }
-        if relkind == b'f' {
-            flags |= PG_RTE_FOREIGN_TABLE;
-        }
+        let kind = pg_ast::enc_rte_kind_u8(u64::from(entry.rtekind().0));
+        let flags = u32::from(entry.lateral()) * PG_RTE_LATERAL
+            | u32::from(entry.self_reference()) * PG_RTE_SELF_REF
+            | u32::from(!entry.security_quals().is_empty()) * PG_RTE_SEC_QUALS
+            | u32::from(entry.tablesample().is_some()) * PG_RTE_TABLESAMPLE
+            | u32::from(entry.security_barrier()) * PG_RTE_SEC_BARRIER
+            | u32::from(entry.relkind() as u8 == b'f') * PG_RTE_FOREIGN_TABLE;
+        let aux = match kind {
+            PG_RTE_JOIN => entry.joinaliasvars(),
+            PG_RTE_FUNCTION => entry.functions(),
+            _ => entry.values_lists(),
+        };
         PgRteInfo {
             kind,
-            jtype: r2[3] as u8,
+            jtype: nodes::pl_jc(u64::from(entry.jointype().0)) as u8,
             flags,
-            relid: r0[1] as u32,
-            ctelevelsup: r0[2] as u32,
-            subquery: pg_ptr(r1[0]),
-            aux: pg_ptr(if rk == 3 {
-                r2[0]
-            } else if rk == 4 {
-                r2[1]
-            } else {
-                r1[3]
-            }),
-            ctename: crate::plan::cte::leaf::small_cstr_u64(r1[1]),
+            relid: entry.relid(),
+            ctelevelsup: entry.ctelevelsup(),
+            subquery: entry.subquery().map_or(PgPtr::default(), |q| PgPtr::new(q.as_ptr())),
+            aux: PgPtr::new(aux.as_ptr()),
+            ctename: crate::plan::cte::leaf::small_cstr_u64(
+                entry.ctename().map_or(0, |name| crate::pg::p2u(name.as_ptr())),
+            ),
         }
     }
     fn join_info(&self, n: PgPtr) -> PgJoinInfo {

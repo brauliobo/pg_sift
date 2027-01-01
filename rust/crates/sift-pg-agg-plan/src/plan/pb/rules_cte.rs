@@ -14,8 +14,8 @@ use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 use crate::plan::cte::leaf::{PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR};
 use crate::plan::host::client::read;
 use crate::plan::host::client::{list_oids, list_ptrs};
+use crate::plan::host::pg;
 use crate::plan::host::rewrite::throwing;
-use crate::plan::host::{inspect, pg};
 use crate::plan::tail::order_push;
 use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 use core::ffi::c_char;
@@ -67,16 +67,11 @@ fn query_features(node: *mut sift_abi::PgNode, tag: u64, st: &mut QueryFeatState
                 st.extra |= QFEAT_EX_HAVING_AGGS;
             }
         }
-        let (rtable, mut nreal) = (qi.rtable, 0);
-        for r in list_ptrs(rtable.cast()) {
-            if inspect::group_entry(r) != 0 {
-                continue;
-            }
-            nreal += 1;
-            if nreal >= 2 {
-                st.extra |= QFEAT_EX_MULTI_REL;
-                break;
-            }
+        let table =
+            unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::RangeTblEntry>::from_raw(qi.rtable.cast()) };
+        let group = sift_pg_sys::pg_layout().sift_rte_group;
+        if table.iter().filter(|entry| entry.is_none_or(|r| r.rtekind().0 as i32 != group)).nth(1).is_some() {
+            st.extra |= QFEAT_EX_MULTI_REL;
         }
         return Ok(WalkCtrl::Recurse);
     }

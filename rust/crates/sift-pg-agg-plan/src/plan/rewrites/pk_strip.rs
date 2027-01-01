@@ -10,6 +10,7 @@ use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
@@ -19,7 +20,7 @@ use crate::plan::abi::rewrite::{
     QTW_DONT_COPY_QUERY, QTW_IGNORE_JOINALIASES, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
 };
-use crate::plan::bridge::ast_helpers::group_exprs_ptr;
+use crate::plan::bridge::ast_helpers::group_entry;
 use crate::plan::bridge::pg::{
     bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_type_mod_coll, lappend, list_first, list_len, list_nth,
     make_ands_explicit, make_ands_implicit, make_null_const, make_null_test, query_kids, query_replace_kids, rt_fetch,
@@ -352,10 +353,9 @@ fn pk_ext_dispatch(
                 let scope = QueryLevel::new(PgListRef::from_raw(read::query_rtable(a_p).cast()), None);
                 let mut attno = 0i16;
                 let mut ok = true;
-                let gep = sift_pg_base::pg::borrow::PgRef::from_raw(a_p.cast())
-                    .map_or(core::ptr::null_mut(), group_exprs_ptr);
-                let ge = if !gep.is_null() { (*gep).cast::<sift_abi::PgNode>() } else { ptr::null_mut() };
-                if !ge.is_null() && col_use_walk(PgRef::from_raw(ge.cast()), &scope, b as u32, &mut attno, &mut ok)? {
+                if let Some((_, _, Some(ge))) = group_entry(PgRef::from_raw(a_p.cast()))
+                    && col_use_walk(Some(ge), &scope, b as u32, &mut attno, &mut ok)?
+                {
                     ok = false;
                 } else {
                     for k in query_kids(a_p, false, QTW_IGNORE_JOINALIASES)? {
@@ -368,7 +368,7 @@ fn pk_ext_dispatch(
                 out[1] = u64::from(attno as u16);
             }
             401 => {
-                let r0 = nodes::rte(a_p);
+                let r0 = nodes::rte(PgRef::from_raw(a_p.cast()));
                 let ts_null = ((r0[0] >> 20) & 1) == 0;
                 let rk = ((r0[0] >> 8) & 0xFF) as u8;
                 let inh = ((r0[0] >> 16) & 1) != 0;
@@ -479,26 +479,20 @@ fn pk_ext_dispatch(
                                 PgRef::from_raw(av.cast()),
                                 &mut depth,
                             )?;
-                            set::join_alias_vars(rte, njv, u64::MAX);
+                            set::join_alias_vars(
+                                live(rte)?,
+                                PgListRef::from_raw(crate::pg::node_ptr(njv).cast()),
+                                None,
+                            );
                         }
                     }
                 }
-                let gep = sift_pg_base::pg::borrow::PgRef::from_raw(a_p.cast())
-                    .map_or(core::ptr::null_mut(), group_exprs_ptr);
-                if !gep.is_null() {
-                    let ge = (*gep).cast::<sift_abi::PgNode>();
-                    if !ge.is_null() {
-                        let nge = crate::pg::node_ptr(replace_var_mut(
-                            PgRef::from_raw(ge.cast()),
-                            PgRef::from_raw(a_p.cast()),
-                            e_rti,
-                            cjrti,
-                            e_att,
-                            PgRef::from_raw(av.cast()),
-                            &mut depth,
-                        )?);
-                        *gep = nge.cast();
-                    }
+                let query = PgRef::from_raw(a_p.cast());
+                if let Some((_, entry, Some(ge))) = group_entry(query) {
+                    set::group_exprs(
+                        entry,
+                        replace_var_mut(Some(ge), query, e_rti, cjrti, e_att, PgRef::from_raw(av.cast()), &mut depth)?,
+                    );
                 }
                 if c != 0 {
                     let nt = make_null_test(copy_object(av)?, true, -1)?;

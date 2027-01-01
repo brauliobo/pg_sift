@@ -289,19 +289,9 @@ pg_direct!(pub(crate) join_rel(root: Ptr, relids: Ptr) -> Ptr => externs::find_j
 pg_call!(upper_rel, sift_ap_upper_rel, (root:Ptr, kind:u64, relids:Ptr), Ptr);
 #[inline]
 pub(crate) fn planner_rte(root: *mut c_void, index: u64) -> Result<*mut c_void, SiftError> {
-    use crate::plan::host::client::{fd_ptr, list_node, read};
-    use crate::plan::host::fields::FD_PLANNERINFO_SIMPLE_RTE_ARRAY;
-    if root.is_null() || index == 0 {
-        return Ok(core::ptr::null_mut());
-    }
-    let rtes = fd_ptr(root.cast_const().cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
-    if !rtes.is_null() {
-        // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
-        let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) }.max(0) as u64;
-        return Ok(if index < sz { unsafe { *rtes.add(index as usize) } } else { core::ptr::null_mut() });
-    }
-    let rtable = read::query_rtable(read::planner_parse(root));
-    Ok(list_node(rtable, (index as i64) - 1).cast())
+    let planner = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) };
+    Ok(crate::plan::host::join::complex::tail::planner_entry(planner, index)
+        .map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()))
 }
 pg_call!(placeholder_eval, sift_ap_placeholder_eval, (root:Ptr, var:Ptr), Ptr);
 pg_call!(pathkeys_contained, sift_ap_pathkeys_contained, (keys:Ptr, other:Ptr), u64);
@@ -315,15 +305,9 @@ pg_call!(assign_group_ref, sift_ap_assign_group_ref, (entry:Ptr, targets:Ptr), u
 pg_call!(target_member, sift_ap_target_member, (expr:Ptr, targets:Ptr), Ptr);
 #[inline]
 pub(crate) fn nonjunk_count(targets: Ptr) -> Result<u64, SiftError> {
-    let mut n = 0u64;
-    // SAFETY: `targets` is NIL or a live PG `List` of `TargetEntry`.
-    for tle in unsafe { ast::list_iter_ptr::<sys::TargetEntry>(targets.cast()) } {
-        // SAFETY: every element of `targets` is a live `TargetEntry`.
-        if !tle.is_null() && !unsafe { sys::pg_tle_resjunk(tle) } {
-            n += 1;
-        }
-    }
-    Ok(n)
+    // SAFETY: targets is NIL or a live list of target entries.
+    let entries = unsafe { sift_pg_base::pg::borrow::PgListRef::<sys::TargetEntry>::from_raw(targets.cast()) };
+    Ok(entries.iter().flatten().filter(|e| !e.resjunk()).count() as u64)
 }
 pg_call!(group_sets, sift_ap_group_sets, (sets:Ptr, distinct:u64, limit:i64), Ptr);
 pg_call!(group_clause, sift_ap_group_clause, (refno:u64, clauses:Ptr), Ptr);

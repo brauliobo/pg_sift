@@ -335,9 +335,8 @@ fn rows_rel_path(
     k: u32,
     from_store: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let root = planner.as_ptr();
     let Some(query) = planner.parse() else { return Ok(ptr::null_mut()) };
-    let relid = nodes::rte(catalog::planner_rte(u64::from(base.relid() & 0xffff), root.cast())?)[1] as u32;
+    let relid = planner.rte(base.relid() & 0xffff).map_or(0, |entry| entry.relid());
     let rows = base.rows();
     let limit = f64::from(k) - offset_rows(query);
     let topk_lim = snapshot::expression_limits().topk_k as u32;
@@ -385,9 +384,10 @@ fn rows_rel_path(
     }
     Ok(best.cast())
 }
-fn rebind_path_parent(mut path: PgRef<'_, sys::Node>, rel: PgRef<'_, sys::RelOptInfo>) {
+fn rebind_path_parent(mut base: PgRef<'_, sys::Path>, rel: PgRef<'_, sys::RelOptInfo>) {
     loop {
-        set::path_parent(path.as_ptr().cast(), rel.as_ptr().cast(), 0);
+        set::path_parent(base, Some(rel), None);
+        let path = base.node();
         let child = if let Some(p) = path.cast::<sys::ProjectionPath>() {
             p.subpath()
         } else if let Some(p) = path.cast::<sys::IncrementalSortPath>() {
@@ -396,7 +396,7 @@ fn rebind_path_parent(mut path: PgRef<'_, sys::Node>, rel: PgRef<'_, sys::RelOpt
             path.cast::<sys::SortPath>().and_then(|s| s.subpath())
         };
         let Some(child) = child else { break };
-        path = child.node();
+        base = child;
     }
 }
 pub fn add_rows_paths_impl(

@@ -1,24 +1,12 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{fd_set, fd_set_ptr};
-use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use core::ptr;
 use sift_host::SiftError;
 pub fn set_distinct_tag(p: *mut sift_abi::PgNode) {
     let t = sift_pg_sys::pg_layout().t_distinctexpr as u32;
     unsafe { ptr::write_unaligned(p.cast::<u32>(), t) };
-}
-pub fn set_custom_path_init(
-    p: *mut sift_abi::PgNode,
-    methods: *mut sift_abi::PgNode,
-    custom_paths: *mut sift_abi::PgNode,
-) {
-    let t = sift_pg_sys::pg_layout().t_customscan as u32;
-    fd_set(p, FD_PATH_PATHTYPE, u64::from(t));
-    fd_set_ptr(p, FD_CUSTOMPATH_METHODS, methods);
-    fd_set_ptr(p, FD_CUSTOMPATH_CUSTOM_PATHS, custom_paths);
 }
 #[inline]
 pub(crate) fn is_const_list(n: *mut sift_abi::PgNode) -> bool {

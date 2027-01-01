@@ -225,10 +225,12 @@ pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> 
         let dr_id = (dr0 >> 32) as u32;
         let is_plain_rel = ((dr0 >> 8) & 0xff) == 0 && dr_id != 0;
         let key_relid = if is_plain_rel {
-            let rte0 = join_host::complex::tail::planner_rte_info(root, u64::from(dr_id))?;
-            let inh = ((rte0.0 >> 8) & 1) != 0;
-            let rk = ((rte0.0 >> 16) & 0xff) as u8;
-            let inh_parent = inh && rk == b'r' && join_host::complex::transaction_info(rte0.1)?.0 != 0;
+            let entry = join_host::complex::tail::planner_entry(root_r.cast(), u64::from(dr_id));
+            let inh = entry.is_some_and(|r| r.inh());
+            let rk = entry.map_or(0, |r| r.relkind() as u8);
+            let inh_parent = inh
+                && rk == b'r'
+                && join_host::complex::transaction_info(entry.map_or(0, |r| u64::from(r.relid())))?.0 != 0;
             if !inh_parent { dr_id } else { 0 }
         } else {
             0

@@ -1,5 +1,6 @@
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::expr::jsonb_check;
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
@@ -157,9 +158,9 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
         let mut out = [0u64; 4];
         match op {
             240 => {
-                let mp = join_host::structs::tail::memo_path(a.cast())?;
-                out[0] = mp[0];
-                out[1] = mp[2];
+                let memo = sift_pg_base::pg::planner::live::<sys::MemoizePath, _>(a)?;
+                out[0] = u64_p(memo.param_exprs().as_ptr());
+                out[1] = memo.subpath().and_then(|p| p.parent()).map_or(0, |r| u64_p(r.relids().as_ptr()));
             }
             241 => {
                 let (r0, r2) = (join_host::structs::relation(a.cast())?, join_host::structs::relation_paths(a.cast())?);
@@ -217,7 +218,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 let qpk = join_host::structs::planner_params(a.cast())?[0];
                 if c == 0 {
                     let spk = p_u64::<u8>(join_host::structs::tail::path_keys(p_u64(b))?[3]);
-                    let ec = if let Some(pk) = super::super::list_iter::<c_void>(spk.cast()).next() {
+                    let ec = if let Some(pk) = client::list_ptrs(spk.cast()).next() {
                         join_host::pathkey_pk_eclass(pk.cast())?
                     } else {
                         ptr::null_mut::<c_void>().cast()
@@ -321,8 +322,12 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 let sh = &*pc_u64::<CSiftAggJoinShape>(b);
                 let erelid = join_host::structs::relation(sh.elem.cast())?[0] >> 32;
                 let frelid = join_host::structs::relation(sh.fact.cast())?[0] >> 32;
-                let fns = p_u64::<u8>(join_host::complex::tail::rte_children(a.cast(), erelid)?.2);
-                for rtf in super::super::list_iter::<c_void>(fns.cast()) {
+                let fns = join_host::complex::tail::planner_entry(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
+                    erelid,
+                )
+                .map_or(core::ptr::null_mut(), |r| r.functions().as_ptr().cast::<u8>());
+                for rtf in client::list_ptrs(fns.cast()) {
                     let expr = join_host::rangetblfunction_funcexpr(rtf.cast())?;
                     let is_fe = pg_node_tag(expr)? == 5;
                     let (kind, arg0) = if is_fe {
@@ -364,7 +369,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                             )?[0],
                         ))? > 0;
                     let (mut nontest, mut tests, mut guarded) = (false, false, false);
-                    for ri in super::super::list_iter::<c_void>(fbri.cast()) {
+                    for ri in client::list_ptrs(fbri.cast()) {
                         let r0 = join_host::structs::restriction(ri.cast(), 0)?;
                         guarded |=
                             u64_p(crate::plan::qual::filter::guarded_qual_impl(p_u64(p0[0]), fact.cast(), ri.cast())?)

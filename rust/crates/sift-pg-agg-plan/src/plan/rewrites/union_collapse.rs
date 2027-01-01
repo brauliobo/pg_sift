@@ -119,7 +119,9 @@ impl UnionCollapseHost for PlIrHost {
         let mut arms = Vec::new();
         for r in list_to_vec(refs.cast())? {
             let rti = read::range_index(crate::pg::node_ptr(r)) as u32;
-            let sub = crate::pg::node_ptr(nodes::rte_source(rt_fetch(rti, rtable.cast())?.cast())[0]);
+            let sub = crate::pg::node_ptr(
+                nodes::rte_source(unsafe { PgRef::from_raw(rt_fetch(rti, rtable.cast())?.cast()) })[0],
+            );
             if read::query_jointree(sub).is_null()
                 || !query_is_simple_arm_impl(sub.cast(), false, true)
                 || has_outer_vars_impl(sub.cast(), 0)?
@@ -193,7 +195,7 @@ impl UnionCollapseHost for PlIrHost {
                     key_ok = pg_equal((key.key_var.node()).cast(), left.cast())?;
                 } else {
                     let rte = rt_fetch(v0[0] as u32, read::query_rtable(arm_q.node()).cast())?.cast::<c_void>();
-                    let r0 = nodes::rte(rte.cast());
+                    let r0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) });
                     let vcoll = v0[3] as u32;
                     if (r0[0] & 0xFF) == 1 && keys_src::rel_scannable_impl(r0[1] as u32)? && coll_det(vcoll)? {
                         let vt = (v0[2] >> 32) as u32;
@@ -342,7 +344,7 @@ impl UnionCollapseHost for PlIrHost {
     }
     fn fact_rel_info(&mut self, arm: PgPtr, fact_rti: u32) -> Result<(u32, bool), SiftError> {
         let rte = rt_fetch(fact_rti, read::query_rtable(arm.node()).cast())?.cast::<c_void>();
-        let r0 = nodes::rte(rte.cast());
+        let r0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) });
         let relid = r0[1] as u32;
         let rk = ((r0[0] >> 8) & 0xFF) as u8;
         let inh = ((r0[0] >> 16) & 1) != 0;
@@ -580,7 +582,8 @@ fn check_unsafe_union_scan(
             && scanrelid > 0
             && list_member_oid(
                 relations.as_ptr().cast(),
-                nodes::rte(rt_fetch(scanrelid, rtable.as_ptr().cast())?.cast())[1] as u32,
+                crate::plan::host::join::complex::tail::table_entry(rtable, u64::from(scanrelid))
+                    .map_or(0, |r| r.relid()),
             )?;
         let p0 = nodes::plan(p.cast());
         let has_ext = !bms_is_empty(p0[3]);

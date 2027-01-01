@@ -7,54 +7,63 @@ use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::{GetMemoryChunkSpace, ReleaseBuffer, get_hash_memory_limit};
 
+use crate::plan::node::direct;
+
+enum ColumnDatum<'a> {
+    Null(bool),
+    Tagged,
+    Text(&'a [u8]),
+    Binary(&'a [u8]),
+    Float(f64),
+    Integer(i64),
+}
+
 fn handle_col_view_datum(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
-    let cv = unsafe { &*a.input.cast::<ColView>() };
-    let r = a.flags as usize;
+    let row = a.flags as usize;
     let ty = a.count as u32;
-    let isn = !cv.isnull.is_null() && unsafe { *cv.isnull.add(r) };
-    let tg = if !cv.tag.is_null() { unsafe { *cv.tag.add(r) } } else { 0 };
-    if isn {
-        *a = crate::plan::host::operations::ApStarExec::default().with_u(&[u64::from(tg == 0), 1]);
-    } else if tg != 0 {
-        a.action = 0;
-    } else {
-        let d = match ty {
-            25 | 1043 => {
-                (unsafe {
-                    pg_try_call(|| {
-                        (cstring_to_text_with_len((*cv.s.add(r)).cast(), (u64::from(*cv.slen.add(r))) as i32))
-                            .cast::<sift_abi::PgNode>()
-                    })
-                }?) as usize as u64
+    // SAFETY: this operation supplies a live ColView and an in-range row. Only the
+    // column selected by the type is populated for non-null, untagged values.
+    let value = unsafe {
+        let view = &*a.input.cast::<ColView>();
+        let tagged = !view.tag.is_null() && *view.tag.add(row) != 0;
+        if !view.isnull.is_null() && *view.isnull.add(row) {
+            ColumnDatum::Null(!tagged)
+        } else if tagged {
+            ColumnDatum::Tagged
+        } else {
+            match ty {
+                25 | 1043 | 2950 | 1009 | 1007 | 1016 => {
+                    let len = if ty == 2950 { 16 } else { *view.slen.add(row) as usize };
+                    let bytes = sift_pg_base::guard::opt_slice((*view.s.add(row)).cast(), len);
+                    if matches!(ty, 25 | 1043) { ColumnDatum::Text(bytes) } else { ColumnDatum::Binary(bytes) }
+                }
+                700 | 701 => ColumnDatum::Float(*view.f.add(row)),
+                _ => ColumnDatum::Integer(*view.i.add(row)),
             }
-            1700 => {
-                let iv = unsafe { *cv.i.add(r) };
-                unsafe {
-                    pg_try_call(|| {
-                        (sift_agg_scaled_numeric(
-                            sift_abi::ffi::CSiftI128 { lo: iv as u64, hi: if iv < 0 { -1 } else { 0 } },
-                            a.index as i32,
-                        )) as u64
-                    })
-                }?
-            }
-            700 => sift_pg_base::pg::float4::datum(unsafe { *cv.f.add(r) }) as u64,
-            701 => unsafe { *cv.f.add(r) }.to_bits(),
-            2950 => {
-                let b = pg::alloc(16)?;
-                unsafe { sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), 16) };
-                (b) as usize as u64
-            }
-            1009 | 1007 | 1016 => {
-                let ln = unsafe { *cv.slen.add(r) } as usize;
-                let b = pg::alloc(ln as u64)?;
-                unsafe { sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), ln) };
-                (b) as usize as u64
-            }
-            _ => unsafe { pg_try_call(|| group_int_datum(ty, *cv.i.add(r))) }?,
-        };
-        *a = crate::plan::host::operations::ApStarExec::default().with_u(&[1, 0, d]);
-    }
+        }
+    };
+    let datum = match value {
+        ColumnDatum::Null(accepted) => {
+            *a = crate::plan::host::operations::ApStarExec::default().with_u(&[u64::from(accepted), 1]);
+            return Ok(true);
+        }
+        ColumnDatum::Tagged => {
+            a.action = 0;
+            return Ok(true);
+        }
+        ColumnDatum::Text(bytes) => direct::cstring_to_text(bytes)? as u64,
+        ColumnDatum::Binary(bytes) => {
+            let copy = pg::alloc(bytes.len() as u64)?;
+            // SAFETY: a fresh allocation of precisely the source length.
+            unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy.cast::<u8>(), bytes.len()) };
+            crate::pg::p2u(copy)
+        }
+        ColumnDatum::Float(value) if ty == 700 => sift_pg_base::pg::float4::datum(value) as u64,
+        ColumnDatum::Float(value) => value.to_bits(),
+        ColumnDatum::Integer(value) if ty == 1700 => direct::scaled_numeric(value as u64, value >> 63, a.index as i32)?,
+        ColumnDatum::Integer(value) => unsafe { pg_try_call(|| group_int_datum(ty, value)) }?,
+    };
+    *a = crate::plan::host::operations::ApStarExec::default().with_u(&[1, 0, datum]);
     Ok(true)
 }
 

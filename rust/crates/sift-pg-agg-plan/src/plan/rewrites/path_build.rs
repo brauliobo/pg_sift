@@ -39,30 +39,24 @@ use crate::plan::host::rewrite as nodes;
 use crate::plan::join::search::exports::join_has_custom_path;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
-pub fn make_path_impl(
-    output_rel: Option<PgRef<'_, sys::RelOptInfo>>,
-    methods: Option<PgRef<'_, sys::CustomPathMethods>>,
+pub fn make_path_impl<'a>(
+    output_rel: Option<PgRef<'a, sys::RelOptInfo>>,
+    methods: Option<PgRef<'a, sys::CustomPathMethods>>,
     startup: f64,
     total: f64,
     rows: f64,
-    pathkeys: PgListRef<'_, sys::Node>,
-    custom_private: PgListRef<'_, sys::Node>,
-    custom_paths: PgListRef<'_, sys::Node>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let output_rel = super::node_ptr(output_rel);
-    let methods = super::node_ptr(methods);
-    let pathkeys = pathkeys.as_ptr().cast::<sift_abi::PgNode>();
-    let custom_private = custom_private.as_ptr().cast::<sift_abi::PgNode>();
-    let custom_paths = custom_paths.as_ptr().cast::<sift_abi::PgNode>();
-
-    let cp = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
-    let target = nodes::relation_target(output_rel)[0];
-    let clamped = catalog::clamp_rows(rows.to_bits())?;
-    set::custom_path(cp, methods, custom_paths);
-    set::path_parent(cp, output_rel, target);
-    set::path_keys(cp, pathkeys, clamped);
-    set::path_cost(cp, startup.to_bits(), total.to_bits());
-    set::custom_private(cp, custom_private);
+    pathkeys: PgListRef<'a, sys::Node>,
+    custom_private: PgListRef<'a, sys::Node>,
+    custom_paths: PgListRef<'a, sys::Path>,
+) -> Result<PgRef<'a, sys::CustomPath>, SiftError> {
+    let node = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
+    // SAFETY: make_or_copy allocates a CustomPath in the current planner context.
+    let cp = unsafe { sift_pg_base::pg::planner::live::<sys::CustomPath, _>(node)? };
+    let clamped = crate::plan::host::pg::clamp_rows(rows)?;
+    set::custom_path(cp, methods, custom_paths, custom_private);
+    set::path_parent(cp.path(), output_rel, output_rel.and_then(|r| r.reltarget()));
+    set::path_keys(node, pathkeys.as_ptr().cast(), clamped.to_bits());
+    sift_pg_base::pg::planner::set_costs(cp.path(), startup, total);
     Ok(cp)
 }
 
@@ -110,7 +104,15 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
             let target = crate::pg::node_ptr(in_u64[3]);
             let out_tgt = crate::pg::node_ptr(nodes::relation_target(b_p)[0]);
             if pp != 0 {
-                set::path_parent(fresh, b_p, crate::plan::host::client::fd_get(c_p, fields::FD_PATH_PATHTARGET));
+                // SAFETY: the grouping path and its input share the output relation's planner lifetime.
+                let (new, parent, source) = unsafe {
+                    (
+                        sift_pg_base::pg::planner::live(fresh)?,
+                        PgRef::from_raw(b_p.cast()),
+                        sift_pg_base::pg::planner::live::<sys::Path, _>(c_p)?,
+                    )
+                };
+                set::path_parent(new, parent, source.pathtarget());
                 out[0] = catalog::project_path(a_p, b, fresh, target)?;
             } else if target != out_tgt
                 && !pg_equal((read::target_exprs(target)).cast(), (read::target_exprs(out_tgt)).cast())?
@@ -440,7 +442,7 @@ pub unsafe extern "C" fn sift_agg_make_path(
                 PgListRef::from_raw(custom_private.cast()),
                 PgListRef::from_raw(custom_paths.cast()),
             ))
-            .map(|p| p.cast())
+            .map(|p| p.as_ptr().cast())
         })
     }
 }
@@ -459,8 +461,8 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         let p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
-        if !p.is_null() {
-            set::parallelism(p.cast(), 3, i64::from(nworkers) as u64);
+        if let Some(path) = PgRef::from_raw(p.cast()) {
+            set::parallelism(path, true, true, nworkers);
         }
         p
     }

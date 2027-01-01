@@ -423,10 +423,11 @@ pub fn sift_agg_join_rels_of(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNod
     let src = if matches!(rk, 2 | 3 | 5) { top } else { rids };
     src
 }
-pub fn sift_agg_rte_stored(rte: *const sift_abi::PgNode) -> bool {
-    let rk = fd_get(rte, FD_RANGETBLENTRY_RTEKIND);
-    let rkd = fd_get(rte, FD_RANGETBLENTRY_RELKIND);
-    rk == 0 && (rkd as u8 == b'r' || rkd as u8 == b'm')
+pub(crate) fn stored_relation(kind: u64, relkind: u64) -> bool {
+    kind == 0 && matches!(relkind as u8, b'r' | b'm')
+}
+pub(crate) fn sift_agg_rte_stored(entry: crate::plan::host::join::complex::tail::Entry<'_>) -> bool {
+    entry.is_some_and(|r| stored_relation(u64::from(r.rtekind().0), r.relkind() as u64))
 }
 pub fn sift_base_type(typid: u64) -> Result<u64, SiftError> {
     if typid < 10_000 { Ok(typid) } else { pg::type_base(typid as u32) }

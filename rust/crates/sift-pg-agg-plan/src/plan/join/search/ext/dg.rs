@@ -1,4 +1,5 @@
 use crate::plan::abi::join::CSiftAggJoinDim;
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
@@ -147,7 +148,11 @@ pub(crate) fn handle_dg_ext(
                 } else if c == 1 {
                     out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 1, &[])?[0];
                 } else if c == 2 {
-                    out[0] = join_host::complex::tail::target_sort_cost(p_u64(a), p_u64(b))?;
+                    out[0] = join_host::complex::tail::target_sort_cost(
+                        sift_pg_base::pg::planner::live(p_u64::<u8>(a))?,
+                        sift_pg_base::pg::planner::live(p_u64::<u8>(b))?,
+                    )?
+                    .to_bits();
                 } else if c == 3 {
                     let sc = f64::from_bits(in_u64[0]);
                     let ptot = f64::from_bits(join_host::structs::tail::path_costs(p_u64(a))?[2]);
@@ -178,20 +183,25 @@ pub(crate) fn handle_dg_ext(
                     if rel.is_null() || join_host::structs::relation(rel)?[2] != 0 {
                         return Ok(out);
                     }
-                    let rte0 = join_host::complex::tail::planner_rte_info(p_u64(a), u64::from(rti))?;
-                    let rte1 = join_host::complex::tail::rte_children(p_u64(a), u64::from(rti))?;
-                    let rk = (rte0.0 & 0xff) as u32;
+                    let entry = join_host::complex::tail::planner_entry(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(p_u64::<u8>(a).cast()),
+                        u64::from(rti),
+                    );
+                    let rk = entry.map_or(0, |r| r.rtekind().0);
                     if rk == 5 {
                         out[0] = 1;
-                        out[1] = rte1.1;
+                        out[1] = entry.map_or(0, |r| crate::plan::join::pg::u64_p(r.values_lists().as_ptr()));
                     } else if rk == 1 {
                         let subroot = p_u64::<u8>(join_host::structs::relation_subquery(rel)?[0]);
                         out[0] = 2;
-                        out[1] =
-                            if !subroot.is_null() { join_host::structs::planner(subroot.cast())?[0] } else { rte1.0 };
-                    } else if rk == 6 && ((rte0.0 >> 10) & 1) == 0 {
+                        out[1] = if !subroot.is_null() {
+                            join_host::structs::planner(subroot.cast())?[0]
+                        } else {
+                            entry.and_then(|r| r.subquery()).map_or(0, |q| u64_p(q.as_ptr()))
+                        };
+                    } else if rk == 6 && entry.is_some_and(|r| !r.self_reference()) {
                         let mut cr: *mut u8 = p_u64(a);
-                        for _ in 0..rte0.2 {
+                        for _ in 0..entry.map_or(0, |r| r.ctelevelsup()) {
                             if cr.is_null() {
                                 break;
                             }
@@ -199,8 +209,13 @@ pub(crate) fn handle_dg_ext(
                         }
                         if !cr.is_null() {
                             let ctes = join_host::structs::query_tree(join_host::structs::planner(cr.cast())?[0])?[0];
-                            for cte in super::super::list_iter::<c_void>(ctes.cast()) {
-                                let ci = join_host::structs::cte(cte.cast(), p_u64(rte1.3))?;
+                            for cte in client::list_ptrs(ctes.cast()) {
+                                let ci = join_host::structs::cte(
+                                    cte.cast(),
+                                    entry
+                                        .and_then(|r| r.ctename())
+                                        .map_or(core::ptr::null_mut(), |name| name.as_ptr().cast_mut().cast()),
+                                )?;
                                 if ci[1] != 0 && pg_node_tag(p_u64(ci[0]))? == 33 {
                                     out[0] = 2;
                                     out[1] = ci[0];
@@ -233,30 +248,37 @@ pub(crate) fn handle_dg_ext(
                                 || q0[3] == 0
                                 || !q3[2].is_null()
                                 || list_len(q3[1].cast())? != 1
-                                || pg_node_tag(super::super::list_first(q3[1].cast()))? != 34,
+                                || pg_node_tag(client::list_node(q3[1].cast(), 0))? != 34,
                         )
                     };
                     if values_query_header_ok(c, bad) {
                         let q0 = join_host::structs::query_flags(a)?;
                         let q3 = join_host::structs::query_tree(a)?;
-                        let rti = join_host::rangetblref_rtindex(super::super::list_first(q3[1].cast()))?;
-                        let vr0 = join_host::complex::tail::rte_by_index(p_u64(q0[1]), rti)?;
-                        let vr1 = join_host::complex::tail::rte_subquery(p_u64(q0[1]), rti)?;
+                        let rti = join_host::rangetblref_rtindex(client::list_node(q3[1].cast(), 0))?;
+                        let inner = join_host::complex::tail::table_entry(
+                            sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(q0[1])),
+                            rti,
+                        );
+
                         let mut tlexprs = 0u64;
-                        for te in super::super::list_iter::<c_void>(p_u64(q0[2])) {
+                        for te in client::list_ptrs(p_u64(q0[2])) {
                             tlexprs = list_append(tlexprs, join_host::structs::target(te.cast())?[0])?;
                         }
-                        let rk = vr0.0 & 0xff;
-                        let bad_rte = (((vr0.0 >> 11) & 1) | ((vr0.0 >> 9) & 1)) != 0;
+                        let rk = inner.map_or(0, |r| u64::from(r.rtekind().0));
+                        let bad_rte = inner.is_some_and(|r| !r.security_quals().is_empty() || r.lateral());
                         out[0] = 1;
                         out[1] = tlexprs;
                         out[2] = rk | (u64::from(bad_rte) << 8);
-                        out[3] = if rk == 1 { u64_p(vr1.0) } else { u64_p(vr1.1) };
+                        out[3] = if rk == 1 {
+                            inner.and_then(|r| r.subquery()).map_or(0, |q| u64_p(q.as_ptr()))
+                        } else {
+                            inner.map_or(0, |r| u64_p(r.values_lists().as_ptr()))
+                        };
                     }
                 } else if b == 1 {
                     let q0 = join_host::structs::query_flags(a)?;
                     let mut n = if list_len(p_u64::<sift_abi::PgList>(q0[2]))? == 1 {
-                        let te = super::super::list_first::<c_void>(p_u64(q0[2]));
+                        let te = client::list_node(p_u64(q0[2]), 0);
                         let ti = join_host::structs::target(te.cast())?;
                         if ti[2] == 0 { pg_strip_relabel(ti[0])? } else { 0 }
                     } else {
@@ -277,17 +299,19 @@ pub(crate) fn handle_dg_ext(
                     let rti = c as u32;
                     let rel = join_host::structs::planner_relation(p_u64(a), u64::from(rti))?[0];
                     if !rel.is_null() && join_host::structs::relation(rel)?[2] == 0 {
-                        let rte0 = join_host::complex::tail::planner_rte_info(p_u64(a), u64::from(rti))?;
-                        let rte1 = join_host::complex::tail::rte_children(p_u64(a), u64::from(rti))?;
-                        if (rte0.0 & 0xff) == 3
-                            && ((rte0.0 >> 9) & 1) == 0
-                            && ((rte0.0 >> 11) & 1) == 0
-                            && list_len(p_u64::<sift_abi::PgList>(rte1.2))? == 1
+                        let entry = join_host::complex::tail::planner_entry(
+                            sift_pg_base::pg::borrow::PgRef::from_raw(p_u64::<u8>(a).cast()),
+                            u64::from(rti),
+                        );
+                        if let Some(r) = entry
+                            && r.rtekind().0 == 3
+                            && !r.lateral()
+                            && r.security_quals().is_empty()
+                            && r.functions().len() == 1
                         {
+                            let f = r.functions().get(0).map_or(core::ptr::null_mut(), |f| f.as_ptr());
                             out[0] =
-                                u64::from(join_host::ext::func_series_nonempty(sift_plan_ir::pg_ast::PgPtr::new(
-                                    super::super::list_first::<sift_abi::PgNode>(p_u64(rte1.2)),
-                                ))?);
+                                u64::from(join_host::ext::func_series_nonempty(sift_plan_ir::pg_ast::PgPtr::new(f))?);
                         }
                     }
                 }

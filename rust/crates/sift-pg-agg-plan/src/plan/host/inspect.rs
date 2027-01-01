@@ -128,15 +128,6 @@ pub(crate) fn append_rel(p: *const sift_abi::PgNode, i: u64) -> *mut sift_abi::P
 pub(crate) fn partition_rel(p: *const sift_abi::PgNode, i: u64) -> *mut sift_abi::PgNode {
     unsafe { (pg::pg_relopt_parts(p.cast()).add(i as usize).read().cast::<c_void>()).cast() }
 }
-pub(crate) fn group_entry(p: *const sift_abi::PgNode) -> u64 {
-    unsafe {
-        u64::from(
-            !p.is_null()
-                && pg::pg_node_tag(p.cast()) == pg::pg_layout().t_rangetblentry
-                && pg::pg_rte_kind(p.cast()) == pg::pg_layout().sift_rte_group,
-        )
-    }
-}
 pub(crate) fn string_value(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
     unsafe { pg::pg_str_value(p.cast()).cast() }
 }

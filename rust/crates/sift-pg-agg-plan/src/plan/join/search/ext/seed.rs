@@ -1,3 +1,4 @@
+use crate::plan::host::client;
 mod expression_steps;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::host::join as join_host;
@@ -115,13 +116,19 @@ pub(crate) fn handle_er_ext(
             if c == 0 {
                 let (varno, varattno, _, varlevelsup, _, _, has_nulling) = pg_var_info(b.cast())?;
                 if varlevelsup == 0 && varattno > 0 && !has_nulling {
-                    let rte0 = join_host::complex::tail::planner_rte_info(a.cast(), u64::from(varno))?;
-                    let rtekind = (rte0.0 & 0xff) as u32;
-                    let inh = ((rte0.0 >> 8) & 1) != 0;
-                    let relkind = ((rte0.0 >> 16) & 0xff) as u8;
+                    let entry = join_host::complex::tail::planner_entry(
+                        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) },
+                        u64::from(varno),
+                    );
+                    let rtekind = entry.map_or(0, |r| r.rtekind().0);
+                    let inh = entry.is_some_and(|r| r.inh());
+                    let relkind = entry.map_or(0, |r| r.relkind() as u8);
                     let plain = rtekind == 0 && !inh && (relkind == b'r' || relkind == b'm');
                     if plain {
-                        let nn = join_host::ext::attribute_nulls(rte0.1, varattno as u64)?;
+                        let nn = join_host::ext::attribute_nulls(
+                            entry.map_or(0, |r| u64::from(r.relid())),
+                            varattno as u64,
+                        )?;
                         out[0] = u64::from(nn[0] != 0 && nn[1] != 0);
                     }
                 }
@@ -155,7 +162,7 @@ pub(crate) fn handle_er_ext(
                 let jri = p_u64::<u8>(join_host::structs::tail::join_path(a.cast())?[1]);
                 let jp_parent = p_u64::<u8>(join_host::complex::tail::path_info(a.cast())?[2]);
                 let jp_relids = join_host::structs::relation(jp_parent.cast())?[1];
-                for ri in unsafe { super::super::list_iter::<c_void>(jri.cast()) } {
+                for ri in client::list_ptrs(jri.cast()) {
                     let pd = ((join_host::structs::restriction(ri.cast(), jp_relids)?[1] >> 5) & 1) != 0;
                     if !pd && !list_member_ptr(p_u64::<sift_abi::PgList>(cl), ri.cast())? {
                         m_only = false;
@@ -235,7 +242,7 @@ pub(crate) fn handle_er_ext(
                     (0, false, false, false)
                 };
                 let cn = if cl != 0 {
-                    p_u64::<u8>(join_host::structs::restriction(unsafe { super::super::list_first(p_u64(cl)) }, 0)?[0])
+                    p_u64::<u8>(join_host::structs::restriction(client::list_node(p_u64(cl), 0), 0)?[0])
                 } else {
                     ptr::null_mut::<c_void>().cast()
                 };
@@ -266,13 +273,12 @@ pub(crate) fn handle_er_ext(
                     outer_overlaps_dim: bit(13),
                 }) as i64 as u64;
             } else if c == 1 {
-                let pexprs = p_u64::<u8>(join_host::structs::tail::memo_path(b.cast())?[0]);
-                out[0] = u64::from(
-                    !pexprs.is_null()
-                        && crate::ile::safety::planned_expr_may_raise_impl(a.cast(), unsafe {
-                            super::super::list_first(pexprs.cast())
-                        })?,
-                );
+                // SAFETY: this branch receives the live memoize path.
+                let memo = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::MemoizePath, _>(b)? };
+                if let Some(expr) = memo.param_exprs().get(0) {
+                    out[0] =
+                        u64::from(crate::ile::safety::planned_expr_may_raise_impl(a.cast(), expr.as_ptr().cast())?);
+                }
             } else if c == 2 {
                 let ic_ri = join_host::complex::tail::index_path_clauses(b.cast())?.2;
                 if !ic_ri.is_null() {
@@ -300,9 +306,7 @@ pub(crate) fn handle_er_ext(
                             & 1)
                             != 0);
                 if list_len(jri.cast())? == 1 && in_scan {
-                    let cl = p_u64::<u8>(
-                        join_host::structs::restriction(unsafe { super::super::list_first(jri.cast()) }, 0)?[0],
-                    );
+                    let cl = p_u64::<u8>(join_host::structs::restriction(client::list_node(jri.cast(), 0), 0)?[0]);
                     out[0] = u64::from(
                         pg_node_tag(cl.cast())? == 4
                             && crate::ile::safety::planned_expr_may_raise_impl(a.cast(), cl.cast())?,
@@ -350,10 +354,7 @@ pub(crate) fn handle_er_ext(
                 }
                 let rcx_args = p_u64::<u8>(join_host::structs::case_expr(b.cast())?[0]);
                 let w0_res = p_u64::<u8>(
-                    join_host::structs::case_when(
-                        unsafe { super::super::list_first(rcx_args.cast()) },
-                        ptr::null_mut(),
-                    )?[1],
+                    join_host::structs::case_when(client::list_node(rcx_args.cast(), 0), ptr::null_mut())?[1],
                 );
                 let sp = unsafe { &*p1.spec.cast::<CSiftAggSpec>() };
                 let parse = join_host::structs::planner(p_u64(p0[0]))?[0];
@@ -485,7 +486,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                     let sh_td = (&*pc_u64::<CSiftAggJoinShape>(b)).test_dims;
                     let mut hit_td = false;
                     if !sh_td.is_null() {
-                        for td_ptr in super::super::list_iter::<c_void>(p_u64(p2[0])) {
+                        for td_ptr in client::list_ptrs(p_u64(p2[0])) {
                             let td = &*td_ptr.cast::<CSiftAggExistsTestDim>();
                             if d >= td.dim && d < td.dim + td.ndims && !td.elem_rel.is_null() {
                                 let td_eid = (join_host::structs::relation(td.elem_rel.cast())?[0] >> 32) as u32;
@@ -589,11 +590,12 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 }
             }
             203 => {
-                let r0 = join_host::complex::tail::planner_rte_info(a.cast(), b)?;
-                let r1 = join_host::complex::tail::rte_children(a.cast(), b)?;
-                out[0] = r0.0 & 0xff;
-                out[1] = r1.1;
-                out[2] = list_len(p_u64::<sift_abi::PgList>(r1.1))? as u64;
+                let entry =
+                    join_host::complex::tail::planner_entry(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()), b);
+                out[0] = entry.map_or(0, |r| u64::from(r.rtekind().0));
+                let values = entry.map(|r| r.values_lists()).unwrap_or_default();
+                out[1] = u64_p(values.as_ptr());
+                out[2] = values.len() as u64;
             }
             204 => {
                 if c == 0 {

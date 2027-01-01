@@ -51,13 +51,9 @@ fn plain_table(root_r: PgRef<'_, sys::Node>, rel_r: PgRef<'_, sys::Node>) -> Res
     if reloptkind != RELOPT_BASEREL || has_lat {
         return Ok(false);
     }
-    let rte = join_host::complex::tail::planner_rte_info(root, u64::from(relid))?;
-    let inh = ((rte.0 >> 8) & 1) != 0;
-    let has_tsample = ((rte.0 >> 12) & 1) != 0;
-    if inh || has_tsample {
-        return Ok(false);
-    }
-    Ok(crate::plan::host::inlines::sift_agg_rte_stored(crate::pg::node_ptr(rte.3))
+    let entry = join_host::complex::tail::planner_entry(root_r.cast(), u64::from(relid));
+    Ok(crate::plan::host::inlines::sift_agg_rte_stored(entry)
+        && entry.is_some_and(|r| !r.inh() && r.tablesample().is_none())
         && crate::ile::safety::rel_security_ok_impl(root.cast(), rel.cast())?)
 }
 fn join_vars(a_r: PgRef<'_, sys::Node>, b_r: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftError> {
@@ -206,7 +202,8 @@ fn compile_fact<'a>(
         (ixoid, col)
     } else {
         let fact_relid = (join_host::structs::relation(j.fact.cast())?[0] >> 32) as u32;
-        let relid = join_host::complex::tail::planner_rte_info(root, u64::from(fact_relid))?.1;
+        let relid = join_host::complex::tail::planner_entry(Some(root_r), u64::from(fact_relid))
+            .map_or(0, |r| u64::from(r.relid()));
         (relid, i32::from(j.fact_attno))
     };
     let table = u64::from(ix_r.is_none());
@@ -259,7 +256,8 @@ fn add_push_path(
         let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let having = join_host::grouppathextradata_havingqual(extra)?;
         let fact_relid = (join_host::structs::relation(j.fact.cast())?[0] >> 32) as u32;
-        let fact_oid = join_host::complex::tail::planner_rte_info(root.cast(), u64::from(fact_relid))?.1;
+        let fact_oid = join_host::complex::tail::planner_entry(Some(root_r), u64::from(fact_relid))
+            .map_or(0, |r| u64::from(r.relid()));
         let Some((col, scan_tlist)) = compile_fact(root_r, j, out_r, extra_r, ix_r, &mut spec)? else {
             return Ok(());
         };
@@ -423,7 +421,7 @@ fn unwrap_unary_path(p: PgRef<'_, sys::Node>) -> Result<*mut sift_abi::PgNode, S
     Ok(ptr::null_mut())
 }
 fn fact_probe(
-    p_r: PgRef<'_, sys::Node>,
+    p_r: PgRef<'_, sys::Path>,
     fact_r: PgRef<'_, sys::Node>,
     loops: &mut f64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -556,8 +554,7 @@ pub fn charge_probes(
     let pathlist = join_host::structs::relation_paths_ptrs(out_r.as_ptr().cast())[0];
     let fact_allvis = f64::from_bits(join_host::structs::relation_partitions(fact, 0)?[2]);
     let gucs = pg_cost_gucs()?;
-    for p_r in unsafe { PgListRef::<sys::Node>::from_raw(pathlist.cast()) }.iter().flatten() {
-        let p: *mut sift_abi::PgNode = p_r.as_ptr().cast();
+    for p_r in unsafe { PgListRef::<sys::Path>::from_raw(pathlist.cast()) }.iter().flatten() {
         let mut loops = 1.0;
         let probe = fact_probe(p_r, fact_r, &mut loops)?;
         if probe.is_null() {
@@ -580,7 +577,6 @@ pub fn charge_probes(
             }
         }
         let pr_rows = f64::from_bits(join_host::structs::tail::path_costs(probe)?[0]);
-        let p67 = join_host::structs::tail::path_costs(p.cast())?;
         let (ns, nt) = push_charge_probe_cost(
             g,
             *charged,
@@ -592,10 +588,10 @@ pub fn charge_probes(
             page_cost,
             gucs.cpu_index_tuple_cost,
             gucs.cpu_tuple_cost,
-            f64::from_bits(p67[1]),
-            f64::from_bits(p67[2]),
+            p_r.startup_cost(),
+            p_r.total_cost(),
         );
-        join_host::structs::tail::set_path_costs(p.cast(), ns.to_bits(), nt.to_bits())?;
+        sift_pg_base::pg::planner::set_costs(p_r, ns, nt);
     }
     *charged = g;
     Ok(())

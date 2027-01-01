@@ -148,11 +148,18 @@ pub unsafe fn add_parallel_path(
             PgListRef::from_raw(ptr::null()),
         )
     }?;
-    crate::plan::host::rewrite::set::parallelism(cp, 3, a5 & 0xFFFF);
+    crate::plan::host::rewrite::set::parallelism(cp.path(), true, true, (a5 & 0xFFFF) as i32);
     let tgt = fd_ptr(a2, FD_RELOPTINFO_RELTARGET);
     let g = unsafe {
         pg_try_call(|| {
-            create_gather_path(a0.cast(), a2.cast(), cp.cast(), tgt.cast(), ptr::null_mut(), (&raw mut gr).cast())
+            create_gather_path(
+                a0.cast(),
+                a2.cast(),
+                cp.as_ptr().cast(),
+                tgt.cast(),
+                ptr::null_mut(),
+                (&raw mut gr).cast(),
+            )
         })
     }?
     .cast::<sift_abi::PgNode>();

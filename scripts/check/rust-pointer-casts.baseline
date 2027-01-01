@@ -30,7 +30,7 @@ rust/crates/sift-pg-agg-plan/src/ile/periodic_text.rs	2
 rust/crates/sift-pg-agg-plan/src/ile/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	9
-rust/crates/sift-pg-agg-plan/src/plan/bridge/ir.rs	25
+rust/crates/sift-pg-agg-plan/src/plan/bridge/ir.rs	24
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pg/mod.rs	23
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/tail.rs	36
@@ -56,7 +56,7 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/mod.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/tail.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/mod.rs	12
-rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	7
+rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/lazy.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/mod.rs	2
@@ -64,14 +64,14 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/runtime/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/runtime/scope_join.rs	27
 rust/crates/sift-pg-agg-plan/src/plan/host/inlines.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/mod.rs	12
-rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	26
+rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	28
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/catalog.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/mod.rs	12
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/planner.rs	13
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/set.rs	6
+rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/planner.rs	9
+rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/set.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/throwing.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/compose.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/mod.rs	2

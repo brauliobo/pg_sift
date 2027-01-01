@@ -15,8 +15,8 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{fields, rewrite as nodes};
 use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;
@@ -24,8 +24,9 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_sys::pg as sys;
+use sift_pg_sys::pg::RTEKind;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_plan_ir::union_collapse::{CollapseMode, MergeColStrategy, ParsedArmBranch};
 use sift_plan_ir::union_collapse_driver::{UcKeyInfo, check_const_range_empty};
@@ -71,23 +72,23 @@ pub fn build_const_range_node(
     make_const(k.range_type, -1, 0, -1, datum, false, false)
 }
 fn emit_values_col(
-    vals_r: PgRef<'_, sys::Node>,
+    vals_r: PgRef<'_, sys::RangeTblEntry>,
     vals_rti: u32,
     arm_vals: &mut [PgPtr],
     name: &[u8],
     exprs: &[PgPtr],
 ) -> Result<u64, SiftError> {
-    let vals: *mut PgNode = vals_r.as_ptr().cast();
     let (typ, tm, coll) = expr_type_mod_coll(exprs[0].cast())?;
-    let r3 = nodes::rte_columns(vals);
-    let r4 = nodes::rte_alias(vals);
-    let cn = lappend(crate::pg::node_ptr(r4[2]), make_string_node(name)?)?;
-    set::alias_columns(vals, cn, 0);
-    let ct = lappend_oid((r3[0]) as usize as u64, typ)?;
-    let ctm = lappend_int(r3[1], tm)?;
-    let cc = lappend_oid((r3[2]) as usize as u64, coll)?;
-    set::column_types(vals, ct, ctm);
-    set::column_values(vals, cc, crate::pg::node_ptr(nodes::rte_source(vals)[3]));
+    let names = nodes::column_names(Some(vals_r));
+    let cn = lappend(names.as_ptr().cast(), make_string_node(name)?)?;
+    let ct = lappend_oid(crate::pg::p2u(vals_r.coltypes().as_ptr()), typ)?;
+    let ctm = lappend_int(vals_r.coltypmods().as_ptr().cast(), tm)?;
+    let cc = lappend_oid(crate::pg::p2u(vals_r.colcollations().as_ptr()), coll)?;
+    unsafe {
+        set::alias_columns(vals_r, PgListRef::from_raw(cn.cast()));
+        set::column_types(vals_r, PgOidList::from_raw(crate::pg::node_ptr(ct).cast()), PgIntList::from_raw(ctm.cast()));
+        set::column_values(vals_r, PgOidList::from_raw(crate::pg::node_ptr(cc).cast()), vals_r.values_lists());
+    }
     for (av, &ex) in arm_vals.iter_mut().zip(exprs.iter()) {
         *av = PgPtr::new(lappend(av.cast(), ex.node() as usize as u64)?);
     }
@@ -120,9 +121,9 @@ pub fn emit_collapsed_body_impl(
             return Ok(PgPtr::default());
         };
         let vals_rti = (list_len(read::query_rtable(first).cast()) + 1) as u32;
-        set::rte_kind(vals, 5);
+        set::rte_kind(vals_r, RTEKind::RTE_VALUES);
         set::eref(vals, make_alias(b"_sift_ub", ptr::null_mut())?);
-        set::rte_flags(vals, 0, 1);
+        set::from_entry(vals_r);
         let mut bounds = ptr::null_mut::<PgNode>();
         for qs in arm_quals {
             let l = vec_to_list(&qs.iter().map(|&p| (p.node()) as usize as u64).collect::<Vec<_>>())?;
@@ -332,11 +333,7 @@ pub fn emit_collapsed_body_impl(
         for &av in &arm_vals {
             vlists = (lappend(vlists.cast(), av.node() as usize as u64)?).cast();
         }
-        set::column_values(
-            vals,
-            crate::plan::host::client::fd_get(vals, fields::FD_RANGETBLENTRY_COLCOLLATIONS),
-            vlists.cast(),
-        );
+        set::column_values(vals_r, vals_r.colcollations(), PgListRef::from_raw(vlists.cast()));
         let body = crate::plan::host::pg::make_or_copy(1, qu.cast())?;
         let fq3 = nodes::dependencies(first.cast());
         let fq4 = nodes::statement(first.cast());

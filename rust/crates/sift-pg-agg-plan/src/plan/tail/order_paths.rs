@@ -24,6 +24,7 @@ use sift_cost::plan_tail::{order_plan::ordered_copy_costs, run_plan_tail_entry};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::pg_ast::PgPtr;
 fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftError> {
     let Some(s) = OwnedAggSpec::unpack(list_first(crate::pg::node_ptr(priv_list))?)? else {
@@ -479,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
         guard::run_ffi(err, || {
             let (ru, relu, rteu) = (root.cast::<c_void>(), rel, rte);
             if snapshot::planner_settings().flags & 1 == 0
-                || (nodes::rte(rteu.cast())[0] & 0xFF) != 2
+                || (nodes::rte(PgRef::from_raw(rteu.cast()))[0] & 0xFF) != 2
                 || read::relopt_subroot(relu).is_null()
                 || nodes::planner_params(ru.cast())[0] == 0
                 || ((nodes::relation(relu.cast())[0] >> 16) & 0xFF) as u32 != RELOPT_BASEREL

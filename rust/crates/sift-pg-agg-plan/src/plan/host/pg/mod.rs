@@ -280,15 +280,7 @@ pg_direct!(pub(crate) ast_returns_set(n: Ptr) -> u64 => {
 pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Ptr), u64);
 #[inline]
 pub(crate) fn ast_const_list(n: Ptr) -> u64 {
-    let l = sys::pg_layout();
-    if n.is_null() || unsafe { sys::pg_node_tag(n.cast()) != l.t_arrayexpr || sys::pg_array_multidims(n.cast()) } {
-        return 0;
-    }
-    let elems = unsafe { sys::pg_array_elements(n.cast()) };
-    u64::from(
-        unsafe { ast::list_iter_ptr::<sys::Node>(elems) }
-            .all(|e| !e.is_null() && unsafe { sys::pg_node_tag(e) } == l.t_const),
-    )
+    u64::from(!n.is_null() && super::rewrite::throwing::is_const_list(n))
 }
 pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
@@ -351,13 +343,8 @@ pg_call!(ast_add_nulling, sift_ap_ast_add_nulling, (n: Ptr, other: Ptr, parent: 
 pub(crate) fn ast_tle_by_resno(n: Ptr, index: i64) -> Ptr {
     let want = index as i16;
     // SAFETY: `n` is NIL or a live PG `List` of `TargetEntry`.
-    for tle in unsafe { ast::list_iter_ptr::<sys::TargetEntry>(n.cast()) } {
-        // SAFETY: every element of `tlist` is a live `TargetEntry`.
-        if !tle.is_null() && unsafe { sys::pg_tle_resno(tle) } == want {
-            return tle.cast();
-        }
-    }
-    ptr::null_mut()
+    let entries = unsafe { sift_pg_base::pg::borrow::PgListRef::<sys::TargetEntry>::from_raw(n.cast()) };
+    entries.iter().flatten().find(|e| e.resno() == want).map_or(ptr::null_mut(), |e| e.as_ptr().cast())
 }
 pg_call!(ast_permissions, sift_ap_ast_permissions, (n: Ptr, other: Ptr), Ptr);
 pg_call!(ast_attrmap, sift_ap_ast_attrmap, (index: i64), Ptr);

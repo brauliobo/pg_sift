@@ -1,4 +1,5 @@
 use crate::plan::abi::join::CSiftAggJoinShape;
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64};
@@ -330,9 +331,7 @@ pub(crate) fn handle_shared_ext(
             let ec = join_host::structs::equivalence(a.cast())?;
             if b.is_null() {
                 let mut n = 0u64;
-                for em in
-                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(p_u64::<sift_abi::PgList>(ec[1]).cast()) }
-                {
+                for em in client::list_ptrs(p_u64(ec[1])) {
                     if join_host::structs::member(em.cast())?[1] == 0 {
                         n += 1;
                     }
@@ -350,12 +349,11 @@ pub(crate) fn handle_shared_ext(
         }
         102 => {
             let relid = (join_host::structs::relation(b.cast())?[0] >> 32) as u32;
-            if c == 3 {
-                let rte1 = join_host::complex::tail::rte_children(a.cast(), u64::from(relid))?;
-                out[0] = join_host::volatile(rte1.2)?;
-            } else if c == 5 {
-                let rte1 = join_host::complex::tail::rte_children(a.cast(), u64::from(relid))?;
-                out[0] = join_host::volatile(rte1.1)?;
+            if matches!(c, 3 | 5) {
+                let root = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) };
+                let entry = join_host::complex::tail::planner_entry(root, u64::from(relid));
+                let list = entry.map(|r| if c == 3 { r.functions() } else { r.values_lists() }).unwrap_or_default();
+                out[0] = join_host::volatile(u64_p(list.as_ptr()))?;
             } else if c == 1 {
                 let subroot = p_u64::<u8>(join_host::structs::relation_subquery(b.cast())?[0]);
                 if !subroot.is_null() {
@@ -378,13 +376,13 @@ pub(crate) fn handle_shared_ext(
             if rr[1].is_null() {
                 return Ok(out);
             }
-            let rte0 = join_host::complex::tail::rte_info(rr[1])?;
-            let rtekind = (rte0.0 & 0xff) as u32;
+            let entry = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::RangeTblEntry, _>(rr[1])? };
+            let rtekind = entry.rtekind().0;
             if rtekind == 0 {
                 out[0] = 1;
                 return Ok(out);
             }
-            let self_ref = ((rte0.0 >> 10) & 1) != 0;
+            let self_ref = entry.self_reference();
             let sub = if rtekind == 6 && !self_ref {
                 crate::plan::pb::cost_share::export_cte_root(a.cast(), rr[1])?.cast()
             } else if rtekind == 1 && !rr[0].is_null() {

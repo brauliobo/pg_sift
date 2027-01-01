@@ -428,7 +428,7 @@ pub fn add_path_parts(
         let hv = nodes::grouppathextradata_havingqual(extra.cast())?;
         let hv_sel =
             if hv == 0 { 1.0 } else { f64::from_bits(summary::quals_sel(root.cast(), crate::pg::node_ptr(hv))?) };
-        let cp = crate::plan::rewrites::path_build::make_path_impl(
+        let custom = crate::plan::rewrites::path_build::make_path_impl(
             PgRef::from_raw(out_rel.cast()),
             cat::scope_methods(),
             0.0,
@@ -551,7 +551,7 @@ pub fn add_path_parts(
         let p = &parts[0];
         let share = pg_try_call(|| sift_agg_part_prune_start_share(root, &prune, nparts))?;
         let sexprs = scope_exprs(p)?;
-        let cp_exprs = nodes::pathtarget_exprs(nodes::path_pathtarget_fields((cp) as usize as u64)?.0 as usize as u64)?;
+        let cp_exprs = custom.path().pathtarget().map_or(0, |t| p2u(t.exprs().as_ptr()));
         let r8 = scope_pg::planner_limits(root.cast())?;
         let f3 = scope_pg::relation_shape(p.fact.as_ptr().cast())?;
         let scan_serial_ok = !p.spec.scan || p.scan_moves()?;
@@ -580,10 +580,11 @@ pub fn add_path_parts(
             .iter()
             .flatten()
             .all(|path| path.parallel_safe() && path.param_info().is_none());
+        let cp = custom.as_ptr().cast();
         let _ = cat::set_path_startup_cost_fields(cp, st_cost.to_bits(), tot_cost.to_bits(), u64::from(psafe))?;
         let _ = cat::set_path_pathkeys_fields(cp, cp_pks as usize as u64, cpaths, cpriv)?;
         let _ = summary::force_price(cp)?;
-        let final_tot = sift_pg_base::pg::planner::live::<sys::Path, _>(cp)?.total_cost().to_bits();
+        let final_tot = custom.path().total_cost().to_bits();
         let norm = summary::normal_cost(out_rel)?;
         if p.spec.summary_oid != 0 {
             let scope_am = tail::catalog_state()?.0;

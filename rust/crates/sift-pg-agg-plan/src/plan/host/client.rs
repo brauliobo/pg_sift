@@ -72,7 +72,6 @@ pub(crate) mod read {
         rte_relkind => pg_rte_relkind;
         rte_perminfoindex => pg_rte_perminfoindex;
         rte_jointype => pg_rte_jointype;
-        rte_joinmergedcols => pg_rte_joinmergedcols;
         agg_levelsup => pg_agg_levelsup;
         agg_kind => pg_agg_kind;
         agg_star => pg_agg_star;
@@ -149,10 +148,6 @@ pub(crate) mod read {
         rte_security_quals => pg_rte_security_quals;
         rte_functions => pg_rte_functions;
         rte_values_lists => pg_rte_values_lists;
-        rte_coltypes => pg_rte_coltypes;
-        rte_coltypmods => pg_rte_coltypmods;
-        rte_colcollations => pg_rte_colcollations;
-        rte_joinleftcols => pg_rte_joinleftcols;
         agg_distinct => pg_agg_distinct;
         agg_order => pg_agg_order;
         agg_directargs => pg_agg_directargs;

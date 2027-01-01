@@ -1,3 +1,4 @@
+use crate::plan::host::client;
 use sift_pg_base::pg::ast::list_iter_ptr;
 #[cfg(feature = "host-pg")]
 pub mod exec;
@@ -53,13 +54,12 @@ fn plan_has_sift(p_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg
 }
 fn cte_touches_sift(
     root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    rte_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    rte_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RangeTblEntry>,
 ) -> Result<bool, SiftError> {
-    let (root, rte): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) = (root_r.as_ptr().cast(), rte_r.as_ptr().cast());
-    let rte0 = join_host::complex::tail::rte_info(rte)?;
-    let rte1 = join_host::complex::tail::rte_subquery_node(rte)?;
+    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    let rte1 = rte_r.ctename().map_or(ptr::null_mut(), |name| name.as_ptr().cast_mut().cast());
     let mut cur = root;
-    for _ in 0..rte0.2 {
+    for _ in 0..rte_r.ctelevelsup() {
         if cur.is_null() {
             break;
         }
@@ -129,8 +129,8 @@ pub fn path_has_sift(
     }
     if tag == 5 || tag == 6 {
         let subs = crate::pg::node_ptr(join_host::complex::tail::path_children(p)?[0]);
-        for item in unsafe { list_iter_ptr::<sift_abi::HostIndexOptInfo>((subs).cast()) } {
-            if path_has_sift(root, item.cast(), allow_base_rel)? {
+        for item in client::list_ptrs(subs) {
+            if path_has_sift(root, item, allow_base_rel)? {
                 return Ok(true);
             }
         }
@@ -148,23 +148,20 @@ pub fn path_has_sift(
         let rtable = crate::pg::node_ptr(join_host::structs::query_flags(parse)?[1]);
         if (r0 & 0xff) == 0 && rti > 0 && (rti as usize) <= list_len(rtable.cast())? {
             let sr = join_host::structs::planner_relation(root, u64::from(rti))?[1];
-            let rte = if !sr.is_null() {
-                sr
-            } else {
-                crate::pg::node_ptr(join_host::complex::tail::rte_by_index(rtable, u64::from(rti))?.1)
+            let entry = unsafe {
+                if sr.is_null() {
+                    join_host::complex::tail::table_entry(
+                        sift_pg_base::pg::borrow::PgListRef::from_raw(rtable.cast()),
+                        u64::from(rti),
+                    )
+                } else {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(sr.cast())
+                }
             };
-            if !rte.is_null() {
-                let rk = (join_host::complex::tail::rte_info(rte)?.0 & 0xff) as u32;
+            if let Some(rte) = entry {
+                let rk = rte.rtekind().0;
                 if rk == 6 {
-                    if let (Some(rr), Some(rter)) = unsafe {
-                        (
-                            sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
-                            sift_pg_base::pg::borrow::PgRef::from_raw(rte.cast()),
-                        )
-                    } {
-                        return cte_touches_sift(rr, rter);
-                    }
-                    return Ok(false);
+                    return cte_touches_sift(unsafe { sift_pg_base::pg::planner::live(root)? }, rte);
                 }
                 if allow_base_rel && rk == 0 {
                     return join_rels_have_index(root.cast(), crate::pg::u64_ptr(bms_singleton(rti)?));
@@ -328,7 +325,7 @@ impl crate::plan::join::pg::ExprMutate for RemapOuterCtx {
             return Ok(0);
         }
         let c = self;
-        for te in unsafe { list_iter_ptr::<c_void>(crate::pg::u64_ptr::<sift_abi::PgList>(c.tlist).cast()) } {
+        for te in client::list_ptrs(crate::pg::u64_ptr::<sift_abi::PgList>(c.tlist).cast()) {
             let ti = join_host::structs::target_fields(te.cast());
             if ti.2 == 0 && pg_equal(ti.0, crate::pg::node_ptr(n))? {
                 let (ty, tm, co) = pg_expr_type_mod_coll(ti.0)?;
@@ -413,8 +410,9 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         let q0 = join_host::structs::query_flags(r0[0])?;
         let q1 = join_host::structs::query_clauses(r0[0])?;
         let in0 = join_host::structs::relation(in_r.cast())?;
-        let is_base_rel =
-            (in0[0] & 0xff) == 0 && (join_host::complex::tail::planner_rte_info(r.cast(), in0[0] >> 32)?.0 & 0xff) == 0;
+        let root = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()) };
+        let is_base_rel = (in0[0] & 0xff) == 0
+            && join_host::complex::tail::planner_entry(root, in0[0] >> 32).is_none_or(|r| r.rtekind().0 == 0);
         let fail = u32::from(!gucs.sift_enable_agg)
             | (u32::from(gucs.sift_planning_without_sift_agg) << 1)
             | (u32::from((q0[0] & 0xff) != 1) << 2)
@@ -446,7 +444,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             ok: true,
             keys_pass: false,
         };
-        for k in unsafe { list_iter_ptr::<c_void>((gexprs).cast()) } {
+        for k in client::list_ptrs((gexprs).cast()) {
             if !expr_resolvable(bp.in_pt, k as usize as u64)? {
                 return Ok(());
             }
@@ -532,7 +530,7 @@ pub fn bagg_plan_path(
     let mut rctx = RemapOuterCtx { hdr: ExprCbHeader::for_mutate::<RemapOuterCtx>(), tlist: ctlist };
     let mut keys_out = 0u64;
     let keys_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
-    for k in unsafe { list_iter_ptr::<c_void>((keys_in).cast()) } {
+    for k in client::list_ptrs((keys_in).cast()) {
         let m = crate::plan::join::pg::ExprMutate::step(&mut rctx, pg_copy_object(k.cast())?)?;
         let dres = if m != 0 && pg_node_tag(crate::pg::node_ptr(m))? == 1 {
             let v = pg_var_info(crate::pg::node_ptr(m))?;
@@ -550,7 +548,7 @@ pub fn bagg_plan_path(
     }
     let mut aggs_out = 0u64;
     let aggs_in = list_nth(priv_l.cast(), 2)?;
-    for (i, item) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(aggs_in.cast()) }.enumerate() {
+    for (i, item) in client::list_ptrs(aggs_in.cast()).map(|p| p.cast::<sift_abi::PgList>()).enumerate() {
         let meta = list_first(item)?;
         let marg = crate::plan::join::pg::ExprMutate::step(&mut rctx, pg_copy_object(list_nth(item, 1)?.cast())?)?;
         let mfilt = crate::plan::join::pg::ExprMutate::step(&mut rctx, pg_copy_object(list_nth(item, 2)?.cast())?)?;

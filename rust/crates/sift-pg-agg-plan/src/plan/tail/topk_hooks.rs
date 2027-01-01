@@ -33,6 +33,7 @@ use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::pg_ast::PgPtr;
 fn limit_plus_offset(q: PgPtr, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
@@ -223,12 +224,20 @@ pub fn topk_paths_impl(
             sp.topk_count = rows_count_of_impl(PgPtr::new(parse))?.cast();
             sp.having = !list_nth(cpriv, 2)?.is_null();
             top = (catalog::copy_custom(path)?).cast();
-            set::path_parent(top.cast(), output_rel, target);
+            // SAFETY: copy_custom returns a live path for this planner's ordered relation.
+            let (base, parent, target) = unsafe {
+                (
+                    sift_pg_base::pg::planner::live(top)?,
+                    PgRef::from_raw(output_rel.cast()),
+                    PgRef::from_raw(crate::pg::node_ptr(target).cast()),
+                )
+            };
+            set::path_parent(base, parent, target);
             let rows_in = f64::from_bits(p1[0]);
             let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
             set::path_keys(top.cast(), sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
             let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
-            set::path_cost(top.cast(), p1[1], new_tc.to_bits());
+            sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
             let pk = host_spec::spec_pack_impl(sp.as_ptr())?;
             let priv_l = list_make3(pk, list_nth(cpriv, 1)?.cast(), list_nth(cpriv, 2)?.cast())?;
             set::custom_private(top.cast(), priv_l);

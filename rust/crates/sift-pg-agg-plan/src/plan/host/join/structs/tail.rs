@@ -1,6 +1,6 @@
 use super::*;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, read};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
 use core::ptr;
@@ -79,14 +79,6 @@ pub fn merge_path(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let isk = fd_get(p, FD_MERGEPATH_INNERSORTKEYS);
     let ap = pg::sorts_outer(p)?;
     Ok([mc, ap, u64::from(isk != 0), 0])
-}
-pub fn memo_path(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let p = a;
-    let pe = fd_get(p, FD_MEMOIZEPATH_PARAM_EXPRS);
-    let sp = fd_get(p, FD_MEMOIZEPATH_SUBPATH);
-    let par = if sp != 0 { read::path_parent(crate::pg::node_ptr(sp)) } else { ptr::null_mut() };
-    let rids = fd_get(par.cast_const().cast(), FD_RELOPTINFO_RELIDS);
-    Ok([pe, sp, rids, 0])
 }
 pub fn path_params(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
@@ -387,32 +379,12 @@ pub fn materialpath_subpath(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::P
 
     Ok(crate::pg::node_ptr(fd_get(p, FD_MATERIALPATH_SUBPATH)))
 }
-pub fn sortpath_subpath_fields(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let p = a;
-
-    {
-        let sp = fd_ptr(p, FD_SORTPATH_SUBPATH);
-        Ok(fd_get(sp, FD_PATH_PATHTARGET))
-    }
-}
-pub fn aggpath_subpath_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    let p = a;
-    let sp = fd_ptr(p, FD_AGGPATH_SUBPATH);
-    let st = fd_get(p, FD_AGGPATH_AGGSTRATEGY);
-    Ok((fd_get(sp, FD_PATH_PATHTARGET), u64::from(st == 2 || st == 0)))
-}
 pub fn limitpath_limitoffset_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     let p = a;
     let lo = fd_get(p, FD_LIMITPATH_LIMITOFFSET);
     let lc = fd_get(p, FD_LIMITPATH_LIMITCOUNT);
     let sp = fd_get(p, FD_LIMITPATH_SUBPATH);
     Ok((lo, lc, sp))
-}
-pub fn set_path_costs(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64, SiftError> {
-    let p = a;
-    fd_set(p, FD_PATH_STARTUP_COST, b);
-    fd_set(p, FD_PATH_TOTAL_COST, value0);
-    Ok(0)
 }
 pub fn aggplan_pair_src(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let p = a;

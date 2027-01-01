@@ -478,23 +478,6 @@ pub fn nulled_placeholder(
 ) -> Result<u64, SiftError> {
     sift_agg_nulled_placeholder(placeholder.cast(), root.cast()).map(u64::from)
 }
-pub fn stored_source(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    rte: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::inlines::sift_agg_rte_stored(rte) && crate::ile::keys_src::rel_has_source_impl(root, rel)?,
-    ))
-}
-pub fn relation_flags(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    rte: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::rel_security_ok_impl(root, rel)?)
-        | (u64::from(crate::plan::host::inlines::sift_agg_rte_stored(rte)) << 1))
-}
 pub fn const_array_len(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| u64::from(sift_agg_const_array_len(expr.cast()))) }
 }
