@@ -103,8 +103,7 @@ ERROR:  column "id" is not jsonb
 SELECT sift.suggest_paths('sp', 'nope');
 ERROR:  column "nope" does not exist
 SELECT sift.suggest_paths('sp_col', 'doc');
-ERROR:  cannot open relation "sp_col"
-DETAIL:  This operation is not supported for indexes.
+ERROR:  relation "sp_col" is not a table
 SELECT sift.suggest_paths('sp', 'doc', 0);
 ERROR:  sample must be between 1 and 100000
 CREATE ROLE sp_user NOLOGIN;

@@ -52,7 +52,7 @@ def pg_declarations(src_dir, use_cache=True):
     names = {m for p in src_dir.rglob("*.[ch]") for m in re.findall(r'^#[ \t]*include[ \t]+["<]([\w/]+\.h)[">]', p.read_text(errors="ignore"), re.M)}
     headers = ["postgres.h"] + sorted(n for n in names - {"postgres.h"} if "/" in n or n in ("fmgr.h", "miscadmin.h", "pgstat.h", "varatt.h", "funcapi.h"))
     code = "".join(f'#include "{h}"\n' for h in headers if Path(pg_inc, h).is_file())
-    meta = f"{pg_inc}\0{'\x1f'.join(cpp)}"
+    meta = pg_inc + "\0" + "\x1f".join(cpp)
     return map_files("rust-abi-pgdecls", TOOL_FILES, [(meta, code.encode("utf-8"))], _run_pg_cpp, use_cache=use_cache, pool_min=100)[0]
 
 def scan_cases(src_dir, h):
