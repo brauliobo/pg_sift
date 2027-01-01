@@ -135,15 +135,14 @@ unsafe fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
         sift_col_sel_count(dst);
     }
 }
-unsafe fn colw_ovf_rows_impl(
+pub(crate) unsafe fn colw_ovf_rows_impl(
     unit: &SiftColUnitC,
     col: c_int,
     sel: &SiftColSelC,
-    out: *mut u64,
+    out: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
         let nw = sel.nwords as usize;
-        sift_pg_base::zero::zero_slice(out, nw);
         let mut z = SiftColZoneC::default();
         host_result!(sift_rs_col_zone(unit, col, &mut z))?;
         if !z.has_ovf {
@@ -152,22 +151,12 @@ unsafe fn colw_ovf_rows_impl(
         let mut v = SiftColVecC::default();
         host_result!(sift_rs_col_read(unit, col, ptr::null(), &mut v))?;
         if !v.ovf.is_null() {
-            for ((d, &sb), &ov) in
-                opt_slice_mut(out, nw).iter_mut().zip(opt_slice(sel.bits, nw)).zip(opt_slice(v.ovf, nw))
-            {
+            for ((d, &sb), &ov) in out.iter_mut().zip(opt_slice(sel.bits, nw)).zip(opt_slice(v.ovf, nw)) {
                 *d = sb & ov;
             }
         }
         Ok(())
     }
-}
-pub unsafe fn sift_rs_colw_ovf_rows(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    sel: &SiftColSelC,
-    out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe { colw_ovf_rows_impl(&*unit, col, sel, out) }
 }
 unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
     unsafe {
@@ -177,7 +166,7 @@ unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSe
         let nw = sel.nwords as usize;
         let mut nan = vec![0u64; nw.max(1)];
         if numw {
-            colw_ovf_rows_impl(unit, col, sel, nan.as_mut_ptr())?;
+            colw_ovf_rows_impl(unit, col, sel, &mut nan)?;
         }
         let nn = SiftColPredC {
             col,
@@ -215,7 +204,11 @@ unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSe
         Ok(sift_col_sel_count(sel) > 0)
     }
 }
-unsafe fn colw_filter_impl(unit: &SiftColUnitC, p: &SiftColPredC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
+pub(crate) unsafe fn colw_filter_impl(
+    unit: &SiftColUnitC,
+    p: &SiftColPredC,
+    sel: &mut SiftColSelC,
+) -> Result<bool, SiftError> {
     unsafe {
         let col = p.col;
         let r: *mut SiftColSelC = match p.op as u32 {
@@ -268,15 +261,6 @@ unsafe fn colw_filter_impl(unit: &SiftColUnitC, p: &SiftColPredC, sel: &mut Sift
         sel_assign(sel, &*r);
         Ok(sel.count > 0)
     }
-}
-pub unsafe fn sift_rs_colw_filter(
-    unit: *const SiftColUnitC,
-    p: &SiftColPredC,
-    sel: *mut SiftColSelC,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *out = unsafe { colw_filter_impl(&*unit, p, &mut *sel)? };
-    Ok(())
 }
 pub unsafe fn sift_rs_colw_prune(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
