@@ -10,9 +10,7 @@ use crate::dispatch::seg::seg_read_header;
 use crate::dispatch::seg::seg_sr_read;
 #[cfg(feature = "testing")]
 use crate::liveness::seg_lookup_rs;
-use crate::liveness::{
-    seg_page_live_rs, sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead,
-};
+use crate::liveness::{seg_page_live_rs, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead};
 use crate::livestream::{sift_rs_r3_seg_live_stats, sift_rs_r3_seg_stream};
 #[cfg(feature = "testing")]
 use crate::seg_abi::{CSiftAttrBlock, SIFT_BLK_PAGES};
@@ -203,13 +201,13 @@ impl<'cx> TextSegment<'cx> {
     ///
     /// # Safety
     /// `dead` must accept `state`.
-    pub(crate) unsafe fn bulkdelete(&mut self, dead: RowIsDead, state: *mut c_void) -> Result<(i64, i64), SiftError> {
-        let (mut removed, mut kept) = (0, 0);
+    pub(crate) unsafe fn bulkdelete(
+        &mut self,
+        dead: RowIsDead,
+        state: *mut c_void,
+    ) -> Result<crate::liveness::VacuumCounts, SiftError> {
         // SAFETY: as in `release`, and the caller's.
-        unsafe {
-            host_status!(sift_rs_r3_seg_bulkdelete, self.as_ptr(), dead, state, &raw mut removed, &raw mut kept)
-        }?;
-        Ok((removed, kept))
+        unsafe { crate::liveness::bulkdelete(&mut *self.as_ptr(), dead, state) }
     }
 
     /// Measures the segment; `verify` checks everything that it reads.

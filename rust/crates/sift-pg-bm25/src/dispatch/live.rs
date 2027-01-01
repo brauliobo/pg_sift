@@ -353,10 +353,3 @@ pub(crate) unsafe fn pg_budget_check_label(
 ) -> Result<(), SiftError> {
     unsafe { host_try(|| bm25_budget_check(bytes, limit_kb, what, guc, ptr::null())) }
 }
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn pg_bulkdelete_stats_add(stats: *mut sift_abi::handles::SiftAggScanStats, kept: i64, removed: i64) {
-    unsafe {
-        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 5, p0: stats, i1: kept, i2: removed).try_run())
-    };
-}

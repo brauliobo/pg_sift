@@ -8,6 +8,6 @@ pub(crate) use core::{
     live2_rows_rs, live2_rs, seg_live_count_rs, seg_live_rows_rs, seg_live_totals_rs, seg_page_live_rs,
     seg_page_mask_live_rs, seg_term_stats_rs,
 };
-pub use dead::{
-    sift_rs_r3_count_dead, sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead,
-};
+pub use dead::VacuumCounts;
+pub(crate) use dead::bulkdelete;
+pub use dead::{sift_rs_r3_count_dead, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead};

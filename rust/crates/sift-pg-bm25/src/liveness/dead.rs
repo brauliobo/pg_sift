@@ -266,19 +266,27 @@ pub unsafe fn sift_rs_r3_seg_refresh_dead(
         )
     }
 }
-pub unsafe fn sift_rs_r3_seg_bulkdelete(
-    seg: *mut CSiftSegment,
+#[derive(Debug, Default)]
+pub struct VacuumCounts {
+    pub kept: i64,
+    pub removed: i64,
+}
+#[cfg(feature = "host-pg")]
+impl VacuumCounts {
+    pub fn add_to(self, stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult) {
+        stats.num_index_tuples += self.kept as f64;
+        stats.tuples_removed += self.removed as f64;
+    }
+}
+pub(crate) unsafe fn bulkdelete(
+    s: &mut CSiftSegment,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
     cbstate: *mut c_void,
-    out_removed: *mut i64,
-    out_kept: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<VacuumCounts, SiftError> {
     unsafe {
-        let s = &mut *seg;
         let rows_mode = s.fmt >= SIFT_SEGFMT_LIVEROWS;
         let mut dead: Vec<u64> = Vec::new();
-        let (mut removed, mut kept) = (0i64, 0i64);
+        let mut counts = VacuumCounts::default();
         let (mut sb, sb_hi) = ((*s.hdr).sb_lo, (*s.hdr).sb_hi);
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         let res = (|| -> Result<(), SiftError> {
@@ -329,7 +337,7 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                                         ));
                                     }
                                 } else {
-                                    kept += 1;
+                                    counts.kept += 1;
                                 }
                                 m &= m - 1;
                             }
@@ -363,7 +371,7 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                                     if is_dead {
                                         dead.push(r);
                                     } else {
-                                        kept += 1;
+                                        counts.kept += 1;
                                     }
                                 }
                                 r += 1;
@@ -375,20 +383,14 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                         delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as i32)?;
                     }
                 }
-                removed += dead.len() as i64;
+                counts.removed += dead.len() as i64;
                 check_interrupts_err()?;
                 sb = dc.sb + 1;
             }
             Ok(())
         })();
         seg_sr_release(&raw mut s.sr);
-        res_to_status(
-            res.map(|()| {
-                *out_removed = removed;
-                *out_kept = kept;
-            }),
-            err,
-        )
+        res.map(|()| counts)
     }
 }
 pub unsafe fn sift_rs_r3_seg_live_docs(seg: *mut CSiftSegment, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {

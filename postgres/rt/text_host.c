@@ -423,7 +423,7 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_cache, (int64 arg_i0, void **arg_p1, void *arg_p0
 		sift_cache_register(&bm25_cache_kinds[arg_i1]);
 	}
 } BM25_RUNTIME_END
-BM25_RUNTIME_LEAF(sift_bm25_pg_directory, (int64 arg_i0, void *arg_p0, void **arg_p1, int64 *arg_i1, uint64 *arg_u0, uint64 *arg_u1, double *arg_f0, double *arg_f1, int64 arg_i2, SiftErrBuf *err)) {
+BM25_RUNTIME_LEAF(sift_bm25_pg_directory, (int64 arg_i0, void *arg_p0, void **arg_p1, int64 *arg_i1, uint64 *arg_u0, uint64 *arg_u1, double *arg_f0, double *arg_f1, SiftErrBuf *err)) {
 	int sub = (int) arg_i0;
 	if (sub == 0) {
 		const SiftDirSnapshot *d = (const SiftDirSnapshot *) arg_p0;
@@ -436,9 +436,6 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_directory, (int64 arg_i0, void *arg_p0, void **ar
 	} else if (sub == 2) {
 		(*arg_f0) = (double) (float4) sift_index_options((Relation) arg_p0)->k1;
 		(*arg_f1) = (double) (float4) sift_index_options((Relation) arg_p0)->b;
-	} else if (sub == 5) {
-		((IndexBulkDeleteResult *) arg_p0)->num_index_tuples += (*arg_i1);
-		((IndexBulkDeleteResult *) arg_p0)->tuples_removed += arg_i2;
 	} else if (sub == 6 && sift_dir_layout_differs((const SiftDirSnapshot *) (*arg_p1), (uint32) (*arg_u0)))
 		sift_lane_layout_error((Relation) arg_p0, "analyzer options");
 } BM25_RUNTIME_END

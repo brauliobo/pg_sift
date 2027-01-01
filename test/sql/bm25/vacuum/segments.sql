@@ -61,6 +61,12 @@ SELECT count(*) AS built FROM sift.segments('vs_idx');
 SELECT sum(ndocs) AS docs FROM sift.segments('vs_idx');
 DELETE FROM vs WHERE id <= 2000;
 VACUUM vs;
+DO $$
+BEGIN
+    IF (SELECT reltuples FROM pg_class WHERE oid = 'vs_idx'::regclass) <> 28400 THEN
+        RAISE EXCEPTION 'VACUUM reported the wrong number of live index tuples';
+    END IF;
+END $$;
 SELECT count(*) AS segments, sum(ndocs) AS docs FROM sift.segments('vs_idx');
 SELECT count(*) AS hits FROM vs WHERE body @@> 'common';
 SELECT sift.verify('vs_idx', true);

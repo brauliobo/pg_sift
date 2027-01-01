@@ -68,7 +68,6 @@
 4	fn	node_match
 3	fn	packed_bytes
 4	fn	packed_w_of
-5	fn	pg_bulkdelete_stats_add
 9	fn	pg_dir_segs
 9	fn	pg_dir_version
 5	fn	pg_lz4_compress

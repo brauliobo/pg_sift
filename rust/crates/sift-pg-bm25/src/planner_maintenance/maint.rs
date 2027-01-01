@@ -79,7 +79,7 @@ pub(crate) unsafe fn bulkdelete_immutable(
     entry: &SiftSegEntry,
     dead: RowIsDead,
     state: *mut c_void,
-) -> Result<(i64, i64), SiftError> {
+) -> Result<crate::liveness::VacuumCounts, SiftError> {
     // SAFETY: the caller's.
     with_segment(c"sift bulkdelete segment", index, entry, |seg| unsafe { seg.bulkdelete(dead, state) })
 }
