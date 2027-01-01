@@ -3,13 +3,12 @@ use crate::abi::consts::{BT_GREATER_STRATEGY, DT_NOBEGIN, DT_NOEND, END_TIMESTAM
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
-    child_next, datum_copy, deconstruct_array_raw, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, pg_alloc, slot_col,
-    type_ops, tz_is_utc,
+    child_next, datum_copy, deconstruct_array_raw, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, slot_col, type_ops,
+    tz_is_utc,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::CScopeSpec;
 
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 use sift_abi::sorted::sort_dedup;
@@ -40,11 +39,21 @@ const fn is_valid_date(d: i32) -> bool {
     d >= PG_DATE_MIN && d <= PG_DATE_MAX
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ScopeKeyListOut {
     pub keys: Vec<i64>,
-    pub kr_vals: Vec<*mut Datum>,
-    pub kr_nulls: Vec<*mut bool>,
+    order: Vec<u32>,
+    width: usize,
+    vals: Vec<Datum>,
+    nulls: Vec<bool>,
+}
+
+impl ScopeKeyListOut {
+    pub(super) fn row(&self, i: usize) -> Option<KrRow<'_>> {
+        let start = *self.order.get(i)? as usize * self.width;
+        let range = start..start + self.width;
+        Some(KrRow { vals: &self.vals[range.clone()], nulls: &self.nulls[range] })
+    }
 }
 
 pub unsafe fn scope_key_list(
@@ -79,12 +88,11 @@ pub unsafe fn scope_key_list(
             }
         }
         let Some(rel_plan) = rel_ps else {
-            return Ok(Some(ScopeKeyListOut { keys: named, kr_vals: Vec::new(), kr_nulls: Vec::new() }));
+            return Ok(Some(ScopeKeyListOut { keys: named, ..Default::default() }));
         };
         let ng = n_group_cols.max(0) as usize;
         let mut raw_keys: Vec<i64> = Vec::with_capacity(64);
-        let mut raw_v: Vec<*mut Datum> = Vec::new();
-        let mut raw_n: Vec<*mut bool> = Vec::new();
+        let mut out = ScopeKeyListOut { width: ng, ..Default::default() };
         while let Some(sl) = child_next(rel_plan)? {
             let (d, isnull, typid, _, _) = slot_col(sl, 1)?;
             if isnull {
@@ -94,37 +102,27 @@ pub unsafe fn scope_key_list(
                 return Ok(None);
             }
             raw_keys.push(scope_key_code(typid, km.as_deref_mut(), d)?);
-            if ng > 0 {
-                let gv = pg_alloc(ng * size_of::<Datum>(), false)?.cast::<Datum>();
-                let gn = pg_alloc(ng * size_of::<bool>(), false)?.cast::<bool>();
-                for c in 0..ng {
-                    let (cv, cn, _, len, byval) = slot_col(sl, (c + 2) as i32)?;
-                    *gn.add(c) = cn;
-                    *gv.add(c) = if cn { 0 } else { datum_copy(cv, byval, len)?.0 };
-                }
-                raw_v.push(gv);
-                raw_n.push(gn);
+            for c in 0..ng {
+                let (cv, cn, _, len, byval) = slot_col(sl, (c + 2) as i32)?;
+                out.nulls.push(cn);
+                out.vals.push(if cn { 0 } else { datum_copy(cv, byval, len)?.0 });
             }
         }
-        let (got, mut gvals, mut gnulls) = if ng == 0 {
+        if ng == 0 {
             let u = sort_dedup(&mut raw_keys);
             raw_keys.truncate(u);
-            (raw_keys, Vec::new(), Vec::new())
+            out.keys = raw_keys;
         } else {
-            let (u_keys, ord) = sort_dedup_key_idx(&raw_keys);
-            let gv = ord.iter().map(|&i| raw_v[i as usize]).collect();
-            let gn = ord.iter().map(|&i| raw_n[i as usize]).collect();
-            (u_keys, gv, gn)
-        };
-        if !has_key {
-            return Ok(Some(ScopeKeyListOut { keys: got, kr_vals: gvals, kr_nulls: gnulls }));
+            (out.keys, out.order) = sort_dedup_key_idx(&raw_keys);
         }
-        let (out_keys, gidx) = intersect_sorted_keys(&named, &got, ng > 0);
-        if ng > 0 {
-            gvals = gidx.iter().map(|&i| gvals[i]).collect();
-            gnulls = gidx.iter().map(|&i| gnulls[i]).collect();
+        if has_key {
+            let (keys, indices) = intersect_sorted_keys(&named, &out.keys, ng > 0);
+            if ng > 0 {
+                out.order = indices.into_iter().map(|i| out.order[i]).collect();
+            }
+            out.keys = keys;
         }
-        Ok(Some(ScopeKeyListOut { keys: out_keys, kr_vals: gvals, kr_nulls: gnulls }))
+        Ok(Some(out))
     }
 }
 
@@ -136,17 +134,13 @@ pub struct KrRow<'a> {
 
 #[derive(Debug)]
 pub struct KrGroup<'a> {
-    pub vals: &'a [Datum],
-    pub nulls: &'a [bool],
+    pub row: KrRow<'a>,
     pub keys: Vec<i64>,
 }
 
-pub unsafe fn scope_group_kr<'a>(
-    sp: &CScopeSpec,
-    keys: &[i64],
-    kr_rows: &[KrRow<'a>],
-) -> Result<Vec<KrGroup<'a>>, SiftError> {
+pub unsafe fn scope_group_kr<'a>(sp: &CScopeSpec, rows: &'a ScopeKeyListOut) -> Result<Vec<KrGroup<'a>>, SiftError> {
     unsafe {
+        let keys = &rows.keys;
         if keys.is_empty() {
             return Ok(Vec::new());
         }
@@ -162,7 +156,7 @@ pub unsafe fn scope_group_kr<'a>(
         let mut ht = vec![0u32; ht_cap];
         let mut groups: Vec<KrGroup<'a>> = Vec::new();
         for (i, &k) in keys.iter().enumerate() {
-            let row = kr_rows[i];
+            let row = rows.row(i).ok_or_else(|| SiftError::invariant("missing key relation row"))?;
             let mut hv = 0u32;
             for c in 0..nkg {
                 let is_null = row.nulls[c];
@@ -174,12 +168,12 @@ pub unsafe fn scope_group_kr<'a>(
                 let gi = (ht[h] - 1) as usize;
                 let mut same = true;
                 for c in 0..nkg {
-                    let (n_a, n_b) = (groups[gi].nulls[c], row.nulls[c]);
+                    let (n_a, n_b) = (groups[gi].row.nulls[c], row.nulls[c]);
                     if n_a != n_b {
                         same = false;
                         break;
                     }
-                    if !n_b && !ops[c].equal(key_rel_groups[c].coll, groups[gi].vals[c], row.vals[c])? {
+                    if !n_b && !ops[c].equal(key_rel_groups[c].coll, groups[gi].row.vals[c], row.vals[c])? {
                         same = false;
                         break;
                     }
@@ -194,7 +188,7 @@ pub unsafe fn scope_group_kr<'a>(
                 Some(g) => g,
                 None => {
                     let g = groups.len();
-                    groups.push(KrGroup { vals: row.vals, nulls: row.nulls, keys: Vec::new() });
+                    groups.push(KrGroup { row, keys: Vec::new() });
                     ht[h] = (g + 1) as u32;
                     g
                 }

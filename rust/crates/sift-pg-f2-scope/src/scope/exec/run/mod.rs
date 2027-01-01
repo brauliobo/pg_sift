@@ -20,7 +20,6 @@ pub mod time_member;
 pub mod topk;
 pub mod topk_fetch;
 pub mod window;
-use crate::f2::scope::common::Datum;
 use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
 use crate::f2::scope::exec::lookup_prep::LookupState;
 use crate::scope::exec::merge::ScopeMerge;
@@ -67,14 +66,22 @@ impl SavedSource {
     }
 }
 
+impl abi::CScopeStateTail {
+    // The open source keeps the selected row alive through emission.
+    unsafe fn set_key_row(&mut self, row: Option<window::KrRow<'_>>) {
+        self.cur_kr_vals = row.map_or(ptr::null_mut(), |r| r.vals.as_ptr().cast_mut());
+        self.cur_kr_nulls = row.map_or(ptr::null_mut(), |r| r.nulls.as_ptr().cast_mut());
+        self.dim_ext.cur_kr_vals = self.cur_kr_vals;
+        self.dim_ext.cur_kr_nulls = self.cur_kr_nulls;
+    }
+}
+
 struct OpenSource<'a> {
     spec: *mut CScopeSpec,
     rel: *mut HostRel,
     km: *mut c_void,
     sc: Option<OpenScope<'a>>,
-    keys: Vec<i64>,
-    kr_vals: Vec<*mut Datum>,
-    kr_nulls: Vec<*mut bool>,
+    inputs: window::ScopeKeyListOut,
     keys_read: u64,
     dim_prepared: bool,
     dx: abi::CSiftScopeDimExec,
@@ -88,9 +95,7 @@ impl Default for OpenSource<'_> {
             rel: ptr::null_mut(),
             km: ptr::null_mut(),
             sc: None,
-            keys: Vec::new(),
-            kr_vals: Vec::new(),
-            kr_nulls: Vec::new(),
+            inputs: Default::default(),
             keys_read: 0,
             dim_prepared: false,
             dx: abi::CSiftScopeDimExec { joins: ptr::null_mut(), filters: ptr::null_mut() },
@@ -126,8 +131,6 @@ unsafe fn open_nth_source(
         os.spec = st.spec;
         os.rel = st.rel;
         os.km = st.km;
-        st.kr_vals = ptr::null_mut();
-        st.kr_nulls = ptr::null_mut();
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
         let rel = st.rel.as_ref().ok_or_else(|| SiftError::invariant("missing scope relation"))?;
         let rid = rel.oid();
@@ -154,11 +157,10 @@ unsafe fn open_nth_source(
                     c"the relations joined to the scope key give more keys than the summary is read for".as_ptr();
                 return Ok(false);
             };
-            os.keys = kl.keys;
-            os.kr_vals = kl.kr_vals;
-            os.kr_nulls = kl.kr_nulls;
+            os.inputs = kl;
             let codes = KeyCodes::from_raw(st.km.cast());
-            let Some(sc) = scope_open_summary(rel, spec, codes, snap.ok_or_else(|| SiftError::invariant("missing scope snapshot"))?, span, &os.keys)? else {
+            let snap = snap.ok_or_else(|| SiftError::invariant("missing scope snapshot"))?;
+            let Some(sc) = scope_open_summary(rel, spec, codes, snap, span, &os.inputs.keys)? else {
                 return Ok(false);
             };
             let covered = !(spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
@@ -171,7 +173,7 @@ unsafe fn open_nth_source(
                         codes,
                         st.member_cover.cast::<ExprState>().as_mut(),
                         st.member_cover_type,
-                        &os.keys,
+                        &os.inputs.keys,
                         &mut fb,
                     )?;
                     if let Some(msg) = fb {
@@ -225,8 +227,7 @@ unsafe fn read_one_source(
             st.spec = os.spec;
             st.rel = os.rel;
             st.km = os.km;
-            st.kr_vals = crate::nullable_mut(&mut os.kr_vals);
-            st.kr_nulls = crate::nullable_mut(&mut os.kr_nulls);
+            st.set_key_row(None);
             st.keys_read = 0;
             let sp = &*os.spec;
             let ring = if sp.topk { open.load_ring(sp.ring_col)? } else { None };
@@ -256,8 +257,8 @@ unsafe fn read_one_source(
                 }
             }
             st.sc = sc;
-            st.member_key_datum = if st.emit_key && sp.by_member && !os.keys.is_empty() {
-                scope_key_datum(sp.key_type, st.km.cast::<CSiftKeyMap>().as_mut(), os.keys[0])?
+            st.member_key_datum = if st.emit_key && sp.by_member && !os.inputs.keys.is_empty() {
+                scope_key_datum(sp.key_type, st.km.cast::<CSiftKeyMap>().as_mut(), os.inputs.keys[0])?
             } else {
                 0
             };
@@ -266,7 +267,7 @@ unsafe fn read_one_source(
                 st.mode = mode;
             }
             let keys_bound = sp.key_given || sp.key_rel;
-            st.nkeys = if keys_bound || sp.topk { os.keys.len() as i64 } else { i64::from(sc.meta().hdr.nkeys) };
+            st.nkeys = if keys_bound || sp.topk { os.inputs.keys.len() as i64 } else { i64::from(sc.meta().hdr.nkeys) };
             if overflow && sp.nkey_rel_groups > 0 && !sp.by_key {
                 st.fallback = c"dimension groups exceed the scope limit".as_ptr();
                 st.sc = ptr::null();
@@ -276,7 +277,7 @@ unsafe fn read_one_source(
             let mut ok = if overflow {
                 st.buf_cubes = true;
                 st.npending = 0;
-                let r1 = read_summary(sp, st_ref, sc, w, &os.keys);
+                let r1 = read_summary(sp, st_ref, sc, w, &os.inputs);
                 let st = state_tail(st_ref);
                 st.buf_cubes = false;
                 let mut ok_ovf = r1?;
@@ -300,7 +301,7 @@ unsafe fn read_one_source(
                 emit_res?;
                 ok_ovf && !st.inexact
             } else if sp.list_cube {
-                list_cube_run(st_ref, sp, sc, w, &os.keys)?
+                list_cube_run(st_ref, sp, sc, w, &os.inputs.keys)?
             } else if sp.topk {
                 let scan_sp = &*st.scan_spec;
                 let mut fb = None;
@@ -308,8 +309,21 @@ unsafe fn read_one_source(
                 let limit = st.limit.cast::<ExprState>().as_mut();
                 let offset = st.offset.cast::<ExprState>().as_mut();
                 let mut fetches = st.heap_fetches;
-                let rows =
-                    topk_run(st_ref, sp, scan_sp, rel, sc, km, limit, offset, w, &os.keys, ring, &mut fetches, &mut fb);
+                let rows = topk_run(
+                    st_ref,
+                    sp,
+                    scan_sp,
+                    rel,
+                    sc,
+                    km,
+                    limit,
+                    offset,
+                    w,
+                    &os.inputs.keys,
+                    ring,
+                    &mut fetches,
+                    &mut fb,
+                );
                 let st = state_tail(st_ref);
                 st.heap_fetches = fetches;
                 if let Some(msg) = fb {
@@ -325,7 +339,7 @@ unsafe fn read_one_source(
                     false
                 }
             } else {
-                read_summary(sp, st_ref, sc, w, &os.keys)?
+                read_summary(sp, st_ref, sc, w, &os.inputs)?
             };
             let st = state_tail(st_ref);
             if st.keys_read > os.keys_read {
@@ -411,8 +425,7 @@ unsafe fn close_sources(
         let st = state_tail(st_ref);
         saved.restore(st);
         st.merge = ptr::null_mut();
-        st.kr_vals = ptr::null_mut();
-        st.kr_nulls = ptr::null_mut();
+        st.set_key_row(None);
         closed
     }
 }

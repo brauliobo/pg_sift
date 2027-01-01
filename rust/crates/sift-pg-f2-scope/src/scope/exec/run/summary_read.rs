@@ -9,7 +9,7 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::merge::ScopeMerge;
 use crate::scope::exec::read::{AllKeys, SummaryReader};
-use crate::scope::exec::run::core::{KrRow, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
+use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
     cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_reset, scope_l2_find, scube_free, scube_none,
@@ -368,9 +368,10 @@ pub unsafe fn read_summary(
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
-    keys: &[i64],
+    inputs: &super::window::ScopeKeyListOut,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let keys = inputs.keys.as_slice();
         let st = state_tail(st_ref);
         let spec_v = SpecView::new(sp);
         let meta = sc.meta();
@@ -487,18 +488,7 @@ pub unsafe fn read_summary(
             return Ok(ok && !state_tail(st_ref).inexact);
         }
         if sp.nkey_rel_groups > 0 && !sp.by_key {
-            let nkg = sp.nkey_rel_key_groups.max(0) as usize;
-            let kv_sl = crate::guard::opt_slice(st.kr_vals, keys.len());
-            let kn_sl = crate::guard::opt_slice(st.kr_nulls, keys.len());
-            let kr_rows: Vec<KrRow<'_>> = kv_sl
-                .iter()
-                .zip(kn_sl)
-                .map(|(&vp, &np)| KrRow {
-                    vals: crate::guard::opt_slice(vp, nkg),
-                    nulls: crate::guard::opt_slice(np, nkg),
-                })
-                .collect();
-            let groups = scope_group_kr(sp, keys, &kr_rows)?;
+            let groups = scope_group_kr(sp, inputs)?;
             let read_grp_months =
                 |st_ref: &mut sift_abi::PgCustomScanState, keys: &[i64], ok: &mut bool| -> Result<(), SiftError> {
                     for &k in keys {
@@ -516,12 +506,7 @@ pub unsafe fn read_summary(
                 if !ok || st.inexact {
                     break;
                 }
-                let gv = if grp.vals.is_empty() { ptr::null_mut() } else { grp.vals.as_ptr().cast_mut() };
-                let gn = if grp.nulls.is_empty() { ptr::null_mut() } else { grp.nulls.as_ptr().cast_mut() };
-                st.cur_kr_vals = gv;
-                st.dim_ext.cur_kr_vals = gv;
-                st.cur_kr_nulls = gn;
-                st.dim_ext.cur_kr_nulls = gn;
+                st.set_key_row((sp.nkey_rel_key_groups > 0).then_some(grp.row));
                 if !sp.by_month {
                     ok = reader.read_merged(st_ref, Some(&grp.keys))?;
                 } else if sp.has_dim_usage {
@@ -580,14 +565,7 @@ pub unsafe fn read_summary(
             let mut ok = true;
             for (i, &k) in keys.iter().enumerate() {
                 let root = scope_l2_find(meta, k)?;
-                let st = state_tail(st_ref);
-                if !st.kr_vals.is_null() {
-                    let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
-                    st.cur_kr_vals = kv;
-                    st.dim_ext.cur_kr_vals = kv;
-                    st.cur_kr_nulls = kn;
-                    st.dim_ext.cur_kr_nulls = kn;
-                }
+                state_tail(st_ref).set_key_row(inputs.row(i));
                 if sp.by_month {
                     ok = ok && reader.read_months(st_ref, root.as_ref(), k)?;
                 } else {
