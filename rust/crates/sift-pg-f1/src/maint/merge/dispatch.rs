@@ -11,6 +11,7 @@ use crate::maint::merge::driver::MrgEnv;
 use crate::maint::merge::hooks::*;
 use crate::maint::worker_dispatch::directory_segments;
 use crate::order::streams::sift_rs_colk_recorded;
+use crate::root::verify_orch::SiftDirPartC;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -116,7 +117,7 @@ pub(crate) fn segment_context() -> Result<Ptr, SiftError> {
 pub(crate) struct DirectoryPartsResult {
     pub count: i64,
     pub entries: Ptr,
-    pub parts: Ptr,
+    pub parts: *mut SiftDirPartC,
     pub policy: Ptr,
 }
 pub(crate) fn directory_parts(
@@ -130,7 +131,7 @@ pub(crate) fn directory_parts(
         Ok(DirectoryPartsResult {
             count: pc.0 as i64,
             entries: pc.1,
-            parts: pc.2,
+            parts: pc.2.cast(),
             policy: ptr::with_exposed_provenance_mut(polc as usize),
         })
     }

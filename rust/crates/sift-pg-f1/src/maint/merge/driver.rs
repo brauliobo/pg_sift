@@ -21,7 +21,6 @@ use crate::maint::{
     sift_rs_maint_is_partition, sift_rs_maint_merge_parts, sift_rs_maint_overlay_worth,
 };
 use crate::pg::mcxt::host_mcxt_delete;
-use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::core::cseg_close_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -254,7 +253,7 @@ pub(crate) fn pick_merge_impl(
                         sift_rs_maint_all_part(
                             &sel[..n.max(0) as usize],
                             dc.entries.cast::<SiftSegEntry>(),
-                            opt_slice(dc.parts.cast::<SiftDirPartC>(), dc.count.max(0) as usize),
+                            opt_slice(dc.parts, dc.count.max(0) as usize),
                         )
                     };
                     if all_p {
@@ -283,7 +282,7 @@ pub(crate) fn pick_merge_impl(
         } else {
             let dc = merge::directory_parts(index, snap)?;
             let ents = dc.entries.cast::<SiftSegEntry>();
-            let parts = dc.parts.cast::<SiftDirPartC>();
+            let parts = dc.parts;
             let (np, pol_ptr) = (dc.count as c_int, dc.policy);
             let nh = if np > 0 { (*parts).first } else { 0 };
             let cc = merge::copy_directory(snap)?;

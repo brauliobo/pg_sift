@@ -121,8 +121,8 @@ pub(crate) unsafe fn seg_test_impl(
             let d = cseg_dict_search_try(seg, p.col, p.op)?;
             return make_test_impl(&mut src.cnt.tests_made, def, d, p, t);
         }
-        let tests = crate::guard::opt_slice(src.tests.as_ptr().cast::<ColTestC>(), src.ntests as usize);
-        if let Some(hit) = tests.iter().find(|e| e.seg == seg.as_ptr() && same_pred(&e.pred, p)) {
+        let mut tests = src.tests.iter().take(src.ntests as usize).map(|slot| &*slot.as_ptr());
+        if let Some(hit) = tests.find(|e| e.seg == seg.as_ptr() && same_pred(&e.pred, p)) {
             *t = hit.t;
         } else {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(src.mcxt);

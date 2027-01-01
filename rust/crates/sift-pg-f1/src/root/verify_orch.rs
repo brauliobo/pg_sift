@@ -269,10 +269,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     index_p,
                     ptr::from_ref(ent).cast(),
                     sc,
-                    {
-                        let _h: *const sift_abi::HostMemCtx = segcx_p;
-                        _h.as_ref()
-                    },
+                    segcx_p.as_ref(),
                     &mut n,
                     ptr::null_mut(),
                     &mut bs,
@@ -371,10 +368,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     index_p,
                     core::ptr::from_ref(e).cast(),
                     sc,
-                    {
-                        let _h: *const sift_abi::HostMemCtx = segcx_p;
-                        _h.as_ref()
-                    },
+                    segcx_p.as_ref(),
                     &mut n,
                     ptr::null_mut(),
                     &mut bs,
