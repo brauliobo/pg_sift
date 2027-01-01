@@ -4,7 +4,7 @@ use crate::abi::src::SiftDirSnapshotC;
 use crate::abi::ws::{SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcUnitC};
 use crate::common::align8 as maxalign;
 use crate::consts::{CASHOID, SCL_SCALAR, SCV_F64, SIFT_SRCZONE_MAX};
-use crate::core::src_zone::{SiftSrcConstC, SiftSrcZoneTestsC};
+use crate::core::src_zone::{SiftSrcConstC, SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::dml::bulk::wbuf_batch;
 use crate::dml::c_prims::{
@@ -120,15 +120,14 @@ pub(crate) struct Reader<'a> {
     pub absent: Vec<SiftSrcConstC>,
     pub buf: Vec<SiftSrcLeafBufC>,
     pub raw: Vec<bool>,
-    pub wcxt: Vec<*mut HostMemCtx>,
+    pub wcxt: Vec<Option<&'a HostMemCtx>>,
     pub wseq: u64,
-    pub hcx: *mut HostMemCtx,
+    pub hcx: Option<&'a HostMemCtx>,
     pub hdict: SiftSrcDictC,
     pub rdict: [SiftSrcDictC; SIFT_SRC_MAX_RDIMS],
     pub parts: Vec<Box<TblPartRs<'a>>>,
-    pub wb: Vec<(u32, *mut HostMemCtx)>,
-    pub prune: *const c_void,
-    pub nprune: c_int,
+    wb: Vec<(u32, &'a HostMemCtx)>,
+    prune: &'a [SiftSrcPruneC],
     pub range_hi: u32,
     pub win_hi: u32,
     pub last: c_int,
@@ -329,15 +328,14 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         absent,
                         buf: vec![ZERO_LBUF; nl],
                         raw: vec![false; nl],
-                        wcxt: vec![ptr::null_mut(); nl],
+                        wcxt: vec![None; nl],
                         wseq: 0,
-                        hcx: ptr::null_mut(),
+                        hcx: None,
                         hdict: ZERO_DICT,
                         rdict: [ZERO_DICT; SIFT_SRC_MAX_RDIMS],
                         parts: Vec::new(),
                         wb: Vec::new(),
-                        prune: ptr::null(),
-                        nprune: 0,
+                        prune: &[],
                         range_hi: 0,
                         win_hi: 0,
                         last: -1,
@@ -508,6 +506,16 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_nsb(impl_ptr: *mut SiftF1TblRs) -
         sift_col_heap_sbs(t.parts[0].src.as_ptr())
     }
 }
+// PostgreSQL deletes children before running the parent callback that drops Reader.
+pub(super) fn reader_context(parent: &HostMemCtx, window: bool) -> Result<&HostMemCtx, SiftError> {
+    let child = if window {
+        crate::table::f2::pg::window_context(parent.as_ptr().cast())?.cast()
+    } else {
+        mcxt_create_default(Some(parent))?
+    };
+    // SAFETY: the child is live for the reader, except batches retired after their last use.
+    unsafe { child.as_ref() }.ok_or_else(|| SiftError::invariant("missing reader context"))
+}
 fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
     let spans: Vec<CSiftWbufSpan> =
         t.wbuf.iter().map(|s| CSiftWbufSpan { vbase: s.vbase, count: s.npages, _pad: 0 }).collect();
@@ -520,17 +528,17 @@ fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
             kept.push((sb, cx));
         } else {
             // SAFETY: `cx` is a retired write-buffer batch context owned by `t`.
-            let _ = unsafe { mcxt_delete(cx) };
+            let _ = unsafe { mcxt_delete(cx.as_ptr()) };
         }
     }
     t.wb = kept;
     let fed = t.wb.iter().any(|&(sb, _)| sb == sb_lo);
     if has_wb && !fed {
-        let cx = mcxt_create_default(Some(t.cxt))?;
+        let cx = reader_context(t.cxt, false)?;
         // SAFETY: the reader keeps its table open, with its state, and `cx` was just created.
-        let batch = wbuf_batch(t.rel, t.st, &mut t.wbuf, sb_lo, unsafe { &*cx })?;
+        let batch = wbuf_batch(t.rel, t.st, &mut t.wbuf, sb_lo, cx)?;
         // SAFETY: the reader retains the batch context for the entire window.
-        let _ = crate::dml::stor_direct::col_add_batches(&t.parts[0].src, unsafe { &*batch })?;
+        crate::dml::stor_direct::col_add_batches(&t.parts[0].src, batch)?;
         t.wb.push((sb_lo, cx));
     }
     let mut preds = vec![crate::core::ctest::SiftColPredC::default(); SIFT_SRCZONE_MAX];
@@ -540,9 +548,9 @@ fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
             t.cxt.as_ptr().cast(),
             p.col.as_mut_ptr().cast(),
             t.absent.as_mut_ptr().cast(),
-            t.prune.cast::<SiftSrcPrune>().cast_mut(),
+            t.prune.as_ptr().cast_mut().cast(),
             preds.as_mut_ptr().cast(),
-            t.nprune,
+            t.prune.len() as c_int,
         )? as i64;
         // SAFETY: the zone builder produced nzone tests for this part.
         let zones = unsafe { opt_slice(p.zones.zone.cast(), p.zones.nzone.max(0) as usize) };
@@ -564,8 +572,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_begin(
     unsafe {
         let t = &mut *impl_ptr.cast::<Reader<'_>>();
         tbl_pg_void(ptr::null_mut(), || {
-            t.prune = prune.cast();
-            t.nprune = nprune;
+            t.prune = opt_slice(prune.cast(), nprune.max(0) as usize);
             t.range_hi = sb_hi;
             begin_window_rs(t, sb_lo)
         });

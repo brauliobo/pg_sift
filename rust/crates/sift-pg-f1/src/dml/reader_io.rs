@@ -2,7 +2,7 @@ use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMA
 use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC};
 use crate::core::store_card::SiftSrcStatsC;
 use crate::dml::aux_bulk::path_stats_rs;
-use crate::dml::c_prims::{mcxt_create_default, mcxt_reset};
+use crate::dml::c_prims::mcxt_reset;
 use crate::dml::core::{load_wbuf_rs, refresh};
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::gscan_exec::sb_is_plain;
@@ -82,11 +82,7 @@ fn rdr_wide_read_rs(
     let attr = super::datum_io::attribute(desc, attno as usize)?;
 
     crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, &mut t.buf[leaf], n as u64)?;
-    if t.wcxt[leaf].is_null() {
-        t.wcxt[leaf] = mcxt_create_default(Some(t.cxt))?;
-    }
-    // SAFETY: `t.wcxt[leaf]` is owned by `t`.
-    mcxt_reset(unsafe { t.wcxt[leaf].as_ref() })?;
+    let cx = scratch_context(t.cxt, &mut t.wcxt[leaf], false)?;
     // SAFETY: C string literal.
     let wd_cap =
         unsafe { crate::c::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64).max(1) as usize };
@@ -99,7 +95,7 @@ fn rdr_wide_read_rs(
     let mut has_null = false;
     let (nd, off, bytes) = {
         // SAFETY: `t.wcxt[leaf]` is owned by `t`.
-        let _mcxt = unsafe { PgMcxtGuard::switch(t.wcxt[leaf]) };
+        let _mcxt = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
         let def_ref = p.map(|pr| column_def(pr, pr.col[leaf]));
         for i in 0..n {
             let isnull = if let Some(col) = v { col.flags(i as u32)?.0 } else { dnull };
@@ -427,13 +423,16 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
         })
     }
 }
-fn ensure_hcx(t: &mut Reader<'_>) -> Result<*mut HostMemCtx, SiftError> {
-    if t.hcx.is_null() {
-        t.hcx = crate::table::f2::pg::window_context(t.cxt.as_ptr().cast())?.cast();
+fn scratch_context<'a>(
+    parent: &'a HostMemCtx,
+    slot: &mut Option<&'a HostMemCtx>,
+    window: bool,
+) -> Result<&'a HostMemCtx, SiftError> {
+    if let Some(cx) = *slot {
+        mcxt_reset(Some(cx))?;
+        return Ok(cx);
     }
-    // SAFETY: `t.hcx` is owned by `t`.
-    mcxt_reset(unsafe { t.hcx.as_ref() })?;
-    Ok(t.hcx)
+    Ok(*slot.insert(super::reader_exec::reader_context(parent, window)?))
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
     impl_ptr: *mut SiftF1TblRs,
@@ -447,7 +446,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
         let t = &mut *impl_ptr.cast::<Reader<'_>>();
         let u = &*unit.cast::<SiftSrcUnitC>();
         tbl_pg_val(ptr::null_mut(), || {
-            let hcx = ensure_hcx(t)?;
+            let hcx = scratch_context(t.cxt, &mut t.hcx, true)?;
             let lf = dim % SIFT_SRC_CAL;
             let Some((p, col)) = unit_part_col(u, lf) else {
                 return Ok(false);
@@ -456,7 +455,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
                 p,
                 dim - lf + col,
                 column_def(p, col),
-                &*hcx,
+                hcx,
                 &*need.cast(),
                 &mut t.hdict,
                 &mut *h.cast(),
@@ -476,13 +475,13 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
         let t = &mut *impl_ptr.cast::<Reader<'_>>();
         let u = &*unit.cast::<SiftSrcUnitC>();
         tbl_pg_val(ptr::null_mut(), || {
-            let hcx = ensure_hcx(t)?;
+            let hcx = scratch_context(t.cxt, &mut t.hcx, true)?;
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             let col = if list < 0 { -1 } else { p.col[list as usize] };
             if list >= 0 && col < 0 {
                 return Ok(false);
             }
-            crate::dml::stor_direct::unit_rollup(p, col, &*hcx, &*need.cast(), &mut t.rdict, &mut *r.cast())
+            crate::dml::stor_direct::unit_rollup(p, col, hcx, &*need.cast(), &mut t.rdict, &mut *r.cast())
         })
     }
 }
@@ -497,11 +496,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
         let t = &mut *impl_ptr.cast::<Reader<'_>>();
         let u = &*unit.cast::<SiftSrcUnitC>();
         tbl_pg_val(ptr::null_mut(), || {
-            let hcx = ensure_hcx(t)?;
+            let hcx = scratch_context(t.cxt, &mut t.hcx, true)?;
             let Some((p, col)) = unit_part_col(u, leaf) else {
                 return Ok(false);
             };
-            crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx, pr.cast())
+            crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx.as_ptr(), pr.cast())
         })
     }
 }

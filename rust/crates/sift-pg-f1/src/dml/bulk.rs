@@ -216,13 +216,13 @@ pub(crate) fn scan_wbuf_page_rows(
     Ok(())
 }
 /// The live rows that `wbufs` hold of superblock `sb`, in a batch in `cx`.
-pub(crate) fn wbuf_batch(
+pub(crate) fn wbuf_batch<'a>(
     rel: &HostRel,
     st: &F1TblRel,
     wbufs: &mut [CSiftTblSeg],
     sb: u32,
-    cx: &HostMemCtx,
-) -> Result<*mut SiftColBatchC, SiftError> {
+    cx: &'a HostMemCtx,
+) -> Result<&'a SiftColBatchC, SiftError> {
     let layout = layout_of_rs(rel, st)?;
 
     // SAFETY: `rel` is open.
@@ -250,5 +250,6 @@ pub(crate) fn wbuf_batch(
             }
         }
     }
-    Ok(batch)
+    // SAFETY: the batch was created in cx and is complete.
+    Ok(unsafe { &*batch })
 }
