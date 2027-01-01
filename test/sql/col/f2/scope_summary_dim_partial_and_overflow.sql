@@ -45,7 +45,7 @@ CREATE TABLE facts (
 INSERT INTO members (id, attr, cat)
 SELECT
     g,
-    CASE WHEN g % 84 = 0 THEN 'A' WHEN g % 2 = 0 THEN 'B' ELSE 'C' END,
+    CASE WHEN g % 50 = 0 THEN 'A' WHEN g % 2 = 0 THEN 'B' ELSE 'C' END,
     'C' || (g % 4)
 FROM generate_series(1, 4200) g;
 
@@ -217,7 +217,7 @@ ORDER BY 1, 2, 3
 $q$) AS case2_large_partial_2p_dim_lookup;
 
 -- Case 3: Partial-month GROUP BY date_trunc('month', dt) with filtered MATERIALIZED
--- member CTE (50 surviving members from large group 2) + has_dim_usage == true
+-- member CTE (84 surviving members from large group 2) + has_dim_usage == true
 -- + count(DISTINCT member_id).
 SELECT pg_temp.sdpo_check($q$
 WITH target_members AS MATERIALIZED (

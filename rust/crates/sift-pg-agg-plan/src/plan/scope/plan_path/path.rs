@@ -433,19 +433,22 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
     } else {
         fact_ndv(p, p.layout.member_col)?
     };
+    let direct_key = !p.spec.has_member_rel && p.pairs_member_att == 0;
+    let whole = p.layout.has_entity_month && months.whole > 0 && months.partial == 0;
+    let scalar = p.spec.dim_mask == 0 && (whole || (direct_key && want_dist_days && p.layout.has_em_day_masks));
     let mut dimension_bins = 0.0;
-    if mask_granules > 0 {
+    if mask_granules > 0 && !scalar {
+        // Each fact contributes at most one value per dimension in its member-month.
+        let occupancy = stats
+            .filter(|_| whole)
+            .map_or(f64::INFINITY, |s| (s.rows as f64 / (dist_day_members.max(1.0) * months.whole as f64)).ceil());
         for dim in p.layout.dims.iter().take(p.layout.ndims.max(0) as usize) {
-            dimension_bins += fact_ndv(p, dim.col)?;
+            dimension_bins += fact_ndv(p, dim.col)?.min(occupancy);
         }
     }
     let section_pages =
         if p.spec.map_each && has_member_distinct { f64::from(p.layout.entity_month_pages) * share } else { 0.0 };
-    let reads_slices = want_dist_days
-        && p.spec.dim_mask != 0
-        && !p.spec.list_cube
-        && !p.spec.has_member_rel
-        && p.pairs_member_att == 0;
+    let reads_slices = want_dist_days && p.spec.dim_mask != 0 && !p.spec.list_cube && direct_key;
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
     Ok(read_price_compute(ReadPriceIn {
         cold,

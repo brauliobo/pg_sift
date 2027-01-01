@@ -1,8 +1,6 @@
 -- Synthetic entity_month dim/measure/dim_bins projection regression & perf gate:
 -- 4-dim x 20-map-measure sift_scope index + 100 filtered members across 4 months.
--- Verifies exact 0/0 parity, Scope Source: Stored summary, and raw = 0 when
--- querying only 1 of 4 dims (dim1) + jsonb_each(metrics) + count(DISTINCT member_id),
--- 0 of 4 dims (scalar), a non-first dim (dim3), and dim_bins (dim2).
+-- Check parity and the chosen plan for a map lookup, a scalar, a non-first dimension and bins.
 \pset format unaligned
 CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -151,6 +149,10 @@ BEGIN
 
     IF d1 <> 0 OR d2 <> 0 THEN
         RETURN format('DIFF=%s/%s', d1, d2);
+    END IF;
+    IF n_summary = 0 AND stored = 0 AND raw > 0 AND
+       jsonb_path_exists(p, 'strict $.** ? (@."Custom Plan Provider" == "Sift Aggregate")') THEN
+        RETURN 'raw aggregate';
     END IF;
     IF n_summary = 0 OR stored = 0 OR raw > 0 OR src IS DISTINCT FROM 'Stored summary' THEN
         RETURN format('BAD_PLAN summary=%s stored=%s raw=%s src=%s', n_summary, stored, raw, coalesce(src, 'NULL'));

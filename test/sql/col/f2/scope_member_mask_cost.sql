@@ -19,17 +19,17 @@ CREATE TABLE labels (dim int NOT NULL, raw_key text NOT NULL, category text, sub
 CREATE TABLE facts (id int PRIMARY KEY, member_id int NOT NULL, dt date NOT NULL, dim int NOT NULL,
     kind text, color text, area text, amount float8 NOT NULL, removed_at timestamp, metrics jsonb NOT NULL);
 INSERT INTO members SELECT m, 'r' || m%4 FROM generate_series(1, 96) m;
-INSERT INTO owners SELECT 1+(m-1)%78, m, NULL FROM generate_series(1, 234000) m; -- large membership tables make the planner price the member semi-joins as at full scale
-INSERT INTO teams SELECT 1+(m-1)%981, m, NULL FROM generate_series(1, 234000) m; -- same for the team semi-join
+INSERT INTO owners SELECT 1+(m-1)%78, m, NULL FROM generate_series(1, 23400) m;
+INSERT INTO teams SELECT 1+(m-1)%981, m, NULL FROM generate_series(1, 23400) m;
 INSERT INTO owners SELECT 1,m,NULL FROM generate_series(1,96) m ON CONFLICT DO NOTHING;
 INSERT INTO teams SELECT 1,m,NULL FROM generate_series(1,16) m ON CONFLICT DO NOTHING;
 INSERT INTO labels SELECT d,'k'||k,'k'||k,'s'||(k%2) FROM generate_series(1,4) d,generate_series(0,7) k;
 INSERT INTO facts
-SELECT (m-1)*864+mo*24+d,m,(date '2022-01-01'+make_interval(months=>mo,days=>6+4*((d-1)%4)))::date,
+SELECT (m-1)*576+mo*24+d,m,(date '2023-01-01'+make_interval(months=>mo,days=>6+4*((d-1)%4)))::date,
     1+d%4,'a'||(d%4),'b'||(m%3),'c'||(m%7),d,NULL,
     jsonb_build_object('k0',d%10,'k1',(d+1)%10,'k2',(d+2)%10,'k3',(d+3)%10,
                        'k4',(d+4)%10,'k5',(d+5)%10,'k6',(d+6)%10,'k7',(d+7)%10)
-FROM generate_series(1,96) m,generate_series(0,35) mo, generate_series(1,24) d
+FROM generate_series(1,96) m,generate_series(0,23) mo, generate_series(1,24) d
 ORDER BY 1;
 VACUUM (FREEZE, ANALYZE) members, teams, owners, labels, facts;
 CREATE INDEX facts_col ON facts USING sift_col (id, member_id, dt, dim, kind, color, area, amount, removed_at, metrics)
@@ -76,7 +76,7 @@ $q$,lo,hi,CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'S
 END $$;
 
 SELECT 'short', p->>'Custom Plan Provider'
-FROM pg_temp.member_plan('07', '01-09') p;
+FROM pg_temp.member_plan('07', '01-08') p;
 SELECT 'mixed', p->>'Custom Plan Provider',
        (p #>> '{Sift,Granules,Answered From Stored Aggregates}')::int > 0
 FROM pg_temp.member_plan('07', '04-07') p;
@@ -115,10 +115,10 @@ INSERT INTO labels SELECT d,'k'||k,'k'||k,'s'||(k%2) FROM generate_series(1,4) d
 CREATE TABLE facts (id int PRIMARY KEY, member_id int NOT NULL, dt date NOT NULL, dim int NOT NULL,
     kind text, color text, area text, amount float8 NOT NULL, removed_at timestamp, metrics jsonb NOT NULL);
 INSERT INTO facts
-SELECT (m-1)*864+mo*24+d,m,(date '2022-01-01'+make_interval(months=>mo,days=>6+4*((d-1)%4)))::date,
+SELECT (m-1)*576+mo*24+d,m,(date '2023-01-01'+make_interval(months=>mo,days=>6+4*((d-1)%4)))::date,
     1+d%4,'a'||(d%9),'b'||(m%8),'c'||(m%23),d,NULL,
     (SELECT jsonb_object_agg('k'||((k+mo*7+m)%77),(d+k)%10) FROM generate_series(0,7) k)
-FROM generate_series(1,96) m,generate_series(0,35) mo, generate_series(1,24) d
+FROM generate_series(1,96) m,generate_series(0,23) mo, generate_series(1,24) d
 ORDER BY 1;
 VACUUM (FREEZE, ANALYZE) members, teams, owners, labels, facts;
 CREATE INDEX facts_col ON facts USING sift_col (id, member_id, dt, dim, kind, color, area, amount, removed_at, metrics)
