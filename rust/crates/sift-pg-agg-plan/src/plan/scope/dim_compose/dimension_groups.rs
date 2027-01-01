@@ -1,18 +1,23 @@
 use super::*;
 use crate::guard;
 use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRootOpt, p2u};
 use crate::plan::host::client::read;
 use crate::plan::pb::cost;
 use crate::plan::pb::sys_ref;
+use crate::plan::pb::typed;
 use crate::plan::scope::columns::DocumentLeaf;
 use crate::plan::scope::matching::{Query, range_entry_at};
 use crate::plan::scope::periods::walk_union_all_rtrefs;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg_leaf::GroupExtra;
+use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
 use core::ffi::c_void;
 use sift_abi::PgNode;
+use sift_pg_base::pg::OpenRel;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::pg as sys;
@@ -21,7 +26,7 @@ use sift_pg_sys::pg::{CoerceViaIO, FuncExpr, Node};
 /// The leaf that holds what `arg` reads of a document, also when the cast of `arg` is one that the leaf answers as
 /// another type.
 pub fn json_measure<'p>(plan: &ScopePlan<'p>, arg: PgRef<'_, Node>) -> Result<Option<DocumentLeaf<'p>>, SiftError> {
-    let leaf_of = |expr: PgRef<'_, Node>| plan.document_leaf(expr.as_ptr().cast(), true);
+    let leaf_of = |expr: PgRef<'_, Node>| plan.document_leaf(crate::pg::opt_abi(Some(expr)), true);
     if let Some(leaf) = leaf_of(arg)? {
         return Ok(Some(leaf));
     }
@@ -50,7 +55,9 @@ pub fn json_measure<'p>(plan: &ScopePlan<'p>, arg: PgRef<'_, Node>) -> Result<Op
     let Some((copy, typid)) = retried else {
         return Ok(None);
     };
-    Ok(plan.document_leaf(copy.cast(), true)?.map(|leaf| DocumentLeaf { typid, ..leaf }))
+    Ok(plan
+        .document_leaf(crate::pg::opt_abi(crate::pg::planner_node::<Node>(&copy.cast())), true)?
+        .map(|leaf| DocumentLeaf { typid, ..leaf }))
 }
 pub fn strip_nullingrels(n: u64) -> Result<u64, SiftError> {
     let expr = unsafe { PgRef::<Node>::from_raw(u2p(n)) };
@@ -63,7 +70,8 @@ pub fn null_expr(relid: u32, e: NodeOpt<'_>) -> Result<PgRef<'_, sift_pg_sys::No
     nodes::fix_ops(p2u(out.as_ptr()))?;
     Ok(out)
 }
-pub fn expr_hashable_det(g: *mut PgNode) -> Result<bool, SiftError> {
+pub fn expr_hashable_det(g: crate::pg::NodeOpt<'_>) -> Result<bool, SiftError> {
+    let g = g.as_ptr();
     let (bt, bare) = strip_relabel((g) as usize as u64)?;
     let (ty, _, coll) = expr_type_mod_coll((g) as usize as u64)?;
     if nodes::collation_deterministic(u64::from(coll))? == 0 {
@@ -78,7 +86,7 @@ pub fn expr_hashable_det(g: *mut PgNode) -> Result<bool, SiftError> {
     Ok(eq_opr != 0 && hash_proc != 0)
 }
 pub fn expr_only_rel(root: NodeOpt<'_>, n: u64, relid: u32) -> Result<bool, SiftError> {
-    let vnos = nodes::base_expression_relids(root.as_ptr(), n)?;
+    let vnos = nodes::base_expression_relids(crate::plan::pb::typed(root), n)?;
     let ok = bms_count(vnos)? == 1 && bms_is_member(relid as i32, vnos)?;
     bms_free(vnos)?;
     Ok(ok)
@@ -116,19 +124,19 @@ pub fn dim_out_walk(
     let np = crate::pg::node_ptr(n);
     if t == 21 {
         let ar = nodes::aggref_args_fields(unsafe { PgRef::from_raw(np) })?;
-        if bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ar.0)?)? {
+        if bms_is_member(relid as i32, nodes::varnos(None, ar.0)?)? {
             return Ok(true);
         }
         if (ar.3 & 3) != 0 {
             let kids = cat::walk_expr_children(n)?;
             for ch in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-                if ch != ar.1 && bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ch)?)? {
+                if ch != ar.1 && bms_is_member(relid as i32, nodes::varnos(None, ch)?)? {
                     return Ok(true);
                 }
             }
         }
         if ar.1 != 0
-            && bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ar.1)?)?
+            && bms_is_member(relid as i32, nodes::varnos(None, ar.1)?)?
             && (!expr_only_rel(root, ar.1, relid)? || nodes::node_quiet(ar.1)? == 0)
         {
             return Ok(true);
@@ -162,20 +170,20 @@ pub fn check_dim_output_usage(
     root: NodeOpt<'_>,
     relid: u32,
     out: NodeOpt<'_>,
-    extra: NodeOpt<'_>,
+    extra: GroupExtra<'_>,
     pk_att: i16,
     used_out: &mut bool,
 ) -> Result<bool, SiftError> {
     *used_out = false;
-    let r6 = scope_pg::planner_query(root.as_ptr())?;
-    let tlist = scope_pg::query_shape(r6.0)?[3];
-    let gc = (r6.2) as usize as u64;
+    let r6 = scope_pg::planner_query(typed(root));
+    let tlist = scope_pg::query_shape(r6.0)[3];
+    let gc = (r6.2.as_ptr().cast::<sift_abi::PgNode>()) as usize as u64;
     let mut grp_exprs = 0u64;
     let mut grp_atts = 0u64;
     let mut pk_in_group = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(gc) {
         let g = cat::sort_expression(item, tlist)? as usize as u64;
-        let vnos = nodes::base_expression_relids(root.as_ptr(), g)?;
+        let vnos = nodes::base_expression_relids(crate::plan::pb::typed(root), g)?;
         let is_mem = bms_is_member(relid as i32, vnos)?;
         let cnt = bms_count(vnos)?;
         bms_free(vnos)?;
@@ -183,7 +191,10 @@ pub fn check_dim_output_usage(
             continue;
         }
         let gp = crate::pg::node_ptr(g);
-        if cnt != 1 || !expr_quiet_or_lookup_subplan(root.as_ptr(), gp)? || !expr_hashable_det(gp)? {
+        if cnt != 1
+            || !expr_quiet_or_lookup_subplan(root.as_ptr(), gp)?
+            || !expr_hashable_det(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&gp)))?
+        {
             return Ok(false);
         }
         grp_exprs = lappend(grp_exprs, g)?;
@@ -202,11 +213,11 @@ pub fn check_dim_output_usage(
         }
     }
     let mut seen = false;
-    let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(out.as_ptr())?.0)?;
+    let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(typed(out)).0)?;
     if dim_out_walk(root, relid, grp_exprs, grp_atts, pk_in_group, &mut seen, out_exprs)? {
         return Ok(false);
     }
-    let hv = if extra.is_some() { nodes::grouppathextradata_havingqual(extra.as_ptr())? } else { 0 };
+    let hv = if extra.is_some() { nodes::grouppathextradata_havingqual(extra)? } else { 0 };
     if hv != 0 && dim_out_walk(root, relid, grp_exprs, grp_atts, pk_in_group, &mut seen, hv)? {
         return Ok(false);
     }
@@ -226,9 +237,9 @@ fn union_input_ok(q: Query<'_>) -> Result<bool, SiftError> {
     Ok(q.command_type() == sys::CmdType::CMD_SELECT
         && q.row_marks().is_empty()
         && !q.has_modifying_cte()
-        && nodes::query_reads_rls(raw)? == 0
+        && nodes::query_reads_rls(crate::pg::planner_node(&raw))? == 0
         && nodes::volatile(raw)? == 0
-        && nodes::vars_at_level(raw)? == 0)
+        && nodes::vars_at_level(crate::pg::planner_node(&raw))? == 0)
 }
 
 fn union_all_branches(q: Query<'_>) -> Result<bool, SiftError> {
@@ -268,27 +279,27 @@ pub fn dim_rel_source_ok(
     is_union_all_out: &mut bool,
 ) -> Result<bool, SiftError> {
     *is_union_all_out = false;
-    let dr_id = scope_pg::relation_base(drel.as_ptr())?.0 as u32;
+    let dr_id = scope_pg::relation_base(typed(drel)).0 as u32;
     let rte = sys_ref(root).and_then(|root| root.rte(dr_id));
     if plain_table(rte) {
         return Ok(true);
     }
     let rte = opt_abi(rte).as_ptr();
-    let r0 = scope_pg::range_entry(rte.cast())?;
-    let r2 = scope_pg::range_details(rte.cast())?;
+    let r0 = scope_pg::range_entry(planner_node(&rte.cast()));
+    let r2 = scope_pg::range_details(planner_node(&rte.cast()));
     if (r0.0 & 0xF) == 2 && r0.1 != 0 && (r0.0 & (256 | 32)) == 0 {
         let query = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(r0.1))? };
         if !union_all_query_ok(query)? {
             return Ok(false);
         }
-        let subroot = crate::pg::node_ptr(scope_pg::relation_size(drel.as_ptr())?[3]);
+        let subroot = crate::pg::node_ptr(scope_pg::relation_size(typed(drel))[3]);
         if !subroot.is_null() {
-            let subp = scope_pg::planner_query(subroot)?.0;
-            if nodes::planned_query_may_raise(subroot)? != 0 || nodes::volatile(subp)? != 0 {
+            let subp = scope_pg::planner_query(planner_node(&subroot)).0.as_ptr().cast::<sift_abi::PgNode>();
+            if nodes::planned_query_may_raise(crate::pg::planner_node(&subroot))? != 0 || nodes::volatile(subp)? != 0 {
                 return Ok(false);
             }
         } else if (r2.0 & 1) != 0 {
-            let r8 = scope_pg::planner_limits(root.as_ptr().cast())?;
+            let r8 = scope_pg::planner_limits(crate::plan::pb::sys_ref(root));
             let arr_sz = (r8.0 >> 33) as u32;
             let apps = r8.3;
             for item in crate::plan::scope::pg_leaf::list_ptrs(apps) {
@@ -305,23 +316,30 @@ pub fn dim_rel_source_ok(
                 if child.is_null() {
                     continue;
                 }
-                let cbr = crate::pg::node_ptr(scope_pg::relation_base(child)?.1);
-                let cex = crate::pg::node_ptr(nodes::pathtarget_exprs(scope_pg::relation_paths(child)?.0)?);
-                let csr = crate::pg::node_ptr(scope_pg::relation_size(child)?[3]);
-                if nodes::rel_security_ok(root.as_ptr().cast(), child)? == 0
-                    || nodes::planned_rinfos_may_raise(opt_abi(root), cbr)? != 0
+                let cbr = crate::pg::node_ptr(scope_pg::relation_base(planner_node(&child)).1);
+                let cex =
+                    crate::pg::node_ptr(nodes::pathtarget_exprs(scope_pg::relation_paths(planner_node(&child)).0)?);
+                let csr = crate::pg::node_ptr(scope_pg::relation_size(planner_node(&child))[3]);
+                if nodes::rel_security_ok(
+                    crate::pg::planner_node(&root.as_ptr().cast()),
+                    crate::pg::planner_node(&child),
+                )? == 0
+                    || nodes::planned_rinfos_may_raise(opt_abi(root), crate::pg::planner_list(&cbr))? != 0
                     || nodes::volatile(cbr)? != 0
                     || nodes::subplans(cbr)? != 0
                     || nodes::volatile(cex)? != 0
                     || nodes::subplans(cex)? != 0
-                    || nodes::planned_dim_may_raise(root.as_ptr().cast(), (cex) as usize as u64)? != 0
+                    || nodes::planned_dim_may_raise(
+                        crate::pg::planner_node(&root.as_ptr().cast()),
+                        (cex) as usize as u64,
+                    )? != 0
                 {
                     return Ok(false);
                 }
                 if !csr.is_null() {
-                    let csrp = scope_pg::planner_query(csr)?.0;
-                    if nodes::planned_query_may_raise(csr)? != 0
-                        || nodes::query_reads_rls(csrp)? != 0
+                    let csrp = scope_pg::planner_query(planner_node(&csr)).0.as_ptr().cast::<sift_abi::PgNode>();
+                    if nodes::planned_query_may_raise(crate::pg::planner_node(&csr))? != 0
+                        || nodes::query_reads_rls(crate::pg::planner_node(&csrp))? != 0
                         || nodes::volatile(csrp)? != 0
                     {
                         return Ok(false);
@@ -338,7 +356,7 @@ pub fn dim_rel_source_ok(
         // SAFETY: the planner state and its range table entry are live.
         let body = unsafe { cost::cte_root_rs(PgRef::from_raw(root.as_ptr().cast()), PgRef::from_raw(rte.cast())) };
         let rname = unsafe { guard::cstr_or_empty(u2p::<c_char>(r2.2)) };
-        let ctes = scope_pg::query_clauses(scope_pg::planner_query(root.as_ptr().cast())?.0)?.1 as usize as u64;
+        let ctes = scope_pg::query_clauses(scope_pg::planner_query(crate::plan::pb::sys_ref(root)).0).1.as_ptr() as u64;
         let mut cte_q = core::ptr::null_mut::<PgNode>();
         let mut cte_rec = false;
         for item in crate::plan::scope::pg_leaf::list_ptrs(ctes) {
@@ -353,8 +371,8 @@ pub fn dim_rel_source_ok(
         if cte_rec
             || body.is_none()
             || !union_all_query_ok(cte_q)?
-            || nodes::planned_query_may_raise(body.as_ptr().cast())? != 0
-            || nodes::volatile(read::planner_parse(crate::pg::planner_node(&body.as_ptr().cast())).cast())? != 0
+            || nodes::planned_query_may_raise(crate::pg::planner_node(&body.as_ptr().cast()))? != 0
+            || nodes::volatile(read::planner_parse(crate::plan::pb::sys_ref(body)).cast())? != 0
         {
             return Ok(false);
         }
@@ -372,7 +390,8 @@ fn has_enforced_fk(
 ) -> Result<bool, SiftError> {
     let (Some(f), Some(d)) = (root.rte(fact), root.rte(dim)) else { return Ok(false) };
     let (f_oid, d_oid) = (f.relid(), d.relid());
-    let f_rel = cat::table_open(u64::from(f_oid))?;
+    let f_rel = OpenRel::<sift_abi::HostRel>::open(f_oid, PG_LOCK_ACCESS_SHARE)?.locked_to_commit();
+    let f_rel = f_rel.as_ptr().cast::<PgNode>();
     let fks = tail::foreign_keys(unsafe { PgRef::from_raw(f_rel) })?;
     let mut found = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(fks) {
@@ -388,7 +407,6 @@ fn has_enforced_fk(
             break;
         }
     }
-    let _ = cat::table_close(f_rel, PG_LOCK_NO_LOCK)?;
     Ok(found)
 }
 pub fn scope_facts_joininfo_ok(
@@ -415,9 +433,9 @@ pub fn dim_join_edge<'p>(
     let f_id = relation.relid();
     let root = planner.as_ptr().cast();
     let fact = relation.as_ptr().cast();
-    let r1 = scope_pg::planner_join_info(root)?;
+    let r1 = scope_pg::planner_join_info(planner_node(&root));
     let (pool, sjs) = pack_special_joins(planner);
-    if nodes::rel_has_placeholder(root, u64::from(d_id))? != 0 {
+    if nodes::rel_has_placeholder(crate::pg::planner_node(&root), u64::from(d_id))? != 0 {
         return Ok(None);
     }
     let (is_left, ojrelid) = match classify_rel_left_join(&pool, d_id, f_id, false, &sjs) {
@@ -425,9 +443,9 @@ pub fn dim_join_edge<'p>(
         RelLeftJoin::Left(oj) => (true, oj),
         RelLeftJoin::Invalid => return Ok(None),
     };
-    let d_ji = scope_pg::relation_shape(drel.as_ptr())?.2;
+    let d_ji = scope_pg::relation_shape(typed(drel)).2;
     if is_left {
-        let all_base = scope_pg::planner_query(root)?.1;
+        let all_base = scope_pg::planner_query(planner_node(&root)).1;
         for ec in crate::plan::scope::pg_leaf::list_ptrs(r1.0) {
             let e0 = scope_pg::equivalence(ec, 0)?;
             let e1 = scope_pg::equivalence(ec, 1)?;
@@ -538,8 +556,8 @@ pub fn dim_join_edge<'p>(
         return Ok(None);
     }
     if need_fk {
-        let d_br = scope_pg::relation_base(drel.as_ptr())?.1;
-        let f_nn = scope_pg::relation_paths(fact)?.2;
+        let d_br = scope_pg::relation_base(typed(drel)).1;
+        let f_nn = scope_pg::relation_paths(planner_node(&fact)).2;
         if d_br != 0
             || !bms_is_member(i32::from(fk_att), f_nn)?
             || !has_enforced_fk(planner, f_id, fk_att, d_id, pk_att)?
@@ -605,10 +623,11 @@ pub fn pext_expr_single_rel(
     if require_bool && expr_type_mod_coll((n.as_ptr()) as usize as u64)?.0 != OID_BOOL {
         return Ok(None);
     }
-    let vnos = nodes::base_expression_relids(root.as_ptr().cast(), (n.as_ptr()) as usize as u64)?;
+    let vnos =
+        nodes::base_expression_relids(crate::pg::planner_node(&root.as_ptr().cast()), (n.as_ptr()) as usize as u64)?;
     let ok = bms_count(vnos)? == 1
         && nodes::node_quiet((n.as_ptr()) as usize as u64)? != 0
-        && (!require_hashable || expr_hashable_det(n.as_ptr())?);
+        && (!require_hashable || expr_hashable_det(n)?);
     let rid = if ok { Some(bms_singleton_member(vnos)? as u32) } else { None };
     bms_free(vnos)?;
     Ok(rid)
@@ -617,18 +636,20 @@ pub fn pext_topk_dim_rel_ok(root: PlanRootOpt<'_>, drel: NodeOpt<'_>) -> Result<
     if drel.is_none() {
         return Ok(false);
     }
-    let d0 = scope_pg::relation_base(drel.as_ptr())?;
-    let d3 = scope_pg::relation_shape(drel.as_ptr())?;
+    let d0 = scope_pg::relation_base(typed(drel));
+    let d3 = scope_pg::relation_shape(typed(drel));
     if (d3.0 & 1) == 0
         || d0.2 != 0
         || !plain_table(sys_ref(root).and_then(|root| root.rte(d0.0 as u32)))
-        || nodes::rel_security_ok(root.as_ptr().cast(), drel.as_ptr())? == 0
+        || nodes::rel_security_ok(crate::pg::planner_node(&root.as_ptr().cast()), crate::plan::pb::typed(drel))? == 0
     {
         return Ok(false);
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
         let cl = nodes::restrict_info_fields(item)?.0;
-        if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root.as_ptr().cast(), cl)? != 0 {
+        if nodes::node_alone(cl)? == 0
+            || nodes::planned_dim_may_raise(crate::pg::planner_node(&root.as_ptr().cast()), cl)? != 0
+        {
             return Ok(false);
         }
     }
@@ -643,7 +664,7 @@ pub fn add_dim_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result
             return Ok(());
         }
     }
-    let vnos = nodes::base_expression_relids(pl.root.as_ptr().cast(), n)?;
+    let vnos = nodes::base_expression_relids(Some(pl.root), n)?;
     let t = tag(n)?;
     if bms_count(vnos)? == 1 && t != 28 && t != 29 && t != 49 {
         let rid = bms_singleton_member(vnos)? as u32;
@@ -671,11 +692,7 @@ pub fn add_dim_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result
     }
     Ok(())
 }
-pub fn pext_walk_dim_outs(
-    p: &mut ScopePlan<'_>,
-    out: *mut PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-) -> Result<bool, SiftError> {
+pub fn pext_walk_dim_outs(p: &mut ScopePlan<'_>, out: NodeOpt<'_>, extra: GroupExtra<'_>) -> Result<bool, SiftError> {
     let mut ok = true;
     crate::plan::scope::lookup_map::walk_output_expressions(out, extra, |expr| add_dim_out_walk(p, expr, &mut ok))?;
     Ok(ok)
@@ -685,7 +702,7 @@ pub fn topk_dim_expr(p: &mut ScopePlan<'_>, e: u64, dim_needed: &mut [bool]) -> 
     if pl.dim_rels.is_empty() || e == 0 {
         return Ok(-1);
     }
-    let vnos = nodes::base_expression_relids(pl.root.as_ptr().cast(), e)?;
+    let vnos = nodes::base_expression_relids(Some(pl.root), e)?;
     if bms_count(vnos)? != 1 {
         bms_free(vnos)?;
         return Ok(-1);
@@ -694,7 +711,7 @@ pub fn topk_dim_expr(p: &mut ScopePlan<'_>, e: u64, dim_needed: &mut [bool]) -> 
     bms_free(vnos)?;
     if nodes::volatile(crate::pg::node_ptr(e))? != 0
         || nodes::subplans(crate::pg::node_ptr(e))? != 0
-        || nodes::planned_dim_may_raise(pl.root.as_ptr().cast(), e)? != 0
+        || nodes::planned_dim_may_raise(Some(pl.root), e)? != 0
     {
         return Ok(-1);
     }
@@ -716,7 +733,7 @@ pub fn topk_dim_expr(p: &mut ScopePlan<'_>, e: u64, dim_needed: &mut [bool]) -> 
 }
 pub fn pext_collect_topk_quals(p: &mut ScopePlan<'_>, k: i32) -> Result<(), SiftError> {
     let dr = p.dim_rels[k as usize].rel;
-    let d0 = scope_pg::relation_base(dr.as_ptr().cast())?;
+    let d0 = scope_pg::relation_base(Some(dr));
     let mut quals = 0u64;
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
         let q = copy_obj(nodes::restrict_info_fields(item)?.0)?;
@@ -746,10 +763,10 @@ pub fn pext_ref_pair(ref_list: NodeOpt<'_>) -> Result<(i32, i32), SiftError> {
     Ok((list_nth_int((ref_list.as_ptr()) as usize as u64, 0)?, list_nth_int((ref_list.as_ptr()) as usize as u64, 1)?))
 }
 #[inline]
-pub fn pext_append_map_meas(pl: &mut ScopePlan<'_>, m: i32, path: i32, key: *const c_char) -> Result<(), SiftError> {
+pub fn pext_append_map_meas(pl: &mut ScopePlan<'_>, m: i32) -> Result<(), SiftError> {
     let t0 = cat::make_integer(m as i64 as u64)?;
-    let t1 = cat::make_integer(path as i64 as u64)?;
-    let t2 = cat::make_string(key as *mut PgNode)?;
+    let t1 = cat::make_integer(pl.layout.meas_path[m as usize] as i64 as u64)?;
+    let t2 = cat::make_string(pl.layout.measure_key(m as usize))?;
     let triple = lappend(lappend(list_make1(t0)?, t1)?, t2)?;
     pl.spec.map_meas = u2p(lappend((pl.spec.map_meas) as usize as u64, triple)?);
     Ok(())

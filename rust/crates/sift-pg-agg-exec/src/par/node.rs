@@ -156,7 +156,7 @@ pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> 
         pn.alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(star);
         if pn.alone {
             let n = pn.nsources;
-            c_try(|| sift_agg_scope_route_clear_star(pn.spec.cast::<c_void>().cast_mut(), pn.sources.cast(), n))?;
+            c_try(|| sift_agg_scope_route_clear_star(pn.spec.cast::<c_void>().cast_mut(), pn.sources, n))?;
             for k in 0..(n as usize) {
                 keys_reset(pn, k)?;
             }
@@ -165,7 +165,7 @@ pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> 
         c_try(|| {
             sift_agg_scope_route_bind_star(
                 pn.spec.cast::<c_void>().cast_mut(),
-                pn.sources.cast(),
+                pn.sources,
                 pn.nsources,
                 pn.star.cast(),
                 pn.snap,

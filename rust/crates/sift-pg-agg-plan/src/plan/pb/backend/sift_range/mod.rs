@@ -351,7 +351,13 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
                 if (features.json & (1 << 14)) != 0 {
                     let ks = pg::make_string(ky, 1)?;
                     let kl = pg::list1(ks)?;
-                    lf = store::key_leaf(ops, ioid as u32, false, (cl + 1) as i32, kl.cast())? as i64;
+                    lf = store::key_leaf(
+                        unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
+                        ioid as u32,
+                        false,
+                        (cl + 1) as i32,
+                        crate::pg::planner_list(&kl.cast()),
+                    )? as i64;
                 }
             }
         }

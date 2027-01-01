@@ -310,12 +310,10 @@ pub(crate) fn scope_routers_equal(state: Ptr, other: Ptr) -> Result<bool, SiftEr
     unsafe {
         let st = agg_state_tail(state.cast());
         let st1 = agg_state_tail(other.cast());
-        c_try(|| {
-            route_plan::sift_agg_scope_routers_equal(
-                PgRef::from_raw(st1.sources.cast()),
-                PgRef::from_raw(st.sources.cast()),
-            )
-        })
+        crate::plan::scope::pg::store::routers_equal(
+            st1.sources.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc>().as_ref(),
+            st.sources.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc>().as_ref(),
+        )
     }
 }
 

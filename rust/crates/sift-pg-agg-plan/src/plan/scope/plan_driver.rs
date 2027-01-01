@@ -1,4 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::pg::planner_node;
 use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::abi::scope::{
     CScopeDimJoin, CScopeLookupJoin, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, LookupRelation, ScopeArray,
@@ -20,8 +21,9 @@ use crate::plan::scope::periods::{try_key_rels, try_periods};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg_leaf::GroupExtra;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, p2u, pg_alloc_typed, relids, u2p,
+    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, p2u, pg_alloc_typed, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
@@ -29,7 +31,7 @@ use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok, plan_refuse_d
 use core::ffi::c_int;
 use core::{iter, mem, ptr, slice};
 use sift_abi::handles::SiftScopeOps;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planning::{Planning, planning};
@@ -208,7 +210,7 @@ fn compile_scope<'p>(
     lookups: &[LookupRelation<'p>],
     ord: c_int,
     source: Source,
-    extra: *mut PgGroupPathExtra,
+    extra: GroupExtra<'_>,
     out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let reset = |plan: &mut ScopePlan<'p>| {
@@ -235,7 +237,7 @@ fn compile_index(
     plan: &mut ScopePlan<'_>,
     like: Option<&ScopePlan<'_>>,
     source: Source,
-    extra: *mut PgGroupPathExtra,
+    extra: GroupExtra<'_>,
     out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let lookups = mem::take(&mut plan.lookup_rels);
@@ -259,8 +261,8 @@ fn compile_relation<'p>(
     plan: &mut ScopePlan<'p>,
     like: Option<&ScopePlan<'_>>,
     source: Source,
-    extra: *mut PgGroupPathExtra,
-    out: *mut PgNode,
+    extra: GroupExtra<'_>,
+    out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     plan.summary_index = None;
     plan.index = None;
@@ -279,7 +281,7 @@ fn compile_relation<'p>(
             candidate.bind_as(plan);
             continue;
         }
-        if compile_index(&mut candidate, like, source, extra, unsafe { PgRef::from_raw(out) })? {
+        if compile_index(&mut candidate, like, source, extra, out)? {
             let cost = candidate_cost(&candidate)?;
             if best.as_ref().is_none_or(|(least, _)| cost < *least) {
                 best = Some((cost, mem::replace(&mut candidate, plan.boxed_copy())));
@@ -296,11 +298,7 @@ fn compile_relation<'p>(
     *plan = *cheapest;
     Ok(true)
 }
-pub fn compile_summary(
-    plan: &mut ScopePlan<'_>,
-    extra: *mut PgGroupPathExtra,
-    out: *mut PgNode,
-) -> Result<bool, SiftError> {
+pub fn compile_summary(plan: &mut ScopePlan<'_>, extra: GroupExtra<'_>, out: NodeOpt<'_>) -> Result<bool, SiftError> {
     compile_relation(plan, None, Source::Summary, extra, out)
 }
 fn try_joined_relations(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
@@ -316,7 +314,7 @@ fn pair_plan<'p>(
     fact: c_int,
     pairs: c_int,
 ) -> Result<Option<(Box<ScopePlan<'p>>, bool)>, SiftError> {
-    let Some(mut plan) = init_aux_scope_plan(tc, fact, pairs, outer_join(tc.query.root().as_ptr().cast())?) else {
+    let Some(mut plan) = init_aux_scope_plan(tc, fact, pairs, outer_join(tc.query.root())) else {
         return Ok(None);
     };
     let partitioned = partitioned_rel_ok_impl(Some(tc.query.root()), Some(plan.fact))?;
@@ -346,11 +344,11 @@ fn add_first_path(tc: &TryAuxCtx<'_>, plan: &mut ScopePlan<'_>, partitioned: boo
         if partitioned {
             let mut parts = compile_partitions(tc, plan, source)?;
             if !parts.is_empty() {
-                add_path_parts(&mut parts, tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
+                add_path_parts(&mut parts, tc.input_rel, tc.out, tc.extra)?;
                 return Ok(true);
             }
         } else if compile_relation(plan, None, source, tc.extra, tc.out)? {
-            add_path_parts(slice::from_mut(plan), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
+            add_path_parts(slice::from_mut(plan), tc.input_rel, tc.out, tc.extra)?;
             return Ok(true);
         }
     }
@@ -361,14 +359,14 @@ fn add_upper_paths(
     query: Planning<'_>,
     input: PgRef<'_, RelOptInfo>,
     out: NodeOpt<'_>,
-    extra: *mut PgGroupPathExtra,
+    extra: GroupExtra<'_>,
 ) -> Result<(), SiftError> {
     let (scope, root) = (ptr::from_ref(ops).cast(), query.root().as_ptr().cast::<HostPlannerInfo>());
     let input_rel = input.as_ptr().cast::<HostRelOptInfo>();
     let semi = unsafe { resolve_semi(PgRef::from_raw(scope), PgRef::from_raw(root), PgRef::from_raw(input_rel)) }?;
-    let tc = TryAuxCtx { scope: ops, query, input_rel: input, out: out.as_ptr(), extra, semi: &semi };
-    let joins = scope_pg::join_summary(root.cast())?[0] as c_int;
-    let rels: Vec<c_int> = relids(semi.rels.cast()).collect();
+    let tc = TryAuxCtx { scope: ops, query, input_rel: input, out, extra, semi: &semi };
+    let joins = scope_pg::join_summary(planner_node(&root.cast()))[0] as c_int;
+    let rels: Vec<c_int> = tc.relations().iter().map(|r| r as i32).collect();
     let &[first, second] = rels.as_slice() else {
         return refuse_shape(&tc, &semi);
     };
@@ -413,7 +411,8 @@ pub unsafe fn scope_upper_paths(
     extra: *mut PgGroupPathExtra,
 ) -> Result<(), SiftError> {
     let out = output_rel.cast();
-    if !plan_upper_precheck(root, input_rel.cast(), out)? || unsafe { sift_cte_join_needs_deferred_fence(root.cast()) }
+    if !plan_upper_precheck(planner_node(&root.cast()), planner_node(&input_rel.cast()), planner_node(&out))?
+        || unsafe { sift_cte_join_needs_deferred_fence(root.cast()) }
     {
         return Ok(());
     }
@@ -421,9 +420,9 @@ pub unsafe fn scope_upper_paths(
     unsafe {
         let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
         planning(root.cast(), |query| {
-            query
-                .given(input_rel.cast())
-                .map_or(Ok(()), |input| add_upper_paths(ops, query, input, PgRef::from_raw(out), extra))
+            query.given(input_rel.cast()).map_or(Ok(()), |input| {
+                add_upper_paths(ops, query, input, PgRef::from_raw(out), PgRef::from_raw(extra))
+            })
         })
     }
 }

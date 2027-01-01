@@ -8,7 +8,6 @@ use crate::plan::scope::matching::pairs::{cte_query, joined_by_member};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::union::find_union_scope;
 use sift_host::SiftError;
@@ -31,7 +30,8 @@ fn flatten_and_quals<'p>(q: Expr<'p>, out: &mut Vec<Expr<'p>>) {
 
 fn plain_single_rel_select(q: Query<'_>) -> Result<Option<(i32, u32, Option<Expr<'_>>)>, SiftError> {
     let raw = q.as_ptr().cast();
-    if nodes::query_reads_rls(raw)? != 0 || nodes::volatile(raw)? != 0 || !query_plain_select_shape(raw, false)? {
+    if nodes::query_reads_rls(Some(q))? != 0 || nodes::volatile(raw)? != 0 || !query_plain_select_shape(Some(q), false)
+    {
         return Ok(None);
     }
     let Some(from) = q.jointree() else { return Ok(None) };
@@ -44,7 +44,7 @@ fn plain_single_rel_select(q: Query<'_>) -> Result<Option<(i32, u32, Option<Expr
     let Some(rte) = crate::plan::scope::matching::range_entry_at(q, rti) else {
         return Ok(None);
     };
-    let flags = scope_pg::range_entry(rte.as_ptr().cast())?.0;
+    let flags = scope_pg::range_entry(Some(rte)).0;
     if (flags & 0xF) != AP_RTE_RELATION || (flags & (16 | 32 | 64 | 256)) != 0 {
         return Ok(None);
     }
@@ -81,7 +81,7 @@ pub(super) fn extract_mat_cte_sublinks_ex<'p>(
     allow_extra_quals: bool,
 ) -> Result<Option<(i16, u32, Vec<Query<'p>>)>, SiftError> {
     let p_rte = opt_abi(root.rte(p_rti as u32)).as_ptr();
-    let r0 = scope_pg::range_entry(p_rte)?;
+    let r0 = scope_pg::range_entry(crate::pg::planner_node(&p_rte));
     if (r0.0 & 0xF) != AP_RTE_CTE || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
         return Ok(None);
     }
@@ -156,7 +156,7 @@ pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Re
     if pl.pairs.is_none() {
         return Ok(false);
     }
-    let p_rti = scope_pg::relation_base(raw(pl.pairs))?.0 as i32;
+    let p_rti = scope_pg::relation_base(pl.pairs).0 as i32;
     let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root, p_rti, false)? else {
         return Ok(false);
     };

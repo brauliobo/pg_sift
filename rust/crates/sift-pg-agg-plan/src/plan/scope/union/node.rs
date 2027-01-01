@@ -2,15 +2,17 @@
 use super::members::KeyMembers;
 use super::{datum_to_i64, union_open_scope_ix};
 use crate::plan::scope::pg::{cat, exec};
-use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
-use crate::plan::scope::union_probe::{OpenProbe, close_probe, has_member, has_via_key, open_probe};
+use crate::plan::scope::union_probe::{
+    OpenProbe, has_member, has_via_key, open_probe, sift_agg_scope_union_probe_close,
+};
 use core::ffi::CStr;
 use core::ptr;
-use sift_abi::{HostSlot, HostSnap, PgCustomScanState, PgNode};
+use sift_abi::{HostSlot, HostSnap, PgCustomScanState};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef};
 use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath};
 use sift_pg_base::pg::executor::{Child, Executor, ExprScope, ScanNode, Slot};
+use sift_pg_base::pg::{IndexRel, OpenRel};
 use sift_pg_base::pg::{PgError, guard};
 use sift_pg_sys::pg::{self, CustomScan, Node};
 use sift_scope_plan::union_probe::{UnionProbePlan, probes_before_load};
@@ -27,7 +29,7 @@ pub(super) struct UnionSemiProbe {
     key: exec::ScopeKey,
     plan: UnionProbePlan,
     probe: OpenProbe,
-    scope_ix: *mut PgNode,
+    scope_ix: OpenRel<IndexRel>,
     members: Option<KeyMembers>,
     /// The members to ask for one by one before the whole set is read.
     load_after: u64,
@@ -66,7 +68,7 @@ impl PlanPath for UnionSemiProbe {
 /// Whether a set of members that was read earlier answers for this snapshot.
 pub(crate) fn sets_answer(snapshot: Option<&HostSnap>) -> Result<bool, SiftError> {
     let serializable = (cat::tail::catalog_state()?.3 >> 34) & 1 != 0;
-    Ok(!serializable && cat::tail::snapshot_is_mvcc(snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast())? != 0)
+    Ok(!serializable && cat::tail::snapshot_is_mvcc(snapshot)?)
 }
 
 impl UnionSemiProbe {
@@ -76,11 +78,11 @@ impl UnionSemiProbe {
         if self.members.is_none() && sets_answer(snapshot)? {
             if !self.recalled {
                 self.recalled = true;
-                self.members = KeyMembers::recall(&self.probe.0, self.scope_ix, snapshot, memory)?;
+                self.members = KeyMembers::recall(&self.probe.0, &self.scope_ix, snapshot, memory)?;
             }
             if self.members.is_none() {
                 if self.probed == self.load_after {
-                    self.members = Some(KeyMembers::load(&self.probe.0, self.scope_ix, snapshot, memory)?);
+                    self.members = Some(KeyMembers::load(&self.probe.0, &self.scope_ix, snapshot, memory)?);
                 }
                 self.probed += 1;
             }
@@ -125,10 +127,7 @@ impl CustomNode for UnionSemiProbe {
         let key = exec::ScopeKey::init(key, node)?;
         let closed = || SiftError::invariant("a scope of the plan lost an index");
         let probe = open_probe(plan.scope_ix, plan.scope_ord, plan.target_key)?.ok_or_else(closed)?;
-        let scope_ix = union_open_scope_ix(plan.scope_ix)?;
-        if scope_ix.is_null() {
-            return Err(closed().into());
-        }
+        let scope_ix = union_open_scope_ix(plan.scope_ix)?.ok_or_else(closed)?;
         let blocks = ((plan.member_rows.max(0.0) * 8.0 / UNION_PAGE_BYTES).ceil() as u64).saturating_add(4);
         let load_after = probes_before_load(blocks, plan.probe_rows, plan.member_rows, exec::setup_costs()?.3);
         Ok(Self {
@@ -174,7 +173,7 @@ impl CustomNode for UnionSemiProbe {
     }
 
     fn end(mut self, _node: &PgCustomScanState) -> Result<(), PgError> {
-        close_probe(&mut self.probe.0)?;
-        Ok(cat::index_close(self.scope_ix, PG_LOCK_ACCESS_SHARE)?)
+        sift_agg_scope_union_probe_close(&mut self.probe);
+        Ok(())
     }
 }

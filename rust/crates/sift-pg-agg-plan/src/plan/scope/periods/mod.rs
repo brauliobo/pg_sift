@@ -14,7 +14,7 @@ use crate::plan::scope::compile::scope_col_slot;
 use crate::plan::scope::keys_cube::KIND_PERIOD;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, lappend, list_ptrs, p2u, raw, strip_relabel, tag, u2p};
+use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, lappend, list_ptrs, p2u, strip_relabel, tag, u2p};
 use crate::plan::scope::plan_path::{fact_attno, opfamily};
 use core::ffi::c_int;
 use core::ptr;
@@ -41,7 +41,7 @@ pub struct Periods<'a> {
     host: Catalog<'a>,
     scope: Scope,
     query: PeriodQuery,
-    arms: *const PgNode,
+    arms: Option<NodeRef<'a>>,
 }
 
 /// The answers of PostgreSQL's catalog and expression evaluation.
@@ -72,7 +72,10 @@ impl PlanHost for Catalog<'_> {
 
     fn may_raise(&mut self, exprs: &Exprs, expr: ExprId) -> Result<bool, SiftError> {
         let node = self.reader.node(exprs, expr)?;
-        Ok(nodes::planned_raises(self.root.cast(), node.as_ptr().cast())? != 0)
+        Ok(nodes::planned_raises(
+            crate::pg::planner_node(&self.root.cast()),
+            crate::pg::planner_node(&node.as_ptr().cast()),
+        )? != 0)
     }
 
     fn fold(&mut self, exprs: &mut Exprs, expr: ExprId) -> Result<Option<ExprId>, SiftError> {
@@ -90,19 +93,18 @@ impl<'a> Periods<'a> {
     /// # Safety
     /// The plan belongs to a query that is being planned for `'a`, and the current memory context lives as long.
     pub unsafe fn new(plan: &ScopePlan<'_>) -> Result<Self, SiftError> {
-        let rel = |rel: *mut sift_abi::HostRelOptInfo| scope_pg::relation_base(rel.cast()).map(|base| base.0 as u32);
         let time_col = plan.layout.time_col;
         let (att, time_family) =
             if time_col == 0 { (0, 0) } else { (fact_attno(plan, time_col)?, opfamily(plan, time_col)?) };
-        let periods = if plan.period_rel.is_none() { None } else { Some(rel(raw(plan.period_rel))?) };
+        let periods = plan.period_rel.map(|rel| rel.relid());
         // SAFETY: the caller answers for the memory context.
         let reader = NodeReader::new(unsafe { McxtRef::from_raw(ptr::null_mut()) });
         Ok(Self {
             exprs: Exprs::default(),
             host: Catalog { reader, root: plan.root.as_ptr().cast(), time_family },
-            scope: Scope { time: Column { rel: rel(plan.fact.as_ptr().cast())?, att }, periods },
+            scope: Scope { time: Column { rel: plan.fact.relid(), att }, periods },
             query: PeriodQuery::default(),
-            arms: ptr::null(),
+            arms: None,
         })
     }
 
@@ -113,14 +115,14 @@ impl<'a> Periods<'a> {
     pub unsafe fn with_arms(plan: &ScopePlan<'_>) -> Result<Self, SiftError> {
         // SAFETY: the caller answers for the plan and its nodes.
         let mut periods = unsafe { Self::new(plan) }?;
-        for rinfo in list_ptrs(scope_pg::relation_base(plan.fact.as_ptr().cast())?.1) {
+        for rinfo in list_ptrs(scope_pg::relation_base(Some(plan.fact)).1) {
             let clause = periods.plan_node(nodes::restrict_info_fields(rinfo)?.0);
             let is_or = |clause: NodeRef<'_>| {
                 clause.cast::<BoolExpr>().is_some_and(|expr| expr.boolop() == BoolExprType::OR_EXPR)
             };
             if clause.is_some_and(is_or) {
                 periods.query.arms = Some(periods.read(clause)?);
-                periods.arms = raw(clause);
+                periods.arms = clause;
                 break;
             }
         }
@@ -128,8 +130,8 @@ impl<'a> Periods<'a> {
     }
 
     /// `clause` is the `OR` that lists the periods.
-    pub fn is_arms(&self, clause: *const PgNode) -> bool {
-        !clause.is_null() && clause == self.arms
+    pub fn is_arms(&self, clause: NodeRef<'_>) -> bool {
+        self.arms.is_some_and(|arms| arms.as_ptr() == clause.as_ptr())
     }
 
     /// Takes `clause` as a time window. False when it is not one.
@@ -225,7 +227,7 @@ impl<'a> Periods<'a> {
             listed.rows.push(row.collect::<Result<_, _>>()?);
         }
         let period_rel = period_rel.rel.relid() as i32;
-        for rinfo in list_ptrs(scope_pg::relation_shape(fact.as_ptr().cast())?.2) {
+        for rinfo in list_ptrs(scope_pg::relation_shape(Some(fact)).2) {
             let (clause, _, required, _) = nodes::restrict_info_fields(rinfo)?;
             if bms_is_member(period_rel, required)? {
                 listed.conditions.push(self.read(self.plan_node(clause))?);

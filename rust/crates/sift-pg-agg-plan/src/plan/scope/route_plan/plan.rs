@@ -1,15 +1,19 @@
 use super::*;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::ScopePlan;
+use crate::plan::host::invoke;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::format::{SummaryKeys, key_rows};
-use crate::plan::scope::pg::{cat, exec, nodes, store};
+use crate::plan::scope::pg::{cat, nodes, store};
+use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::planning::planning;
 use sift_pg_base::pg::tree::any_child;
+use sift_pg_base::pg::{IndexRel, OpenRel};
 use sift_pg_base::pg::{McxtOps, McxtRef, exprs};
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{
@@ -61,33 +65,22 @@ pub fn route_exact_share_memo(
             return Ok(ex);
         }
     }
-    let rel: *mut PgNode = crate::plan::host::invoke::caught!(
-        crate::ile::keys_src::sift_agg_source_open,
-        relid,
-        is_table,
-        1,
-        ptr::null_mut(),
-    )?
-    .cast();
-    let summary = cat::index_open(u64::from(summary_oid))?;
-    let cur_cx = exec::current_context()?;
-    let rcx = exec::create_context(cur_cx, c"sift route share".as_ptr().cast())?;
-    let snap = cat::tail::watched_snapshot()?;
-    let mut exact = 1.0f64;
-    if !snap.is_null() {
-        let (snapshot, memory) = (snap.cast(), rcx.cast());
-        let r = store::build_router(ops, false, rel.cast(), summary.cast(), ord, snapshot, k, memory)?;
-        if !r.is_null() {
-            let store::RouterCounts { kept, total, .. } =
-                store::router_counts(ops.map_or(ptr::null(), |ops| ptr::from_ref(ops).cast()), r)?;
-            if total > 0 && kept < total {
-                exact = kept as f64 / total as f64;
-            }
-        }
-    }
-    let _ = exec::delete_context(rcx)?;
-    let _ = cat::index_close(summary, PG_LOCK_ACCESS_SHARE)?;
-    crate::plan::host::invoke::caught!(crate::ile::keys_src::sift_agg_source_close, rel.cast(), is_table, 0)?;
+    let rel: *mut PgNode =
+        invoke::caught!(crate::ile::keys_src::sift_agg_source_open, relid, is_table, 1, ptr::null_mut())?.cast();
+    let summary = OpenRel::<IndexRel>::open(summary_oid, PG_LOCK_ACCESS_SHARE)?;
+    let exact = sift_pg_base::pg::mcxt::with_current(|parent| -> Result<f64, SiftError> {
+        let rcx = sift_pg_base::pg::PgMemCtx::growing(parent, c"sift route share")?;
+        let snap = cat::tail::watched_snapshot()?;
+        let Some(snapshot) = (unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() }) else { return Ok(1.0) };
+        let index = unsafe { rel.cast::<sift_abi::HostRel>().as_ref() };
+        let Some(router) = store::build_router(ops, false, index, &summary, ord, Some(snapshot), k, rcx.mcxt())? else {
+            return Ok(1.0);
+        };
+        let store::RouterCounts { kept, total, .. } = store::router_counts(ops, unsafe { &*router.as_ptr() })?;
+        Ok(if total > 0 && kept < total { kept as f64 / total as f64 } else { 1.0 })
+    })?;
+    drop(summary);
+    invoke::caught!(crate::ile::keys_src::sift_agg_source_close, rel.cast(), is_table, 0)?;
     if use_cache {
         route_exact_cache_put_rs(cache_epoch, max_entries, inval, cid, relid, summary_oid, ord, k, exact);
     }
@@ -106,7 +99,7 @@ pub fn route_share_summary(
 ) -> Result<f64, SiftError> {
     ROUTE_WHY.with(|c| c.set(0));
     ROUTE_USED_JOIN_SHARE.with(|c| c.set(false));
-    let fl = ops.map_or(0, |ops| store::capabilities(ptr::from_ref(ops).cast()));
+    let fl = store::capabilities(ops);
     if (fl & (1 | 2 | 8)) != (1 | 2 | 8) || relid == 0 {
         ROUTE_WHY.with(|c| c.set(1));
         return Ok(1.0);
@@ -343,7 +336,7 @@ fn fact_att_of(is_table: bool, index: Option<PgRef<'_, IndexOptInfo>>, fatt: i16
 pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
     // SAFETY: `p` is a live `CAggPlan` built during planning.
     let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
-    let fl = store::capabilities(plan.ops.cast());
+    let fl = store::capabilities(unsafe { plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() });
     if (guc_snapshot()?.0 & 1) == 0
         || !plan.spec.route.is_null()
         || plan.spec.ext.is_null()
@@ -393,18 +386,19 @@ pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
                     let kcol = xd.kcol[k];
                     let mut consider_one = |rel: PgRef<'_, RelOptInfo>, att: i16| -> Result<(), SiftError> {
                         let Some((ord, keys, summary)) = store::route_key(
-                            plan.ops.cast(),
-                            root.as_ptr().cast(),
-                            fact_rel.as_ptr().cast(),
-                            rel.as_ptr().cast(),
-                            plan.index.cast(),
+                            plan.ops.cast::<CSiftStoreOps>().as_ref(),
+                            root,
+                            fact_rel,
+                            rel,
+                            index,
                             fa,
                             att,
                         )?
                         else {
                             return Ok(());
                         };
-                        let has_rp = rescan_param(PgRef::from_raw(keys.cast()))?;
+                        let has_rp = rescan_param(crate::pg::tagged(crate::pg::opt_abi(keys)))?;
+                        let keys = keys.as_ptr().cast::<PgNode>();
                         plan.route_why = if has_rp { c"rescan_param".as_ptr() } else { ptr::null() };
                         if has_rp {
                             return Ok(());
@@ -583,9 +577,9 @@ pub(crate) fn route_price_impl(p: NodeOpt<'_>, input_rows: f64) -> Result<(), Si
     if plan.spec.route.is_null() {
         return Ok(());
     }
-    let rel_rows = f64::from_bits(scope_pg::relation_size(plan.rel.cast())?[0]);
+    let rel_rows = f64::from_bits(scope_pg::relation_size(planner_node(&plan.rel.cast()))[0]);
     let elem_tups = (!plan.elem_rel.is_null())
-        .then(|| Ok::<f64, SiftError>(f64::from_bits(scope_pg::relation_paths(plan.elem_rel.cast())?.3)))
+        .then(|| Ok::<f64, SiftError>(f64::from_bits(scope_pg::relation_paths(planner_node(&plan.elem_rel.cast())).3)))
         .transpose()?;
     let js = route_price_join_share(input_rows, rel_rows, elem_tups);
     let rshare = unsafe { sift_agg_scope_plan_route_share(p.as_ptr(), js) };

@@ -1,5 +1,6 @@
 use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::abi::scope::{ScopePlan, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::bins::{Binned, bin_filter};
@@ -8,7 +9,9 @@ use crate::plan::scope::dim_compose::{add_dim_rel, dim_compose_setup, dim_match_
 use crate::plan::scope::dim_map::sift_agg_scope_compile_dim_filter;
 use crate::plan::scope::keys_cube::counts::{case_count, distinct_count};
 use crate::plan::scope::lookup_graph::sift_agg_scope_lookup_out_col;
-use crate::plan::scope::lookup_map::map_each::{MappedRels, map_agg_inspect, map_each_setup, map_fact_ji_check};
+use crate::plan::scope::lookup_map::map_each::{
+    MapAggregate, MappedRels, map_agg_inspect, map_each_setup, map_fact_ji_check,
+};
 use crate::plan::scope::lookup_map::{
     lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels, period_rel_ok_lookup,
 };
@@ -48,9 +51,15 @@ fn attach_dim_rels_and_check_ji(
     plan.dim_rels = Vec::with_capacity(n);
     let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
     if !period_rel.is_null() {
-        let f_id = scope_pg::relation_base(fact)?.0 as u32;
+        let f_id = scope_pg::relation_base(planner_node(&fact)).0 as u32;
         let (pool, sjs) = pack_special_joins(tc.query.root());
-        if !period_rel_ok_lookup(root.cast(), period_rel, f_id, &pool, &sjs)? {
+        if !period_rel_ok_lookup(
+            crate::pg::planner_node(&root.cast()),
+            crate::pg::planner_node(&period_rel),
+            f_id,
+            &pool,
+            &sjs,
+        )? {
             return Ok(false);
         }
     }
@@ -65,7 +74,7 @@ fn attach_dim_rels_and_check_ji(
         }
     }
     let ji_relids = if dims_ok && !period_rel.is_null() {
-        let p_id = scope_pg::relation_base(period_rel)?.0 as i32;
+        let p_id = scope_pg::relation_base(planner_node(&period_rel)).0 as i32;
         bms_add(dim_relids as usize as u64, p_id)?
     } else {
         dim_relids as usize as u64
@@ -79,7 +88,7 @@ fn add_summary_path(tc: &TryAuxCtx<'_>, plan: &mut ScopePlan<'_>) -> Result<bool
     if !compile_summary(plan, tc.extra, tc.out)? {
         return Ok(false);
     }
-    add_path_parts(slice::from_mut(plan), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
+    add_path_parts(slice::from_mut(plan), tc.input_rel, tc.out, tc.extra)?;
     Ok(true)
 }
 /// Tries each table that can be summarized with each other relation as its pairs, until one adds a path.
@@ -160,7 +169,7 @@ pub fn try_map_each(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
                 return Ok(false);
             }
             let only_pair = rels.others.len() == 2;
-            let outer = only_pair && outer_join(root.as_ptr().cast())?;
+            let outer = only_pair && outer_join(root);
             let Some(mut plan) = mapped_plan(tc, (fact, pairs), outer, &rels)? else { return Ok(false) };
             let joined = if only_pair {
                 let (fact, pairs, periods) =
@@ -189,13 +198,10 @@ pub fn try_deferred_lookup(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
 pub unsafe fn sift_agg_scope_compile_arr_filter(
     plan: &mut ScopePlan<'_>,
     filter: NodeOpt<'_>,
-    fclause_out: *mut c_int,
+    fc_slot: &mut c_int,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let Some(fc_slot) = fclause_out.as_mut() else {
-                return Ok(false);
-            };
             let (mut d, mut bit, mut neg) = (-1, -1, false);
             if dim_match_arr_filter(plan, filter, &mut d, &mut bit, &mut neg)? {
                 if (0..32).contains(&d) {
@@ -212,48 +218,24 @@ pub unsafe fn sift_agg_scope_map_each_agg(
     plan: &mut ScopePlan<'_>,
     written: NodeOpt<'_>,
     a: NodeOpt<'_>,
-    g: *mut CSiftAggCall,
+    call: &mut CSiftAggCall,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let Some(call) = g.as_mut() else {
-                return Ok(false);
-            };
             if !plan.spec.map_each || plan.spec.naggs >= 32 {
                 return Ok(false);
             }
             let rep = i32::from(plan.spec.map_slots[0]);
-            let (
-                mut is_star,
-                mut restype,
-                mut filter,
-                mut kind,
-                mut arg_expr,
-                mut arg_is_mvar,
-                mut arg_typid,
-                mut plain_ok,
-            ) = (false, 0u32, ptr::null(), 0u32, ptr::null(), false, 0u32, false);
-            map_agg_inspect(
-                plan,
-                written,
-                a,
-                &mut is_star,
-                &mut restype,
-                &mut filter,
-                &mut kind,
-                &mut arg_expr,
-                &mut arg_is_mvar,
-                &mut arg_typid,
-                &mut plain_ok,
-            )?;
+            let MapAggregate { is_star, restype, filter, kind, arg_is_mvar, arg_typid, plain_ok } =
+                map_agg_inspect(plan, written, a)?;
             if is_star {
-                if !filter.is_null() {
-                    let dim_ok = sift_agg_scope_compile_arr_filter(plan, PgRef::from_raw(filter), &mut call.fclause)
-                        || sift_agg_scope_compile_dim_filter(plan, PgRef::from_raw(filter), &mut call.fclause);
+                if filter.is_some() {
+                    let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
+                        || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
                     if dim_ok {
                         call.kind = SAGG_COUNT_STAR;
                     } else {
-                        let test = PgRef::from_raw(filter.cast());
+                        let test = crate::pg::tagged(filter);
                         let found = test.map(|test| bin_filter(plan, Binned::MapValue, test)).transpose()?.flatten();
                         let Some(found) = found else { return Ok(false) };
                         call.kind = SAGG_COUNT;
@@ -294,7 +276,6 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
                 return Ok(true);
             }
-            let _ = arg_expr;
             let typid = if kind == SAGG_COUNT && arg_is_mvar {
                 OID_INT8
             } else if arg_typid != 0 {
@@ -302,12 +283,12 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             } else {
                 return Ok(false);
             };
-            if !filter.is_null() {
-                let dim_ok = sift_agg_scope_compile_arr_filter(plan, PgRef::from_raw(filter), &mut call.fclause)
-                    || sift_agg_scope_compile_dim_filter(plan, PgRef::from_raw(filter), &mut call.fclause);
+            if filter.is_some() {
+                let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
+                    || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
                 if !dim_ok {
                     if kind == SAGG_COUNT
-                        && let Some(test) = PgRef::from_raw(filter.cast())
+                        && let Some(test) = crate::pg::tagged(filter)
                         && let Some(found) = bin_filter(plan, Binned::MapValue, test)?
                     {
                         call.fclause = (found.bins & 31) + 1;
@@ -333,13 +314,10 @@ pub unsafe fn sift_agg_scope_map_each_agg(
 pub unsafe fn sift_agg_scope_compile_lookup_group(
     plan: &mut ScopePlan<'_>,
     g: NodeOpt<'_>,
-    slot_out: *mut c_int,
+    slot_ref: &mut c_int,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let Some(slot_ref) = slot_out.as_mut() else {
-                return Ok(false);
-            };
             if plan.lookup_rels.is_empty() || g.is_none() {
                 return Ok(false);
             }

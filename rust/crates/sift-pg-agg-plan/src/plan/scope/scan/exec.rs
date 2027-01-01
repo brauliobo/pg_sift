@@ -21,7 +21,7 @@ use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExplainState, PgNode};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_base::guard::call_host;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::custom_scan::{CustomNode, NodeScanMethods};
 use sift_pg_base::pg::executor::{Child, Executor, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::explain::Explain;
@@ -98,13 +98,14 @@ impl SourcePlan {
         let state = node.as_ptr().cast::<PgNode>();
         let missing = || SiftError::invariant("a scope scan has no source");
         let spec = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?;
-        let params = crate::pg::node_ptr(exec::parameters(state)?);
-        let scan: *mut CSiftAggSpec = crate::ile::host_spec::unpack_spec(
-            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::node_ptr(scan).cast()) },
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(params.cast()) },
+        let plan = unsafe { PgRef::<pg::PlanState>::from_raw(state.cast()) };
+        let params =
+            plan.and_then(|p| p.state()).and_then(|s| unsafe { PgRef::from_raw(s.es_param_list_info().cast()) });
+        let scan = crate::ile::host_spec::unpack_spec(
+            unsafe { PgListRef::from_raw(crate::pg::node_ptr(scan).cast()) },
+            params,
         )?
-        .as_ptr()
-        .cast();
+        .as_ptr();
         let scan = NonNull::new(scan).ok_or_else(missing)?;
         unsafe { pg_try_call(|| sift_agg_exec_begin(scan.as_ptr(), state.cast())) }?;
         let prices = Prices::read(prices)?;
@@ -123,8 +124,8 @@ impl SourcePlan {
     }
 
     /// The parts that a router keeps, all its parts, and the parts it reads.
-    fn router_counts(&self, router: NonNull<SiftScopeRouter>) -> Result<store::RouterCounts, SiftError> {
-        store::router_counts(ptr::from_ref(self.ops).cast(), router.as_ptr().cast())
+    fn router_counts(&self, router: &SiftScopeRouter) -> Result<store::RouterCounts, SiftError> {
+        store::router_counts(Some(self.ops), router)
     }
 }
 
@@ -204,8 +205,7 @@ impl ScopeScanSource {
     }
 
     fn member_type(&self) -> Result<MemberType, SiftError> {
-        let (oid, len, flags, _) =
-            tail::relation_attr(self.relation().as_ptr().cast(), self.plan.spec.member_col as u64)?;
+        let (oid, len, flags, _) = tail::relation_attr(self.relation(), self.plan.spec.member_col as u64)?;
         Ok(MemberType { oid: oid as u32, len: len as i16, by_value: flags & 1 != 0, align: (flags >> 8) as u8 })
     }
 
@@ -275,12 +275,7 @@ impl Members {
             return Ok(0);
         }
         let column = source.plan.spec.member_col as u64;
-        Ok(tail::member_array_bytes(
-            source.relation().as_ptr().cast(),
-            self.arrays.member.cast(),
-            self.arrays.n.into(),
-            column,
-        )? as usize)
+        Ok(tail::member_array_bytes(source.relation(), self.values(), column)? as usize)
     }
 
     fn hash_filter(&self, source: &ScopeScanSource) -> Result<bool, SiftError> {
@@ -310,11 +305,12 @@ impl Members {
         let (plan, spec) = (&source.plan, &source.plan.spec);
         let (mut kept, mut total, mut routed_parts, mut distinct) = (0, 0, 0, 0.0);
         if let Some(router) = self.router {
-            let counts = plan.router_counts(router)?;
+            let counts = plan.router_counts(unsafe { router.as_ref() })?;
             (kept, total, routed_parts) = (counts.kept, counts.total, counts.parts);
             if total > 0
                 && !spec.is_table
-                && store::lead_att(source.scan.ops.cast(), spec.relid.into(), false)? as i32 == spec.member_col
+                && store::lead_att(unsafe { source.scan.ops.as_ref() }, spec.relid.into(), false)? as i32
+                    == spec.member_col
             {
                 let column = source.relation().index_attno((spec.member_col - 1) as usize).unwrap_or(0);
                 distinct = source.distinct_members(column)?;
@@ -540,11 +536,10 @@ impl ScopeScan {
         if run.join.is_some() {
             return Ok(());
         }
-        let columns = exec::slot_desc(node.slot()?.as_ptr().cast())?;
+        let columns = exec::slot_desc(node.slot()?)?;
         for at in 0..ngroups {
             // SAFETY: the plan of the first source lives in the memory of the query, and the group in that of the run.
-            let group =
-                unsafe { group_new_run(&*self.first.scan.as_ptr().cast(), memory, PgRef::from_raw(columns), 0, true) }?;
+            let group = unsafe { group_new_run(&*self.first.scan.as_ptr().cast(), memory, columns, 0, true) }?;
             let group = NonNull::from_mut(unsafe { &mut *group.as_ptr() });
             run.groups.push(group);
             for (source, members) in self.sources.iter().zip(members.iter().skip(at).step_by(ngroups)) {
@@ -588,8 +583,10 @@ impl ScopeScan {
                 (weights.cmp, weights.hash) = (u2p(operators.2), u2p(operators.3));
             }
             let bytes = slots * size_of::<CSiftScopeMemberWeight>();
-            weights.entries =
-                exec::huge_zero(unsafe { PgRef::from_raw(exec::current_context()?) }, bytes as u64)?.cast();
+            weights.entries = sift_pg_base::pg::mcxt::with_current(|cx| {
+                exec::huge_zero(unsafe { PgRef::from_raw(cx.as_ptr().cast()) }, bytes as u64)
+            })?
+            .cast();
             weights.mask = (slots - 1) as u32;
             let entries = unsafe { sift_pg_base::guard::opt_slice_mut(weights.entries, slots) };
             let hash = unsafe { PgRef::from_raw(weights.hash.cast()) };
@@ -695,7 +692,7 @@ impl CustomNode for ScopeScan {
         let packed =
             |at| scopes.get(at).and_then(|node| node.list()).ok_or_else(|| SiftError::invariant("missing scope spec"));
         let first_price = list_first(prices)?;
-        let kept = unsafe { PgSet::from_raw(parts_kept(node.plan(), PgRef::from_raw(state.cast()), flags)?.cast()) };
+        let kept = unsafe { parts_kept(node.plan(), PgRef::from_raw(state.cast()), flags)? };
         let mut sources = Vec::new();
         for at in 0..scopes.len() as i32 {
             if !kept.contains(at as u32) {
@@ -800,7 +797,7 @@ impl CustomNode for ScopeScan {
         };
         out.integer(c"Scope Members", run.members)?;
         if let Some(router) = run.router.filter(|_| self.sources.len() == 1) {
-            let counts = self.first.router_counts(router)?;
+            let counts = self.first.router_counts(unsafe { router.as_ref() })?;
             out.integer(c"Scope Granules Kept", counts.kept)?;
             out.integer(c"Scope Granules Total", counts.total)?;
         }

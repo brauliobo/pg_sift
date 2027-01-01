@@ -76,7 +76,7 @@ impl<'a> WeightTable<'a> {
 pub unsafe fn sift_agg_scope_weight_str(w: &CSiftScopeWeights, bytes: &[u8]) -> u32 {
     unsafe {
         scope_pg_call(0, || {
-            let td = tail::text_with_len(PgRef::from_raw(bytes.as_ptr().cast_mut().cast()), bytes.len() as u64)?;
+            let td = crate::plan::host::pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64)?;
             let count = WeightTable::borrow(w).lookup(td as usize as u64)?;
             pg_free(td)?;
             Ok(count)

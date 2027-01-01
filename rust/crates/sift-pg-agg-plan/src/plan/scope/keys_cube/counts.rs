@@ -55,7 +55,7 @@ pub fn distinct_count(plan: &mut ScopePlan<'_>, call: PgRef<'_, Aggref>) -> Resu
     }
     let test = test.and_then(exprs::unrelabeled);
     let Some(column) = argument.cast::<Var>() else { return Ok(None) };
-    let col = index_col(plan, argument.as_ptr().cast())?;
+    let col = index_col(plan, argument.cast())?;
     if col <= 0 || !exprs::is_deterministic(call.inputcollid())? {
         return Ok(None);
     }
@@ -63,7 +63,7 @@ pub fn distinct_count(plan: &mut ScopePlan<'_>, call: PgRef<'_, Aggref>) -> Resu
         if test.is_some() || plan.spec.map_each || plan.leaf.is_some() {
             return Ok(None);
         }
-        (scalar_dim(plan, argument.as_ptr().cast(), &mut 0)?, FCLAUSE_DIST_DIM)
+        (scalar_dim(plan, crate::pg::opt_abi(Some(argument)), &mut 0)?, FCLAUSE_DIST_DIM)
     } else if !plan.layout.has_dsets {
         return Ok(None);
     } else if let Some(test) = test {
@@ -72,7 +72,7 @@ pub fn distinct_count(plan: &mut ScopePlan<'_>, call: PgRef<'_, Aggref>) -> Resu
             .filter(|test| test.nulltesttype() == NullTestType::IS_NOT_NULL && !test.argisrow())
             .and_then(|test| exprs::unrelabeled(test.arg()?));
         let Some(present) = present else { return Ok(None) };
-        (measure_of(plan, present.as_ptr().cast())?, FCLAUSE_DIST_NOTNULL)
+        (measure_of(plan, present)?, FCLAUSE_DIST_NOTNULL)
     } else {
         (0, 0)
     };

@@ -30,7 +30,7 @@ fn dim_ref(plan: &ScopePlan<'_>, expr: Expr<'_>) -> Result<Option<DimRef>, SiftE
     if !matches!(expr.tag(), NodeTag::T_Var | NodeTag::T_OpExpr | NodeTag::T_FuncExpr) {
         return Ok(None);
     }
-    let dim = scalar_dim(plan, expr.as_ptr().cast(), &mut 0)?;
+    let dim = scalar_dim(plan, crate::pg::opt_abi(Some(expr)), &mut 0)?;
     if dim < 0 {
         return Ok(None);
     }
@@ -103,7 +103,7 @@ impl DimWalk {
 pub fn derived_dims(plan: &ScopePlan<'_>, expr: Expr<'_>) -> Result<Option<DerivedDims>, SiftError> {
     if exprs::returns_set(expr)?
         || is_volatile(Some(expr))?
-        || nodes::planned_raises(plan.root.as_ptr().cast(), expr.as_ptr().cast())? != 0
+        || nodes::planned_raises(Some(plan.root), crate::pg::planner_node(&expr.as_ptr().cast()))? != 0
     {
         return Ok(None);
     }

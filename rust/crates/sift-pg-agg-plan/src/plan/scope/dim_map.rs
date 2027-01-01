@@ -8,7 +8,7 @@ use crate::plan::scope::dim_compose::{add_dim_str, dim_extract_pred, scalar_dim}
 use crate::plan::scope::dim_set::compile_dim_set;
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
 use crate::plan::scope::keys_cube::dim_expr::{derived_dims, derived_over_scan};
-use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, tag, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, u2p};
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::PgNode;
@@ -281,14 +281,11 @@ pub fn unpack_dimensions(packed: PgListRef<'_, Node>, spec: &mut CScopeSpec) -> 
 pub unsafe fn sift_agg_scope_compile_dim_filter(
     plan: &mut ScopePlan<'_>,
     filter: NodeOpt<'_>,
-    fclause_out: *mut c_int,
+    fc_slot: &mut c_int,
 ) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(fc_slot) = fclause_out.as_mut() else {
-                return Ok(());
-            };
             if let Some(fc) = sift_agg_scope_compile_dim_join_filter(plan, filter)? {
                 *fc_slot = fc;
                 ok = true;
@@ -317,39 +314,32 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
         ok
     }
 }
-pub unsafe fn sift_agg_scope_compile_dim_qual(p: &mut ScopePlan<'_>, clause: *mut PgNode) -> bool {
+pub unsafe fn sift_agg_scope_compile_dim_qual(
+    p: &mut ScopePlan<'_>,
+    clause: PgRef<'_, Node>,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut ok = false;
-        let _: Result<(), sift_host::SiftError> = (|| {
-            if tag((clause) as usize as u64)? == 5 {
-                let test = PgRef::<Node>::from_raw(clause.cast()).and_then(|clause| clause.cast::<ScalarArrayOpExpr>());
-                ok = match test {
-                    Some(test) => compile_dim_set(p, test)?,
-                    None => false,
-                };
-                return Ok(());
-            }
-            let Some(pred) = dim_extract_pred(p, PgRef::from_raw(clause), true)? else {
-                return Ok(());
-            };
-            let Some(pk) = parse_pred_kind(pred.kind) else {
-                return Ok(());
-            };
-            let Some(r) = compile_dim_qual_pred(pk, pred.dim, pred.neg, pred.ival, pred.bit) else {
-                return Ok(());
-            };
-            let str_idx = if r.need_str && !pred.sval.is_null() {
-                let s = crate::guard::cstr_or_empty(pred.sval);
-                add_dim_str(p, s)?
-            } else {
-                0
-            };
-            let flt = CScopeDimFilter { dim: r.dim, op: r.op, neg: r.neg, ival: r.ival, str_idx, funcid: 0, collid: 0 };
-            add_dim_filter(p, flt)?;
-            ok = true;
-            Ok(())
-        })();
-        ok
+        if let Some(test) = clause.cast::<ScalarArrayOpExpr>() {
+            return compile_dim_set(p, test);
+        }
+        let Some(pred) = dim_extract_pred(p, crate::pg::opt_abi(Some(clause)), true)? else {
+            return Ok(false);
+        };
+        let Some(pk) = parse_pred_kind(pred.kind) else {
+            return Ok(false);
+        };
+        let Some(r) = compile_dim_qual_pred(pk, pred.dim, pred.neg, pred.ival, pred.bit) else {
+            return Ok(false);
+        };
+        let str_idx = if r.need_str && !pred.sval.is_null() {
+            let s = crate::guard::cstr_or_empty(pred.sval);
+            add_dim_str(p, s)?
+        } else {
+            0
+        };
+        let flt = CScopeDimFilter { dim: r.dim, op: r.op, neg: r.neg, ival: r.ival, str_idx, funcid: 0, collid: 0 };
+        add_dim_filter(p, flt)?;
+        Ok(true)
     }
 }
 pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
@@ -364,11 +354,11 @@ pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: Node
                     return Ok(());
                 }
             }
-            if !expr_hashable_det(g.as_ptr())? {
+            if !expr_hashable_det(g)? {
                 return Ok(());
             }
             let mut kind = 0u8;
-            let d = scalar_dim(plan, g.as_ptr(), &mut kind)?;
+            let d = scalar_dim(plan, g, &mut kind)?;
             let (d, dmask, derived) = if d < 0 {
                 let Some(expr) = PgRef::from_raw(g.as_ptr().cast()) else { return Ok(()) };
                 let Some(dims) = derived_dims(plan, expr)? else { return Ok(()) };

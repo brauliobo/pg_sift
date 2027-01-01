@@ -327,7 +327,10 @@ fn push_run(
                 )?;
                 (*route_ptr).router = router.map_or(ptr::null(), |r| r.as_ptr().cast());
                 if let Some(router) = router {
-                    let counts = store::router_counts(st.ops, router.as_ptr().cast())?;
+                    let counts = store::router_counts(
+                        st.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref(),
+                        &*router.as_ptr(),
+                    )?;
                     ((*route_ptr).kept, (*route_ptr).total) = (counts.kept, counts.total);
                 }
             }

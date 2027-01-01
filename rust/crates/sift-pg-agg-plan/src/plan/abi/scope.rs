@@ -49,6 +49,11 @@ pub struct CSiftScopeLayout {
     pub list_cubes: [CSiftScopeLayoutListCube; SCOPE_LAYOUT_LIST_CUBES],
 }
 sift_pg_base::from_zeros!(CSiftScopeLayout);
+impl CSiftScopeLayout {
+    pub fn measure_key(&self, slot: usize) -> &core::ffi::CStr {
+        sift_pg_base::cstr::from_chars(&self.meas_key[slot])
+    }
+}
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

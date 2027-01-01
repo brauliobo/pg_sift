@@ -13,6 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::OpenRel;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call};
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::union_probe::{Membership, member_lookup, sorted_subset_with_dirty};
@@ -71,7 +72,7 @@ impl KeyMembers {
     /// The set that an earlier statement read, unless too much has changed since.
     pub(crate) fn recall(
         probe: &CSiftScopeUnionProbe,
-        scope_ix: *mut PgNode,
+        scope_ix: &sift_abi::HostRel,
         snapshot: Option<&HostSnap>,
         memory: McxtRef<'_>,
     ) -> Result<Option<Self>, SiftError> {
@@ -88,7 +89,7 @@ impl KeyMembers {
                 (*raw).used = cachebudget_evict_sift_cache_tick();
                 pg_try_call(|| {
                     sift_scope_changed(
-                        scope_ix.cast(),
+                        scope_ix.as_ptr().cast(),
                         probe.scope_ord,
                         (&raw const (*raw).stamp).cast(),
                         snapshot.cast(),
@@ -114,22 +115,26 @@ impl KeyMembers {
     /// Reads the set, and keeps it for later statements when no row of an open transaction is in it.
     pub(crate) fn load(
         probe: &CSiftScopeUnionProbe,
-        scope_ix: *mut PgNode,
+        scope_ix: &sift_abi::HostRel,
         snapshot: Option<&HostSnap>,
         memory: McxtRef<'_>,
     ) -> Result<Self, SiftError> {
         let snapshot = snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr);
         let scratch = PgMemCtx::growing(memory, c"sift scope union member read")?;
         scratch.mcxt().switch(|| {
-            let heap = cat::table_open(summary::scope_fact_oid(scope_ix)?)?;
-            let key_name = summary::spec_key_name(scope_ix, probe.scope_ord as u64)?;
+            let heap = OpenRel::<sift_abi::HostRel>::open(
+                summary::scope_fact_oid(scope_ix.as_ptr().cast())? as u32,
+                PG_LOCK_ACCESS_SHARE,
+            )?;
+            let heap = heap.as_ptr().cast::<PgNode>();
+            let key_name = summary::spec_key_name(scope_ix.as_ptr().cast(), probe.scope_ord as u64)?;
             let mut stamp = [CSiftConnStamp::default(); SIFT_SCOPE_JOURNALS];
             let wrote = (cat::tail::catalog_state()?.3 >> 33) & 1 != 0;
             // SAFETY: the relation and snapshot are live during both reads.
             let keep = !wrote
                 && unsafe {
                     pg_try_call(|| {
-                        sift_scope_take(scope_ix.cast(), probe.scope_ord, snapshot.cast(), stamp.as_mut_ptr())
+                        sift_scope_take(scope_ix.as_ptr().cast(), probe.scope_ord, snapshot.cast(), stamp.as_mut_ptr())
                     })?
                 } == 0;
             let mut count = 0;
@@ -138,7 +143,7 @@ impl KeyMembers {
                 let values = pg_try_call(|| {
                     sift_scope_members(
                         heap.cast(),
-                        scope_ix.cast(),
+                        scope_ix.as_ptr().cast(),
                         key_name,
                         core::ptr::null_mut(),
                         snapshot.cast(),
@@ -152,7 +157,6 @@ impl KeyMembers {
             if keep {
                 remember(probe, &members, stamp)?;
             }
-            cat::table_close(heap, PG_LOCK_ACCESS_SHARE)?;
             Ok(Self { members, changed: Vec::new() })
         })
     }

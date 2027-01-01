@@ -43,7 +43,9 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
     if sub == 6 && a.kind == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 50) {
         a.action = match v1 {
             32 => u64::from(sift_keymap_type(v0 as u32)),
-            33 => u64::from(crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det(p0.cast())?),
+            33 => u64::from(crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det(crate::pg::opt_abi(
+                crate::pg::planner_node::<sift_pg_sys::Node>(&p0.cast()),
+            ))?),
             37 => u64::from(crate::ile::safety::rel_security_ok_impl(
                 crate::pg::required_node(&p0.cast())?,
                 crate::pg::planner_node(&p1.cast()),

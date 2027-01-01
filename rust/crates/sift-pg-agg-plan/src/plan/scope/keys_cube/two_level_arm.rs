@@ -10,6 +10,7 @@ use super::two_level_lookup::{
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use crate::pg::PlanRootOpt;
 use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::pb::sys_ref;
 use crate::plan::scope::compile::compile_fact_quals;
@@ -69,17 +70,17 @@ fn find_unmapped_entity_rel(
     rem: u64,
     lc_lat: u64,
 ) -> Result<Option<(*mut PgNode, i32)>, SiftError> {
-    let jinfo = scope_pg::planner_join_info(subroot.as_ptr().cast())?.1;
+    let jinfo = scope_pg::planner_join_info(crate::plan::pb::sys_ref(subroot)).1;
     for er in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
         if bms_is_member(er, lc_lat)? {
             continue;
         }
         let rel = opt_abi(sys_ref(subroot).and_then(|root| root.rel(er as u32))).as_ptr();
-        if rel.is_null() || list_len(scope_pg::relation_base(rel)?.1)? != 0 {
+        if rel.is_null() || list_len(scope_pg::relation_base(planner_node(&rel)).1)? != 0 {
             continue;
         }
         let rte = opt_abi(sys_ref(subroot).and_then(|root| root.rte(er as u32))).as_ptr();
-        let r0 = scope_pg::range_entry(rte)?;
+        let r0 = scope_pg::range_entry(planner_node(&rte));
         if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
             continue;
         }
@@ -107,7 +108,10 @@ pub(super) unsafe fn compile_direct_arm<'p>(
 ) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     unsafe {
         let subroot = arm.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
-        let inner_base = strip_oj_relids(arm.root, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
+        let inner_base = strip_oj_relids(
+            arm.root,
+            ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<sift_abi::PgNode>()),
+        )?;
         let (inner_folded, inner_folded_att) =
             folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
@@ -131,7 +135,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         if lc_rel.is_null() {
             return Ok(None);
         }
-        let lc_lat = scope_pg::relation_base(lc_rel)?.2;
+        let lc_lat = scope_pg::relation_base(planner_node(&lc_rel)).2;
         let mut rem = bms_del(bms_copy(inner_rels)?, lc_rti)?;
 
         let lmap = find_lmap_subquery(PgRef::from_raw(subroot), lc_rti, rem)?;
@@ -152,7 +156,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
                         continue;
                     }
                     let rte = opt_abi(arm.root.rte(er as u32)).as_ptr();
-                    let r0 = scope_pg::range_entry(rte)?;
+                    let r0 = scope_pg::range_entry(planner_node(&rte));
                     if (r0.0 & 0xF) == AP_RTE_RELATION && (r0.0 & (16 | 32 | 256)) == 0 {
                         entity_rel = rel;
                         entity_rti = er;
@@ -170,7 +174,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         {
             period_rel = rel;
             period_rows = rows;
-            rem = bms_del(rem, scope_pg::relation_base(period_rel)?.0 as i32)?;
+            rem = bms_del(rem, scope_pg::relation_base(planner_node(&period_rel)).0 as i32)?;
         }
         if bms_count(rem)? == 3
             && entity_rel.is_null()
@@ -186,7 +190,8 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         let mut it = sift_pg_base::pg::ast::bms_iter(rem as *const _);
         let a = it.next().unwrap_or(-1);
         let b = it.next().unwrap_or(-1);
-        let period_rel_rti = if period_rel.is_null() { 0 } else { scope_pg::relation_base(period_rel)?.0 };
+        let period_rel_rti =
+            if period_rel.is_null() { 0 } else { scope_pg::relation_base(planner_node(&period_rel)).0 };
 
         for swap in 0..2 {
             let (f_rti, p_rti) = if swap == 0 { (a, b) } else { (b, a) };
@@ -195,7 +200,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
             if pairs.is_null()
                 || !bms_is_member(f_rti, lc_lat)?
                 || !fact_ok(arm.root, fact)
-                || scope_pg::relation_shape(pairs)?.2 != 0
+                || scope_pg::relation_shape(planner_node(&pairs)).2 != 0
             {
                 continue;
             }
@@ -341,14 +346,15 @@ pub(super) fn compile_arm_body<'p>(
         cand.spec.list_cube = true;
         cand.spec.lc_group_idx = matched_gi as u8;
 
-        let r6 = scope_pg::planner_query(subroot.cast())?;
-        let tlist = scope_pg::query_shape(r6.0)?[3];
-        let ng = list_len(ptr_addr(r6.2))?;
+        let planner = subroot.cast();
+        let r6 = scope_pg::planner_query(planner_node(&planner));
+        let tlist = scope_pg::query_shape(r6.0)[3];
+        let ng = list_len(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
         if ng == 0 {
             return Ok(None);
         }
         let fact_relid = arm.root.rte(f_rti as u32).map_or(0, |rte| rte.relid());
-        let fnn = scope_pg::relation_paths(cand.fact.as_ptr().cast())?.2;
+        let fnn = scope_pg::relation_paths(Some(cand.fact)).2;
         let mut id_attno = 0i16;
         let mut id_notnull = false;
         let mut inner_mask = 0u8;
@@ -357,7 +363,7 @@ pub(super) fn compile_arm_body<'p>(
         let member_relids = member_ctx.as_ref().map_or(0, |(_, r, _)| *r);
         let mut grp_ok = true;
         for gi in 0..ng {
-            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), gi)?, tlist)?;
+            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?, tlist)?;
             if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
                 if let Some(sidx) = mapped_text_column(cand, PgRef::from_raw(expr.cast()), lmap_rti as u32) {
                     inner_mask |= 1u8 << sidx;
@@ -380,7 +386,7 @@ pub(super) fn compile_arm_body<'p>(
             }
             if is_member {
                 let ga = ptr_addr(expr);
-                let vnos = strip_oj_relids(arm.root, nodes::varnos(subroot.cast(), ga)?)?;
+                let vnos = strip_oj_relids(arm.root, nodes::varnos(crate::pg::planner_node(&subroot.cast()), ga)?)?;
                 if vnos != 0 && bms_is_subset(vnos, member_relids)? && nodes::volatile(expr)? == 0 {
                     if !dim_exprs.iter().any(|&de| expr_eq(addr_ptr(de), expr).unwrap_or(false)) {
                         dim_exprs.push(ga);
@@ -463,7 +469,8 @@ pub(super) fn compile_arm_body<'p>(
                     if att == id_attno {
                         cols[sub_i] = InnerCol::FactId;
                         continue;
-                    } else if index_col(cand, addr_ptr(bare))? == cand.layout.member_col
+                    } else if index_col(cand, crate::pg::planner_node(&crate::pg::node_ptr(bare)))?
+                        == cand.layout.member_col
                         || att == fact_attno(cand, cand.layout.member_col)?
                     {
                         cols[sub_i] = InnerCol::MemberId;

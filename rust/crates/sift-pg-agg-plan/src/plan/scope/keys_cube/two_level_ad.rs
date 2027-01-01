@@ -2,6 +2,7 @@ use super::two_level::{InnerCol, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr}
 use super::two_level_arm::DirectArmResult;
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::plan::scope::periods::{PlannedRel, period_groups};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
@@ -70,7 +71,7 @@ pub(super) fn ad_col_label_vals(ad: &OuterAd, var_node: u64) -> Result<Option<Ve
 }
 
 fn find_ec_join_pairs(root: *mut HostPlannerInfo, r1: i32, r2: i32) -> Result<Vec<(i16, i16)>, SiftError> {
-    let ecs = scope_pg::planner_join_info(root.cast())?.0;
+    let ecs = scope_pg::planner_join_info(planner_node(&root.cast())).0;
     let mut pairs = Vec::new();
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         if (scope_pg::equivalence(ec, 0)?[0] & 1) != 0 {
@@ -131,11 +132,11 @@ fn match_var_eq_pair(clause: u64, r1: i32, r2: i32) -> Result<Option<(i16, i16)>
 
 pub(super) fn is_plain_subquery_rel(tc: &TryAuxCtx<'_>, rti: i32) -> Result<bool, SiftError> {
     let sub_rel = opt_abi(tc.query.root().rel(rti as u32)).as_ptr();
-    if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
+    if sub_rel.is_null() || list_len(scope_pg::relation_base(planner_node(&sub_rel)).1)? != 0 {
         return Ok(false);
     }
     let rte = opt_abi(tc.query.root().rte(rti as u32)).as_ptr();
-    Ok((scope_pg::range_entry(rte)?.0 & 0xF) == RTE_KIND_SUBQUERY)
+    Ok((scope_pg::range_entry(planner_node(&rte)).0 & 0xF) == RTE_KIND_SUBQUERY)
 }
 
 pub(super) fn detect_outer_ad_shape<'p>(
@@ -150,7 +151,7 @@ pub(super) fn detect_outer_ad_shape<'p>(
     if !is_plain_subquery_rel(tc, sub_rti)? {
         return Ok(None);
     }
-    let jinfo = scope_pg::planner_join_info(root.cast())?.1;
+    let jinfo = scope_pg::planner_join_info(planner_node(&root.cast())).1;
     let nj = list_len(jinfo)?;
     let left_join = if nj == 0 {
         false
@@ -171,7 +172,7 @@ pub(super) fn detect_outer_ad_shape<'p>(
     };
 
     let mut join_pairs: Vec<(i16, i16)> = Vec::new();
-    let sub_ji = scope_pg::relation_shape(sub_rel)?.2;
+    let sub_ji = scope_pg::relation_shape(planner_node(&sub_rel)).2;
     for ri in crate::plan::scope::pg_leaf::list_ptrs(sub_ji) {
         let rinfo = nodes::restrict_info_fields(ri)?;
         let Some(pair) = match_var_eq_pair(rinfo.0, ad_rti, sub_rti)? else {
@@ -238,8 +239,7 @@ fn arm0_period_att_idx(
     sub_period_att: i16,
     period_rel_rti: u64,
 ) -> Result<Option<usize>, SiftError> {
-    let arm0_exprs =
-        non_resjunk_tlist(scope_pg::query_shape(scope_pg::planner_query(arm0.root.as_ptr().cast())?.0)?[3])?;
+    let arm0_exprs = non_resjunk_tlist(scope_pg::query_shape(arm0.root.parse())[3])?;
     let arm0_att = arm0.col_map[(sub_period_att - 1) as usize];
     let Some(&pe) = arm0_exprs.get((arm0_att - 1) as usize) else {
         return Ok(None);

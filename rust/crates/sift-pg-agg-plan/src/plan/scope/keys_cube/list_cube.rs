@@ -67,7 +67,7 @@ fn list_leaf(columns: &[CSiftColDef], leaves: &[u16], path: &str, name: &[u8]) -
 pub(super) fn bind_lists(plan: &mut ScopePlan<'_>, mapped: bool, with_facts: bool) -> Result<Option<i32>, SiftError> {
     let Some(rel) = plan.lc_rel.filter(|_| plan.layout.nlist_cubes > 0) else { return Ok(None) };
     let Some(records) = document_rel(plan.root, rel, mapped, true)? else { return Ok(None) };
-    let attno = index_col(plan, records.document.column.as_ptr().cast())?;
+    let attno = index_col(plan, Some(records.document.column))?;
     let columns = plan.columns()?;
     let Some(path) = (attno > 0).then(|| records.document.stored_path(columns, attno, "[]")).flatten() else {
         return Ok(None);
@@ -182,8 +182,7 @@ fn try_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
 }
 
 fn try_pair<'p>(tc: &TryAuxCtx<'p>, lists: PgRef<'p, RelOptInfo>, fact: u32, pairs: u32) -> Result<bool, SiftError> {
-    let root = tc.query.root().as_ptr().cast();
-    let outer = outer_join(root)?;
+    let outer = outer_join(tc.query.root());
     let Some(mut plan) = init_aux_scope_plan(tc, fact as i32, pairs as i32, outer) else { return Ok(false) };
     plan.lc_rel = Some(lists);
     let added = !outer
@@ -193,7 +192,7 @@ fn try_pair<'p>(tc: &TryAuxCtx<'p>, lists: PgRef<'p, RelOptInfo>, fact: u32, pai
         && joined_pairs(&mut plan)?
         && compile_summary(&mut plan, tc.extra, tc.out)?;
     if added {
-        add_path_parts(slice::from_mut(&mut *plan), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
+        add_path_parts(slice::from_mut(&mut *plan), tc.input_rel, tc.out, tc.extra)?;
     }
     Ok(added)
 }

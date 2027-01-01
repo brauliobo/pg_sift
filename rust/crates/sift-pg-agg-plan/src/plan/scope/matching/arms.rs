@@ -4,7 +4,7 @@ use super::{
     Expr, Query, difference, exprs, is_column, join_clause, not_null, only_relation, plain_rel_rte, plain_select,
     range_entry_at, split_conditions, sys,
 };
-use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::table_col_is_unique;
@@ -12,7 +12,6 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{bms_free, bms_is_member, raw};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{borrow::PgRef, planner};
 
 /// Bits of the first word of [`scope_pg::range_entry`].
@@ -144,7 +143,7 @@ fn filtered_arm<'p>(tree: &JoinTree<'p>, leg: &CSiftScopeLeg) -> Result<Option<A
         return Ok(None);
     }
     let Some(select) = link.subselect().and_then(PgRef::cast::<sys::Query>) else { return Ok(None) };
-    if nodes::vars_at_level(select.as_ptr().cast())? != 0 {
+    if nodes::vars_at_level(crate::pg::planner_node(&select.as_ptr().cast()))? != 0 {
         return Ok(None);
     }
     let Some((group, on_group)) = single_column(select, leg.rel, leg.member)? else { return Ok(None) };
@@ -177,13 +176,13 @@ fn unfiltered_cte(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let pairs = raw(plan.pairs);
-    let (rti, filter, ..) = scope_pg::relation_base(pairs)?;
-    let rte = scope_pg::range_entry(opt_abi(plan.root.rte(rti as u32)).as_ptr())?.0;
+    let (rti, filter, ..) = scope_pg::relation_base(planner_node(&pairs));
+    let rte = scope_pg::range_entry(plan.root.rte(rti as u32)).0;
     Ok(filter == 0
-        && scope_pg::relation_shape(pairs)?.3 != 0
+        && scope_pg::relation_shape(planner_node(&pairs)).3 != 0
         && rte & 0xF == ENTRY_CTE
         && rte & ENTRY_SELF_REFERENCE == 0
-        && nodes::rel_security_ok(plan.root.as_ptr().cast(), pairs)? != 0)
+        && nodes::rel_security_ok(Some(plan.root), crate::pg::planner_node(&pairs))? != 0)
 }
 
 /// Matches a CTE that lists the rows of a table whose unique column is `IN` the members of a scope, and returns the
@@ -197,7 +196,7 @@ pub fn match_mat_cte<'p>(
         return Ok(None);
     }
     let Some(query) = plan.pairs_raw else { return Ok(None) };
-    if !plain_select(query, true, false) || nodes::query_reads_rls(query.as_ptr().cast())? != 0 {
+    if !plain_select(query, true, false) || nodes::query_reads_rls(Some(query))? != 0 {
         return Ok(None);
     }
     let Some(tree) = JoinTree::read(query, false) else { return Ok(None) };
@@ -249,7 +248,10 @@ fn output_of(outputs: sift_pg_base::pg::borrow::PgListRef<'_, sys::Node>, rel: i
 
 fn scope_members<'p>(select: Query<'p>, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<Option<Query<'p>>, SiftError> {
     let raw = select.as_ptr().cast();
-    if nodes::vars_at_level(raw)? != 0 || select.has_row_security() || nodes::query_reads_rls(raw)? != 0 {
+    if nodes::vars_at_level(crate::pg::planner_node(&raw))? != 0
+        || select.has_row_security()
+        || nodes::query_reads_rls(crate::pg::planner_node(&raw))? != 0
+    {
         return Ok(None);
     }
     Ok(match count {
@@ -264,7 +266,10 @@ fn cover_with_members(plan: &mut ScopePlan<'_>, member: PgRef<'_, sys::Var>, col
     let root = plan.root.as_ptr().cast();
     let pairs = plan.pairs.ok_or_else(|| SiftError::invariant("scope member projection lacks its relation"))?;
     let rti = u64::from(pairs.relid());
-    let used = nodes::varnos(root, scope_pg::query_shape(scope_pg::planner_query(root)?.0)?[3])?;
+    let used = nodes::varnos(
+        crate::pg::planner_node(&root),
+        scope_pg::query_shape(scope_pg::planner_query(planner_node(&root)).0)[3],
+    )?;
     let is_output = bms_is_member(rti as i32, used)?;
     bms_free(used)?;
     if is_output {

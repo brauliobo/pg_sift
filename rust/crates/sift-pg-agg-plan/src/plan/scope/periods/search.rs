@@ -5,7 +5,7 @@ use crate::plan::scope::periods::rows::PlannedRel;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_is_subset, bms_singleton, init_aux_scope_plan, list_ptrs, p2u, raw, relids,
+    TryAuxCtx, bms_add, bms_is_subset, bms_singleton, init_aux_scope_plan, list_ptrs, p2u,
 };
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -16,8 +16,8 @@ use sift_host::SiftError;
 /// Adds the paths of a summary that answers a join of three relations, one of them a list of periods.
 pub fn try_periods(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let semi = tc.semi;
-    let [joins, outer, ..] = scope_pg::join_summary(tc.query.root().as_ptr().cast())?;
-    let rels: Vec<i32> = relids(semi.rels.cast()).collect();
+    let [joins, outer, ..] = scope_pg::join_summary(Some(tc.query.root()));
+    let rels: Vec<i32> = tc.relations().iter().map(|r| r as i32).collect();
     if rels.len() != 3 || joins > 1 + u64::from(semi.folded != 0) || outer != 0 {
         return Ok(false);
     }
@@ -49,8 +49,8 @@ fn try_pair<'p>(tc: &TryAuxCtx<'p>, period_rel: PlannedRel<'p>, fact: i32, pairs
     if !fact_ok(plan.root, plan.fact) {
         return Ok(false);
     }
-    let conditions = scope_pg::relation_shape(plan.fact.as_ptr().cast())?.2;
-    if conditions == 0 || scope_pg::relation_shape(raw(plan.pairs))?.2 != 0 {
+    let conditions = scope_pg::relation_shape(Some(plan.fact)).2;
+    if conditions == 0 || scope_pg::relation_shape(plan.pairs).2 != 0 {
         return Ok(false);
     }
     if !joined_pairs(&mut plan)? || plan.outer {
@@ -66,6 +66,6 @@ fn try_pair<'p>(tc: &TryAuxCtx<'p>, period_rel: PlannedRel<'p>, fact: i32, pairs
     if !compile_summary(&mut plan, tc.extra, tc.out)? {
         return Ok(false);
     }
-    add_path_parts(slice::from_mut(&mut *plan), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
+    add_path_parts(slice::from_mut(&mut *plan), tc.input_rel, tc.out, tc.extra)?;
     Ok(true)
 }

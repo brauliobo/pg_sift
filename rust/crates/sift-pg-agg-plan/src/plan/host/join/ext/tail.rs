@@ -13,7 +13,13 @@ unsafe extern "C" {
     fn sift_ap_join_explain(es: *mut c_void, stats: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
 pub fn scope_route_explain_choice(ops: &SiftStoreOps, oid: u64, table: bool, col: i32) -> Result<bool, SiftError> {
-    store::leaf_holds(ops.as_ptr().cast(), oid, table, col, 2)
+    store::leaf_holds(
+        unsafe { ops.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
+        oid,
+        table,
+        col,
+        2,
+    )
 }
 pub fn scope_route_probe<'a>(
     ops: &SiftStoreOps,
@@ -24,17 +30,8 @@ pub fn scope_route_probe<'a>(
     fact_att: i16,
     dim_att: i16,
 ) -> Result<Option<(i32, Option<PgRef<'a, sys::Expr>>, u32)>, SiftError> {
-    let found = store::route_key(
-        ops.as_ptr().cast(),
-        root.as_ptr().cast(),
-        fact.as_ptr().cast(),
-        dim.as_ptr().cast(),
-        index.as_ptr().cast(),
-        fact_att,
-        dim_att,
-    )?;
-    // SAFETY: the route keys are a live expression of the planner.
-    Ok(found.map(|(ord, keys, summary)| (ord, unsafe { PgRef::from_raw(keys.cast()) }, summary)))
+    let ops = unsafe { ops.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() };
+    store::route_key(ops, root, fact, dim, unsafe { PgRef::from_raw(index.as_ptr().cast()) }, fact_att, dim_att)
 }
 pub fn count_small_side_visit() -> Result<(), SiftError> {
     call_host(|err| sift_ap_small_side_visit(err))

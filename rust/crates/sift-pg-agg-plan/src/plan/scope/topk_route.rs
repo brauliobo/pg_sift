@@ -7,7 +7,6 @@ use crate::plan::scope::keys_cube::keys::{route_find, route_match_query};
 use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::readable_pairs;
 use crate::plan::scope::periods::cover::semi_ok;
-use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
@@ -62,8 +61,7 @@ fn add_topk_paths<'p>(
     out: PgRef<'p, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<(), SiftError> {
     let query = planning.root();
-    let root = query.as_ptr().cast();
-    let Some((rtis, target, limit, offset)) = plan_topk_precheck(root, crate::pg::opt_abi(input_rel))? else {
+    let Some((rtis, target, limit, offset)) = plan_topk_precheck(query, crate::plan::pb::sys_ref(input_rel))? else {
         return Ok(());
     };
     let mut why = None;
@@ -87,7 +85,7 @@ fn add_topk_paths<'p>(
                 }
             };
             if usable
-                && compile_topk(&mut plan, unsafe { PgRef::from_raw(target) }, limit, offset)?
+                && compile_topk(&mut plan, crate::pg::opt_abi(Some(target)), limit, offset)?
                 && plan_topk_emit(&mut plan, planning, out, target)?
             {
                 return Ok(());
@@ -136,7 +134,7 @@ fn routed_scope(
             && pairs_col(plan, pairs_att) == plan.leg.member
             && key_filter(plan)?
             && plan.spec.key_given
-            && plan_int_keys_expr(raw(plan.key_expr))?;
+            && plan_int_keys_expr(plan.key_expr)?;
         let keys = if direct {
             plan.key_expr
         } else if plan.pairs_raw.is_some() {

@@ -15,7 +15,7 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{bms_is_member, pg_alloc_typed, relids, strip_relabel};
+use crate::plan::scope::pg_leaf::{bms_is_member, pg_alloc_typed, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use core::ptr;
@@ -119,7 +119,7 @@ fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool,
     }
     let Some(pairs) = pl.pairs else { return Ok(false) };
     let pr_id = u64::from(pairs.relid());
-    let ecs = scope_pg::planner_join_info(pl.root.as_ptr().cast())?.0;
+    let ecs = scope_pg::planner_join_info(Some(pl.root)).0;
     let mut typid = 0u32;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
@@ -179,7 +179,11 @@ pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, Sift
         return Ok(0);
     }
     let Some(root) = sys_ref(root) else { return Ok(0) };
-    for rti in relids(rels.as_ptr()).filter(|&rti| rti != member) {
+    for rti in unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(rels.as_ptr().cast()) }
+        .iter()
+        .map(|r| r as i32)
+        .filter(|&rti| rti != member)
+    {
         if let Some(rel) = root.rel(rti as u32)
             && match_covers(root, semi, rel.as_ptr().cast())?
         {

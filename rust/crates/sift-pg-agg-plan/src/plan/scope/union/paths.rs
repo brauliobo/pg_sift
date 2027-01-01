@@ -6,7 +6,7 @@ use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::matching::{key_clause, pred_implied};
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, cost_snapshot, guc_snapshot, scope_pg_call};
+use crate::plan::scope::pg_leaf::{cost_snapshot, guc_snapshot, scope_pg_call};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
@@ -160,13 +160,10 @@ fn fixed_via_key<'p>(
     if scope.via_rel == 0 || candidates.is_empty() {
         return Ok(None);
     }
-    let index = union_open_scope_ix(scope.scope_ix)?;
-    if index.is_null() {
-        return Ok(None);
-    }
+    let Some(index) = union_open_scope_ix(scope.scope_ix)? else { return Ok(None) };
     let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-    let count = summary::scope_legs(index, scope.scope_ord as u64, legs.as_mut_ptr().cast())?;
-    cat::index_close(index, PG_LOCK_ACCESS_SHARE)?;
+    let count = summary::scope_legs(index.as_ptr().cast(), scope.scope_ord as u64, legs.as_mut_ptr().cast())?;
+    drop(index);
     let via = legs[1];
     if count != 2 || via.via_rel != scope.via_rel {
         return Ok(None);

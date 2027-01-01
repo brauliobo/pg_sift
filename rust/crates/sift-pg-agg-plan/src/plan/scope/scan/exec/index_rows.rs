@@ -5,7 +5,6 @@ use sift_abi::HostSnap;
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
 
-use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::store;
 use crate::plan::scope::pg_leaf::guc_snapshot;
 use core::ffi::{CStr, c_char};
@@ -45,13 +44,14 @@ impl ScopeScanSource {
         let array = if members.hash_filter(self)? {
             ptr::null_mut()
         } else {
-            tail::construct_array(
-                members.arrays.member.cast(),
+            let values = members.values();
+            crate::plan::host::pg::construct_array(
+                values.as_ptr().cast_mut().cast(),
+                ptr::null_mut(),
                 member.oid.into(),
-                i64::from(member.len) as u64,
-                member.by_value.into(),
-                member.align.into(),
-                members.arrays.n.into(),
+                u64::from(member.by_value) | (u64::from(member.align) << 8),
+                values.len() as i64,
+                i64::from(member.len),
             )?
         };
         run.serial_because = if guc_snapshot()?.2 > 0 { serial_why.map(CStr::to_owned) } else { None };

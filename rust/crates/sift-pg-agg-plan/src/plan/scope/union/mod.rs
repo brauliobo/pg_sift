@@ -10,11 +10,11 @@ use crate::plan::scope::matching::{Query, key_clause};
 use probe::{EqKey, IndexProbe};
 use sift_abi::{HostRel, PgNode};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{IndexRel, OpenRel};
 
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, expr_eq, list_free, u2p};
 use core::cell::RefCell;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_sys::pg::{SetOperation, SetOperationStmt};
 use sift_scope_plan::union_probe::{
@@ -92,48 +92,39 @@ fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
 fn i64_to_datum(v: i64, typid: u32) -> u64 {
     if matches!(typid, OID_INT2 | OID_INT4 | OID_INT8) { sift_abi::datum::from_int(typid, v) as u64 } else { 0 }
 }
-pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut PgNode, SiftError> {
-    let ix = cat::rel_misc_try_index_open(u64::from(scope_ix))?;
-    if ix.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let meta = cat::tail::relation_shape(ix)?;
-    if (meta.2 & 1) == 0 {
-        let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
-        return Ok(ptr::null_mut());
-    }
-    Ok(ix)
+pub fn union_open_scope_ix(scope_ix: u32) -> Result<Option<OpenRel<IndexRel>>, SiftError> {
+    let Some(ix) = OpenRel::<IndexRel>::existing(scope_ix, PG_LOCK_ACCESS_SHARE)? else { return Ok(None) };
+    let meta = cat::tail::relation_shape(&ix)?;
+    Ok(((meta.2 & 1) != 0).then_some(ix))
 }
 pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut PgNode) -> Result<u32, SiftError> {
-    let rel = cat::relation_open(u64::from(relid))?;
+    let rel = OpenRel::<sift_abi::HostRel>::open(relid, PG_LOCK_ACCESS_SHARE)?;
+    let rel = rel.as_ptr().cast::<PgNode>();
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut best = 0u32;
     for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(idxlist)) {
         let ixoid = i_item;
-        let ix = cat::index_open(u64::from(ixoid))?;
-        let meta = cat::tail::relation_shape(ix)?;
+        let ix = OpenRel::<IndexRel>::open(ixoid, PG_LOCK_ACCESS_SHARE)?;
+        let meta = cat::tail::relation_shape(&ix)?;
         let nkey = ((meta.2 >> 8) & 0xFFFF) as u16;
         let k0 = if nkey >= 1 && meta.3 != 0 { unsafe { *u2p::<i16>(meta.3) } } else { 0 };
         if meta.0 as u32 == BTREE_AM_OID && (meta.2 & 3) == 3 && nkey >= 1 && k0 == lead_attno {
-            let pred = cat::tail::index_predicate(ix)?;
+            let pred = cat::tail::index_predicate(ix.as_ptr().cast())?;
             if !pred.is_null() && !via_pred.is_null() && expr_eq(pred, via_pred)? {
                 best = ixoid;
-                let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
                 break;
             }
             if pred.is_null() && best == 0 {
                 best = ixoid;
             }
         }
-        let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
     }
     list_free(idxlist)?;
-    let _ = cat::relation_close(rel)?;
     Ok(best)
 }
 pub fn union_probe_pair(
     heap: &HostRel,
-    idx: *mut PgNode,
+    idx: Option<&HostRel>,
     a1: i16,
     v1: i64,
     t1: u32,
@@ -142,9 +133,7 @@ pub fn union_probe_pair(
     t2: u32,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
-    if idx.is_null() {
-        return Ok(false);
-    }
+    let Some(idx) = idx else { return Ok(false) };
     let meta = cat::tail::relation_shape(idx)?;
     let nkey = ((meta.2 >> 8) & 0xFFFF) as usize;
     if meta.3 == 0 {
@@ -159,8 +148,7 @@ pub fn union_probe_pair(
         EqKey { column: plan.att0 as i16, eq_proc: u32::from(plan.eq0), value: i64_to_datum(plan.val0, plan.typ0) },
         EqKey { column: plan.att1 as i16, eq_proc: u32::from(plan.eq1), value: i64_to_datum(plan.val1, plan.typ1) },
     ];
-    let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
-    let probe = IndexProbe::open(heap.as_ptr().cast(), idx, &keys, snapshot)?;
+    let probe = IndexProbe::open(heap, idx, &keys, snap)?;
     let found = probe.next()?;
     probe.close()?;
     Ok(found)
@@ -172,11 +160,9 @@ pub fn union_probe_twohop(
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if p.via_idx.is_null() {
-            return Ok(false);
-        }
+        let Some(via_idx) = p.via_idx.as_ref() else { return Ok(false) };
         let leg = &p.legs[1];
-        let meta = cat::tail::relation_shape(p.via_idx.cast())?;
+        let meta = cat::tail::relation_shape(via_idx)?;
         let nkey = ((meta.2 >> 8) & 0xFFFF) as usize;
         let imem = if meta.3 != 0 {
             let ik = guard::opt_slice(u2p::<i16>(meta.3), nkey);
@@ -189,8 +175,7 @@ pub fn union_probe_twohop(
             return Ok(false);
         }
         let key = EqKey { column: imem as i16, eq_proc: eq_fn.into(), value: i64_to_datum(member, p.via_mtype) };
-        let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
-        let probe = IndexProbe::open(p.via_rel.cast(), p.via_idx.cast(), &[key], snapshot)?;
+        let probe = IndexProbe::open(&*p.via_rel, via_idx, &[key], snap)?;
         let mut found = false;
         while probe.next()? {
             if !p.via_pred_state.is_null()
@@ -214,7 +199,7 @@ pub fn union_probe_twohop(
             };
             if union_probe_pair(
                 &*p.leg1_rel,
-                p.leg1_idx.cast(),
+                p.leg1_idx.as_ref(),
                 leg.member,
                 via_val,
                 p.l1_vtype,
@@ -255,11 +240,11 @@ fn depend_refs_step(drel: NodeOpt<'_>, ref_class: u64, in_list: u64, obj_class: 
     Ok(out)
 }
 pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
-    let drel = cat::table_open(DEPEND_REL_ID)?;
+    let drel = OpenRel::<sift_abi::HostRel>::open(DEPEND_REL_ID as u32, PG_LOCK_ACCESS_SHARE)?;
+    let drel = drel.as_ptr().cast::<PgNode>();
     let opfams = cat::tail::access_method_dependents(unsafe { PgRef::from_raw(drel) }, u64::from(scope_am))?;
     let opcls = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
     let cands = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
-    let _ = cat::table_close(drel, PG_LOCK_ACCESS_SHARE)?;
     let mut verified = Vec::new();
     for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(cands)) {
         let oid = i_item;
@@ -291,11 +276,11 @@ pub fn union_try_match_ix(
     scope_am: u32,
     ix_oid: u32,
 ) -> Result<Option<(i32, i64, u32, u32)>, SiftError> {
-    let ix = cat::cat_ap_relation_open(u64::from(ix_oid))?;
-    if ix.is_null() {
+    let Some(open) = OpenRel::<HostRel>::existing(ix_oid, PG_LOCK_ACCESS_SHARE)? else {
         return Ok(None);
-    }
-    let meta = cat::tail::relation_shape(ix)?;
+    };
+    let ix = open.as_ptr().cast();
+    let meta = cat::tail::relation_shape(&open)?;
     let mut out = None;
     if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
         let nspecs = summary::spec_count(ix)? as i32;
@@ -322,6 +307,5 @@ pub fn union_try_match_ix(
             break;
         }
     }
-    let _ = cat::relation_close(ix)?;
     Ok(out)
 }

@@ -58,7 +58,11 @@ pub(crate) fn arm_keys<'a>(
     let la = if np > 0 {
         0
     } else if (inspect::features(ops).order & (1 << 10)) != 0 {
-        store::lead_att(ops, rid.into(), tb)? as i64
+        store::lead_att(
+            unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
+            rid.into(),
+            tb,
+        )? as i64
     } else {
         0
     };

@@ -189,11 +189,6 @@ pub(crate) fn write_payload(
     let sa = pg::slot_attr(slot.as_ptr(), attribute as i64)?;
     let k = index as usize;
     let c = p2u(fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_RD_PAY)) + (k as u64) * struct_size(SZ_STARCELL);
-    let sr = row.as_ptr();
-    let pi = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_I)) + (k as u64) * 8;
-    let pp = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_P)) + (k as u64) * 8;
-    let pl = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_LEN)) + (k as u64) * 4;
-    let pn = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_NULL)) + (k as u64);
     unsafe {
         crate::plan::scope::scan_shell::put_cell_impl(
             &*crate::pg::node_ptr(c).cast(),
@@ -201,13 +196,10 @@ pub(crate) fn write_payload(
             sa.is_null != 0,
             false,
             false,
-            crate::pg::node_ptr(pi).cast(),
-            crate::pg::node_ptr(pp).cast(),
-            crate::pg::node_ptr(pl).cast(),
-            crate::pg::node_ptr(pn).cast(),
+            &mut *row.as_ptr().cast(),
+            k,
         )
-    }?;
-    Ok(())
+    }
 }
 pub(crate) fn copy_tid(slot: *mut PgNode, dest: *mut PgNode) -> Result<(), SiftError> {
     let src = fd_addr(slot, FD_TUPLETABLESLOT_TTS_TID);

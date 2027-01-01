@@ -379,7 +379,7 @@ impl<'a> AggScanRun<'a> {
                 c_try(|| {
                     sift_agg_scope_route_bind_star(
                         st.spec.cast(),
-                        st.sources.cast(),
+                        st.sources,
                         st.nsources,
                         st.star,
                         ptr::from_ref(snap).cast_mut(),
@@ -388,7 +388,7 @@ impl<'a> AggScanRun<'a> {
                 })?;
             } else {
                 c_try(|| {
-                    sift_agg_scope_route_clear_star(st.spec.cast(), st.sources.cast(), st.nsources);
+                    sift_agg_scope_route_clear_star(st.spec.cast(), st.sources, st.nsources);
                 })?;
             }
             let mp = pass0 != SSO_DONE as c_int && !c_try(|| sift_agg_star_one_pass(star))?;

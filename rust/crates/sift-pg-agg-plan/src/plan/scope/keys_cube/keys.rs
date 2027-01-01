@@ -137,7 +137,7 @@ fn flatten_route_node<'p>(node: Option<Expr<'p>>, rtis: &mut Vec<i32>, quals: &m
 fn query_sub_ok(query: PgRef<'_, Query>, for_exists: bool) -> Result<bool, SiftError> {
     let base_ok = query.command_type() == CmdType::CMD_SELECT
         && !query.has_row_security()
-        && nodes::query_reads_rls(query.as_ptr().cast())? == 0
+        && nodes::query_reads_rls(Some(query))? == 0
         && query.set_operations().is_none()
         && query.jointree().is_some();
     let agg_ok = !for_exists
@@ -318,7 +318,7 @@ fn route_query_key_vars<'p>(
         }
         if planner::reads_level(Some(sub.node()), 1)?
             || sub.has_row_security()
-            || nodes::query_reads_rls(sub.as_ptr().cast())? != 0
+            || nodes::query_reads_rls(Some(sub))? != 0
         {
             continue;
         }

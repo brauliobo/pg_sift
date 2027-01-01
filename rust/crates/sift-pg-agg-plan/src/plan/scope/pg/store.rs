@@ -1,9 +1,6 @@
 //! Calls into the operations of a column store.
 use crate::plan::abi::scope::CSiftScopeOpsPrefix;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr};
-use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, snapshot};
-use core::ffi::c_int;
 use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::HostSnap;
@@ -13,107 +10,98 @@ use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_exec::abi::win_topn::{CSiftAggScanSrc, CSiftStoreOps, CSiftZoneOps};
 
-fn ops_of(ops: *const PgNode) -> Result<&'static CSiftStoreOps, SiftError> {
-    invoke::live!(ops.cast::<CSiftStoreOps>()).ok_or_else(|| SiftError::invariant("store has no operations"))
-}
-fn scope_of(ops: *const PgNode) -> Result<&'static CSiftScopeOpsPrefix, SiftError> {
-    scope_ops(ops_of(ops).ok().map(|o| o as &CSiftStoreOps))
-}
-fn zone_of(ops: *const PgNode) -> Result<&'static CSiftZoneOps, SiftError> {
-    invoke::live!(ops_of(ops)?.zone).ok_or_else(|| SiftError::invariant("store has no zone operations"))
-}
+use sift_abi::handles::SiftScopeRouter;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+pub type Router<'a> = Option<PgRef<'a, SiftScopeRouter>>;
 
-const SCOPE_METHODS: [u16; 9] = [
-    FD_SIFTSCOPEOPS_BUILD_ROUTER,
-    FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER,
-    FD_SIFTSCOPEOPS_ROUTER_COUNTS,
-    FD_SIFTSCOPEOPS_ROUTER_INTERSECT,
-    FD_SIFTSCOPEOPS_ROUTER_EQUAL,
-    FD_SIFTSCOPEOPS_ROUTE_KEY,
-    FD_SIFTSCOPEOPS_ROUTE_MEMBER,
-    FD_SIFTSCOPEOPS_KEY_ROWS,
-    FD_SIFTSCOPEOPS_ROUTE_SHARE_EST,
-];
-
-/// The scope format of `ops`.
-pub fn scope_format(ops: *const PgNode) -> *mut PgNode {
-    fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE)
+fn scope_format(ops: &CSiftStoreOps) -> Option<&CSiftScopeOpsPrefix> {
+    invoke::live!(ops.scope.cast::<CSiftScopeOpsPrefix>())
 }
-
 pub fn scope_ops(ops: Option<&CSiftStoreOps>) -> Result<&CSiftScopeOpsPrefix, SiftError> {
-    ops.and_then(|ops| unsafe { ops.scope.cast::<CSiftScopeOpsPrefix>().as_ref() })
-        .ok_or_else(|| SiftError::invariant("store has no scope operations"))
+    ops.and_then(scope_format).ok_or_else(|| SiftError::invariant("store has no scope operations"))
 }
-
-/// The methods of the custom scan that the scope format of `ops` runs.
-pub fn scan_methods(ops: *const PgNode) -> *mut PgNode {
-    crate::pg::node_ptr(fd_get(scope_format(ops), FD_SIFTSCOPEOPS_EXEC))
-}
-
 /// Bit 0 says the store has a scope format, bits 1 to 9 which of `SCOPE_METHODS` it has, bits 10 to 12 what it reads
 /// from documents, bit 13 whether it caches, and bit 14 whether it keeps rows in order. A null `ops` has none.
-pub fn capabilities(ops: *const PgNode) -> u64 {
-    if ops.is_null() {
-        return 0;
-    }
-    let [scope, json, cached, order] = fd_batch(
-        ops,
-        [FD_SIFTSTOREOPS_SCOPE, FD_SIFTSTOREOPS_JSONB, FD_SIFTSTOREOPS_CACHED_OPEN, FD_SIFTSTOREOPS_ORDER],
-    );
-    let mut bits = 0u64;
-    if scope != 0 {
-        bits |= 1;
-        for (bit, method) in SCOPE_METHODS.into_iter().enumerate() {
-            bits |= u64::from(fd_get(crate::pg::node_ptr(scope), method) != 0) << (bit + 1);
+pub fn capabilities(ops: Option<&CSiftStoreOps>) -> u64 {
+    let Some(ops) = ops else { return 0 };
+    let mut bits = 0;
+    if let Some(s) = scope_format(ops) {
+        bits = 1;
+        for (bit, present) in [
+            s.build_router.is_some(),
+            s.build_member_router.is_some(),
+            s.router_counts.is_some(),
+            s.router_intersect.is_some(),
+            s.router_equal.is_some(),
+            s.route_key.is_some(),
+            s.route_member.is_some(),
+            s.key_rows.is_some(),
+            s.route_share_est.is_some(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            bits |= u64::from(present) << (bit + 1);
         }
     }
-    if json != 0 {
-        let json = crate::pg::node_ptr(json);
-        bits |= u64::from(fd_get(json, FD_SIFTJSONBOPS_EXACT_VALUES) != 0) << 10;
-        bits |= u64::from(fd_get(json, FD_SIFTJSONBOPS_INT_CASTS) != 0) << 11;
-        bits |= u64::from(!fd_ptr(json, FD_SIFTJSONBOPS_KEY_LEAF).is_null()) << 12;
+    if let Some(json) = invoke::live!(ops.jsonb) {
+        bits |= u64::from(json.exact_values) << 10;
+        bits |= u64::from(json.int_casts) << 11;
+        bits |= u64::from(json.key_leaf.is_some()) << 12;
     }
-    bits | (u64::from(cached != 0) << 13) | (u64::from(order != 0) << 14)
+    bits | (u64::from(ops.cached_open.is_some()) << 13) | (u64::from(!ops.order.is_null()) << 14)
 }
 
 /// The router of the parts that hold `keys`, or of the parts that hold them as members.
-pub fn build_router(
+pub fn build_router<'cx>(
     ops: Option<&CSiftStoreOps>,
     members: bool,
-    index: *mut PgNode,
-    summary: *mut PgNode,
+    index: Option<&sift_abi::HostRel>,
+    summary: &sift_abi::HostRel,
     ord: i32,
-    snapshot: *mut PgNode,
+    snapshot: Option<&HostSnap>,
     keys: &[i64],
-    memory: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
+    memory: sift_pg_base::pg::McxtRef<'cx>,
+) -> Result<Router<'cx>, SiftError> {
     let format = scope_ops(ops)?;
     let build = if members { format.build_member_router } else { format.build_router }
         .ok_or_else(|| SiftError::invariant("scope has no router builder"))?;
-    Ok(sift_pg_base::pg::guard(|| unsafe {
-        build(index.cast(), summary.cast(), ord, snapshot.cast(), keys.as_ptr(), keys.len() as i32, memory.cast())
-    })?
-    .cast_mut()
-    .cast())
+    let router = invoke::caught!(
+        build,
+        index.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr),
+        summary.as_ptr(),
+        ord,
+        snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr),
+        keys.as_ptr(),
+        keys.len() as i32,
+        memory.as_ptr(),
+    )?;
+    Ok(unsafe { PgRef::from_raw(router.cast_mut()) })
 }
 
-pub fn router_intersect(
-    ops: *const PgNode,
-    left: *mut PgNode,
-    right: *mut PgNode,
-    memory: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    match scope_of(ops)?.router_intersect {
-        Some(intersect) => Ok(invoke::caught!(intersect, left.cast(), right.cast(), memory.cast())?.cast_mut().cast()),
-        None => Err(SiftError::invariant("scope has no router intersect")),
+pub fn intersect<'a>(
+    ops: Option<&CSiftStoreOps>,
+    left: Router<'a>,
+    right: Router<'a>,
+    memory: crate::pg::NodeOpt<'a>,
+) -> Result<Router<'a>, SiftError> {
+    let Some(left) = left else { return Ok(right) };
+    let Some(intersect) = ops.and_then(scope_format).and_then(|s| s.router_intersect) else { return Ok(Some(left)) };
+    let router = invoke::caught!(intersect, left.as_ptr(), right.as_ptr(), memory.as_ptr().cast())?;
+    Ok(unsafe { PgRef::from_raw(router.cast_mut()) })
+}
+
+pub fn routers_equal(a: Option<&CSiftAggScanSrc>, b: Option<&CSiftAggScanSrc>) -> Result<bool, SiftError> {
+    let left = a.and_then(|s| unsafe { PgRef::from_raw(s.router) });
+    let right = b.and_then(|s| unsafe { PgRef::from_raw(s.router) });
+    if left == right {
+        return Ok(true);
     }
+    let Some((left, right)) = left.zip(right) else { return Ok(false) };
+    let ops = a.and_then(|s| invoke::live!(s.ops));
+    let Some(equal) = ops.and_then(scope_format).and_then(|s| s.router_equal) else { return Ok(false) };
+    Ok(invoke::caught!(equal, left.as_ptr(), right.as_ptr())?)
 }
-
-pub fn routers_equal(ops: *const PgNode, left: *mut PgNode, right: *mut PgNode) -> Result<bool, SiftError> {
-    let equal = invoke::need(scope_of(ops)?.router_equal, "scope has no router equal")?;
-    invoke::caught!(equal, left.cast(), right.cast())
-}
-
 /// The parts that a router keeps, all its parts, and the number of parts it reads.
 #[derive(Clone, Copy, Debug)]
 pub struct RouterCounts {
@@ -122,14 +110,12 @@ pub struct RouterCounts {
     pub parts: u32,
 }
 
-pub fn router_counts(ops: *const PgNode, router: *mut PgNode) -> Result<RouterCounts, SiftError> {
-    let (mut kept, mut total) = (0i64, 0i64);
-    let counts = invoke::need(scope_of(ops)?.router_counts, "scope has no router counts")?;
-    invoke::caught!(counts, router.cast(), &raw mut kept, &raw mut total)?;
-    let parts = match scope_of(ops)?.router_nparts {
-        Some(nparts) => invoke::caught!(nparts, router.cast())?,
-        None => 0,
-    };
+pub fn router_counts(ops: Option<&CSiftStoreOps>, router: &SiftScopeRouter) -> Result<RouterCounts, SiftError> {
+    let scope = scope_ops(ops)?;
+    let count = scope.router_counts.ok_or_else(|| SiftError::invariant("scope has no router counts"))?;
+    let (mut kept, mut total) = (0, 0);
+    invoke::caught!(count, router, &mut kept, &mut total)?;
+    let parts = scope.router_nparts.map_or(Ok(0), |parts| invoke::caught!(parts, router))?;
     Ok(RouterCounts { kept, total, parts })
 }
 
@@ -142,63 +128,73 @@ pub fn share_estimate(
 ) -> Result<Option<f64>, SiftError> {
     let Some(estimate) = scope_ops(ops)?.route_share_est else { return Ok(None) };
     let mut share = 1.0;
-    let known = sift_pg_base::pg::guard(|| unsafe {
-        estimate(summary_oid, ord, keys.as_ptr(), keys.len() as i32, &mut share)
-    })?;
+    let known = invoke::caught!(estimate, summary_oid, ord, keys.as_ptr(), keys.len() as i32, &mut share)?;
     Ok(known.then_some(share))
 }
 
 /// The summary order, the key expression and the summary that route the scan of `fact` by a join with `dim`.
-pub fn route_key(
-    ops: *const PgNode,
-    root: *mut PgNode,
-    fact: *mut PgNode,
-    dim: *mut PgNode,
-    index: *mut PgNode,
+pub fn route_key<'a>(
+    ops: Option<&CSiftStoreOps>,
+    root: PgRef<'a, sift_pg_sys::pg::PlannerInfo>,
+    fact: PgRef<'a, sift_pg_sys::pg::RelOptInfo>,
+    dim: PgRef<'a, sift_pg_sys::pg::RelOptInfo>,
+    index: Option<PgRef<'a, sift_pg_sys::pg::IndexOptInfo>>,
     fact_att: i16,
     dim_att: i16,
-) -> Result<Option<(i32, *mut PgNode, u32)>, SiftError> {
-    let (mut ord, mut keys, mut summary): (c_int, *mut PgNode, u32) = (0, ptr::null_mut(), 0);
-    let route = invoke::need(scope_of(ops)?.route_key, "scope has no route key")?;
+) -> Result<Option<(i32, Option<PgRef<'a, sift_pg_sys::pg::Expr>>, u32)>, SiftError> {
+    let (mut ord, mut keys, mut summary) = (0, ptr::null_mut(), 0);
+    let route = scope_ops(ops)?.route_key.ok_or_else(|| SiftError::invariant("scope has no key route"))?;
     let found = invoke::caught!(
         route,
-        root.cast(),
-        fact.cast(),
-        dim.cast(),
-        index.cast(),
+        root.as_ptr(),
+        fact.as_ptr(),
+        dim.as_ptr(),
+        index.as_ptr(),
         fact_att,
         dim_att,
-        &raw mut ord,
-        (&raw mut keys).cast(),
-        &raw mut summary
+        &mut ord,
+        &mut keys,
+        &mut summary,
     )?;
-    Ok(found.then_some((ord, keys, summary)))
+    Ok(found.then(|| (ord, unsafe { PgRef::from_raw(keys) }, summary)))
 }
 
 /// Whether the key index of `relid` holds column `col` of type class `class`.
-pub fn leaf_holds(ops: *const PgNode, relid: u64, is_table: bool, col: i32, class: u64) -> Result<bool, SiftError> {
-    let holds = invoke::need(ops_of(ops)?.leaf_holds, "store has no leaf holds")?;
+pub fn leaf_holds(
+    ops: Option<&CSiftStoreOps>,
+    relid: u64,
+    is_table: bool,
+    col: i32,
+    class: u64,
+) -> Result<bool, SiftError> {
+    let holds = invoke::need(ops.and_then(|o| o.leaf_holds), "store has no leaf holds")?;
     invoke::caught!(holds, relid as u32, is_table, col, class as i32)
 }
-
-pub fn cached_open(ops: *const PgNode, relid: u64) -> Result<bool, SiftError> {
-    Ok(match ops_of(ops)?.cached_open {
-        Some(open) => invoke::caught!(open, relid as u32)?,
-        None => false,
-    })
+pub fn cached_open(ops: Option<&CSiftStoreOps>, relid: u64) -> Result<bool, SiftError> {
+    match ops.and_then(|o| o.cached_open) {
+        Some(open) => invoke::caught!(open, relid as u32),
+        None => Ok(false),
+    }
 }
-
-/// The attribute that orders the rows of `relid`, or zero.
-pub fn lead_att(ops: *const PgNode, relid: u64, is_table: bool) -> Result<u64, SiftError> {
-    let Some(order) = invoke::live!(ops_of(ops)?.order) else { return Ok(0) };
-    let Some(lead) = order.lead_att else { return Ok(0) };
+pub fn lead_att(ops: Option<&CSiftStoreOps>, relid: u64, is_table: bool) -> Result<u64, SiftError> {
+    let Some(lead) = ops.and_then(|s| invoke::live!(s.order)).and_then(|o| o.lead_att) else { return Ok(0) };
     Ok(invoke::caught!(lead, relid as u32, is_table)? as u64)
 }
 
-/// The document leaf that column `col` stores for the path `keys`, or a negative number.
-pub fn key_leaf(ops: *const PgNode, relid: u32, is_table: bool, col: i32, keys: *mut PgNode) -> Result<u64, SiftError> {
-    let leaf = invoke::need(invoke::live!(ops_of(ops)?.jsonb).and_then(|j| j.key_leaf), "store has no key leaf")?;
-    Ok(invoke::caught!(leaf, relid, is_table, col, keys.cast())? as u64)
+pub fn key_leaf(
+    ops: Option<&CSiftStoreOps>,
+    relid: u32,
+    is_table: bool,
+    col: i32,
+    keys: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+) -> Result<u64, SiftError> {
+    let leaf =
+        invoke::need(ops.and_then(|s| invoke::live!(s.jsonb)).and_then(|j| j.key_leaf), "store has no key leaf")?;
+    Ok(invoke::caught!(leaf, relid, is_table, col, keys.as_ptr().cast())? as u64)
+}
+
+fn zone(ops: &CSiftStoreOps) -> Result<&CSiftZoneOps, SiftError> {
+    invoke::live!(ops.zone).ok_or_else(|| SiftError::invariant("missing store zone operations"))
 }
 
 /// Compiles the quals of a scan of `rel` in the current memory.
@@ -219,8 +215,9 @@ pub fn compile_quals_in(
     json_quals: *mut PgNode,
     memory: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let compile = invoke::need(zone_of(ops)?.compile_quals, "store has no compile quals")?;
-    Ok(invoke::caught!(compile, rel.cast(), index_quals.cast(), json_quals.cast(), memory.cast())?.cast())
+    let ops = invoke::live!(ops.cast::<CSiftStoreOps>()).ok_or_else(|| SiftError::invariant("missing scan store"))?;
+    let method = zone(ops)?.compile_quals.ok_or_else(|| SiftError::invariant("missing store qual compiler"))?;
+    Ok(invoke::caught!(method, rel.cast(), index_quals.cast(), json_quals.cast(), memory.cast())?.cast())
 }
 
 pub fn bind_quals(
@@ -229,10 +226,9 @@ pub fn bind_quals(
     quals: *mut PgNode,
     expressions: *mut PgNode,
 ) -> Result<(), SiftError> {
-    let Some(bind) = zone_of(ops)?.bind_quals else {
-        return Err(SiftError::invariant("store has no bind quals"));
-    };
-    invoke::caught!(bind, rel.cast(), quals.cast(), expressions.cast())
+    let ops = invoke::live!(ops.cast::<CSiftStoreOps>()).ok_or_else(|| SiftError::invariant("missing scan store"))?;
+    let bind = zone(ops)?.bind_quals.ok_or_else(|| SiftError::invariant("missing store qual binder"))?;
+    Ok(invoke::caught!(bind, rel.cast(), quals.cast(), expressions.cast())?)
 }
 
 pub fn scan(
@@ -241,7 +237,7 @@ pub fn scan(
     snapshot: &HostSnap,
     stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    let zone = zone_of(source.ops.cast())?;
+    let zone = zone(invoke::live!(source.ops).ok_or_else(|| SiftError::invariant("missing scan store"))?)?;
     if source.index.is_null() {
         let scan = invoke::need(zone.scan_table, "store has no table scan")?;
         invoke::caught!(
@@ -288,18 +284,17 @@ pub fn unnest_run(
     snapshot: &HostSnap,
     stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    Ok(sift_pg_base::pg::guard(|| unsafe {
-        run(
-            source.spec.cast(),
-            group.as_ptr().cast(),
-            source.heap,
-            source.index,
-            source.keys,
-            source.nkeys,
-            snapshot.as_ptr(),
-            source.router,
-            ptr::from_mut(stats).cast(),
-            ptr::null_mut(),
-        )
-    })?)
+    Ok(invoke::caught!(
+        run,
+        source.spec.cast(),
+        group.as_ptr().cast(),
+        source.heap,
+        source.index,
+        source.keys,
+        source.nkeys,
+        snapshot.as_ptr(),
+        source.router,
+        ptr::from_mut(stats).cast(),
+        ptr::null_mut(),
+    )?)
 }

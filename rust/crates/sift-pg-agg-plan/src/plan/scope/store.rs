@@ -9,7 +9,7 @@ use crate::plan::pb::refuse::{arm_candidate_refused_rs, arms_noted};
 use crate::plan::rewrites::partition::index_as_parent;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, PgNode};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::PgRef;
@@ -71,11 +71,6 @@ impl<'p> ScopePlan<'p> {
         let Some(ring) = self.scope.ring_col else { return Ok(false) };
         let rel = self.base_relation()?.as_ptr();
         Ok(guard(|| unsafe { ring(rel, col) })?)
-    }
-
-    /// The store operations as the host functions take them; null when no store is bound.
-    pub fn store_node(&self) -> *mut PgNode {
-        self.ops.map_or(ptr::null_mut(), |ops| ptr::from_ref(ops).cast_mut().cast())
     }
 
     /// The table that is read: one partition, or the table of the query.

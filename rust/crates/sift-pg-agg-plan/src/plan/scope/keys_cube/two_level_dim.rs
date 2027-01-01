@@ -47,7 +47,11 @@ pub(super) fn match_fact_dim_expr(cand: &ScopePlan<'_>, expr: u64) -> Result<Opt
         return Ok(None);
     }
     let mut kind = 0u8;
-    let d = scalar_dim(cand, addr_ptr(expr), &mut kind)?;
+    let d = scalar_dim(
+        cand,
+        crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(expr))),
+        &mut kind,
+    )?;
     if d >= 0 && layout_dim_supported(cand, d) {
         let (ty, _, coll) = if tag(expr)? == ST_VAR {
             let v1 = scope_pg::variable(expr, 1)?;

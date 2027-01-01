@@ -231,7 +231,7 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::
                     c_try(|| {
                         crate::host::sift_agg_scope_route_bind_star(
                             st.spec.cast(),
-                            st.sources.cast(),
+                            st.sources,
                             st.nsources,
                             st.star.cast(),
                             crate::abi::pg_leaves::u64_p(info[6]),
@@ -468,7 +468,7 @@ unsafe fn run_one_cohort(
                 {
                     let st = agg_state_tail(ist_a);
                     c_try(|| {
-                        crate::host::sift_agg_scope_route_clear_star(st.spec.cast(), st.sources.cast(), st.nsources);
+                        crate::host::sift_agg_scope_route_clear_star(st.spec.cast(), st.sources, st.nsources);
                         if !st.star_preopened
                             && let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(st.star.cast())
                         {

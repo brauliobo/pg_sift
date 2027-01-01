@@ -1,6 +1,8 @@
-use sift_abi::PgNode;
 use sift_pg_base::pg::nodes::OperatorKind;
-use sift_pg_base::pg::{borrow::PgRef, exprs, planner};
+use sift_pg_base::pg::{
+    borrow::{PgRef, PgRefOpt},
+    exprs, planner,
+};
 use sift_pg_sys::pg as sys;
 pub(super) type Query<'p> = PgRef<'p, sys::Query>;
 type Expr<'p> = PgRef<'p, sys::Node>;
@@ -19,9 +21,9 @@ use crate::plan::scope::periods::cover::reads_rel;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_add, bms_copy, bms_count, bms_equal, bms_free, bms_is_empty, bms_is_member, bms_is_subset,
-    bms_overlap, bms_singleton, bms_singleton_member, copy_obj, expr_eq, lappend, list_first, list_len, list_make1,
-    list_member_oid, strip_relabel, tag, u2p,
+    bms_add, bms_copy, bms_count, bms_equal, bms_free, bms_is_empty, bms_is_member, bms_is_subset, bms_overlap,
+    bms_singleton, bms_singleton_member, copy_obj, expr_eq, lappend, list_first, list_len, list_make1, list_member_oid,
+    strip_relabel, tag, u2p,
 };
 use core::ffi::c_char;
 use core::{mem, ptr};
@@ -234,11 +236,10 @@ fn difference<'p>(
     Ok(None)
 }
 
-fn arm_text(c: *mut PgNode, varno: i32, rel: u32) -> Result<String, SiftError> {
-    let e = copy_obj((c) as usize as u64)?;
-    let _ = cat::change_vars(e, varno as u64, 1)?;
-    let p = cat::cat_ap_deparse(unsafe { PgRef::from_raw(crate::pg::node_ptr(e)) }, u64::from(rel))?;
-    Ok(unsafe { guard::cstr_or_empty(p.cast::<c_char>()) }.to_owned())
+fn arm_text(c: Option<Expr<'_>>, varno: i32, rel: u32) -> Result<String, SiftError> {
+    let e = copy_obj(crate::plan::scope::pg_leaf::p2u(c.as_ptr()))?;
+    cat::change_vars(e, varno as u64, 1)?;
+    cat::deparse(unsafe { PgRef::from_raw(crate::pg::node_ptr(e).cast()) }, rel, false)
 }
 fn arm_predicate_why(
     pred: Predicates<'_>,
@@ -253,12 +254,12 @@ fn arm_predicate_why(
     let rname = unsafe { guard::cstr_or_empty(rn_ptr.cast::<c_char>()) };
     let msg = match diff {
         Difference::Extra(extra) => {
-            let at = arm_text(extra.as_ptr().cast(), varno, rel)?;
+            let at = arm_text(Some(extra), varno, rel)?;
             format!("an arm of the union on {rname}: the scope relation has another condition: {at}")
         }
         Difference::Missing(missing) => {
             let ex = exprs::conjunction(&missing)?;
-            let at = arm_text(crate::plan::scope::pg_leaf::raw(ex), varno, rel)?;
+            let at = arm_text(ex, varno, rel)?;
             format!(
                 "an arm of the union on {rname}: the pairs of the scope are the rows of its unique btree that satisfy {at}: the statement does not state it"
             )
@@ -359,7 +360,9 @@ fn one_path<'p>(a: Query<'p>, c: &Cond<'p>, varno: i32, leg: &CSiftScopeLeg) -> 
         }
     }
     let qn = exprs::conjunction(&quals)?;
-    tail::set_query_jointree_fields(s.as_ptr().cast(), crate::plan::scope::pg_leaf::raw(qn))?;
+    if let Some(tree) = s.jointree() {
+        unsafe { (*tree.as_ptr()).quals = crate::plan::scope::pg_leaf::raw(qn) };
+    }
     Ok(s)
 }
 

@@ -35,7 +35,7 @@ fn find_in_expr_list(list: PgListRef<'_, sift_pg_sys::Node>, target: NodeOpt<'_>
 pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        if !plan.spec.map_each || !expr_hashable_det(g.as_ptr())? || !map_key_safe(plan, g, true)? {
+        if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(plan, g, true)? {
             return Ok(());
         }
         if find_in_expr_list(plan.map_out_exprs, g)?.is_none() {
@@ -156,7 +156,7 @@ pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut ScopePlan<'_>) -> bool 
         }
         let mut raw_cands = [SiftRsMapMeasCand::default(); SCOPE_LAYOUT_MEAS];
         let mut ncands = 0;
-        if !map_prepare_cands(plan, raw_cands.as_mut_ptr(), &mut ncands)? {
+        if !map_prepare_cands(plan, &mut raw_cands, &mut ncands)? {
             return Ok(());
         }
         let n = (ncands.max(0) as usize).min(SCOPE_LAYOUT_MEAS);
@@ -185,23 +185,13 @@ pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut ScopePlan<'_>) -> bool 
                 let idx = plan.spec.nmap_active as usize;
                 plan.spec.map_slots[idx] = m_u8;
                 plan.spec.nmap_active += 1;
-                pext_append_map_meas(
-                    plan,
-                    m,
-                    plan.layout.meas_path[m as usize],
-                    plan.layout.meas_key[m as usize].as_ptr(),
-                )?;
+                pext_append_map_meas(plan, m)?;
             }
         }
         if plan.spec.nmap_active == 0 && !res.slots.is_empty() {
             let rep = res.slots[0];
             plan.spec.map_slots[0] = rep;
-            pext_append_map_meas(
-                plan,
-                c_int::from(rep),
-                plan.layout.meas_path[usize::from(rep)],
-                plan.layout.meas_key[usize::from(rep)].as_ptr(),
-            )?;
+            pext_append_map_meas(plan, c_int::from(rep))?;
         }
         plan.spec.map_each = true;
         ok = true;

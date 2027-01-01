@@ -30,7 +30,7 @@ impl PlannedRel<'_> {
     /// `SELECT <expressions, one of them a series of months> FROM <relation that lists rows>`.
     fn series_rows(self) -> Result<Option<ConstRows>, SiftError> {
         let Some(rte) = self.range_entry() else { return Ok(None) };
-        let (flags, ..) = scope_pg::range_entry(rte.as_ptr().cast())?;
+        let (flags, ..) = scope_pg::range_entry(Some(rte));
         if flags & BARRIERS != 0 {
             return Ok(None);
         }
@@ -40,10 +40,11 @@ impl PlannedRel<'_> {
             _ => None,
         };
         let Some(subroot) = subroot else { return Ok(None) };
-        let (query, rels, ..) = scope_pg::planner_query(subroot.as_ptr().cast())?;
-        if !selects_only(query, QUERY_HAS_SET_RETURNING)?
+        let query = subroot.parse().as_ptr().cast::<sift_abi::PgNode>();
+        let rels = subroot.all_baserels().as_ptr().cast::<sift_abi::PgNode>();
+        if !selects_only(subroot.parse(), QUERY_HAS_SET_RETURNING)
             || nodes::volatile(query)? != 0
-            || nodes::query_reads_rls(query)? != 0
+            || nodes::query_reads_rls(crate::pg::planner_node(&query))? != 0
         {
             return Ok(None);
         }
@@ -61,7 +62,7 @@ impl PlannedRel<'_> {
         };
         let mut lister = Lister::new(rti);
         let mut targets = Vec::new();
-        for target in list_ptrs(scope_pg::query_shape(query)?[3]) {
+        for target in list_ptrs(scope_pg::query_shape(crate::pg::planner_node(&query))[3]) {
             let (expr, resjunk) = nodes::target_entry_fields(target)?;
             if resjunk == 0 {
                 targets.push(lister.target(expr)?);

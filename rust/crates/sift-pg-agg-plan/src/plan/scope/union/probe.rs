@@ -30,10 +30,10 @@ pub(crate) struct IndexProbe {
 
 impl IndexProbe {
     pub fn open(
-        heap: *mut PgNode,
-        index: *mut PgNode,
+        heap: &sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         keys: &[EqKey],
-        snapshot: *mut HostSnap,
+        snapshot: Option<&HostSnap>,
     ) -> Result<Self, SiftError> {
         let (size, nkeys) = (struct_size(SZ_SCANKEYDATA) as usize, keys.len() as i64);
         let mut scan_keys = [0u64; 32];
@@ -46,12 +46,17 @@ impl IndexProbe {
                 }
             })
         }?;
-        let scan = inlines::sift_index_beginscan(heap, index, snapshot, nkeys)?;
+        let scan = inlines::sift_index_beginscan(
+            heap.as_ptr().cast(),
+            index.as_ptr().cast(),
+            snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr),
+            nkeys,
+        )?;
         // SAFETY: the scan was just begun on the open relations, with `nkeys` keys.
         let slot = unsafe {
             pg_try_call(|| {
                 index_rescan(scan.cast(), scan_keys.as_mut_ptr().cast(), nkeys as i32, ptr::null_mut(), 0);
-                table_slot_create(heap.cast(), ptr::null_mut()).cast()
+                table_slot_create(heap.as_ptr().cast(), ptr::null_mut()).cast()
             })
         }?;
         Ok(Self { scan, slot })

@@ -4,6 +4,7 @@ use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
 use super::two_level_union::MappedArm;
 use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
 use crate::plan::host::pg as host_pg;
@@ -49,7 +50,7 @@ fn member_joined_to_fact(
     cand_d_att: i16,
     member_relids: u64,
 ) -> Result<bool, SiftError> {
-    let ecs = scope_pg::planner_join_info(subroot.as_ptr().cast())?.0;
+    let ecs = scope_pg::planner_join_info(Some(subroot)).0;
     let mem_vec = bms_vec(member_relids);
     let mut found = false;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
@@ -106,13 +107,12 @@ fn extra_member_rels_isolated(
         if rel.is_null() {
             return Ok(false);
         }
-        let lat = scope_pg::relation_base(rel)?.2;
+        let lat = scope_pg::relation_base(planner_node(&rel)).2;
         if lat != 0 && !bms_is_subset(lat, member_relids)? {
             return Ok(false);
         }
-        for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(rel)?.2) {
-            let vnos =
-                strip_oj_relids(subroot, nodes::varnos(subroot.as_ptr().cast(), nodes::restrict_info_fields(ri)?.0)?)?;
+        for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(planner_node(&rel)).2) {
+            let vnos = strip_oj_relids(subroot, nodes::varnos(Some(subroot), nodes::restrict_info_fields(ri)?.0)?)?;
             if !bms_is_subset(vnos, member_relids)? {
                 return Ok(false);
             }
@@ -121,8 +121,8 @@ fn extra_member_rels_isolated(
     let fact_rel = opt_abi(subroot.rel(f_rti as u32)).as_ptr();
     let extra = bms_vec(bms_del(bms_copy(member_relids)?, p_rti)?);
     if !fact_rel.is_null() && !extra.is_empty() {
-        for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(fact_rel)?.2) {
-            let vnos = nodes::varnos(subroot.as_ptr().cast(), nodes::restrict_info_fields(ri)?.0)?;
+        for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(planner_node(&fact_rel)).2) {
+            let vnos = nodes::varnos(Some(subroot), nodes::restrict_info_fields(ri)?.0)?;
             if extra.iter().any(|&er| bms_is_member(er, vnos).unwrap_or(false)) {
                 return Ok(false);
             }
@@ -143,7 +143,7 @@ fn resolve_member_join_rel<'p>(
     }
     let mut outer = pairs.as_ptr().cast();
     let mut jids = host_pg::bms_singleton(i64::from(p_rti))?;
-    let sj_list = scope_pg::planner_join_info(subroot.as_ptr().cast())?.1;
+    let sj_list = scope_pg::planner_join_info(Some(subroot)).1;
     let mut ok = true;
     for &r in &mem_vec {
         if r == p_rti {
@@ -192,7 +192,8 @@ pub(super) fn compile_member_arm<'p>(
 ) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     unsafe {
         let subroot = arm.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
-        let base_raw = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
+        let base_raw =
+            ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<sift_abi::PgNode>());
         let base = strip_oj_relids(arm.root, base_raw)?;
         let (inner_folded, inner_folded_att) =
             folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), base)?;
@@ -213,7 +214,7 @@ pub(super) fn compile_member_arm<'p>(
         let Some((lc_rel, lc_rti)) = lc_found else {
             return Ok(None);
         };
-        let lc_lat = scope_pg::relation_base(lc_rel)?.2;
+        let lc_lat = scope_pg::relation_base(planner_node(&lc_rel)).2;
         let mut rem = bms_del(bms_copy(inner_rels)?, lc_rti)?;
 
         let lmap = find_lmap_subquery(PgRef::from_raw(subroot), lc_rti, rem)?;
@@ -229,7 +230,7 @@ pub(super) fn compile_member_arm<'p>(
         {
             period_rel = rel;
             period_rows = rows;
-            rem = bms_del(rem, scope_pg::relation_base(period_rel)?.0 as i32)?;
+            rem = bms_del(rem, scope_pg::relation_base(planner_node(&period_rel)).0 as i32)?;
         }
 
         let mut fact_found: Option<(*mut PgNode, i32)> = None;
@@ -272,7 +273,8 @@ pub(super) fn compile_member_arm<'p>(
         let member_rel = resolve_member_join_rel(arm.root, pair_rel, p_rti, member_relids)?;
         let Some(member_rel) = member_rel.filter(|r| r.cheapest_total_path().is_some()) else { return Ok(None) };
         let pairs = pair_rel.as_ptr().cast();
-        let period_rel_rti = if period_rel.is_null() { 0 } else { scope_pg::relation_base(period_rel)?.0 };
+        let period_rel_rti =
+            if period_rel.is_null() { 0 } else { scope_pg::relation_base(planner_node(&period_rel)).0 };
         let p = init_base_scope_plan(
             tc,
             subroot,

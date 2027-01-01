@@ -171,7 +171,15 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         let anynull = {
             let _mcxt_row = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.rowcx.cast()) };
             // SAFETY: the slot holds a row of this dimension, and `star_read` has filled the buffer.
-            unsafe { star_take_row(&x.dim[d], &*rd_buf.as_ptr().cast(), slot, pres, &mut row)? }
+            unsafe {
+                star_take_row(
+                    &x.dim[d],
+                    &*rd_buf.as_ptr().cast(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(slot.cast()),
+                    pres,
+                    &mut row,
+                )?
+            }
         };
         if anynull {
             r.nulls[d] += 1;

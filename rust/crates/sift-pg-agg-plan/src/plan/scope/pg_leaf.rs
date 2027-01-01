@@ -4,7 +4,7 @@ use crate::plan::abi::scope::{CSiftScopeOpsPrefix, CSiftScopeSemi, ScopePlan};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
@@ -161,10 +161,10 @@ pub fn strip_relabel(n: u64) -> Result<(u64, u64), SiftError> {
     Ok((r[0], r[1]))
 }
 pub use scope_pg::{
-    bms_add, bms_add_range, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect, bms_is_empty,
-    bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, bms_union, lappend, lappend_int,
-    lappend_oid, lcons, list_append_unique_oid, list_concat, list_copy, list_copy_tail, list_first, list_free,
-    list_len, list_make1, list_member, list_member_oid, list_nth, list_nth_int, list_nth_oid,
+    bms_add, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect, bms_is_empty, bms_is_member,
+    bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, bms_union, lappend, lappend_int, lappend_oid,
+    list_concat, list_copy, list_copy_tail, list_first, list_free, list_len, list_make1, list_member, list_member_oid,
+    list_nth, list_nth_int, list_nth_oid,
 };
 #[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
@@ -190,13 +190,6 @@ pub fn cost_snapshot() -> Result<(f64, f64, f64, f64, f64, f64), SiftError> {
     ))
 }
 #[inline]
-pub fn cstr_to_pg(s: &str) -> Result<*mut c_char, SiftError> {
-    let mut bytes = Vec::with_capacity(s.len() + 1);
-    bytes.extend_from_slice(s.as_bytes());
-    bytes.push(0);
-    Ok(crate::plan::host::pg::duplicate(bytes.as_ptr().cast())?.cast())
-}
-#[inline]
 pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
     Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _) }.collect())
 }
@@ -217,20 +210,6 @@ pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
     pg_free(ptr.cast())?;
     Ok(s)
 }
-#[inline]
-pub fn table_close(rel: *mut sift_abi::HostRel, lock: sift_pg_base::pg::LockMode) -> Result<(), SiftError> {
-    if !rel.is_null() {
-        crate::plan::host::pg::table_close(rel.cast(), lock)?;
-    }
-    Ok(())
-}
-#[inline]
-pub fn index_close(rel: *mut sift_abi::HostRel, lock: sift_pg_base::pg::LockMode) -> Result<(), SiftError> {
-    if !rel.is_null() {
-        crate::plan::host::pg::index_close(rel.cast(), lock)?;
-    }
-    Ok(())
-}
 pub fn extract_plain_var_op2(op_node: u64) -> Result<Option<([u64; 4], u64, u64, [u64; 4], [u64; 4])>, SiftError> {
     let op = scope_pg::node_fields(op_node, 0, 1)?;
     if list_len(op[0])? != 2 {
@@ -248,13 +227,14 @@ pub fn extract_plain_var_op2(op_node: u64) -> Result<Option<([u64; 4], u64, u64,
     }
     Ok(Some((op, a, b, a0, b0)))
 }
+pub type GroupExtra<'p> = Option<PgRef<'p, sift_abi::PgGroupPathExtra>>;
 #[derive(Debug)]
 pub struct TryAuxCtx<'p> {
     pub scope: &'p CSiftScopeOpsPrefix,
     pub query: Planning<'p>,
     pub input_rel: PgRef<'p, RelOptInfo>,
-    pub out: *mut sift_abi::PgNode,
-    pub extra: *mut sift_abi::PgGroupPathExtra,
+    pub out: NodeOpt<'p>,
+    pub extra: GroupExtra<'p>,
     pub semi: &'p CSiftScopeSemi,
 }
 impl<'p> TryAuxCtx<'p> {
@@ -273,32 +253,22 @@ pub fn init_aux_scope_plan<'p>(tc: &TryAuxCtx<'p>, fact: i32, pairs: i32, outer:
     plan.folded_member_att = tc.semi.folded_att;
     Some(plan)
 }
-pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let kd = tail::cstring_to_text(key_ptr.cast())?;
-    crate::plan::host::pg::make_const(25, -1, coll, -1, kd, 0, 0)
-}
 pub unsafe fn walk_plan_outs(
     plan: &mut ScopePlan<'_>,
     out: NodeOpt<'_>,
-    extra: *mut sift_abi::PgGroupPathExtra,
+    extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
     count: impl FnOnce(&ScopePlan<'_>) -> c_int,
-    walk: impl FnOnce(&mut ScopePlan<'_>, *mut sift_abi::PgNode, *mut sift_abi::PgGroupPathExtra) -> Result<bool, SiftError>,
+    walk: impl FnOnce(&mut ScopePlan<'_>, NodeOpt<'_>, GroupExtra<'_>) -> Result<bool, SiftError>,
 ) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        ok = count(plan) == 0 || walk(plan, out.as_ptr(), extra)?;
+        ok = count(plan) == 0 || walk(plan, out, extra)?;
         Ok(())
     })();
     ok
 }
 pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
     Ok(scope_pg::expression(a, 0, 2)?[0])
-}
-pub fn table_open(oid: u32, lock: sift_pg_base::pg::LockMode) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(crate::plan::host::pg::table_open(u64::from(oid), lock)?.cast())
-}
-pub fn index_open(oid: u32, lock: sift_pg_base::pg::LockMode) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(crate::plan::host::pg::index_open(u64::from(oid), lock)?.cast())
 }
 pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
     Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)
@@ -308,12 +278,7 @@ pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<boo
 }
 #[inline]
 pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
-    list_nodes(u2p(l)).map(|p| scope_pg::p2u(p))
-}
-#[inline]
-pub(crate) fn list_nodes(l: *mut sift_abi::PgNode) -> impl ExactSizeIterator<Item = *mut sift_abi::PgNode> {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
-    crate::plan::host::client::list_ptrs(l.cast())
+    crate::plan::host::client::list_ptrs(crate::pg::u64_const(l)).map(|p| scope_pg::p2u(p))
 }
 #[inline]
 pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
@@ -321,18 +286,8 @@ pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
     crate::plan::host::client::list_ints(crate::pg::u64_const::<sift_pg_sys::List>(l).cast())
 }
 #[inline]
-pub(crate) fn list_oids(l: u64) -> sift_pg_base::pg::ast::PgListOidIter {
-    // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL `OidList`.
-    unsafe { sift_pg_base::pg::ast::list_oids(crate::pg::u64_const(l)) }
-}
-#[inline]
 pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
-    relids(u2p(b))
-}
-#[inline]
-pub(crate) fn relids<'a>(set: *mut sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
-    // SAFETY: Caller guarantees `set` is null or a live PostgreSQL `Bitmapset`.
-    unsafe { sift_pg_base::pg::ast::bms_iter(set.cast()) }
+    unsafe { sift_pg_base::pg::ast::bms_iter(crate::pg::u64_const(b)) }
 }
 
 pub fn append_expr(list: &mut PgListRef<'_, sift_pg_sys::Node>, expr: crate::pg::NodeOpt<'_>) -> Result<(), SiftError> {

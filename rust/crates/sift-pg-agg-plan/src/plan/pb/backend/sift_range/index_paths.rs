@@ -100,7 +100,14 @@ pub fn open_flags(root: crate::pg::PlanRootOpt<'_>, spec: &CSiftAggSpec) -> Resu
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
     let ops = store_ops_for_oid(relid as u32, is_table != 0)?.cast_mut().cast::<PgNode>();
     let features = inspect::features(ops);
-    Ok(if (features.scope & 4) != 0 { u64::from(store::cached_open(ops, relid)?) } else { 0 })
+    Ok(if (features.scope & 4) != 0 {
+        u64::from(store::cached_open(
+            unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
+            relid,
+        )?)
+    } else {
+        0
+    })
 }
 #[derive(Debug, Default)]
 pub struct DimensionPathsResult<'a> {
@@ -187,7 +194,11 @@ pub fn leading_attribute(index: PlanIndexOpt<'_>) -> Result<i64, SiftError> {
     let features = inspect::features(ops);
     let mut res = 0i64;
     if (features.order & (1 << 10)) != 0 {
-        let l = store::lead_att(ops, ioid, false)? as i64;
+        let l = store::lead_att(
+            unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
+            ioid,
+            false,
+        )? as i64;
         if l > 0 && l <= nc as i64 {
             res = arr_rw(ik, 4, (l - 1) as u64, false, 1) as i64;
         }

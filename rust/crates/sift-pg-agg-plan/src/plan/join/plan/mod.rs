@@ -312,8 +312,7 @@ pub fn equivalence_keys(
                     continue;
                 };
                 let pv = crate::plan::bridge::ast_helpers::plain_var(e_r);
-                let vr =
-                    crate::pg::node_ptr(bms_intersect(join_host::variables(root, e, 0)?[0], base.as_ptr().cast())?);
+                let vr = crate::pg::node_ptr(bms_intersect(join_host::variables(root, e, 0)?[0], base)?);
                 let mx = pv.map(PgRef::node).unwrap_or(e_r);
                 let role = if (client::bitmap(vr.cast()).count() as usize) == 0 {
                     ROLE_NONE

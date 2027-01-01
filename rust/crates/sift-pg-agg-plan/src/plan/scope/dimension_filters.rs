@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::pg::NodeOpt;
 use crate::pg::opt_abi;
 use crate::plan::abi::scope::ScopePlan;
@@ -10,47 +10,36 @@ use crate::plan::scope::dim_compose::dimension_groups::{
 };
 
 use crate::plan::scope::pg_leaf::{bms_add, bms_free, copy_obj, expr_eq, lappend, lappend_int, u2p};
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
-pub unsafe fn sift_agg_scope_measure_json(
+pub fn sift_agg_scope_measure_json(
     plan: &mut ScopePlan<'_>,
-    arg: *const PgNode,
+    arg: PgRef<'_, sift_pg_sys::Node>,
     is_f8_leaf: &mut bool,
-) -> c_int {
-    unsafe {
-        let mut res = -1;
-        let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(arg) = PgRef::from_raw(arg.cast_mut().cast()) else {
-                return Ok(());
-            };
-            let Some(DocumentLeaf { attno, leaf, typid, store, member }) = json_measure(plan, arg)? else {
-                return Ok(());
-            };
-            let Some(f8) = measure_json_store_ok(typid, store) else {
-                return Ok(());
-            };
-            *is_f8_leaf = f8;
-            let key = member.unwrap_or_default();
-            let layout = &plan.layout;
-            let nmeas = (layout.nmeas.max(0) as usize).min(layout.meas_col.len());
-            let found = (0..nmeas).find(|&m| {
-                (layout.meas_col[m], layout.meas_path[m]) == (attno, leaf)
-                    && CStr::from_ptr(layout.meas_key[m].as_ptr()) == key
-            });
-            if let Some(m) = found.filter(|_| attno > 0) {
-                if member.is_some() {
-                    pext_append_map_meas(plan, m as c_int, leaf, key.as_ptr())?;
-                }
-                res = m as c_int;
-            }
-            Ok(())
-        })();
-        res
+) -> Result<c_int, sift_host::SiftError> {
+    let Some(DocumentLeaf { attno, leaf, typid, store, member }) = json_measure(plan, arg)? else {
+        return Ok(-1);
+    };
+    let Some(f8) = measure_json_store_ok(typid, store) else {
+        return Ok(-1);
+    };
+    *is_f8_leaf = f8;
+    let key = member.unwrap_or_default();
+    let layout = &plan.layout;
+    let nmeas = (layout.nmeas.max(0) as usize).min(layout.meas_col.len());
+    let found = (0..nmeas)
+        .find(|&m| (layout.meas_col[m], layout.meas_path[m]) == (attno, leaf) && layout.measure_key(m) == key);
+    if let Some(m) = found.filter(|_| attno > 0) {
+        if member.is_some() {
+            pext_append_map_meas(plan, m as c_int)?;
+        }
+        return Ok(m as c_int);
     }
+    Ok(-1)
 }
 pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
     let mut slot = -1;
@@ -174,7 +163,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
 pub unsafe fn sift_agg_scope_add_dim_out_exprs(
     p: &mut ScopePlan<'_>,
     out: NodeOpt<'_>,
-    extra: *mut sift_abi::PgGroupPathExtra,
+    extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
 ) -> bool {
     unsafe {
         crate::plan::scope::pg_leaf::walk_plan_outs(
@@ -186,17 +175,14 @@ pub unsafe fn sift_agg_scope_add_dim_out_exprs(
         )
     }
 }
-pub unsafe fn sift_agg_scope_topk_collect_quals(
+pub fn sift_agg_scope_topk_collect_quals(
     plan: &mut ScopePlan<'_>,
-    dim_needed: *const bool,
+    dim_needed: &[bool],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = plan.dim_rels.len();
-        for (k, &want) in opt_slice(dim_needed, n).iter().enumerate() {
-            if want {
-                pext_collect_topk_quals(plan, k as c_int)?;
-            }
+    for (k, &want) in dim_needed.iter().enumerate() {
+        if want {
+            pext_collect_topk_quals(plan, k as c_int)?;
         }
-        Ok(())
     }
+    Ok(())
 }

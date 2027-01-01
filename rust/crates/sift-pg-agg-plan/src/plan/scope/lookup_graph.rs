@@ -134,7 +134,7 @@ pub unsafe fn sift_agg_scope_lookup_cost(plan: &ScopePlan<'_>, out_rows: f64) ->
 pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
     p: &mut ScopePlan<'_>,
     out: NodeOpt<'_>,
-    extra: *mut sift_abi::PgGroupPathExtra,
+    extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
 ) -> bool {
     unsafe {
         crate::plan::scope::pg_leaf::walk_plan_outs(
@@ -146,25 +146,18 @@ pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
         )
     }
 }
-pub unsafe fn sift_agg_scope_lookup_group_rows(plan: &ScopePlan<'_>, expr: NodeOpt<'_>, dim: *mut f64) -> bool {
-    unsafe {
-        let mut found = false;
-        let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(dim_slot) = dim.as_mut() else {
-                return Ok(());
-            };
-            for lg in plan.spec.lookup_groups() {
-                if lg.is_key && expr_eq(expr.as_ptr(), lg.expr.cast())? {
-                    let est = lookup_est_groups(plan, lg.lookup, expr)?;
-                    *dim_slot = lookup_group_rows_clamp(*dim_slot, est);
-                    found = true;
-                    break;
-                }
-            }
-            Ok(())
-        })();
-        found
+pub fn sift_agg_scope_lookup_group_rows(
+    plan: &ScopePlan<'_>,
+    expr: NodeOpt<'_>,
+    dim: &mut f64,
+) -> Result<bool, sift_host::SiftError> {
+    for lg in plan.spec.lookup_groups() {
+        if lg.is_key && expr_eq(expr.as_ptr(), lg.expr.cast())? {
+            *dim = lookup_group_rows_clamp(*dim, lookup_est_groups(plan, lg.lookup, expr)?);
+            return Ok(true);
+        }
     }
+    Ok(false)
 }
 pub unsafe fn sift_rs_scope_lookup_register_out(
     plan: &mut ScopePlan<'_>,

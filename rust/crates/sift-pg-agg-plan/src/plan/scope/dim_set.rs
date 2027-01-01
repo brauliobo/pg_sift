@@ -36,7 +36,7 @@ fn mapped_dim(
     let (true, Some(argument)) = (pure, argument) else {
         return Ok(None);
     };
-    let dim = scalar_dim(plan, argument.as_ptr().cast(), kind)?;
+    let dim = scalar_dim(plan, crate::pg::opt_abi(Some(argument)), kind)?;
     Ok((dim >= 0 && *kind == SIFT_SLDIM_DICT).then_some((dim, function, call.inputcollid())))
 }
 
@@ -56,7 +56,7 @@ pub fn compile_dim_set(plan: &mut ScopePlan<'_>, test: PgRef<'_, ScalarArrayOpEx
         return Ok(false);
     }
     let mut kind = 0;
-    let dim = scalar_dim(plan, value.as_ptr().cast(), &mut kind)?;
+    let dim = scalar_dim(plan, crate::pg::opt_abi(Some(value)), &mut kind)?;
     let found = if dim >= 0 { Some((dim, 0, 0)) } else { mapped_dim(plan, value, &mut kind)? };
     let Some((dim, funcid, collid)) = found else {
         return Ok(false);

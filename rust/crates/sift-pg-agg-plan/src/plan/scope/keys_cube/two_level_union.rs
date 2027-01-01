@@ -8,6 +8,7 @@ use super::two_level_arm::compile_direct_arm;
 use super::two_level_outer::walk_outer_expr_ex;
 use crate::pg::NodeOpt;
 use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C, ScopePlan};
 use crate::plan::scope::compile::{KIND_LC_STR, KIND_LOOKUP, scope_col_slot};
 use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs};
@@ -130,11 +131,11 @@ fn try_unwrap_select_star<'p>(
     col_map: &[i16],
     const_cols: &[Option<u64>],
 ) -> Result<Option<(PgRef<'p, sys::PlannerInfo>, Vec<i16>, Vec<Option<u64>>)>, SiftError> {
-    let parse = scope_pg::planner_query(root.as_ptr().cast())?.0;
-    if !query_plain_select_shape(parse, false)? {
+    let parse = root.parse().as_ptr().cast::<sift_abi::PgNode>();
+    if !query_plain_select_shape(root.parse(), false) {
         return Ok(None);
     }
-    let base = strip_oj_relids(root, ptr_addr(scope_pg::planner_query(root.as_ptr().cast())?.1))?;
+    let base = strip_oj_relids(root, ptr_addr(root.all_baserels().as_ptr().cast::<sift_abi::PgNode>()))?;
     if bms_count(base)? != 1 {
         return Ok(None);
     }
@@ -145,7 +146,7 @@ fn try_unwrap_select_star<'p>(
         return Ok(None);
     }
     let Some(child_subroot) = child_rel.subroot() else { return Ok(None) };
-    let exprs = non_resjunk_tlist(scope_pg::query_shape(parse)?[3])?;
+    let exprs = non_resjunk_tlist(scope_pg::query_shape(planner_node(&parse))[3])?;
     let mut new_map = Vec::with_capacity(col_map.len());
     let mut new_consts = Vec::with_capacity(col_map.len());
     for (i, &att) in col_map.iter().enumerate() {
@@ -202,7 +203,7 @@ fn collect_arms_rec<'p>(
     if let Some((child_root, child_map, child_consts)) = try_unwrap_select_star(root, col_map, const_cols)? {
         return collect_arms_rec(child_root, 0, &child_map, &child_consts, out);
     }
-    if !query_plain_agg_shape(root.as_ptr().cast())? {
+    if !query_plain_agg_shape(Some(root))? {
         return Ok(false);
     }
     out.push(MappedArm { root, outer_rti, col_map: col_map.to_vec(), const_cols: const_cols.to_vec() });
@@ -219,7 +220,7 @@ fn collect_pulled_up_union_arms<'p>(
     if out.len() >= 8 {
         return Ok(false);
     }
-    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.as_ptr().cast())?.0)?[1];
+    let rtable = scope_pg::query_shape(root.parse())[1];
     let nrt = list_len(rtable)?;
     let mut found = 0usize;
     for rti in 1..=nrt {
@@ -299,7 +300,7 @@ pub(super) fn collect_outer_union_arms<'p>(
         }
         return Ok(Some((nc, a)));
     }
-    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.as_ptr().cast())?.0)?[1];
+    let rtable = scope_pg::query_shape(root.parse())[1];
     let nrt = list_len(rtable)?;
     let mut nc = 0usize;
     for rti in 1..=nrt {
@@ -420,7 +421,10 @@ struct OuterUnionCtx<'p> {
 
 fn arm_has_list_cube_index<'p>(tc: &TryAuxCtx<'p>, arm: &MappedArm<'p>) -> Result<bool, SiftError> {
     let subroot = arm.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
-    let inner_base = strip_oj_relids(arm.root, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
+    let inner_base = strip_oj_relids(
+        arm.root,
+        ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<sift_abi::PgNode>()),
+    )?;
     if bms_count(inner_base)? < 3 {
         return Ok(false);
     }
@@ -455,7 +459,7 @@ fn has_list_cube(plan: &mut ScopePlan<'_>, scopes: i32) -> Result<bool, SiftErro
 }
 
 fn prepare_outer_union<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<OuterUnionCtx<'p>>, SiftError> {
-    if !query_plain_agg_shape(tc.query.root().as_ptr().cast())? {
+    if !query_plain_agg_shape(Some(tc.query.root()))? {
         return Ok(None);
     }
     let rels = strip_oj_relids(tc.query.root(), ptr_addr(tc.semi.rels))?;
@@ -620,15 +624,16 @@ fn try_two_level_union_list_cube_ex<'p>(
 
     // Compile outer GROUP BY and targetList against `tc.query.root()`.
     let mut labels = LabelTable::new(nperiods);
-    let outer_r6 = scope_pg::planner_query(tc.query.root().as_ptr().cast())?;
-    let outer_tl = scope_pg::query_shape(outer_r6.0)?[3];
-    let ong = list_len(ptr_addr(outer_r6.2))?;
+    let outer_r6 = scope_pg::planner_query(Some(tc.query.root()));
+    let outer_tl = scope_pg::query_shape(outer_r6.0)[3];
+    let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
     let mut outer_mask = 0u8;
     let mut outer_by_month = false;
     let mut extra_group_exprs: Vec<u64> = Vec::new();
     let mut grp_ok = true;
     for gi in 0..ong {
-        let gexpr = cat::sort_expression(list_nth(ptr_addr(outer_r6.2), gi)?, outer_tl)?;
+        let gexpr =
+            cat::sort_expression(list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?, outer_tl)?;
         let gaddr = ptr_addr(gexpr);
         if constant(gaddr)?.is_some() {
             continue;
@@ -726,7 +731,7 @@ fn try_two_level_union_list_cube_ex<'p>(
         return Ok(false);
     }
 
-    let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(tc.out)?.0)?;
+    let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(crate::plan::pb::typed(tc.out)).0)?;
     let mut out_ok = true;
     for ei in 0..list_len(out_exprs)? {
         let expr = list_nth(out_exprs, ei)?;

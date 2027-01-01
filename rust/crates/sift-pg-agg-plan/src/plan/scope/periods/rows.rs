@@ -11,7 +11,7 @@ use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, list_ptrs, p2u, strip_relabel, tag, u2p};
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_vec::scope_plan::{ST_CONST, ST_RTREF, ST_VAR};
 
@@ -42,13 +42,13 @@ impl<'p> PlannedRel<'p> {
 
     /// No condition of the query filters it or joins it by equality, and it reads no other relation.
     pub fn is_unfiltered(self) -> Result<bool, SiftError> {
-        let (_, conditions, lateral, equalities) = scope_pg::relation_base(self.rel.as_ptr().cast())?;
+        let (_, conditions, lateral, equalities) = scope_pg::relation_base(Some(self.rel));
         Ok(conditions == 0 && lateral == 0 && equalities & 1 == 0)
     }
 
     /// The rows of a relation without filters that lists constant rows.
     pub fn const_rows(self) -> Result<Option<ConstRows>, SiftError> {
-        if scope_pg::relation_base(self.rel.as_ptr().cast())?.1 != 0 {
+        if scope_pg::relation_base(Some(self.rel)).1 != 0 {
             return Ok(None);
         }
         let rows = self.values_rows()?;
@@ -58,13 +58,13 @@ impl<'p> PlannedRel<'p> {
     /// The rows of a `VALUES` list, or of a CTE that only selects from one.
     pub fn values_rows(self) -> Result<Option<ConstRows>, SiftError> {
         let Some(rte) = self.range_entry() else { return Ok(None) };
-        let (flags, lists, _) = scope_pg::range_entry(rte.as_ptr().cast())?;
+        let (flags, lists, _) = scope_pg::range_entry(Some(rte));
         match flags & 0xF {
             VALUES if flags & (LATERAL | SECURITY_QUALS) == 0 => const_lists(lists),
             CTE if flags & BARRIERS == 0 => {
                 let body = cte_root_rs(crate::plan::pb::host_ref(Some(self.root)), Some(rte));
                 let Some(body) = body else { return Ok(None) };
-                selected_rows(scope_pg::planner_query(body.as_ptr().cast())?.0)
+                selected_rows(scope_pg::planner_query(crate::plan::pb::sys_ref(Some(body))).0)
             }
             _ => Ok(None),
         }
@@ -73,14 +73,14 @@ impl<'p> PlannedRel<'p> {
     /// The rows of a `UNION ALL` of `SELECT <constants>`, from a subquery or a CTE.
     fn union_rows(self) -> Result<Option<ConstRows>, SiftError> {
         let Some(rte) = self.range_entry() else { return Ok(None) };
-        let (flags, subquery, _) = scope_pg::range_entry(rte.as_ptr().cast())?;
+        let (flags, subquery, _) = scope_pg::range_entry(Some(rte));
         if flags & BARRIERS != 0 {
             return Ok(None);
         }
         let query = match flags & 0xF {
             SUBQUERY => match self.rel.subroot() {
                 None => u2p(subquery),
-                Some(subroot) => scope_pg::planner_query(subroot.as_ptr().cast())?.0,
+                Some(subroot) => crate::pg::opt_abi(subroot.parse()).as_ptr(),
             },
             CTE => cte_query(self.root.as_ptr().cast(), rte.as_ptr().cast())?,
             _ => return Ok(None),
@@ -134,20 +134,21 @@ fn const_lists(lists: u64) -> Result<Option<ConstRows>, SiftError> {
 }
 
 /// The rows of `SELECT <columns and constants> FROM (VALUES ...)`.
-fn selected_rows(query: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
-    if query.is_null() {
+fn selected_rows(query: Option<PgRef<'_, sys::Query>>) -> Result<Option<ConstRows>, SiftError> {
+    if query.is_none() {
         return Ok(None);
     }
-    let [shape, range_table, join_tree, targets] = scope_pg::query_shape(query)?;
+    let [shape, range_table, join_tree, targets] = scope_pg::query_shape(query);
     if shape & 3 != 3 {
         return Ok(None);
     }
-    let from = nodes::fromexpr_fromlist_fields(join_tree)?.0;
+    let from = nodes::from_list(join_tree);
     if list_len(from)? != 1 || tag(list_nth(from, 0)?)? != ST_RTREF {
         return Ok(None);
     }
     let rti = nodes::rangetblref_rtindex(list_nth(from, 0)?)?;
-    let (flags, lists, _) = scope_pg::range_entry(u2p(list_nth(range_table, rti as i32 - 1)?))?;
+    let (flags, lists, _) =
+        scope_pg::range_entry(crate::pg::planner_node(&u2p(list_nth(range_table, rti as i32 - 1)?)));
     if flags & 0xF != VALUES || flags & (LATERAL | SECURITY_QUALS) != 0 {
         return Ok(None);
     }
@@ -187,7 +188,7 @@ fn selected_constants(rte: PgRef<'_, sys::RangeTblEntry>) -> Result<Option<Vec<u
         return Ok(None);
     }
     let Some(arm) = rte.subquery() else { return Ok(None) };
-    if !query_plain_select_shape(arm.as_ptr().cast(), true)?
+    if !query_plain_select_shape(Some(arm), true)
         || arm.jointree().is_some_and(|tree| !tree.fromlist().is_empty() || tree.quals().is_some())
     {
         return Ok(None);

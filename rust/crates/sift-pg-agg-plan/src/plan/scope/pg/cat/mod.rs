@@ -6,7 +6,7 @@ pub use super::cat_walk::Rewrite;
 use super::cat_walk::match_lax_jsonpath_filter;
 use super::{cat_ops, u2p};
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer};
+
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
@@ -31,16 +31,20 @@ pub fn make_var<'p>(
 pub fn nulltest_arg_fields(arg: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
     new_node(9, [(FD_NULLTEST_ARG, arg.as_ptr() as usize as u64), (FD_NULLTEST_NULLTESTTYPE, 1)])
 }
-pub fn set_path_startup_cost_fields(a: *mut PgNode, value0: u64, value1: u64, value2: u64) -> Result<(), SiftError> {
-    fd_set(a, FD_PATH_STARTUP_COST, value0);
-    fd_set(a, FD_PATH_TOTAL_COST, value1);
-    fd_set(a, FD_PATH_PARALLEL_SAFE, u64::from(value2 != 0));
-    Ok(())
+pub fn set_path_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64, parallel_safe: bool) {
+    unsafe {
+        (*path.as_ptr()).startup_cost = startup;
+        (*path.as_ptr()).total_cost = total;
+        (*path.as_ptr()).parallel_safe = parallel_safe;
+    }
 }
 pub fn set_path_pathkeys_fields(a: NodeOpt<'_>, value0: u64, value1: u64, value2: u64) -> Result<(), SiftError> {
-    fd_set(a.as_ptr(), FD_PATH_PATHKEYS, value0);
-    fd_set(a.as_ptr(), FD_CUSTOMPATH_CUSTOM_PATHS, value1);
-    fd_set(a.as_ptr(), FD_CUSTOMPATH_CUSTOM_PRIVATE, value2);
+    let Some(a) = a else { return Ok(()) };
+    if let Some(dest) = unsafe { a.as_ptr().cast::<pg_type::CustomPath>().as_mut() } {
+        dest.path.pathkeys = crate::pg::u64_ptr(value0);
+        dest.custom_paths = crate::pg::u64_ptr(value1);
+        dest.custom_private = crate::pg::u64_ptr(value2);
+    }
     Ok(())
 }
 pub fn set_plan_targetlist_fields(
@@ -64,34 +68,28 @@ pub fn set_plan_targetlist_fields(
             (FD_PLAN_PARALLEL_SAFE, u64::from(value8 != 0)),
         ],
     )?;
-    fd_set_ptr(cs, FD_CUSTOMSCAN_CUSTOM_PLANS, value1.as_ptr());
-    fd_set(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE, value2);
-    fd_set(cs, FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, value3);
-    fd_set(cs, FD_PLAN_QUAL, value4);
-    fd_set(cs, FD_CUSTOMSCAN_CUSTOM_EXPRS, value5);
-    fd_set(cs, FD_PLAN_LEFTTREE, value6);
-    fd_set_ptr(cs, FD_CUSTOMSCAN_METHODS, value7.as_ptr());
+    if let Some(dest) = unsafe { cs.cast::<pg_type::CustomScan>().as_mut() } {
+        dest.custom_plans = value1.as_ptr().cast();
+        dest.custom_private = crate::pg::u64_ptr(value2);
+        dest.custom_scan_tlist = crate::pg::u64_ptr(value3);
+        dest.scan.plan.qual = crate::pg::u64_ptr(value4);
+        dest.custom_exprs = crate::pg::u64_ptr(value5);
+        dest.scan.plan.lefttree = crate::pg::u64_ptr(value6);
+        dest.methods = value7.as_ptr().cast();
+    }
     Ok(cs)
 }
-pub fn append_oid(a: *mut PgNode, value0: u64) -> Result<(), SiftError> {
-    let glob = field_pointer(a, FD_PLANNERINFO_GLOB);
-    let cur = field_pointer(glob, FD_PLANNERGLOBAL_RELATIONOIDS);
-    let nw = pg::append_oid(cur, value0)?;
-    fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, nw);
+pub fn append_oid(root: PgRef<'_, sys::PlannerInfo>, oid: u64) -> Result<(), SiftError> {
+    let glob = root.glob().ok_or_else(|| SiftError::invariant("missing planner global"))?;
+    let oids = pg::append_oid(glob.relation_oids().as_ptr().cast(), oid)?;
+    unsafe { (*glob.as_ptr()).relationOids = oids.cast() };
     Ok(())
-}
-pub fn rel_misc_try_index_open(a: u64) -> Result<*mut PgNode, SiftError> {
-    let out = cat_ops::rel_misc_try_index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw() as u64)?;
-    Ok(crate::pg::node_ptr(out[0]))
 }
 pub fn sort_expression(a: u64, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::sort_expression(u2p(a), u2p(b))
 }
 pub fn walk_expr_children(a: u64) -> Result<u64, SiftError> {
     Ok((pg::walk_expr_children(u2p(a))?) as usize as u64)
-}
-pub fn table_open(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::table_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)
 }
 pub fn make_integer(a: u64) -> Result<u64, SiftError> {
     Ok((pg::make_integer(a as i64)?) as usize as u64)
@@ -108,28 +106,19 @@ pub fn make_const(
 ) -> Result<*mut PgNode, SiftError> {
     Ok(pg::make_const(a, i64::from(value5 as i32), value0, value1 as i64, value2, 0, u64::from(value4 != 0))?)
 }
-pub fn index_open(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)
-}
 pub fn null_const(a: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
     Ok((pg::null_const(a, i64::from(value0 as i32), value1)?) as usize as u64)
-}
-pub fn relation_open(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::relation_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE, u64::from(3 == 4))
-}
-pub fn cat_ap_relation_open(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::relation_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE, u64::from(4 == 4))
-}
-pub fn table_close(a: *mut PgNode, lock: sift_pg_base::pg::LockMode) -> Result<(), SiftError> {
-    pg::table_close(a, lock)?;
-    Ok(())
 }
 pub fn change_vars(a: u64, b: u64, value0: u64) -> Result<(), SiftError> {
     pg::ast_change_vars(u2p(a), b, value0, 0)?;
     Ok(())
 }
-pub fn make_string(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok((pg::make_string(a, 1)?) as usize as u64)
+pub fn make_string(text: &core::ffi::CStr) -> Result<u64, SiftError> {
+    Ok(crate::pg::p2u(pg::make_string(text.as_ptr().cast_mut().cast(), 1)?))
+}
+pub fn string_node(text: &str) -> Result<u64, SiftError> {
+    let text = std::ffi::CString::new(text).map_err(|_| SiftError::invariant("zero byte in scope string"))?;
+    make_string(&text)
 }
 pub fn project_path<'p>(
     root: PgRef<'p, sys::PlannerInfo>,
@@ -143,25 +132,24 @@ pub fn project_path<'p>(
     // SAFETY: create_projection_path allocates the path in the planner context.
     unsafe { planner::live(projection) }
 }
-pub fn deparse(a: *mut PgNode, value0: u64, value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::deparse(a, value0, u64::from(value1 != 0), 0)
+pub fn deparse(expr: Option<PgRef<'_, sys::Node>>, rel: u32, prefix: bool) -> Result<String, SiftError> {
+    let text = pg::deparse(opt_abi(expr).as_ptr(), rel.into(), prefix.into(), 0)?;
+    Ok(unsafe { crate::guard::cstr_or_empty(text.cast()) }.to_owned())
 }
-pub fn deparse_planning(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
-    summary::deparse_planning(a, b, value0 != 0)
+pub fn deparse_planning(
+    root: PgRef<'_, sys::PlannerInfo>,
+    expr: Option<PgRef<'_, sys::Node>>,
+    prefix: bool,
+) -> Result<String, SiftError> {
+    let text = summary::deparse_planning(root.as_ptr().cast(), opt_abi(expr).as_ptr(), prefix)?;
+    Ok(unsafe { crate::guard::cstr_or_empty(text.cast()) }.to_owned())
 }
 pub fn relabel(a: PgRef<'_, sys::Node>) -> Result<PgRef<'_, sys::Node>, SiftError> {
-    let expr = pg::relabel(crate::pg::opt_abi(Some(a)), 25, -1, 100, 2)?;
+    let expr = pg::relabel(opt_abi(Some(a)), 25, -1, 100, 2)?;
     unsafe { planner::live(expr) }
 }
 pub fn target_entry(a: PgRef<'_, sys::Node>, value0: u64) -> Result<*mut PgNode, SiftError> {
     pg::target_entry(a.as_ptr().cast(), value0 as i64, ptr::null_mut(), 0, 0)
-}
-pub fn cat_ap_deparse(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::deparse(a.as_ptr(), b, 0, 0)
-}
-pub fn index_close(a: *mut PgNode, lock: sift_pg_base::pg::LockMode) -> Result<(), SiftError> {
-    pg::index_close(a, lock)?;
-    Ok(())
 }
 pub fn tle_by_resno(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
     Ok(pg::ast_tle_by_resno(a, b as i64))
@@ -191,7 +179,6 @@ pub fn sort_path(
 ) -> Result<*mut PgNode, SiftError> {
     pg::sort_path(a, value0, u2p(value1), value2, -1.0)
 }
-pub fn relation_close(a: *mut PgNode) -> Result<(), SiftError> {
-    pg::relation_close(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    Ok(())
-}
+use crate::pg::opt_abi;
+
+use sift_pg_sys::pg as pg_type;

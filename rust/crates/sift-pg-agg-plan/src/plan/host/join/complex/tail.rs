@@ -276,7 +276,11 @@ pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
     if !ops.is_null() {
         let z = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
         let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
-        let has_rk = ((crate::plan::scope::pg::store::capabilities(ops) >> 6) & 1) != 0;
+        let has_rk = ((crate::plan::scope::pg::store::capabilities(unsafe {
+            ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref()
+        }) >> 6)
+            & 1)
+            != 0;
         let has_conn = fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0;
         let _ = sc;
         out = [(ops) as usize as u64, u64::from(z != 0), u64::from(has_conn), u64::from(has_rk)];

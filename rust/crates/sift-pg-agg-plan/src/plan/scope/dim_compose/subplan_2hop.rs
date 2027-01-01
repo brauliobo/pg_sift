@@ -1,6 +1,7 @@
 use super::*;
 use crate::ile::safety::{hashed_plan_is_quiet, lookup_alternative, node_quiet_impl, planned_dim_may_raise_impl};
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::abi::scope::{CScopeLookupKey, LookupRelation, SCOPE_LOOKUP_MAX_KEYS_C};
 use crate::plan::consts::{
     BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
@@ -12,6 +13,7 @@ use crate::plan::host::fields::{
 };
 use crate::plan::host::pg as host_pg;
 use crate::plan::pb::sys_ref;
+use crate::plan::pb::typed;
 use crate::plan::pb::{list_len as pg_list_len, list_nth as pg_list_nth};
 use crate::plan::scope::lookup_map::document::single_function;
 use crate::plan::scope::lookup_map::lookup_unique_covered;
@@ -45,12 +47,12 @@ pub fn expr_quiet_or_lookup_subplan(root: *mut PgNode, n: *mut PgNode) -> Result
     if n.is_null() {
         return Ok(true);
     }
-    if node_quiet_impl(crate::pg::planner_node(&n))? {
+    if node_quiet_impl(planner_node(&n))? {
         return Ok(true);
     }
     if root.is_null()
         || host_pg::ast_volatile(n)? != 0
-        || planned_dim_may_raise_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&n))?
+        || planned_dim_may_raise_impl(crate::pg::required_node(&root.cast())?, planner_node(&n))?
     {
         return Ok(false);
     }
@@ -125,26 +127,29 @@ fn validate_member_2hop_rel(
     if drel.is_none() {
         return Ok(None);
     }
-    let d0 = scope_pg::relation_base(drel.as_ptr())?;
-    let d3 = scope_pg::relation_shape(drel.as_ptr())?;
+    let d0 = scope_pg::relation_base(typed(drel));
+    let d3 = scope_pg::relation_shape(typed(drel));
     let d_id = d0.0 as u32;
     if (d3.0 & 1) == 0
-        || nodes::rel_security_ok(root.as_ptr(), drel.as_ptr())? == 0
-        || nodes::rel_has_placeholder(root.as_ptr(), u64::from(d_id))? != 0
+        || nodes::rel_security_ok(crate::plan::pb::typed(root), crate::plan::pb::typed(drel))? == 0
+        || nodes::rel_has_placeholder(crate::plan::pb::typed(root), u64::from(d_id))? != 0
     {
         return Ok(None);
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
         let ri = nodes::restrict_info_fields(item)?;
-        if ri.1 != 0 || nodes::node_alone(ri.0)? == 0 || nodes::planned_dim_may_raise(root.as_ptr(), ri.0)? != 0 {
+        if ri.1 != 0
+            || nodes::node_alone(ri.0)? == 0
+            || nodes::planned_dim_may_raise(crate::plan::pb::typed(root), ri.0)? != 0
+        {
             return Ok(None);
         }
     }
     let RelLeftJoin::Left(ojrelid) = classify_rel_left_join(pool, d_id, p_id, true, sjs) else {
         return Ok(None);
     };
-    let all_base = scope_pg::planner_query(root.as_ptr())?.1;
-    let ecs = scope_pg::planner_join_info(root.as_ptr())?.0;
+    let all_base = scope_pg::planner_query(typed(root)).1;
+    let ecs = scope_pg::planner_join_info(typed(root)).0;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(d_id as i32, e0[2])? {
@@ -169,7 +174,7 @@ fn validate_member_2hop_rel(
     }
     let mut tmp = LookupRelation::new(unsafe { sift_pg_base::pg::planner::live(drel.as_ptr())? }, true);
     let ji_list = fd_ptr(drel.as_ptr(), crate::plan::host::fields::FD_RELOPTINFO_JOININFO);
-    for idx in 0..pg_list_len(crate::pg::planner_node(&ji_list)) {
+    for idx in 0..pg_list_len(planner_node(&ji_list)) {
         let item_ptr = pg_list_nth(crate::pg::planner_list(&ji_list), idx).as_ptr().cast::<sift_abi::PgNode>();
         let clause_ptr = fd_ptr(item_ptr, FD_RESTRICTINFO_CLAUSE);
         let item = list_nth(d3.2, idx)?;
@@ -236,7 +241,7 @@ fn validate_member_2hop_rel(
 
 fn find_left_sj_by_ojrelid(root: *mut PgNode, ojrelid: u32) -> *mut PgNode {
     let sj_list = fd_ptr(root, FD_PLANNERINFO_JOIN_INFO_LIST);
-    for i in 0..pg_list_len(crate::pg::planner_node(&sj_list)) {
+    for i in 0..pg_list_len(planner_node(&sj_list)) {
         let sj = pg_list_nth(crate::pg::planner_list(&sj_list), i).as_ptr().cast::<sift_abi::PgNode>();
         if fd_get(sj, FD_SPECIALJOININFO_JOINTYPE) == 1 && fd_get(sj, FD_SPECIALJOININFO_OJRELID) as u32 == ojrelid {
             return sj;
@@ -258,7 +263,7 @@ pub fn attach_member_2hop_jrel(
         return Ok(false);
     }
     let root = pl.root.as_ptr().cast();
-    let p_id = scope_pg::relation_base(raw(pl.pairs))?.0 as u32;
+    let p_id = scope_pg::relation_base(pl.pairs).0 as u32;
     let mut allowed_pairs = Vec::with_capacity(unmatched.len() + 1);
     allowed_pairs.push(p_id as i32);
     let mut steps = Vec::with_capacity(unmatched.len());
@@ -275,8 +280,8 @@ pub fn attach_member_2hop_jrel(
         allowed_pairs.push(d_id as i32);
         steps.push((drel, d_id, ojrelid, sj_ptr));
     }
-    let all_base = scope_pg::planner_query(root)?.1;
-    let p_ji = scope_pg::relation_shape(raw(pl.pairs))?.2;
+    let all_base = scope_pg::planner_query(planner_node(&root)).1;
+    let p_ji = scope_pg::relation_shape(pl.pairs).2;
     for item in crate::plan::scope::pg_leaf::list_ptrs(p_ji) {
         let req0 = nodes::restrict_info_fields(item)?.2;
         let req = bms_intersect(req0, all_base)?;
@@ -296,7 +301,7 @@ pub fn attach_member_2hop_jrel(
             host_pg::left_join_paths(root, outer, drel, sj_ptr, jids)?;
             next = host_pg::join_rel(root, jids)?;
         }
-        if next.is_null() || scope_pg::relation_shape(next)?.3 == 0 {
+        if next.is_null() || scope_pg::relation_shape(planner_node(&next)).3 == 0 {
             let _ = host_pg::bms_free(jids);
             return Ok(false);
         }

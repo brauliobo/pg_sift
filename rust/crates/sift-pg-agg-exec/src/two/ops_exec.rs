@@ -498,7 +498,7 @@ pub(super) unsafe fn clear_star(inner_state: *mut u8, run_preagg: bool) -> Resul
         let st = agg_state_tail(inner_state.cast());
         if !run_preagg {
             c_try(|| {
-                crate::host::sift_agg_scope_route_clear_star(st.spec.cast(), st.sources.cast(), st.nsources);
+                crate::host::sift_agg_scope_route_clear_star(st.spec.cast(), st.sources, st.nsources);
             })?;
         }
         if run_preagg || !st.star_preopened {

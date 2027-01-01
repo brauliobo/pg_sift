@@ -1,3 +1,4 @@
+use crate::pg::planner_node;
 use sift_pg_base::pg::planner;
 #[cfg(feature = "host-pg")]
 pub mod dimension_groups;
@@ -20,10 +21,9 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis,
-    copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len,
-    list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, raw, strip_relabel, tag,
-    text_datum_to_string, u2p,
+    bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis, copy_obj, expr_eq,
+    expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len, list_make1, list_member, list_member_oid,
+    list_nth, list_nth_int, pg_alloc_typed, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
@@ -70,8 +70,7 @@ pub fn add_dim_str(pl: &mut ScopePlan<'_>, s: &str) -> Result<i32, SiftError> {
                 return Ok(idx as i32);
             }
         }
-        let cs = cstr_to_pg(s)?;
-        let st = cat::make_string(cs.cast())?;
+        let st = cat::string_node(s)?;
         pl.spec.dim_strs = u2p(lappend((pl.spec.dim_strs) as usize as u64, st)?);
         Ok(n)
     }
@@ -90,10 +89,10 @@ fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
     };
     Ok(Some(val))
 }
-pub fn scalar_dim(p: &ScopePlan<'_>, n: *const PgNode, kind_out: &mut u8) -> Result<i32, SiftError> {
-    let (t, bare) = strip_relabel((n.cast_mut()) as usize as u64)?;
+pub fn scalar_dim(p: &ScopePlan<'_>, n: crate::pg::NodeOpt<'_>, kind_out: &mut u8) -> Result<i32, SiftError> {
+    let (t, bare) = strip_relabel(crate::pg::p2u(n.as_ptr()))?;
     if t == 1 {
-        let col = index_col(p, u2p(bare))?;
+        let col = index_col(p, crate::pg::planner_node(&crate::pg::node_ptr(bare)))?;
         if col < 1 {
             return Ok(-1);
         }
@@ -111,7 +110,13 @@ pub fn scalar_dim(p: &ScopePlan<'_>, n: *const PgNode, kind_out: &mut u8) -> Res
         }
         return Ok(d);
     }
-    let Some(text) = p.document_leaf(u2p(bare), false)?.filter(|leaf| leaf.typid == OID_TEXT) else {
+    let Some(text) = p
+        .document_leaf(
+            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(bare))),
+            false,
+        )?
+        .filter(|leaf| leaf.typid == OID_TEXT)
+    else {
         return Ok(-1);
     };
     let d = sift_agg_scope_find_layout_dim(p, text.attno, text.leaf, SIFT_SLDIM_DICT);
@@ -161,7 +166,7 @@ fn match_arr_flag_call(pl: &ScopePlan<'_>, n: u64) -> Result<Option<(i32, i32)>,
         if pc[0] != 0 {
             return Ok(None);
         }
-        let col = index_col(pl, u2p(doc))?;
+        let col = index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(doc)))?;
         if col < 1 {
             return Ok(None);
         }
@@ -228,7 +233,7 @@ fn match_key_exists_dim(pl: &ScopePlan<'_>, n: u64) -> Result<Option<i32>, SiftE
         return Ok(None);
     }
     let op = nodes::op_expr_fields(n)?;
-    let o_fl = store::capabilities(pl.store_node());
+    let o_fl = store::capabilities(pl.ops);
     if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS || list_len(op.0)? != 2 || (o_fl & 4096) == 0 {
         return Ok(None);
     }
@@ -241,14 +246,14 @@ fn match_key_exists_dim(pl: &ScopePlan<'_>, n: u64) -> Result<Option<i32>, SiftE
     if kc[0] != 0 || kc[1] as u32 != OID_TEXT {
         return Ok(None);
     }
-    let col = index_col(pl, u2p(doc))?;
+    let col = index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(doc)))?;
     if col < 1 {
         return Ok(None);
     }
     let ks = text_datum_to_string(kc[2])?;
-    let cks = cstr_to_pg(&ks)?;
-    let kl = host_pg::list1(host_pg::make_string(cks.cast(), 1)?)?;
-    let leaf = store::key_leaf(pl.store_node(), pl.spec.relid, pl.spec.is_table, col, kl)? as i64 as i32;
+    let kl = host_pg::list1(crate::pg::node_ptr(cat::string_node(&ks)?))?;
+    let leaf = store::key_leaf(pl.ops, pl.spec.relid, pl.spec.is_table, col, crate::pg::planner_list(&kl.cast()))?
+        as i64 as i32;
     let d = if leaf >= 0 { sift_agg_scope_find_layout_dim(pl, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS) } else { -1 };
     Ok(if d >= 0 { Some(d) } else { None })
 }
@@ -262,7 +267,7 @@ pub struct DimPredOut {
     pub sval: *const c_char,
 }
 fn bool_var_dim_pred(p: &ScopePlan<'_>, var_node: u64, neg: bool) -> Result<Option<DimPredOut>, SiftError> {
-    let col = index_col(p, u2p(var_node))?;
+    let col = index_col(p, crate::pg::planner_node(&crate::pg::node_ptr(var_node)))?;
     let dim = if col > 0 { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } else { -1 };
     Ok((dim >= 0).then_some(DimPredOut { kind: 1, dim, neg, ival: 0, bit: -1, sval: ptr::null() }))
 }
@@ -286,7 +291,11 @@ pub fn dim_extract_pred(
         if nt.2 != 0 {
             return Ok(None);
         }
-        let dim = scalar_dim(p, u2p(nt.0), &mut dk)?;
+        let dim = scalar_dim(
+            p,
+            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(nt.0))),
+            &mut dk,
+        )?;
         if dim < 0 {
             return Ok(None);
         }
@@ -337,7 +346,11 @@ pub fn dim_extract_pred(
             if rt != 2 || scope_pg::constant(r, 0)?[0] != 0 {
                 return Ok(None);
             }
-            let dim = scalar_dim(p, u2p(l), &mut dk)?;
+            let dim = scalar_dim(
+                p,
+                crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(l))),
+                &mut dk,
+            )?;
             if dim < 0 {
                 return Ok(None);
             }
@@ -414,45 +427,40 @@ pub fn scope_unique_col_oid(drel: NodeOpt<'_>, pk_att: i16, ec: u64) -> Result<u
 pub fn add_dim_rel<'p>(
     pl: &mut ScopePlan<'p>,
     drel: PgRef<'p, sift_pg_sys::pg::RelOptInfo>,
-    out: *mut PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
+    out: NodeOpt<'_>,
+    extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
     dim_relids: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         let root = pl.root.as_ptr().cast::<c_void>();
         let dr = drel.as_ptr().cast();
-        let d0 = scope_pg::relation_base(dr)?;
-        let d3 = scope_pg::relation_shape(dr)?;
+        let d0 = scope_pg::relation_base(planner_node(&dr));
+        let d3 = scope_pg::relation_shape(planner_node(&dr));
         let mut is_union_all = false;
         if (d3.0 & 1) == 0
             || d0.2 != 0
             || d3.3 == 0
             || !dim_rel_source_ok(PgRef::from_raw(root.cast()), PgRef::from_raw(dr), &mut is_union_all)?
-            || nodes::rel_security_ok(root.cast(), dr)? == 0
+            || nodes::rel_security_ok(crate::pg::planner_node(&root.cast()), crate::pg::planner_node(&dr))? == 0
             || !dim_rel_budget_ok(
-                f64::from_bits(scope_pg::relation_size(dr)?[0]),
-                f64::from_bits(scope_pg::relation_size(raw(pl.pairs))?[0]),
-                f64::from_bits(scope_pg::relation_size(pl.fact.as_ptr().cast())?[0]),
+                f64::from_bits(scope_pg::relation_size(planner_node(&dr))[0]),
+                f64::from_bits(scope_pg::relation_size(pl.pairs)[0]),
+                f64::from_bits(scope_pg::relation_size(Some(pl.fact))[0]),
             )
         {
             return Ok(false);
         }
         for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
             let cl = nodes::restrict_info_fields(item)?.0;
-            if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root.cast(), cl)? != 0 {
+            if nodes::node_alone(cl)? == 0
+                || nodes::planned_dim_may_raise(crate::pg::planner_node(&root.cast()), cl)? != 0
+            {
                 return Ok(false);
             }
         }
         let Some(mut dim) = dim_join_edge(pl.root, pl.fact, drel, !is_union_all, false)? else { return Ok(false) };
         let mut used_out = false;
-        if !check_dim_output_usage(
-            PgRef::from_raw(root.cast()),
-            d0.0 as u32,
-            PgRef::from_raw(out),
-            PgRef::from_raw(extra.cast()),
-            dim.pk_att,
-            &mut used_out,
-        )? {
+        if !check_dim_output_usage(PgRef::from_raw(root.cast()), d0.0 as u32, out, extra, dim.pk_att, &mut used_out)? {
             return Ok(false);
         }
         dim.pk_index = 0;
@@ -469,9 +477,12 @@ pub fn dim_compose_setup(
     nr_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let root = planner.as_ptr().cast::<sift_abi::HostPlannerInfo>();
-    let rels = bms_intersect(scope_pg::relation_shape(in_rel)?.1, scope_pg::planner_query(root.cast())?.1)?;
+    let rels = bms_intersect(
+        scope_pg::relation_shape(planner_node(&in_rel)).1,
+        scope_pg::planner_query(planner_node(&root.cast())).1,
+    )?;
     let nrels = bms_count(rels)?;
-    let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
+    let jlen = scope_pg::join_summary(planner_node(&root.cast()))[0] as i32;
     if nrels < 3 || jlen >= nrels {
         return Ok(false);
     }

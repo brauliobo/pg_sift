@@ -30,11 +30,6 @@ pub fn column_path(column: &CSiftColDef) -> &str {
     unsafe { sift_pg_base::guard::cstr_or_empty(column.path) }
 }
 
-fn columns_of<'p>(schema: *const CSiftColSchema) -> &'p [CSiftColDef] {
-    // SAFETY: a store keeps the schema of a relation while the relation is planned.
-    unsafe { schema.as_ref().map_or(&[], CSiftColSchema::cols) }
-}
-
 impl<'p> ScopePlan<'p> {
     pub fn documents(&self) -> Option<&'p CSiftJsonbOps> {
         // SAFETY: the operations of a store are static.
@@ -51,24 +46,27 @@ impl<'p> ScopePlan<'p> {
         Ok(guard(|| unsafe { read(oid, true, into) })?.then_some(schema))
     }
 
-    fn index_schema(&self) -> Result<*const CSiftColRel, SiftError> {
+    fn index_schema(&self) -> Result<&CSiftColRel, SiftError> {
         let index = self.base_relation()?.as_ptr();
         // SAFETY: the plan holds its index open.
-        Ok(guard(|| unsafe { sift_col_rel(index).cast_const().cast() })?)
+        guard(|| unsafe { sift_col_rel(index).cast::<CSiftColRel>().as_ref() })?
+            .ok_or_else(|| SiftError::invariant("missing scope index schema"))
     }
 
     pub fn columns(&self) -> Result<&'p [CSiftColDef], SiftError> {
-        if self.index.is_none() {
-            return Ok(self.table_schema(self.spec.relid)?.map_or(&[], |schema| columns_of(schema.leaves.cast())));
-        }
-        // SAFETY: the store describes an open index of its own.
-        Ok(columns_of(unsafe { (*self.index_schema()?).schema.cast_const().cast() }))
+        let schema = if self.index.is_none() {
+            let Some(schema) = self.table_schema(self.spec.relid)? else { return Ok(&[]) };
+            schema.leaves.cast::<CSiftColSchema>()
+        } else {
+            self.index_schema()?.schema.cast_const().cast()
+        };
+        Ok(unsafe { schema.as_ref() }.map_or(&[], CSiftColSchema::cols))
     }
 
     /// The column that holds what `expr` reads of a document. With `maps`, also one member of a map.
     pub fn document_leaf(
         &self,
-        expr: *const sift_abi::PgNode,
+        expr: crate::pg::NodeOpt<'_>,
         maps: bool,
     ) -> Result<Option<DocumentLeaf<'p>>, SiftError> {
         let Some(documents) = self.documents().filter(|documents| documents.exact_values) else {
@@ -88,11 +86,10 @@ impl<'p> ScopePlan<'p> {
         let schema = if self.index.is_none() { self.table_schema(self.spec.relid)? } else { None };
         match &schema {
             Some(schema) => rel.table = ptr::from_ref(schema).cast(),
-            None if self.index.is_some() => rel.colrel = self.index_schema()?.cast(),
+            None if self.index.is_some() => rel.colrel = ptr::from_ref(self.index_schema()?).cast(),
             None => return Ok(None),
         }
         let rel = Some(&rel);
-        let expr = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(expr) };
         let (column, keys) = match eval::bind_json_column(6, rel, expr)? {
             Some(column) => (column, ptr::null_mut()),
             None if maps => match eval::json_map_member(rel, expr)? {
@@ -101,7 +98,7 @@ impl<'p> ScopePlan<'p> {
             },
             None => return Ok(None),
         };
-        let columns = columns_of(rel_leaves_schema(rel)?.map_or(ptr::null(), ptr::from_ref));
+        let columns = rel_leaves_schema(rel)?.map_or(&[][..], CSiftColSchema::cols);
         let Some(stored) = columns.get(column.jleaf as usize - 1) else {
             return Err(SiftError::invariant("a document has no such column"));
         };

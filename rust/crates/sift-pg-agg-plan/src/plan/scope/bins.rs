@@ -43,7 +43,7 @@ fn binned(plan: &mut ScopePlan<'_>, of: Binned, expr: Option<Expr<'_>>) -> Resul
         let is_value = plan.map_has_cuts && match_map_val_extract(plan, expr)?.is_some();
         return Ok(is_value.then_some((-1, plan.map_cuts)));
     }
-    let measure = measure_of(plan, expr.as_ptr().cast())?;
+    let measure = measure_of(plan, expr)?;
     let has_bins = measure >= 0 && mm_test(&plan.layout.bin_meas.w, measure as u32);
     Ok(has_bins.then(|| (measure, plan.layout.bin_cut[measure as usize])))
 }
@@ -214,7 +214,7 @@ pub fn compile_member_rollup(plan: &mut ScopePlan<'_>, targets: PgListRef<'_, No
         };
         let column = exprs::unrelabeled(expr).and_then(|expr| expr.cast::<Var>());
         if let Some(column) = column
-            && index_col(plan, column.as_ptr().cast())? == plan.layout.member_col
+            && index_col(plan, Some(column))? == plan.layout.member_col
         {
             member = Some(reference);
         } else if period_slot(plan, expr.as_ptr().cast())?.is_some_and(|slot| slot != 0) {

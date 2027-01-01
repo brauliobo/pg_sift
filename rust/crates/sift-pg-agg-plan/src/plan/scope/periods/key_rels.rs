@@ -2,6 +2,7 @@
 
 use crate::pg::PlanRootOpt;
 use crate::pg::opt_abi;
+use crate::pg::planner_node;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::pb::sys_ref;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
@@ -20,7 +21,7 @@ use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
 use core::slice;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::planner;
@@ -49,12 +50,16 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let &TryAuxCtx { out: out_rel, extra, .. } = tc;
     let (root, input_rel): (*mut HostPlannerInfo, *mut HostRelOptInfo) =
         (tc.query.root().as_ptr().cast(), tc.input_rel.as_ptr().cast());
-    let rels = bms_intersect(scope_pg::relation_shape(input_rel.cast())?.1, scope_pg::planner_query(root.cast())?.1)?;
-    if scope_pg::join_summary(root.cast())?[0] != 0 || bms_count(rels)? < 3 {
+    let rels = bms_intersect(
+        scope_pg::relation_shape(planner_node(&input_rel.cast())).1,
+        scope_pg::planner_query(planner_node(&root.cast())).1,
+    )?;
+    if scope_pg::join_summary(planner_node(&root.cast()))[0] != 0 || bms_count(rels)? < 3 {
         return Ok(false);
     }
-    let mut outputs: Vec<u64> = list_ptrs(nodes::pathtarget_exprs(scope_pg::relation_paths(out_rel)?.0)?).collect();
-    let having = nodes::grouppathextradata_havingqual(extra.cast())?;
+    let mut outputs: Vec<u64> =
+        list_ptrs(nodes::pathtarget_exprs(scope_pg::relation_paths(crate::plan::pb::typed(out_rel)).0)?).collect();
+    let having = nodes::grouppathextradata_havingqual(extra)?;
     outputs.extend((having != 0).then_some(having));
     for fact_rti in bms_members(rels) {
         let Some(fact_rel) = tc.query.root().rel(fact_rti as u32) else { continue };
@@ -77,7 +82,7 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
                 )?
                 && compile(&mut plan, &side, extra, out_rel)?
             {
-                add_path_parts(slice::from_mut(&mut plan), input_rel, out_rel, extra)?;
+                add_path_parts(slice::from_mut(&mut plan), tc.input_rel, out_rel, extra)?;
                 return Ok(true);
             }
         }
@@ -94,13 +99,13 @@ fn key_side(root: PlanRootOpt<'_>, rels: u64, pairs_rti: i32, outputs: &[u64]) -
     }
     let mut edges = Vec::new();
     let mut joined = None;
-    for class in list_ptrs(scope_pg::planner_join_info(root.as_ptr().cast())?.0) {
+    for class in list_ptrs(scope_pg::planner_join_info(crate::plan::pb::sys_ref(root)).0) {
         let [flags, members, _, _] = scope_pg::equivalence(class, 0)?;
         let mut exprs = Vec::new();
         let mut read = 0;
         for member in list_ptrs(members) {
             let expr = scope_pg::equivalence(member, 2)?[0];
-            read = bms_union(read, nodes::varnos(root.as_ptr().cast(), expr)?)?;
+            read = bms_union(read, nodes::varnos(crate::plan::pb::sys_ref(root), expr)?)?;
             exprs.push(expr);
         }
         if !bms_overlap(read, rels)? {
@@ -166,12 +171,12 @@ fn others(rels: u64, [a, b]: [i32; 2]) -> Result<u64, SiftError> {
 fn is_quiet_table(root: PlanRootOpt<'_>, rti: i32) -> Result<bool, SiftError> {
     let rel = opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))).as_ptr();
     if !plain_relation(root, opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))))
-        || scope_pg::relation_shape(rel)?.3 == 0
-        || nodes::rel_security_ok(root.as_ptr().cast(), rel)? == 0
+        || scope_pg::relation_shape(planner_node(&rel)).3 == 0
+        || nodes::rel_security_ok(crate::plan::pb::sys_ref(root), crate::pg::planner_node(&rel))? == 0
     {
         return Ok(false);
     }
-    for filter in list_ptrs(scope_pg::relation_base(rel)?.1) {
+    for filter in list_ptrs(scope_pg::relation_base(planner_node(&rel)).1) {
         let clause = u2p(nodes::restrict_info_fields(filter)?.0);
         if nodes::volatile(clause)? != 0 || nodes::subplans(clause)? != 0 {
             return Ok(false);
@@ -191,16 +196,19 @@ fn column(expr: u64) -> Result<Option<KeyColumn>, SiftError> {
 
 /// The `GROUP BY` expressions on `rels`. `None` when one of them cannot be a key of the plan.
 fn key_groups(root: PlanRootOpt<'_>, rels: u64) -> Result<Option<u64>, SiftError> {
-    let (query, _, clauses, _) = scope_pg::planner_query(root.as_ptr().cast())?;
-    let targets = scope_pg::query_shape(query)?[3];
+    let (query, _, clauses, _) = scope_pg::planner_query(crate::plan::pb::sys_ref(root));
+    let targets = scope_pg::query_shape(query)[3];
     let mut groups = 0;
-    for clause in list_ptrs(p2u(clauses)) {
+    for clause in list_ptrs(p2u(clauses.as_ptr())) {
         let expr = cat::sort_expression(clause, targets)?;
-        let read = nodes::varnos(root.as_ptr().cast(), p2u(expr))?;
+        let read = nodes::varnos(crate::plan::pb::sys_ref(root), p2u(expr))?;
         if !bms_overlap(read, rels)? {
             continue;
         }
-        if !bms_is_subset(read, rels)? || nodes::node_quiet(p2u(expr))? == 0 || !expr_hashable_det(expr)? {
+        if !bms_is_subset(read, rels)?
+            || nodes::node_quiet(p2u(expr))? == 0
+            || !expr_hashable_det(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&expr)))?
+        {
             return Ok(None);
         }
         if !list_member(groups, p2u(expr))? {
@@ -212,7 +220,7 @@ fn key_groups(root: PlanRootOpt<'_>, rels: u64) -> Result<Option<u64>, SiftError
 
 /// `expr` reads a column of `rels` outside the expressions of `groups`.
 fn reads_ungrouped(root: PlanRootOpt<'_>, rels: u64, groups: u64, expr: u64) -> Result<bool, SiftError> {
-    let read = nodes::varnos(root.as_ptr().cast(), expr)?;
+    let read = nodes::varnos(crate::plan::pb::sys_ref(root), expr)?;
     if !bms_overlap(read, rels)? {
         return Ok(false);
     }
@@ -234,8 +242,8 @@ fn reads_ungrouped(root: PlanRootOpt<'_>, rels: u64, groups: u64, expr: u64) -> 
 fn compile(
     plan: &mut ScopePlan<'_>,
     side: &KeySide,
-    extra: *mut PgGroupPathExtra,
-    out_rel: *mut PgNode,
+    extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
+    out_rel: crate::pg::NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let root = plan.root.as_ptr().cast();
     let [rel, att, ..] = scope_pg::variable(side.key, 0)?;

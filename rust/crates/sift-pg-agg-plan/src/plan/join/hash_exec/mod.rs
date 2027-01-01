@@ -376,12 +376,10 @@ fn build_from_puller(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> 
                 if to_dsm && *dsm_ok {
                     *dsm_ok = unsafe {
                         join_host::ext::sift_jpar_buf_append(
-                            st.par_dsm,
-                            st.kb.buf.cast(),
-                            st.kb.len,
+                            PgRef::from_raw(st.par_dsm.cast()),
+                            crate::plan::common::c_slice(st.kb.buf.cast(), st.kb.len as usize),
                             key_null,
-                            mt.tuple,
-                            u64_p(mt.len) as u32,
+                            pay,
                         )
                     };
                 }
@@ -453,11 +451,7 @@ fn join_probe_done(st: &mut AggJoinState) -> Result<(), SiftError> {
     unsafe {
         st.stats = *join_host::ext::sift_rs_gjoin_stats(&*(*st.gj.cast::<join_host::ext::CSiftGraceJoin>()).rs);
         if !st.par_dsm.is_null() {
-            join_host::ext::sift_jpar_record_stats(
-                PgRef::from_raw(st.par_dsm),
-                (&raw const st.stats).cast(),
-                st.is_builder,
-            );
+            join_host::ext::sift_jpar_record_stats(PgRef::from_raw(st.par_dsm), &st.stats, st.is_builder);
         }
         join_host::ext::sift_gjoin_free(PgRef::from_raw(st.gj.cast()));
         st.gj = ptr::null_mut();
@@ -821,7 +815,7 @@ pub fn join_cscan_exec<'pg>(
                 if st.drv.started || st.par_stats_saved || !st.par_dsm.is_null() {
                     let mut gs = CSiftGraceStats::default();
                     if !st.par_dsm.is_null() && !crate::plan::host::inlines::is_parallel_worker()? {
-                        join_host::ext::sift_jpar_read_stats(PgRef::from_raw(st.par_dsm), (&raw mut gs).cast());
+                        join_host::ext::sift_jpar_read_stats(PgRef::from_raw(st.par_dsm), &mut gs);
                     } else if st.par_stats_saved {
                         gs = st.stats;
                     } else if !st.gj.is_null() {
@@ -869,7 +863,7 @@ pub fn join_cscan_exec<'pg>(
             JoinScanStep::AttachWorker => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &mut *cs[2].cast::<AggJoinState>();
-                st.par_dsm = join_host::ext::sift_jpar_worker_attach(PgRef::from_raw(b));
+                st.par_dsm = join_host::ext::sift_jpar_worker_attach(PgRef::from_raw(b)).as_ptr();
                 Ok(ScanOutput::Done)
             }
             JoinScanStep::Shutdown => {
@@ -881,14 +875,10 @@ pub fn join_cscan_exec<'pg>(
                 if !st.gj.is_null() && !st.drv.probed {
                     st.stats =
                         *join_host::ext::sift_rs_gjoin_stats(&*(*st.gj.cast::<join_host::ext::CSiftGraceJoin>()).rs);
-                    join_host::ext::sift_jpar_record_stats(
-                        PgRef::from_raw(st.par_dsm),
-                        (&raw const st.stats).cast(),
-                        st.is_builder,
-                    );
+                    join_host::ext::sift_jpar_record_stats(PgRef::from_raw(st.par_dsm), &st.stats, st.is_builder);
                 }
                 if !crate::plan::host::inlines::is_parallel_worker()? {
-                    join_host::ext::sift_jpar_finish_stats(PgRef::from_raw(st.par_dsm), (&raw mut st.stats).cast());
+                    join_host::ext::sift_jpar_finish_stats(PgRef::from_raw(st.par_dsm), &mut st.stats);
                     st.par_stats_saved = true;
                 }
                 st.par_dsm = ptr::null_mut();
