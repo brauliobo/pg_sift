@@ -20,7 +20,6 @@ use crate::plan::host::fields::{
     FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_PERMINFOINDEX,
     FD_RANGETBLENTRY_SECURITYQUALS,
 };
-use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
@@ -28,89 +27,70 @@ use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{
+    borrow::{PgListRef, PgRef},
+    exprs, tree,
+};
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::Node;
+use sift_pg_sys::{Node, pg};
 const LAT_KEYS_TAG_RTE: i32 = 25;
 const LAT_KEYS_TAG_ROW_CMP: i32 = 26;
 const LAT_KEYS_TAG_MINMAX: i32 = 27;
 const LAT_KEYS_TAG_NULLIF: i32 = 29;
 const TAG_FIELD_SELECT: i32 = 52;
-fn same_col(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let va = pg_fields::var_info(a.cast());
-    let vb = pg_fields::var_info(b.cast());
-    Ok((va & 0xffff_ffff) == (vb & 0xffff_ffff))
+fn same_col(a: PgRef<'_, pg::Var>, b: PgRef<'_, pg::Var>) -> bool {
+    a.varno() == b.varno() && a.varattno() == b.varattno()
 }
-fn walk_outer_cols(n: *mut sift_abi::PgNode, cols: &mut *mut PgList, ok: &mut bool) -> Result<(), SiftError> {
-    if n.is_null() {
-        return Ok(());
-    }
-    match node_tag(n) {
-        TAG_PLACEHOLDER_VAR => {
-            *ok = false;
-            return Ok(());
-        }
-        TAG_VAR => {
-            let vv = pg_fields::var_info(n.cast());
-            let lup = ((vv >> 32) & 0xffff) as u32;
-            let att = ((vv >> 16) & 0xffff) as i16;
-            if lup > 0 {
-                *ok &= lup == 1 && att > 0;
-                let mut seen = false;
-                for col in unsafe { list_iter_ptr::<sift_abi::PgNode>((*cols).cast()) } {
-                    if same_col(col, n)? {
-                        seen = true;
-                        break;
-                    }
+pub fn outer_cols_impl(query: PgRef<'_, pg::Query>) -> Result<PgListRef<'_, Node>, SiftError> {
+    let mut cols = Vec::new();
+    let invalid = tree::any_query_child(query, tree::QueryWalk::All, |expr| {
+        tree::finds(Some(expr), false, &mut |node| {
+            if node.tag() == pg::NodeTag::T_PlaceHolderVar {
+                return Ok(Some(true));
+            }
+            let Some(var) = node.cast::<pg::Var>() else { return Ok(None) };
+            if var.varlevelsup() != 0 {
+                if var.varlevelsup() != 1 || var.varattno() <= 0 {
+                    return Ok(Some(true));
                 }
-                if *ok && !seen {
-                    *cols = list_append(*cols, copy_object(n)?)?;
+                if !cols.iter().any(|&col| same_col(var, col)) {
+                    cols.push(var);
                 }
             }
-            return Ok(());
-        }
-        _ => {}
+            Ok(Some(false))
+        })
+    })?;
+    if invalid {
+        return Ok(PgListRef::NIL);
     }
-    for ch in crate::hooks::pg_children_iter(n as usize as u64, 0, 0, false)? {
-        walk_outer_cols(u64_ptr(ch), cols, ok)?;
-    }
-    Ok(())
+    let copies = cols.into_iter().map(|v| exprs::copy(v.node())).collect::<Result<Vec<_>, _>>()?;
+    exprs::list_of(&copies)
 }
-pub fn outer_cols_impl(sub: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut cols = ptr::null_mut();
-    let mut ok = true;
-    for ch in crate::hooks::pg_children_iter(u64_p(sub), 1, 0, false)? {
-        walk_outer_cols(u64_ptr(ch), &mut cols, &mut ok)?;
-    }
-    Ok(if ok { cols.cast() } else { ptr::null_mut() })
-}
-pub fn outer_cols_match(cols: PgListRef<'_, Node>, ties: &[Tie]) -> bool {
-    let column = |node: *const sift_abi::PgNode| pg_fields::var_info(node.cast()) as u32;
+pub fn outer_cols_match(cols: PgListRef<'_, Node>, ties: &[Tie<'_>]) -> bool {
     !cols.is_empty()
-        && ties.iter().all(|tie| node_tag(tie.probe) == TAG_VAR)
-        && cols.iter().flatten().all(|col| ties.iter().any(|tie| column(tie.probe) == column(col.as_ptr().cast())))
+        && ties.iter().all(|tie| tie.probe.tag() == pg::NodeTag::T_Var)
+        && cols
+            .of::<pg::Var>()
+            .all(|col| ties.iter().any(|tie| tie.probe.cast::<pg::Var>().is_some_and(|probe| same_col(probe, col))))
 }
 fn mutate_key_cols(
-    node: *mut sift_abi::PgNode,
+    node: PgRef<'_, Node>,
     is_query: bool,
     cols: PgListRef<'_, Node>,
     up: u32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    tree_mutate(node, is_query, 0, |n| {
-        if node_tag(n) == TAG_VAR {
-            let vv = pg_fields::var_info(n.cast());
-            if ((vv >> 32) & 0xffff) as u32 == up {
-                for (i, col) in cols.iter().enumerate() {
-                    if let Some(col) = col
-                        && same_col(col.as_ptr().cast(), n)?
-                    {
-                        let v = copy_object(n)?;
-                        remap_var(v, Some(1), Some((i + 1) as u64), None);
-                        return Ok(MutAction::Replace(v));
-                    }
-                }
-            }
+    tree_mutate(node.as_ptr().cast(), is_query, 0, |n| {
+        // SAFETY: the mutator visits live expression nodes.
+        let current = unsafe { planner::live::<Node, _>(n)? };
+        if let Some(var) = current.cast::<pg::Var>()
+            && var.varlevelsup() == up
+            && let Some(i) =
+                cols.iter().position(|col| col.and_then(PgRef::cast::<pg::Var>).is_some_and(|c| same_col(c, var)))
+        {
+            let v = copy_object(n)?;
+            remap_var(v, Some(1), Some((i + 1) as u64), None);
+            return Ok(MutAction::Replace(v));
         }
         Ok(MutAction::Recurse)
     })
@@ -359,7 +339,7 @@ pub fn keys_query_build(
 pub fn keys_order(
     q: *mut sift_abi::PgNode,
     cols: PgListRef<'_, Node>,
-    ties: &[Tie],
+    ties: &[Tie<'_>],
     scan: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     if node_tag(scan) != TAG_INDEX_PATH {
@@ -423,22 +403,20 @@ pub fn keys_order(
         if fixed {
             continue;
         }
-        let mut probe: *mut sift_abi::PgNode = ptr::null_mut();
-        for tie in ties {
-            if node_tag(tie.key) == TAG_VAR
-                && i32::from(((pg_fields::var_info(tie.key.cast()) >> 16) & 0xffff) as i16) == ikeys[c]
-            {
-                probe = tie.probe;
-                break;
-            }
-        }
-        if probe.is_null() || pg_fields::var_collation(probe.cast()) as u32 != colls[c] || revs[c] || nfirsts[c] {
+        let Some(probe) = ties
+            .iter()
+            .find(|tie| tie.key.cast::<pg::Var>().is_some_and(|var| i32::from(var.varattno()) == ikeys[c]))
+            .and_then(|tie| tie.probe.cast::<pg::Var>())
+        else {
+            break;
+        };
+        if probe.varcollid() != colls[c] || revs[c] || nfirsts[c] {
             break;
         }
         let mut sgc: *mut sift_abi::PgNode = ptr::null_mut();
         for (col, dc) in cols.iter().zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(dcl.cast()) }) {
-            if let Some(col) = col
-                && same_col(col.as_ptr().cast(), probe)?
+            if let Some(col) = col.and_then(PgRef::cast::<pg::Var>)
+                && same_col(col, probe)
             {
                 sgc = dc;
                 break;
@@ -448,7 +426,7 @@ pub fn keys_order(
             break;
         }
         let sortop = fields::sort_group((sgc).cast())[0] as u32;
-        let pt = pg_fields::var_type(probe.cast());
+        let pt = u64::from(probe.vartype());
         let lt_op = leaf::family_member(u64::from(sopfs[c]), pt, pt, BTLESS_STRATEGY_NUMBER as u64)? as u32;
         if sortop >= FIRST_NORMAL_OID || sortop != lt_op {
             break;
@@ -463,11 +441,11 @@ pub fn keys_order(
     Ok(())
 }
 pub fn key_cols_query_impl(
-    sub: *const sift_abi::PgNode,
+    sub: PgRef<'_, pg::Query>,
     cols: PgListRef<'_, Node>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    mutate_key_cols(copy_object(sub)?, true, cols, 1)
+    mutate_key_cols(exprs::copy(sub.node())?, true, cols, 1)
 }
-pub fn key_cols_impl(n: *mut sift_abi::PgNode, cols: PgListRef<'_, Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn key_cols_impl(n: PgRef<'_, Node>, cols: PgListRef<'_, Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
     mutate_key_cols(n, false, cols, 0)
 }

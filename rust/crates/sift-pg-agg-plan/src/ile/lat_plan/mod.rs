@@ -7,8 +7,8 @@ use crate::abi::consts::TIDOID;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_PROJECTION_PATH, TAG_VAR, add_named_target, add_target, copy_object, expr_type, index_opt_keys,
-    list_append, list_concat, list_copy, list_len, node_tag, pg_globals, remap_var, set_join_quals, u64_ptr,
+    TAG_CONST, TAG_PROJECTION_PATH, TAG_VAR, add_named_target, add_target, copy_object, index_opt_keys, list_append,
+    list_concat, list_copy, list_len, node_tag, pg_globals, remap_var, set_join_quals, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::join::CSiftAggLateralDim;
@@ -29,23 +29,32 @@ use sift_abi::PgList;
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{
+    borrow::{PgListRef, PgRef},
+    exprs, planner,
+};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::Node;
 const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
 #[derive(Clone, Copy, Debug)]
-pub struct Tie {
-    pub key: *mut sift_abi::PgNode,
-    pub probe: *mut sift_abi::PgNode,
+pub struct Tie<'a> {
+    pub key: PgRef<'a, Node>,
+    pub probe: PgRef<'a, Node>,
     pub collation: u32,
     pub operator: u32,
     pub null_safe: bool,
 }
-#[derive(Default, Debug)]
-pub struct Ties {
-    pub keys: Vec<Tie>,
-    pub rest: *mut PgList,
-    pub gates: *mut PgList,
-    pub gate_quals: *mut PgList,
+#[derive(Debug)]
+pub struct Ties<'a> {
+    pub keys: Vec<Tie<'a>>,
+    pub rest: PgListRef<'a, Node>,
+    pub gates: PgListRef<'a, Node>,
+    pub gate_quals: Vec<PgRef<'a, Node>>,
+}
+impl Default for Ties<'_> {
+    fn default() -> Self {
+        Self { keys: Vec::new(), rest: PgListRef::NIL, gates: PgListRef::NIL, gate_quals: Vec::new() }
+    }
 }
 pub fn count_of(n: *mut sift_abi::PgNode) -> Result<i64, SiftError> {
     if n.is_null() {
@@ -133,22 +142,22 @@ pub fn add_sort_clause(
 pub fn init_dim_query(
     attrs: *const sift_abi::PgNode,
     sub: *const sift_abi::PgNode,
-    t: &Ties,
+    t: &Ties<'_>,
     fl_low: i32,
 ) -> Result<(*mut sift_abi::PgNode, *mut PgList, Vec<*mut sift_abi::PgNode>), SiftError> {
     let q = copy_object(sub)?;
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
     let mut tl = vis;
-    let rq = if t.rest.is_null() {
+    let rq = if t.rest.is_empty() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(native_ast::explicit((copy_object(t.rest.cast())?) as *const _)?)
+        u64_ptr::<c_void>(native_ast::explicit((copy_object(t.rest.as_ptr().cast())?) as *const _)?)
     };
     set_join_quals(q, rq.cast());
     fd_set(q, FD_QUERY_LIMITCOUNT, 0);
     let mut keys = Vec::with_capacity(t.keys.len());
     for (i, tie) in t.keys.iter().enumerate() {
-        keys.push(add_named_target(&mut tl, copy_object(tie.key)?, &format!("sift_key{}", i + 1))?);
+        keys.push(add_named_target(&mut tl, exprs::copy(tie.key)?.as_ptr().cast(), &format!("sift_key{}", i + 1))?);
     }
     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
     Ok((q, junk, keys))
@@ -160,7 +169,7 @@ fn make_tid_te() -> Result<*mut sift_abi::PgNode, SiftError> {
 pub fn dimension_query(
     attrs: *const sift_abi::PgNode,
     sub: *const sift_abi::PgNode,
-    t: &Ties,
+    t: &Ties<'_>,
     unique: bool,
     ix: *const sift_abi::PgNode,
     fl_low: i32,
@@ -232,7 +241,7 @@ pub fn dimension_query(
 pub fn ranked_query(
     attrs: *const sift_abi::PgNode,
     sub: *const sift_abi::PgNode,
-    t: &Ties,
+    t: &Ties<'_>,
     from: i64,
     to: i64,
     r: &mut CSiftAggLatLevels,
@@ -311,9 +320,9 @@ pub fn ranked_query(
 }
 pub fn keyed_query(
     attrs: *const sift_abi::PgNode,
-    sub: *const sift_abi::PgNode,
+    sub: PgRef<'_, sift_pg_sys::pg::Query>,
     keys: *mut sift_abi::PgNode,
-    t: &Ties,
+    t: &Ties<'_>,
     cols: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
     fl_low: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -358,7 +367,7 @@ pub fn dimension_rel(
     lateral: *const sift_abi::PgNode,
     relid: u32,
     sub: *mut sift_abi::PgNode,
-    t: &Ties,
+    t: &Ties<'_>,
     attrs: *const sift_abi::PgNode,
     map: Option<&[u32]>,
     out: &mut CSiftAggLateralDim,
@@ -405,11 +414,11 @@ pub fn dimension_rel(
         )?;
         add_column(col)?;
         out.key[k] = col.cast_const().cast();
-        out.probe[k] = tie.probe;
+        out.probe[k] = tie.probe.as_ptr().cast();
         out.coll[k] = tie.collation;
         out.op[k] = tie.operator;
         out.null_safe[k] = tie.null_safe;
-        let orig_kt = expr_type(tie.key)?;
+        let orig_kt = exprs::type_of(Some(tie.key))?;
         if ktype != orig_kt {
             let eq = native::type_cache_raw(u64::from(ktype))?[5] as u32;
             out.op[k] = eq;
@@ -444,7 +453,7 @@ pub fn attach_dim_path(dim: *mut sift_abi::PgNode, subpath: *mut sift_abi::PgNod
 }
 pub fn ungated_sub(
     sub: *const sift_abi::PgNode,
-    t: &Ties,
+    t: &Ties<'_>,
     attrs: *const sift_abi::PgNode,
     map: Option<&[u32]>,
     fl_low: i32,
@@ -453,7 +462,7 @@ pub fn ungated_sub(
     let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(sub.cast())) as *const _)?);
     let mut quals: *mut PgList = ptr::null_mut();
     for ql in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((conjs).cast()) } {
-        if !native::operand_bool(5, t.gate_quals, ql, 0, ptr::null_mut())? {
+        if !t.gate_quals.iter().any(|gate| gate.as_ptr().cast() == ql) {
             quals = list_append(quals, copy_object(ql)?)?;
         }
     }
@@ -468,8 +477,8 @@ pub struct SupArg<'a> {
     pub sub: *const sift_abi::PgNode,
     pub map: Option<&'a [u32]>,
     pub keys: *mut sift_abi::PgNode,
-    pub t: &'a Ties,
-    pub cols: *mut PgList,
+    pub t: &'a Ties<'a>,
+    pub cols: PgListRef<'a, Node>,
     pub ix: *const sift_abi::PgNode,
     pub unique: bool,
     pub fl_low: i32,
@@ -496,12 +505,12 @@ pub unsafe extern "C" fn keyed_sup_cb(
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: `keyed_sup_cb` is invoked with `&SupArg` holding a live `cols` PG list.
         let c = unsafe { &*arg.cast::<SupArg<'_>>() };
-        let cols = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(c.cols.cast()) };
         let sub = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)?;
         if sub.is_null() {
             return Ok(ptr::null_mut());
         }
-        keyed_query(attrs, sub, c.keys, c.t, cols, c.fl_low)
+        // SAFETY: ungated_sub returned a live query for the callback.
+        keyed_query(attrs, unsafe { planner::live(sub)? }, c.keys, c.t, c.cols, c.fl_low)
     })
 }
 pub use super::lat_run::*;

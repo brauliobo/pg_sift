@@ -37,9 +37,10 @@ use sift_ht::lateral_driver::{
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{exprs, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::{Node, pg as sys};
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
 const LAT_PLAN_HOST_TAG_DISTINCT_EXPR: i32 = 28;
 use super::lat_plan::*;
@@ -56,7 +57,7 @@ struct IleLatHost<'a> {
     sp: *const PgNode,
     lrte: *const PgNode,
     source: *const PgNode,
-    t: Ties,
+    t: Ties<'a>,
     krels: Vec<Rel<'a>>,
     attrs: *mut PgNode,
     dims: [CSiftAggLateralDim; 2],
@@ -235,28 +236,32 @@ impl LatPlanHost for IleLatHost<'_> {
         gates: &[(LatPtr, LatPtr)],
         need_gate_key: bool,
     ) -> Result<(), SiftError> {
+        // SAFETY: the driver only returns expression handles registered during this planner invocation.
+        let expr = |p: LatPtr| unsafe { planner::live::<Node, _>(u64_ptr::<PgNode>(p.0)) };
         if need_gate_key {
             let one = native::constant_ptr(u64::from(INT4OID), -1i32 as i64 as u64, 0, 4, 1, 0, 1)?;
-            let probe = copy_object(one)?;
-            self.t.keys = vec![Tie { key: one, probe, collation: 0, operator: 0, null_safe: false }];
+            // SAFETY: the new constant is a planner expression.
+            let key = unsafe { planner::live(one)? };
+            self.t.keys = vec![Tie { key, probe: exprs::copy(key)?, collation: 0, operator: 0, null_safe: false }];
         } else {
             for tie in ties {
                 self.t.keys.push(Tie {
-                    key: copy_object(u64_ptr(tie.key.0))?,
-                    probe: u64_ptr(tie.probe.0),
+                    key: exprs::copy(expr(tie.key)?)?,
+                    probe: expr(tie.probe)?,
                     collation: tie.collid,
                     operator: tie.opno,
                     null_safe: tie.null_safe,
                 });
             }
         }
-        for r in rest {
-            self.t.rest = list_append(self.t.rest, u64_ptr(r.0))?;
+        let rest = rest.iter().copied().map(expr).collect::<Result<Vec<_>, _>>()?;
+        self.t.rest = exprs::list_of(&rest)?;
+        let mut lifted = Vec::with_capacity(gates.len());
+        for &(gate, qual) in gates {
+            lifted.push(expr(gate)?);
+            self.t.gate_quals.push(expr(qual)?);
         }
-        for (gate, qual) in gates {
-            self.t.gates = list_append(self.t.gates, u64_ptr(gate.0))?;
-            self.t.gate_quals = list_append(self.t.gate_quals, u64_ptr(qual.0))?;
-        }
+        self.t.gates = exprs::list_of(&lifted)?;
         Ok(())
     }
     fn unread_meta(&mut self) -> Result<LatUnreadMeta, SiftError> {
@@ -320,14 +325,14 @@ impl LatPlanHost for IleLatHost<'_> {
             if !ip.is_null() { u64_ptr::<c_void>(native::path_info_raw(ip as *mut _)?[2]) } else { ptr::null_mut() };
         let mut ks = Vec::with_capacity(32);
         ks.extend(self.t.keys.iter().take(8).map(|tie| CSiftAggKey {
-            expr: tie.key.cast(),
+            expr: tie.key.as_ptr().cast(),
             opno: tie.operator,
             collid: tie.collation,
             null_safe: tie.null_safe,
         }));
         let nk_keys = ks.len();
         let src_oid = pg_fields::relid(self.source.cast()) as u32;
-        let uniq = unique_key_under(src_oid, 1, &ks, self.t.rest)?;
+        let uniq = unique_key_under(src_oid, 1, &ks, self.t.rest.as_ptr().cast())?;
         let subq = pg_fields::subquery(self.lrte.cast());
         let scl = pg_fields::sort(subq.cast()).cast::<c_void>();
         let stl = pg_fields::targets(subq.cast());
@@ -362,9 +367,8 @@ impl LatPlanHost for IleLatHost<'_> {
                 rr |= native::operand_bool(2, pg_fields::target_expr(te.cast()), 0, 0, ptr::null_mut())?;
             }
         }
-        let is_column = |key: &*mut PgNode| node_tag(*key) == TAG_VAR;
-        let attribute = |key: *mut PgNode| ((pg_fields::var_info(key.cast()) >> 16) & 0xffff) as i16;
-        let tie_attnos = self.t.keys.iter().map(|tie| tie.key).filter(is_column).take(8).map(attribute).collect();
+        let tie_attnos =
+            self.t.keys.iter().filter_map(|tie| tie.key.cast::<sys::Var>()).take(8).map(|var| var.varattno()).collect();
         let (idx_nk, idx_keys, rev_sort, nulls_first, has_sortop) = if !ix.is_null() {
             let ix5 = native::index_facts_raw(ix)?;
             let sfw = native::make_raw(12, ix, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
@@ -443,7 +447,7 @@ impl LatPlanHost for IleLatHost<'_> {
                 map: None,
                 keys: ptr::null_mut(),
                 t: &self.t,
-                cols: ptr::null_mut(),
+                cols: PgListRef::NIL,
                 ix: ix_p.cast_const().cast(),
                 unique: strat == 2,
                 fl_low: self.fl_low,
@@ -516,7 +520,7 @@ impl LatPlanHost for IleLatHost<'_> {
         if ok {
             let mut ld = self.dims[0];
             ld.ranked = strat == 1;
-            ld.gates = self.t.gates;
+            ld.gates = self.t.gates.as_ptr().cast();
             ld.rel = build_dim_rel(self, plan.sub.cast(), &mut ld)?;
             self.dims[0] = ld;
             ok = !ld.rel.is_null();
@@ -562,10 +566,10 @@ impl LatPlanHost for IleLatHost<'_> {
         if sub.is_null() {
             return Ok(None);
         }
-        let cols = outer_cols_impl(sub)?;
-        // SAFETY: the planner keeps its state, the relations of the shape and the columns.
-        let (root, shape, columns) =
-            unsafe { (planner::live(self.root)?, KeyShape::read(self.sh)?, PgListRef::from_raw(cols.cast())) };
+        // SAFETY: the planner keeps the ungated query, root and shape live.
+        let (root, shape, query) =
+            unsafe { (planner::live(self.root)?, KeyShape::read(self.sh)?, planner::live(sub)?) };
+        let columns = outer_cols_impl(query)?;
         if !outer_cols_match(columns, &self.t.keys) {
             return Ok(None);
         }
@@ -576,7 +580,7 @@ impl LatPlanHost for IleLatHost<'_> {
         for tie in key_ties(root, &among)? {
             kquals = list_append(kquals, tie.as_ptr().cast())?;
         }
-        kquals = list_concat(kquals, self.t.gates)?;
+        kquals = list_concat(kquals, self.t.gates.as_ptr().cast())?;
         for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.sh.resid.cast()) } {
             let riw = native::restriction_raw(item)?;
             if (riw[6] & 1) == 0
@@ -593,13 +597,13 @@ impl LatPlanHost for IleLatHost<'_> {
         if !self.sh.elem.is_null() {
             keys_order(keys, columns, &self.t.keys, native_scan(self.lateral)?)?;
         }
-        let kq = keyed_query(self.attrs, sub, keys, &self.t, columns, self.fl_low)?;
+        let kq = keyed_query(self.attrs, query, keys, &self.t, columns, self.fl_low)?;
         let mut sup = SupArg {
             sub: subq,
             map: self.map,
             keys,
             t: &self.t,
-            cols: cols.cast(),
+            cols: columns,
             ix: ptr::null(),
             unique: false,
             fl_low: self.fl_low,
