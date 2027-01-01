@@ -58,7 +58,6 @@
 1	const	XID_COMMITTED
 1	const	XID_OPEN
 5	fn	add_claimed
-2	fn	db_workers
 10	fn	derived_trigger_name
 2	fn	due_soon
 10	fn	format_check_line
@@ -66,7 +65,6 @@
 14	fn	from_u8
 12	fn	has_deleted_in
 9	fn	heap_sift_up
-2	fn	worker_of_db
 9	struct	CMaintCursor
 26	struct	CMaintHistoryEntry
 8	struct	CMaintRelState

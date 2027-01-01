@@ -186,6 +186,7 @@
 7	fn	read_buf_op
 4	fn	read_choices_init
 12	fn	read_sel_impl
+5	fn	rec_version
 4	fn	rel_name
 4	fn	rel_name_string
 7	fn	rel_nblocks
@@ -313,7 +314,6 @@
 15	fn	sift_rs_maint_worker_step
 2	fn	sift_rs_unit_spare_oldest
 10	fn	sift_rs_wbuf_collect_rows
-14	fn	sift_scope_groups
 14	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
 7	fn	sift_tbl_scan_analyze_next_block

@@ -298,7 +298,7 @@
 8	fn	indexes
 3	fn	int_at
 3	fn	int_may_match
-1	fn	item_ptr_to_u64
+2	fn	item_ptr_to_u64
 6	fn	join_children
 3	fn	journal_attr_bit
 7	fn	key_hash

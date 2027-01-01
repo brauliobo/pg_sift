@@ -37,13 +37,10 @@
 7	fn	sift_fmix64
 19	fn	sift_like_find_neon
 11	fn	sift_rs_crash_end
-6	fn	sift_rs_quar_find
-5	fn	sift_rs_quar_needs_mark
 6	fn	sift_rs_segcache_has
 7	fn	sift_sbbf_insert_scalar
 12	fn	sift_sbbf_probe_all_at
 6	fn	sift_tidbridge_probe_tid
-14	fn	spill_add
 8	fn	wide_and_count_k
 6	struct	CConnItem
 8	struct	CNameChange

@@ -85,18 +85,20 @@
 3	fn	bm_has
 7	fn	bound_u8
 10	fn	build_phase_name
-5	fn	default
 3	fn	fmt
 3	fn	from_le_bytes
 12	fn	list_tf_seek
 4	fn	load_tail
 8	fn	make_byte_bm
+3	fn	next
 3	fn	next_units
+2	fn	pages_of
 12	fn	parse_alt
 27	fn	plan_spool_end
 3	fn	push_varint
 3	fn	put_u24
 8	fn	record_dict_stat
+3	fn	rows_of
 5	fn	sift_rs_seg_read_plan_docs
 8	fn	slice_ensure_room
 3	fn	slice_put_byte
@@ -130,6 +132,7 @@
 7	struct	SiftEncOpts
 6	struct	WbufPackTerm
 6	struct	WbufSummaryData
+1	text	A posting lies in a superblock without docs.
 1	text	A record of % bytes at byte % overruns the % used bytes of a
 1	text	A write buffer record has a truncated position count.
 1	text	A write buffer record has a truncated position stream.
@@ -203,6 +206,9 @@
 1	text	LIST offset bits out of range
 1	text	LIST tf stream overruns the blo
 1	text	LIST tf stream overruns the blo
+1	text	Posting is not a doc of the segment.
+1	text	Posting is not a doc of the segment.
+1	text	Posting is not a doc of the segment.
 1	text	Search fewer terms or split the query.
 1	text	Truncated dictionary entry.
 1	text	Truncated dictionary entry.
@@ -211,6 +217,7 @@
 1	text	Use a smaller boost value.
 1	text	an entry is outside the pages or the offset width
 1	text	an entry is outside the pages or the offset width
+1	text	egular expression failed: %
 1	text	entries are not ascending
 1	text	entries are not ascending
 1	text	lob header is invalid
@@ -235,4 +242,5 @@
 1	text	sift: codec size mismatch
 1	text	sift: dictionary terms must be non-empty, at most % bytes an
 1	text	sift: invalid build run sample length
+1	text	sift: query node kind % has no term matche
 1	text	sift: the postings of a term must all have positions or none

@@ -102,9 +102,8 @@
 10	fn	sift_deadkeys_clear
 4	fn	sift_deadkeys_has_bounds
 8	fn	sift_deadkeys_note
-17	fn	sift_eval_pages
 5	fn	sift_inv_spill_fileset
-13	fn	sift_plan_bind_bridge
+9	fn	sift_plan_bind
 12	fn	sift_plan_bind_shared
 9	fn	sift_plan_eval_doc
 7	fn	sift_posbuf_grow
@@ -133,6 +132,7 @@
 9	fn	sift_state_open_shared
 9	fn	sift_state_query
 4	fn	sift_tids
+2	fn	skip
 5	fn	swar_popcount64
 13	fn	term_mask
 4	fn	wbuf_open_clear
@@ -182,6 +182,7 @@
 8	struct	WbufHint
 8	struct	WbufPageHeader
 1	text	% needs % kB, more than % (% kB)
+1	text	A posting lies in a superblock without docs.
 1	text	DOCMAP chunk count does not match doc count.
 1	text	DOCMAP chunk offsets count mismatch.
 1	text	DOCMAP document count does not match header.
@@ -217,6 +218,7 @@
 1	text	LIST header overruns the blo
 1	text	LIST offset bits out of range
 1	text	LIST tf stream overruns the blo
+1	text	Posting is not a doc of the segment.
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
 1	text	Search fewer terms or split the query.
 1	text	Search fewer terms or split the query.
@@ -234,6 +236,8 @@
 1	text	sift index \"%\": built % docs in % (%, % segments, Format %
 1	text	sift query array is too long
 1	text	sift query is too long
+1	text	sift query: back-references are not supported in a regular e
+1	text	sift query: invalid regular expression: % at position %
 1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
 1	text	sift: a phrase term is not positioned at superblock %
 1	text	sift: document has more than % distinct terms
@@ -244,4 +248,5 @@
 1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: truncated position record
 1	text	unknown function % of the text index
+1	text	unknown sift stemmer \"%\
 1	text	unknown sift stemmer \"%\

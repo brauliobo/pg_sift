@@ -199,7 +199,6 @@
 3	fn	conn_stamp_to_c
 3	fn	const_info
 4	fn	const_info
-10	fn	const_text_eq
 5	fn	constant
 18	fn	construct_array
 4	fn	copy_base_var
@@ -334,6 +333,7 @@
 3	fn	join_rows_quiet
 3	fn	join_seed_dims
 12	fn	joined_arm
+11	fn	jpar_build_fn
 9	fn	json_cast_error
 10	fn	json_measure_leaf
 6	fn	json_path_leaf
@@ -449,7 +449,6 @@
 9	fn	qual_type_base
 5	fn	quals_ec_safe_seen
 3	fn	query_conds_implicit
-5	fn	query_has_lateral_rte
 10	fn	query_limits
 6	fn	query_lists
 3	fn	query_reads_rls
@@ -556,7 +555,7 @@
 7	fn	sift_batch_unregister
 5	fn	sift_gspill_flush
 6	fn	sift_gspill_put_ht
-7	fn	sift_keymap_release
+6	fn	sift_keymap_hold
 26	fn	sift_rs_ap_plan_plain_in
 15	fn	sift_rs_ap_star_fit
 21	fn	sift_rs_cte_discover_scans
@@ -642,6 +641,7 @@
 16	fn	verify_lmap_not_null_filter
 9	fn	view_value_datum
 8	fn	vqual_param_array_ok
+10	fn	vx_case_when_nth
 12	fn	vx_date_coerced
 5	fn	vx_ext_arith_f32
 11	fn	vx_ext_arith_i16

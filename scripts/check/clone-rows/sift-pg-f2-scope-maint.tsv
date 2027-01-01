@@ -166,7 +166,6 @@
 14	fn	gran_read_impl
 8	fn	group_has_buckets
 8	fn	group_has_rollup
-2	fn	has_key_index
 3	fn	has_u16
 5	fn	hash_u32
 5	fn	hot_finish_commit

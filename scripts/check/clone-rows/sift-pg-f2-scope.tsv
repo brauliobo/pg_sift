@@ -53,6 +53,7 @@
 6	fn	t_pg_genkeys_new
 3	fn	t_pg_node_natts
 4	fn	t_pg_star_open_route
+3	fn	text
 8	fn	to_cube_need
 7	fn	to_lookup_group_wire
 3	fn	type_ops
