@@ -2,11 +2,11 @@ use crate::crt::host::leaf::queries::relid_relam;
 use crate::crt::host::store::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_raise_no_owner,
 };
-use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::mcxt::pg_alloc_in;
 pub(crate) type OwnsRelFn = unsafe extern "C" fn(u32, bool) -> bool;
 /// Exact C-ABI mirror of `SiftOrderOps` in `src/core/store/ops.h`.
@@ -106,7 +106,7 @@ pub struct CStoreOps {
     pub conn: *const c_void,
 }
 sift_pg_base::pg_backend_local! {
-    static STORES: RefCell<Vec<&'static CStoreOps>> = const { RefCell::new(Vec::new()) };
+    static STORES: StateCell<Vec<&'static CStoreOps>> = const { StateCell::new(Vec::new()) };
 }
 impl CStoreOps {
     /// Whether the store can do what every caller relies on.
@@ -120,7 +120,7 @@ impl CStoreOps {
     }
 }
 fn store_at(at: usize) -> Option<&'static CStoreOps> {
-    STORES.with_borrow(|stores| stores.get(at).copied())
+    STORES.with_data(|stores| stores.get(at).copied())
 }
 /// # Safety
 /// `ops` must be null or a store that stays valid and unchanged until [`sift_store_ops_unregister`].
@@ -128,7 +128,7 @@ pub(crate) unsafe fn register(ops: *const CStoreOps) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
     let ops = unsafe { ops.as_ref() }.filter(|ops| ops.is_complete());
     let ops = ops.ok_or_else(|| SiftError::invariant("sift: incomplete SiftStoreOps registration"))?;
-    STORES.with_borrow_mut(|stores| {
+    STORES.with_data(|stores| {
         if !stores.iter().any(|known| ptr::eq(*known, ops)) {
             stores.push(ops);
         }
@@ -136,7 +136,7 @@ pub(crate) unsafe fn register(ops: *const CStoreOps) -> Result<(), SiftError> {
     Ok(())
 }
 pub extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
-    STORES.with_borrow_mut(|stores| stores.retain(|known| !ptr::eq(*known, ops)));
+    STORES.with_data(|stores| stores.retain(|known| !ptr::eq(*known, ops)));
 }
 pub extern "C" fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool {
     relam != 0 && relam == sift_store_host_catalog_am(is_table) || sift_store_ops_any_am()
@@ -145,10 +145,10 @@ pub extern "C" fn sift_store_ops_any() -> bool {
     store_at(0).is_some()
 }
 pub extern "C" fn sift_store_ops_any_am() -> bool {
-    STORES.with_borrow(|stores| stores.iter().any(|store| store.any_am))
+    STORES.with_data(|stores| stores.iter().any(|store| store.any_am))
 }
 pub extern "C" fn sift_store_ops_count() -> c_int {
-    STORES.with_borrow(Vec::len) as c_int
+    STORES.with_data(|stores| stores.len()) as c_int
 }
 pub extern "C" fn sift_store_ops_at(at: c_int) -> *const CStoreOps {
     usize::try_from(at).ok().and_then(store_at).map_or(ptr::null(), ptr::from_ref)
