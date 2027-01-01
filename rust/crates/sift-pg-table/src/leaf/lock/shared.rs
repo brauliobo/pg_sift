@@ -28,7 +28,7 @@ const SLACK: usize = 128;
 fn aligned(raw: *mut c_void) -> *mut CSiftRowLockShmLayout {
     raw.wrapping_byte_add(raw.align_offset(SLACK)).cast()
 }
-unsafe extern "C" fn init_cb(raw: *mut c_void, _arg: *mut c_void) {
+unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_keep!((), {
         let at = aligned(raw);
         // SAFETY: the memory is new, has `table_bytes` after `at`, and only this process knows it. Zeros are a valid
@@ -54,12 +54,12 @@ unsafe extern "C" fn init_cb(raw: *mut c_void, _arg: *mut c_void) {
 pub fn esc_attach_shm(create: bool) -> Result<Option<RowLockShm>, SiftError> {
     let name = c"sift_rowlock";
     let raw = if create {
-        unsafe { dsm_try(name, table_bytes() + SLACK, init_cb)? }
+        unsafe { dsm_try(name, table_bytes() + SLACK, esc_shm_init_cb)? }
     } else {
         dsm_find(name)?.map_or(ptr::null_mut(), |(at, _)| at)
     };
     if !raw.is_null() {
-        // SAFETY: `init_cb` of this build made the table, and it stays mapped for the life of the backend.
+        // SAFETY: `esc_shm_init_cb` of this build made the table, and it stays mapped for the life of the backend.
         return Ok(Some(unsafe { RowLockShm::mapped(aligned(raw)) }));
     }
     if create {
@@ -80,7 +80,7 @@ fn wait_briefly() -> impl FnMut() {
 }
 impl RowLockShm {
     /// # Safety
-    /// `at` is the table that `init_cb` made, and stays mapped.
+    /// `at` is the table that `esc_shm_init_cb` made, and stays mapped.
     unsafe fn mapped(at: *const CSiftRowLockShmLayout) -> Self {
         let n = backends();
         // SAFETY: the parts follow the table in this order, as `table_bytes` counts them. What several processes write

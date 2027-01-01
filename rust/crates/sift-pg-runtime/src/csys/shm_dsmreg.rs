@@ -75,7 +75,7 @@ impl DsmOpen {
 pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
     // SAFETY: as the caller promises.
     if let Some(dir) = unsafe { dir.as_ref() } {
-        dir.init();
+        sift_pg_base::ffi_catch_keep!((), dir.init());
     }
 }
 
