@@ -598,19 +598,47 @@ impl HybPlanHost for S1HybPlanHost {
             ch.total_cost,
             ch.groups,
         )?;
-        self.par_add_agg_path(
-            calc.rows,
-            calc.sel_bm25,
-            calc.reads_score,
-            calc.heap_blocks,
-            ch.par_dir,
-            ch.par_base_cost,
-            ch.groups,
-            priv_base,
-            u64_p(exprs),
-            atlist.cast(),
-            hv,
-            ngroup,
-        )
+        if ch.par_dir == HYB_DIR_OR || calc.reads_score {
+            return Ok(());
+        }
+        let mut io_f: [f64; 4] = [0.0; 4];
+        let io_out =
+            custom_scan::planner_settings(self.root, self.rel, self.out, self.scratch, u64_p(exprs), hv, &mut io_f)?;
+        if (io_out.0 & 1) == 0 {
+            return Ok(());
+        }
+        let force = (io_out.0 & 2) != 0;
+        let max_par = (io_out.0 >> 32) as i32;
+        let min_rows = io_out.1 as i64 as f64;
+        if !force && calc.rows * calc.sel_bm25 < min_rows.max(SIFT_HYB_PAR_MIN_ROWS) {
+            return Ok(());
+        }
+        let cand_nw = hybrid_par_nworkers(force, max_par, calc.heap_blocks);
+        let mut fio_f: [f64; 4] = [0.0; 4];
+        let fio_out = unsafe {
+            custom_scan::hyb_plan_hyb_scratch_ptrs(PgRef::from_raw(self.scratch), cand_nw as u32 as u64, &mut fio_f)
+        }?;
+        let nworkers = fio_out.0 as i32;
+        if nworkers == 0 {
+            return Ok(());
+        }
+        let count_distinct = (io_out.2 & 0xffff) as i32;
+        let nkeys = ((io_out.2 >> 16) & 0xffff) as i32;
+        let nsets = (io_out.2 >> 32) as i32;
+        let strategy = hybrid_par_choose_strategy(count_distinct, nkeys, nsets, ch.groups, fio_out.1);
+        let par_cost = hybrid_par_total_cost(io_f[0], ch.par_base_cost, fio_f[0], io_f[1], io_f[2], ch.groups);
+        let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
+        let mut eio_f: [f64; 4] = [par_cost, ch.groups, fio_f[0], 0.0];
+        unsafe {
+            custom_scan::add_parallel_path(
+                PgRef::from_raw(self.root),
+                PgRef::from_raw(self.out),
+                PgRef::from_raw(self.scratch),
+                PgRef::from_raw(pack),
+                packed,
+                &mut eio_f,
+            )
+        }?;
+        Ok(())
     }
 }

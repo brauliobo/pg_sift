@@ -28,7 +28,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         let sh_ptr = sh.as_ptr();
         match entry {
             260 => {
-                let (_, p) = sh.shell_ptrs()?;
+                let p = sh.shell_fields()?;
                 let cpriv = crate::pg::u64_ptr::<sift_abi::PgList>(p[4]);
                 let ints = pg_fields::nth(cpriv.cast_const(), 0);
                 let host = ast::list_int(ints, 1)? as u32;
@@ -78,7 +78,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             261 => {
                 let slot = crate::pg::node_ptr(r.input);
-                let (_, p) = sh.shell_ptrs()?;
+                let p = sh.shell_fields()?;
                 let natts = p[17] as i32;
                 let (par_attached, par_info, ran, ngroup, spec, group_desc, tuple_cx) = sh.with_state(|st| {
                     let pi = st
@@ -220,7 +220,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let store_index = sh.with_state(|st| crate::pg::node_ptr(st.store_index))?;
                 if !store_index.is_null() {
                     let name = exec::scope_catalog(PgRef::from_raw(store_index))?;
-                    hyb_explain_text(es, c"Index", name.cast())?;
+                    if name.is_null() {
+                        return Err(SiftError::invariant("missing hybrid index name"));
+                    }
+                    hyb_explain_cstr(es, c"Index", core::ffi::CStr::from_ptr(name.cast()))?;
                 }
                 let fl = exec::explainstate_analyze_fields(PgRef::from_raw(es.as_ptr()))?;
                 if (fl & 1) == 0 {
@@ -261,7 +264,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     if have_total {
                         let sname =
                             if escalated { c"radix".as_ptr() } else { sift_agg_par_strategy_name(strategy as c_int) };
-                        hyb_explain_text(es, c"Parallel Strategy", sname)?;
+                        hyb_explain_cstr(es, c"Parallel Strategy", core::ffi::CStr::from_ptr(sname))?;
                         chunks = totals.chunks;
                         bridge_tids = totals.bridge_tids;
                         gs = totals.grans_seen;
@@ -282,7 +285,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hyb_explain_bool(es, c"Read Heap Rows Directly", point_rows)?;
                 if verbose && !group.is_null() {
                     let mode = sift_agg_group_mode(group.cast_const().cast());
-                    hyb_explain_text(es, c"Grouping Method", mode)?;
+                    hyb_explain_cstr(es, c"Grouping Method", core::ffi::CStr::from_ptr(mode))?;
                 }
             }
             265 => {

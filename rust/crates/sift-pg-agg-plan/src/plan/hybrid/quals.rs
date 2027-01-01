@@ -413,7 +413,7 @@ fn ext_eval(
 pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -> Result<(), SiftError> {
     let sh_ptr = sh.as_ptr();
     let heap = heap.as_ptr();
-    let (ptr, p) = sh.attach_state(estate)?;
+    let p = sh.attach_state(estate)?;
     let (cpriv, cexprs, scan_tlist) =
         (crate::pg::u64_ptr::<PgList>(p[4]), crate::pg::u64_ptr::<PgList>(p[5]), crate::pg::u64_ptr::<PgList>(p[6]));
     let ints = pg_fields::nth(cpriv.cast_const(), 0).cast::<PgList>();
@@ -577,52 +577,51 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     };
     let _ = exec::bind_store_host(sh_ptr, u64::from(host), u64::from(is_table), 1)?;
 
-    // SAFETY: `ptr` is valid and no other reference is held.
-    let st = unsafe { &mut *ptr };
-    st.dir = dir;
-    st.host = host;
-    st.adaptive = dir == 3;
-    st.text_oid = text_oid;
-    st.store_oid = store_oid;
-    st.k = k;
-    st.ranked = ranked;
-    st.plan_ranked = ranked;
-    st.ties = ties;
-    st.covered = covered;
-    st.residual = residual;
-    st.is_table = is_table;
-    st.est = est;
-    st.heap = (heap) as usize as u64;
-    st.heap_decide = true;
-    st.scan_tlist = scan_tlist.cast();
-    st.text_index = u64_p(text_index);
-    st.store_index = u64_p(store_index);
-    st.ops = u64_p(ops);
-    st.tsch_att_first = tsch_att_first;
-    st.queries = queries;
-    st.pushed_quals = pushed_l;
-    st.priced_quals = if has_ep { crate::pg::node_ptr(rl) } else { ptr::null_mut() };
-    st.heap_quals = heap_quals;
-    st.residual_state = u64_p(residual_state);
-    st.exists_state = u64_p(exists_state);
-    st.nexists = ex_forms.len() as i32;
-    st.qual_econtext = qual_econtext;
-    st.rt_econtext = rt_econtext;
-    st.heapslot = heapslot;
-    st.cxt = u64_p(cxt);
-    st.table_quals = crate::pg::node_ptr(table_quals);
-    st.keys = keys;
-    st.rtkeys = rtkeys;
-    st.nkeys = nkeys;
-    st.nrt = nrt;
-    st.sizeof_scankey = sizeof_sk;
-    st.hint_keys = hint_keys;
-    st.hint_rtkeys = hint_rtkeys;
-    st.nhint = nhint;
-    st.nhrt = nhrt;
-    st.hint_caps = hint_caps;
-    st.exts = exts;
-    Ok(())
+    sh.with_state_mut(|st| {
+        st.dir = dir;
+        st.host = host;
+        st.adaptive = dir == 3;
+        st.text_oid = text_oid;
+        st.store_oid = store_oid;
+        st.k = k;
+        st.ranked = ranked;
+        st.plan_ranked = ranked;
+        st.ties = ties;
+        st.covered = covered;
+        st.residual = residual;
+        st.is_table = is_table;
+        st.est = est;
+        st.heap = (heap) as usize as u64;
+        st.heap_decide = true;
+        st.scan_tlist = scan_tlist.cast();
+        st.text_index = u64_p(text_index);
+        st.store_index = u64_p(store_index);
+        st.ops = u64_p(ops);
+        st.tsch_att_first = tsch_att_first;
+        st.queries = queries;
+        st.pushed_quals = pushed_l;
+        st.priced_quals = if has_ep { crate::pg::node_ptr(rl) } else { ptr::null_mut() };
+        st.heap_quals = heap_quals;
+        st.residual_state = u64_p(residual_state);
+        st.exists_state = u64_p(exists_state);
+        st.nexists = ex_forms.len() as i32;
+        st.qual_econtext = qual_econtext;
+        st.rt_econtext = rt_econtext;
+        st.heapslot = heapslot;
+        st.cxt = u64_p(cxt);
+        st.table_quals = crate::pg::node_ptr(table_quals);
+        st.keys = keys;
+        st.rtkeys = rtkeys;
+        st.nkeys = nkeys;
+        st.nrt = nrt;
+        st.sizeof_scankey = sizeof_sk;
+        st.hint_keys = hint_keys;
+        st.hint_rtkeys = hint_rtkeys;
+        st.nhint = nhint;
+        st.nhrt = nhrt;
+        st.hint_caps = hint_caps;
+        st.exts = exts;
+    })
 }
 
 pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Result<bool, SiftError> {

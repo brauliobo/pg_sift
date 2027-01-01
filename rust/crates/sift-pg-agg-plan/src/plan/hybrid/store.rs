@@ -10,8 +10,8 @@ use crate::plan::hybrid::quals::eval_quals;
 pub use crate::plan::hybrid::quals::hybrid_open;
 use crate::plan::hybrid::state::{
     CSiftHybridBatch, CSiftHybridScan, CSiftHybridStats, HybShell, RustHybState, SIFT_HYB_COL_TO_BM25,
-    SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_cstr, hyb_explain_text, hyb_plan_docs,
-    hyb_plan_recheck_needed, hyb_run_stats,
+    SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_cstr, hyb_plan_docs, hyb_plan_recheck_needed,
+    hyb_run_stats,
 };
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
@@ -226,8 +226,8 @@ pub fn hybrid_finish(sh: HybShell) -> Result<(), SiftError> {
     if !ist.is_null() {
         let _ = exec::state_close(ist)?;
     }
-    if !mit.is_null() {
-        let _ = exec::iter_end(mit.cast())?;
+    if let Some(mit) = mit {
+        exec::iter_end(mit.as_ptr().cast())?;
     }
     sh.with_state_mut(|st| st.matches_mut().map(|mk| *mk = FromZeros::new_zeroed()))??;
     if !or_rows.is_null() {
@@ -544,7 +544,11 @@ pub fn hybrid_explain_strategy(sh: HybShell, ancestors: u64, es: PgRef<'_, PgNod
     hyb_explain_cstr(es, c"Columnar Source", if is_table { c"sift_table" } else { c"sift_col" })?;
     if pushed_quals != 0 {
         let dep = exec::deparse_pushed_quals(Some(es), cs, pushed_quals, ancestors)?;
-        hyb_explain_text(es, c"Pushed Filter", dep.cast())?;
+        if dep.is_null() {
+            return Err(SiftError::invariant("missing deparsed filter"));
+        }
+        // SAFETY: the deparser returns a terminated PostgreSQL string for this explain call.
+        hyb_explain_cstr(es, c"Pushed Filter", unsafe { core::ffi::CStr::from_ptr(dep.cast()) })?;
     }
     Ok(())
 }

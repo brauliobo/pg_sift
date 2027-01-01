@@ -397,13 +397,6 @@ typedef struct ApHybPlanScratch
 	List	   *group_exprs;
 } ApHybPlanScratch;
 
-extern void sift_ap_hyb_init(void *scratch);
-void
-sift_ap_hyb_init(void *scratch)
-{
-	memset(scratch, 0, sizeof(ApHybPlanScratch));
-}
-
 extern void sift_ap_hyb_pathlist(PlannerInfo *r, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern void sift_ap_hyb_upper_paths(PlannerInfo *r, UpperRelationKind s, RelOptInfo *in, RelOptInfo *out, void *ex);
 
@@ -442,7 +435,7 @@ ap_hyb_num_stored(Relation ix, const SiftColDef *d)
 void
 sift_ap_hyb_pathlist(PlannerInfo *r, RelOptInfo *rel, Index rti pg_attribute_unused(), RangeTblEntry *rte)
 {
-	ApHybPlanScratch sc;
+	ApHybPlanScratch sc = {0};
 	S1Io		io = {.subject = SIFT_U64_PTR(r), .input = SIFT_U64_PTR(rel), .context = SIFT_U64_PTR(rte), .target = SIFT_U64_PTR(&sc)};
 
 	sift_ap_s1_call(210, &io);
@@ -452,7 +445,7 @@ void
 sift_ap_hyb_upper_paths(PlannerInfo *r, UpperRelationKind s, RelOptInfo *in, RelOptInfo *out, void *ex)
 {
 	if (s == UPPERREL_GROUP_AGG && in != NULL && in->reloptkind == RELOPT_BASEREL) {
-		ApHybPlanScratch sc;
+		ApHybPlanScratch sc = {0};
 		S1Io		io = {.subject = SIFT_U64_PTR(r), .input = SIFT_U64_PTR(in), .context = SIFT_U64_PTR(out), .target = SIFT_U64_PTR(ex), .data = SIFT_U64_PTR(&sc)};
 
 		sift_ap_s1_call(211, &io);

@@ -284,7 +284,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         let sh = HybShell::from_raw(crate::pg::node_ptr(r.subject))?;
         match entry {
             250 => {
-                let (_, p) = sh.shell_ptrs()?;
+                let p = sh.shell_fields()?;
                 let heap = PgRef::from_raw(crate::pg::node_ptr(p[2]))
                     .ok_or_else(|| SiftError::invalid("sift: null scan heap"))?;
                 hybrid_open(sh, PgRef::from_raw(crate::pg::node_ptr(r.input)), heap)?;

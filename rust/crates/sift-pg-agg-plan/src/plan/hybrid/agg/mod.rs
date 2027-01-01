@@ -13,8 +13,8 @@ use crate::plan::hybrid::exec::{
 use crate::plan::hybrid::quals::hybrid_open;
 use crate::plan::hybrid::state::{
     CSiftAggFoldCol, CSiftHybridBatch, CSiftHybridStats, HybShell, INVALID_DSA_POINTER, RustHybPar, SIFT_HYB_ADAPTIVE,
-    SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_int,
-    hyb_explain_text, hyb_or_taken_max, hyb_plan_docs, hyb_plan_recheck_needed, hyb_run_stats, hyb_start_or_tail,
+    SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_cstr,
+    hyb_explain_int, hyb_or_taken_max, hyb_plan_docs, hyb_plan_recheck_needed, hyb_run_stats, hyb_start_or_tail,
 };
 use crate::plan::hybrid::store::{
     hybrid_bind, hybrid_bind_candidates, hybrid_close, hybrid_explain_strategy, hybrid_finish, hybrid_open_visibility,
