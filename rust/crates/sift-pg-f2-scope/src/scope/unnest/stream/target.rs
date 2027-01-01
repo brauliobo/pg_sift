@@ -25,7 +25,7 @@ use sift_pg_f2_storage::storage::leaf::custom_scan::{ExecClearTuple, ExecStoreVi
 use sift_vec::VEC_LEN;
 use std::sync::Arc;
 
-const MAX_COLUMNS: usize = MAX_KEYS + MAX_AGGS;
+const MAX_MERGED_COLUMNS: usize = MAX_KEYS + MAX_AGGS;
 
 /// The threads of the pool that work for a crew, until this is dropped.
 struct CrewThreads(Arc<Crew>);
@@ -120,7 +120,7 @@ impl SpineProbe {
 }
 
 /// The columns of the groups that are merged into the outer fold.
-struct Merger {
+struct UnnestMerger {
     plan: OuterPlan,
     keys: Vec<MergeColumn>,
     /// By outer aggregate, the column of its distinct values.
@@ -135,7 +135,7 @@ pub(crate) struct FoldTarget<'a> {
     key_types: &'a [u32],
     codes: Codes<'a>,
     spine: Option<SpineProbe>,
-    merger: Option<Merger>,
+    merger: Option<UnnestMerger>,
     pool: Option<CrewThreads>,
 }
 
@@ -156,7 +156,7 @@ impl<'a> FoldTarget<'a> {
             let distinct = plan.shape.aggs.iter().map(|&agg| agg == OuterAgg::Distinct);
             let value = |(distinct, &typid): (bool, &u32)| distinct.then(|| MergeColumn::new(typid));
             let values = distinct.zip(agg_types).map(value).collect();
-            Merger { keys: key_types.iter().map(|&typid| MergeColumn::new(typid)).collect(), values, plan }
+            UnnestMerger { keys: key_types.iter().map(|&typid| MergeColumn::new(typid)).collect(), values, plan }
         });
         Self { fold, inputs, outputs, key_types, codes, spine, merger, pool: None }
     }
@@ -181,7 +181,7 @@ impl<'a> FoldTarget<'a> {
     }
 }
 
-impl Merger {
+impl UnnestMerger {
     fn fill_keys<'g>(
         &mut self,
         codes: Codes<'_>,
@@ -245,7 +245,8 @@ fn merge_vecs(fold: *mut TwoFold, mut keys: Vec<CSiftVec>, rows: usize, merge: M
 
 impl StreamTarget for FoldTarget<'_> {
     fn row(&mut self, row: &StreamRow<Words>) -> Result<(), SiftError> {
-        let (mut datums, mut nulls, mut values) = ([0; MAX_COLUMNS], [true; MAX_COLUMNS], [None; MAX_COLUMNS]);
+        let (mut datums, mut nulls, mut values) =
+            ([0; MAX_MERGED_COLUMNS], [true; MAX_MERGED_COLUMNS], [None; MAX_MERGED_COLUMNS]);
         let outputs = &self.outputs[usize::from(row.arm)];
         for (at, &output) in outputs.iter().enumerate() {
             values[at] = self.output(row, output);
