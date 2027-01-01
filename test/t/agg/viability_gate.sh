@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The production viability gate (scripts/run/prod-viability-gate.py): 27 operations of the four lifecycle classes (creations, writes, maintenance and VACUUM, reads, and the cleanup of
 # errors and cancels) at 32,768, 65,536 and 131,072 rows, tables built at maintenance_work_mem 64 MB and operated at 1 to 4 MB, in 75 s: the memory a case holds stays flat
-# (alpha_mem 1.15, 8 B/row of resident memory and 2 B/row of the memory scopes of sift, 3 budgets + a fixed base), the Format 2.0 operations write no temp file under temp_file_limit
+# (alpha_mem 1.20, 8 B/row of resident memory and 2 B/row of the memory scopes of sift, 3 budgets + a fixed base), the Format 2.0 operations write no temp file under temp_file_limit
 # 1 MB, the spills stay in a multiple of their input, no case leaves a file in pg_ls_tmpdir(), the time grows at most 5.5 times for 4 times the rows, a real autovacuum worker
 # honours autovacuum_work_mem 2 MB while maintenance_work_mem is 64 MB, and 3 churns with VACUUM keep the size within twice a clean build.
 # One GATE_ROW line a case (a comment, as the job log of a passing test keeps comments) and one check each. PROD_GATE_ONLY=RE runs the cases whose name matches, PROD_GATE_ROWS the

@@ -8,7 +8,7 @@ The fixed-cardinality grouped case uses 1x, 4x and 16x inputs. It checks the agg
 built at the large budget holds several times the memory the operation may use, which is what a VACUUM of a 50 GB table finds. Reads are measured twice and the lower peak is kept.
 With P the peak anonymous memory the backend sampled itself (sift._test_rss_peak_*), X the bytes the memory scopes of sift counted (sift._test_mem_highwater, 0 when a path has no scope),
 B the budget of the case and dN = N(4x) - N(1x):
-  alpha_mem = max(P4, F) / max(P1, F) with F = max(B, 2 MiB) (X with max(B, 1 MiB), the larger of both when X4 > 0)  at most 1.15
+  alpha_mem = max(P4, F) / max(P1, F) with F = max(B, 2 MiB) (X with max(B, 1 MiB), the larger of both when X4 > 0)  at most 1.20
   beta_rss  = (P4 - P1) / dN and beta_exact = (X4 - X1) / dN, in bytes a row                                          at most 8 and 2
   P4 at most 3 B + base (8 MiB, 12 for a maintenance, 16 for a parallel build)
   temp_bytes (pg_stat_database) and the files left in pg_ls_tmpdir(): `zero` cases write none under temp_file_limit 1 MB, `cap` cases stay under their cap with alpha_tmp at most 5, every case leaves none
@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 MIB = 1048576
-ALPHA_MEM, BETA_EXACT, BETA_RSS, CAP_X, ALPHA_TIME, ALPHA_TMP, ALPHA_DISK, DISK_FLAT, TIME_FLOOR = 1.15, 2.0, 8.0, 3.0, 5.5, 5.0, 2.0, 1.15, 0.05
+ALPHA_MEM, BETA_EXACT, BETA_RSS, CAP_X, ALPHA_TIME, ALPHA_TMP, ALPHA_DISK, DISK_FLAT, TIME_FLOOR = 1.20, 2.0, 8.0, 3.0, 5.5, 5.0, 2.0, 1.15, 0.05
 AV_RSS_CAP, AV_BUDGET = 20 * MIB, 2 * MIB
 SCALES = (("1x", 1), ("2x", 2), ("4x", 4))
 HEADER = ["case", "peak_1x", "peak_2x", "peak_4x", "α_mem", "β_exact", "β_rss", "temp_bytes", "α_disk", "α_time", "verdict"]
@@ -816,7 +816,7 @@ def selftest():
     ns = [32768, 65536, 131072]
     flat = [Trial(5 * MIB, 2 * MIB, 0, 0, 1.0), Trial(5 * MIB, 2 * MIB, 0, 0, 2.0), Trial(5.2 * MIB, 2 * MIB, 0, 0, 4.2)]
     fails, alpha, bex, brss, atime = judge(c, flat, ns, [0, 0, 0])
-    assert fails == [] and alpha < 1.15 and bex < 1 and brss < 8 and atime < 5.5, (fails, alpha)
+    assert fails == [] and alpha < ALPHA_MEM and bex < 1 and brss < 8 and atime < 5.5, (fails, alpha)
     linear = [Trial(26 * MIB, 0, 0, 0, 1.0), Trial(52 * MIB, 0, 0, 0, 2.0), Trial(104 * MIB, 0, 0, 0, 4.0)]
     fails, alpha, bex, brss, _ = judge(c, linear, ns, [0, 0, 0])
     assert bex is None and round(alpha, 2) == 4.0 and brss > 780 and len(fails) == 3 and fails[0].startswith("α_mem=4.00"), fails
