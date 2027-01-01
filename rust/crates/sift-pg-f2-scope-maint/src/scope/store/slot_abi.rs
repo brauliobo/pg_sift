@@ -62,6 +62,7 @@ const _: () = {
     assert!(offset_of!(SiftScopeRowsFullC, span) == 2344);
     assert!(offset_of!(SiftScopeRowsFullC, first_owners_pm) == 2368);
     assert!(size_of::<CGranViewWrap>() == 168);
+    assert!(offset_of!(CGranViewWrap, v) == 88);
     assert!(offset_of!(CGranViewWrap, want) == 152);
 };
 pub(crate) use super::pg_leaf::{

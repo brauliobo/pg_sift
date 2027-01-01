@@ -6,9 +6,9 @@ use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sif
 use crate::scope::store::absorb::sift_rs_f2b_exclude_absorbed;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_kept;
 use crate::scope::store::cfg::structs::{
-    CF2Store, CF2sGranView, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube, sift_pg_def_map_key,
-    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact,
-    sift_pg_slot_phys_direct, sift_pg_view_open_project,
+    CF2Store, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube, sift_pg_def_map_key, sift_pg_granule_f8,
+    sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_slot_phys_direct,
+    sift_pg_view_open_project,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{
@@ -19,6 +19,7 @@ use crate::scope::store::list::cube_lookup::{SLC_GRP_LIST_LOOKUP, SlcLookupState
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
+use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot, ScopeHandle};
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::scope::store::types::CScopeCursor;
@@ -485,8 +486,8 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                     mark_leaf(p, s, i32::from(d.leaf as u16), &mut want)?;
                                 }
                             }
-                            let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
-                            sift_pg_view_open_project(&mut gv, &*p_ptr, s, gi, want.as_mut_ptr(), mp, ep)?;
+                            let mut gv: CGranViewWrap = sift_pg_base::zero::FromZeros::new_zeroed();
+                            sift_pg_view_open_project(&mut gv, &*p_ptr, s, gi, &mut want)?;
                             let nr = usize::from(gv.gd.nrows);
                             if nr > 0 {
                                 let mut mem = vec![0i64; nr];

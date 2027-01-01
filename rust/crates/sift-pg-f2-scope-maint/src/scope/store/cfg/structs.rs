@@ -27,21 +27,11 @@ pub(crate) use crate::shared::CPartDict;
 /// Exact C ABI mirror of `SiftRowBuf` (272 bytes).
 pub(crate) use crate::shared::CRowBuf;
 use core::mem::{offset_of, size_of};
-use sift_abi::ffi::CSiftGranuleDesc;
 pub(crate) use sift_f2_scope_store::store_cfg_structs_records::{
     CColRelScope, CPreaggCubesPrefix, CScopeMeasureOption,
 };
 pub(crate) use sift_pg_f2_storage::host::CF2Store;
 pub(crate) use sift_pg_f2_storage::host::CScopeMapMeasures;
-/// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
-#[repr(C)]
-pub(crate) struct CF2sGranView {
-    pub _pad0: [u8; 24],
-    pub gd: CSiftGranuleDesc,
-    pub v: CGranuleView,
-    pub _pad1: [u8; 16],
-}
-sift_pg_base::from_zeros!(CF2sGranView);
 pub(crate) use sift_pg_f2_storage::host::{CScopeCfgFull, CScopeDimDesc};
 const _: () = {
     assert!(size_of::<CColDef>() == 40);
@@ -79,8 +69,6 @@ const _: () = {
     assert!(offset_of!(CScopeCfgFull, dim_leaf) == 2832);
     assert!(offset_of!(CScopeCfgFull, dim_desc) == 2864);
     assert!(offset_of!(CScopeCfgFull, report_progress) == 3056);
-    assert!(size_of::<CF2sGranView>() == 168);
-    assert!(offset_of!(CF2sGranView, v) == 88);
 };
 pub(crate) use sift_f2_def_map_key as sift_pg_def_map_key;
 pub(crate) use sift_scope_time_leaf as sift_pg_scope_time_leaf;

@@ -2,12 +2,13 @@ use super::cube_rt::{ListElements, list_cube_builder};
 use crate::f2::cube::abi::SiftScopeRowsFullC;
 use crate::scope::store::absorb::sift_rs_f2b_exclude_absorbed;
 use crate::scope::store::cfg::structs::{
-    CF2sGranView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group,
-    sift_pg_slot_phys_direct, sift_pg_view_open_project,
+    CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
+    sift_pg_view_open_project,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::maps_rt::scale_time;
+use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CRowBuf;
@@ -60,7 +61,7 @@ pub(super) unsafe fn replacement_touches_list_cube(
 }
 
 struct OpenedGranule {
-    gv: CF2sGranView,
+    gv: CGranViewWrap,
     nr: usize,
     mem: Vec<i64>,
     mn: Vec<bool>,
@@ -116,8 +117,8 @@ unsafe fn open_granule_filtered(
                 }
             }
         }
-        let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_view_open_project(&mut gv, p, s, g, want.as_mut_ptr(), mp, ep)?;
+        let mut gv: CGranViewWrap = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_pg_view_open_project(&mut gv, p, s, g, &mut want)?;
         let nr = usize::from(gv.gd.nrows);
         if nr == 0 {
             return Ok(Some(OpenedGranule {

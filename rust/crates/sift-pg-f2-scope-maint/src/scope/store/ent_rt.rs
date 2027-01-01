@@ -42,14 +42,12 @@ use crate::scope::store::list::decode_rt::sift_f2s_lists_decode;
 use crate::scope::store::list::meas_rt::{sift_f2s_lists_want, sift_pg_w4_granule_tags};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::pg::pred::ScopePredicate;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::dims_slot_ent_exec::{ent_owns_any_mem, mark_project_want_base};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::RegisteredSnap;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_F2S_NEED_DIMS: u32 = 4;
@@ -132,55 +130,52 @@ pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
 }
 
 #[derive(Copy, Clone)]
-struct RowSel {
-    at: *const u16,
+struct RowSel<'a> {
+    rows: Option<&'a [u16]>,
     n: u32,
 }
-unsafe fn col_decode_num<T>(
-    sel: RowSel,
-    nulls: &mut *const u8,
-    f: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
-) -> *const T {
-    let (mut o, mut nl) = (ptr::null_mut::<T>(), ptr::null_mut::<bool>());
-    let cap = sel.n.max(1) as usize;
-    unsafe {
-        pg_global::result(|| -> Result<(), sift_host::SiftError> {
-            o = crate::f2::scope::store::common::host_palloc(cap * size_of::<T>(), false)?.cast();
-            nl = crate::f2::scope::store::common::host_palloc(cap, false)?.cast();
-            f(o, nl)
-        });
+impl RowSel<'_> {
+    unsafe fn decode<T>(
+        self,
+        f: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
+    ) -> (*const T, *const u8) {
+        use crate::f2::scope::store::common::host_palloc;
+        let cap = self.n.max(1) as usize;
+        unsafe {
+            crate::pg_result_val(None, || {
+                let values = host_palloc(cap * size_of::<T>(), false)?.cast::<T>();
+                let nulls = host_palloc(cap, false)?.cast::<bool>();
+                f(values, nulls)?;
+                Ok((values.cast_const(), nulls.cast_const().cast()))
+            })
+        }
     }
-    *nulls = nl.cast();
-    o
-}
-unsafe fn col_ints(v: &CGranuleView, leaf: i32, sel: RowSel, nulls: &mut *const u8) -> *const i64 {
-    unsafe {
-        col_decode_num(sel, nulls, |o, nl| {
-            if !sel.at.is_null() {
-                sift_pg_w5a_granule_point_ints(v, leaf, sel.at, sel.n as u16, o, nl)
-            } else {
-                sift_pg_granule_ints(v, leaf, o, nl)
+    unsafe fn ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) {
+        unsafe {
+            self.decode(|o, nl| match self.rows {
+                Some(rows) => sift_pg_w5a_granule_point_ints(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl),
+                None => sift_pg_granule_ints(v, leaf, o, nl),
+            })
+        }
+    }
+    unsafe fn measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) {
+        unsafe {
+            if !float {
+                return self.ints(v, leaf);
             }
-        })
+            let (values, nulls) = self.decode::<f64>(|o, nl| match self.rows {
+                Some(rows) => sift_pg_w5a_granule_point_f8(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl),
+                None => sift_pg_granule_f8(v, leaf, o, nl),
+            });
+            (values.cast(), nulls)
+        }
     }
-}
-unsafe fn col_f8(v: &CGranuleView, leaf: i32, sel: RowSel, nulls: &mut *const u8) -> *const c_void {
-    unsafe {
-        col_decode_num::<f64>(sel, nulls, |o, nl| {
-            if !sel.at.is_null() {
-                sift_pg_w5a_granule_point_f8(v, leaf, sel.at, sel.n as u16, o, nl)
-            } else {
-                sift_pg_granule_f8(v, leaf, o, nl)
-            }
-        })
-        .cast()
-    }
-}
-unsafe fn scaled_ints(v: &CGranuleView, leaf: i32, sel: RowSel, unit: i64, nulls: &mut *const u8) -> *const i64 {
-    unsafe {
-        let t = col_ints(v, leaf, sel, nulls).cast_mut();
-        sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t, sel.n as usize), sel.n, unit);
-        t
+    unsafe fn scaled(self, v: &CGranuleView, leaf: i32, unit: i64) -> (*const i64, *const u8) {
+        unsafe {
+            let (t, nulls) = self.ints(v, leaf);
+            sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t.cast_mut(), self.n as usize), self.n, unit);
+            (t, nulls)
+        }
     }
 }
 unsafe fn phys_cfg(p_ptr: &CScopeParts, s: &CScopeSlot) -> CScopeCfgFull {
@@ -264,28 +259,28 @@ unsafe fn decode_member_col(
     _g: u32,
     sc: &CScopeCfgFull,
     v: &CGranuleView,
-    sel: RowSel,
-    nulls: &mut *const u8,
-) -> *const i64 {
+    sel: RowSel<'_>,
+) -> (*const i64, *const u8) {
     unsafe {
         #[cfg(feature = "testing")]
         super::pg_leaf::debug2_str(&format!("scope member decode: part={_part} g={_g}"));
         if !sc.mem.is_null() {
             let mut out = ptr::null();
+            let mut nulls = ptr::null();
             crate::pg_try_fn(core::ptr::null_mut(), || {
                 sift_rs_f2b_mem_ints(
                     sc.mem.cast(),
                     core::ptr::from_ref(v).cast(),
                     sc.member_leaf,
-                    sel.at,
+                    sel.rows.map_or(ptr::null(), <[u16]>::as_ptr),
                     sel.n,
-                    nulls,
+                    &mut nulls,
                     &mut out,
                 )
             });
-            out
+            (out, nulls)
         } else {
-            col_ints(v, sc.member_leaf, sel, nulls)
+            sel.ints(v, sc.member_leaf)
         }
     }
 }
@@ -303,7 +298,9 @@ pub(crate) unsafe fn decode_sel(
         let ph = phys_cfg(p, s);
         let part = slot_part_open(p, s);
         let ncols = (*part).hdr().ncols as usize;
-        let mut want = vec![false; ncols.max(1)];
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let scratch = McxtRef::from_raw(ptr::null_mut());
+        let mut want = crate::pg_result_val(p.base_relation(), || scratch.zeroed_slice::<bool>(ncols.max(1)));
         let want_extra = r.want_extra;
         let mask = if r.has_need { r.need } else { p.need };
         let em_needed = super::slot_rt::sift_f2s_em_needed(p);
@@ -335,19 +332,20 @@ pub(crate) unsafe fn decode_sel(
         Phase::ProjectDecodeSel.visit();
         sift_f2s_project_want(p, s, &ph, mask, dp.project_need, want_extra, excl_phys, &mut want);
         let mut gv: CGranViewWrap = FromZeros::new_zeroed();
-        sift_f2s_view_open(
-            &mut gv,
-            p,
-            s,
-            g,
-            want.as_mut_ptr(),
-            dp.batch,
-            dp.member_first,
-            if dp.reuse { -1 } else { ph.member_leaf },
-            excl_phys,
-        );
-        let at = rows.map_or(ptr::null(), <[u16]>::as_ptr);
-        let sel = RowSel { at, n: rows.map_or(u32::from(gv.gd.nrows), |rows| rows.len() as u32) };
+        crate::pg_result(p.relation().as_ptr(), || {
+            sift_f2s_view_open(
+                &mut gv,
+                p,
+                s,
+                g,
+                &mut want,
+                dp.batch,
+                dp.member_first,
+                if dp.reuse { -1 } else { ph.member_leaf },
+                excl_phys,
+            )
+        });
+        let sel = RowSel { rows, n: rows.map_or(u32::from(gv.gd.nrows), |rows| rows.len() as u32) };
         *r = SiftScopeRowsFullC::default();
         r.n = sel.n;
         r.want_extra = want_extra;
@@ -357,8 +355,7 @@ pub(crate) unsafe fn decode_sel(
             (r.member, r.member_null) = (held.members, held.nulls);
         }
         if excl_phys >= 0 {
-            let mut enl = ptr::null();
-            let _ = col_ints(&gv.v, excl_phys, sel, &mut enl);
+            let (_, enl) = sel.ints(&gv.v, excl_phys);
             let mut ex: *mut u8 = ptr::null_mut();
             pg_rs_call(p.relation().as_ptr(), |eb| {
                 ex = crate::f2::scope::store::common::host_alloc_cur(sel.n.max(1) as usize, false, eb).cast();
@@ -388,9 +385,9 @@ pub(crate) unsafe fn decode_sel(
         if dp.member_first {
             if r.member.is_null() {
                 sift_f2s_view_project_member(&mut gv, ph.member_leaf);
-                r.member = decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null);
+                (r.member, r.member_null) = decode_member_col(s.part_id, g, &ph, &gv.v, sel);
             }
-            if !sift_f2s_members_any_owned(p, r.member, r.member_null, sel.n, r) {
+            if !sift_f2s_members_any_owned(p, r, true) {
                 count_member_first_skip();
                 sift_pg_w5a_note_decoded(s.part_id, r.n);
                 return;
@@ -398,7 +395,7 @@ pub(crate) unsafe fn decode_sel(
         }
         sift_f2s_view_project_all(&mut gv);
         if (need & SIFT_F2S_NEED_MEMBER) != 0 && r.member.is_null() {
-            r.member = decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null);
+            (r.member, r.member_null) = decode_member_col(s.part_id, g, &ph, &gv.v, sel);
         }
         #[cfg(feature = "testing")]
         if dp.batch
@@ -408,17 +405,16 @@ pub(crate) unsafe fn decode_sel(
             && (need & !SIFT_F2S_NEED_MEMBER) != 0
             && !p.pm.get().is_null()
             && !em_needed
-            && !with_probe_quiet(p, || sift_f2s_members_any_owned(p, r.member, r.member_null, sel.n, ptr::null_mut()))
+            && !with_probe_quiet(p, || sift_f2s_members_any_owned(p, r, false))
         {
             count_nonmember_decode();
         }
         if ph.time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME) != 0 {
-            r.time = scaled_ints(&gv.v, ph.time_leaf, sel, ph.time_unit, &mut r.time_null);
+            (r.time, r.time_null) = sel.scaled(&gv.v, ph.time_leaf, ph.time_unit);
         }
         for q in 1..(ph.nrings.max(0) as usize).min(4) {
             if ((want_extra >> (q - 1)) & 1) != 0 {
-                r.extra[q - 1] =
-                    scaled_ints(&gv.v, ph.ring_leaf[q - 1], sel, ph.ring_unit[q - 1], &mut r.extra_null[q - 1]);
+                (r.extra[q - 1], r.extra_null[q - 1]) = sel.scaled(&gv.v, ph.ring_leaf[q - 1], ph.ring_unit[q - 1]);
             }
         }
         if (need & SIFT_F2S_NEED_DIMS) != 0 {
@@ -434,29 +430,20 @@ pub(crate) unsafe fn decode_sel(
                 if !meas_mm.test(m as u32) || phys < 0 {
                     continue;
                 }
-                r.meas[m] = if float_mm.test(m as u32) {
-                    col_f8(&gv.v, phys, sel, &mut r.meas_null[m]).cast()
-                } else {
-                    col_ints(&gv.v, phys, sel, &mut r.meas_null[m])
-                };
+                (r.meas[m], r.meas_null[m]) = sel.measure(&gv.v, phys, float_mm.test(m as u32));
                 if ((*chunks_hdr.add((phys + 1) as usize)).flags & SIFT_CHUNK_HAS_OVERFLOW) != 0 {
-                    let mut un: *mut u8 = ptr::null_mut();
-                    crate::pg_try_fn(p.relation().as_ptr(), || {
-                        let mut tag = vec![0u8; gv.gd.nrows.max(1) as usize];
-                        un = crate::f2::scope::store::common::host_palloc(sel.n.max(1) as usize, false)?.cast();
-                        if un.is_null() {
-                            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
-                        }
+                    r.meas_null[m] = crate::pg_result_val(p.base_relation(), || {
+                        let mut tag = scratch.zeroed_slice::<u8>(gv.gd.nrows.max(1) as usize)?;
                         sift_pg_w4_granule_tags(&gv.v, phys, tag.as_mut_ptr())?;
+                        let un = scratch.alloc_zeroed_slice::<u8>(sel.n.max(1) as usize)?;
                         sift_f2_scope_store::ent_slot_alg::rewrite_overflow_nulls(
                             opt_slice(r.meas_null[m], sel.n as usize),
-                            opt_slice(tag.as_ptr(), u32::from(gv.gd.nrows) as usize),
+                            &tag[..gv.gd.nrows as usize],
                             rows,
-                            opt_slice_mut(un, sel.n as usize),
+                            &mut un[..sel.n as usize],
                         );
-                        Ok(())
+                        Ok(un.as_ptr())
                     });
-                    r.meas_null[m] = un;
                 }
             }
             sift_f2s_patch_counted(p, s, g, rows, sel.n, meas_mm, r);

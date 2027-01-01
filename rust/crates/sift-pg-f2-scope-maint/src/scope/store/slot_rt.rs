@@ -406,13 +406,7 @@ pub(crate) unsafe fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool
         has
     }
 }
-pub(crate) unsafe fn sift_f2s_members_any_owned(
-    p: &CScopeParts,
-    member: *const i64,
-    member_null: *const u8,
-    n: u32,
-    r_ptr: *mut SiftScopeRowsFullC,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_members_any_owned(p: &CScopeParts, r: &mut SiftScopeRowsFullC, remember: bool) -> bool {
     unsafe {
         if p.pm.get().is_null() {
             return true;
@@ -421,12 +415,12 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         let mut found = false;
         crate::pg_try_fn(p.relation().as_ptr(), || {
             let (mut have, mut prev) = (false, 0i64);
-            let member_s = sift_pg_base::guard::opt_slice(member, n as usize);
-            for i in 0..n as usize {
-                if !member_null.is_null() && *member_null.add(i) != 0 {
+            let members = sift_pg_base::guard::opt_slice(r.member, r.n as usize);
+            let nulls = sift_pg_base::guard::opt_slice(r.member_null, r.n as usize);
+            for (i, &m) in members.iter().enumerate() {
+                if nulls.get(i).is_some_and(|n| *n != 0) {
                     continue;
                 }
-                let m = member_s[i];
                 if have && m == prev {
                     continue;
                 }
@@ -446,8 +440,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                         .cast::<SiftScopePairProbeC>()
                         .as_ref()
                         .is_none_or(|probe| probe.lookup_member.is_none());
-                    if !r_ptr.is_null() && orig.pm == p.pm.get() && lookup_null && pm.base.is_null() {
-                        let r = &mut *r_ptr;
+                    if remember && orig.pm == p.pm.get() && lookup_null && pm.base.is_null() {
                         r.first_owned_row = i as u32;
                         r.has_first_owners = true;
                         r.first_owners_pm = orig.pm.cast();
@@ -463,12 +456,12 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         found
     }
 }
-unsafe fn view_open_inner(
-    gv_ptr: *mut CGranViewWrap,
+pub(crate) unsafe fn sift_f2s_view_open(
+    gv: &mut CGranViewWrap,
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
-    want: *mut bool,
+    want: &mut [bool],
     batch: bool,
     member_first: bool,
     member_phys: i32,
@@ -477,26 +470,20 @@ unsafe fn view_open_inner(
     unsafe {
         let part = slot_part_open(p_ptr, s);
         let ncols = ((*part).hdr().ncols) as usize;
-        *gv_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
-        let gv = &mut *gv_ptr;
         gv.p = p_ptr;
         gv.s = s;
         gv.g = g;
-        gv.want = want;
         gv.batch = batch;
         if batch {
+            gv.want = want.as_mut_ptr();
             gv.v = sift_f2s_build_view(p_ptr, s, g, &mut gv.gd);
-            let mut first_buf = Vec::new();
-            let first_ptr = if let Some(predicate) = p_ptr.predicate() {
-                first_buf.resize(ncols.max(1), false);
-                predicate.mark_read(p_ptr, s, &mut first_buf)?;
-                if excl_phys >= 0 {
-                    first_buf[excl_phys as usize] = true;
-                }
-                first_buf.as_mut_ptr()
-            } else if member_first {
-                first_buf.resize(ncols.max(1), false);
-                if member_phys >= 0 {
+            let mut first_buf;
+            let first_ptr = if p_ptr.predicate().is_some() || member_first {
+                use sift_pg_base::pg::{McxtOps, McxtRef};
+                first_buf = McxtRef::from_raw(core::ptr::null_mut()).zeroed_slice::<bool>(ncols.max(1))?;
+                if let Some(predicate) = p_ptr.predicate() {
+                    predicate.mark_read(p_ptr, s, &mut first_buf)?;
+                } else if member_phys >= 0 {
                     first_buf[member_phys as usize] = true;
                 }
                 if excl_phys >= 0 {
@@ -505,37 +492,18 @@ unsafe fn view_open_inner(
                 first_buf.as_mut_ptr()
             } else {
                 gv.projected_all = true;
-                want
+                gv.want
             };
             sift_f2s_project(p_ptr, s, g, &mut gv.v, first_ptr);
         } else {
             if let Some(predicate) = p_ptr.predicate() {
-                let want = opt_slice_mut(want, ncols.max(1));
                 predicate.mark_read(p_ptr, s, want)?;
             }
-            let rec = sift_f2s_slot_granule_cols(p_ptr, s, g, want, &mut gv.gd);
+            let rec = sift_f2s_slot_granule_cols(p_ptr, s, g, want.as_ptr(), &mut gv.gd);
             sift_pg_w4_granule_open_part(p_ptr.relation().as_ptr(), part, rec, gv.gd.data_len, &gv.gd, &mut gv.v)?;
             gv.projected_all = true;
         }
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_f2s_view_open(
-    gv_ptr: *mut CGranViewWrap,
-    p_ptr: &CScopeParts,
-    s: &CScopeSlot,
-    g: u32,
-    want: *mut bool,
-    batch: bool,
-    member_first: bool,
-    member_phys: i32,
-    excl_phys: i32,
-) {
-    unsafe {
-        let rel = p_ptr.relation().as_ptr();
-        crate::pg_result(rel, || {
-            view_open_inner(gv_ptr, p_ptr, s, g, want, batch, member_first, member_phys, excl_phys)
-        });
     }
 }
 pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {

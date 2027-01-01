@@ -3,7 +3,6 @@ pub mod v3;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeReadMaskC};
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::structs::CF2sGranView;
 use crate::scope::store::ent_rt::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, decode_sel};
 use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::over::core::CSiftF2sSink;
@@ -11,6 +10,7 @@ use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
 use crate::scope::store::pg::phase_stats::sift_pg_w5a_store_time_cols;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
+use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::slot_abi::SiftScopeRowsFullC;
 use crate::scope::store::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
 use core::ffi::c_void;
@@ -160,21 +160,16 @@ pub(crate) unsafe fn sift_pg_slot_leaf_exact(
     }
 }
 pub(crate) unsafe fn sift_pg_view_open_project(
-    gv: *mut CF2sGranView,
+    gv: &mut CGranViewWrap,
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     gi: u32,
-    want: *mut bool,
-    mp: i32,
-    ep: i32,
+    want: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::slot_rt::sift_f2s_view_open(gv.cast(), p, s, gi, want, false, false, mp, ep);
-            crate::scope::store::slot_rt::sift_f2s_view_project_all(
-                &mut *gv.cast::<crate::scope::store::slot_abi::CGranViewWrap>(),
-            );
-        })
+            crate::scope::store::slot_rt::sift_f2s_view_open(gv, p, s, gi, want, false, false, -1, -1)
+        })?
     }
 }
 pub(crate) unsafe fn sift_pg_dims_hold_leaf(
