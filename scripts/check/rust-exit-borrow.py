@@ -60,6 +60,16 @@ CLOSURE_ARGUMENT = re.compile(r'\s*(?:move\s*)?\|')
 CLOSURE_CALL = re.compile(r'(?<![.\w])([a-z_]\w*)\s*\(')
 METHOD = re.compile(r'\.\s*([a-z_]\w*)\s*(?:::\s*<[^;{}]*?>)?\s*\(')
 TRAIT = re.compile(r'\btrait\s+\w+[^{;]*\{')
+BLOCK = re.compile(r'(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(impl|trait)\b')
+TYPE_NAME = r"(?:&\s*(?:'\w+\s+)?(?:mut\s+)?)?(?:\w+\s*::\s*)*"
+IMPLEMENTED = re.compile(rf'\s*{TYPE_NAME}(\w+)')
+PARAMETER = re.compile(rf'\b([a-z_]\w*)\s*:\s*{TYPE_NAME}([A-Z]\w*)')
+GENERIC = re.compile(r'[<,]\s*([A-Z]\w*)\b')
+QUALIFIER = re.compile(r'(\w+|>)\s*::\s*$')
+RECEIVER = re.compile(r'(?<![.\w:])([a-z_]\w*)\s*$')
+REBOUND = (r'\blet\b[^=;]*\b{0}\b|\|[^|\n]*\b{0}\b[^|\n]*\||\bfor\b[^{{;]*\b{0}\b[^{{;]*\bin\b|'
+           r'\b{0}\b[^;{{}}.]*=>')
+UNKNOWN = '?::'
 MUTABLE = ('borrow_mut', 'with_borrow_mut', 'take', 'replace', 'set')
 C_PREPROCESSOR = re.compile(r'^[ \t]*#(?:.*\\\n)*.*$', re.M)
 
@@ -148,11 +158,11 @@ def borrowed_span(body, access):
     return body[head:statement_end(body, head, closed + 1)]
 
 
-def closure_arguments(body):
+def closure_arguments(body, scope):
     for m in CLOSURE_CALL.finditer(body):
         argument = body[m.end():find_balanced(body, m.end() - 1, '(', ')')]
         if '|' in argument:
-            yield m[1], m.start(), argument
+            yield scope.path_call(body, m), m.start(), argument
 
 
 def distinctive(name):
@@ -160,9 +170,49 @@ def distinctive(name):
     return '_' in name and not name.startswith(('as_', 'is_', 'to_', 'into_'))
 
 
-def calls_in(text):
-    """Called names; a method is written `.name` and counts only when a trait of ours declares it."""
-    return sorted(set(CALL.findall(text)) | {f'.{name}' for name in METHOD.findall(text)})
+class Scope:
+    """What the text of one function tells about the types of its calls."""
+
+    def __init__(self, owner, generics, header, body):
+        self.generics = generics
+        self.types = {name: kind for name, kind in PARAMETER.findall(header)
+                      if kind not in generics and not re.search(REBOUND.format(name), body)}
+        if owner:
+            self.types |= {'self': owner, 'Self': owner}
+
+    def path_call(self, text, m):
+        """`name`, or `Type::name` as written; `?::name` when the type is a generic parameter or a longer path."""
+        found = QUALIFIER.search(text, max(0, m.start() - 80), m.start())
+        if not found:
+            return m[1]
+        kind = self.types.get('Self', 'Self') if found[1] == 'Self' else found[1]
+        return f'{UNKNOWN}{m[1]}' if kind == '>' or kind in self.generics else f'{kind}::{m[1]}'
+
+    def method_call(self, text, m):
+        """`.name`, or `Type.name` on `self` or on a parameter of a known type."""
+        found = RECEIVER.search(text, max(0, m.start() - 80), m.start())
+        return f'{self.types.get(found[1], "") if found else ""}.{m[1]}'
+
+
+def calls_in(text, scope):
+    """Called names; a method counts only when a trait of ours declares it."""
+    text = TURBOFISH.sub('', text)
+    paths = {scope.path_call(text, m) for m in CALL.finditer(text)}
+    return sorted(paths | {scope.method_call(text, m) for m in METHOD.finditer(text)})
+
+
+def impl_blocks(text):
+    """(start, end, implemented type, generic names) of every impl and trait block; a trait has no type."""
+    arrows = text.replace('->', '  ')
+    for m in BLOCK.finditer(text):
+        opened = text.find('{', m.end())
+        head = arrows[m.end():opened]
+        generics = set()
+        if head.lstrip().startswith('<'):
+            closed = find_balanced(head, head.index('<'), '<', '>')
+            generics, head = set(GENERIC.findall(head[:closed])), head[closed + 1:]
+        owner = IMPLEMENTED.match(re.split(r'\bfor\b', re.split(r'\bwhere\b', head)[0])[-1])
+        yield opened, find_balanced(text, opened), owner[1] if owner and m[1] == 'impl' else '', generics
 
 
 def trait_methods(text):
@@ -177,13 +227,24 @@ def scan_rust(raw):
     line = None
     cells = set(re.findall(r'\b(\w+)\s*:\s*(?:\w+::)*RefCell\s*<', text))
     functions, declared, holds, closures = [], set(), [], []
+    blocks, bodies = list(impl_blocks(text)), []
     for m in FN_HEADER_RE.finditer(text):
         start, end = _fn_body_span(text, m)
         if start < 0:
             declared.add(m[1])
             continue
         body = text[start:end]
-        params = set(CLOSURE_PARAM.findall(text[m.start():start]))
+        header = text[m.start():start]
+        around = max((b for b in blocks if b[0] < m.start() < b[1]), default=None, key=lambda b: b[0])
+        if around and any(around[0] < opened < m.start() < closed for opened, closed in bodies):
+            around = None
+        bodies.append((start, end))
+        owner = around[2] if around else None
+        qualifiers = text[max(text.rfind(char, 0, m.start()) for char in ';{}') + 1:m.start()]
+        bare = owner is None or bool(re.search(r'\bextern\b', qualifiers))
+        generics = set(GENERIC.findall(header.split('(')[0])) | (around[3] if around else set())
+        scope = Scope(owner, generics, header, body)
+        params = set(CLOSURE_PARAM.findall(header))
         def part(names, begin, stop):
             nonlocal line
             accesses = []
@@ -193,7 +254,8 @@ def scan_rust(raw):
                 cell = {v: k for k, v in LOCAL.findall(body[:access.start()])}.get(obj, obj)
                 if op not in ('take', 'replace', 'set') or cell in cells:
                     accesses.append((line(start + access.start()), cell, op))
-            functions.append((m[1], names, m.start(), set(calls_in(body[begin:stop])), accesses))
+            calls = set(calls_in(body[begin:stop], scope))
+            functions.append((m[1], names, m.start(), calls, accesses, owner, bare))
 
         for access in ACCESS.finditer(body):
             obj, op = access.groups()
@@ -203,11 +265,12 @@ def scan_rust(raw):
                 span = borrowed_span(body, access) if 'borrow' in op else ''
                 lends = any(re.search(rf'(?<![.\w]){name}\b', span) for name in params)
                 if 'borrow' in op:
-                    spanned = sorted(set(calls_in(span)) - params)
-                    holds.append((m.start(), line(start + access.start()), cell, op in MUTABLE, spanned, lends))
-        for name, at, argument in closure_arguments(body):
+                    at = line(start + access.start())
+                    spanned = sorted(set(calls_in(span, scope)) - params)
+                    holds.append((m.start(), at, cell, op in MUTABLE, spanned, lends))
+        for name, at, argument in closure_arguments(body, scope):
             line = line or line_index(text)
-            closures.append((m.start(), line(start + at), name, calls_in(argument)))
+            closures.append((m.start(), line(start + at), name, calls_in(argument, scope)))
         part({m[1], exported.get(m[1], m[1])}, 0, len(body))
         if re.search(r'_cb(?:_try)?$', m[1]) and 'match id' in body:
             arms = [*ARM.finditer(body)]
@@ -243,27 +306,47 @@ class Calls:
     def __init__(self, rust):
         self.traits = set().union(*(traits for _, (_, _, _, traits, *_) in rust))
         self.by_name = defaultdict(list)
+        self.typed = defaultdict(list)
         self.body = {}
+        self.bare = set()
         for path, (_, functions, *_) in rust:
-            for name, names, at, calls, accesses in functions:
+            for name, names, at, calls, accesses, owner, bare in functions:
                 for alias in names:
-                    self.by_name[alias].append((path, at, alias))
-                    self.body[path, at, alias] = name, calls, accesses
+                    key = path, at, alias
+                    self.by_name[alias].append(key)
+                    self.typed[owner, alias].append(key)
+                    self.body[key] = name, calls, accesses
+                    if bare:
+                        self.bare.add(key)
+
+    def typed_choices(self, qualifier, method):
+        return qualifier and self.typed.get((qualifier, method))
+
+    def plain(self, name):
+        """The name as C declares it: a path that names no function of one of our types."""
+        qualifier, _, method = name.rpartition('::')
+        return name if self.typed_choices(qualifier, method) else method
 
     def targets(self, path, name):
-        """Every function a call can run: all implementations for a trait method, else the one the name resolves to."""
-        method = name.removeprefix('.')
+        """Every function a call can run: all implementations for a trait method, else what the name resolves to."""
+        *qualifier, method = re.split(r'::|\.', name)
+        qualifier = ''.join(qualifier)
         if method in self.traits and distinctive(method):
-            return self.by_name.get(method, [])
-        found = None if name.startswith('.') else self.target(path, name, anywhere=distinctive(name))
-        return [found] if found else []
+            return self.typed_choices(qualifier, method) or self.by_name.get(method, [])
+        return [] if '.' in name else self.direct(path, name, anywhere=distinctive(method))
 
     @cache
-    def target(self, path, name, anywhere=False):
-        choices = self.by_name.get(name, ())
+    def direct(self, path, name, anywhere=False):
+        """What a path call runs. A type of ours that defines the name decides; without one, the name alone does."""
+        qualifier, _, method = name.rpartition('::')
+        if choices := self.typed_choices(qualifier, method):
+            return [k for k in choices if k[0] == path] or [k for k in choices if crate(k[0]) == crate(path)] or choices
+        choices = self.by_name.get(method, ())
         near = [k for k in choices if k[0] == path] or [k for k in choices if crate(k[0]) == crate(path)]
-        targets = near or (choices if anywhere or name.startswith('sift_') else [])
-        return targets[0] if len(targets) == 1 else None
+        targets = near or (choices if anywhere or method.startswith('sift_') else [])
+        if len(targets) != 1 or (not qualifier or qualifier.islower()) and targets[0] not in self.bare:
+            return []
+        return targets
 
 
 def reachable(calls, roots):
@@ -274,8 +357,7 @@ def reachable(calls, roots):
         if key in seen:
             continue
         seen[key] = root
-        targets = (calls.target(key[0], name) for name in sorted(calls.body[key][1]))
-        todo += [(target, root) for target in targets if target]
+        todo += [(target, root) for name in sorted(calls.body[key][1]) for target in calls.direct(key[0], name)]
     rows = {}
     for (path, at, alias), root in sorted(seen.items()):
         name, _, accesses = calls.body[path, at, alias]
@@ -288,7 +370,7 @@ def entering(calls, external):
     """Functions that reach a function of PostgreSQL, or one of our C functions that can."""
     callers, todo = defaultdict(list), []
     for key, (_, names, _) in calls.body.items():
-        if names & external:
+        if any(calls.plain(name) in external for name in names):
             todo.append(key)
         for name in names:
             for target in calls.targets(key[0], name):
@@ -310,8 +392,9 @@ def held(rust, calls, rows, external):
         previous = taken.get((crate(path), cell), (root, False))
         taken[crate(path), cell] = previous[0], previous[1] or op in MUTABLE
     first = lambda path, names: next(
-        (n for n in names if n in external or any(key in inside for key in calls.targets(path, n))), None)
-    names_at = {(path, at): name for path, (_, functions, *_) in rust for name, _, at, _, _ in functions}
+        (calls.plain(n) for n in names
+         if calls.plain(n) in external or any(key in inside for key in calls.targets(path, n))), None)
+    names_at = {(path, at): name for path, (_, functions, *_) in rust for name, _, at, *_ in functions}
     found, lenders = [], {}
     for path, (*_, holds, _) in rust:
         for at, line, cell, mutable, spanned, lends in holds:
@@ -323,8 +406,8 @@ def held(rust, calls, rows, external):
                 found.append((path, line, cell, 'held', names_at[path, at], f'{into}, borrowed by {taken[crate(path), cell][0]}'))
     for path, (*_, closures) in rust:
         for at, line, name, spanned in closures:
-            lender = calls.target(path, name)
-            if lender and (cell := lenders.get(lender[:2])) and (into := first(path, spanned)):
+            lender = next((k for k in calls.direct(path, name) if k[:2] in lenders), None)
+            if lender and (cell := lenders[lender[:2]]) and (into := first(path, spanned)):
                 root = taken[crate(lender[0]), cell][0]
                 found.append((path, line, cell, 'held', names_at[path, at], f'{into}, borrowed by {root}'))
     return found
@@ -455,6 +538,21 @@ fn sift_rs_x_cb_try(id: u32) {
         _ => {}
     }
 }
+struct Rel; struct Pool; struct Quiet; struct Loud;
+impl Rel { fn drain() {} fn shut() { STATE.with(|c| c.borrow_mut()); } }
+impl Pool { fn drain() { STATE.with(|c| c.borrow_mut()); } fn keep(self) { STATE.with(|c| c.borrow_mut()); } }
+impl Other { fn only_here() { STATE.with(|c| c.borrow_mut()); } }
+fn arm_typed(cx: Cx) { cx.on_reset(typed_xact, null()); cx.on_reset(untyped_xact, null()); }
+fn typed_xact() { Rel::drain(); Rel::shut(); other::keep(1); }
+fn untyped_xact<T: Make>() { T::only_here(); }
+trait Flush { fn flush_all(&self) {} }
+impl Flush for Quiet { fn flush_all(&self) {} }
+impl Flush for Loud { fn flush_all(&self) { elog() } }
+fn holds_quiet(q: &Quiet) { STATE.with_borrow_mut(|v| q.flush_all()); }
+fn holds_loud(q: &Loud) { STATE.with_borrow_mut(|v| q.flush_all()); }
+fn holds_dyn(q: &dyn Flush) { STATE.with_borrow_mut(|v| q.flush_all()); }
+fn holds_rebound(q: &Quiet) { STATE.with_borrow_mut(|v| { let q = other(); q.flush_all() }); }
+impl Quiet { fn holds_self(&self) { STATE.with_borrow_mut(|v| self.flush_all()); } }
 '''
     c = '''
 static void hook(XactEvent e, void *a) { helper(); }
@@ -467,10 +565,12 @@ static void arm(void) { sift_xact_callback(hook, NULL); cb.func = gone; }
     rows = analyze([('rust/crates/sift-pg-x/src/a.rs', scan('a.rs', rust.encode())),
                     ('postgres/a.c', scan('a.c', c.encode()))])
     assert sorted((name, op) for _, _, _, op, name, _ in rows if op != 'held') == [
-        ('at_end', 'with_borrow'), ('cached_gone', 'set'), ('clear', 'borrow_mut'),
-        ('renamed_release', 'replace'), ('sift_from_c', 'take'), ('sift_rs_x_cb_try', 'borrow')], sorted(rows)
+        ('at_end', 'with_borrow'), ('cached_gone', 'set'), ('clear', 'borrow_mut'), ('only_here', 'borrow_mut'),
+        ('renamed_release', 'replace'), ('shut', 'borrow_mut'), ('sift_from_c', 'take'),
+        ('sift_rs_x_cb_try', 'borrow')], sorted(rows)
     assert sorted(name for _, _, _, op, name, _ in rows if op == 'held') == [
-        'guard_over_pg', 'holds_over_pg', 'lends_over_pg', 'scrutinee'], sorted(rows)
+        'guard_over_pg', 'holds_dyn', 'holds_loud', 'holds_over_pg', 'holds_rebound', 'lends_over_pg',
+        'scrutinee'], sorted(rows)
     with tempfile.TemporaryDirectory() as tree:
         (Path(tree) / BASELINE).parent.mkdir(parents=True)
         entries = Counter({'a.rs\tf\tSTATE\theld': 2, 'a.rs\tg\tSTATE\tset': 1})

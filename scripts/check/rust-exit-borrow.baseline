@@ -43,6 +43,7 @@ rust/crates/sift-pg-base/src/colz.rs	sift_colz_thread_fini	ZSTD_TLS	borrow_mut	1
 rust/crates/sift-pg-base/src/colz.rs	zstd_cctx_for	ZSTD_TLS	borrow_mut	3
 rust/crates/sift-pg-base/src/colz.rs	zstd_dctx_get	ZSTD_TLS	borrow	1
 rust/crates/sift-pg-base/src/colz.rs	zstd_dctx_get	ZSTD_TLS	borrow_mut	2
+rust/crates/sift-pg-base/src/pg/spill_pg.rs	enter	FILES	with_borrow_mut	1
 rust/crates/sift-pg-bm25/src/dispatch/stats.rs	update_merge_work	STATS	borrow_mut	1
 rust/crates/sift-pg-bm25/src/planner_maintenance/segment_diagnostics.rs	mem_watch_gone_rs	MEM_WATCH	borrow_mut	1
 rust/crates/sift-pg-bm25/src/planner_maintenance/wbuf_stage.rs	flush_all_stages	STAGES	borrow	1
@@ -111,8 +112,6 @@ rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_bhol
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_bhold_push	BRIDGE_HOLDS	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_bhold_remove	BRIDGE_HOLDS	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_bhold_subxact	BRIDGE_HOLDS	borrow_mut	1
-rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_btree_memo_get	BTREE_MEMO	borrow	1
-rust/crates/sift-pg-f2-scope-maint/src/scope/store/build_cur.rs	sift_rs_f2b_btree_memo_put	BTREE_MEMO	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/cur_rt/pair_currency.rs	refresh_edits_read	WATERMARK	borrow_mut	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/cur_rt/pair_currency.rs	sift_f2s_range_resume_start	RANGE_RESUME	borrow	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/cur_rt/pair_currency.rs	sift_f2s_range_resume_start	RANGE_RESUME	borrow_mut	1
@@ -283,8 +282,6 @@ rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	root_context	CACHE	borrow
 rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	root_context	CACHE	borrow_mut	1
 rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_cache_delete_context	CACHE	borrow_mut	2
 rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_cache_delete_context	CACHE	held	1	context accessors and reset-callback (un)registration only: no context is deleted or reset under the borrow
-rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_rs_r3_cache_adopt_in	CACHE	borrow	1
-rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_rs_r3_cache_adopt_in	CACHE	borrow_mut	3
 rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_rs_r3_cache_adopt_in	CACHE	held	2	context accessors and reset-callback (un)registration only: no context is deleted or reset under the borrow
 rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_rs_r3_cache_create_context	CACHE	borrow	1
 rust/crates/sift-pg-runtime/src/crt/cachebudget_ops.rs	sift_rs_r3_cache_create_context	CACHE	borrow_mut	1
