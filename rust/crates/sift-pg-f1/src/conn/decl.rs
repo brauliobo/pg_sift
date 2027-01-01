@@ -48,7 +48,7 @@ impl Decl<'_> {
         self.0 = rest;
         Ok(name.to_ascii_lowercase())
     }
-    fn expect(&mut self, token: &[u8], error: &str) -> Result<(), String> {
+    fn require(&mut self, token: &[u8], error: &str) -> Result<(), String> {
         self.ws();
         if !self.take(token) {
             return Err(error.into());
@@ -65,12 +65,12 @@ impl Decl<'_> {
             }
             self.ws();
             let fk = self.name()?;
-            self.expect(b"->", "expected '->' after the column of this index that holds the parent key")?;
+            self.require(b"->", "expected '->' after the column of this index that holds the parent key")?;
             let mut table = self.name()?;
             let schema = if self.take(b".") { Some(core::mem::replace(&mut table, self.name()?)) } else { None };
-            self.expect(b"(", "expected '(' and the key column of the parent table after its name")?;
+            self.require(b"(", "expected '(' and the key column of the parent table after its name")?;
             let key = self.name()?;
-            self.expect(b")", "expected ')' after the key column: the key is one column")?;
+            self.require(b")", "expected ')' after the key column: the key is one column")?;
             if specs.iter().any(|s| s.fk == fk) {
                 let fk_str = core::str::from_utf8(&fk).unwrap_or("");
                 return Err(format!(

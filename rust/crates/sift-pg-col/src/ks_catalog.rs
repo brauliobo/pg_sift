@@ -257,12 +257,15 @@ pub fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatu
                 let mut target: *mut c_char = ptr::null_mut();
                 for pass in 0.. {
                     let (cand, existing) = ks_candidate(&heap, &col, pass, nsp)?;
-                    if crate::host::f1::sift_rs_ks_name_matches(
-                        was,
-                        nsp,
-                        CStr::from_ptr(cand),
-                        CStr::from_ptr(cur_name),
-                    ) {
+                    let named = !cand.is_null() && !cur_name.is_null();
+                    if named
+                        && crate::host::f1::sift_rs_ks_name_matches(
+                            was,
+                            nsp,
+                            CStr::from_ptr(cand),
+                            CStr::from_ptr(cur_name),
+                        )
+                    {
                         break;
                     }
                     if existing == 0 {

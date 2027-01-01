@@ -195,7 +195,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
             }
             18 | 19 => e = sift_cpoint_syntax(v),
             21 => e = sift_skip_index_syntax(v),
-            22 => match sift_conn_parse(core::ffi::CStr::from_ptr(v)) {
+            22 if !v.is_null() => match sift_conn_parse(core::ffi::CStr::from_ptr(v)) {
                 Ok(sp) => crate::host::f1::sift_conn_specs_free(sp),
                 Err(why) => e = why.as_ptr(),
             },
