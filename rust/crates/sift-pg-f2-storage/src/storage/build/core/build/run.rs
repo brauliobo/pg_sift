@@ -8,6 +8,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostIndexScan, PgIndexInfo, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::CSiftPartSpec;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::rows::{HostRow, new_rows};
@@ -42,6 +43,13 @@ pub struct ScanRow {
     pub tid: *const CItemPointerData,
     pub values: *const u64,
     pub isnull: *const bool,
+}
+
+fn renew_rows(spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
+    if test_fails(c"build_rows_renew") {
+        return Err(SiftError::invariant("sift test: build_rows_renew"));
+    }
+    new_rows(spec)
 }
 
 impl Build {
@@ -92,7 +100,7 @@ impl Build {
         unsafe {
             sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
             sift_r3_bld_gate_write_try()?;
-            let mut rows = core::mem::replace(&mut self.rows, new_rows(&self.rel.spec)?);
+            let mut rows = core::mem::replace(&mut self.rows, renew_rows(&self.rel.spec)?);
             let held = rows.mem_bytes();
             let in_run = PgMcxtGuard::switch(self.run_cx);
             rows.sort()?;
@@ -241,10 +249,7 @@ impl Build {
         self.flush_stage()?;
         if let Some(stage) = &mut self.stage {
             let held = self.rows.mem_bytes();
-            if test_fails(c"build_rows_renew") {
-                return Err(SiftError::invariant("sift test: build_rows_renew"));
-            }
-            self.rows = new_rows(&self.rel.spec)?;
+            self.rows = renew_rows(&self.rel.spec)?;
             sift_mem_release_os(held);
             stage.scan_done()?;
             return Ok(count);
