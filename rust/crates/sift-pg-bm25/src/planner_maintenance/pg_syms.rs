@@ -18,6 +18,7 @@ use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, TIDOID};
+pub(crate) use sift_pg_base::pg::vacuum::delay_point as vacuum_delay_point;
 pub(crate) use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
 pub(crate) use sift_pg_sys::pg::{
     GetCurrentSubTransactionId, clamp_row_est, get_element_type, get_negator, get_opclass_family, get_opfamily_member,
@@ -103,7 +104,6 @@ unsafe extern "C" {
     pub(crate) fn OidOutputFunctionCall(function_id: u32, val: usize) -> *mut c_char;
     pub fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
     pub(crate) fn shm_mq_detach(mqh: *mut sift_abi::handles::ShmMqHandle);
-    pub(crate) fn vacuum_delay_point(is_analyze: bool);
     pub(crate) fn find_all_inheritors(
         parentrelId: u32,
         lockmode: c_int,

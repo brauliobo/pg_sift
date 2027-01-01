@@ -11,6 +11,24 @@ use sift_pg_sys::pg::{self, ItemPointerData, RelationGetRelid};
 
 crate::from_zeros!(pg::VacuumCutoffs, pg::IndexVacuumInfo);
 
+/// The pause of a cost-limited vacuum. PostgreSQL 18 added `is_analyze`.
+///
+/// # Safety
+/// It can raise, so call it in a guard.
+pub unsafe fn delay_point(is_analyze: bool) {
+    #[cfg(feature = "pg17")]
+    // SAFETY: the caller has a guard.
+    unsafe {
+        let _ = is_analyze;
+        pg::vacuum_delay_point();
+    }
+    #[cfg(not(feature = "pg17"))]
+    // SAFETY: the caller has a guard.
+    unsafe {
+        pg::vacuum_delay_point(is_analyze);
+    }
+}
+
 /// Whether `pg_class` counts the pages whose rows are all frozen.
 pub const COUNTS_FROZEN_PAGES: bool = cfg!(not(feature = "pg17"));
 
