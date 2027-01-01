@@ -195,12 +195,14 @@ pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> 
         if !rel.is_null() && !join_host::structs::relation_subquery_ptrs(rel)[1].is_null() {
             let r0 = join_host::structs::relation(rel)?[0];
             let nd = sh.nd;
+            let planner =
+                root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
             if (r0 & 0xff) != 0
                 || !crate::ile::lat_plan::lateral_join_dim_impl(
-                    root.cast(),
-                    root,
+                    planner,
+                    planner,
                     None,
-                    rel,
+                    planner.rel((r0 >> 32) as u32).ok_or_else(|| SiftError::invariant("missing lateral relation"))?,
                     (r0 >> 32) as u32,
                     sh,
                     i as i32,
