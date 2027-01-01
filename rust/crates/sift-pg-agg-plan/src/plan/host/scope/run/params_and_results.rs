@@ -85,12 +85,19 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let leaf: i64 = if jb.is_null() {
                 -1
             } else if a.value != 0 {
-                let ml = fd_ptr(jb, FD_SIFTJSONBOPS_MEMBER_LEAF);
-                if !ml.is_null() { invoke::int_u32_int_ptr(ml, rid, a.kind as u64, a.input.cast())? as i64 } else { -1 }
+                match invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>())
+                    .and_then(|j| j.member_leaf)
+                {
+                    Some(ml) => i64::from(invoke::caught!(ml, rid as u32, a.kind as i32, a.input.cast())?),
+                    None => -1,
+                }
             } else {
-                let kl = fd_ptr(jb, FD_SIFTJSONBOPS_KEY_LEAF);
+                let kl = invoke::need(
+                    invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>()).and_then(|j| j.key_leaf),
+                    "jsonb ops have no key leaf",
+                )?;
                 let oid = if !tbl.is_null() { rid } else { fd_get(ix, FD_INDEXOPTINFO_INDEXOID) };
-                invoke::int_u32_bool_int_ptr(kl, oid, u64::from(!tbl.is_null()), a.kind as u64, a.input.cast())? as i64
+                i64::from(invoke::caught!(kl, oid as u32, !tbl.is_null(), a.kind as i32, a.input.cast())?)
             };
             let d = if leaf >= 0 {
                 let lvs = unsafe { pg_try_call(|| (sift_agg_rel_leaves(rel.cast())).cast::<PgNode>()) }?;
@@ -152,13 +159,14 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let att = int_val(q.cast(), 1);
             let ops = pg::store_ops(a.value, a.flags != 0)?;
             let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
-            let kl = field_pointer(jb, FD_SIFTJSONBOPS_KEY_LEAF);
             let key = if kind == 3 { ptr::null_mut() } else { field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL) };
             let leaf: i64 = if !key.is_null() {
                 let dup = copy_string(key.cast())?;
                 let snode = pg::make_string(dup, 0)?;
                 let l1 = pg::list1(snode)?;
-                invoke::int_u32_bool_int_ptr(kl, a.value, u64::from(a.flags != 0), att as u64, l1)? as i64
+                let ops = invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>());
+                let leaf = invoke::need(ops.and_then(|j| j.key_leaf), "missing jsonb key leaf")?;
+                i64::from(invoke::caught!(leaf, a.value as u32, a.flags != 0, att as i32, l1.cast())?)
             } else {
                 int_val(q.cast(), 2)
             };

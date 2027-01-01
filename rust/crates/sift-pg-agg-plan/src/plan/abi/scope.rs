@@ -580,6 +580,18 @@ pub struct CSiftScopeOpsPrefix {
     pub route_share_est: Option<unsafe extern "C" fn(u32, i32, *const i64, i32, *mut f64) -> bool>,
     pub build_router: Option<RouterBuilder>,
     pub build_member_router: Option<RouterBuilder>,
+    pub router_nparts: sift_pg_agg_exec::c_callback!(*const sift_abi::handles::SiftScopeRouter => u32),
+    pub router_counts: sift_pg_agg_exec::c_callback!(*const sift_abi::handles::SiftScopeRouter, *mut i64, *mut i64),
+    pub router_equal: sift_pg_agg_exec::c_callback!(
+        *const sift_abi::handles::SiftScopeRouter,
+        *const sift_abi::handles::SiftScopeRouter => bool
+    ),
+    pub router_intersect: sift_pg_agg_exec::c_callback!(
+        *const sift_abi::handles::SiftScopeRouter,
+        *const sift_abi::handles::SiftScopeRouter,
+        *mut sift_abi::HostMemCtx => *const sift_abi::handles::SiftScopeRouter
+    ),
+    pub probe_members: *const (),
 }
 pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, init_cap: c_int) {
     if len == *cap {

@@ -301,10 +301,7 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                 }
             }
             if let Some(trusted) = b.vm_trusted
-                && crate::plan::s1::hybrid::exec::accepts_key(
-                    trusted as usize as u64,
-                    PgRef::from_raw(b.vm_arg.cast()),
-                )? == 0
+                && crate::plan::s1::hybrid::exec::accepts_key(Some(trusted), PgRef::from_raw(b.vm_arg.cast()))? == 0
             {
                 vb.fill(0);
             }

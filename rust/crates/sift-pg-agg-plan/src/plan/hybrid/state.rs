@@ -19,6 +19,15 @@ use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 pub use sift_plan_ir::hybrid_state_abi_types::{
     CSiftHybridStats, HC_CTID, HC_SCORE, HC_VAR, HybridCol, SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, SIFT_NHYBE,
 };
+#[repr(C)]
+pub(crate) struct HybridRun {
+    pub dir: i32,
+    pub store: *const (),
+    pub mcxt: *mut (),
+    pub budget: usize,
+    pub br: *mut (),
+    pub stats: CSiftHybridStats,
+}
 use sift_planner::hybrid_scan::{INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_match_page_next};
 pub use sift_planner::hybrid_scan::{SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25};
 use std::collections::HashSet;
@@ -542,9 +551,7 @@ pub unsafe extern "C" fn hyb_state_drop(ptr: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<Rc<HybridScanState>>()) };
 }
 pub fn hyb_run_stats(run: u64) -> Result<CSiftHybridStats, SiftError> {
-    let p = crate::plan::s1::hybrid::exec::hybrid_stats(crate::pg::node_ptr(run))?.cast::<CSiftHybridStats>();
-    // SAFETY: `p` points to live `CSiftHybridStats` owned by `run` when non-null.
-    Ok(unsafe { p.as_ref().copied() }.unwrap_or_default())
+    Ok(crate::plan::s1::hybrid::exec::hybrid_run_stats(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(run)) }))
 }
 pub fn hyb_plan_recheck_needed(plan: u64) -> bool {
     if plan == 0 {

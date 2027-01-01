@@ -54,7 +54,7 @@ pub struct NamedCte {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CteCopies {
-    read: *mut c_void,
+    read: *mut PgNode,
     copies: c_int,
 }
 use crate::plan::abi::rewrite::CSiftAggResolver;
@@ -126,7 +126,11 @@ pub(crate) fn leaf_holds(node: *mut PgNode, other: u64, third: u64) -> Result<u6
     let rid = fd_get(node, FD_AGGPLAN_RELID);
     let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
     Ok(if !ops.is_null() {
-        invoke::bool_u32_bool_int_int(field_pointer(ops, FD_SIFTSTOREOPS_LEAF_HOLDS), rid, it, other, third)?
+        let holds = invoke::need(
+            invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).and_then(|o| o.leaf_holds),
+            "plan ops have no leaf holds",
+        )?;
+        u64::from(invoke::caught!(holds, rid as u32, it != 0, other as i32, third as i32)?)
     } else {
         0
     })
@@ -134,21 +138,25 @@ pub(crate) fn leaf_holds(node: *mut PgNode, other: u64, third: u64) -> Result<u6
 
 pub(crate) fn path_declared(node: *mut PgNode, other: u64, third: *mut PgNode) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
-    let rid = fd_get(node, FD_AGGPLAN_RELID);
-    let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
-    let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
-    Ok(invoke::bool_u32_bool_int_ptr(field_pointer(jb, FD_SIFTJSONBOPS_PATH_DECLARED), rid, it, other, third)?)
+    let declared = invoke::need(
+        invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>())
+            .and_then(|o| invoke::live!(o.jsonb))
+            .and_then(|j| j.path_declared),
+        "store has no path declared",
+    )?;
+    let rid = fd_get(node, FD_AGGPLAN_RELID) as u32;
+    let table = fd_get(node, FD_AGGPLAN_IS_TABLE) != 0;
+    Ok(u64::from(invoke::caught!(declared, rid, table, other as i32, third.cast())?))
 }
 
 pub(crate) fn load_schema(node: *mut PgNode, other: u64, third: u64) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     Ok(if !ops.is_null() {
-        invoke::bool_u32_bool_ptr(
-            field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA),
-            other,
-            u64::from(third != 0),
-            fd_addr(node, FD_AGGPLAN_SCH),
-        )?
+        let schema = invoke::need(
+            invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).and_then(|o| o.schema),
+            "store has no schema",
+        )?;
+        u64::from(invoke::caught!(schema, other as u32, third != 0, fd_addr(node, FD_AGGPLAN_SCH).cast())?)
     } else {
         0
     })
@@ -268,8 +276,11 @@ pub(crate) fn derive_column(
     let er = fd_ptr(p, FD_AGGPLAN_ELEM_REL);
     let rt_p = fd_ptr(p, FD_AGGPLAN_ROOT);
     let rl = fd_ptr(p, FD_AGGPLAN_REL);
-    let column =
-        if pg_expr && er.is_null() { pg::cte_datum_resolver()? } else { u2p(invoke::column_resolver()?).cast() };
+    let column = if pg_expr && er.is_null() {
+        pg::cte_datum_resolver()?
+    } else {
+        crate::plan::cte::exports::sift_agg_resolve_column as *mut PgNode
+    };
     let un = !xs.is_null() && fd_get(xs, FD_SIFTAGGEXT_UNNEST) != 0;
     let rs = CSiftAggResolver {
         column: column.cast(),

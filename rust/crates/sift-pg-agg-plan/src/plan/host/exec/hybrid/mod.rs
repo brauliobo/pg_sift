@@ -78,7 +78,7 @@ use sift_pg_agg_exec::abi::par::{CSiftAggParEngine, CSiftAggParOwner};
 use sift_pg_base::pg::borrow::PgRef;
 #[repr(C)]
 pub(crate) struct HybridFields<'a> {
-    rs: &'a Cell<*mut c_void>,
+    rs: &'a Cell<*mut PgNode>,
     rs_owned: &'a Cell<*mut PgNode>,
     iinfo: &'a Cell<*mut sift_pg_sys::pg::IndexInfo>,
     heapslot: &'a Cell<*mut sift_abi::HostSlot>,
@@ -86,7 +86,7 @@ pub(crate) struct HybridFields<'a> {
     owner: PgRef<'a, CSiftAggParOwner>,
     shape: PgRef<'a, SiftAggParShape>,
     eng: PgRef<'a, CSiftAggParEngine>,
-    store: *mut c_void,
+    store: *mut PgNode,
     fstats: PgRef<'a, SiftAggScanStats>,
     par: PgRef<'a, SiftPar>,
     vmbuf: &'a Cell<c_int>,
@@ -121,10 +121,14 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let hp = a.hybrid_fields();
             if !a.input.is_null() {
                 let qcx = fd_ptr(a.context.cast_const().cast(), FD_ESTATE_ES_QUERY_CXT);
-                let own =
-                    crate::plan::host::invoke::ptr_ptr_ptr_ptr(sift_rs_own as *mut PgNode, qcx, p1.cast(), p3.cast())?;
+                let own = crate::plan::host::invoke::caught!(
+                    sift_rs_own,
+                    qcx.cast(),
+                    p1.cast(),
+                    crate::plan::hybrid::state::hyb_state_drop,
+                )?;
                 hp.rs.set(a.input.cast());
-                hp.rs_owned.set(own);
+                hp.rs_owned.set(own.cast());
             } else {
                 let cur = hp.rs_owned.get();
                 if !cur.is_null() {
@@ -140,7 +144,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let tsch = hp.tsch.as_ptr();
             let ops = pg::store_ops(a.value, a.flags != 0)?;
             if a.flags != 0 {
-                invoke::bool_u32_bool_ptr(field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA), a.value, 1, tsch.cast())?;
+                let schema = invoke::need(
+                    invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).and_then(|o| o.schema),
+                    "store has no schema",
+                )?;
+                invoke::caught!(schema, a.value as u32, true, tsch.cast())?;
             }
             let af = if a.flags != 0 { field_pointer(tsch, FD_SIFTSTORESCHEMA_ATT_FIRST) } else { ptr::null_mut() };
             let rid = pg::index_relation(a.value, 1)?;
@@ -359,9 +367,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let mut len: usize = 0;
                 let (ist, blob, _mcxt): (_, *mut PgNode, _) = unsafe {
                     let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-                    let ist =
-                        crate::plan::host::invoke::ptr_ptr_ptr(sift_state_open as *mut PgNode, a.slot.cast(), tmp)?;
-                    let dir = fd_ptr(ist, FD_SIFTINDEXSTATE_DIR);
+                    let ist = crate::plan::host::invoke::caught!(sift_state_open, a.slot.cast(), tmp.cast())?;
+                    let dir = fd_ptr(ist.cast(), FD_SIFTINDEXSTATE_DIR);
                     let b = pg_try_call(|| sift_dir_export(dir.cast(), &raw mut len))?.cast();
                     (ist, b, mcxt)
                 };
@@ -409,11 +416,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let hp = a.hybrid_fields();
             let (owner, eng) = (hp.owner.as_ptr(), hp.eng.as_ptr());
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast()) };
-            crate::plan::host::invoke::void_ptr_ptr_ptr(
-                sift_agg_par_launched as *mut PgNode,
+            crate::plan::host::invoke::caught!(
+                sift_agg_par_launched,
                 owner.cast(),
                 a.slot.cast(),
-                fd_addr(a.input.cast(), FD_SIFTAGGPARDSMHDR_MEM_BUDGET),
+                fd_addr(a.input.cast(), FD_SIFTAGGPARDSMHDR_MEM_BUDGET).cast(),
             )?;
             let mut run = a.output;
             if run.is_null() {
@@ -421,27 +428,22 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let ptm = fd_ptr(ec.cast_const().cast(), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 let es = field_pointer(a.state, FD_PLANSTATE_STATE);
                 let snap = fd_ptr(es.cast_const().cast(), FD_ESTATE_ES_SNAPSHOT);
-                crate::plan::host::invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-                    sift_agg_par_engine_make as *mut PgNode,
+                crate::plan::host::invoke::caught!(
+                    sift_agg_par_engine_make,
                     eng.cast(),
                     a.plan.cast(),
                     a.slot.cast(),
-                    ptm,
+                    ptm.cast(),
                     a.keys.cast(),
                     p1.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    snap,
+                    snap.cast(),
                 )?;
                 fd_set_ptr(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27));
                 fd_set(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_UNMATCHED, 0);
-                run = (crate::plan::host::invoke::ptr_ptr_ptr_ptr(
-                    sift_agg_par_run_new as *mut PgNode,
-                    p1.cast(),
-                    eng.cast(),
-                    ptr::null_mut(),
-                )?)
-                .cast();
+                run = crate::plan::host::invoke::caught!(sift_agg_par_run_new, p1.cast(), eng.cast(), ptr::null_mut())?
+                    .cast();
             }
             a.output = run;
             Ok(false)

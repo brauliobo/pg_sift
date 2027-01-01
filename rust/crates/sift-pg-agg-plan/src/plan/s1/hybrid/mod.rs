@@ -128,9 +128,13 @@ pub fn rte_relid(a0: *mut PgNode, a1: *mut PgNode) -> Result<(u64, u64), SiftErr
     } else {
         ptr::null_mut()
     };
-    let tbl = hyb_serves(ops)
-        && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
-        && invoke::bool_u32_bool_ptr(field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA), rid, 1, a1)? != 0;
+    let tbl = hyb_serves(ops) && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0 && {
+        let schema = invoke::need(
+            invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()).and_then(|o| o.schema),
+            "store has no schema",
+        )?;
+        invoke::caught!(schema, rid as u32, true, a1.cast())?
+    };
     let nk = tbl && fd_get(field_pointer(ops, FD_SIFTSTOREOPS_HYBRID), FD_SIFTHYBRIDOPS_NUMERIC_KEYS) != 0;
     Ok((u64::from(tbl) | (u64::from(nk) << 1), rid))
 }

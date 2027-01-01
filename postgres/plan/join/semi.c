@@ -358,7 +358,7 @@ ap_s1_call(uint32 entry, uint64 a0, uint64 a1, uint64 a2, uint64 a3, uint64 a4, 
 
 bool sift_ap_semi_planning(void) { return ap_semi_planning; }
 
-static text *
+text *
 ap_hyb_index_text(void *arg)
 {
 	ApHybShell *sh = (ApHybShell *) arg;
@@ -369,24 +369,24 @@ ap_hyb_index_text(void *arg)
 	return nu[0] ? NULL : DatumGetTextPP(v[0]);
 }
 
-static void ap_hyb_store_quals(void *a, SiftHybridSink s, void *sa) { (void) ap_s1_call(239, SIFT_U64_PTR(a), SIFT_U64_PTR(s), SIFT_U64_PTR(sa), 0, 0, 0, 0, 0); }
+void ap_hyb_store_quals(void *a, SiftHybridSink s, void *sa) { (void) ap_s1_call(239, SIFT_U64_PTR(a), SIFT_U64_PTR(s), SIFT_U64_PTR(sa), 0, 0, 0, 0, 0); }
 static void ap_hyb_store_bridge(void *a, const SiftTidBridge *br, SiftHybridSink s, void *sa, SiftHybridStats *st) { (void) ap_s1_call(239, SIFT_U64_PTR(a), SIFT_U64_PTR(br), SIFT_U64_PTR(s), SIFT_U64_PTR(sa), SIFT_U64_PTR(st), 0, 1, 0); }
 static void ap_hyb_vis_batch(void *a, const SiftHybridBatch *b, uint64 *l) { (void) ap_s1_call(241, SIFT_U64_PTR(a), SIFT_U64_PTR(b), SIFT_U64_PTR(l), 0, 0, 0, 0, 0); }
 static bool ap_hyb_heap_chk(void *a, SiftKey k, bool q) { return ap_s1_call(237, SIFT_U64_PTR(a), k, 0, 0, 0, 0, q, 0) != 0; }
-static bool ap_hyb_ver_a(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 0, w) != 0; }
-static bool ap_hyb_ver_b(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 1, w) != 0; }
-static bool ap_hyb_ver_pt(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 2, w) != 0; }
-static bool ap_hyb_ver_rest(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 3, w) != 0; }
+bool ap_hyb_ver_a(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 0, w) != 0; }
+bool ap_hyb_ver_b(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 1, w) != 0; }
+bool ap_hyb_ver_pt(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 2, w) != 0; }
+bool ap_hyb_ver_rest(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 3, w) != 0; }
 static bool ap_hyb_next_cand(void *a, SiftKey *k, float4 *s) { return ap_s1_call(240, SIFT_U64_PTR(a), SIFT_U64_PTR(k), SIFT_U64_PTR(s), 0, 0, 0, 0, 0) != 0; }
 static bool ap_hyb_next_hit(void *a, SiftKey *k, float4 *s) { return ap_s1_call(240, SIFT_U64_PTR(a), SIFT_U64_PTR(k), SIFT_U64_PTR(s), 0, 0, 0, 1, 0) != 0; }
 static bool ap_hyb_match_pages(void *a, BlockNumber *b, uint64 *m) { return ap_s1_call(257, SIFT_U64_PTR(a), SIFT_U64_PTR(b), SIFT_U64_PTR(m), 0, 0, 0, 1, 0) != 0; }
 static void ap_hyb_row_sink(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(256, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 0, 0); }
-static void ap_hyb_or_scan(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(256, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 1, 0); }
+void ap_hyb_or_scan(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(256, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 1, 0); }
 static void ap_hyb_fold_sink(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(267, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 0, 0); }
-static void ap_hyb_or_agg(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(267, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 1, 0); }
-static bool ap_hyb_agg_recheck(void *a, uint64 k) { return ap_hyb_heap_chk(a, k, true); }
+void ap_hyb_or_agg(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(267, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 1, 0); }
+bool ap_hyb_agg_recheck(void *a, uint64 k) { return ap_hyb_heap_chk(a, k, true); }
 static bool ap_hyb_vetted_later(void *a pg_attribute_unused(), SiftKey k pg_attribute_unused(), bool q pg_attribute_unused()) { return true; }
-static bool ap_hyb_par_sb(void *a, uint32 *lo, uint32 *hi) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(lo), SIFT_U64_PTR(hi), 0, 0, 0, 1, 0) != 0; }
+bool ap_hyb_par_sb(void *a, uint32 *lo, uint32 *hi) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(lo), SIFT_U64_PTR(hi), 0, 0, 0, 1, 0) != 0; }
 static bool ap_hyb_par_hit(void *a, SiftKey *k, float4 *s) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(k), SIFT_U64_PTR(s), 0, 0, 0, 2, 0) != 0; }
 static void ap_hyb_par_morsel(void *l, const SiftMorsel *m, SiftAggParWorkerStats *s pg_attribute_unused()) { (void) ap_s1_call(266, SIFT_U64_PTR(ap_cur_par_shell), SIFT_U64_PTR(sift_agg_par_local_group(l)), m->first, m->n, 0, 0, 0, 0); }
 static bool ap_hyb_iter_page(void *a, BlockNumber *blk, uint64 *m) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(blk), SIFT_U64_PTR(m), 0, 0, 0, 3, 0) != 0; }
@@ -470,6 +470,15 @@ const SiftHybridHitFn sift_ap_hyb_par_hit = ap_hyb_par_hit;
 const SiftHybridSink sift_ap_hyb_fold_sink = ap_hyb_fold_sink;
 const SiftHybridPageFn sift_ap_hyb_iter_page = ap_hyb_iter_page;
 const SiftHybridSink sift_ap_hyb_row_sink = ap_hyb_row_sink;
+const SiftHybridSink sift_ap_hyb_or_scan = ap_hyb_or_scan;
+const SiftHybridSink sift_ap_hyb_or_agg = ap_hyb_or_agg;
+bool (*const sift_ap_hyb_agg_recheck) (void *, uint64) = ap_hyb_agg_recheck;
+bool (*const sift_ap_hyb_par_sb) (void *, uint32 *, uint32 *) = ap_hyb_par_sb;
+text *(*const sift_ap_hyb_index_text) (void *) = ap_hyb_index_text;
+bool (*const sift_ap_hyb_ver_a) (void *, ItemPointer, bool, text **) = ap_hyb_ver_a;
+bool (*const sift_ap_hyb_ver_b) (void *, ItemPointer, bool, text **) = ap_hyb_ver_b;
+bool (*const sift_ap_hyb_ver_pt) (void *, ItemPointer, bool, text **) = ap_hyb_ver_pt;
+bool (*const sift_ap_hyb_ver_rest) (void *, ItemPointer, bool, text **) = ap_hyb_ver_rest;
 
 void *
 sift_ap_s1_cb(uint32 idx)

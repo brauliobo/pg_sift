@@ -14,6 +14,9 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{ast, externs, pg_try_call};
 use sift_pg_base::{guard, host_result};
+unsafe extern "C" {
+    static sift_ap_hyb_index_text: sift_pg_agg_exec::abi::spec::HybridIndexTextFn;
+}
 macro_rules! pack {
     ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
         $($crate::plan::host::inlines::pack!(@one $args, $field $([$offset])?, $values);)+
@@ -442,7 +445,7 @@ pub fn sift_base_type(typid: u64) -> Result<u64, SiftError> {
 }
 #[repr(C)]
 struct SiftBytesRaw {
-    cx: *mut c_void,
+    cx: *mut sift_abi::PgNode,
     buf: *mut u8,
     len: u32,
     cap: u32,
@@ -523,8 +526,10 @@ pub fn sift_rank_verify_doc(
         if pg_try_call(|| u64::from(hooks::sift_vis_fetch(vis.cast(), tid.cast(), slot.cast())))? == 0 {
             return Ok(false);
         }
-        let d = invoke::ptr_ptr(read_doc, arg)?;
-        *doc_out = d;
+        let _ = read_doc;
+        let read = sift_ap_hyb_index_text;
+        let d = invoke::caught!(read, arg.cast())?;
+        *doc_out = d.cast();
         Ok(!d.is_null())
     }
 }

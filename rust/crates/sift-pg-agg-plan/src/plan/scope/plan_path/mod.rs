@@ -99,13 +99,13 @@ impl ScopePlan<'_> {
             return Ok(if self.leaf.is_none() {
                 i32::from(att)
             } else {
-                crate::plan::host::invoke::i16_ptr_ptr_u32_i16(
-                    crate::plan::rewrites::partition::sift_agg_leaf_attno_of as *mut PgNode,
+                i32::from(crate::plan::host::invoke::caught!(
+                    crate::plan::rewrites::partition::sift_agg_leaf_attno_of,
                     self.root.as_ptr().cast(),
                     raw(self.leaf),
-                    u64::from(self.fact.relid()),
-                    att as u64,
-                )? as i64 as i32
+                    self.fact.relid(),
+                    att,
+                )?)
             });
         };
         Ok(index.key_columns().iter().position(|col| col == i32::from(att)).map_or(-1, |i| i as i32 + 1))

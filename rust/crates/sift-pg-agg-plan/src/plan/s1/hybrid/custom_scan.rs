@@ -342,15 +342,15 @@ pub fn add_aggregate_path(
         for item in [packed, part(2), shape] {
             private = pg::append(private, item)?;
         }
-        invoke::void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(
-            sift_agg_add_path as *mut PgNode,
-            rel,
-            unsafe { sift_ap_s1_cb(1) },
-            total_cost.to_bits(),
-            total_cost.to_bits(),
-            groups.to_bits(),
+        invoke::caught!(
+            sift_agg_add_path,
+            rel.cast(),
+            sift_ap_s1_cb(1).cast(),
+            total_cost,
+            total_cost,
+            groups,
             core::ptr::null_mut(),
-            private,
+            private.cast(),
             core::ptr::null_mut(),
         )?;
     }

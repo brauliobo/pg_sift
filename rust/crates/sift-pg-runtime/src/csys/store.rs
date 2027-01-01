@@ -76,39 +76,8 @@ pub struct CJsonbOps {
     pub two_scope_level: *const c_void,
     pub unnest_par: *const c_void,
 }
-/// Exact C-ABI mirror of `SiftScopeOps` in `src/core/store/ops.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeOps {
-    pub readable: *const c_void,
-    pub readiness: *const c_void,
-    pub derived_readiness: *const c_void,
-    pub nscopes: *const c_void,
-    pub layout: *const c_void,
-    pub derived_layout: *const c_void,
-    pub excl_ok: *const c_void,
-    pub ring_col: *const c_void,
-    pub key_codes: *const c_void,
-    pub exec: *const sift_pg_sys::pg::CustomScanMethods,
-    pub key_members: *const c_void,
-    pub upper_paths: *const c_void,
-    pub topk_paths: *const c_void,
-    pub route_key: *const c_void,
-    pub route_member: *const c_void,
-    pub key_rows: *const c_void,
-    pub topk_window_in_reach: *const c_void,
-    pub members_covered: *const c_void,
-    pub key_summary_state: *const c_void,
-    pub route_share_est: *const c_void,
-    pub build_router: *const c_void,
-    pub build_member_router: *const c_void,
-    pub router_nparts: *const c_void,
-    pub router_counts: *const c_void,
-    pub router_equal: *const c_void,
-    pub router_intersect: *const c_void,
-    pub probe_members: *const c_void,
-}
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps as CHybridOps;
+pub use sift_pg_agg_plan::plan::abi::scope::CSiftScopeOpsPrefix as CScopeOps;
 /// Exact C-ABI mirror of `SiftStoreOps` in `src/core/store/ops.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -250,10 +219,29 @@ fn jsonb(a: &CJsonbOps, b: &CJsonbOps) -> CJsonbOps {
         unnest_two_level unnest_two_level_multi two_lookup_distinct_ok two_gran_set_new unnest_par)
 }
 fn scope(a: &CScopeOps, b: &CScopeOps) -> CScopeOps {
-    common!(CScopeOps, a, b:
-        readiness derived_layout excl_ok ring_col exec key_members upper_paths topk_paths route_key route_member
-        key_rows topk_window_in_reach members_covered key_summary_state build_router build_member_router
-        router_nparts router_counts router_equal router_intersect)
+    CScopeOps {
+        readiness: a.readiness,
+        derived_layout: a.derived_layout.common(b.derived_layout),
+        excl_ok: a.excl_ok.common(b.excl_ok),
+        ring_col: a.ring_col.common(b.ring_col),
+        exec: a.exec.common(b.exec),
+        key_members: a.key_members.common(b.key_members),
+        upper_paths: a.upper_paths.common(b.upper_paths),
+        topk_paths: a.topk_paths.common(b.topk_paths),
+        route_key: a.route_key.common(b.route_key),
+        route_member: a.route_member.common(b.route_member),
+        key_rows: a.key_rows.common(b.key_rows),
+        topk_window_in_reach: a.topk_window_in_reach.common(b.topk_window_in_reach),
+        members_covered: a.members_covered.common(b.members_covered),
+        key_summary_state: a.key_summary_state.common(b.key_summary_state),
+        build_router: a.build_router.common(b.build_router),
+        build_member_router: a.build_member_router.common(b.build_member_router),
+        router_nparts: a.router_nparts.common(b.router_nparts),
+        router_counts: a.router_counts.common(b.router_counts),
+        router_equal: a.router_equal.common(b.router_equal),
+        router_intersect: a.router_intersect.common(b.router_intersect),
+        ..*a
+    }
 }
 fn hybrid(a: &CHybridOps, b: &CHybridOps) -> CHybridOps {
     common!(CHybridOps, a, b:

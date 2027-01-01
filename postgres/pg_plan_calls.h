@@ -195,23 +195,6 @@ extern SiftStatus sift_ap_scope_topk(void *ops, void *root, void *input_rel, voi
 extern SiftStatus sift_ap_scope_upper(void *ops, void *root, void *input_rel, void *output_rel, void *extra, SiftErrBuf *err);
 extern SiftStatus sift_ap_leading_attribute(void *ops, uint32 relid, bool is_table, int *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_resolve_column(void *ops, void *expr, bool numeric, void *column, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr(void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr(void * fn_ptr, void * x0, void * x1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32(void * fn_ptr, uint32 x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr(void * fn_ptr, void * x0, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_u32_bool(void * fn_ptr, uint32 x0, bool x1, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void * x3, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr(void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr(void * fn_ptr, void * x0, void * x1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr(void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr(void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_bool(void * fn_ptr, uint32 x0, bool x1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_source_open(uint32 x0, bool x1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_source_close(void * x0, bool x1, uint64 *out, SiftErrBuf *err);
 typedef struct ApRegistration
 {
 	uint64 ok;
@@ -221,36 +204,6 @@ extern SiftStatus sift_ap_base_plan(void *query, void *text, int options, void *
 extern SiftStatus sift_ap_plan_resolver(void *plan, void *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_register_qual(void * x0, void * x1, ApRegistration *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_layout(void * x0, void * x1, int x2, void * x3, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_column_resolver(uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_hybrid_stats_flags(void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_worker_count(void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr(void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_u32(void * fn_ptr, void * x0, void * x1, uint32 x2, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_int_ptr(void * fn_ptr, void * x0, void * x1, int x2, int x3, void * x4, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_int(void * fn_ptr, void * x0, void * x1, int x2, int x3, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_index_attributes(void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_hybrid_stats(void * x0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_ptr(void * fn_ptr, uint32 x0, bool x1, void * x2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_int_ptr(void * fn_ptr, uint32 x0, int x1, void * x2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_bool_int_ptr(void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, double x2, double x3, double x4, void * x5, void * x6, void * x7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u64(void * fn_ptr, void * x0, uint64 x1, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i16_ptr_ptr_u32_i16(void * fn_ptr, void * x0, void * x1, uint32 x2, int16 x3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_int_int(void * fn_ptr, uint32 x0, bool x1, int x2, int x3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_int_ptr(void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_i16_i16_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void * x3, int16 x4, int16 x5, void * x6, void * x7, void * x8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(void *fn_ptr, void *x0, void *x1,
-																				  void *x2, void *x3, void *x4,
-																				  void *x5, int x6, void *x7,
-																				  void *x8, void *x9, void *x10,
-																				  uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
-	void *fn_ptr, void *x0, void *x1, void *x2, void *x3, void *x4, int x5, void *x6, void *x7, int x8, void *x9,
-	void *x10, void *x11, void *x12, void *x13, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_i64_ptr_ptr(void * fn_ptr, void * x0, int64 x1, void * x2, void * x3, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void * x3, void * x4, void * x5, void * x6, void * x7, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void * x3, void * x4, void * x5, int x6, void * x7, void * x8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void * x3, void * x4, void * x5, void * x6, void * x7, void * x8, uint64 *out, SiftErrBuf *err);
 extern void *sift_ap_s1_cb(uint32 idx);
 extern bool sift_ap_semi_planning(void);
 struct S1Io;

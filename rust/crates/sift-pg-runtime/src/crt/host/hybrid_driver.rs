@@ -33,19 +33,8 @@ const HYB_B_BYTES_PER_HIT: usize = 192;
 fn hyb_b_first_hits(k: i64) -> u64 {
     (4u64.saturating_mul(k as u64)).max(256)
 }
+pub use sift_pg_agg_exec::abi::spec::CSiftHybridStore;
 pub use sift_pg_agg_plan::plan::hybrid::state::CSiftHybridStats;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybridStore {
-    pub host: c_int,
-    pub hot_chains: bool,
-    pub exact_quals: bool,
-    pub arg: *mut c_void,
-    pub scan_quals: Option<unsafe extern "C" fn(*mut c_void, SiftHybridSink, *mut c_void)>,
-    pub scan_bridge: Option<
-        unsafe extern "C" fn(*mut c_void, *const SiftTidBridge, SiftHybridSink, *mut c_void, *mut CSiftHybridStats),
-    >,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftHybridRun {

@@ -7,7 +7,6 @@ use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, struct_
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, invoke, pg};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -16,7 +15,7 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_col::am::connection_api::sift_col_plan_memo;
 unsafe extern "C" {
-    fn RelationGetFKeyList(rel: *mut c_void) -> *mut c_void;
+    fn RelationGetFKeyList(rel: *mut PgNode) -> *mut PgNode;
 }
 pub fn eval_const(p0: NodeOpt<'_>, p1: u64) -> Result<u64, SiftError> {
     let et = pg::expression_info(u2p(p1))?;
@@ -44,7 +43,7 @@ pub fn foreign_key_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
 }
 pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) -> Result<[u64; 4], SiftError> {
-    let v = invoke::ptr_u32_bool(sift_agg_rel_card_view as *mut PgNode, relid, u64::from(is_table))?;
+    let v = invoke::caught!(sift_agg_rel_card_view, relid as u32, is_table)?.cast_mut().cast::<PgNode>();
     if v.is_null() {
         return Ok([0; 4]);
     }
@@ -107,7 +106,7 @@ pub fn set_aggscansrc_router_fields(a: NodeOpt<'_>, in_u64: &[*mut PgNode; 9]) -
     }
 }
 pub fn foreign_keys(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    Ok([(invoke::ptr_ptr(RelationGetFKeyList as *mut PgNode, a.as_ptr())?) as usize as u64, 0, 0, 0])
+    Ok([(invoke::caught!(RelationGetFKeyList, a.as_ptr())?) as usize as u64, 0, 0, 0])
 }
 pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
     Ok([(unsafe { pg_try_call(|| try_index_open(a as u32, g0 as i32)) }?.cast::<PgNode>()) as usize as u64, 0, 0, 0])

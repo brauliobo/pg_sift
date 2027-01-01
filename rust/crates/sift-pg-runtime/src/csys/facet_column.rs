@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_agg_exec::abi::spec::{CSiftHybridBatch, CSiftHybridOps, CSiftHybridScan};
+use sift_pg_agg_exec::abi::spec::{CSiftHybridBatch, CSiftHybridScan};
 use sift_pg_agg_exec::abi::win_topn::{CSiftStoreOps, CSiftStoreSchema};
 use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_quarantine_planned;
@@ -21,7 +21,7 @@ unsafe fn facet_ops(relation: u32, is_table: bool) -> Option<&'static CSiftStore
     // SAFETY: the tables of a store are statics.
     unsafe {
         let ops = sift_store_ops_for_oid(relation, is_table).cast::<CSiftStoreOps>().as_ref()?;
-        let hybrid = ops.hybrid.cast::<CSiftHybridOps>().as_ref()?;
+        let hybrid = ops.hybrid.as_ref()?;
         (hybrid.facet_docvalues && hybrid.scan.is_some() && hybrid.fold_begin.is_some()).then_some(ops)
     }
 }
@@ -136,7 +136,7 @@ pub unsafe fn sift_facet_scan_column(
             heap_decide: false,
             quals: store.quals.cast(),
         };
-        let hybrid = (*store.ops.cast::<CSiftStoreOps>()).hybrid.cast::<CSiftHybridOps>();
+        let hybrid = (*store.ops.cast::<CSiftStoreOps>()).hybrid;
         if let Some(run) = (*hybrid).scan {
             run(&raw const scan, visit_batch, (&raw mut visit).cast());
         }

@@ -10,6 +10,11 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostMemCtx, HostRel, PgList};
+#[macro_export]
+macro_rules! c_callback {
+    ($($arg:ty),* $(,)? => $ret:ty) => { Option<unsafe extern "C" fn($($arg),*) -> $ret> };
+    ($($arg:ty),* $(,)?) => { Option<unsafe extern "C" fn($($arg),*)> };
+}
 pub use sift_agg_exec::win_topn_abi_types::{
     CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftTextSlot, CSiftTournKey, CSiftTournStats,
     CSiftWinFrameSpec, CSiftWinShapeFunc,
@@ -57,7 +62,7 @@ sift_pg_base::from_zeros!(CSiftStoreSchema);
 #[derive(Debug)]
 pub struct CSiftOrderOps {
     pub sorted_by: Option<unsafe extern "C" fn(u32, bool, *const c_int, c_int) -> bool>,
-    pub lead_att: Option<unsafe extern "C" fn(u32, bool) -> c_int>,
+    pub lead_att: crate::c_callback!(u32, bool => c_int),
     pub scan_rows: Option<
         unsafe extern "C" fn(
             *const CSiftAggSpec,
@@ -115,15 +120,44 @@ pub struct CSiftZoneOps {
     pub compile_quals:
         Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void>,
     pub bind_quals: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>,
-    pub quals_keys: *const c_void,
-    pub scan_table: *const c_void,
-    pub scan_run: *const c_void,
+    pub quals_keys: *const (),
+    pub scan_table: ZoneScanTable,
+    pub scan_run: ZoneScanRun,
     pub scan_arms: *const c_void,
 }
 pub type PageFn = unsafe extern "C" fn(*mut c_void, *const CSiftParPlan);
 pub type StagedDeadFn = unsafe extern "C" fn(*mut c_void, u64) -> bool;
 pub type CdViewFn = unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void;
 pub type ScanEmit = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec);
+pub type ZoneScanTable = crate::c_callback!(
+    *const CSiftAggSpec,
+    *mut CSiftAggGroup,
+    *mut HostRel,
+    *const sift_abi::handles::SiftStoreQuals,
+    *mut sift_abi::HostSnap,
+    *const u64,
+    c_int,
+    *mut CSiftAggScanStats,
+    *mut sift_abi::handles::SiftAggStarRun,
+    *const c_void,
+    *mut c_void,
+);
+pub type ZoneScanRun = crate::c_callback!(
+    *const CSiftAggSpec,
+    *mut CSiftAggGroup,
+    *mut HostRel,
+    *mut HostRel,
+    *mut sift_pg_base::sys::pg::ScanKeyData,
+    c_int,
+    *mut sift_abi::HostSnap,
+    *const u64,
+    c_int,
+    *const sift_abi::handles::SiftScopeRouter,
+    *mut CSiftAggScanStats,
+    *mut sift_abi::handles::SiftAggStarRun,
+    *const c_void,
+    *mut c_void,
+);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftStoreParOps {
@@ -205,8 +239,8 @@ pub type TwoScopeEligibleFn = unsafe extern "C" fn(*const crate::abi::spec::CSif
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftJsonbOps {
-    pub key_leaf: *const c_void,
-    pub member_leaf: *const c_void,
+    pub key_leaf: c_callback!(u32, bool, c_int, *const PgList => c_int),
+    pub member_leaf: c_callback!(u32, c_int, *const PgList => c_int),
     _flags0: [u8; 2],
     pub exact_values: bool,
     _flags1: [u8; 5],
@@ -216,7 +250,7 @@ pub struct CSiftJsonbOps {
     pub float8_paths_bounded: *const c_void,
     pub int_casts: bool,
     _flags2: [u8; 15],
-    pub path_declared: *const c_void,
+    pub path_declared: c_callback!(u32, bool, c_int, *const PgList => bool),
     pub unnest_run: Option<UnnestRun>,
     pub unnest_arms: *const c_void,
     pub unnest_two_level: *const c_void,
@@ -239,16 +273,16 @@ pub struct CSiftStoreOps {
     pub schema: Option<unsafe extern "C" fn(u32, bool, *mut CSiftStoreSchema) -> bool>,
     pub stats: Option<unsafe extern "C" fn(u32, bool, *mut c_void) -> bool>,
     pub open: *const c_void,
-    pub leaf_holds: *const c_void,
+    pub leaf_holds: c_callback!(u32, bool, c_int, c_int => bool),
     pub card_view: *const c_void,
-    pub cached_open: *const c_void,
+    pub cached_open: c_callback!(u32 => bool),
     pub range_prune: *const c_void,
     pub card_leaf: *const c_void,
     pub delta: *const c_void,
     pub order: *const CSiftOrderOps,
     pub preagg: *const CSiftPreaggOps,
     pub scope: *const c_void,
-    pub hybrid: *const c_void,
+    pub hybrid: *const crate::abi::spec::CSiftHybridOps,
     /// The device can read its parts.
     pub gpu: bool,
     pub zone: *const CSiftZoneOps,

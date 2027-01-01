@@ -2,11 +2,11 @@
 use super::u2p;
 use crate::plan::abi::unnest;
 use crate::plan::host::pg;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus, agg};
+use sift_abi::agg;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_sys::pg::{Node, Var};
 type Expr<'p> = PgRef<'p, Node>;
@@ -21,10 +21,17 @@ pub enum Rewrite<'a, 'p> {
 
 impl<'p> Rewrite<'_, 'p> {
     pub fn apply(&self, expr: Expr<'p>) -> Result<Expr<'p>, SiftError> {
+        let out = crate::plan::cte::tree::mutate_expr(expr.as_ptr().cast(), &mut |raw| {
+            let Some(node) = (unsafe { PgRef::<Node>::from_raw(raw.cast()) }) else { return Ok(None) };
+            Ok(self.replace(node)?.map(|n| n.as_ptr().cast()))
+        })?;
+        unsafe { planner::live(out) }
+    }
+    fn replace(&self, expr: Expr<'p>) -> Result<Option<Expr<'p>>, SiftError> {
         if let Self::Pairs(pairs) = self {
             for &(from, to) in *pairs {
                 if exprs::equal(Some(expr), Some(from))? {
-                    return exprs::copy(to);
+                    return Ok(Some(exprs::copy(to)?));
                 }
             }
         }
@@ -33,45 +40,23 @@ impl<'p> Rewrite<'_, 'p> {
                 Self::StripNullingRels => {
                     let copy = exprs::copy(expr)?;
                     unsafe { (*copy.as_ptr().cast::<Var>()).varnullingrels = ptr::null_mut() };
-                    return Ok(copy);
+                    return Ok(Some(copy));
                 }
                 Self::NullRelation(rel) if var.varlevelsup() == 0 && var.varno() as u32 == rel => {
                     let null = pg::null_const(var.vartype().into(), var.vartypmod().into(), var.varcollid().into())?;
-                    return unsafe { planner::live(null) };
+                    return Ok(Some(unsafe { planner::live(null)? }));
                 }
                 Self::Column { relation, attribute, value }
                     if var.varlevelsup() == 0
                         && var.varno() as u32 == relation
                         && (attribute == 0 || attribute == var.varattno()) =>
                 {
-                    return exprs::copy(value);
+                    return Ok(Some(exprs::copy(value)?));
                 }
                 _ => {}
             }
         }
-        let context = ptr::from_ref(self).cast_mut().cast();
-        let node = pg::mutate_expr(expr.as_ptr().cast(), rewrite_child, context)?;
-        unsafe { planner::live(node) }
-    }
-}
-
-unsafe extern "C" fn rewrite_child(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        crate::plan::unnest::host::cb_finish(
-            || {
-                let rewrite = &*ctx.cast::<Rewrite<'_, '_>>();
-                let node = PgRef::from_raw(n.cast()).map(|node| rewrite.apply(node)).transpose()?;
-                Ok(node.as_ptr().cast())
-            },
-            n,
-            st,
-            err,
-        )
+        Ok(None)
     }
 }
 pub fn match_lax_jsonpath_filter(jp_datum: u64, vars_node: u64, out: &mut [u64; 4]) -> Result<u64, SiftError> {

@@ -376,6 +376,16 @@ fn build_from_puller(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> 
 pub(crate) fn cb_jpar_build(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> Result<(), SiftError> {
     build_from_puller(st, to_dsm, dsm_ok)
 }
+unsafe extern "C" fn jpar_build_entry(ctx: *mut PgNode, to_dsm: bool, dsm_ok: *mut bool) {
+    crate::ile::pg_entry((), || {
+        let mut ok = to_dsm;
+        unsafe {
+            cb_jpar_build(&mut *ctx.cast(), to_dsm, &mut ok)?;
+            *dsm_ok = ok;
+        }
+        Ok(())
+    });
+}
 fn join_start(st: &mut AggJoinState, estate: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<(), SiftError> {
     unsafe {
         let mem_budget = if !st.par_dsm.is_null() {
@@ -408,7 +418,7 @@ fn join_start(st: &mut AggJoinState, estate: PgRef<'_, sift_pg_sys::pg::Node>) -
                 PgRef::from_raw(st.par_dsm),
                 st.gj.cast(),
                 PgRef::from_raw(st.cx.cast()),
-                PgRef::from_raw(join_host::join_cb(3)?),
+                PgRef::from_raw((jpar_build_entry as *mut sift_pg_sys::pg::Node).cast()),
                 PgRef::from_raw(ptr::from_mut(st).cast()),
                 (&raw mut st.is_builder).cast(),
             )?;

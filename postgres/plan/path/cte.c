@@ -396,8 +396,6 @@ const CustomScanMethods sift_agg_join_plan_methods = {"Sift Hash Join", ap_join_
 const CustomScanMethods sift_agg_asof_plan_methods = {"Sift As-Of Join", ap_asof_cs};
 const CustomScanMethods sift_agg_batch_agg_plan_methods = {"Sift Batch Aggregate", ap_bagg_cs};
 const CustomScanMethods sift_agg_push_plan_methods = {"Sift Join Key Aggregate", ap_push_cs};
-static void ap_j_par_build(void *ctx, bool to_dsm, bool *dsm_ok) { AP_JPG_CB(4, ctx, to_dsm, (uintptr_t) dsm_ok); }
-
 bool ap_j_expr_walk(Node *n, void *ctx) { return AP_JPG_CB(16, ctx, (uintptr_t) n, 0) != 0; }
 static bool ap_j_ps_walk(PlanState *ps, void *ctx) { return AP_JPG_CB(17, ctx, (uintptr_t) ps, 0) != 0; }
 AP_PG_CALL(sift_ap_walk_lookup_reads, (PlanState *ps, void *reads, bool *out, SiftErrBuf *err),
@@ -491,7 +489,6 @@ PlannedStmt * cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryCont
 
 SiftStatus sift_ap_join_callback(uint64 index, void **out, SiftErrBuf *err) {
 	static void *const cbs[] = {
-		[3] = ap_j_par_build,
 		[17] = (void *) &sift_agg_join_path_methods, (void *) &sift_agg_asof_path_methods, (void *) &sift_agg_batch_agg_path_methods, (void *) &sift_agg_push_path_methods,
 		(void *) &sift_agg_join_plan_methods, (void *) &sift_agg_asof_plan_methods, (void *) &sift_agg_batch_agg_plan_methods, (void *) &sift_agg_push_plan_methods,
 		(void *) &sift_agg_sip_path_methods, (void *) &sift_agg_topn_path_methods, (void *) &sift_agg_two_path_methods
@@ -576,17 +573,3 @@ AP_PG_CALL(sift_ap_base_plan, (void *query, void *text, int options, void *param
     *out = sift_hybrid_plan_base(query, text, options, params)
 #endif
 )
-#define AP_V0(expr) ((expr), (uint64) 0)
-AP_PG_CALL(sift_ap_invoke_bool_u32_bool_ptr, (void * fn_ptr, uint32 x0, bool x1, void * x2, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, bool, void *)) fn_ptr)(x0, x1, x2))
-AP_PG_CALL(sift_ap_invoke_int_u32_int_ptr, (void * fn_ptr, uint32 x0, int x1, void * x2, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, int, void *)) fn_ptr)(x0, x1, x2))
-AP_PG_CALL(sift_ap_invoke_int_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, bool, int, void *)) fn_ptr)(x0, x1, x2, x3))
-AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr,
-		   (void *fn_ptr, void *x0, void *x1, double x2, double x3, double x4, void *x5, void *x6, void *x7, uint64 *out, SiftErrBuf *err),
-		   *out = AP_V0(((void (*)(void *, void *, double, double, double, void *, void *,
-								   void *)) fn_ptr)(x0, x1, x2, x3, x4, x5, x6, x7)))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_u64, (void * fn_ptr, void * x0, uint64 x1, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, uint64)) fn_ptr)(x0, x1))
-AP_PG_CALL(sift_ap_invoke_i16_ptr_ptr_u32_i16,
-		   (void * fn_ptr, void * x0, void * x1, uint32 x2, int16 x3, uint64 *out, SiftErrBuf *err),
-		   *out=(uint64) (int64) ((int16 (*) (void *, void *, uint32, int16)) fn_ptr)(x0, x1, x2, x3))
-AP_PG_CALL(sift_ap_invoke_bool_u32_bool_int_int, (void * fn_ptr, uint32 x0, bool x1, int x2, int x3, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, bool, int, int)) fn_ptr)(x0, x1, x2, x3))
-AP_PG_CALL(sift_ap_invoke_bool_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, bool, int, void *)) fn_ptr)(x0, x1, x2, x3))

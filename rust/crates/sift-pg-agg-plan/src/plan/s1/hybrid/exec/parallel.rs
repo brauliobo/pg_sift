@@ -206,9 +206,9 @@ pub fn plan_bind_bridge(
     i2: i64,
 ) -> Result<*mut PgNode, SiftError> {
     if !a5.is_null() {
-        invoke::ptr_ptr_ptr_int_int_ptr(sift_plan_bind_bridge as *mut PgNode, a2, a3, a4, i2 as u64, a5)
+        Ok(invoke::caught!(sift_plan_bind_bridge, a2.cast(), a3.cast(), a4 as i32, i2 as i32, a5.cast())?.cast())
     } else {
-        invoke::ptr_ptr_ptr_int_int(sift_plan_bind as *mut PgNode, a2, a3, a4, i2 as u64)
+        Ok(invoke::caught!(sift_plan_bind, a2.cast(), a3.cast(), a4 as i32, i2 as i32)?.cast())
     }
 }
 pub fn or_rows_end(a0: *mut PgNode, a2: *mut PgNode) -> Result<(), SiftError> {
@@ -234,16 +234,16 @@ pub fn group_free(a2: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn state_query(a2: *mut PgNode, a3: *mut PgNode, a4: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_u32(sift_state_query as *mut PgNode, a2, a3, a4)?)
+    Ok(invoke::caught!(sift_state_query, a2.cast(), a3.cast(), a4 as i32)?.cast())
 }
 pub fn plan_bind(a2: *mut PgNode, a3: *mut PgNode, a4: u64, i2: i64) -> Result<*mut PgNode, SiftError> {
-    invoke::ptr_ptr_ptr_int_int(sift_plan_bind as *mut PgNode, a2, a3, a4, i2 as u64)
+    Ok(invoke::caught!(sift_plan_bind, a2.cast(), a3.cast(), a4 as i32, i2 as i32)?.cast())
 }
 pub fn rank_end(a2: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_rank_end as *mut PgNode, a2)?;
+    invoke::caught!(sift_rank_end, a2.cast())?;
     Ok(())
 }
 pub fn state_close(a2: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_state_close as *mut PgNode, a2)?;
+    invoke::caught!(sift_state_close, a2.cast())?;
     Ok(())
 }

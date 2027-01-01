@@ -164,7 +164,10 @@ pub unsafe fn hybrid_a_bridge(a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> 
 
     out[0] = {
         let br = unsafe { crate::hooks::hybrid_a_bridge(a1.as_ptr().cast(), false, false) }?;
-        let st = invoke::hybrid_stats_flags(a1.as_ptr())?;
+        let stats = invoke::live!(a1.as_ptr().cast::<crate::plan::hybrid::state::HybridRun>())
+            .map(|r| r.stats)
+            .unwrap_or_default();
+        let st = u64::from(stats.empty) | (u64::from(stats.point) << 1);
         out[1] = st;
         (br) as usize as u64
     };
@@ -180,7 +183,7 @@ pub fn worker_count(a2: u64, a3: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
-        out[1] = if !a3.is_null() { invoke::worker_count(a3)? } else { 0 };
+        out[1] = if !a3.is_null() { fd_get(a3, FD_PARALLELCONTEXT_NWORKERS) } else { 0 };
         unsafe { pg_try_call(|| sift_vis_nblocks(crate::pg::node_ptr(a2).cast())) }.map(u64::from)
     };
     out[0] = value?;
@@ -343,7 +346,7 @@ pub fn scan_catalog(a2: *mut PgNode) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, p = [a2], i = [1], u = [1])?;
     let r2 = crate::plan::host::operations::ApScopeCatalog { object: a2.cast(), kind: 2, ..Default::default() };
     let _ = r2;
-    invoke::index_attributes(a2)
+    Ok(fd_get(fd_ptr(a2, FD_RELATIONDATA_RD_INDEX), FD_FORMDATA_PG_INDEX_INDNATTS))
 }
 pub fn column_definition(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -443,8 +446,8 @@ pub fn attach_state(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode, a3: *mut 
     Ok(())
 }
 pub fn plan_docs(a2: *mut PgNode, f: &mut [f64; 4]) -> Result<(), SiftError> {
-    f[0] = f64::from_bits(invoke::f64_ptr(sift_plan_docs as *mut PgNode, a2)?);
-    f[1] = f64::from_bits(invoke::f64_ptr(sift_plan_est_postings as *mut PgNode, a2)?);
+    f[0] = invoke::caught!(sift_plan_docs, a2.cast())?;
+    f[1] = invoke::caught!(sift_plan_est_postings, a2.cast())?;
     Ok(())
 }
 pub fn scan_store_quals(a0: *mut PgNode, a4: u64) -> Result<(), SiftError> {
@@ -549,10 +552,10 @@ pub fn scan_store(
     Ok(())
 }
 pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_iter_next as *mut PgNode, crate::pg::node_ptr(a2), crate::pg::node_ptr(a3))?)
+    Ok(u64::from(invoke::caught!(sift_iter_next, crate::pg::node_ptr(a2).cast(), crate::pg::node_ptr(a3).cast(),)?))
 }
 pub fn plan_dir_version(a2: u64) -> Result<u64, SiftError> {
-    Ok(invoke::u32_ptr(sift_plan_dir_version as *mut PgNode, crate::pg::node_ptr(a2))?)
+    Ok(u64::from(invoke::caught!(sift_plan_dir_version, crate::pg::node_ptr(a2).cast())?))
 }
 pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(!crate::plan::host::inlines::sift_ctype_is_c(a2)?))
@@ -573,11 +576,12 @@ pub fn table_close(a1: *mut PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn iter_end(a2: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_iter_end as *mut PgNode, a2)?;
+    invoke::caught!(sift_iter_end, a2.cast())?;
     Ok(())
 }
-pub fn accepts_key(a2: u64, a3: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(p_u64::<PgNode>(a2).cast(), a3.as_ptr())?)
+pub fn accepts_key(trusted: sift_pg_agg_exec::abi::spec::HybridTrusted, arg: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let Some(trusted) = trusted else { return Ok(1) };
+    Ok(u64::from(invoke::caught!(trusted, arg.as_ptr().cast())?))
 }
 pub unsafe fn col_rel(a2: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(unsafe { pg_try_call(|| sift_col_rel(a2.as_ptr().cast())) }?.cast::<PgNode>(), FD_SIFTCOLREL_FIRST))
@@ -589,8 +593,8 @@ pub fn runtime_keys(a2: *mut PgNode, a3: u64, a4: u64) -> Result<(), SiftError> 
 pub fn float4_datum(f: &mut [f64; 4]) -> Result<u64, SiftError> {
     pg::float4(f[0])
 }
-pub fn hybrid_stats(a2: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(invoke::hybrid_stats(a2)?))
+pub fn hybrid_run_stats(run: NodeOpt<'_>) -> sift_plan_ir::hybrid_state_abi_types::CSiftHybridStats {
+    invoke::live!(run.as_ptr().cast::<crate::plan::hybrid::state::HybridRun>()).map(|r| r.stats).unwrap_or_default()
 }
 pub fn explain_text(a0: NodeOpt<'_>, a3: *mut PgNode, a4: *mut PgNode) -> Result<(), SiftError> {
     pg::explain_text(a0.as_ptr(), a3, a4)?;

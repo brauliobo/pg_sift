@@ -58,70 +58,43 @@ struct ScanOutput {
     text: *mut u8,
 }
 fn run_scan(src: &CSiftAggScanSrc, snap: &HostSnap, skip: &[u64], out: &ScanOutput) {
-    let snap_p = ptr::from_ref(snap).cast_mut().cast::<u8>();
+    let snap_p = ptr::from_ref(snap).cast_mut();
     let (skip_p, nskip) = if skip.is_empty() { (ptr::null(), 0) } else { (skip.as_ptr(), skip.len() as c_int) };
     unsafe {
         let chunk: *const u8 =
             if out.text.is_null() { ptr::null() } else { sift_agg_text_chunk as *const () as *const u8 };
         if src.index.is_null() {
-            let f: unsafe extern "C" fn(
-                *const CSiftAggSpec,
-                *mut CSiftAggGroup,
-                *mut u8,
-                *mut u8,
-                *mut u8,
-                *const u64,
-                c_int,
-                *mut CSiftAggScanStats,
-                *mut u8,
-                *const u8,
-                *mut u8,
-            ) = crate::abi::pg_leaves::fn_ptr((*(*src.ops).zone).scan_table.cast());
+            if let Some(f) = (*(*src.ops).zone).scan_table {
+                f(
+                    src.spec,
+                    out.group,
+                    src.heap,
+                    src.quals,
+                    snap_p,
+                    skip_p,
+                    nskip,
+                    out.stats,
+                    out.star.cast(),
+                    chunk.cast(),
+                    out.text.cast(),
+                );
+            }
+        } else if let Some(f) = (*(*src.ops).zone).scan_run {
             f(
                 src.spec,
                 out.group,
-                src.heap.cast(),
-                src.quals.cast(),
-                snap_p,
-                skip_p,
-                nskip,
-                out.stats,
-                out.star,
-                chunk,
-                out.text,
-            );
-        } else {
-            let f: unsafe extern "C" fn(
-                *const CSiftAggSpec,
-                *mut CSiftAggGroup,
-                *mut u8,
-                *mut u8,
-                *mut u8,
-                c_int,
-                *mut u8,
-                *const u64,
-                c_int,
-                *const u8,
-                *mut CSiftAggScanStats,
-                *mut u8,
-                *const u8,
-                *mut u8,
-            ) = crate::abi::pg_leaves::fn_ptr((*(*src.ops).zone).scan_run.cast());
-            f(
-                src.spec.cast(),
-                out.group.cast(),
-                src.heap.cast(),
-                src.index.cast(),
-                src.keys.cast(),
+                src.heap,
+                src.index,
+                src.keys,
                 src.nkeys,
                 snap_p,
                 skip_p,
                 nskip,
-                src.router.cast(),
+                src.router,
                 out.stats,
-                out.star,
-                chunk,
-                out.text,
+                out.star.cast(),
+                chunk.cast(),
+                out.text.cast(),
             );
         }
     }

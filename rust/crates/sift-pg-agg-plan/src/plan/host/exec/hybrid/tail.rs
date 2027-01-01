@@ -11,6 +11,7 @@ use crate::plan::node::direct;
 use sift_pg_agg_abi::sys::hybrid_driver::{
     SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn, SiftHybridSink,
 };
+use sift_pg_agg_exec::abi::spec::{HybridParSbFn, HybridRecheckFn, HybridVerFn};
 unsafe extern "C" {
     static sift_ap_hyb_vetted_later: SiftHybridHeapCheck;
     static sift_ap_hyb_heap_chk: SiftHybridHeapCheck;
@@ -22,6 +23,67 @@ unsafe extern "C" {
     static sift_ap_hyb_fold_sink: SiftHybridSink;
     static sift_ap_hyb_iter_page: SiftHybridPageFn;
     static sift_ap_hyb_row_sink: SiftHybridSink;
+    static sift_ap_hyb_or_scan: SiftHybridSink;
+    static sift_ap_hyb_or_agg: SiftHybridSink;
+    static sift_ap_hyb_agg_recheck: HybridRecheckFn;
+    static sift_ap_hyb_par_sb: HybridParSbFn;
+    static sift_ap_hyb_ver_a: HybridVerFn;
+    static sift_ap_hyb_ver_b: HybridVerFn;
+    static sift_ap_hyb_ver_pt: HybridVerFn;
+    static sift_ap_hyb_ver_rest: HybridVerFn;
+}
+
+struct HybHostFns {
+    ver_a: HybridVerFn,
+    ver_b: HybridVerFn,
+    ver_pt: HybridVerFn,
+    ver_rest: HybridVerFn,
+    par_sb: HybridParSbFn,
+    recheck: HybridRecheckFn,
+    fold: SiftHybridSink,
+    row: SiftHybridSink,
+    or_scan: SiftHybridSink,
+    or_agg: SiftHybridSink,
+}
+
+fn hyb_host() -> HybHostFns {
+    unsafe {
+        HybHostFns {
+            ver_a: sift_ap_hyb_ver_a,
+            ver_b: sift_ap_hyb_ver_b,
+            ver_pt: sift_ap_hyb_ver_pt,
+            ver_rest: sift_ap_hyb_ver_rest,
+            par_sb: sift_ap_hyb_par_sb,
+            recheck: sift_ap_hyb_agg_recheck,
+            fold: sift_ap_hyb_fold_sink,
+            row: sift_ap_hyb_row_sink,
+            or_scan: sift_ap_hyb_or_scan,
+            or_agg: sift_ap_hyb_or_agg,
+        }
+    }
+}
+
+fn hyb_ver(flags: u32) -> HybridVerFn {
+    let h = hyb_host();
+    match flags.min(3) {
+        0 => h.ver_a,
+        1 => h.ver_b,
+        2 => h.ver_pt,
+        _ => h.ver_rest,
+    }
+}
+
+fn hyb_or_sink(agg: bool) -> SiftHybridSink {
+    let h = hyb_host();
+    if agg { h.or_agg } else { h.or_scan }
+}
+
+fn hyb_par_sb() -> HybridParSbFn {
+    hyb_host().par_sb
+}
+
+fn hyb_agg_recheck() -> HybridRecheckFn {
+    hyb_host().recheck
 }
 
 enum ColumnDatum<'a> {
@@ -92,7 +154,6 @@ fn handle_rank_and_par(a: &mut crate::plan::host::operations::ApStarExec) -> Res
         1 => {
             let hp = a.hybrid_fields();
             let hs = hp.heapslot.get();
-            let idx_txt = s1_cb(26);
             if a.flags == 1 {
                 let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.context.cast()) };
                 let mut d = ptr::null_mut();
@@ -102,10 +163,9 @@ fn handle_rank_and_par(a: &mut crate::plan::host::operations::ApStarExec) -> Res
                     a.input.cast(),
                     true,
                     &mut d,
-                    idx_txt,
+                    core::ptr::null_mut(),
                     a.state.cast(),
-                )? && crate::plan::host::invoke::bool_ptr_ptr(sift_plan_recheck as *mut PgNode, p3.cast(), d)?
-                    != 0;
+                )? && crate::plan::host::invoke::caught!(sift_plan_recheck, p3.cast(), d.cast())?;
                 drop(_mcxt);
                 unsafe {
                     pg_try_call(|| {
@@ -120,7 +180,7 @@ fn handle_rank_and_par(a: &mut crate::plan::host::operations::ApStarExec) -> Res
                     a.input.cast(),
                     a.count != 0,
                     a.context.cast(),
-                    idx_txt,
+                    core::ptr::null_mut(),
                     a.state.cast(),
                 )?);
             }
@@ -130,53 +190,36 @@ fn handle_rank_and_par(a: &mut crate::plan::host::operations::ApStarExec) -> Res
             let hp = a.hybrid_fields();
             a.state = if a.flags == 1 {
                 let mut bl: usize = 0;
-                let bind = crate::plan::host::invoke::ptr_ptr_ptr(
-                    sift_par_get_bind as *mut PgNode,
-                    hp.par.as_ptr().cast(),
-                    (&raw mut bl).cast(),
-                )?;
+                let bind = crate::plan::host::invoke::caught!(sift_par_get_bind, hp.par.as_ptr().cast(), &raw mut bl,)?;
                 let sd = unsafe { pg_try_call(|| (sift_shared_dir(bind.cast())).cast::<PgNode>()) }?;
-                (crate::plan::host::invoke::ptr_ptr_ptr_ptr(
-                    sift_state_open_dir as *mut PgNode,
-                    p1.cast(),
-                    p2.cast(),
-                    sd.cast_mut(),
-                )?)
-                .cast()
+                crate::plan::host::invoke::caught!(sift_state_open_dir, p1.cast(), p2.cast(), sd.cast())?.cast()
             } else if a.flags == 2 {
-                (crate::plan::host::invoke::ptr_ptr_ptr_ptr(
-                    sift_state_open_shared as *mut PgNode,
-                    p1.cast(),
-                    p2.cast(),
-                    p3.cast(),
-                )?)
-                .cast()
+                crate::plan::host::invoke::caught!(sift_state_open_shared, p1.cast(), p2.cast(), p3.cast())?.cast()
             } else {
-                (crate::plan::host::invoke::ptr_ptr_ptr(sift_state_open as *mut PgNode, p1.cast(), p2.cast())?).cast()
+                crate::plan::host::invoke::caught!(sift_state_open, p1.cast(), p2.cast())?.cast()
             };
             Ok(true)
         }
         3 => {
-            let ver = s1_cb(5 + (a.flags.min(3) as u32));
-            let rk = crate::plan::host::invoke::ptr_ptr_i64_ptr_ptr(
-                sift_rank_begin as *mut PgNode,
-                p1.cast(),
-                a.index as u64,
-                ver,
-                p0.cast(),
-            )?;
+            let ver = Some(hyb_ver(a.flags as u32));
+            let rk = crate::plan::host::invoke::caught!(sift_rank_begin, p1.cast(), a.index, ver, p0.cast())?;
             if a.count != 0 {
-                crate::plan::host::invoke::void_ptr(sift_rank_ties as *mut PgNode, rk)?;
+                crate::plan::host::invoke::caught!(sift_rank_ties, rk)?;
             }
             a.state = rk.cast();
             Ok(true)
         }
         4 => {
-            let it = crate::plan::host::invoke::ptr_ptr(sift_iter_begin as *mut PgNode, p1.cast())?;
-            if a.flags != 0 {
-                let (cb, ctx) =
-                    if a.flags == 1 { (s1_cb(9), a.hybrid_fields().par.as_ptr()) } else { (s1_cb(10), p0.cast()) };
-                crate::plan::host::invoke::void_ptr_ptr_ptr(sift_iter_ranges as *mut PgNode, it, cb, ctx.cast())?;
+            let it = crate::plan::host::invoke::caught!(sift_iter_begin, p1.cast())?;
+            if a.flags == 1 {
+                crate::plan::host::invoke::caught!(
+                    sift_iter_ranges,
+                    it.cast(),
+                    Some(sift_pg_bm25::parallel::sift_par_next_range),
+                    a.hybrid_fields().par.as_ptr().cast(),
+                )?;
+            } else if a.flags != 0 {
+                crate::plan::host::invoke::caught!(sift_iter_ranges, it.cast(), Some(hyb_par_sb()), p0.cast(),)?;
             }
             a.state = it.cast();
             Ok(true)
@@ -252,6 +295,19 @@ fn handle_chunk_scan(a: &mut crate::plan::host::operations::ApStarExec) -> Resul
     Ok(true)
 }
 
+fn hybrid_sink(addr: usize) -> SiftHybridSink {
+    let h = hyb_host();
+    if addr == h.fold as *const () as usize {
+        h.fold
+    } else if addr == h.row as *const () as usize {
+        h.row
+    } else if addr == h.or_scan as *const () as usize {
+        h.or_scan
+    } else {
+        h.or_agg
+    }
+}
+
 fn handle_store_quals(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
     let p0 = a.state;
     let p2 = a.context.cast::<u8>();
@@ -259,90 +315,86 @@ fn handle_store_quals(a: &mut crate::plan::host::operations::ApStarExec) -> Resu
 
     if a.flags == 7 {
         let st = a.hybrid_fields().store;
-        invoke::void_ptr_ptr_ptr(
-            field_pointer(st.cast_const().cast(), FD_SIFTHYBRIDSTORE_SCAN_QUALS),
-            fd_ptr(st.cast_const().cast(), FD_SIFTHYBRIDSTORE_ARG),
-            s1_cb(if a.count != 0 { 22 } else { 23 }),
-            p0.cast(),
-        )?;
+        let store = invoke::live!(st.cast::<sift_pg_agg_exec::abi::spec::CSiftHybridStore>())
+            .ok_or_else(|| sift_host::SiftError::invariant("hybrid store is missing"))?;
+        let scan = invoke::need(store.scan_quals, "hybrid store has no scan quals")?;
+        let sink = hyb_or_sink(a.count != 0);
+        invoke::caught!(scan, store.arg, sink, p0.cast())?;
         return Ok(true);
     }
-    let hy = field_pointer(a.input, FD_SIFTSTOREOPS_HYBRID);
+    let hy = invoke::live!(a.input.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>())
+        .and_then(|ops| invoke::live!(ops.hybrid))
+        .ok_or_else(|| sift_host::SiftError::invariant("store has no hybrid operations"))?;
     match a.flags {
         0 => {
             let es = fd_ptr(a.state.cast_const().cast(), FD_PLANSTATE_STATE);
             let snap = fd_ptr(es, FD_ESTATE_ES_SNAPSHOT);
-            let f = invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_BEGIN),
+            let begin = invoke::need(hy.fold_begin, "hybrid has no fold begin")?;
+            let f = invoke::caught!(
+                begin,
                 p2.cast(),
                 p3.cast(),
                 a.slot.cast(),
                 a.plan.cast(),
-                snap,
+                snap.cast(),
                 a.hybrid_fields().fstats.as_ptr().cast(),
-                s1_cb(21),
+                Some(hyb_agg_recheck()),
                 p0.cast(),
             )?;
             let mut nc: c_int = 0;
-            let cols = invoke::ptr_ptr_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_COLS),
-                f,
-                (&raw mut nc).cast(),
-            )?;
-            *a = crate::plan::host::operations::ApStarExec::default().ptrs((f, cols)).with_u(&[nc as u32 as u64]);
+            let cols_fn = invoke::need(hy.fold_cols, "hybrid has no fold cols")?;
+            let cols = invoke::caught!(cols_fn, f.cast(), &raw mut nc)?;
+            *a = crate::plan::host::operations::ApStarExec::default()
+                .ptrs((f.cast::<PgNode>(), cols.cast_mut().cast::<PgNode>()))
+                .with_u(&[nc as u32 as u64]);
         }
         1 => {
-            invoke::void_ptr(field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_END), p2.cast())?;
+            let end = invoke::need(hy.fold_end, "hybrid has no fold end")?;
+            invoke::caught!(end, p2.cast())?;
         }
         2 => {
-            let base = a.output;
-            let tid = fd_ptr(base.cast_const().cast(), FD_SIFTHYBRIDBATCH_TID);
-            let cols = fd_ptr(base.cast_const().cast(), FD_SIFTHYBRIDBATCH_COLS);
-            let sc = fd_ptr(base.cast_const().cast(), FD_SIFTHYBRIDBATCH_SCORE);
-            let n = fd_get(base.cast_const().cast(), FD_SIFTHYBRIDBATCH_N);
-            let vmt = fd_ptr(base.cast_const().cast(), FD_SIFTHYBRIDBATCH_VM_TRUSTED);
-            let vma = fd_ptr(base.cast_const().cast(), FD_SIFTHYBRIDBATCH_VM_ARG);
-            invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_BATCH_SCORED),
+            let batch = invoke::live!(a.output.cast::<sift_pg_agg_exec::abi::spec::CSiftHybridBatch>())
+                .ok_or_else(|| sift_host::SiftError::invariant("hybrid batch is missing"))?;
+            let fold = invoke::need(hy.fold_batch_scored, "hybrid scored fold is missing")?;
+            invoke::caught!(
+                fold,
                 p2.cast(),
-                tid,
+                batch.tid,
                 a.slot.cast(),
                 a.plan.cast(),
-                cols,
-                sc,
-                n,
-                vmt,
-                vma,
+                batch.cols,
+                batch.score,
+                batch.n,
+                batch.vm_trusted,
+                batch.vm_arg,
             )?;
         }
         3 => {
-            invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_BATCH_SCORED),
+            let fold = invoke::need(hy.fold_batch_scored, "hybrid has no fold batch")?;
+            invoke::caught!(
+                fold,
                 p2.cast(),
                 p3.cast(),
                 a.slot.cast(),
                 core::ptr::null_mut(),
                 a.plan.cast(),
                 a.keys.cast(),
-                a.index as u64,
-                core::ptr::null_mut(),
+                a.index as i32,
+                None,
                 core::ptr::null_mut(),
             )?;
         }
         4 => {
-            a.rows = invoke::u64_ptr(field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_SURVEY), p2.cast())? as f64
+            let survey = invoke::need(hy.survey, "hybrid has no survey")?;
+            a.rows = invoke::caught!(survey, p2.cast())? as f64
         }
         5 => {
-            invoke::void_ptr_ptr_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_SCAN),
-                p2.cast(),
-                p3.cast(),
-                a.slot.cast(),
-            )?;
+            let scan = invoke::need(hy.scan, "hybrid has no scan")?;
+            invoke::caught!(scan, a.context.cast(), hybrid_sink(p3 as usize), a.slot.cast())?;
         }
         _ => {
-            a.action =
-                invoke::bool_ptr(field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_TABLE_HAS_PREDS), p2.cast())?
+            let preds = invoke::need(hy.table_has_preds, "hybrid has no table preds")?;
+            a.action = u64::from(invoke::caught!(preds, p2.cast())?)
         }
     }
     Ok(true)
@@ -365,8 +417,8 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
                 let coff = fd_get(ah.cast_const().cast(), FD_SIFTAGGPARDSMHDR_COORD_OFF);
                 let sh = fd_get(ah.cast_const().cast(), FD_SIFTAGGPARDSMHDR_SEG_HANDLE);
                 debug_assert_eq!(magic, 0x5336_5041);
-                let seg = unsafe { pg_try_call(|| (dsm_find_mapping((sh) as u32)).cast::<PgNode>()) }?;
                 unsafe {
+                    let seg = pg_try_call(|| (dsm_find_mapping((sh) as u32)).cast::<PgNode>())?;
                     let coord = sift_pg_agg_exec::par::shared::ParCoord::from_raw(ah.byte_add(coff as usize).cast());
                     sift_pg_agg_exec::par::radix::attach_worker(coord, seg.cast())?;
                 }
@@ -403,8 +455,10 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
                     })
                 }?;
                 // A worker of a rerun would stop at the tuple bound of the first run and take its groups with it.
-                if unsafe { sift_pg_agg_exec::par::node_exec::workers_keep_a_tuple_bound(a.input.cast()) } {
-                    unsafe { pg_try_call(|| ReinitializeParallelWorkers(a.input.cast(), 0)) }?;
+                unsafe {
+                    if sift_pg_agg_exec::par::node_exec::workers_keep_a_tuple_bound(a.input.cast()) {
+                        pg_try_call(|| ReinitializeParallelWorkers(a.input.cast(), 0))?;
+                    }
                 }
                 b
             } else {
@@ -430,13 +484,12 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
                 *a = crate::plan::host::operations::ApStarExec::default().with_u(&[ok, key_of_tid(t)]);
             } else if a.size == 1 {
                 let mut sc = 0.0f32;
-                let ok = crate::plan::host::invoke::bool_ptr_ptr_ptr(
-                    sift_rank_next as *mut PgNode,
+                a.action = u64::from(crate::plan::host::invoke::caught!(
+                    sift_rank_next,
                     p1.cast(),
                     t.as_mut_ptr().cast(),
-                    (&raw mut sc).cast(),
-                )?;
-                a.action = ok;
+                    &raw mut sc,
+                )?);
                 a.value = key_of_tid(t);
                 a.rows = f64::from(sc);
             } else {
@@ -489,14 +542,13 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
             fd_set(shape.cast(), FD_SIFTAGGPARSHAPE_PREFIX_BYTES, pb as u64);
             fd_set(shape.cast(), FD_SIFTAGGPARSHAPE_LEADER_BYTES, lb);
             fd_set(shape.cast(), FD_SIFTAGGPARSHAPE_SHARED_BYTES, sb as u64);
-            a.action = crate::plan::host::invoke::ptr_ptr_u64(sift_agg_par_admit as *mut PgNode, shape.cast(), 0)?
-                as usize as u64;
+            a.action = crate::plan::host::invoke::caught!(sift_agg_par_admit, shape.cast(), 0)? as u64;
         }
         4 => {
             let eng = a.hybrid_fields().eng.as_ptr();
             if !p1.is_null() {
-                crate::plan::host::invoke::void_ptr(sift_agg_par_run_end as *mut PgNode, p1.cast())?;
-                crate::plan::host::invoke::void_ptr(sift_agg_par_engine_end as *mut PgNode, eng.cast())?;
+                crate::plan::host::invoke::caught!(sift_agg_par_run_end, p1.cast())?;
+                crate::plan::host::invoke::caught!(sift_agg_par_engine_end, eng.cast())?;
             }
             let esc = !p2.is_null() && fd_get(a.context.cast_const().cast(), FD_SIFTAGGPARDSMHDR_ESCALATED) != 0;
             let is_pw = u64::from(inlines::is_parallel_worker()?);

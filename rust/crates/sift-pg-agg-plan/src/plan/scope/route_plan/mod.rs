@@ -1,6 +1,4 @@
 use crate::pg::NodeOpt;
-use crate::pg::node_ptr;
-use crate::plan::host::invoke;
 use sift_abi::PgNode;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -202,7 +200,9 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut 
             let relid = sp.2 as u32;
             let is_table = (sp.2 >> 32) != 0;
             let ops = crate::plan::host::pg::store_ops(u64::from(relid), is_table)?;
-            let index = node_ptr(invoke::source_open(u64::from(relid), u64::from(is_table))?);
+            let index = sift_pg_base::pg::pg_try_call(|| {
+                crate::ile::keys_src::sift_agg_source_open(relid, is_table, 1, core::ptr::null_mut()).cast()
+            })?;
             let ps0 = exec::planstate_ps_exprcontext_fields(PgRef::from_raw(ps.cast()))?;
             let (mut combined, mut cur) = (core::ptr::null_mut::<PgNode>(), head);
             while !cur.is_null() {
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut 
                 route.kept = counts.kept;
                 route.total = counts.total;
             }
-            invoke::source_close(index, u64::from(is_table))?;
+            sift_pg_base::pg::pg_try_call(|| crate::ile::keys_src::sift_agg_source_close(index.cast(), is_table, 0))?;
             Ok(())
         })
     }

@@ -368,6 +368,8 @@ pub struct SiftGranuleSelC {
     pub derived_covered: bool,
     pub offsets: [u16; SIFT_GSEL_SPARSE_MAX],
 }
+pub type HybridTrustedFn = unsafe extern "C" fn(*mut c_void) -> bool;
+pub type HybridTrusted = Option<HybridTrustedFn>;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftHybridBatch {
@@ -379,15 +381,40 @@ pub struct CSiftHybridBatch {
     pub part_slot: u16,
     pub local_g: u32,
     pub exact_vis: bool,
-    pub vm_trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+    pub vm_trusted: HybridTrusted,
     pub vm_arg: *mut c_void,
     pub cols: *const c_void,
     pub sel: *const SiftGranuleSelC,
 }
 pub type SiftHybridSink = unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch);
 
-pub type HybridRecheck = Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
-pub type HybridTrusted = Option<unsafe extern "C" fn(*mut c_void) -> bool>;
+pub type HybridRecheckFn = unsafe extern "C" fn(*mut c_void, u64) -> bool;
+pub type HybridRecheck = Option<HybridRecheckFn>;
+pub type HybridParSbFn = unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool;
+pub type HybridVerFn = unsafe extern "C" fn(
+    *mut c_void,
+    *mut sift_abi::ffi::CItemPointerData,
+    bool,
+    *mut *mut sift_abi::handles::Varlena,
+) -> bool;
+pub type HybridIndexTextFn = unsafe extern "C" fn(*mut ()) -> *mut ();
+/// C-ABI mirror of `SiftHybridStore` (`src/agg/planning.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftHybridStore {
+    pub host: c_int,
+    pub hot_chains: bool,
+    pub exact_quals: bool,
+    pub arg: *mut c_void,
+    pub scan_quals: crate::c_callback!(*mut c_void, SiftHybridSink, *mut c_void),
+    pub scan_bridge: crate::c_callback!(
+        *mut c_void,
+        *const sift_pg_base::abi::engine::SiftTidBridge,
+        SiftHybridSink,
+        *mut c_void,
+        *mut sift_plan_ir::hybrid_state_abi_types::CSiftHybridStats
+    ),
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridOps {

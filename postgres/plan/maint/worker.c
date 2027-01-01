@@ -98,25 +98,6 @@ AP_PG_CALL(sift_ap_leading_attribute, (void *ops, uint32 relid, bool is_table, i
 	*out = ((SiftOrderOps *) ops)->lead_att(relid, is_table))
 AP_PG_CALL(sift_ap_resolve_column, (void *ops, void *expr, bool numeric, void *column, bool *out, SiftErrBuf *err),
 	*out = ((SiftAggResolver *) ops)->column(((SiftAggResolver *) ops)->ctx, expr, numeric, column))
-#define AP_V0(expr) ((expr), (uint64) 0)
-AP_PG_CALL(sift_ap_invoke_bool_ptr, (void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *)) fn_ptr)(x0))
-AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr, (void * fn_ptr, void * x0, void * x1, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *)) fn_ptr)(x0, x1))
-AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_ptr, (void * fn_ptr, void * x0, void * x1, void * x2, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, void *)) fn_ptr)(x0, x1, x2))
-AP_PG_CALL(sift_ap_invoke_bool_u32, (void * fn_ptr, uint32 x0, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32)) fn_ptr)(x0))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr, (void * fn_ptr, void * x0, void **out, SiftErrBuf *err), *out = ((void *(*) (void *)) fn_ptr)(x0))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr, (void * fn_ptr, void * x0, void * x1, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *)) fn_ptr)(x0, x1))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_ptr, (void * fn_ptr, void * x0, void * x1, void * x2, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, void *)) fn_ptr)(x0, x1, x2))
-AP_PG_CALL(sift_ap_invoke_ptr_u32_bool, (void * fn_ptr, uint32 x0, bool x1, void **out, SiftErrBuf *err), *out = ((void *(*) (uint32, bool)) fn_ptr)(x0, x1))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_ptr_ptr,
-		   (void * fn_ptr, void * x0, void * x1, void * x2, void * x3, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, void *, void *)) fn_ptr)(x0, x1, x2, x3))
-AP_PG_CALL(sift_ap_invoke_void_ptr, (void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *)) fn_ptr)(x0)))
-AP_PG_CALL(sift_ap_invoke_void_ptr_ptr, (void * fn_ptr, void * x0, void * x1, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *)) fn_ptr)(x0, x1)))
-AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr, (void * fn_ptr, void * x0, void * x1, void * x2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *)) fn_ptr)(x0, x1, x2)))
-AP_PG_CALL(sift_ap_invoke_f64_ptr, (void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err), *out=ap_f64_u64(((double (*) (void *)) fn_ptr)(x0)))
-AP_PG_CALL(sift_ap_invoke_u64_ptr, (void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (void *)) fn_ptr)(x0))
-AP_PG_CALL(sift_ap_invoke_int_u32_bool, (void * fn_ptr, uint32 x0, bool x1, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, bool)) fn_ptr)(x0, x1))
-AP_PG_CALL(sift_ap_invoke_source_open, (uint32 x0, bool x1, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(sift_agg_source_open((Oid) x0, x1 != 0, AccessShareLock, NULL)))
-AP_PG_CALL(sift_ap_invoke_source_close, (void * x0, bool x1, uint64 *out, SiftErrBuf *err), *out=AP_V0(sift_agg_source_close(x0, x1 != 0, NoLock)))
 AP_PG_CALL(
 	sift_ap_register_qual, (void *x0, void *x1, ApRegistration *out, SiftErrBuf *err), AggPlan *p = x0;
 	SiftClause *cl = palloc(sizeof(SiftClause));
@@ -129,16 +110,6 @@ AP_PG_CALL(
 		*out = (ApRegistration){0};
 	})
 AP_PG_CALL(sift_ap_scope_layout, (void * x0, void * x1, int x2, void * x3, bool *out, SiftErrBuf *err), *out=((const SiftScopeOps *) x0)->layout(x1, (int) x2, x3))
-AP_PG_CALL(sift_ap_invoke_column_resolver, (uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(sift_agg_resolve_column))
-AP_PG_CALL(sift_ap_invoke_hybrid_stats_flags, (void * x0, uint64 *out, SiftErrBuf *err), *out=(uint64) ((SiftHybridRun *) x0)->stats.empty | ((uint64) ((SiftHybridRun *) x0)->stats.point << 1))
-AP_PG_CALL(sift_ap_invoke_worker_count, (void * x0, uint64 *out, SiftErrBuf *err), *out=(uint64) (uint32) ((ParallelContext *) x0)->nworkers)
-AP_PG_CALL(sift_ap_invoke_u32_ptr, (void * fn_ptr, void * x0, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (void *)) fn_ptr)(x0))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_u32, (void * fn_ptr, void * x0, void * x1, uint32 x2, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, uint32)) fn_ptr)(x0, x1, x2))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_int_int_ptr,
-		   (void *fn_ptr, void *x0, void *x1, int x2, int x3, void *x4, void **out, SiftErrBuf *err), *out = ((void *(*)(void *, void *, int, int, void *) ) fn_ptr)(x0, x1, x2, x3, x4))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_int_int, (void * fn_ptr, void * x0, void * x1, int x2, int x3, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, int, int)) fn_ptr)(x0, x1, x2, x3))
-AP_PG_CALL(sift_ap_invoke_index_attributes, (void * x0, uint64 *out, SiftErrBuf *err), *out=(uint64) ((Relation) x0)->rd_index->indnatts)
-AP_PG_CALL(sift_ap_invoke_hybrid_stats, (void * x0, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(&((SiftHybridRun *) x0)->stats))
 #define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[69])
 #define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[59])
 #define sift_rs_maint_rel_vac_wait_body ((void (*)(Oid relid)) sift_vtbl_runtime_host_pg[65])

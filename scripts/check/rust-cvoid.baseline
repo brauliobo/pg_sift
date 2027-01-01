@@ -3,7 +3,7 @@ TOTAL	10063
 sift-ffi	8
 sift-mariadb	2
 sift-pg-agg-abi	25
-sift-pg-agg-exec	1429
+sift-pg-agg-exec	1430
 sift-pg-agg-plan	755
 sift-pg-agg-plan-cold	9
 sift-pg-base	162
