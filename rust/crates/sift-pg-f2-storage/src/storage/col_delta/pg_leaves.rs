@@ -134,6 +134,8 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                         true
                     }
                 };
+            } else {
+                loaded = sift_pg_table::leaf::cd_exec::cdi_load_pruned_try(rel, e, ver, None, chain)?;
             }
             Ok::<_, SiftError>(false)
         })??;

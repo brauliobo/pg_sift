@@ -9,7 +9,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 6
+plan 9
 node_init vsrc 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -78,14 +78,19 @@ check "DV masks loaded at most once per hit part in remap scan (dv_reads=$remap_
 	test "$remap_dv_reads" -ge 1 -a "$remap_dv_reads" -le 2
 
 parity_check() {
-	local idx_out heap_out
-	idx_out=$(sql vsrc "SET enable_seqscan = off; SET sift.enable_scan = on; SET sift.enable_agg = off;" \
-		"SELECT id, v, length(payload) FROM items WHERE id >= 1 ORDER BY id") || return 1
-	heap_out=$(sql vsrc "SET sift.enable_scan = off; SET sift.enable_agg = off; SET enable_indexscan = off; SET enable_bitmapscan = off;" \
-		"SELECT id, v, length(payload) FROM items WHERE id >= 1 ORDER BY id") || return 1
+	local idx_out heap_out query="SELECT id, count(*), sum(v) FROM items GROUP BY id ORDER BY id"
+	idx_out=$(sql vsrc "SET sift.agg_force = on" "$query") || return 1
+	heap_out=$(sql vsrc "SET sift.enable_scan = off; SET sift.enable_agg = off" "$query") || return 1
 	[[ $idx_out == "$heap_out" ]]
 }
 
-check "EXCEPT ALL parity between sift_col index and heap" parity_check
+check "the column aggregate agrees with the heap" parity_check
 check "sift.check is clean" test "$(sql vsrc "SELECT count(*) FROM sift.check('items_col'::regclass, true)")" -eq 0
+compacted=$(sql vsrc "WITH gens AS (SELECT array_agg(part_gen ORDER BY part_gen) AS ids FROM sift._test_f2_parts('items_col', 1, NULL))
+	SELECT done FROM gens, sift._test_f2_compact('items_col', 1, NULL, gens.ids)")
+check "compact the remapped parts" test "$compacted" = t
+sql vsrc "UPDATE items SET v = v + 2 WHERE id BETWEEN 130 AND 155" \
+	"DELETE FROM items WHERE id IN (130, 150, 160)" "VACUUM items" >/dev/null || bail "vacuum after compaction failed"
+check "remapped survivors and deletes agree with the heap after compaction and VACUUM" parity_check
+check "the compacted index verifies" test "$(sql vsrc "SELECT count(*) FROM sift.check('items_col', true)")" -eq 0
 finish
