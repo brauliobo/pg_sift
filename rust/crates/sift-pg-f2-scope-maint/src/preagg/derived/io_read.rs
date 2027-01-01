@@ -1,39 +1,35 @@
 use crate::c::CAbiHost;
-use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::opt_slice_mut;
 use crate::preagg::derived::abi::{DerivedBranchEntry, DirShape, SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::io::{CPageHost, CRecReader, SiftDerivedIoHostC};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
+use crate::preagg::derived::pages::DirPages;
+use core::ffi::c_int;
+use core::ptr::{self, NonNull};
+use sift_abi::handles::SiftBlockSort;
 use sift_f2_derived::host_io::dir_read::{DecodedDirRoot, DerivedRecSink, read_cursor_node_io, read_dir_io};
 use sift_f2_derived::host_io::ledger_queries::{
-    RetireDiffSink, granule_record_pos_io, ledgers_payloads_identical_io, ledgers_same_records_io, lower_bound_io,
-    records_unsettled_carry_ok, retirement_diff_io,
+    RetireDiffSink, ledgers_payloads_identical_io, ledgers_same_records_io, records_unsettled_carry_ok,
+    retirement_diff_io,
 };
 use sift_host::SiftError;
-struct CRecSink {
-    ctx: *mut c_void,
-    records_ptr: *mut SiftDerivedRecord,
+use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_core::sys::runtime::spool::RecordSpool;
+struct CRecSink<'a> {
+    spool: Option<RecordSpool<SiftDerivedRecord>>,
+    records: &'a mut [SiftDerivedRecord],
     pos: usize,
 }
-impl DerivedRecSink for CRecSink {
-    fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError> {
-        unsafe {
-            if !self.ctx.is_null() {
-                sift_pg_base::pg::pg_try_call(|| {
-                    sift_pg_core::sys::runtime::spool::sift_spool_write(
-                        self.ctx.cast(),
-                        raw.as_ptr().cast(),
-                        size_of::<SiftDerivedRecord>(),
-                    );
-                })?;
-            } else if !self.records_ptr.is_null() {
-                sift_pg_base::guard::copy_opt(raw.as_ptr(), self.records_ptr.add(self.pos).cast::<u8>(), 384);
-                self.pos += 1;
-            }
-            Ok(())
+impl DerivedRecSink for CRecSink<'_> {
+    fn put_record(&mut self, rec: &sift_f2_derived::record::DerivedRecord) -> Result<(), SiftError> {
+        let record = SiftDerivedRecord::from(*rec);
+        if let Some(spool) = self.spool {
+            return spool.push(&record);
         }
+        if let Some(slot) = self.records.get_mut(self.pos) {
+            *slot = record;
+            self.pos += 1;
+        }
+        Ok(())
     }
 }
 fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
@@ -60,18 +56,8 @@ fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
     led.resume = f.resume;
     led.certified_lookup = f.certified_lookup;
 }
-fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
-    let cap = if min_one { src.len().max(1) } else { src.len() };
-    unsafe {
-        let p = host_alloc_array::<T>(cap, false);
-        if !src.is_empty() {
-            opt_slice_mut(p, src.len()).copy_from_slice(src);
-        }
-        p
-    }
-}
 pub(crate) unsafe fn sift_rs_derived_dir_read_io(
-    host: &SiftDerivedIoHostC,
+    pages: &mut DirPages<'_>,
     root_blk: u32,
     root_gen: u64,
     nrecords: u32,
@@ -81,16 +67,17 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     expect_v4: bool,
     header_only: bool,
     first_out: *mut SiftDerivedRecord,
-    sink_ctx: *mut c_void,
-    ledger: *mut SiftDerivedLedger,
+    ledger: &mut SiftDerivedLedger,
     pages_read_out: &mut u64,
     epoch_pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, rec_ptr) = (CPageHost(*host), (*ledger).records);
-        let mut sink = CRecSink { ctx: sink_ctx, records_ptr: rec_ptr, pos: 0 };
+        let cx = McxtRef::from_raw(ptr::null_mut());
+        let spool = ledger.input;
+        let in_memory = if header_only || spool.is_some() { 0 } else { nrecords as usize };
+        let mut sink = CRecSink { spool, records: cx.alloc_zeroed_slice(in_memory)?, pos: 0 };
         let res = read_dir_io(
-            &mut h,
+            pages,
             &CAbiHost,
             &mut sink,
             root_blk,
@@ -104,30 +91,24 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
             !first_out.is_null(),
         )?;
 
-        let led = &mut *ledger;
-        apply_decoded_root(led, &res.root);
-        if !res.epochs.is_empty() {
-            led.epochs = alloc_copy_slice(&res.epochs, false);
-        }
-        if let Some(ref raw0) = res.first_record
+        apply_decoded_root(ledger, &res.root);
+        ledger.epochs = CountedArray::copy_in(cx, &res.epochs)?;
+        if let Some(ref r0) = res.first_record
             && !first_out.is_null()
         {
-            sift_pg_base::guard::copy_opt(raw0.as_ptr(), first_out.cast::<u8>(), 384);
+            first_out.write((*r0).into());
         }
         if !header_only {
-            led.blocks = alloc_copy_slice(&res.blocks, true);
-            led.nblocks = res.blocks.len() as i32;
-            led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
-            led.nleaves = res.leaf_ends.len() as i32;
-            if !res.epoch_leaf_ends.is_empty() {
-                led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
-                led.epoch_nleaves = res.epoch_leaf_ends.len() as i32;
-            }
-            led.epochs_rev = res.epochs_rev;
-            led.n = res.nrecords as i32;
-            led.gens = res.gens;
-            led.has_batch_cd = res.has_batch_cd;
-            led.gens_valid = true;
+            ledger.records =
+                sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&sink.records[..sink.pos])?.into_raw();
+            ledger.blocks = CountedArray::copy_in(cx, &res.blocks)?;
+            ledger.leaf_ends = CountedArray::copy_in(cx, &res.leaf_ends)?;
+            ledger.epoch_leaf_ends = CountedArray::copy_in(cx, &res.epoch_leaf_ends)?;
+            ledger.epochs_rev = res.epochs_rev;
+            ledger.n = res.nrecords as i32;
+            ledger.gens.set(res.gens);
+            ledger.has_batch_cd = res.has_batch_cd;
+            ledger.gens_valid.set(true);
         }
         *pages_read_out = res.pages_read;
         *epoch_pages_read_out = res.epoch_pages_read;
@@ -150,11 +131,11 @@ pub struct SiftCursorNodeOutC {
     pub epoch_pages_read: u64,
 }
 pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
-    host: &SiftDerivedIoHostC,
+    pages: &mut DirPages<'_>,
     blk: u32,
     root_gen: u64,
     shape: *mut DirShape,
-    ledger: *mut SiftDerivedLedger,
+    ledger: &mut SiftDerivedLedger,
     packed: bool,
     slices: bool,
     level: c_int,
@@ -167,9 +148,9 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
     node_out: &mut SiftCursorNodeOutC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, sh, lm) = (CPageHost(*host), *shape, (*ledger).header.link_mode);
+        let (sh, lm) = (*shape, ledger.header.link_mode);
         let res = read_cursor_node_io(
-            &mut h,
+            pages,
             &CAbiHost,
             blk,
             root_gen,
@@ -190,7 +171,7 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
         )?;
 
         if let Some(ref dr) = res.root {
-            apply_decoded_root(&mut *ledger, dr);
+            apply_decoded_root(ledger, dr);
             let s = &mut *shape;
             s.keyed = dr.keyed;
             s.v3 = dr.v3;
@@ -213,8 +194,8 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
             }
         } else {
             if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
-                for (i, r) in res.leaf_records.iter().enumerate() {
-                    sift_pg_base::guard::copy_opt(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
+                for (i, &record) in res.leaf_records.iter().enumerate() {
+                    leaf_out.add(i).write(record.into());
                 }
             }
             res.leaf_records.len() as i32
@@ -235,61 +216,26 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_derived_lower_io(
-    ledger: *mut SiftDerivedLedger,
-    target_gen: u64,
-) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        let (n, hv, hp, hg) = {
-            let l = &*ledger;
-            (l.n.max(0) as usize, l.hint_valid, l.hint_pos.max(0) as usize, l.hint_gen)
-        };
-        let mut r = CRecReader(ledger);
-        let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
-
-        let l = &mut *ledger;
-        if n > 0 {
-            l.hint_pos = pos as i32;
-            l.hint_gen = target_gen;
-            l.hint_valid = true;
-        }
-        Ok(pos as i32)
+/// Whether two ledgers of as many records have the same ones, or at least the same payloads.
+pub(crate) fn ledgers_equal(
+    mut a: &SiftDerivedLedger,
+    mut b: &SiftDerivedLedger,
+    payloads_only: bool,
+) -> Result<bool, SiftError> {
+    let n = a.len();
+    if payloads_only {
+        ledgers_payloads_identical_io(&mut a, &mut b, n)
+    } else {
+        ledgers_same_records_io(&mut a, &mut b, n)
     }
 }
-pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
-    ledger: *const SiftDerivedLedger,
-    src_gen: u64,
-    granule: u32,
-) -> Result<c_int, sift_host::SiftError> {
-    let n = unsafe { (*ledger).n.max(0) as usize };
-    let mut r = CRecReader(ledger.cast_mut());
-    let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
-    Ok(pos as i32)
-}
-pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
-    a: *const SiftDerivedLedger,
-    b: *const SiftDerivedLedger,
-    payloads_only: bool,
-    same_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let n = unsafe { (*a).n.max(0) as usize };
-    let mut ra = CRecReader(a.cast_mut());
-    let mut rb = CRecReader(b.cast_mut());
-    let same = if payloads_only {
-        ledgers_payloads_identical_io(&mut ra, &mut rb, n)?
-    } else {
-        ledgers_same_records_io(&mut ra, &mut rb, n)?
-    };
-    *same_out = same;
-    Ok(())
-}
-struct CRetireSink(*mut c_void);
+struct CRetireSink(NonNull<SiftBlockSort>);
 impl RetireDiffSink for CRetireSink {
     fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::preagg::common::sift_bsort_put_raw(
-                    self.0.cast(),
+                    self.0.as_ptr(),
                     derived_gen,
                     ptr::from_ref(&derived_gen).cast::<u8>(),
                     8,
@@ -300,36 +246,28 @@ impl RetireDiffSink for CRetireSink {
     fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312]) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::common::sift_bsort_put_raw(self.0.cast(), derived_gen, part_raw.as_ptr(), 312);
+                crate::f2::preagg::common::sift_bsort_put_raw(self.0.as_ptr(), derived_gen, part_raw.as_ptr(), 312);
             })
         }
     }
 }
-pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
-    ledger: *const SiftDerivedLedger,
-    previous: *const SiftDerivedLedger,
-    sink_ctx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let (cur_n, prev_n, lm) = unsafe {
-        let ledger = &*ledger;
-        (ledger.n.max(0) as usize, (*previous).n.max(0) as usize, ledger.header.link_mode)
-    };
-    let mut cur_r = CRecReader(ledger.cast_mut());
-    let mut prev_r = CRecReader(previous.cast_mut());
-    let mut sink = CRetireSink(sink_ctx);
-    retirement_diff_io(&mut cur_r, cur_n, &mut prev_r, prev_n, lm, &mut sink)
+/// # Safety
+/// `sort` is live and takes records.
+pub(crate) unsafe fn retirement_diff(
+    mut ledger: &SiftDerivedLedger,
+    mut previous: &SiftDerivedLedger,
+    sort: NonNull<SiftBlockSort>,
+) -> Result<(), SiftError> {
+    let (now, before) = (ledger.len(), previous.len());
+    let link_mode = ledger.header.link_mode;
+    retirement_diff_io(&mut ledger, now, &mut previous, before, link_mode, &mut CRetireSink(sort))
 }
 /// Whether every summary of a source allows its deletes to settle later.
-///
-/// # Safety
-/// `previous` is a live ledger nobody else reads during the call.
-pub(crate) unsafe fn unsettled_carry_ok(
-    previous: *const SiftDerivedLedger,
-    start_pos: c_int,
+pub(crate) fn unsettled_carry_ok(
+    mut previous: &SiftDerivedLedger,
     src_gen: u64,
     by_granule: bool,
 ) -> Result<bool, SiftError> {
-    let n = unsafe { (*previous).n.max(0) as usize };
-    let mut r = CRecReader(previous.cast_mut());
-    records_unsettled_carry_ok(&mut r, n, start_pos.max(0) as usize, src_gen, by_granule)
+    let (first, count) = (previous.lower(src_gen)?, previous.len());
+    records_unsettled_carry_ok(&mut previous, count, first, src_gen, by_granule)
 }

@@ -24,7 +24,6 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge, sift_pg_key_members_run, sift_pg_par_bg_env,
     sift_pg_par_maint_ok, sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind,
     sift_pg_spool_write_row, sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
-    sift_pg_xs_explain_info, sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
 };
 use crate::shared::CSecInput;
 use core::ffi::c_char;

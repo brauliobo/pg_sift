@@ -15,40 +15,34 @@ unsafe fn sift_derived_cache_probe(
     }
 }
 use crate::f2::consts::{SEC_DERIVED_LIST, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
-use crate::f2::preagg::common::{MemoryContextDelete, SIFT_DERIVED_LIST_BYPASS_ONLY};
+use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::lookup::cache::sift_derived_cache_entity;
 use crate::f2::preagg::lookup::deps::{
-    SiftDerivedListPart, SiftDerivedListRefSpan, SiftLookupDepsHdr, SiftLookupDepsSlot, align8,
-    sift_lookup_deps_has_map, sift_lookup_deps_pruned, sift_lookup_spec_sig, sift_map_key_hash,
+    GranuleReads, SiftDerivedListPart, SiftLookupDirtyView, align8, sift_lookup_spec_sig, sift_map_key_hash,
 };
-use crate::f2::preagg::lookup::deps_sec::{sift_deps_sec_validate_header, sift_deps_sec_validate_spec};
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
 };
 use crate::guard::opt_slice;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{
-    host_alloc_bytes, sift_deps_pool_parse, sift_deps_ref_iter_init, sift_deps_ref_iter_next, sift_lookup_raw_open,
-    sift_part_section, sift_rs_derived_list_validate_hdr, sift_rs_preagg_part_open_embedded,
+    host_alloc_bytes, open_embedded, sift_lookup_raw_open, sift_part_section, sift_rs_derived_list_validate_hdr,
 };
 use crate::host::{sift_part_read_section_bytes, sift_part_section_length, sift_part_view_section};
 use crate::shared::{
-    CDerivedListBuildView, CDerivedListHdr, CLookupRawCubePart, CSecDirEntry, CSiftPart, SiftDepsRefIter,
-    SiftDepsRefRec, copy_hdr_and_dicts,
+    CDerivedListBuildView, CDerivedListHdr, CLookupRawCubePart, CSecDirEntry, CSiftPart, copy_hdr_and_dicts,
 };
 pub(crate) use crate::shared::{CDerivedLookupEntry, CDerivedLookupKey, DerivedStrHdr};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_f2_derived::lookup::{
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS,
-    make_lookup_spec,
-};
-use sift_f2_part::lookup::cache::{collect_ref_prefetch_fks, derived_hdr_matches_view};
-use sift_f2_part::lookup::decl::{DerivedPrefixErr, decode_derived_list_prefix, validate_legacy_dependencies};
+use sift_f2_part::lookup::cache::derived_hdr_matches_view;
+use sift_f2_part::lookup::decl::{DerivedPrefixErr, decode_derived_list_prefix};
 use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
-use sift_pg_f2_storage::host::SiftPartDictC;
+use sift_f2_part::lookup::list_deps::ListDeps;
+use sift_f2_wire::lookup_deps::DepRefs;
+use sift_pg_f2_storage::host::{SiftPartDictC, check_deps_section, counted_refs, open_deps_section};
 #[inline]
 fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
     unsafe {
@@ -76,17 +70,14 @@ fn span_ok(off: u32, len: u32, limit: u64) -> bool {
     let uo = u64::from(off);
     uo >= (size_of::<CDerivedListHdr>() as u64) && uo <= limit && u64::from(len) <= limit - uo
 }
-fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
+unsafe fn list_corrupt(list: &SiftDerivedListPart, message: &CStr, detail: Option<&CStr>) -> ! {
     unsafe {
-        let dlp = &*dlp;
-        let part = dlp.part;
-        sift_host_lookup_seg_corrupt(
-            dlp.source.cast(),
-            (*part).hdr().part_gen,
-            c"A derived list granule reference is truncated.".as_ptr(),
-            ptr::null(),
-        )
+        let detail = detail.map_or(ptr::null(), CStr::as_ptr);
+        sift_host_lookup_seg_corrupt(list.source, (*list.part).hdr().part_gen, message.as_ptr(), detail)
     }
+}
+unsafe fn refs_corrupt(list: &SiftDerivedListPart) -> ! {
+    unsafe { list_corrupt(list, c"A derived list granule reference is truncated.", None) }
 }
 unsafe fn read_dl_hdr_checked(
     rel: *mut sift_abi::HostRel,
@@ -120,21 +111,21 @@ unsafe fn read_dl_hdr_checked(
         (hdr, len)
     }
 }
-unsafe fn alloc_dlp_in_cx(
+/// Puts a list in a memory context of its own and makes that the current one.
+unsafe fn new_list(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
-    cx_name: *const c_char,
+    hdr: CDerivedListHdr,
+    cx_name: &CStr,
 ) -> (*mut SiftDerivedListPart, sift_pg_base::pg::PgMcxtGuard) {
     unsafe {
-        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name);
+        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name.as_ptr());
         let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let dlp = host_alloc_array::<SiftDerivedListPart>(1, true);
-        let dlp_ref = &mut *dlp;
-        dlp_ref.cx = cx.cast();
-        dlp_ref.source = rel.cast();
-        dlp_ref.part = part;
-        dlp_ref.has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
-        (dlp, mcxt)
+        let mut list = SiftDerivedListPart::new(cx.cast(), rel, part, hdr);
+        list.has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
+        let place = host_alloc_array::<SiftDerivedListPart>(1, false);
+        place.write(list);
+        (place, mcxt)
     }
 }
 unsafe fn decode_prefix(
@@ -180,97 +171,33 @@ pub unsafe fn sift_rs_derived_list_decode_api(
 ) -> *const c_char {
     unsafe { decode_prefix(section, len, len, ncols, h, dict) }
 }
-unsafe fn read_dependencies(dlp: *mut SiftDerivedListPart, data: *const u8, off: u64, ng: u32) -> bool {
+/// Where the dependencies start in a list section: after its last dictionary.
+fn list_deps_start(hdr: &CDerivedListHdr) -> u64 {
+    let last = usize::from(hdr.n_out) - 1;
+    align8(u64::from(hdr.dict_off[last]) + u64::from(hdr.dict_len[last]))
+}
+/// Reads what the list section itself says. `tail` is the end of its prefix, and lives as long as the list.
+unsafe fn read_list_deps(list: &SiftDerivedListPart, tail: &'static [u8]) {
     unsafe {
-        let dlp = &mut *dlp;
-        let dh = &*(&raw const dlp.hdr).cast::<CDerivedListHdr>();
-        let bytes = opt_slice(data, dh.preagg_off as usize);
-        let Some(res) = validate_legacy_dependencies(bytes, dh.flags, dh.preagg_off, off, ng) else {
-            return false;
+        let Some(deps) = ListDeps::parse(tail, list.hdr.flags, (*list.part).hdr().ngranules) else {
+            list_corrupt(list, c"The derived list has invalid granule dependencies.", None)
         };
-        if res.has_dependent {
-            dlp.dependent = data.add(res.dependent_off);
-        }
-        if res.has_refs {
-            dlp.refs = data.add(res.refs_off).cast::<SiftDerivedListRefSpan>();
-            dlp.ref_data = data.add(res.ref_data_off);
-        }
-        true
+        list.set_list_deps(deps);
     }
 }
-unsafe fn load_deps_v2(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    dlp: *mut SiftDerivedListPart,
-    full_validate: bool,
-) {
+unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
     unsafe {
-        let part_ref = &*part;
-        let dlp = &mut *dlp;
-        let deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
-        if deps_sec.is_null() {
+        let sec = sift_part_section(list.part, SEC_LOOKUP_DEPS);
+        if sec.is_null() {
+            list.set_section(None);
             return;
         }
-        let dlen = sift_part_section_length(rel, part, deps_sec);
-        let ddata = sift_part_view_section(rel, part, deps_sec);
-        let dh = &*(&raw const dlp.hdr).cast::<CDerivedListHdr>();
-        let spec64 = make_lookup_spec(dh.lk_attr_attnum, dh.lk_key_attnum[0], dh.lk_key_attnum[1]);
-        let ng = part_ref.hdr().ngranules;
-        let derr = if full_validate {
-            sift_deps_sec_validate_spec(ddata, dlen, ng, spec64)
-        } else {
-            sift_deps_sec_validate_header(ddata, dlen, ng, spec64)
-        };
-        if !derr.is_null() {
-            sift_host_lookup_seg_corrupt(
-                rel,
-                part_ref.hdr().part_gen,
-                c"The lookup dependencies section is damaged: %s.".as_ptr(),
-                derr,
-            );
-        }
-        let v2_hdr = ddata.cast::<SiftLookupDepsHdr>();
-        let v2_hdr_ref = &*v2_hdr;
-        dlp.deps_v2_hdr = v2_hdr;
-        dlp.deps_v2_slots = if v2_hdr_ref.directory_off != 0 {
-            ddata.byte_add(v2_hdr_ref.directory_off as usize).cast::<SiftLookupDepsSlot>()
-        } else {
-            ptr::null()
-        };
-        dlp.deps_v2_data = ddata.cast::<u8>();
-        dlp.deps_v2_len = dlen;
-        if (v2_hdr_ref.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 {
-            let dir_end =
-                u64::from(v2_hdr_ref.directory_off) + u64::from(ng) * (size_of::<SiftLookupDepsSlot>() as u64);
-            let perr = sift_deps_pool_parse(
-                ddata,
-                dir_end,
-                v2_hdr_ref.data_bytes,
-                false,
-                ptr::null_mut(),
-                &raw mut dlp.deps_pool_nstrings,
-                &raw mut dlp.deps_pool_offs,
-                &raw mut dlp.deps_pool_bytes,
-            );
-            if !perr.is_null() {
-                sift_host_lookup_seg_corrupt(
-                    rel,
-                    part_ref.hdr().part_gen,
-                    c"The lookup dependencies section is damaged: %s.".as_ptr(),
-                    perr,
-                );
-            }
-        }
-        if (v2_hdr_ref.flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 {
-            let rdep_off = align8(
-                u64::from(v2_hdr_ref.directory_off)
-                    + u64::from(ng) * (size_of::<SiftLookupDepsSlot>() as u64)
-                    + v2_hdr_ref.data_bytes,
-            );
-            if rdep_off < dlen {
-                dlp.rdep_data = ddata.cast::<c_char>().add(rdep_off as usize);
-                dlp.rdep_len = dlen - rdep_off;
-            }
+        let len = sift_part_section_length(list.source, list.part, sec);
+        let bytes = opt_slice(sift_part_view_section(list.source, list.part, sec).cast::<u8>(), len as usize);
+        let open = if check_all { check_deps_section } else { open_deps_section };
+        match open(bytes, (*list.part).hdr().ngranules, list.lookup_spec()) {
+            Ok(section) => list.set_section(Some(section)),
+            Err(damage) => list_corrupt(list, c"The lookup dependencies section is damaged: %s.", Some(damage)),
         }
     }
 }
@@ -286,7 +213,7 @@ unsafe fn derived_list_open_impl(
             return ptr::null_mut();
         }
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, false);
-        let (dlp, old) = alloc_dlp_in_cx(rel, part, c"sift derived list".as_ptr());
+        let (dlp, old) = new_list(rel, part, hdr, c"sift derived list");
         let data = host_alloc_bytes(hdr.preagg_off as usize, false);
         sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), data, size_of::<CDerivedListHdr>());
         let rem = u64::from(hdr.preagg_off) - (size_of::<CDerivedListHdr>() as u64);
@@ -304,7 +231,7 @@ unsafe fn derived_list_open_impl(
             u64::from(hdr.preagg_off),
             len,
             i32::from(part_ref.hdr().ncols),
-            (&raw mut dlp_ref.hdr).cast::<CDerivedListHdr>(),
+            &raw mut dlp_ref.hdr,
             dlp_ref.dict.as_mut_ptr(),
         );
         if !error.is_null() {
@@ -315,7 +242,7 @@ unsafe fn derived_list_open_impl(
                 error,
             );
         }
-        let dh = &*(&raw const dlp_ref.hdr).cast::<CDerivedListHdr>();
+        let dh = &dlp_ref.hdr;
         if dh.where_str_len != 0 {
             let wlen = dh.where_str_len as usize;
             let wbuf = host_alloc_bytes(wlen + 1, false);
@@ -323,30 +250,21 @@ unsafe fn derived_list_open_impl(
             wbuf.add(wlen).write(0);
             dlp_ref.where_str = wbuf.cast();
         }
-        let last = (dh.n_out as usize) - 1;
-        let dep_off = align8(u64::from(dh.dict_off[last]) + u64::from(dh.dict_len[last]));
-        if !read_dependencies(dlp, data, dep_off, part_ref.hdr().ngranules) {
-            sift_host_lookup_seg_corrupt(
-                rel,
-                part_ref.hdr().part_gen,
-                c"The derived list has invalid granule dependencies.".as_ptr(),
-                ptr::null(),
-            );
+        let list = &*dlp;
+        let dh = &list.hdr;
+        let prefix: &'static [u8] = opt_slice(data, dh.preagg_off as usize);
+        let Some(tail) = prefix.get(list_deps_start(dh) as usize..) else {
+            list_corrupt(list, c"The derived list has invalid granule dependencies.", None)
+        };
+        read_list_deps(list, tail);
+        if load_deps || sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
+            read_deps_section(list, true);
         }
-        if load_deps {
-            load_deps_v2(rel, part, dlp, true);
-            (*dlp).deps_loaded = true;
-        } else if sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
-            (*dlp).deps_loaded = true;
-        }
-        let mut pa_out = ptr::null_mut();
         let pa_off = u64::from(dh.preagg_off);
         let pa_len = u64::from(dh.preagg_len);
         let n_out = c_int::from(dh.n_out);
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_preagg_part_open_embedded(&*rel, part, SEC_DERIVED_LIST, pa_off, pa_len, n_out, &mut pa_out)
-        });
-        (*dlp).preagg = pa_out.cast();
+        (*dlp).preagg =
+            crate::pg_result_val(rel, || open_embedded(&*rel, part, SEC_DERIVED_LIST, pa_off, pa_len, n_out)).cast();
         drop(old);
         dlp
     }
@@ -388,12 +306,7 @@ pub unsafe fn sift_derived_list_open_plan(
                 msg,
             );
         }
-        let (dlp, old) = alloc_dlp_in_cx(rel, part, c"sift derived list plan".as_ptr());
-        sift_pg_base::guard::copy_opt(
-            (&raw const hdr).cast::<u8>(),
-            (&raw mut (*dlp).hdr).cast::<u8>(),
-            size_of::<CDerivedListHdr>(),
-        );
+        let (dlp, old) = new_list(rel, part, hdr, c"sift derived list plan");
         if hdr.where_str_len != 0 {
             if !span_ok(hdr.where_str_off, hdr.where_str_len, u64::from(hdr.preagg_off)) {
                 sift_host_lookup_seg_corrupt(
@@ -431,89 +344,51 @@ pub unsafe fn sift_derived_list_open_plan(
 pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_LOAD_DEPS);
     unsafe {
-        let Some(list) = dlp.as_mut() else { return };
-        if list.deps_loaded {
+        if let Some(list) = dlp.as_ref() {
+            load_deps(list);
+        }
+    }
+}
+unsafe fn load_deps(list: &SiftDerivedListPart) {
+    unsafe {
+        if list.deps_loaded() {
             return;
         }
-        list.deps_loaded = true;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(list.cx.cast());
-        let part = list.part;
-        let source = list.source.cast();
-        if !sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
-            load_deps_v2(source, part, dlp, false);
-        } else {
-            let part = &*part;
-            let sec = sift_part_section(part, SEC_DERIVED_LIST);
-            let dh = &*(&raw const list.hdr).cast::<CDerivedListHdr>();
-            let last = (dh.n_out as usize) - 1;
-            let off = align8(u64::from(dh.dict_off[last]) + u64::from(dh.dict_len[last]));
-            let data = host_alloc_bytes(dh.preagg_off as usize, false);
-            if off > u64::from(dh.preagg_off) {
-                sift_host_lookup_seg_corrupt(
-                    source,
-                    part.hdr().part_gen,
-                    c"The derived list has invalid granule dependencies.".as_ptr(),
-                    ptr::null(),
-                );
+        if sift_part_section(list.part, SEC_LOOKUP_DEPS).is_null() {
+            let (start, end) = (list_deps_start(&list.hdr), u64::from(list.hdr.preagg_off));
+            let Some(len) = end.checked_sub(start) else {
+                list_corrupt(list, c"The derived list has invalid granule dependencies.", None)
+            };
+            let tail = host_alloc_bytes(len as usize, false);
+            if len != 0 {
+                let sec = sift_part_section(list.part, SEC_DERIVED_LIST);
+                sift_part_read_section_bytes(list.source, list.part, sec, start, len, tail.cast());
             }
-            if off < u64::from(dh.preagg_off) {
-                sift_part_read_section_bytes(
-                    source,
-                    part,
-                    sec,
-                    off,
-                    u64::from(dh.preagg_off) - off,
-                    data.add(off as usize).cast(),
-                );
-            }
-            if !read_dependencies(dlp, data, off, part.hdr().ngranules) {
-                sift_host_lookup_seg_corrupt(
-                    source,
-                    part.hdr().part_gen,
-                    c"The derived list has invalid granule dependencies.".as_ptr(),
-                    ptr::null(),
-                );
-            }
+            read_list_deps(list, opt_slice(tail, len as usize));
         }
-        drop(_mcxt);
+        read_deps_section(list, false);
     }
 }
 pub unsafe fn sift_derived_list_raw_cube(dlp: *const SiftDerivedListPart) -> *mut CLookupRawCubePart {
-    if dlp.is_null() {
-        return ptr::null_mut();
-    }
-    let mdlp = dlp.cast_mut();
     unsafe {
-        let mdlp = &mut *mdlp;
-        if !mdlp.has_raw_cube {
-            return ptr::null_mut();
-        }
-        if !mdlp.raw_cube_loaded {
-            mdlp.raw_cube =
-                sift_lookup_raw_open(&*mdlp.source.cast::<sift_abi::HostRel>(), mdlp.part, mdlp.cx.cast()).cast();
-            mdlp.raw_cube_loaded = true;
-        }
-        mdlp.raw_cube.cast()
+        let Some(list) = dlp.as_ref().filter(|list| list.has_raw_cube) else { return ptr::null_mut() };
+        *list.raw_cube.get_or_init(|| {
+            sift_lookup_raw_open(
+                &*list.source,
+                list.part,
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(list.cx.cast()),
+            )
+            .cast()
+        })
     }
 }
 pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
     unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
-pub unsafe fn sift_derived_list_granule_dependent(dlp: *const SiftDerivedListPart, g: u32) -> bool {
-    unsafe {
-        if !dlp.is_null() && !(*dlp).deps_loaded {
-            sift_derived_list_load_deps(dlp.cast_mut());
-        }
-        let dlp_ref = &*dlp;
-        if !dlp_ref.deps_v2_hdr.is_null() && ((*dlp_ref.deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
-            return false;
-        }
-        if !dlp_ref.deps_v2_slots.is_null() {
-            return ((*dlp_ref.deps_v2_slots.add(g as usize)).flags & SIFT_LDEP_SLOT_BYPASS) == 0;
-        }
-        (dlp_ref.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0
-            && (dlp_ref.dependent.is_null() || ((*dlp_ref.dependent.add((g / 8) as usize) >> (g % 8)) & 1) != 0)
-    }
+pub unsafe fn sift_derived_list_granule_dependent(list: &SiftDerivedListPart, g: u32) -> bool {
+    unsafe { load_deps(list) };
+    list.is_dependent(g)
 }
 pub unsafe extern "C" fn sift_derived_list_matches_view(
     part: *const SiftDerivedListPart,
@@ -532,171 +407,123 @@ pub unsafe extern "C" fn sift_derived_list_matches_view(
         derived_hdr_matches_view(ha, hb, wa, wb)
     }
 }
+/// The entities of `refs` that a lookup row may have changed. None when a reference is damaged.
+fn listed_entities(refs: DepRefs<'_>, only_changed: Option<&SiftLookupDirtyView>, ids: &[i64]) -> Option<Vec<i64>> {
+    let mut entities = Vec::new();
+    for row in refs {
+        let row = row.ok()?;
+        let kept = only_changed.is_none_or(|changed| {
+            changed.entity_unkeyed_add && row.outs[0].is_none() || ids.binary_search(&row.fk).is_ok()
+        });
+        if kept {
+            entities.push(row.fk);
+        }
+    }
+    Some(entities)
+}
+/// Looks up the entities of `refs` in one go, when the cache can do that by an index.
+unsafe fn prefetch_entities(
+    list: &SiftDerivedListPart,
+    cache: *mut sift_abi::HostLookupCache,
+    refs: DepRefs<'_>,
+    only_changed: Option<&SiftLookupDirtyView>,
+) {
+    unsafe {
+        if !sift_host_lookup_cache_has_entity_idx(cache.cast()) {
+            return;
+        }
+        let ids =
+            only_changed.map_or(&[][..], |changed| opt_slice(changed.entity_ids.keys, changed.entity_ids.n as usize));
+        let Some(entities) = listed_entities(refs, only_changed, ids) else { refs_corrupt(list) };
+        if entities.is_empty() {
+            return;
+        }
+        let fks = host_alloc_array::<i64>(entities.len(), false);
+        sift_pg_base::guard::write_slice(fks, &entities);
+        let n = entities.len() as c_int;
+        drop(entities);
+        sift_derived_cache_prefetch_fks(cache.cast(), fks, n, sift_f2c_current_mem_ctx());
+        sift_pg_base::c::sift_host_free(fks);
+    }
+}
+/// Whether the lookup rows that the granule was built from are the current ones. `route_changed` says whether one of
+/// them now has a map key that the granule does not list.
 pub unsafe fn sift_derived_list_refs_match(
-    dlp: *const SiftDerivedListPart,
+    list: &SiftDerivedListPart,
     g: u32,
     cache: *mut sift_abi::HostLookupCache,
-    route_changed: *mut bool,
+    mut route_changed: Option<&mut bool>,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LIST_REFS_MATCH);
     unsafe {
-        let dlp_ref = &*dlp;
-        if !route_changed.is_null() {
-            route_changed.write(false);
+        if let Some(changed) = route_changed.as_deref_mut() {
+            *changed = false;
         }
-        if !dlp_ref.deps_v2_hdr.is_null() && ((*dlp_ref.deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
+        if list.is_bypass_only() {
             return true;
         }
-        if !dlp_ref.deps_v2_slots.is_null() {
-            if (*dlp_ref.deps_v2_slots.add(g as usize)).refs_len == 0 {
-                return false;
-            }
-        } else if dlp_ref.refs.is_null() || (*dlp_ref.refs.add(g as usize)).len == 0 {
+        if list.refs_len(g) == 0 {
             return false;
         }
-        let dh = &*(&raw const dlp_ref.hdr).cast::<CDerivedListHdr>();
-        let dirty = sift_derived_list_dirty_view(cache, dh);
-        let mut refs_off = 0u64;
-        let mut corrupt = false;
-        if sift_lookup_deps_pruned(dlp, g, dirty, &mut refs_off, &mut corrupt) {
+        let dh = &list.hdr;
+        let dirty = sift_derived_list_dirty_view(cache, dh).as_ref();
+        let Some(granule) = GranuleReads::of(list, g) else { refs_corrupt(list) };
+        if granule.is_untouched(dirty) {
             return true;
         }
-        if corrupt {
-            seg_corrupt_ref_trunc(dlp);
-        }
-        let skip_unlisted_fk = !dirty.is_null() && (*dirty).lookup_unchanged && (*dirty).entity_exact;
-        let skip_unlisted_map = !dirty.is_null() && (*dirty).entity_unchanged && (*dirty).lookup_exact;
-        let spec_sig = if !route_changed.is_null() || skip_unlisted_map {
-            sift_lookup_spec_sig(dh.lk_attr_attnum, dh.lk_key_attnum[0], dh.lk_key_attnum[1])
-        } else {
-            0
-        };
-        let mut it = SiftDepsRefIter::default();
-        if !dlp_ref.deps_v2_slots.is_null() {
-            let pooled =
-                !dlp_ref.deps_v2_hdr.is_null() && ((*dlp_ref.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
-            let sl = &*dlp_ref.deps_v2_slots.add(g as usize);
-            sift_deps_ref_iter_init(
-                &raw mut it,
-                dlp_ref.deps_v2_data.add(sl.refs_off as usize).cast(),
-                sl.refs_len,
-                pooled,
-                dh.n_out,
-                dlp_ref.deps_pool_nstrings,
-                dlp_ref.deps_pool_offs,
-                dlp_ref.deps_pool_bytes,
-            );
-        } else {
-            let sp = *dlp_ref.refs.add(g as usize);
-            sift_deps_ref_iter_init(
-                &raw mut it,
-                (*dlp).ref_data.add((sp.off as usize) + (refs_off as usize)).cast(),
-                sp.len - (refs_off as u32),
-                false,
-                dh.n_out,
-                0,
-                ptr::null(),
-                ptr::null(),
-            );
-        }
-        let itr = &mut it;
-        if sift_host_lookup_cache_has_entity_idx(cache.cast()) {
-            let (fks_pg, nfks, pref_corrupt) = {
-                let rlen = (itr.end as usize).saturating_sub(itr.ptr as usize);
-                let rbytes = opt_slice(itr.ptr, rlen);
-                let dids = if dirty.is_null() {
-                    &[][..]
-                } else {
-                    let dirty_ref = &*dirty;
-                    opt_slice(dirty_ref.entity_ids.keys, dirty_ref.entity_ids.n as usize)
-                };
-                match collect_ref_prefetch_fks(
-                    rbytes,
-                    itr.pooled,
-                    dh.n_out,
-                    skip_unlisted_fk,
-                    !dirty.is_null() && (*dirty).entity_unkeyed_add,
-                    dids,
-                ) {
-                    Some(v) if !v.is_empty() => {
-                        let p = host_alloc_bytes(v.len() * size_of::<i64>(), false).cast::<i64>();
-                        if !p.is_null() {
-                            sift_pg_base::guard::write_slice(p, v.as_ref());
-                        }
-                        (p, v.len() as i32, false)
-                    }
-                    Some(_) => (ptr::null_mut(), 0, false),
-                    None => (ptr::null_mut(), 0, true),
-                }
-            };
-            if pref_corrupt {
-                seg_corrupt_ref_trunc(dlp);
+        let only_fks = dirty.filter(|dirty| dirty.lookup_unchanged && dirty.entity_exact);
+        let only_maps = dirty.filter(|dirty| dirty.entity_unchanged && dirty.lookup_exact);
+        let spec_sig = sift_lookup_spec_sig(dh.lk_attr_attnum, dh.lk_key_attnum[0], dh.lk_key_attnum[1]);
+        prefetch_entities(list, cache, granule.refs(dh.n_out), only_fks);
+        for row in counted_refs(granule.refs(dh.n_out)) {
+            let Ok(row) = row else { refs_corrupt(list) };
+            if row.keys[0].is_none() || row.keys[1].is_none() != (dh.lk_key_attnum[1] == 0) {
+                refs_corrupt(list);
             }
-            if nfks > 0 && !fks_pg.is_null() {
-                sift_derived_cache_prefetch_fks(cache.cast(), fks_pg, nfks, sift_f2c_current_mem_ctx());
-            }
-            if !fks_pg.is_null() {
-                sift_pg_base::c::sift_host_free(fks_pg);
-            }
-        }
-        let mut rec = SiftDepsRefRec::default();
-        while sift_deps_ref_iter_next(itr, &raw mut rec, &mut corrupt) {
-            let rr = &rec;
-            if rr.key_len[0] == u32::MAX || ((rr.key_len[1] == u32::MAX) != (dh.lk_key_attnum[1] == 0)) {
-                seg_corrupt_ref_trunc(dlp);
-            }
-            let mut key = CDerivedLookupKey::default();
-            for i in 0..2 {
-                if rr.key_len[i] != u32::MAX {
-                    key.keys[i] = rr.key[i];
-                    key.lengths[i] = rr.key_len[i];
-                }
-            }
-            if skip_unlisted_fk
-                && (!(*dirty).entity_unkeyed_add || rr.out_len[0] != u32::MAX)
-                && !sift_host_lookup_conn_has(&raw const (*dirty).entity_ids, rr.fk)
-            {
+            if only_fks.is_some_and(|dirty| {
+                (!dirty.entity_unkeyed_add || row.outs[0].is_some())
+                    && !sift_host_lookup_conn_has(&raw const dirty.entity_ids, row.fk)
+            }) {
                 continue;
             }
             let mut attr: *const DerivedStrHdr = ptr::null();
-            if !sift_derived_cache_entity(cache, rr.fk, (&raw mut attr).cast()) {
+            if !sift_derived_cache_entity(cache, row.fk, (&raw mut attr).cast()) {
                 return false;
             }
             let mut scratch = CDerivedLookupEntry::default();
             let mut entry: *mut CDerivedLookupEntry = ptr::null_mut();
+            let mut map_hash = None;
             if !attr.is_null() {
-                key.attribute = attr.add(1).cast::<c_char>();
-                key.attribute_len = (*attr).len;
-                if skip_unlisted_map {
-                    let h_ref = hash_lookup_key(spec_sig, &key);
-                    if !sift_host_lookup_conn_has(&raw const (*dirty).map_hashes, h_ref) {
+                let mut key = CDerivedLookupKey {
+                    attribute: attr.add(1).cast::<c_char>(),
+                    attribute_len: (*attr).len,
+                    ..CDerivedLookupKey::default()
+                };
+                for (i, part) in row.keys.iter().enumerate() {
+                    if let Some(part) = part {
+                        (key.keys[i], key.lengths[i]) = (part.as_ptr().cast(), part.len() as u32);
+                    }
+                }
+                if route_changed.is_some() || only_maps.is_some() {
+                    let hash = hash_lookup_key(spec_sig, &key);
+                    if only_maps.is_some_and(|dirty| !sift_host_lookup_conn_has(&raw const dirty.map_hashes, hash)) {
                         continue;
                     }
+                    map_hash = Some(hash);
                 }
                 entry = sift_derived_cache_probe(cache, &key, &raw mut scratch);
                 if !entry.is_null() && (*entry).invalid {
                     return false;
                 }
             }
-            let ref_slice = |p: *const c_char, l: u32| -> Option<&[u8]> {
-                if l == u32::MAX { None } else { Some(opt_slice(p.cast::<u8>(), l as usize)) }
-            };
-            if !lookup_ref_outputs_match(
-                dh.n_out,
-                [ref_slice(rr.out[0], rr.out_len[0]), ref_slice(rr.out[1], rr.out_len[1])],
-                [entry_out_slice(entry, 0), entry_out_slice(entry, 1)],
-            ) {
+            if !lookup_ref_outputs_match(dh.n_out, row.outs, [entry_out_slice(entry, 0), entry_out_slice(entry, 1)]) {
                 return false;
             }
-            if !route_changed.is_null() && !attr.is_null() {
-                let h_fresh = hash_lookup_key(spec_sig, &key);
-                if !sift_lookup_deps_has_map(&*dlp, g, h_fresh) {
-                    route_changed.write(true);
-                }
+            if let (Some(changed), Some(hash)) = (route_changed.as_deref_mut(), map_hash)
+                && !granule.lists_map(hash)
+            {
+                *changed = true;
             }
-        }
-        if corrupt {
-            seg_corrupt_ref_trunc(dlp);
         }
         true
     }

@@ -6,7 +6,7 @@ use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use sift_f2_preagg::cond_parse::{Literal, comparison, term_value};
 use sift_f2_preagg::cond_stream::{CondOp, CondValKind};
-use sift_f2_preagg::delta_rows::{PREAGG_DEAD_MAX, excluded_cap, mask_rows, merge_excluded};
+use sift_f2_preagg::delta_rows::mask_rows;
 use sift_f2_preagg::quantile_walk::{global_covers, is_global_member, record_exact, sketch_column};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,22 +62,6 @@ pub(crate) fn sift_preagg_cond_value(term: &mut SiftPreaggCondTerm, store: u8, t
     term.str_len = value.text.len() as u32;
     term.str_val[..value.text.len()].copy_from_slice(value.text);
     true
-}
-pub(crate) fn sift_preagg_excluded_cap(nrows: u32) -> u16 {
-    excluded_cap(nrows) as u16
-}
-pub(crate) unsafe fn sift_preagg_merge_excluded(
-    a: *const u16,
-    na: c_int,
-    b: *const u16,
-    nb: c_int,
-    nrows: u32,
-    out: *mut u16,
-) -> c_int {
-    let (a, b, out) = unsafe {
-        (opt_slice(a, na.max(0) as usize), opt_slice(b, nb.max(0) as usize), opt_slice_mut(out, PREAGG_DEAD_MAX))
-    };
-    merge_excluded(a, b, nrows, out).map_or(-1, |n| n as i32)
 }
 pub(crate) unsafe fn sift_preagg_mask_rows(rows: &[u16], dead: *mut u64) {
     unsafe {

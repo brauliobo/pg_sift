@@ -14,11 +14,11 @@ use sift_scope_plan::or_keys::{Arm, Disjunction, Restriction};
 pub(super) unsafe fn where_key(
     host: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    es: *mut sift_abi::PgExecutorState,
+    es: Option<&sift_abi::PgExecutorState>,
     q: *const c_void,
     bq: bool,
-) -> Result<Option<CScanKeyData>, SiftError> {
-    let mut k: CScanKeyData = FromZeros::new_zeroed();
+) -> Result<Option<ScanKeyData>, SiftError> {
+    let mut k: ScanKeyData = FromZeros::new_zeroed();
     let mut qi = CUNodeInfo::default();
     unsafe { u_pg_node_unpack(q, false, &mut qi) };
     if qi.kind == UN_NODE_NULLTEST {
@@ -68,7 +68,7 @@ pub(super) unsafe fn where_key(
         return Ok(None);
     }
     k.sk_attno = att;
-    k.sk_strategy = strat as i16;
+    k.sk_strategy = strat as u16;
     k.sk_subtype = rt;
     k.sk_collation = coll;
     k.sk_argument = rv;
@@ -111,10 +111,10 @@ pub(super) struct OrKeys {
 pub(super) unsafe fn where_or_keys(
     host: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    es: *mut sift_abi::PgExecutorState,
+    es: Option<&sift_abi::PgExecutorState>,
     or_expr: *const c_void,
     bq: bool,
-    out: &mut [CScanKeyData; INDEX_MAX_KEYS],
+    out: &mut [ScanKeyData; INDEX_MAX_KEYS],
     mut allow_null: Option<&mut [bool; INDEX_MAX_KEYS]>,
 ) -> Result<OrKeys, SiftError> {
     unsafe {
@@ -182,7 +182,7 @@ pub(super) unsafe fn where_or_keys(
         let mut nout = 0usize;
         for (i, candidate) in candidates.into_iter().enumerate() {
             let Some(mut c) = candidate else { continue };
-            let mut k: CScanKeyData = FromZeros::new_zeroed();
+            let mut k: ScanKeyData = FromZeros::new_zeroed();
             k.sk_attno = (i + 1) as i16;
             let nullable = c.allow_null && !c.vals.is_empty();
             if nullable && allow_null.is_none() {

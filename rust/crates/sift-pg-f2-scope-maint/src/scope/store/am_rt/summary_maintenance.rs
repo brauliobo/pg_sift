@@ -1,4 +1,5 @@
 use super::*;
+use crate::abi::consts::SIFT_DTRIG_NONE;
 use core::cell::Cell;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RegisteredSnap;
@@ -16,14 +17,14 @@ pub(super) unsafe fn note_scope_full_build(kind: *const c_char, rebuilt_parts: u
 }
 pub(super) unsafe fn track_scope_record(
     index: *mut sift_abi::HostRel,
-    build: &mut CDerivedBuild,
-    rec: &mut CDerivedRecord,
+    build: &mut SiftDerivedBuild<'_>,
+    rec: &mut SiftDerivedRecord,
 ) {
     if rec.part.part_gen != rec.link.derived_gen {
         build.publication_admitted = true;
         rec.link.derived_gen = rec.part.part_gen;
         unsafe {
-            crate::pg_result(index, || sift_pg_w6a_uncommitted_track(build.guard.as_mut_ptr().cast(), &rec.part));
+            crate::pg_result(index, || build.guard.track_part(&rec.part, 0));
             sift_f2s_unnamed_named(index);
         }
     }
@@ -31,8 +32,8 @@ pub(super) unsafe fn track_scope_record(
 pub(super) unsafe fn link_covered_rows(
     index: *mut sift_abi::HostRel,
     base: &sift_abi::HostRel,
-    root: &CDerivedRecord,
-    build: &mut CDerivedBuild,
+    root: &SiftDerivedRecord,
+    build: &mut SiftDerivedBuild<'_>,
 ) {
     if build.ledger.links_base_rows {
         return;
@@ -49,9 +50,9 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base_ptr: *const CDerivedBase,
-    previous: *const CDerivedLedger,
+    previous: *const SiftDerivedLedger,
     plan: *const CPlanSnapshot,
-    build_ptr: *mut CDerivedBuild,
+    build_ptr: *mut SiftDerivedBuild<'_>,
     info: *const sift_abi::PgIndexInfo,
     cap: u64,
 ) -> i32 {
@@ -62,7 +63,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             base: base.rel.cast(),
             summaries: index.cast(),
             summary_gen: 0,
-            build: build_ptr,
+            build: build_ptr.cast(),
             publication_cost: build.publication_cost,
         };
         let mut parts: CManifestRead = FromZeros::new_zeroed();
@@ -84,21 +85,21 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             ptr::null()
         };
         let keep_ready = !old.is_null() && (*previous).header.derived_state == SIFT_DERIVED_READY;
-        let mut record: CDerivedRecord = if !old.is_null() {
+        let mut record: SiftDerivedRecord = if !old.is_null() {
             *old
         } else {
-            let mut r: CDerivedRecord = FromZeros::new_zeroed();
+            let mut r: SiftDerivedRecord = FromZeros::new_zeroed();
             r.link.src_gen = 1;
             r
         };
-        let mut staging: CDerivedRecord = if !prev_staging.is_null() {
+        let mut staging: SiftDerivedRecord = if !prev_staging.is_null() {
             *prev_staging
         } else {
-            let mut r: CDerivedRecord = FromZeros::new_zeroed();
+            let mut r: SiftDerivedRecord = FromZeros::new_zeroed();
             r.link.src_gen = SIFT_SCOPE_STAGING_SRC_GEN;
             r
         };
-        if build.trigger == NO_DERIVED_TRIGGER && (old.is_null() || !prev_staging.is_null()) {
+        if build.trigger == SIFT_DTRIG_NONE && (old.is_null() || !prev_staging.is_null()) {
             build.trigger = SIFT_DTRIG_SCOPE_PAIRS;
         }
         let Some(snap) = crate::pg_result_val(index, || Ok(RegisteredSnap::fresh()?)) else {
@@ -265,15 +266,15 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         }
         if has_staging {
             track_scope_record(index, build, &mut staging);
-            crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, &record));
+            crate::pg_result(index, || build.append(&record, false));
             sift_scope_cow_link(
                 index,
                 (&raw const record.part).cast(),
                 (&raw const staging.part).cast(),
                 build_ptr.cast(),
             );
-            crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, &staging));
-            link_covered_rows(index, &*base.rel, &record, build);
+            crate::pg_result(index, || build.append(&staging, false));
+            link_covered_rows(index, &*base.rel.cast(), &record, build);
             return SIFT_MSTEP_MORE;
         }
         track_scope_record(index, build, &mut record);
@@ -289,19 +290,18 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base_ptr: *const CDerivedBase,
-    build_ptr: *mut CDerivedBuild,
+    build_ptr: *mut SiftDerivedBuild<'_>,
     superseded: *mut SiftPartDesc,
 ) -> bool {
     unsafe {
         let (base, build) = (&*base_ptr, &mut *build_ptr);
-        if base.rel.is_null() || build.ledger.n == 0 || build.ledger.records.is_null() {
+        let Some(mut root) = build.ledger.records.first().copied().filter(|_| !base.rel.is_null()) else {
             return false;
-        }
+        };
         let bmeta = read_col_meta(base.rel);
         if bmeta.manifest_version <= build.ledger.header.synced_base_manifest_version {
             return false;
         }
-        let mut root = *build.ledger.records;
         let (before, mut plan) = (root.part, ptr::null());
         crate::pg_result(base.rel, || sift_pg_w4_plan_cache_get(base.rel, &mut plan));
         crate::pg_result(base.rel, || sift_pg_w6a_plan_ensure_hydrated(base.rel, &mut plan));
@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             base: base.rel.cast(),
             summaries: index.cast(),
             summary_gen: 0,
-            build: build_ptr,
+            build: build_ptr.cast(),
             publication_cost: build.publication_cost,
         };
         let Some(snap) = crate::pg_result_val(index, || Ok(RegisteredSnap::fresh()?)) else {
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         }
         *superseded = before;
         root.link.derived_gen = root.part.part_gen;
-        crate::pg_result(index, || sift_pg_w6a_uncommitted_track(build.guard.as_mut_ptr().cast(), &root.part));
+        crate::pg_result(index, || build.guard.track_part(&root.part, 0));
         sift_f2s_unnamed_named(index);
         build.ledger.n = 0;
         build.ledger.header.total_derived_bytes = 0;
@@ -386,12 +386,12 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
 unsafe fn append_and_link_record(
     index: *mut sift_abi::HostRel,
     base_rel: &sift_abi::HostRel,
-    build_ptr: *mut CDerivedBuild,
-    build: &mut CDerivedBuild,
-    rec: &CDerivedRecord,
+    build_ptr: *mut SiftDerivedBuild<'_>,
+    build: &mut SiftDerivedBuild<'_>,
+    rec: &SiftDerivedRecord,
 ) {
     unsafe {
-        crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, rec));
+        crate::pg_result(index, || build.append(rec, false));
         sift_scope_cow_link(index, (&raw const rec.part).cast(), ptr::null(), build_ptr.cast());
         link_covered_rows(index, base_rel, rec, build);
     }

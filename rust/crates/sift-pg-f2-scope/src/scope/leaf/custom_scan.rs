@@ -3,7 +3,7 @@ use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::CScopeStateTail;
 use crate::scope::leaf::call_host_init;
 use core::ffi::c_char;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::leaf;
 #[inline]
@@ -23,7 +23,7 @@ pub(crate) unsafe fn store_result_row(
     v: *mut Datum,
     n: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
+    sift_pg_base::guard::call_host(|err| {
         let mut m = leaf::custom_scan::Spec::new(st.cast());
         unsafe { m.call(err) };
         let tail: *mut CScopeStateTail = m.arg0.cast();
@@ -62,13 +62,6 @@ pub(crate) unsafe fn store_result_row(
         st3
     })
 }
-pub(crate) unsafe fn scan_column_type(st: *mut sift_abi::PgCustomScanState, i0: i32) -> u32 {
-    unsafe {
-        let m = leaf::custom_scan::Spec::new(st.cast()).query();
-        let sl = leaf::custom_scan::TtsValues::new(21, m.arg8).query();
-        leaf::primitives::TupleDescAttr::new(9, i0 + 1, sl.arg2).query().oid0
-    }
-}
 #[inline]
 pub(crate) unsafe fn fallback_reason(st: *mut sift_abi::PgCustomScanState, f0: bool, f1: bool) -> *const c_char {
     unsafe {
@@ -97,7 +90,4 @@ pub(crate) unsafe fn start_memory_tracking(st: *mut sift_abi::PgCustomScanState)
     Ok(())
 }
 
-sift_pg_base::pg_plain_fns! {
-    pub(crate) f2s_pg_datum_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, i1: i32, k0: i64, s: *const c_char, out: &mut Datum, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_datum_op(op, fval, lo, hi, i0, i1, k0, s, out, err);
-    pub(crate) f2s_pg_tz_op(op: i32, a_in: i64, o0: *mut i64, o1: *mut i64, o2: *mut i64, oi: &mut i32, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_tz_op(op, a_in, o0, o1, o2, oi, err);
-}
+pub(crate) use leaf::primitives::{f2s_pg_datum_op, f2s_pg_tz_op};

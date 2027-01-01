@@ -2,7 +2,7 @@
 use super::groups::{CellType, CellValue, DatumType, TypedDatum};
 use crate::f2::scope::exec::run::pg::{
     child_context, cstring_to_text, datum_copy, drop_tuple_slot, eval_outer, free_expression_context, init_expr,
-    make_expression_context, make_tuple_slot, reset_expression_context, slot_step, two_base_type, type_ops,
+    make_expression_context, make_tuple_slot, reset_expression_context, two_base_type, type_ops,
 };
 use crate::scope::leaf::unnest_pairs::t_pg_detoast_str;
 use core::ffi::c_void;
@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::two::hash::{CTwoHash, two_hash_next, two_hash_probe};
 use sift_pg_agg_plan::plan::node::datum::sift_agg_vec_type_of;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::exec::slot_natts;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 
 /// A type as the catalog has it.
@@ -134,22 +134,22 @@ impl<'h> Spine<'h> {
     ) -> Result<(), SiftError> {
         self.row = None;
         self.asked_cx.reset()?;
-        let slot = self.asked.0.as_ptr().cast();
+        let slot = unsafe { self.asked.0.as_ref() };
         // SAFETY: the slot is owned, and every value put in it lives in `asked_cx` until it is filled again.
         unsafe {
-            slot_step(slot, -1, 0, 0)?;
-            let width = slot_natts(slot.cast());
+            let mut row = Vec::new();
+            let width = slot.column_count();
             for column in columns {
                 let (attno, typid, value) = column?;
                 if !(1..=width).contains(&(attno as usize)) {
                     return Err(SiftError::invariant("a group is asked for by a column that its rows do not have"));
                 }
                 if let Some(datum) = self.asked_cx.mcxt().switch(|| slot_datum(typid, &value))? {
-                    slot_step(slot, attno - 1, 0, datum as i64)?;
+                    row.push(((attno - 1) as usize, datum as _));
                 }
             }
-            slot_step(slot, 0, 1, 0)?;
-            two_hash_probe(self.hash, slot.cast())
+            slot.store_values(&row)?;
+            two_hash_probe(self.hash, slot.as_ptr().cast())
         }
     }
     /// Goes to the next outer row of the group.

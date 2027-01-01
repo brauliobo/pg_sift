@@ -19,8 +19,6 @@ use sift_pg_base::abi::engine::CMemTracker;
 #[allow(clashing_extern_declarations)]
 pub use sift_pg_base::pg::externs::{sift_format_version, temp_file_limit};
 unsafe extern "C" {
-    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-    pub static MyProcPid: core::ffi::c_int;
     #[cfg(feature = "testing")]
     pub static mut sift_preagg_refresh_stats: [i64; 24];
     pub fn SlabContextCreate(

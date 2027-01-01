@@ -4,7 +4,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, PgList, PgNode};
 use sift_pg_agg_exec::abi::pg_sys as agg_pg;
 use sift_pg_agg_plan::plan::host::externs as plan_ext;
 use sift_pg_base::pg::{externs as pge, server as pgs};
-use sift_pg_sys::pg::op_input_types;
+use sift_pg_sys::pg::{HASHACTION, hash_search, op_input_types};
 unsafe extern "C" {
     fn set_sa_opfuncid(opexpr: *mut PgNode);
     fn attnameAttNum(rd: *mut HostRel, attname: *const c_char, sys_col_ok: bool) -> c_int;
@@ -34,12 +34,10 @@ pg_try_fn!(sift_pdl_pg_get_base_type(u0: u64) -> u64 => { let mut tm = -1i32; u6
 pg_try_fn!(sift_pdl_pg_get_atttype(i2: i64, u0: u64) -> u64 => u64::from(pge::get_atttype(u0 as u32, i2 as i16)));
 pg_try_fn!(sift_pdl_pg_get_typlen(u0: u64) -> u64 => i64::from(sift_pg_sys::pg::get_typlen(u0 as u32)) as u64);
 leaf!(sift_pdl_pg_get_typlenbyvalalign(u0: u64) -> (out_i2: i64, out_u1: u64, out_u2: u64));
-pg_try_fn!(sift_pdl_pg_get_collation_isdeterministic(u0: u64) -> u64 => u64::from(sift_pg_agg_exec::two::ops::get_collation_isdeterministic(u0 as u32)));
+pg_try_fn!(sift_pdl_pg_get_collation_isdeterministic(u0: u64) -> u64 => u64::from(sift_pg_sys::pg::get_collation_isdeterministic(u0 as u32)));
 pg_try_fn!(sift_pdl_pg_get_attname(i2: i64, u0: u64) -> *const c_char => agg_pg::get_attname(u0 as u32, i2 as i16, false).cast_const());
 pg_try_fn!(sift_pdl_pg_get_attnum(p0: *const c_char, u0: u64) -> u64 => i64::from(sift_pg_sys::pg::get_attnum(u0 as u32, p0)) as u64);
 leaf!(sift_pdl_pg_get_opfamily_member(i2: i64, u0: u64, u1: u64, u2: u64) -> (out_u0: u64));
-pg_try_fn!(sift_pdl_pg_get_opcode(u0: u64) -> u64 => u64::from(agg_pg::get_opcode(u0 as u32)));
-pg_try_fn!(sift_pdl_pg_get_commutator(u0: u64) -> u64 => u64::from(pgs::get_commutator(u0 as u32)));
 pg_try_fn!(sift_pdl_pg_get_op_opfamily_strategy(u0: u64, u1: u64) -> u64 => i64::from(pge::get_op_opfamily_strategy(u0 as u32, u1 as u32)) as u64);
 pg_try_fn!(sift_pdl_pg_op_input_types(u0: u64) -> (u64, u64) => {
     let (mut lt, mut rt) = (0u32, 0u32);
@@ -53,11 +51,11 @@ pg_try_fn!(sift_pdl_pg_get_func_name(u0: u64) -> *const c_char => sift_pg_sys::p
 leaf!(sift_pdl_pg_builtin_internal(u0: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_attcollation(i2: i64, p0: *mut HostRel) -> u64 => u64::from(sift_pg_sys::pg_att_collation(sift_pg_sys::pg_tupdesc_full_attr(sift_pg_sys::pg_relation_desc(p0.cast()), (i2 - 1) as usize))));
 leaf!(sift_pdl_pg_try_prepare_where(p0: *mut c_void, p1: *mut c_void, p2: *const c_char) -> (out_p3: *mut c_void, out_u0: u64));
-pg_try_fn!(sift_pdl_pg_f2_journal_take(p0: *mut c_void, p1: *mut c_void, p2: *mut sift_abi::HostSnap, p3: *mut c_void, u0: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_take(&*p0.cast::<sift_abi::HostRel>(), &*p1.cast::<sift_abi::HostRel>(), p2, u0 != 0, p3.cast()) as u64);
+pg_try_fn!(sift_pdl_pg_f2_journal_take(p0: *mut c_void, p1: *mut c_void, p2: *mut sift_abi::HostSnap, p3: *mut c_void, u0: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_take(&*p0.cast::<sift_abi::HostRel>(), &*p1.cast::<sift_abi::HostRel>(), &*p2, u0 != 0, &mut *p3.cast()) as u64);
 pg_try_fn!(sift_pdl_pg_jrnl_unchanged(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_void, p3: *mut sift_abi::HostSnap) -> u64 => u64::from(sift_pg_col::am::index_api::sift_jrnl_unchanged(p0, p1, p2.cast(), p3)));
 pg_try_fn!(sift_pdl_pg_f2_journal_unaffected(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_void, p3: *mut sift_abi::HostSnap, u0: u64) -> u64 => u64::from(sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_unaffected(p0, p1, p2.cast(), p3, u0)));
 leaf!(sift_pdl_pg_f2_journal_key(p0: *mut HostRel, p1: *mut HostRel) -> (out_i2: i64, out_u0: u64));
-pg_try_fn!(sift_pdl_pg_f2_journal_dirty(p0: *mut c_void, p1: *mut c_void, p2: *const c_void, p3: *mut c_void, p4: *mut c_void, u0: u64, u1: u64, u2: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::lookup::sift_f2_journal_dirty(&*p0.cast::<sift_abi::HostRel>(), &*p1.cast::<sift_abi::HostRel>(), p2.cast(), p3.cast(), u0, u1 as u32, u2, p4.cast()) as u64);
+pg_try_fn!(sift_pdl_pg_f2_journal_dirty(p0: *mut c_void, p1: *mut c_void, p2: *const c_void, p3: *mut c_void, p4: *mut c_void, u0: u64, u1: u64, u2: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::lookup::sift_f2_journal_dirty(&*p0.cast::<sift_abi::HostRel>(), &*p1.cast::<sift_abi::HostRel>(), &*p2.cast(), &*p3.cast(), u0, u1 as u32, u2, &mut *p4.cast()) as u64);
 leaf!(sift_pdl_pg_f2_journal_resolve(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64) -> ());
 pg_try_fn!(sift_pdl_pg_f2_journal_ready(p0: *mut HostRel, p1: *mut HostRel) -> u64 => u64::from(sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_ready(p0, p1)));
 leaf!(
@@ -121,10 +119,10 @@ leaf!(
     sift_pdl_pg_scan_key_entry_initialize(i2: i64, i3: i64, p0: *mut c_void, u0: u64, u1: u64, u2: u64, u3: u64) -> ()
 );
 leaf!(sift_pdl_pg_hash_create(i2: i64, p0: *const c_char, p1: *mut c_void, u0: u64, u1: u64) -> (out_p2: *mut c_void));
-pg_try_fn!(sift_pdl_pg_hash_search(i2: i64, p0: *mut c_void, p1: *const c_void) -> (*mut c_void, u64) => {
+pg_try_fn!(sift_pdl_pg_hash_search(enter: bool, p0: *mut c_void, p1: *const c_void) -> (*mut c_void, u64) => {
     let mut found = false;
-    let out_p2 = sift_pg_agg_plan::plan::host::scope::run::hash_search(p0, p1.cast_mut(), i2 as c_int, &raw mut found);
-    (out_p2, u64::from(found))
+    let act = if enter { HASHACTION::HASH_ENTER } else { HASHACTION::HASH_FIND };
+    (hash_search(p0.cast(), p1, act, &raw mut found), u64::from(found))
 });
 pg_try_fn!(sift_pdl_pg_create_executor_state() -> *mut sift_abi::PgExecutorState => pgs::CreateExecutorState());
 pg_try_fn!(sift_pdl_pg_exec_init_qual(p0: *mut c_void) -> *mut c_void => plan_ext::ExecInitQual(p0.cast(), core::ptr::null_mut()).cast());

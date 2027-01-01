@@ -8,6 +8,7 @@ use crate::host::{
     sift_rs_map_preagg_try_granule,
 };
 use crate::scope::leaf::call_host_init;
+use crate::shared::GranuleOffer;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -142,7 +143,7 @@ unsafe extern "C" fn offer_granule(arg: *mut c_void, offer: *const SiftF2GranOff
     // SAFETY: `arg` is the live record of the participant whose scan offers the granule.
     unsafe {
         let offers = &*arg.cast::<GranuleOffers>();
-        offers.stored_answer(&*offer).unwrap_or_else(|error| {
+        offers.stored_answer(&*offer.cast()).unwrap_or_else(|error| {
             offers.error.set(Some(error));
             false
         })
@@ -184,7 +185,8 @@ unsafe extern "C" fn unit_begin(scan: *mut SiftAggScan, view: *const u64, nview:
         pg_global::result(|| {
             let p = &mut *scan.cast::<UnnestParticipant>();
             if p.u.format1.is_null() {
-                return p.begin_pull(sift_f2_staged_index(view, nview as c_int).as_ref());
+                return p
+                    .begin_pull(sift_f2_staged_index(sift_pg_base::guard::opt_slice(view, nview as usize)).as_ref());
             }
             p.view = if nview > 0 { view.cast() } else { ptr::null() };
             Ok(())
@@ -230,7 +232,7 @@ unsafe extern "C" fn end(scan: *mut SiftAggScan) {
         pg_global::result(|| {
             let p = &mut *scan.cast::<UnnestParticipant>();
             if !p.u.pull.is_null() {
-                crate::call_host_ptr(|err| sift_r3_rs_pull_end(p.u.pull, err))?;
+                sift_pg_base::guard::call_host(|err| sift_r3_rs_pull_end(p.u.pull, err))?;
             }
             if let Some(map) = p.offers.stored.get().filter(|map| !map.is_null()) {
                 u_pg_map_end(map)?;
@@ -284,7 +286,9 @@ impl UnnestParticipant {
         unsafe {
             let _in_scan = PgMcxtGuard::switch(self.cx);
             let u = &mut self.u;
-            crate::call_host_ptr(|err| sift_r3_rs_pull_begin_units(self.index, u.snap, &u.ps, staged, &mut u.pull, err))
+            sift_pg_base::guard::call_host(|err| {
+                sift_r3_rs_pull_begin_units(self.index, u.snap, &u.ps, staged, &mut u.pull, err)
+            })
         }
     }
     /// Reads the granules `first..first + n` of a part of Format 2.
@@ -292,7 +296,9 @@ impl UnnestParticipant {
         // SAFETY: `begin_pull` opened the pull, and `part` is a part of the plan.
         unsafe {
             let since = *sift_f2_pull_stats(self.u.pull).cast::<CUnPullStats>();
-            crate::call_host_ptr(|err| sift_r3_rs_pull_unit(self.u.pull, ptr::from_ref(part).cast(), first, n, err))?;
+            sift_pg_base::guard::call_host(|err| {
+                sift_r3_rs_pull_unit(self.u.pull, ptr::from_ref(part).cast(), first, n, err)
+            })?;
             self.read_batches()?;
             count_grans(&self.u, &since);
         }
@@ -328,7 +334,7 @@ impl UnnestParticipant {
 }
 
 impl GranuleOffers {
-    fn stored_answer(&self, offer: &SiftF2GranOffer) -> Result<bool, SiftError> {
+    fn stored_answer(&self, offer: &GranuleOffer<'_>) -> Result<bool, SiftError> {
         // SAFETY: the run is open while its scan offers granules.
         unsafe {
             if self.stored.get().is_none() {
@@ -336,9 +342,9 @@ impl GranuleOffers {
                 self.stored.set(Some(u_pg_map_begin(self.run.get())?));
             }
             match self.stored.get().filter(|map| !map.is_null()) {
-                Some(map) => call_host_init(false, |hit, err| {
-                    sift_rs_map_preagg_try_granule(map.cast(), ptr::from_ref(offer).cast(), hit, err)
-                }),
+                Some(map) => {
+                    call_host_init(false, |hit, err| sift_rs_map_preagg_try_granule(map.cast(), offer, hit, err))
+                }
                 None => Ok(false),
             }
         }

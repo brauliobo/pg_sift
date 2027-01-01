@@ -54,12 +54,9 @@ pub(crate) fn derived_choose_base_rs(
         let (mut matches, mut prefix) = (0i32, -1i32);
         if rel_am(heap.cast()) == tbl_am {
             cand.rel = heap;
-            if name.is_null() && covering(heap, index, &mut cand, predicate.cast(), None)? {
-                let err_p = if !((*ops).base_error).is_null() {
-                    call_ops_base_error(ops, heap, index, &cand)?
-                } else {
-                    ptr::null()
-                };
+            if name.is_null() && covering(&*heap, &*index, &mut cand, predicate.cast(), None)? {
+                let err_p =
+                    if !ops.base_error.is_null() { call_ops_base_error(ops, heap, index, &cand)? } else { ptr::null() };
                 if err_p.is_null() {
                     return Ok(cand);
                 }
@@ -95,14 +92,14 @@ pub(crate) fn derived_choose_base_rs(
                 let want_rej = required && !name.is_null() && oid == pinned;
                 if anc_ok
                     && covering(
-                        heap,
-                        index,
+                        &*heap,
+                        &*index,
                         &mut cand,
                         predicate.cast(),
                         if want_rej { Some(&mut reject) } else { None },
                     )?
                 {
-                    let why_p = if !((*ops).base_error).is_null() {
+                    let why_p = if !ops.base_error.is_null() {
                         call_ops_base_error(ops, heap, index, &cand)?
                     } else {
                         ptr::null()
@@ -139,7 +136,7 @@ pub(crate) fn derived_choose_base_rs(
         }
         if required && best.rel.is_null() {
             if let Some(be) = base_error {
-                let am = match (*ops).kind {
+                let am = match ops.kind {
                     PDL_AM_PROJ => "sift_proj",
                     PDL_AM_PREAGG => "sift_preagg",
                     _ => "sift_scope",
@@ -149,7 +146,7 @@ pub(crate) fn derived_choose_base_rs(
             if let Some(msg) = reject.msg {
                 ereport_err(reject.code, &msg, reject.detail.as_deref(), reject.hint.as_deref())?;
             }
-            let req_cols = required_columns(heap.cast(), best.required.cast(), ptr::null())?;
+            let req_cols = required_columns(&*heap, best.required.cast::<sift_abi::PgBitmapset>().as_ref(), None)?;
             ereport_err(
                 PDL_ERR_INVALID_OBJ_DEF,
                 &format!("no covering Format 2 base for derived index \"{}\"", rel_name(index.cast())),
@@ -217,7 +214,7 @@ pub(super) fn sync_partition(
     sift_pdl_pg_check_stack_depth()?;
     let pops = derived_ops_rs(parent.cast())?;
     let cops = derived_ops_rs(index.cast())?;
-    let eq = sift_pdl_pg_describe_keys(parent, index, pops.cast(), cops.cast())?;
+    let eq = sift_pdl_pg_describe_keys(parent, index, ptr::from_ref(pops).cast(), ptr::from_ref(cops).cast())?;
     if eq == 0 {
         ereport_err(
             PDL_ERR_INVALID_OBJ_DEF,

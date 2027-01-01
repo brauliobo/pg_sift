@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_f2a_rdep_begin(
         if rb.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "rdep builder palloc failed"));
         }
-        crate::host::sift_rdep_builder_init(rb, xact::current_context(), max_bytes);
+        crate::host::sift_rdep_builder_init(rb, xact::current_context().as_ref(), max_bytes);
         *handle_out = rb.cast();
     }
     Ok(())

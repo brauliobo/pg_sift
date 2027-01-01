@@ -1,12 +1,6 @@
 use super::*;
 use crate::f2::consts::{SEC_DERIVED_LIST, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
-const DLP_OFF_HDR: usize = 24;
-const DLP_OFF_PREAGG: usize = 272;
-const DLH_OFF_FK_LEAF: usize = 104;
-const DLH_OFF_N_OUT: usize = 110;
-const DLH_OFF_PREAGG_OFF: usize = 156;
-const DLH_OFF_PREAGG_LEN: usize = 160;
 pub unsafe fn sift_rs_test_derived_list_report_part(
     rel: *mut sift_abi::HostRel,
     part: *const CPart,
@@ -20,13 +14,12 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             return;
         }
         let ndims: usize = if paired { 2 } else { 1 };
-        let hdr_base = dl.cast::<u8>().add(DLP_OFF_HDR);
-        let n_out = usize::from(*hdr_base.add(DLH_OFF_N_OUT));
+        let n_out = usize::from((*dl).hdr.n_out);
         if ndims > n_out {
             sift_derived_list_close(dl);
             return;
         }
-        let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
+        let pa = (*dl).preagg.cast::<CPreaggPart>();
         let d0 = &*(sift_derived_list_dict(dl.cast(), 0));
         let d1 = if paired { sift_derived_list_dict(dl.cast(), 1) } else { ptr::null() };
         let current = sift_derived_list_mvcc_ok(dl, snap);
@@ -114,11 +107,10 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
         if dl.is_null() {
             return;
         }
-        let hdr_base = dl.cast::<u8>().add(DLP_OFF_HDR);
-        let fk_leaf = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_FK_LEAF).cast::<u16>());
-        let preagg_off = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_PREAGG_OFF).cast::<u32>());
-        let preagg_len = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_PREAGG_LEN).cast::<u64>());
-        let pa = &*(*dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>());
+        let fk_leaf = (*dl).hdr.fk_leaf as u16;
+        let preagg_off = (*dl).hdr.preagg_off;
+        let preagg_len = (*dl).hdr.preagg_len;
+        let pa = &*(*dl).preagg.cast::<CPreaggPart>();
         let ng = pa.hdr.ngranules;
         let bytes = ((ng as usize) + 1) * size_of::<u32>();
         for k in 0..usize::from(pa.hdr.ncubes) {

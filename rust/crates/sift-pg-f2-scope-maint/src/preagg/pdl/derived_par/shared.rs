@@ -3,25 +3,26 @@
 //! The shared area holds the header and the packed lookup view. The part area holds the source parts, the
 //! emitted records, then either the dirty ranges and their prior records or the staged ranges and their bytes.
 use super::parallel::{BuildLeader, ParCommonHead};
-use crate::preagg::api::abi::CSecFlagsHdr;
 use crate::preagg::derived::abi::{SiftConnStamp, SiftDerivedRecord, SiftDerivedSourcePart};
-use crate::preagg::derived::dirty::SiftPreaggDirtyRange;
 use crate::preagg::lookup::rdep::{sift_derived_list_view_pack, sift_derived_list_view_unpack};
+use crate::preagg::payload::section_flags;
 use crate::preagg::pdl::*;
-use crate::shared::CDerivedListBuildView;
+use crate::shared::LookupView;
 use core::cell::UnsafeCell;
 use core::mem::{offset_of, size_of};
+use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::handles::SiftParLeader;
 use sift_f2_derived::parallel::{
     DIRTY_RANGE_BYTES, PREAGG_RANGE_BYTES, SOURCE_PART_BYTES, SiftDerivedDirtyLayout, dirty_layout, range_span,
 };
 use sift_f2_preagg::ops_abi_types::PreaggRange;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, write_slice};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_f2_storage::storage::derived::split::DirtyRange;
 
 const _: () = assert!(size_of::<SiftDerivedSourcePart>() as u64 == SOURCE_PART_BYTES);
-const _: () = assert!(size_of::<SiftPreaggDirtyRange>() as u64 == DIRTY_RANGE_BYTES);
+const _: () = assert!(size_of::<DirtyRange>() as u64 == DIRTY_RANGE_BYTES);
 const _: () = assert!(size_of::<PreaggRange>() as u64 == PREAGG_RANGE_BYTES);
 const COMMON_WORDS: usize = 11;
 const FILE_SET_BYTES: usize = 52;
@@ -97,15 +98,15 @@ impl SharedBuild {
     ///
     /// # Safety
     /// `leader` was set up with [`shared_bytes`] of the view and the part area `config` describes, its workers
-    /// have not started, and `view` is null or a lookup view of `config.view_bytes` packed bytes.
+    /// have not started, and `view` takes `config.view_bytes` when it is packed.
     pub(super) unsafe fn create(
         leader: &BuildLeader,
         common: ParCommonHead,
         config: BuildConfig,
         parts: &[SiftDerivedSourcePart],
-        dirty: &[SiftPreaggDirtyRange],
+        dirty: &[DirtyRange],
         priors: &[SiftDerivedRecord],
-        view: *const CDerivedListBuildView,
+        view: Option<LookupView<'_>>,
     ) -> Result<Self, SiftError> {
         let head = leader.shared().cast::<Header>();
         // SAFETY: no worker runs yet, so the areas are exclusively ours; `attach` derives the offsets of
@@ -114,12 +115,12 @@ impl SharedBuild {
             (&raw mut (*head).common).cast::<ParCommonHead>().write(common);
             (&raw mut (*head).config).write(config);
             (&raw mut (*head).progress).write(Progress::default());
-            if config.view_bytes > 0 {
-                pg_try_call(|| sift_derived_list_view_pack(view.cast(), head.add(1).cast()))?;
+            if let Some(view) = view.filter(|_| config.view_bytes > 0) {
+                pg_try_call(|| sift_derived_list_view_pack(&*view.as_ptr(), head.add(1).cast()))?;
             }
             let build = Self::attach(head.cast(), leader.area());
             build.area.cast::<SiftDerivedSourcePart>().copy_from_nonoverlapping(parts.as_ptr(), parts.len());
-            build.at::<SiftPreaggDirtyRange>(build.at.ranges_off).copy_from_nonoverlapping(dirty.as_ptr(), dirty.len());
+            build.at::<DirtyRange>(build.at.ranges_off).copy_from_nonoverlapping(dirty.as_ptr(), dirty.len());
             build.at::<SiftDerivedRecord>(build.at.priors_off).copy_from_nonoverlapping(priors.as_ptr(), priors.len());
             for slot in build.range_slots() {
                 slot.get().write(PreaggRange::default());
@@ -150,14 +151,19 @@ impl SharedBuild {
 
     /// # Safety
     /// `snapshot` and `cx` are live for as long as the returned view.
-    pub(super) unsafe fn open_view(
+    pub(super) unsafe fn open_view<'v>(
         &self,
         snapshot: *mut sift_abi::HostSnap,
         cx: *mut sift_abi::HostMemCtx,
-    ) -> Result<*mut CDerivedListBuildView, SiftError> {
+    ) -> Result<LookupView<'v>, SiftError> {
         let bytes = self.config().view_bytes;
-        // SAFETY: `create` packed the view right after the header.
-        unsafe { pg_try_call(|| sift_derived_list_view_unpack(self.head.add(1).cast(), bytes, snapshot, cx)) }
+        // SAFETY: `create` packed the view right after the header, and nobody else has the copy.
+        unsafe {
+            let view = pg_try_call(|| {
+                NonNull::new(sift_derived_list_view_unpack(self.head.add(1).cast(), bytes, snapshot, cx))
+            })?;
+            Ok(LookupView::new(view.ok_or_else(|| SiftError::invariant("a packed lookup view cannot be read"))?))
+        }
     }
 
     fn head(&self) -> &Header {
@@ -193,7 +199,7 @@ impl SharedBuild {
         unsafe { self.array(0, self.config().nparts) }
     }
 
-    pub(super) fn dirty(&self) -> &[SiftPreaggDirtyRange] {
+    pub(super) fn dirty(&self) -> &[DirtyRange] {
         // SAFETY: as for `parts`.
         unsafe { self.array(self.at.ranges_off, self.config().ndirty) }
     }
@@ -296,46 +302,42 @@ pub(crate) struct RangeStage<'a> {
 }
 
 impl RangeStage<'_> {
-    /// Keeps `range` for the leader; `false` when the caller has to write it itself.
-    ///
-    /// # Safety
-    /// `data` addresses `range.len` readable bytes, a summary section when there are any.
-    pub(crate) unsafe fn stage(&self, data: *const u8, mut range: PreaggRange) -> bool {
+    /// Keeps `range` and its section for the leader. Returns `false` when the caller has to write it itself.
+    pub(crate) fn stage(&self, section: &[u8], mut range: PreaggRange) -> Result<bool, SiftError> {
+        range.len = section.len() as u64;
         let by_granule = self.build.shares_records();
         let whole = range.first == self.first && range.ngranules == self.end - self.first;
         if by_granule && (range.len == 0 || !whole) {
-            return false;
+            return Ok(false);
         }
-        if range.len > 0 {
-            // SAFETY: a section starts with its header, and `reserve` returned a free span of `len` bytes.
-            unsafe {
-                range.format_flags = u32::from((&raw const (*data.cast::<CSecFlagsHdr>()).flags).read_unaligned());
-                match self.build.reserve(range.len) {
-                    Some(offset) => {
-                        range.buffer_offset = offset;
-                        self.build.range_bytes(offset).copy_from_nonoverlapping(data, range.len as usize);
-                    }
-                    None if by_granule => return false,
-                    None => {
-                        range.buffer_offset = SPILLED;
-                        pg_call(|| self.spill(data, range.len));
-                    }
+        if !section.is_empty() {
+            range.format_flags = u32::from(section_flags(section));
+            match self.build.reserve(range.len) {
+                Some(offset) => {
+                    range.buffer_offset = offset;
+                    // SAFETY: `reserve` returned a free span of this length.
+                    unsafe { write_slice(self.build.range_bytes(offset), section) };
+                }
+                None if by_granule => return Ok(false),
+                None => {
+                    range.buffer_offset = SPILLED;
+                    self.spill(section)?;
                 }
             }
         }
         // SAFETY: this participant claimed range `at`, so nobody else touches its slot before the leader waits.
         unsafe { self.build.range_slots()[self.at as usize].get().write(range) };
-        true
+        Ok(true)
     }
 
-    fn spill(&self, data: *const u8, len: u64) -> Result<(), SiftError> {
+    fn spill(&self, section: &[u8]) -> Result<(), SiftError> {
         sift_pdl_pg_buf_file_create_file_set(
             self.build.files().cast(),
             file_name("granules", self.at as i32)?.as_ptr(),
-            data.cast(),
+            section.as_ptr().cast(),
             ptr::null(),
             ptr::null_mut(),
-            len,
+            section.len() as u64,
             0,
             0,
         )
@@ -368,14 +370,19 @@ impl Finished<'_> {
     }
 
     /// The bytes of range `at`, read back from its file when they did not fit the shared buffer.
-    pub(super) fn range_data(&self, at: usize) -> Result<*const u8, SiftError> {
+    ///
+    /// # Safety
+    /// Nobody uses the bytes once the current context is gone.
+    pub(super) unsafe fn range_data(&self, at: usize) -> Result<&[u8], SiftError> {
         let range = &self.ranges()[at];
         if range.buffer_offset != SPILLED {
-            return Ok(self.0.range_bytes(range.buffer_offset).cast_const());
+            // SAFETY: `stage` put the range there, and nobody writes to it after `wait`.
+            return Ok(unsafe { opt_slice(self.0.range_bytes(range.buffer_offset), range.len as usize) });
         }
         let name = file_name("granules", at as i32)?;
         let data = sift_pdl_pg_read_range(self.0.files().cast(), name.as_ptr(), range.len)?;
-        Ok(data.cast_const())
+        // SAFETY: the file had this many bytes, and the caller keeps the context.
+        Ok(unsafe { opt_slice(data.cast::<u8>(), range.len as usize) })
     }
 
     /// The rescanned rows and records worker `at` left in its file.

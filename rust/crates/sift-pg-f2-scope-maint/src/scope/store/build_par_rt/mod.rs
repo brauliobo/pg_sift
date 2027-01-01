@@ -205,11 +205,7 @@ pub(crate) unsafe fn sift_f2s_par_begin(
             return ptr::null_mut();
         }
         let budget = sift_f2s_build_mem(cfg_ptr) as usize;
-        let manifest = if !storage.build.is_null() && !((*storage.build).mem).is_null() {
-            sift_pg_w6b_mem_used((*storage.build).mem.cast())
-        } else {
-            0
-        };
+        let manifest = storage.build.as_ref().map_or(0, |build| crate::pg_result_val(heap, || build.mem.used()));
         let held = sift_pg_mcxt_allocated(sift_host_current_mcxt()) as usize + manifest;
         let mut par = CF2ScopePar {
             heap,

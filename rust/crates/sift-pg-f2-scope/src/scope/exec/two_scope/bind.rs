@@ -79,7 +79,8 @@ impl ScopeJoins {
         let exact = route.joined || (route.once && !once);
         needs(once || members.is_some_and(|dim| dim.unique_keys))?;
         needs(!exact || members.is_some_and(|dim| dim.nexact == dim.ndistinct))?;
-        let periods = self.periods.map(|d| query.dim(d).ok_or(Refusal::Unserved)).transpose()?.map(StarDimView::new);
+        let periods =
+            self.periods.map(|d| query.dim(d).ok_or(Refusal::Unserved)).transpose()?.map(|dim| StarDimView::new(dim));
         needs(periods.as_ref().is_none_or(|periods| periods_stay_apart(periods, period_columns(query))))?;
         Ok(JoinRows { members: members.filter(|_| exact), periods })
     }
@@ -94,7 +95,7 @@ fn period_columns(query: &Query<'_>) -> u32 {
 /// Whether periods that share a day are in different groups.
 fn periods_stay_apart(periods: &StarDimView<'_>, columns: u32) -> bool {
     let rows = periods.rng_ord();
-    let days = |r: &usize| periods.period(*r);
+    let days = |r: &usize| periods.period(*r).map(|p| (p.lo, p.hi));
     let meet = |a: (i64, i64), b: (i64, i64)| a.0.max(b.0) <= a.1.min(b.1);
     let apart = |a: usize| {
         let Some(of_a) = days(&a) else { return true };

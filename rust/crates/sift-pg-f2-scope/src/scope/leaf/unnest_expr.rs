@@ -45,7 +45,7 @@ pub(crate) unsafe fn u_pg_prep_in_estate(
     c0: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if op == 0 {
             let (st, r) = leaf::custom_scan::AggRecfnNew::new(a0, b0.cast()).with_status(err);
             if st == SiftStatus::Ok {
@@ -103,7 +103,7 @@ pub(crate) unsafe fn u_pg_row_tests_open(
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             let mut a = leaf::custom_scan::AggRowTestsOpenExec::new(
                 u.cast(),
                 core::ptr::with_exposed_provenance_mut(cb as usize),
@@ -120,7 +120,7 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
     rem: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             let mut a = leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p as *mut _);
             a.call(err)
         })
@@ -129,7 +129,7 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
 pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     unsafe {
         let mut pv = leaf::preaggregate::AggPgexprVars::new(ke.cast());
-        if { pv.call(ptr::null_mut()) } != SiftStatus::Ok || !pv.flag0 || { pg_list_len(pv.arg1.cast()) } != 1 {
+        if { pv.invoke(None) } != SiftStatus::Ok || !pv.flag0 || { pg_list_len(pv.arg1.cast()) } != 1 {
             return -1;
         }
         let vu = node_view(pg_list_nth(pv.arg1.cast(), 0).cast(), false);
@@ -146,7 +146,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
     tl: &mut i16,
     tbv: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut pv = leaf::preaggregate::AggPgexprVars::new(ke.cast());
         let mut st = pv.call(err);
@@ -203,7 +203,7 @@ pub(crate) unsafe fn u_pg_pgexpr_derive(
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             let mut a = leaf::preaggregate::AggPgexprDerive::new(pg.cast(), in_p as *mut _, bs as *mut _, out.cast());
             a.call(err)
         })
@@ -224,7 +224,7 @@ pub(crate) unsafe fn u_pg_json_exc(
     tout: *mut *const c_char,
     tlen: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let payload = pay as *mut _;
         match mode {
             1 => {
@@ -315,7 +315,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
     len_out: &mut u32,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let ur = &mut *u;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ur.bcx);
         let c = &*ur.cols.add(i as usize);
@@ -371,7 +371,7 @@ pub(crate) unsafe fn u_pg_json_arr_len(
     n_out: &mut i64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
+    sift_pg_base::guard::call_host(|err| {
         let payload = pay as *mut _;
         if raise {
             return unsafe { scan::AggJsonArrayLengthRaise::new(len, payload, cx.cast()).call(err) };
@@ -406,7 +406,7 @@ pub(crate) unsafe fn u_pg_scope_row_wanted(
     w: *const c_void,
     member: &CSiftVec,
     row: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let wr = &*w.cast::<CSiftScopeWeightsPrefix>();

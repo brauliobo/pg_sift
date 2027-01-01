@@ -1,5 +1,5 @@
 use super::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput, CSiftScopeDimGroupExec};
-use super::pg::{eval_expr, reset_expression_context, two_slot_op};
+use super::pg::{eval_expr, reset_expression_context};
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::exec::lookup_prep::LookupState;
@@ -16,6 +16,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::executor::Slot;
 
 #[derive(Default)]
 pub(crate) struct DimInputs<'a> {
@@ -165,16 +166,16 @@ impl<'a> DerivedDim<'a> {
         mut input: impl FnMut(&CSiftScopeDerivedInput) -> Result<Option<(Datum, bool)>, SiftError>,
     ) -> Result<(Datum, bool), SiftError> {
         let dd = self.expr;
-        let slot = unsafe { dd.slot.as_mut() }.ok_or_else(|| SiftError::invariant("missing dimension slot"))?;
+        let slot = unsafe { dd.slot.as_ref() }.ok_or_else(|| SiftError::invariant("missing dimension slot"))?;
         let inputs = unsafe { opt_slice(dd.inputs, dd.ninputs.max(0) as usize) };
-        unsafe { two_slot_op(slot, -1, 0, 0)? };
+        let mut row = Vec::with_capacity(inputs.len());
         for inp in inputs {
             let Some((value, null)) = input(inp)? else { return Ok((0, true)) };
             if !null {
-                unsafe { two_slot_op(slot, inp.dim, 0, value as i64)? };
+                row.push((inp.dim as usize, value));
             }
         }
-        unsafe { two_slot_op(slot, 0, 1, 0)? };
+        unsafe { slot.store_values(&row)? };
         let (mut result, null) = unsafe { eval_expr(&mut *dd.state, &*dd.ectx)? };
         if !null && !self.group.typbyval {
             result = unsafe { datum_copy(result, false, self.group.typlen)?.0 };

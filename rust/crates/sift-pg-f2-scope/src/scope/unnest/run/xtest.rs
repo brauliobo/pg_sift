@@ -18,6 +18,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::{F_INT2GT, F_INT4GT, F_INT8GT};
 unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
     unsafe {
         let mut ni = CUNodeInfo::default();
@@ -43,8 +44,6 @@ use crate::abi::consts::F_TEXTEQ;
 const F_BOOLNE: u32 = 84;
 const F_INT2NE: u32 = 145;
 const F_INT4NE: u32 = 144;
-const F_INT2GT: u32 = 146;
-const F_INT4GT: u32 = 147;
 const F_INT2LE: u32 = 148;
 const F_INT4LE: u32 = 149;
 const F_INT2GE: u32 = 151;
@@ -53,7 +52,6 @@ use crate::abi::consts::F_INT8EQ;
 use sift_host::pg_consts_shared::F_TEXTNE;
 const F_INT8NE: u32 = 468;
 const INT8_LT_OID: u32 = 469;
-const F_INT8GT: u32 = 470;
 const F_INT8LE: u32 = 471;
 const F_INT8GE: u32 = 472;
 use sift_pg_agg_plan::plan::abi::unnest::SIFT_ELEM_KIND_JNULL;

@@ -31,31 +31,11 @@ pub(super) use crate::f2::scope::common::{
     SIFT_F2S_VIEW_NEW, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MEAS_CAP,
     SIFT_SDIM_DICT,
 };
-pub(crate) use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc as CPreaggCubeFull;
-/// Exact C ABI mirror of `SiftPreaggStored` (7776 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CPreaggStored {
-    index: *mut HostRel,
-    _pad0: [u8; 25],
-    ledger_link_mode: u8,
-    _pad1: [u8; 342],
-    granularity: u8,
-    _pad2: [u8; 3],
-    has_lookup: bool,
-    ndims: u8,
-    _pad3: [u8; 10],
-    derived_bytes: u64,
-    nblocks: u32,
-    _pad4: u32,
-    plan_ncubes: i32,
-    _pad5: u32,
-    plan_cubes: [CPreaggCubeFull; 48],
-    _tail: [u8; 64],
-}
-pub(crate) use crate::scope::store::abi::CDerivedRecord;
+pub(crate) use crate::scope::store::abi::SiftDerivedRecord;
 /// Exact C ABI mirror of `SiftPreaggGran` (96 bytes).
 pub(super) use crate::shared::CPreaggGran;
+use crate::shared::CSiftPreaggStored as CPreaggStored;
+pub(crate) use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc as CPreaggCubeFull;
 pub(crate) use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 const _: () = {
     assert!(size_of::<CPreaggCubeFull>() == 152);
@@ -66,24 +46,15 @@ const _: () = {
     assert!(offset_of!(CPreaggCubeFull, meas_leaf) == 80);
     assert!(offset_of!(CPreaggCubeFull, bin_meas) == 132);
     assert!(offset_of!(CPreaggCubeFull, bin_cut) == 136);
-    assert!(size_of::<CPreaggStored>() == 7776);
-    assert!(offset_of!(CPreaggStored, ledger_link_mode) == 33);
-    assert!(offset_of!(CPreaggStored, granularity) == 376);
-    assert!(offset_of!(CPreaggStored, has_lookup) == 380);
-    assert!(offset_of!(CPreaggStored, ndims) == 381);
-    assert!(offset_of!(CPreaggStored, derived_bytes) == 392);
-    assert!(offset_of!(CPreaggStored, nblocks) == 400);
-    assert!(offset_of!(CPreaggStored, plan_ncubes) == 408);
-    assert!(offset_of!(CPreaggStored, plan_cubes) == 416);
     assert!(size_of::<CPreaggPart>() == 13512);
     assert!(offset_of!(CPreaggPart, hdr.ncubes) == 14);
     assert!(offset_of!(CPreaggPart, hdr.ngranules) == 16);
     assert!(offset_of!(CPreaggPart, cube) == 40);
     assert!(size_of::<CPreaggGran>() == 96);
-    assert!(size_of::<CDerivedRecord>() == 384);
-    assert!(offset_of!(CDerivedRecord, link.derived_gen) == 8);
-    assert!(offset_of!(CDerivedRecord, part) == 32);
-    assert!(offset_of!(CDerivedRecord, granule) == 344);
+    assert!(size_of::<SiftDerivedRecord>() == 384);
+    assert!(offset_of!(SiftDerivedRecord, link.derived_gen) == 8);
+    assert!(offset_of!(SiftDerivedRecord, part) == 32);
+    assert!(offset_of!(SiftDerivedRecord, granule) == 344);
 };
 #[repr(C)]
 pub(super) struct SiblingPreaggCand {
@@ -110,12 +81,8 @@ pub(crate) struct CSiblingPreagg {
     ncands: i32,
     cands: *mut SiblingPreaggCand,
 }
-#[inline]
-unsafe fn sift_preagg_stored_close(st: *mut CPreaggStored) {
-    unsafe { crate::host::sift_preagg_stored_close(st.cast()) }
-}
+use crate::host::sift_preagg_stored_close;
 use sift_pg_rel_nblocks as sift_pg_w4_rel_nblocks;
-use sift_preagg_stored_close as sift_pg_w4_preagg_close;
 #[inline]
 pub(super) fn sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFull) -> bool {
     unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) }
@@ -331,23 +298,23 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     let mut pred_ok = false;
                     let bad_shape = cand.stored.has_lookup
                         || (base_nblocks > 0 && cand.stored.nblocks >= base_nblocks)
-                        || (cand.stored.granularity != SIFT_PREAGG_PART as u8
-                            && cand.stored.granularity != SIFT_PREAGG_GRANULE as u8);
+                        || (cand.stored.granularity != SIFT_PREAGG_PART as u32
+                            && cand.stored.granularity != SIFT_PREAGG_GRANULE as u32);
                     if !bad_shape {
                         if let Err(e) =
                             sift_pg_w4_preagg_pred_exact(cand.stored.index.cast(), sc.predicate.cast(), &mut pred_ok)
                         {
-                            sift_pg_w4_preagg_close(&mut cand.stored);
+                            sift_preagg_stored_close(&mut cand.stored);
                             return Err(e);
                         }
                     }
                     if bad_shape || !pred_ok {
-                        sift_pg_w4_preagg_close(&mut cand.stored);
+                        sift_preagg_stored_close(&mut cand.stored);
                         continue;
                     }
                     let mut matched_cube = -1i32;
-                    for k in 0..cand.stored.plan_ncubes.max(0) as usize {
-                        let cd = cand.stored.plan_cubes[k];
+                    for k in 0..cand.stored.plan_layout.ncubes.max(0) as usize {
+                        let cd = cand.stored.plan_layout.cube[k];
                         match match_cube(&cd, store, sc, has_maps, map_key_leaf, map_val_leaf, map_slot_mask, &mut cand)
                         {
                             Ok(true) => {
@@ -356,7 +323,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                             }
                             Ok(false) => {}
                             Err(e) => {
-                                sift_pg_w4_preagg_close(&mut cand.stored);
+                                sift_preagg_stored_close(&mut cand.stored);
                                 return Err(e);
                             }
                         }
@@ -364,12 +331,12 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     let mut ledger_ok = false;
                     if matched_cube >= 0 {
                         if let Err(e) = sift_pg_w4_preagg_ensure_ledger(&mut cand.stored, &mut ledger_ok) {
-                            sift_pg_w4_preagg_close(&mut cand.stored);
+                            sift_preagg_stored_close(&mut cand.stored);
                             return Err(e);
                         }
                     }
                     if matched_cube < 0 || !ledger_ok {
-                        sift_pg_w4_preagg_close(&mut cand.stored);
+                        sift_preagg_stored_close(&mut cand.stored);
                         continue;
                     }
                     cand.cube = matched_cube;
@@ -393,11 +360,11 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 let sl = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize);
                 sift_host::sort::sort_by(&mut sl[..], &mut |x, y| {
                     let c = sift_rs_f2b_sibling_cmp_cand(
-                        x.stored.granularity,
+                        x.stored.granularity as u8,
                         x.stored.derived_bytes,
                         x.stored.nblocks,
                         u32::from(x.stored.ndims),
-                        y.stored.granularity,
+                        y.stored.granularity as u8,
                         y.stored.derived_bytes,
                         y.stored.nblocks,
                         u32::from(y.stored.ndims),
@@ -425,7 +392,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) 
         let sp = &mut *sp_ptr;
         let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize);
         for i in 0..sp.ncands.max(0) as usize {
-            sift_pg_w4_preagg_close(&mut cands_s[i].stored);
+            sift_preagg_stored_close(&mut cands_s[i].stored);
         }
         let cx = sp.cx;
         pg_global::result(|| sift_pg_base::pg::mcxt::host_mcxt_delete(cx));

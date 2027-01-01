@@ -2,7 +2,7 @@ use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check};
-use crate::scope::exec::run::pg::{list_const, list_nth, pg_mcxt_reset, push_row_raw, scan_col_typid, state_tail};
+use crate::scope::exec::run::pg::{list_const, list_nth, pg_mcxt_reset, push_row_raw, slot_column, state_tail};
 pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
@@ -19,6 +19,7 @@ use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::scope::{SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::executor::ScanNode;
 
 const SCOPE_COL_BIN_BAND: i32 = 6;
 
@@ -54,7 +55,7 @@ pub unsafe fn dim_push_row(
                 n[i] = cn;
                 v[i] = cv;
             } else if ci == SCOPE_COL_MEMBER && !n[i] {
-                let typid = scan_col_typid(st_ref, i as i32);
+                let typid = slot_column(st_ref.slot()?, i)?.type_id;
                 v[i] = sift_abi::datum::from_int(typid, v[i] as i64);
             } else if ci == SCOPE_COL_KEY && sp.by_member && !n[i] {
                 v[i] = member_key;
@@ -632,7 +633,7 @@ pub unsafe fn emit_row(
                     if member_null {
                         v[i] = 0;
                     } else {
-                        let typid = scan_col_typid(st_ref, i as i32);
+                        let typid = slot_column(st_ref.slot()?, i)?.type_id;
                         v[i] = sift_abi::datum::from_int(typid, key as i64);
                     }
                 } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {

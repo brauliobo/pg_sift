@@ -119,18 +119,19 @@ pub unsafe extern "C" fn sift_proj_part_spec(
         }
     }
 }
-use crate::host::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
+use crate::host::sift_proj_host_fill_col;
 pub use sift_pg_f2_storage::host::{SiftProjColumnC, SiftProjColumnsC};
 pub unsafe extern "C" fn sift_proj_columns_of_store(
     rel: *mut sift_abi::HostRel,
     store: *const sift_abi::handles::SiftF2Store,
 ) -> SiftProjColumnsC {
     unsafe {
-        let ncols = sift_proj_host_store_ncols(store.cast());
+        let store = &*store.cast::<sift_pg_table::types::CSiftF2Store>();
+        let ncols = store.ncols;
         let alloc_n = ncols.max(1) as usize;
         let cols = host_alloc_array::<SiftProjColumnC>(alloc_n, true);
         for l in 0..ncols {
-            sift_proj_host_fill_col(&*rel, store.cast(), l, cols.add(l as usize));
+            cols.add(l as usize).write(sift_proj_host_fill_col(&*rel, store, l));
         }
         SiftProjColumnsC { n: ncols, _pad0: 0, col: cols }
     }

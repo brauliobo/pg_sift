@@ -607,11 +607,11 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(
                         let part = slot_part_open(p, s_ptr);
                         *cd_p = part_deltas(
                             &*p.rel,
-                            p.mr.entries.add(k as usize),
-                            p.tails.add(k as usize),
+                            &*p.mr.entries.add(k as usize),
+                            p.tails.add(k as usize).as_ref(),
                             p.mr.version,
-                            part,
-                            p.xc.as_ptr().cast::<c_void>(),
+                            &*part,
+                            &mut *p.xc.as_ptr().cast(),
                             |_| Ok(()),
                         )?;
                     }
@@ -622,7 +622,7 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(
                 res
             });
         }
-        PartDeltas::from_ptr(*cd_p)?.granule(g)
+        PartDeltas::new((*cd_p).as_ref()?).granule(g)
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_dv(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlot, g: u32) -> *const CScopeDvGran {

@@ -86,7 +86,7 @@ impl<'a> StreamCoverage<'a> {
 unsafe extern "C" fn skip_granule(coverage: *mut c_void, offer: *const SiftF2GranOffer) -> bool {
     // SAFETY: `bind` gave the coverage to the scan that calls this with the granule it offers.
     let (covered, offer) = unsafe { (StreamCoverage(&*coverage.cast()), &*offer.cast::<CSiftF2GranOffer>()) };
-    let part = unsafe { crate::host::desc_part_gen(offer.desc.cast()) };
+    let part = unsafe { crate::shared::GranuleOffer::new(*offer) }.read_gen();
     covered.find(part, offer.g).is_some_and(|entry| covered.skips(entry))
 }
 

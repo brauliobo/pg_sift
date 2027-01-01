@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_part_tail_read(
     unsafe { crate::host::sift_part_tail_read(rel, e.cast(), out) }
 }
 #[inline]
-pub unsafe fn sift_derived_record(ledger: *const CDerivedLedger, src_gen: u64) -> *const CDerivedRecord {
+pub unsafe fn sift_derived_record(ledger: *const SiftDerivedLedger, src_gen: u64) -> *const SiftDerivedRecord {
     unsafe { crate::f2::preagg::derived_ledger_api::sift_derived_record(ledger.cast(), src_gen) }.cast()
 }
 pub(crate) use crate::f2::scope::store::mem_repl_rt::sift_mem_init;

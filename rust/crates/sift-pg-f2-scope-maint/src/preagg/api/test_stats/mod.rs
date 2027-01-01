@@ -137,7 +137,6 @@ fn decode_varint32(buf: &[u8]) -> Option<u32> {
     }
     None
 }
-use super::super::derived_ledger_api::record_granule_span;
 pub unsafe extern "C" fn sift_test_for_each_part(
     rel: *mut sift_abi::HostRel,
     part_fn: SiftDerivedPartFn,
@@ -337,7 +336,7 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
         let meta = sift_col_meta_read(rel);
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
-        for r in opt_slice(ledger.records, ledger.n.max(0) as usize) {
+        for r in &ledger.records[..] {
             let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
             if r.link.src_gen == SIFT_DERIVED_GLOBAL_GEN {
                 vals[0] = 1;
@@ -354,10 +353,8 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
             }
         }
         vals[6] = fallbacks;
-        if !ledger.records.is_null() {
-            host_free(ledger.records);
-            host_free(ledger.blocks);
-        }
+        ledger.records.free();
+        ledger.blocks.free();
     }
 }
 pub unsafe fn sift_rs_test_derived_granule_coverage(
@@ -372,21 +369,21 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
         let mut max_end = 0u32;
-        for r in opt_slice(ledger.records, ledger.n.max(0) as usize) {
+        for r in &ledger.records[..] {
             if r.link.src_gen != target_gen {
                 continue;
             }
             vals[0] += 1;
-            max_end = max_end.max(r.granule + record_granule_span(r));
+            max_end = max_end.max(r.granule + r.granule_span());
         }
         if max_end > 0 {
             let cov = host_alloc_array::<u32>(max_end as usize, true);
-            for r in opt_slice(ledger.records, ledger.n.max(0) as usize) {
+            for r in &ledger.records[..] {
                 if r.link.src_gen != target_gen {
                     continue;
                 }
                 let start = r.granule;
-                let end = start + record_granule_span(r);
+                let end = start + r.granule_span();
                 for g in start..end {
                     *cov.add(g as usize) += 1;
                 }
@@ -404,10 +401,8 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
             }
             host_free(cov);
         }
-        if !ledger.records.is_null() {
-            host_free(ledger.records);
-            host_free(ledger.blocks);
-        }
+        ledger.records.free();
+        ledger.blocks.free();
     }
 }
 pub unsafe fn sift_rs_test_f2_preagg_run(

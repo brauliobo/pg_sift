@@ -103,8 +103,8 @@ pub(crate) unsafe fn ts_cov_inner(
     id_attnos: *mut PgList,
     dim: *mut c_void,
     spine: *mut c_void,
-    fold_cx: *mut PgExprContext,
-    hash_cx: *mut PgExprContext,
+    fold_cx: &PgExprContext,
+    hash_cx: Option<&PgExprContext>,
     cx: *mut HostMemCtx,
     desc: *mut c_void,
     shared_hash: *mut c_void,
@@ -207,9 +207,12 @@ pub(crate) unsafe fn ts_cov_inner(
             if !bind_ok {
                 return Ok(false);
             }
-            if hash.is_null() && !spine.is_null() {
+            if let Some(hash_cx) = hash_cx
+                && hash.is_null()
+                && !spine.is_null()
+            {
                 hash = crate::scope::leaf::call_host_init(ptr::null_mut(), |h_out, err| {
-                    sift_rs_two_hash_new(dim.cast(), spine.cast(), hash_cx, pcx, true, h_out, &mut *err)
+                    sift_rs_two_hash_new(dim.cast(), spine.cast(), hash_cx.as_ptr().cast(), pcx, true, h_out, &mut *err)
                 })?
                 .cast();
             }
@@ -241,7 +244,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 sift_agg_fuse_detach(&mut *st.arm.as_mut_ptr().cast());
             }
             for node in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len()) {
-                crate::call_host_ptr(|err| {
+                sift_pg_base::guard::call_host(|err| {
                     sift_rs_two_fold_arm(
                         &mut *fold.cast(),
                         node,
@@ -256,7 +259,7 @@ pub(crate) unsafe fn ts_cov_inner(
                     if sp.is_null() {
                         break;
                     }
-                    crate::call_host_ptr(|err| {
+                    sift_pg_base::guard::call_host(|err| {
                         sift_rs_two_fold_values(
                             &mut *fold.cast(),
                             d_inputs.cast(),

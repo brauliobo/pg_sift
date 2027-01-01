@@ -200,7 +200,7 @@ impl ScopePredicate {
         unsafe {
             match &self.test {
                 &Test::Null { leaf, want } => {
-                    let view = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(rows, leaf))?;
+                    let view = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(&*rows, leaf))?;
                     let tag = if view.tag.is_null() { 0 } else { *view.tag.add(row) };
                     eval_null_match(
                         p.leaf_def(leaf).r#type,
@@ -352,7 +352,7 @@ impl ClauseTest {
                 let (granule, stored, view) = match cells {
                     Cells::Buffered(rows) => {
                         for (lane, leaf) in lanes.iter_mut().zip(column.leaf..column.leaf + column.lanes) {
-                            *lane = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(rows, leaf))?;
+                            *lane = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(&*rows, leaf))?;
                         }
                         (ptr::null(), -1, lanes.as_ptr())
                     }

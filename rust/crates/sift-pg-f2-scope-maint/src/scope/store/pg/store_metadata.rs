@@ -78,7 +78,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_f2_delta_attnum(st: *const sift_pg_table::types::CSiftF2Store, leaf: i32) -> i16 => crate::scope::store::pg::reads::sift_f2s_pg_f2_delta_attnum(i64::from(leaf), st) as i16;
     pub(crate) sift_pg_col_value_lanes(d: *const CColDef) -> i32 => crate::scope::store::pg::reads::sift_f2s_pg_col_def_value_lanes(d.cast()) as i32;
     pub(crate) sift_pg_rowbuf_is_group(rb: *const c_void, leaf: i32) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_rowbuf_is_group(i64::from(leaf), rb.cast(),) != 0;
-    pub(crate) sift_pg_u64set_has(set: *const c_void, key: u64) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_u64set_has(set.cast(), key) != 0;
     pub(crate) sift_pg_col_def_is_present(d: *const c_void) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_col_def_is_present(d.cast()) != 0;
     pub(crate) sift_pg_scope_njournals(sp: *const sift_abi::handles::SiftAggSpec) -> i32 => crate::scope::store::pg::reads::sift_f2s_pg_scope_njournals(sp.cast()) as i32;
 }
@@ -255,20 +254,6 @@ pub(crate) fn sift_pg_w6a_plan_memo_ctx(plan_out: &mut u64, inval_out: &mut u64,
     ok
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_xs_explain_info(
-    es: *mut sift_abi::PgExplainState,
-    details_out: &mut bool,
-    is_text_out: &mut bool,
-) {
-    unsafe {
-        let mut a_u1: u64 = 0;
-        let mut a_u2: u64 = 0;
-
-        crate::scope::store::pg::reads::sift_f2s_pg_explain_wanted(es, &raw mut a_u1, &raw mut a_u2);
-        *details_out = a_u1 != 0;
-        *is_text_out = a_u2 != 0;
-    }
-}
 pub(crate) fn sift_pg_probe_register_syscache() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_syscache_register() };
 }
@@ -282,7 +267,7 @@ pub(crate) fn sift_pg_unnamed_xact_touch() {
 pub(crate) unsafe fn sift_pg_unnamed_rel_info(rel: *mut HostRel, loc_out: *mut CRelFileLocator, subid_out: &mut u32) {
     unsafe {
         crate::scope::store::pg::phase_stats::sift_pg_rel_locator_copy(rel, loc_out);
-        *subid_out = sift_pg_base::pg::externs::GetCurrentSubTransactionId();
+        *subid_out = sift_pg_sys::pg::GetCurrentSubTransactionId();
     }
 }
 pub(crate) fn sift_pg_bridge_register_cbs() {

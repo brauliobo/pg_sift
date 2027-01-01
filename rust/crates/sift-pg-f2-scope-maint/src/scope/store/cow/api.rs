@@ -1,4 +1,5 @@
 use crate::cube::abi::SectionRead;
+use crate::preagg::derived::abi::SiftDerivedBuild;
 use crate::scope::store::chunk::cow::{CScopeCowDir, sift_rs_f2b_cow_open};
 use crate::scope::store::chunk::cow_plan::{
     sift_rs_f2b_cow_dead_bytes, sift_rs_f2b_cow_link, sift_rs_f2b_cow_needs_repack, sift_rs_f2b_cow_repack,
@@ -61,7 +62,7 @@ pub(crate) unsafe fn sift_scope_cow_link(
     rel: *mut HostRel,
     root: *const sift_abi::HostPlannerInfo,
     staging: *const c_void,
-    build: *mut c_void,
+    build: *mut SiftDerivedBuild<'_>,
 ) {
     unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_cow_link(rel, root, staging, build)) };
 }

@@ -19,10 +19,9 @@ use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
 use crate::scope::exec::run::cube::OwnedCube;
 use crate::scope::exec::run::pg::{
     child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, list_int_pair, list_len, list_nth, list_str,
-    pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_col, type_ops,
+    pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_column, type_ops,
 };
 use crate::scope::exec::views::SpecView;
-use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
 use core::ffi::c_void;
@@ -43,6 +42,7 @@ use sift_f2_cube::shape::{
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::Node;
 
@@ -114,10 +114,8 @@ unsafe fn prepare_one_dim_join(
             check_interrupts_rs()?;
             child_next(dps)?
         } {
-            let (d, isnull, typid, _, _) = slot_col(sl, 1)?;
-            if isnull {
-                continue;
-            }
+            let Some(d) = sl.value(0)? else { continue };
+            let typid = slot_column(sl, 0)?.type_id;
             let mut v = 0i64;
             if !crate::host::sift_col_int_datum(typid, d, &mut v) {
                 return Ok(0);
@@ -130,13 +128,12 @@ unsafe fn prepare_one_dim_join(
             }
             keys.push(v);
             for c in 0..n_out {
-                let (od, onull, _, _, _) = slot_col(sl, (2 + c) as i32)?;
-                nulls.push(onull);
-                vals.push(if onull { 0 } else { datum_copy(od, out_byval[c], out_len[c])?.0 });
+                let value = sl.value(1 + c)?;
+                nulls.push(value.is_none());
+                vals.push(value.map_or(Ok(0), |value| datum_copy(value, out_byval[c], out_len[c]).map(|copy| copy.0))?);
             }
             for s in 0..n_flt {
-                let (fd, fnull, _, _, _) = slot_col(sl, (2 + n_out + s) as i32)?;
-                row_match[s].push(!fnull && fd != 0);
+                row_match[s].push(sl.value(1 + n_out + s)?.is_some_and(|value| value != 0));
             }
         }
         let n = keys.len();
@@ -449,7 +446,7 @@ pub unsafe fn collect_active_fks(
 
 #[inline]
 unsafe fn num_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, k0: i64) -> Result<Datum, SiftError> {
-    call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0, ptr::null(), out, err) })
+    unsafe { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0) }
 }
 
 #[inline]

@@ -7,12 +7,11 @@ use crate::f2::scope::unnest::run::{
     unnest_batch_inner, unnest_open_run_inner, unnest_pull_begin_inner, unnest_pull_end_inner,
 };
 use crate::host::{
-    desc_part_gen, sift_rs_map_preagg_cover as sift_rs_mc_cover,
-    sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
+    sift_rs_map_preagg_cover as sift_rs_mc_cover, sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
 };
 use crate::shared::{
-    CSiftAggSpec, CSiftColSchema, CSiftF2ElemStream, CSiftF2GranOffer, CSiftF2PullCol, CSiftF2PullGroup,
-    CSiftF2PullMask, CSiftF2PullSpec, CSiftVec, CSiftVexprMaskIn, SiftColPred,
+    CSiftAggSpec, CSiftColSchema, CSiftF2ElemStream, CSiftF2PullCol, CSiftF2PullGroup, CSiftF2PullMask,
+    CSiftF2PullSpec, CSiftVec, CSiftVexprMaskIn, GranuleOffer, SiftColPred,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -249,7 +248,7 @@ unsafe fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: *c
             m.group[g] = gi;
             m.child[g] = ch;
         }
-        let upreds_p: *const SiftColPred = u.ps.pred.cast();
+        let upreds_p = u.ps.pred;
         let upreds = opt_slice(upreds_p, u.ps.npred.max(0) as usize);
         sh.preds.retain(|sp| upreds.iter().any(|up| same_pred(sch, sp, up)));
         let uzones = opt_slice(u.ps.zones, u.ps.nzones.max(0) as usize);
@@ -276,9 +275,9 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const sift_ab
             if ctx.cb_err.is_some() {
                 return false;
             }
-            let o = &*offer.cast::<CSiftF2GranOffer>();
-            let part_gen = desc_part_gen(o.desc.cast());
-            let (g, mut all_done) = (o.g, true);
+            let o = &*offer.cast::<GranuleOffer<'_>>();
+            let part_gen = o.desc().map_or(0, |desc| desc.part_gen);
+            let (g, mut all_done) = (o.g(), true);
             let alone_s = opt_slice(ctx.alone, ctx.n);
             let u_s = opt_slice(ctx.u_arr, ctx.n);
             for i in 0..ctx.n {
@@ -293,23 +292,14 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const sift_ab
                     continue;
                 }
                 let ui = &u_s[i];
-                let mut ao = *o;
-                let offer_ptr = if (!ctx.shared_preds && ui.ps.npred > 0 && o.rows_pass) || ui.ps.npred != o.npreds {
-                    ao.preds = ui.ps.pred.cast();
-                    ao.npreds = ui.ps.npred;
-                    ao.psets = ptr::null_mut();
-                    ao.decided = ptr::null();
-                    ao.zones = ptr::null();
-                    ao.exceptions = ptr::null();
-                    ao.rows_pass = false;
-                    &ao as *const CSiftF2GranOffer
-                } else {
-                    o as *const CSiftF2GranOffer
-                };
+                let preds = opt_slice(ui.ps.pred, ui.ps.npred.max(0) as usize);
+                let other_preds =
+                    (!ctx.shared_preds && !preds.is_empty() && o.rows_pass()) || preds.len() != o.preds().len();
+                let arm_offer = if other_preds { o.with_preds(preds) } else { *o };
                 let mut hit = false;
-                if let Err(e) =
-                    crate::call_host_ptr(|err| sift_rs_mc_try_granule(ctx.maps[i].cast(), offer_ptr, &mut hit, err))
-                {
+                if let Err(e) = sift_pg_base::guard::call_host(|err| {
+                    sift_rs_mc_try_granule(ctx.maps[i].cast(), &arm_offer, &mut hit, err)
+                }) {
                     ctx.cb_err = Some(e);
                     return false;
                 }
@@ -395,7 +385,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 maps[i] = u_pg_map_begin(ui)?;
             }
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
-                let p: *const SiftColPred = ui.ps.pred.cast();
+                let p = ui.ps.pred;
                 sh.preds = opt_slice(p, ui.ps.npred as usize).to_vec();
             }
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
@@ -460,7 +450,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
         sh.ps.ngroups = sh.groups.len() as c_int;
         sh.ps.group = opt_mut_ptr(&mut sh.groups);
         sh.ps.npred = sh.preds.len() as c_int;
-        sh.ps.pred = opt_ptr(&sh.preds).cast();
+        sh.ps.pred = opt_ptr(&sh.preds);
         sh.ps.nzones = sh.zones.len() as c_int;
         sh.ps.zones = opt_ptr(&sh.zones);
         let mut ctx = UnnestArmsCtx {

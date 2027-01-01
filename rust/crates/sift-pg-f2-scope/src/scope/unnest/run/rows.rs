@@ -95,7 +95,7 @@ fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
 pub(crate) unsafe fn pre_vet_add(
     u: &mut CUnRun,
     r: &CUnLeaves,
-    key: &CScanKeyData,
+    key: &ScanKeyData,
     allow_null: bool,
     next_group: &mut c_int,
 ) -> Result<(), SiftError> {
@@ -111,7 +111,7 @@ pub(crate) unsafe fn pre_vet_add(
         let mut ck = make_col_keys(sch, r.first, td, false, false);
         let mut pred: SiftColPred = FromZeros::new_zeroed();
         let mut ok = false;
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             sift_rs_col_key_preds(core::ptr::from_ref(key).cast(), 1, &mut ck, &mut pred, &mut ok, err)
         })?;
         if !ok {

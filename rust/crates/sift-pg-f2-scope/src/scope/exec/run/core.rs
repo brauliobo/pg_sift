@@ -5,7 +5,7 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::abi::{CSiftScopeFilterExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 pub(crate) use crate::scope::exec::run::pg::PfreeGuard;
 use crate::scope::exec::run::pg::{
-    child_next, eval_expr, scope_dict_count, scope_dict_find, scope_l2_find, scube_free, slot_col, with_array,
+    child_next, eval_expr, scope_dict_count, scope_dict_find, scope_l2_find, scube_free, slot_column, with_array,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::exec::views::SpecView;
@@ -24,8 +24,9 @@ use sift_f2_cube::shape::scope_month_of;
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::scope::keymap::{sift_scope_key_code, sift_scope_key_datum};
 use sift_pg_base::abi::engine::CSiftKeyMap;
-use sift_pg_base::pg::exprs::in_parallel_mode;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::xact::in_parallel_mode;
 use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap, RelFields, guard};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_route_keys, scope_legs};
 use sift_pg_sys::pg::ExprState;
@@ -270,7 +271,7 @@ fn members_covered(base: Oid, summary: Oid, ord: i32, key: i64, members: &[i64])
     } else {
         Some(OpenRel::<sift_abi::HostRel>::existing(summary, LockMode::ACCESS_SHARE)?)
     };
-    let snap = if in_parallel_mode()? { RegisteredSnap::transaction() } else { RegisteredSnap::latest() }?;
+    let snap = if in_parallel_mode() { RegisteredSnap::transaction() } else { RegisteredSnap::latest() }?;
     let table = base
         .indexed_table()
         .map(|table| OpenRel::<sift_abi::HostRel>::open(table, LockMode::ACCESS_SHARE))
@@ -372,7 +373,7 @@ pub unsafe fn verify_member_cover(
                 let mut stack = [0i64; 64];
                 let mut vals: *mut i64 = ptr::null_mut();
                 let mut nvals_u = 0u32;
-                let res = crate::call_host_ptr(|err| {
+                let res = sift_pg_base::guard::call_host(|err| {
                     let room = ptr::without_provenance_mut(stack.len());
                     agg_route_keys(stack.as_mut_ptr(), room, &mut vals, d as i64, &mut nvals_u, member_cover_type, err)
                 });
@@ -400,14 +401,14 @@ pub unsafe fn verify_member_cover(
                     check_interrupts_rs()?;
                     child_next(ps)?
                 } {
-                    let (d, isnull, typid, _, _) = slot_col(sl, 1)?;
-                    if isnull {
+                    let typid = slot_column(sl, 0)?.type_id;
+                    let Some(d) = sl.value(0)? else {
                         if sp.has_member_subset {
                             continue;
                         }
                         bad = true;
                         break;
-                    }
+                    };
                     let v = int_key_of(typid, d);
                     match live.binary_search(&v) {
                         Ok(pos) => {

@@ -11,22 +11,19 @@ const _: () = assert!(size_of::<SiftDerivedWatermark>() == 16);
 pub(crate) fn sift_derived_epoch_pages(n: u32) -> c_int {
     n.div_ceil(EPOCH_CAP) as i32
 }
-pub(crate) unsafe fn sift_derived_epoch_digest(epochs: *const SiftDerivedEpoch, count: u32) -> u64 {
-    unsafe {
-        if count == 0 || epochs.is_null() {
-            return 0;
-        }
-        let n = count as usize;
-        let items = sift_pg_base::guard::opt_slice(epochs, n);
-        let lo = crc32c(sift_pg_f2_storage::host::record_bytes(items));
-        let mut h = (u64::from(count) << 32) ^ u64::from(lo) ^ 0x9e37_79b9_7f4a_7c15;
-        for e in items {
-            let x = e.src_gen
-                ^ e.dv_gen.wrapping_mul(0xbf58_476d_1ce4_e5b9)
-                ^ e.ndead.wrapping_mul(0x94d0_49bb_1331_11eb)
-                ^ ((u64::from(e.part_id) << 32) | u64::from(e.settled));
-            h ^= x.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(h << 6).wrapping_add(h >> 2);
-        }
-        if h != 0 { h } else { 1 }
+pub(crate) fn sift_derived_epoch_digest(epochs: &[SiftDerivedEpoch]) -> u64 {
+    if epochs.is_empty() {
+        return 0;
     }
+    let mut h = ((epochs.len() as u64) << 32)
+        ^ u64::from(crc32c(sift_pg_f2_storage::host::record_bytes(epochs)))
+        ^ 0x9e37_79b9_7f4a_7c15;
+    for e in epochs {
+        let x = e.src_gen
+            ^ e.dv_gen.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+            ^ e.ndead.wrapping_mul(0x94d0_49bb_1331_11eb)
+            ^ ((u64::from(e.part_id) << 32) | u64::from(e.settled));
+        h ^= x.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(h << 6).wrapping_add(h >> 2);
+    }
+    if h != 0 { h } else { 1 }
 }

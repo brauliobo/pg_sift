@@ -33,8 +33,6 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
     _naff_runs: u32,
     runs: *mut ScopeGenerationRunV3C,
     part_to_aff: *const c_void,
-    retired_set: *const c_void,
-    added_set: *const c_void,
     read_bloom: u64,
     out: *mut CSiftHandoffRemap,
 ) -> bool {
@@ -50,8 +48,6 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
                 _naff_runs,
                 runs,
                 part_to_aff,
-                retired_set,
-                added_set,
                 read_bloom,
                 out,
                 &mut ret_val,

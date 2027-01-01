@@ -1,34 +1,35 @@
-use super::super::derived_ledger_api::{sift_derived_get, sift_derived_record};
-use super::super::dict::merge_part_dicts;
+use super::super::dict::{load_part_dict, merge_part_dicts};
 use super::super::distinct::SiftDictEnc;
 use super::super::merge::{SidecarReader, SiftPreaggMergeDictsC, emit_merged_groups};
+use super::super::payload::{Payload, PayloadSection, PayloadShape, open_payload};
 use super::super::soa_pack::{SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use super::super::v2_join::{sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use super::delta_merge::{
-    MemoryContextDelete, MemoryContextReset, PgMcxtCallback, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID,
-    SIFT_DICT_KIND_STR, SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP, SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE,
-    SIFT_STAT_PREAGG_DICT_MERGE_VALUES, register_reset_callback, sift_f2c_current_mem_ctx,
-    sift_host_preagg_check_interrupts, sift_manifest_new_gen, sift_mem_allocset_create, sift_part_dict_load,
-    sift_part_in_memory, sift_part_open_desc, sift_part_read_section, sift_part_write, sift_preagg_contrib_patch_parts,
-    sift_stat_add,
+    MemoryContextDelete, MemoryContextReset, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP,
+    SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE, SIFT_STAT_PREAGG_DICT_MERGE_VALUES, sift_f2c_current_mem_ctx,
+    sift_host_preagg_check_interrupts, sift_mem_allocset_create, sift_preagg_contrib_patch_parts, sift_stat_add,
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::host::{host_alloc_bytes, sift_part_section};
+use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::shared::{CPartIn, CPreaggGran, CPreaggPart, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc};
+use crate::shared::{CPreaggGran, CPreaggPart, SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::merge_exec::MergeGroupsState;
 use sift_f2_preagg::wire::{PreaggCell, WireLayout};
 use sift_f2_preagg::wire::{PreaggSketchSpec, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
+use sift_f2_wire::tags::SiftSectionTag;
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SiftPartDictC;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
@@ -80,7 +81,7 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         let source_s = sift_pg_base::guard::opt_slice_mut(source, nu);
         let parts_s = sift_pg_base::guard::opt_slice(parts, nu);
         for p in 0..nu {
-            let d = sift_part_dict_load(index, parts_s[p], leaf, SIFT_DICT_KIND_STR as i32);
+            let d = load_part_dict(index, parts_s[p], leaf);
             if d.is_null() {
                 if !image {
                     return false;
@@ -126,84 +127,58 @@ pub unsafe fn sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_
         })
     }
 }
+/// Opens a section that is in no part yet, or returns null if it is not one of a preaggregate.
+///
+/// # Safety
+/// The index of the opener is open, and the part lives in the current context.
 pub(crate) unsafe fn sift_preagg_section_open(
-    opener: *const CPreaggSectionOpener,
-    data: *const u8,
-    len: u64,
+    op: &CPreaggSectionOpener,
+    section: &[u8],
     rows: u64,
     ngranules: u32,
 ) -> *mut CPreaggPart {
+    let shape =
+        PayloadShape { level: u16::from(op.level), ncols: op.ncols, rows, ngranules, granule_rows: op.granule_rows };
+    let payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, section));
+    // SAFETY: the caller upholds the same contract.
     unsafe {
-        let op = &*opener;
-        let sec = [CSecInput {
-            tag: sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
-            data,
-            len,
-            ..CSecInput::default()
-        }];
-        let mut pin = CPartIn::default();
-        pin.part_id = SIFT_DERIVED_PART_ID;
-        pin.level = u16::from(op.level);
-        pin.ncols = op.ncols as u16;
-        pin.nrows = rows;
-        pin.ngranules = ngranules;
-        pin.granule_rows = op.granule_rows;
-        pin.sections = sec.as_ptr();
-        pin.nsections = 1;
-        pin.inline_extent_cap = -1;
-        let mut desc = <SiftPartDesc as FromZeros>::new_zeroed();
-        let part = sift_part_in_memory(op.index, &pin, &mut desc);
+        let (part, _) = crate::pg_result_val(op.index, || payload.in_memory(&*op.index, shape));
         sift_preagg_part_open(op.index, part)
     }
 }
-/// Owns the merge state of one cube on behalf of a memory context, so that an error frees it with the context.
-struct MergeGuard {
-    cb: PgMcxtCallback,
-    groups: *mut MergeGroupsState,
+fn merge_state(cube: SiftPreaggCubeDesc, sketches: &[SiftPreaggSketchSpec], packed: bool) -> MergeGroupsState {
+    let used = sketches.iter().take(usize::from(cube.nsketches));
+    let specs = used.map(|s| PreaggSketchSpec { leaf: s.leaf, kind: s.kind, k: s.k, pad: s.pad }).collect();
+    MergeGroupsState::new(cube, specs, packed)
 }
-impl MergeGuard {
-    unsafe fn register(cx: *mut sift_abi::HostMemCtx) -> *mut Self {
-        unsafe {
-            let guard = host_alloc_array::<Self>(1, true);
-            (*guard).cb = PgMcxtCallback { func: Some(merge_guard_cb), arg: guard.cast(), next: ptr::null_mut() };
-            register_reset_callback(cx, &raw mut (*guard).cb);
-            guard
-        }
-    }
-    unsafe fn start(&mut self, cube: SiftPreaggCubeDesc, sketches: &[SiftPreaggSketchSpec], packed: bool) {
-        let used = sketches.iter().take(usize::from(cube.nsketches));
-        let specs = used.map(|s| PreaggSketchSpec { leaf: s.leaf, kind: s.kind, k: s.k, pad: s.pad }).collect();
-        unsafe { self.clear() };
-        self.groups = Box::into_raw(Box::new(MergeGroupsState::new(cube, specs, packed)));
-    }
-    unsafe fn clear(&mut self) {
-        unsafe { sift_pg_base::guard::drop_raw_box_opt(&mut self.groups) };
-    }
+fn started(groups: &mut Option<MergeGroupsState>) -> Result<&mut MergeGroupsState, SiftError> {
+    groups.as_mut().ok_or_else(|| SiftError::invariant("groups are merged before their cube is known"))
 }
-unsafe extern "C" fn merge_guard_cb(arg: *mut c_void) {
-    unsafe { (*arg.cast::<MergeGuard>()).clear() };
-}
-pub(crate) unsafe fn sift_preagg_merge_inputs(
+/// Merges the sections of `n` inputs. Returns `None` if they cannot be merged.
+///
+/// # Safety
+/// The inputs are open, and the current context outlives `'a`.
+pub(crate) unsafe fn sift_preagg_merge_inputs<'a>(
     read: &mut dyn FnMut(usize) -> CPreaggMergePart,
     n: c_int,
     ng: u64,
     flags: u32,
     granularity: c_int,
-    dicts: *const SiftPreaggMergeDictsC,
-    len: *mut u64,
-) -> *mut c_void {
+    dicts: Option<&SiftPreaggMergeDictsC>,
+) -> Option<&'a [u8]> {
     unsafe {
         let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
-        *len = 0;
         if n <= 0 || (ng + 1) * 4 > SIFT_PAG_AGG_CAP {
-            return ptr::null_mut();
+            return None;
         }
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift merge preagg parts".as_ptr());
         let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
         let mut cx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
-        let mg = MergeGuard::register(cx.cast());
-        let dicts = dicts.as_ref();
+        // The state lives in the context, so that an error frees it with the context.
+        let owned =
+            crate::pg_result_val(ptr::null_mut(), || McxtRef::from_raw(cx.cast()).own(None::<MergeGroupsState>));
+        let groups = owned.into_mut()?;
         const EMPTY_BUF: SiftPartBuf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut cube = <[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
         let mut sketches =
@@ -212,7 +187,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         let mut dist = EMPTY_BUF;
         let mut first = [ptr::null_mut::<u32>(); SIFT_PREAGG_MAX_CUBES];
         let mut ncubes: c_int = 1;
-        let mut result: *mut c_void = ptr::null_mut();
+        let (mut merged, mut len) = (ptr::null_mut(), 0u64);
         'done: {
             let mut k: c_int = 0;
             loop {
@@ -240,7 +215,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     if p == 0 {
                         cube[ku] = shape;
                         sketches[ku] = src.sketches[ku];
-                        (*mg).start(shape, &sketches[ku], (flags & SIFT_PAG_HAS_PACKED_DIST) != 0);
+                        *groups = Some(merge_state(shape, &sketches[ku], (flags & SIFT_PAG_HAS_PACKED_DIST) != 0));
                     }
                     shape.max_groups_per_gran = cube[ku].max_groups_per_gran;
                     let sk_bytes = (cube[ku].nsketches as usize) * size_of::<SiftPreaggSketchSpec>();
@@ -272,7 +247,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         }
                         let mut ok = false;
                         crate::pg_result(inp.rel, || {
-                            let (groups, sidecars) = (&mut *(*mg).groups, SidecarReader::new(inp.rel, &gran));
+                            let (groups, sidecars) = (started(groups)?, SidecarReader::new(inp.rel, &gran));
                             ok = groups.merge_granule(
                                 opt_slice(gran.cells.cast::<u8>(), gran.ncells as usize * cube[ku].cell_size()),
                                 gran.ncells as usize,
@@ -291,7 +266,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         if by_granule {
                             let mut emitted = false;
                             pg_global::result(|| {
-                                emitted = emit_merged_groups(&mut *(*mg).groups, dicts, &mut cells[ku], &mut dist)?;
+                                emitted = emit_merged_groups(started(groups)?, dicts, &mut cells[ku], &mut dist)?;
                                 Ok(())
                             });
                             if !emitted {
@@ -313,7 +288,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     let mut emitted = true;
                     if covered {
                         pg_global::result(|| {
-                            emitted = emit_merged_groups(&mut *(*mg).groups, dicts, &mut cells[ku], &mut dist)?;
+                            emitted = emit_merged_groups(started(groups)?, dicts, &mut cells[ku], &mut dist)?;
                             Ok(())
                         });
                     }
@@ -328,7 +303,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 k += 1;
             }
             cx_mcxt.take();
-            result = sift_preagg_v2_assemble(
+            merged = sift_preagg_v2_assemble(
                 ncubes,
                 cube.as_ptr(),
                 sketches.as_ptr(),
@@ -337,13 +312,38 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 first.as_ptr(),
                 cells.as_ptr(),
                 &dist,
-                len,
+                &mut len,
             );
         }
         cx_mcxt.take();
         MemoryContextDelete(cx.cast());
-        result
+        (!merged.is_null()).then(|| opt_slice(merged.cast::<u8>(), len as usize))
     }
+}
+/// Merges the sections of parts. Returns `None` if they cannot be merged.
+///
+/// # Safety
+/// As for `sift_preagg_merge_inputs`.
+pub(crate) unsafe fn merge_parts<'a>(
+    parts: &[CPreaggMergePart],
+    granularity: c_int,
+    dicts: Option<&SiftPreaggMergeDictsC>,
+) -> Option<&'a [u8]> {
+    let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
+    let (mut ng, mut flags) = (u64::from(!by_granule), 0);
+    for input in parts {
+        // SAFETY: the inputs are open.
+        let source = unsafe { input.part.as_ref() }?;
+        if u64::from(input.first_gran) + u64::from(input.ngrans) > u64::from(source.hdr.ngranules) {
+            return None;
+        }
+        flags |= source.hdr.flags;
+        if by_granule {
+            ng += u64::from(if input.ngrans > 0 { input.ngrans } else { source.hdr.ngranules });
+        }
+    }
+    // SAFETY: the caller upholds the same contract.
+    unsafe { sift_preagg_merge_inputs(&mut |at| parts[at], parts.len() as c_int, ng, flags, granularity, dicts) }
 }
 pub unsafe extern "C" fn sift_preagg_merge_parts(
     parts: *const CPreaggMergePart,
@@ -352,100 +352,52 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
     dicts: *const SiftPreaggMergeDictsC,
     len: *mut u64,
 ) -> *mut c_void {
+    // SAFETY: the caller passes `n` open parts.
     unsafe {
-        let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
-        let mut ng: u64 = if by_granule { 0 } else { 1 };
-        let mut flags = 0u32;
-        *len = 0;
-        let parts_s = sift_pg_base::guard::opt_slice(parts, n.max(0) as usize);
-        for mp in parts_s {
-            let Some(src) = mp.part.as_ref() else {
-                return ptr::null_mut();
-            };
-            if u64::from(mp.first_gran) + u64::from(mp.ngrans) > u64::from(src.hdr.ngranules) {
-                return ptr::null_mut();
-            }
-            flags |= src.hdr.flags;
-            if by_granule {
-                ng += u64::from(if mp.ngrans > 0 { mp.ngrans } else { src.hdr.ngranules });
-            }
-        }
-        sift_preagg_merge_inputs(&mut |at| parts_s[at], n, ng, flags, granularity, dicts, len)
+        let merged = merge_parts(opt_slice(parts, n.max(0) as usize), granularity, dicts.as_ref());
+        *len = merged.map_or(0, |section| section.len() as u64);
+        merged.map_or(ptr::null_mut(), |section| section.as_ptr().cast_mut().cast())
     }
 }
-pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
-    index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    current: *const SiftDerivedLedger,
-    prior: *const SiftDerivedRecord,
-    nret: c_int,
-    ncols: c_int,
-    total_nrows: u64,
-    write_direct: bool,
-    out_record: &mut SiftDerivedRecord,
-    out_desc: &mut SiftPartDesc,
-) -> *const sift_pg_col::host::types::CSiftPart {
-    unsafe {
-        let retired = host_alloc_bytes((nret.max(1) as usize) * size_of::<*const c_void>(), false)
-            .cast::<*const sift_pg_col::host::types::CSiftPart>();
-        let mut item = SiftDerivedRecord::default();
-        let mut nr: c_int = 0;
-        let pp = sift_part_open_desc(index, &(*prior).part, SIFT_DERIVED_PART_ID);
-        for i in 0..(*previous).n {
-            if nr >= nret {
-                break;
-            }
-            let r = &*(sift_derived_get(previous, i, &mut item));
-            if (r.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
-                continue;
-            }
-            let cur = sift_derived_record(current, r.link.src_gen);
-            if cur.is_null() || (*cur).link.derived_gen != r.link.derived_gen {
-                *retired.add(nr as usize) = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
-                nr += 1;
-            }
+/// The payload of the whole index once the `nret` members that `current` no longer has have left `prior`.
+/// Returns `None` if they cannot be taken out of it.
+///
+/// # Safety
+/// The ledgers are those of `index`, and the current context outlives `'a`.
+pub(crate) unsafe fn global_subtract_ledger<'a>(
+    index: &HostRel,
+    previous: &SiftDerivedLedger,
+    current: &SiftDerivedLedger,
+    prior: &SiftDerivedRecord,
+    nret: usize,
+) -> Result<Option<Payload<'a>>, SiftError> {
+    // SAFETY: the caller upholds the same contract.
+    let open = |record: &SiftDerivedRecord| unsafe { open_payload(index, &record.part) };
+    let from = open(prior)?;
+    let mut retired = Vec::with_capacity(nret);
+    for at in 0..previous.len() {
+        if retired.len() == nret {
+            break;
         }
-        if nr != nret {
-            return ptr::null();
+        let record = previous.record(at)?;
+        if record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER == 0 {
+            continue;
         }
-        let mut sub_len = 0u64;
-        let sub = sift_preagg_contrib_patch_parts(index, pp, retired, nr, ptr::null(), 0, &mut sub_len);
-        if sub.is_null() {
-            return ptr::null();
+        let now = current.find(record.link.src_gen)?;
+        if now.is_none_or(|(_, now)| now.link.derived_gen != record.link.derived_gen) {
+            retired.push(open(&record)?);
         }
-        let mut sec = [CSecInput::default(); 2];
-        sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-        sec[0].data = sub.cast();
-        sec[0].len = sub_len;
-        let mut pin = CPartIn::default();
-        pin.part_id = SIFT_DERIVED_PART_ID;
-        pin.level = 1;
-        pin.ncols = ncols as u16;
-        pin.nrows = total_nrows;
-        pin.ngranules = 1;
-        pin.sections = sec.as_ptr();
-        pin.nsections = 1;
-        pin.inline_extent_cap = -1;
-        if !sift_part_section(pp, sift_f2_wire::tags::SiftSectionTag::SecDicts as u16).is_null() {
-            let mut dlen = 0u64;
-            let ddata =
-                sift_part_read_section(index, pp, sift_f2_wire::tags::SiftSectionTag::SecDicts as u16, &mut dlen);
-            if !ddata.is_null() && dlen > 0 {
-                sec[1].tag = sift_f2_wire::tags::SiftSectionTag::SecDicts as u16;
-                sec[1].data = ddata.cast();
-                sec[1].len = dlen;
-                pin.nsections = 2;
-            }
-        }
-        pin.sections = sec.as_ptr();
-        if write_direct {
-            let pgen = sift_manifest_new_gen(index, 1);
-            pin.part_gen = pgen;
-            out_record.link.derived_gen = pgen;
-            (*(&raw mut pin._pad3).cast::<bool>()) = true;
-            out_record.part = sift_part_write(index, &pin);
-            return pp;
-        }
-        sift_part_in_memory(index, &pin, out_desc)
     }
+    if retired.len() != nret {
+        return Ok(None);
+    }
+    // SAFETY: as above.
+    let left = guard(|| unsafe { sift_preagg_contrib_patch_parts(index.as_ptr(), from, &retired, &[]) })?;
+    let Some(left) = left else {
+        return Ok(None);
+    };
+    let mut payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, left));
+    // SAFETY: as above.
+    unsafe { payload.push_copy(index, from, SiftSectionTag::SecDicts) }?;
+    Ok(Some(payload))
 }

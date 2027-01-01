@@ -3,31 +3,31 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache, sift_host_lookup_cache_reset_scratch,
 };
+use crate::f2::preagg::lookup::read_api::{
+    sift_derived_list_granule_dependent, sift_derived_list_matches_view, sift_derived_list_refs_match,
+};
 use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
 use crate::host::{host_alloc_bytes, sift_derived_list_stamps_current};
-use crate::preagg::decl::cstr_bytes;
-use crate::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, SiftLookupDirtyView};
+use crate::preagg::derived::abi::SiftConnStamp;
+use crate::preagg::lookup::deps::{SiftDerivedListPart, SiftLookupDirtyView};
 #[cfg(feature = "testing")]
 use crate::preagg::sift_preagg_refresh_stats;
-use core::ffi::c_void;
+use crate::shared::{CDerivedListBuildView, CDerivedListHdr};
+use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::rdep::{
     RdepDamage, RdepDir, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-const VIEW_OFF_STAMPS: usize = 16;
-const VIEW_STAMPS_SIZE: usize = 48;
-const VIEW_OFF_PROBE: usize = 64;
-const VIEW_OFF_PROBE_BYTES: usize = 72;
-const VIEW_OFF_HEADER: usize = 80;
-const VIEW_OFF_WHERE: usize = 248;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ViewPackMeta {
-    stamps: [u8; VIEW_STAMPS_SIZE],
-    header: SiftDerivedListHdr,
+    journals: [u32; 2],
+    entity_index: u32,
+    _pad0: u32,
+    stamps: [SiftConnStamp; 2],
+    header: CDerivedListHdr,
     probe_bytes: usize,
     where_bytes: usize,
 }
@@ -58,108 +58,115 @@ fn mark_dependent_granules(
     }
     Ok((postings, nset))
 }
+/// Sets in `bits`, one for each of `ng` granules, those that a changed key touches, and returns how many it set.
+/// None when the part or the changes cannot tell.
 pub unsafe fn sift_lookup_rdep_dirty_granules(
-    dlp: *const SiftDerivedListPart,
+    list: &SiftDerivedListPart,
     ng: u32,
     dirty: *const SiftLookupDirtyView,
-    dirty_bm_out: *mut *mut u8,
-    nchanged_out: *mut u32,
-) -> bool {
+    bits: &mut [u8],
+) -> Option<u32> {
     unsafe {
-        *dirty_bm_out = ptr::null_mut();
-        *nchanged_out = 0;
-        if dlp.is_null() || dirty.is_null() || ng == 0 {
-            return false;
+        let changed = dirty.as_ref()?;
+        let rdep = list.section()?.rdep()?;
+        let ids_known = changed.entity_unchanged || changed.entity_exact && !changed.entity_unkeyed_add;
+        if ng == 0 || !ids_known || !changed.lookup_unchanged && !changed.lookup_exact {
+            return None;
         }
-        let (p, dv) = (&*dlp, &*dirty);
-        if p.rdep_data.is_null() {
-            return false;
-        }
-        if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
-            return false;
-        }
-        if !dv.lookup_unchanged && !dv.lookup_exact {
-            return false;
-        }
-        let spec64 = make_lookup_spec(p.hdr.lk_attr_attnum, p.hdr.lk_key_attnum[0], p.hdr.lk_key_attnum[1]);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.rdep_payload_evals += 1;
         }
-        let bm = host_alloc_bytes((ng as usize).div_ceil(8), true);
         let marked = mark_dependent_granules(
-            opt_slice(p.rdep_data.cast(), p.rdep_len as usize),
-            spec64,
-            if dv.entity_unchanged { &[] } else { opt_slice(dv.entity_ids.keys, dv.entity_ids.n as usize) },
-            if dv.lookup_unchanged { &[] } else { opt_slice(dv.map_hashes.keys, dv.map_hashes.n as usize) },
+            rdep,
+            list.lookup_spec(),
+            if changed.entity_unchanged {
+                &[]
+            } else {
+                opt_slice(changed.entity_ids.keys, changed.entity_ids.n as usize)
+            },
+            if changed.lookup_unchanged {
+                &[]
+            } else {
+                opt_slice(changed.map_hashes.keys, changed.map_hashes.n as usize)
+            },
             ng,
-            opt_slice_mut(bm, (ng as usize).div_ceil(8)),
+            bits,
         );
         let (postings, nset) = match marked {
             Ok(counts) => counts,
             Err(damage) => sift_host_lookup_seg_corrupt(
-                p.source,
-                (*p.part).hdr().part_gen,
+                list.source,
+                (*list.part).hdr().part_gen,
                 c"The lookup dependencies section is damaged: %s.".as_ptr(),
                 damage.0.as_ptr(),
             ),
         };
         sift_f2a_mpost_stat_add(u64::from(postings), u64::from(nset));
-        *dirty_bm_out = bm;
-        *nchanged_out = nset;
-        true
+        Some(nset)
     }
 }
-unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_char, usize) {
+/// The condition of a view with its end mark, or nothing.
+unsafe fn view_condition(view: &CDerivedListBuildView) -> &[u8] {
+    if view.where_str.is_null() {
+        return &[];
+    }
+    // SAFETY: the condition of a view is a string.
+    unsafe { CStr::from_ptr(view.where_str) }.to_bytes_with_nul()
+}
+/// The bytes that a worker gets of a view.
+///
+/// # Safety
+/// `view` is null or a view.
+pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const CDerivedListBuildView) -> usize {
+    // SAFETY: the caller upholds the same contract.
     unsafe {
-        let probe_bytes = base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read_unaligned();
-        let where_ptr = { base.add(VIEW_OFF_WHERE).cast::<*const core::ffi::c_char>().read() };
-        let where_bytes = if where_ptr.is_null() { 0 } else { cstr_bytes(where_ptr).len() + 1 };
-        (probe_bytes, where_ptr, where_bytes)
+        view.as_ref().map_or(0, |view| {
+            size_of::<ViewPackMeta>().saturating_add(view.probe_bytes).saturating_add(view_condition(view).len())
+        })
     }
 }
-pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const c_void) -> usize {
-    if view.is_null() {
-        return 0;
-    }
-    let (probe_bytes, _, where_bytes) = unsafe { view_probe_and_where(view.cast::<u8>()) };
-    size_of::<ViewPackMeta>().saturating_add(probe_bytes).saturating_add(where_bytes)
-}
-pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut u8) {
+/// # Safety
+/// `buf` has the bytes that [`sift_derived_list_view_pack_size`] says.
+pub(crate) unsafe fn sift_derived_list_view_pack(view: &CDerivedListBuildView, buf: *mut u8) {
+    // SAFETY: the caller upholds the same contract, and a view has as many bytes of the probe as it says.
     unsafe {
-        let base = view.cast::<u8>();
-        let mut stamps = [0u8; VIEW_STAMPS_SIZE];
-        sift_pg_base::guard::copy_opt(base.add(VIEW_OFF_STAMPS), stamps.as_mut_ptr(), VIEW_STAMPS_SIZE);
-        let header = base.add(VIEW_OFF_HEADER).cast::<SiftDerivedListHdr>().read();
-        let probe_ptr = base.add(VIEW_OFF_PROBE).cast::<*const u8>().read();
-        let (probe_bytes, where_ptr, where_bytes) = view_probe_and_where(base);
-        let meta = ViewPackMeta { stamps, header, probe_bytes, where_bytes };
-        let dst = buf.cast::<u8>();
-        sift_pg_base::guard::copy_opt((&raw const meta).cast::<u8>(), dst, size_of::<ViewPackMeta>());
-        let tail = dst.add(size_of::<ViewPackMeta>());
-        if probe_bytes > 0 && !probe_ptr.is_null() {
-            sift_pg_base::guard::copy_opt(probe_ptr, tail, probe_bytes);
-        }
-        if where_bytes > 0 && !where_ptr.is_null() {
-            sift_pg_base::guard::copy_opt(where_ptr.cast::<u8>(), tail.add(probe_bytes), where_bytes);
-        }
+        let condition = view_condition(view);
+        let meta = ViewPackMeta {
+            journals: view.stamps.journal,
+            entity_index: view.stamps.entity,
+            _pad0: 0,
+            stamps: view.stamps.stamp,
+            header: view.header,
+            probe_bytes: view.probe_bytes,
+            where_bytes: condition.len(),
+        };
+        buf.cast::<ViewPackMeta>().write_unaligned(meta);
+        let tail = buf.add(size_of::<ViewPackMeta>());
+        write_slice(tail, opt_slice(view.probe.cast::<u8>(), if view.probe.is_null() { 0 } else { view.probe_bytes }));
+        write_slice(tail.add(view.probe_bytes), condition);
     }
 }
-#[inline]
-unsafe fn rdep_bm_bit_clear(bm: *const u8, g: u32) -> bool {
-    !bm.is_null() && (unsafe { *bm.add((g >> 3) as usize) } & (1u8 << (g & 7))) == 0
+/// The part knows which granules the changes touch, and granule `g` is not one.
+fn is_unmarked(changed: Option<&[u8]>, g: u32) -> bool {
+    changed.is_some_and(|bits| bits[(g >> 3) as usize] & (1u8 << (g & 7)) == 0)
 }
-unsafe fn eval_rdep_dirty_bm(
-    src: *const SiftDerivedListPart,
+/// `bits`, when the changed granules of the list are known.
+unsafe fn find_changed<'a>(
+    list: &SiftDerivedListPart,
     cache: *mut sift_abi::HostLookupCache,
     ng: u32,
-) -> *mut u8 {
+    bits: &'a mut [u8],
+) -> Option<&'a [u8]> {
     unsafe {
-        let dh = (&raw const (*src).hdr).cast::<crate::shared::CDerivedListHdr>();
-        let dirty = sift_derived_list_dirty_view(cache, dh);
-        let (mut dirty_bm, mut nchanged) = (ptr::null_mut(), 0u32);
-        let _ = sift_lookup_rdep_dirty_granules(src, ng, dirty, &mut dirty_bm, &mut nchanged);
-        dirty_bm
+        let dirty = sift_derived_list_dirty_view(cache, &raw const list.hdr);
+        sift_lookup_rdep_dirty_granules(list, ng, dirty, bits).is_some().then_some(bits)
+    }
+}
+fn count_exact_match() {
+    #[cfg(feature = "testing")]
+    unsafe {
+        sift_preagg_refresh_stats.lookup_exact_matches += 1;
     }
 }
 pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
@@ -167,117 +174,81 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
     g: u32,
     cache: *mut sift_abi::HostLookupCache,
 ) -> bool {
-    use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
-    use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
-    let msrc = src.cast_mut();
     unsafe {
-        if !sift_derived_list_granule_dependent(src, g) {
-            #[cfg(feature = "testing")]
-            {
-                crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+        let list = &*src;
+        let is_current = || {
+            if !sift_derived_list_granule_dependent(list, g) {
+                return true;
             }
-            return true;
+            let changed = list.changed_granules(|| {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(list.cx.cast());
+                let ng = (*list.part).hdr().ngranules;
+                let bytes = ng.div_ceil(8) as usize;
+                find_changed(list, cache, ng, opt_slice_mut(host_alloc_bytes(bytes, true), bytes))
+            });
+            is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, cache, None)
+        };
+        let current = is_current();
+        if current {
+            count_exact_match();
         }
-        let msrc = &mut *msrc;
-        if !msrc.rdep_dirty_ready {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(msrc.cx.cast());
-            let ng = (*(*src).part).hdr().ngranules;
-            msrc.rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
-            drop(_mcxt);
-            msrc.rdep_dirty_ready = true;
-        }
-        if rdep_bm_bit_clear(msrc.rdep_dirty_bm, g) {
-            #[cfg(feature = "testing")]
-            {
-                crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
-            }
-            return true;
-        }
-        let unchanged = sift_derived_list_refs_match(src, g, cache, ptr::null_mut());
-        #[cfg(feature = "testing")]
-        if unchanged {
-            crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
-        }
-        unchanged
+        current
     }
 }
 unsafe fn rdep_slot_current(
-    src: *const SiftDerivedListPart,
+    list: &SiftDerivedListPart,
     g: u32,
     cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
-    dirty_bm: *const u8,
+    changed: Option<&[u8]>,
 ) -> bool {
-    use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
-    use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
     unsafe {
-        if rdep_bm_bit_clear(dirty_bm, g) {
-            #[cfg(feature = "testing")]
-            {
-                crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
-            }
+        if is_unmarked(changed, g) {
+            count_exact_match();
             return true;
         }
         let mut route_changed = false;
-        let unchanged = !sift_derived_list_granule_dependent(src, g)
-            || sift_derived_list_refs_match(
-                src,
-                g,
-                cache,
-                if require_same_route { &mut route_changed } else { ptr::null_mut() },
-            );
-        #[cfg(feature = "testing")]
-        if unchanged && !route_changed {
-            crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+        let current = !sift_derived_list_granule_dependent(list, g)
+            || sift_derived_list_refs_match(list, g, cache, require_same_route.then_some(&mut route_changed));
+        let current = current && !route_changed;
+        if current {
+            count_exact_match();
         }
         sift_host_lookup_cache_reset_scratch(cache);
-        unchanged && !route_changed
+        current
     }
 }
-pub(crate) unsafe fn sift_lookup_refs_current_rdep(
-    src: *const SiftDerivedListPart,
+pub(crate) unsafe fn sift_derived_list_refs_current(
+    list: &SiftDerivedListPart,
     first_slot: u32,
     nslots: u32,
     cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
 ) -> bool {
     unsafe {
-        let ng = (*(*src).part).hdr().ngranules;
+        let ng = (*list.part).hdr().ngranules;
         if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) {
             return false;
         }
-        let dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
-        let mut current = true;
-        for g in first_slot..(first_slot + nslots) {
-            if !rdep_slot_current(src, g, cache, require_same_route, dirty_bm) {
-                current = false;
-                break;
-            }
-        }
-        if !dirty_bm.is_null() {
-            crate::c::sift_host_free(dirty_bm);
-        }
-        current
+        let mut bits = vec![0; ng.div_ceil(8) as usize];
+        let changed = find_changed(list, cache, ng, &mut bits);
+        (first_slot..first_slot + nslots).all(|g| rdep_slot_current(list, g, cache, require_same_route, changed))
     }
 }
-pub(crate) use self::sift_lookup_refs_current_rdep as sift_derived_list_refs_current;
 pub(crate) unsafe fn sift_derived_list_stale_slots(
     source: *const c_void,
     ncols: core::ffi::c_int,
     view: *mut crate::shared::CDerivedListBuildView,
-    src: *const SiftDerivedListPart,
+    list: &SiftDerivedListPart,
     verdict: *mut c_void,
 ) -> *mut u8 {
     unsafe {
-        if view.is_null()
-            || (*view).snapshot.is_null()
-            || !crate::preagg::lookup::read_api::sift_derived_list_matches_view(src, view)
-        {
+        if view.is_null() || (*view).snapshot.is_null() || !sift_derived_list_matches_view(list, view) {
             return ptr::null_mut();
         }
-        let ng = (*(*src).part).hdr().ngranules;
+        let ng = (*list.part).hdr().ngranules;
         let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
-        if sift_derived_list_stamps_current(verdict.cast(), src, (*view).snapshot) {
+        if sift_derived_list_stamps_current(verdict.cast(), list, (*view).snapshot) {
             return stale;
         }
         let cache = sift_derived_list_view_cache(source, ncols, view);
@@ -285,14 +256,12 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
             crate::c::sift_host_free(stale);
             return ptr::null_mut();
         }
-        let dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
+        let mut bits = vec![0; ng.div_ceil(8) as usize];
+        let changed = find_changed(list, cache, ng, &mut bits);
         for g in 0..ng {
-            if !rdep_slot_current(src, g, cache, true, dirty_bm) {
+            if !rdep_slot_current(list, g, cache, true, changed) {
                 *stale.add((g >> 3) as usize) |= 1u8 << (g & 7);
             }
-        }
-        if !dirty_bm.is_null() {
-            crate::c::sift_host_free(dirty_bm);
         }
         stale
     }
@@ -302,24 +271,18 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     len: usize,
     snapshot: *mut sift_abi::HostSnap,
     cx: *mut sift_abi::HostMemCtx,
-) -> *mut crate::shared::CDerivedListBuildView {
-    use crate::shared::CDerivedListBuildView;
+) -> *mut CDerivedListBuildView {
     if len == 0 {
         return ptr::null_mut();
     }
     unsafe {
-        let mut meta: ViewPackMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::guard::copy_opt(buf.cast::<u8>(), (&raw mut meta).cast::<u8>(), size_of::<ViewPackMeta>());
+        let meta = buf.cast::<ViewPackMeta>().read_unaligned();
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let view = host_alloc_array::<CDerivedListBuildView>(1, true);
         (*view).snapshot = snapshot.cast();
-        (*view).stamps_raw = meta.stamps;
-        sift_pg_base::guard::copy_opt(
-            (&raw const meta.header).cast::<u8>(),
-            (&raw mut (*view).header).cast::<u8>(),
-            size_of::<SiftDerivedListHdr>(),
-        );
+        ((*view).stamps.journal, (*view).stamps.entity) = (meta.journals, meta.entity_index);
+        ((*view).stamps.stamp, (*view).header) = (meta.stamps, meta.header);
         if meta.probe_bytes > 0 {
             (*view).probe = tail.cast();
         }
@@ -335,5 +298,3 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         view
     }
 }
-
-sift_pg_base::from_zeros!(ViewPackMeta);

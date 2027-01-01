@@ -58,16 +58,14 @@ pub unsafe fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result
             SAGG_C_I64 => {
                 if typid == NUMERICOID {
                     let hi = if c.i < 0 { -1 } else { 0 };
-                    call_host_init(0usize, |out, err| {
-                        f2s_pg_datum_op(4, 0.0, c.i as u64, hi, scale, 0, 0, ptr::null(), out, err)
-                    })
+                    f2s_pg_datum_op(4, 0.0, c.i as u64, hi, scale, 0, 0)
                 } else {
                     Ok(c.i as Datum)
                 }
             }
             SAGG_C_F64 => {
                 if typid == FLOAT4OID {
-                    call_host_init(0usize, |out, err| f2s_pg_datum_op(1, c.f, 0, 0, 0, 0, 0, ptr::null(), out, err))
+                    f2s_pg_datum_op(1, c.f, 0, 0, 0, 0, 0)
                 } else {
                     Ok(c.f.to_bits() as Datum)
                 }

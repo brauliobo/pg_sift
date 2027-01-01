@@ -14,28 +14,17 @@ use sift_abi::pg::BLCKSZ;
 use sift_f2_wire::epoch_wire::{DIR_HEADER, GranuleDirPageHdr};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
+use sift_pg_base::pg::{pg_try_call, subxact};
 use sift_pg_base::zero::FromZeros;
-use std::ffi::CString;
+use sift_pg_core::sys::runtime::quarantine::sift_rs_quar_consume_damage;
 mod status;
+const SIFT_ON_CORRUPTION_QUARANTINE: c_int = 1;
+unsafe extern "C" {
+    static sift_on_corruption: c_int;
+}
 pub use crate::f2::preagg::derived_maint_api::check::CCheckBaseInfo;
 pub use crate::f2::preagg::derived_maint_api::step::CStepOpen;
 pub(crate) use crate::preagg::pdl::derived_run::status::*;
-#[repr(C)]
-pub(crate) struct StatusSubCtx {
-    kind: i32,
-    check_lag: bool,
-    heap: *mut sift_abi::HostRel,
-    base: *mut u8,
-    index: *mut sift_abi::HostRel,
-    meta: *const c_void,
-    out: CDerivedStatusReadOut,
-}
-pub(crate) fn subxact_status_read(arg: *mut StatusSubCtx) {
-    let c = unsafe { &mut *arg };
-    unsafe {
-        status_read(c.heap, c.base.cast(), c.index, c.meta, c.check_lag, &mut c.out);
-    }
-}
 /* ---- 1. Derived page raw reads, guard, and predicate C-ABI helpers ---- */
 pub(crate) unsafe fn sift_derived_read_root_branches_raw(
     index: *mut sift_abi::HostRel,
@@ -68,61 +57,37 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
 pub(crate) fn sift_derived_v3_phase_visit(which: i32) {
     f2c_phase_visit(if which == 0 { 140 } else { 141 });
 }
-pub(crate) fn sift_derived_guard_in_parallel() -> bool {
-    sift_pdl_parallel_mode() != 0
-}
-pub(crate) unsafe fn sift_derived_guard_run_direct(
-    fn_cb: unsafe extern "C" fn(*mut c_void),
-    arg: *mut c_void,
-    run_cx: *mut sift_abi::HostMemCtx,
-) {
-    pg_call(|| {
-        let _mcxt = (!run_cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(run_cx) });
-        let result = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                fn_cb(arg);
-            })
-        };
-        drop(_mcxt);
-        result?;
-        Ok(())
-    });
-}
-pub(crate) fn sift_derived_guard_run_subxact(
-    fn_cb: unsafe extern "C" fn(*mut c_void),
-    arg: *mut c_void,
-    run_cx: *mut sift_abi::HostMemCtx,
-) -> *mut sift_abi::PgErrorData {
-    pg_call_val(|| {
-        let a = sift_pdl_pg_run_in_subxact(arg, run_cx, core::ptr::null_mut(), (fn_cb as *mut u8).cast(), 0, 1)?;
-        Ok(a)
-    })
-}
-pub(crate) unsafe fn sift_derived_guard_handle_err(
+/// Runs `body` over a derived index that a plan reads. `false` says to plan without the index: it is out of service,
+/// or `body` found it damaged and a warning tells so.
+///
+/// # Safety
+/// `index` is open.
+pub unsafe fn read_or_skip(
     index: *mut sift_abi::HostRel,
-    e: *mut sift_abi::PgErrorData,
-    what: *const c_char,
-) {
-    unsafe {
-        pg_call(|| {
-            let am = derived_kind_rs(rel_am(index.cast()));
-            let kind = if am == PDL_AM_PROJ {
-                "sift_proj index"
-            } else if am == PDL_AM_SCOPE {
-                "sift_scope index"
-            } else {
-                "sift_preagg index"
-            };
-            let caught = crate::host::sift_damage_caught(e);
-            let known_out = crate::host::sift_index_known_out(index);
-            if !caught || !known_out {
-                return sift_pdl_pg_subxact_rethrow(e);
-            }
-            let msg = format!("{kind} \"{}\" {}; skipping candidate", rel_name(index.cast()), cstr_to_str(what));
-            let cm = CString::new(msg).unwrap_or_default();
-            sift_pdl_pg_subxact_warn_free(e, cm.as_ptr().cast())
-        });
+    what: &str,
+    body: impl FnOnce() -> Result<(), SiftError>,
+) -> Result<bool, SiftError> {
+    // SAFETY: the caller keeps the index open.
+    let known_out = || unsafe { crate::host::sift_index_known_out(index) };
+    if unsafe { pg_try_call(|| crate::host::sift_index_quarantined(index)) }? {
+        unsafe { pg_try_call(|| crate::host::sift_quarantine_planned(index)) }?;
+        return Ok(false);
     }
+    // SAFETY: a setting of this backend.
+    if unsafe { sift_on_corruption } != SIFT_ON_CORRUPTION_QUARANTINE || sift_pg_sys::pg::IsInParallelMode() {
+        return body().map(|()| true);
+    }
+    let Err(error) = subxact(body)? else { return Ok(true) };
+    if !sift_rs_quar_consume_damage(error.sqlstate().0) || !known_out() {
+        return Err(error);
+    }
+    let kind = match derived_kind_rs(rel_am(index)) {
+        PDL_AM_PROJ => "sift_proj",
+        PDL_AM_SCOPE => "sift_scope",
+        _ => "sift_preagg",
+    };
+    warn_failed(&error, &format!("{kind} index \"{}\" {what}; skipping candidate", rel_name(index)))?;
+    Ok(false)
 }
 #[repr(C)]
 struct StoreKindsPrefix {
@@ -231,10 +196,6 @@ pub(crate) unsafe fn sift_host_derived_meta_xlog_begin(
     })
 }
 /* ---- 2. Ops leaves (formerly f2_derived_pg_ops.c) ---- */
-pub(crate) fn sift_host_derived_too_many_parts() -> ! {
-    pg_call(|| ereport_err(PDL_ERR_PROGRAM_LIMIT, "too many derived parts", None, None));
-    sift_pg_base::guard::diverge_abort("sift_host_derived_too_many_parts")
-}
 pub unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *const c_char) -> ! {
     pg_call(|| sift_pdl_pg_corrupt(index.cast(), msg.cast()));
     sift_pg_base::guard::diverge_abort("sift_host_derived_corrupt")

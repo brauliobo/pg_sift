@@ -1,9 +1,6 @@
 use super::super::corr::{SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisCubeC, SiftPreaggCostSynopsisHdrC};
 use super::super::derived_ledger_api::dir::{sift_derived_dir_read, sift_derived_ledger_read};
-use super::super::derived_ledger_api::{
-    CDerivedOutput, record_granule_span, record_is_slice, sift_derived_get, sift_derived_granule_record,
-    sift_derived_record,
-};
+use super::super::derived_ledger_api::{sift_derived_get, sift_derived_granule_record, sift_derived_record};
 use super::super::meta::{
     SiftPreaggFamilyMeta, sift_preagg_family_meta_accum, sift_preagg_family_meta_decode, sift_preagg_family_meta_scale,
     sift_preagg_family_meta_serialize,
@@ -42,7 +39,7 @@ use crate::kll::sift_kll_merge_wire;
 use crate::preagg::api::am::sift_preagg_family_meta_read;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::demand::sift_derived_same_base;
-use crate::preagg::derived::v4_api::sift_derived_quarantine_guard;
+use crate::preagg::pdl::derived_run::read_or_skip;
 use crate::shared::{CDerivedListHdr, CPreaggGran, CPreaggPart, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -53,6 +50,7 @@ use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
 use sift_f2_preagg::corr_apply::synopsis_cube_wire_size;
 use sift_f2_preagg::spec_parse::{SynopsisMayCarryForwardArgs, synopsis_may_carry_forward};
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_pg_base::pg::guard;
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
 use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
@@ -188,7 +186,7 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
 }
 unsafe fn collect_sample_records(
     index: *mut sift_abi::HostRel,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
     dir_flags: u64,
@@ -198,24 +196,20 @@ unsafe fn collect_sample_records(
     is_global_out: &mut bool,
 ) -> bool {
     unsafe {
-        let lr = &*ledger;
         *nsamples_out = 0;
         *total_parts_out = 0;
         *is_global_out = false;
-        if lr.n <= 0 {
+        if ledger.n <= 0 {
             return false;
         }
-        let out = lr.output.cast::<CDerivedOutput>();
-        let have_records =
-            !lr.records.is_null() || if !out.is_null() { !(*out).records.is_null() } else { !lr.input.is_null() };
         let mut item = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
-        if !have_records {
+        if !ledger.has_records() {
             if root_blk != INVALID_BLOCK_NUMBER
                 && (dir_flags & (SIFT_F25_DERIVED_EPOCH_TREE | SIFT_F23_DERIVED_DIR_V3 | SIFT_F21_PREAGG_GRANULE_DIR))
                     != 0
             {
                 let cflags = dir_flags
-                    | if lr.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
+                    | if ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
                         SIFT_F21_PREAGG_GRANULE_RANGES
                     } else {
                         0
@@ -224,20 +218,20 @@ unsafe fn collect_sample_records(
                 let mut tmp_ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
                 tmp_meta.compat_flags = cflags;
                 tmp_meta.derived_link_blk = root_blk;
-                tmp_meta.nderived_links = lr.n as u32;
+                tmp_meta.nderived_links = ledger.n as u32;
                 tmp_meta.derived_link_gen = root_gen;
                 sift_derived_dir_read(index, (&raw const tmp_meta).cast(), &mut tmp_ledger, true, &mut item);
                 if item.link.derived_gen != 0 && item.part.header_blk != INVALID_BLOCK_NUMBER {
                     samples.add(0).write(item);
                     *nsamples_out = 1;
-                    *total_parts_out = lr.n as u32;
+                    *total_parts_out = ledger.n as u32;
                     *is_global_out = item.link.src_gen == SIFT_DERIVED_GLOBAL_GEN;
                     return true;
                 }
             }
             return false;
         }
-        sift_derived_get(ledger, lr.n - 1, &mut item);
+        sift_derived_get(ledger, ledger.n - 1, &mut item);
         if item.link.src_gen == SIFT_DERIVED_GLOBAL_GEN
             && item.link.derived_gen != 0
             && item.part.header_blk != INVALID_BLOCK_NUMBER
@@ -250,8 +244,8 @@ unsafe fn collect_sample_records(
         }
         let mut nsamples: c_int = 0;
         let mut total_parts = 0u32;
-        if lr.n <= 64 {
-            for i in 0..lr.n {
+        if ledger.n <= 64 {
+            for i in 0..ledger.n {
                 sift_derived_get(ledger, i, &mut item);
                 if item.link.derived_gen == 0 || item.part.header_blk == INVALID_BLOCK_NUMBER {
                     continue;
@@ -263,7 +257,7 @@ unsafe fn collect_sample_records(
                 }
             }
         } else {
-            let n = lr.n;
+            let n = ledger.n;
             let step = (n / (SYNOPSIS_SAMPLE_PARTS as c_int)).max(1);
             for p in 0..(SYNOPSIS_SAMPLE_PARTS as c_int) {
                 let idx = (p * step).min(n - 1);
@@ -283,7 +277,7 @@ unsafe fn collect_sample_records(
 }
 pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
     index: *mut sift_abi::HostRel,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
     dir_flags: u64,
@@ -291,18 +285,17 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
 ) -> bool {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        if index.is_null() || ledger.is_null() || !sift_host_preagg_synopsis_allowed(index) {
+        if index.is_null() || !sift_host_preagg_synopsis_allowed(index) {
             return false;
         }
-        let lr = &*ledger;
         let out_ref = &mut *out;
         out_ref.hdr.magic = SIFT_PREAGG_SYNOPSIS_MAGIC;
         out_ref.hdr.version = SIFT_PREAGG_SYNOPSIS_VERSION;
-        out_ref.hdr.link_hdr = lr.header;
-        if lr.header.derived_state != SIFT_DERIVED_READY || lr.header.total_linked_rows == 0 || lr.n <= 0 {
+        out_ref.hdr.link_hdr = ledger.header;
+        if ledger.header.derived_state != SIFT_DERIVED_READY || ledger.header.total_linked_rows == 0 || ledger.n <= 0 {
             return true;
         }
-        if lr.n > 64 {
+        if ledger.n > 64 {
             let mut cur = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut has_cur = false;
             let mut tlen = 0usize;
@@ -320,9 +313,9 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     cur = dec;
                 }
             }
-            let (stored, linked) = (&cur.hdr.link_hdr, &lr.header);
+            let (stored, linked) = (&cur.hdr.link_hdr, &ledger.header);
             let may_carry = synopsis_may_carry_forward(SynopsisMayCarryForwardArgs {
-                ledger_n: lr.n,
+                ledger_n: ledger.n,
                 has_cur,
                 cur_base_relnum: stored.base_relnumber,
                 led_base_relnum: linked.base_relnumber,
@@ -333,7 +326,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             });
             if may_carry {
                 *out = cur;
-                (*out).hdr.link_hdr = lr.header;
+                (*out).hdr.link_hdr = ledger.header;
                 return true;
             }
         }
@@ -443,7 +436,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
             0
         };
         let mut out_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let tail_ptr: *const u8 = if valid && syn_bytes > 0 {
+        let tail_ptr: *mut u8 = if valid && syn_bytes > 0 {
             sift_pg_base::guard::copy_opt(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
             #[repr(C)]
             struct CColMetaPage {
@@ -455,15 +448,15 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
             out_syn.hdr.derived_link_gen = m.derived_link_gen;
             out_syn.hdr.derived_link_blk = m.derived_link_blk;
             out_syn.hdr.nderived_links = m.nderived_links;
-            (&raw const out_syn).cast()
+            (&raw mut out_syn).cast()
         } else {
-            ptr::null()
+            ptr::null_mut()
         };
         sift_col_meta_tail_apply(
             page.cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,
             0,
-            tail_ptr as *mut _,
+            tail_ptr,
             if valid { syn_bytes } else { 0 },
             offset_of!(SiftPreaggCostSynopsisHdrC, crc32c),
             offset_of!(SiftPreaggCostSynopsisHdrC, derived_link_gen),
@@ -562,7 +555,7 @@ unsafe fn kll_fold_part(
     unsafe {
         let record_ref = &*record;
         let part = sift_part_open_desc(index, &record_ref.part, SIFT_DERIVED_PART_ID);
-        let sliced = record_is_slice(&*record);
+        let sliced = (*record).is_slice();
         let tag = if sliced && (record_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
             sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16
         } else {
@@ -609,38 +602,41 @@ unsafe fn kll_fold_part(
         true
     }
 }
-#[repr(C)]
-struct QuantileFoldCtx {
+/// Adds the sketches of every visible part to `sketch`; `false` when the index does not cover them all.
+///
+/// # Safety
+/// The relations are open, `base` is bound to its relation, and `sketch` is a live sketch of the leaf's type.
+unsafe fn fold_quantile(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    binding: *const c_void,
+    base: &super::abi::CDerivedBase,
     leaf: c_int,
     snap: *mut sift_abi::HostSnap,
-    sketch: *mut c_void,
-    ok: bool,
-}
-unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
+    sketch: *mut SiftKll,
+) -> bool {
     unsafe {
-        let ctx = &mut *arg.cast::<QuantileFoldCtx>();
-        let guarded = sift_horizon_read_guard(ctx.index);
+        let guarded = sift_horizon_read_guard(index);
         let mut ok = false;
         'done: {
-            let binding = &*ctx.binding.cast::<super::abi::CDerivedBase>();
             let cx = sift_f2c_current_mem_ctx();
-            let mut plan = sift_plan_cache_get::<sift_abi::handles::SiftPlanSnapshot>(binding.rel, cx);
-            if ctx.heap != binding.rel && sift_stage_has_pending(binding.rel) {
+            let mut plan = sift_plan_cache_get::<sift_abi::handles::SiftPlanSnapshot>(base.rel, cx);
+            if heap != base.rel && sift_stage_has_pending(base.rel) {
                 break 'done;
             }
-            sift_plan_ensure_hydrated(binding.rel, (&raw mut plan).cast(), cx);
-            if sift_plan_has_l0(&*binding.rel, (&raw mut plan).cast(), cx) {
+            sift_plan_ensure_hydrated(base.rel, (&raw mut plan).cast(), cx);
+            if sift_plan_has_l0(
+                &*base.rel,
+                (&raw mut plan).cast(),
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx),
+            ) {
                 break 'done;
             }
-            let identity = sift_derived_identity(binding, ctx.index);
-            let meta = sift_col_meta_read(ctx.index);
+            let identity = sift_derived_identity(base, index);
+            let meta = sift_col_meta_read(index);
             let visible: CPreaggVisibleParts = pod_cast(crate::host::sift_agg_preagg_visible_parts(
-                ctx.heap,
-                binding.rel.cast(),
-                ctx.snap,
+                heap,
+                base.rel.cast(),
+                snap,
                 (&raw mut plan).cast(),
                 u64::MAX,
             ));
@@ -650,7 +646,7 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
             let clean = visible.clean;
             let nclean = visible.nclean;
             let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_derived_ledger_read(ctx.index, (&raw const meta).cast(), &mut ledger, false);
+            sift_derived_ledger_read(index, (&raw const meta).cast(), &mut ledger, false);
             if ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&ledger.header, &identity) {
                 break 'done;
             }
@@ -672,7 +668,7 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
             }
             let global = sift_derived_record(&ledger, SIFT_DERIVED_GLOBAL_GEN);
             if sift_preagg_quantile_global_covers(global, members, nclean, ledger.header.total_linked_rows) {
-                ok = kll_fold_part(ctx.index, global, ctx.leaf, ctx.sketch);
+                ok = kll_fold_part(index, global, leaf, sketch.cast());
                 break 'done;
             }
             for i in 0..(nclean as usize) {
@@ -684,16 +680,16 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
                         break;
                     }
                     let rec = sift_derived_granule_record(&ledger, pd.part_gen, g);
-                    if !kll_fold_part(ctx.index, rec, ctx.leaf, ctx.sketch) {
+                    if !kll_fold_part(index, rec, leaf, sketch.cast()) {
                         break 'done;
                     }
-                    g += if granular { record_granule_span(&*rec) } else { 1 };
+                    g += if granular { (*rec).granule_span() } else { 1 };
                 }
             }
             ok = true;
         }
-        ctx.ok = ok;
-        sift_horizon_read_unguard(ctx.index, guarded);
+        sift_horizon_read_unguard(index, guarded);
+        ok
     }
 }
 #[unsafe(no_mangle)]
@@ -720,22 +716,15 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
         ) {
             return false;
         }
-        let mut qctx = QuantileFoldCtx {
-            heap,
-            index,
-            binding: binding_buf.as_ptr().cast(),
-            leaf,
-            snap,
-            sketch: sketch.cast(),
-            ok: false,
-        };
-        let ok = sift_derived_quarantine_guard(
-            index,
-            quantile_fold_cb,
-            (&raw mut qctx).cast(),
-            sift_f2c_current_mem_ctx(),
-            c"could not be read for quantile".as_ptr(),
-        ) && qctx.ok;
+        let binding = &*binding_buf.as_ptr().cast::<super::abi::CDerivedBase>();
+        let mut covered = false;
+        let read = crate::pg_result_val(index, || {
+            read_or_skip(index, "could not be read for quantile", || {
+                covered = guard(|| fold_quantile(heap, index, binding, leaf, snap, sketch))?;
+                Ok(())
+            })
+        });
+        let ok = read && covered;
         sift_host_preagg_kll_close(heap, base.cast(), index, ok);
         ok
     }

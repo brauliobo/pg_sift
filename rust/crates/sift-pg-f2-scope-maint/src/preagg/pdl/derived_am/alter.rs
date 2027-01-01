@@ -8,16 +8,16 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut sift_abi::Host
             let mut cand = derived_bound_rs(heap, derived.cast(), base_rel.cast())?;
             let why_str: Option<String> = if cand.rel.is_null() {
                 Some("the new base definition no longer covers the derived index".to_owned())
-            } else if !(unsafe { (*ops).base_error }).is_null() {
+            } else if !ops.base_error.is_null() {
                 let p = call_ops_base_error(ops, heap, derived.cast(), &cand)?;
                 if p.is_null() { None } else { Some(unsafe { cstr_to_str(p) }.to_owned()) }
-            } else if unsafe { (*ops).prepare }.is_some() {
+            } else if ops.prepare.is_some() {
                 if call_ops_prepare(ops, heap, derived.cast(), &cand, false)?.is_null() {
                     Some("the new base definition does not satisfy the derived index requirements".to_owned())
                 } else {
                     None
                 }
-            } else if !(unsafe { (*ops).validate }).is_null() {
+            } else if !ops.validate.is_null() {
                 if !call_ops_validate(ops, derived.cast(), &cand, false)? {
                     Some("the new base definition does not satisfy the derived index requirements".to_owned())
                 } else {

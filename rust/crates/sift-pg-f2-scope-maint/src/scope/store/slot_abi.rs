@@ -134,7 +134,10 @@ pub(crate) unsafe fn sift_pg_w5a_vis_granule_inserts_settled(
     gd: *const CSiftGranuleDesc,
     xmin: u64,
 ) -> bool {
-    unsafe { crate::host::sift_vis_granule_inserts_settled(d.cast(), gd.cast(), xmin) }
+    if d.is_null() || gd.is_null() {
+        return false;
+    }
+    unsafe { crate::host::sift_vis_granule_inserts_settled(&*d.cast(), &*gd.cast(), xmin) }
 }
 pub(crate) use crate::f2::scope::store::absorb_rt::sift_pg_dv_granule as sift_pg_w5a_dv_granule;
 #[inline]
@@ -143,7 +146,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_free(rb: *mut CRowBuf) {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_entry_overlaps(e: *const CSiftPartitionEntry, ks: *const c_void) -> bool {
-    unsafe { crate::host::sift_f2_entry_overlaps(e.cast(), ks.cast()) }
+    unsafe { crate::host::sift_f2_entry_overlaps(&*e.cast(), &*ks.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_overlaps(d: *const CSiftPartDesc, ks: *const c_void) -> bool {

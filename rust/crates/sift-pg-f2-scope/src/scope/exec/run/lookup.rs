@@ -2,7 +2,7 @@ use crate::f2::scope::common::{Datum, Oid, SCOPE_LOOKUP_MAX_KEYS, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
 use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
-    child_next, css_meta, cstring_to_text, datum_copy, list_str, output_attrs, scope_dict_text, slot_col, type_ops,
+    child_next, css_meta, cstring_to_text, datum_copy, list_str, output_attrs, scope_dict_text, slot_column, type_ops,
 };
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::pg::TEXTOID;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
 use sift_host::SiftError;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 
 #[derive(Debug)]
@@ -153,21 +154,12 @@ impl LookupHost {
         unsafe {
             let lk = source.join;
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let Some(slot) = child_next(source.plan)? else {
-                return Ok(LookupRead::End);
-            };
-            let (mut row, mut attno) = (LookupRow::default(), 0);
-            let mut column = || {
-                attno += 1;
-                slot_col(slot, attno)
-            };
-            for (j, key) in lk.keys[..lk.nkeys.max(0) as usize].iter().enumerate() {
-                let (value, isnull, typid, _, _) = column()?;
-                if isnull {
-                    return Ok(LookupRead::Skipped);
-                }
+            let Some(slot) = child_next(source.plan)? else { return Ok(LookupRead::End) };
+            let (mut row, keys) = (LookupRow::default(), &lk.keys[..lk.nkeys.max(0) as usize]);
+            for (j, key) in keys.iter().enumerate() {
+                let Some(value) = slot.value(j)? else { return Ok(LookupRead::Skipped) };
                 if key.kind == SCOPE_LKEY_DIM_INT || key.kind == SCOPE_LKEY_MEMBER {
-                    if !crate::host::sift_col_int_datum(typid, value, &mut row.ints[j]) {
+                    if !crate::host::sift_col_int_datum(slot_column(slot, j)?.type_id, value, &mut row.ints[j]) {
                         return Ok(LookupRead::Unusable);
                     }
                     continue;
@@ -184,12 +176,12 @@ impl LookupHost {
                 let Some(text) = self.copy(value, false, -1, used)? else { return Ok(LookupRead::Unusable) };
                 row.texts[j] = text;
             }
-            for (&byval, &len) in source.out_byval.iter().zip(&source.out_len) {
-                let (value, isnull, _, _, _) = column()?;
-                let value = if isnull { Some(0) } else { self.copy(value, byval, len, used)? };
-                let Some(value) = value else { return Ok(LookupRead::Unusable) };
-                row.vals.push(value);
-                row.nulls.push(isnull);
+            for (c, (&byval, &len)) in source.out_byval.iter().zip(&source.out_len).enumerate() {
+                let value = slot.value(keys.len() + c)?;
+                let copied = value.map_or(Ok(Some(0)), |value| self.copy(value, byval, len, used))?;
+                let Some(copied) = copied else { return Ok(LookupRead::Unusable) };
+                row.vals.push(copied);
+                row.nulls.push(value.is_none());
             }
             Ok(LookupRead::Row(row))
         }

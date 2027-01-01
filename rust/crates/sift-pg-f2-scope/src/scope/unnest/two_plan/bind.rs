@@ -3,12 +3,13 @@ use crate::f2::scope::unnest::two_plan::{
     StreamArm, StreamPlan, same_expr_nodes, sift_star_lazy_same, sift_star_lazy_same_pay, t_pg_node_pred,
     t_pg_same_resid, two_stream_date_key,
 };
-use crate::host::{agg_col_same, sift_star_dense_next, sift_star_probe_key};
+use crate::host::{agg_col_same, sift_star_probe_key};
 use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, CSiftStarDim};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -67,55 +68,23 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
     }
     true
 }
-fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
-    unsafe {
-        if a.shape.pcls[ap] != b.shape.pcls[bp] {
-            return false;
-        }
-        if a.arena == b.arena
-            && a.col[a.shape.nkeys as usize + ap] == b.col[b.shape.nkeys as usize + bp]
-            && a.dpay[ap] == b.dpay[bp]
-            && a.dnull[ap] == b.dnull[bp]
-            && a.null[a.shape.nkeys as usize + ap] == b.null[b.shape.nkeys as usize + bp]
-        {
-            return true;
-        }
-        let end = if a.dense { a.dcap } else { a.nrows } as u64;
-        let first = if a.dense { sift_star_dense_next(a, 0) } else { 0 };
-        for i in core::iter::successors((first < end).then_some(first), |&cur| {
-            let nxt = if a.dense { sift_star_dense_next(a, cur + 1) } else { cur + 1 };
-            (nxt < end).then_some(nxt)
-        }) {
-            let iu = i as usize;
-            let an = a.rows().pay_null(ap, iu);
-            let bn = b.rows().pay_null(bp, iu);
-            if an || bn {
-                if an != bn {
-                    return false;
-                }
-            } else {
-                let av = a.rows().pay_bits(ap, iu);
-                let bv = b.rows().pay_bits(bp, iu);
-                if a.shape.pcls[ap] != SSC_STR {
-                    if av != bv {
-                        return false;
-                    }
-                } else {
-                    let l = a.rows().pay_len(ap, iu);
-                    if l != b.rows().pay_len(bp, iu) {
-                        return false;
-                    }
-                    if l > 0 {
-                        let sa = opt_slice(a.arena.cast::<u8>().byte_add(av as usize), l as usize);
-                        let sb = opt_slice(b.arena.cast::<u8>().byte_add(bv as usize), l as usize);
-                        if sa != sb {
-                            return false;
-                        }
-                    }
-                }
-            }
-        }
-        true
+fn same_pay(a: StarDimView<'_>, ap: usize, b: StarDimView<'_>, bp: usize) -> bool {
+    if a.pay_class(ap) != b.pay_class(bp) {
+        return false;
+    }
+    let (x, y, xc, yc) = (a.as_raw(), b.as_raw(), a.nkeys() + ap, b.nkeys() + bp);
+    if x.arena == y.arena
+        && x.col[xc] == y.col[yc]
+        && x.dpay[ap] == y.dpay[bp]
+        && x.dnull[ap] == y.dnull[bp]
+        && x.null[xc] == y.null[yc]
+    {
+        return true;
+    }
+    if a.pay_class(ap) == Some(SSC_STR) {
+        a.rows().all(|r| a.text(ap, r) == b.text(bp, r))
+    } else {
+        a.rows().all(|r| a.value(ap, r) == b.value(bp, r))
     }
 }
 fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
@@ -243,7 +212,7 @@ unsafe fn bind_dim(
                             q as c_int,
                         )
                     } else {
-                        same_pay(a, p, b, q)
+                        same_pay(StarDimView::new(a), p, StarDimView::new(b), q)
                     }
             }) else {
                 return false;
@@ -360,27 +329,13 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                         }
                     }
                     if !ds.is_empty() && (&*sm_p).nrows <= 4096 {
-                        let mut eq = true;
-                        let end_a = if a.dense { a.dcap } else { a.nrows } as u64;
-                        let mut i = if a.dense { sift_star_dense_next(a, 0) } else { 0 };
-                        while eq && i < end_a {
-                            if !a.rows().has_null_key(i as usize) && !in_isect(&ds, a_p, i as u32) {
-                                eq = false;
-                            }
-                            i = if a.dense { sift_star_dense_next(a, i + 1) } else { i + 1 };
-                        }
-                        let sm = &*sm_p;
-                        let end_s = if sm.dense { sm.dcap } else { sm.nrows } as u64;
-                        let mut i = if sm.dense { sift_star_dense_next(sm, 0) } else { 0 };
-                        while eq && i < end_s {
-                            if !sm.rows().has_null_key(i as usize)
-                                && sift_star_probe_key(&*a_p, &*sm_p, i as u32) == 0
-                                && in_isect(&ds, sm_p, i as u32)
-                            {
-                                eq = false;
-                            }
-                            i = if sm.dense { sift_star_dense_next(sm, i + 1) } else { i + 1 };
-                        }
+                        let (av, sm) = (StarDimView::new(a), StarDimView::new(&*sm_p));
+                        let eq = av.rows().all(|r| av.row_null_key(r) || in_isect(&ds, a_p, r))
+                            && sm.rows().all(|r| {
+                                sm.row_null_key(r)
+                                    || sift_star_probe_key(&*a_p, &*sm_p, r) != 0
+                                    || !in_isect(&ds, sm_p, r)
+                            });
                         if !eq {
                             m = 0;
                         }

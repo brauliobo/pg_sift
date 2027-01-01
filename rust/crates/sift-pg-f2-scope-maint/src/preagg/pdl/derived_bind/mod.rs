@@ -76,14 +76,16 @@ pub(super) struct BaseReject {
     hint: Option<String>,
 }
 pub(super) fn required_columns(
-    heap: *const sift_abi::HostRel,
-    required: *const sift_abi::PgBitmapset,
-    leaf: *const i16,
+    heap: &sift_abi::HostRel,
+    required: Option<&sift_abi::PgBitmapset>,
+    leaf: Option<&[i16]>,
 ) -> Result<String, SiftError> {
+    let heap = heap.as_ptr();
+    let required = required.map_or(ptr::null(), ptr::from_ref);
     let mut out = String::new();
     for bit in unsafe { sift_pg_base::pg::ast::bms_iter(required.cast()) } {
         let att = bit + PDL_FIRST_LOW_ATTNO;
-        if !leaf.is_null() && att > 0 && unsafe { *leaf.add(att as usize) } >= 0 {
+        if att > 0 && leaf.and_then(|s| s.get(att as usize).copied()).is_some_and(|v| v >= 0) {
             continue;
         }
         if !out.is_empty() {
@@ -104,12 +106,13 @@ pub(super) fn index_ident_str(rel: *mut sift_abi::HostRel) -> Result<String, Sif
     Ok(unsafe { cstr_to_str(a) }.to_owned())
 }
 pub(super) fn covering(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: &mut CDerivedBase,
     predicate: *mut c_void,
     mut reject: Option<&mut BaseReject>,
 ) -> Result<bool, SiftError> {
+    let (heap_ref, heap, index) = (heap, heap.as_ptr(), index.as_ptr());
     unsafe {
         let ops = derived_ops_rs(index.cast())?;
         let bname = rel_name(base.rel.cast());
@@ -207,26 +210,27 @@ pub(super) fn covering(
         base.store = (so).cast();
         if !map_leaves(heap.cast(), base) {
             if let Some(r) = reject.as_deref_mut() {
+                let natts = (rel_natts(heap.cast()) + 1).max(0) as usize;
+                let leaf = (!base.leaf.is_null()).then(|| sift_pg_base::guard::opt_slice(base.leaf, natts));
+                let req = base.required.cast::<sift_abi::PgBitmapset>().as_ref();
                 r.code = PDL_ERR_INVALID_OBJ_DEF;
                 r.msg = Some(format!(
                     "base index \"{bname}\" does not store column {}",
-                    required_columns(heap.cast(), base.required.cast(), base.leaf)?
+                    required_columns(heap_ref, req, leaf)?
                 ));
-                r.detail = Some(format!(
-                    "The derived index requires {}.",
-                    required_columns(heap.cast(), base.required.cast(), ptr::null())?
-                ));
+                r.detail = Some(format!("The derived index requires {}.", required_columns(heap_ref, req, None)?));
             }
             return Ok(false);
         }
-        if !((*ops).covers).is_null() && !call_ops_covers(ops, index, base)? {
+        if !ops.covers.is_null() && !call_ops_covers(ops, index, base)? {
             if let Some(r) = reject.as_deref_mut() {
+                let req = base.required.cast::<sift_abi::PgBitmapset>().as_ref();
                 r.code = PDL_ERR_INVALID_OBJ_DEF;
                 r.msg =
                     Some(format!("base index \"{bname}\" does not cover derived index \"{}\"", rel_name(index.cast())));
                 r.detail = Some(format!(
                     "The base must store {} and cover every row that satisfies the derived index predicate.",
-                    required_columns(heap.cast(), base.required.cast(), ptr::null())?
+                    required_columns(heap_ref, req, None)?
                 ));
             }
             return Ok(false);
@@ -294,7 +298,7 @@ pub(crate) fn derived_bound_rs(
         base.required = required_attrs(index)?.cast();
         base.leaf = palloc_pg(((natts + 1) as usize) * size_of::<i16>(), false)?.cast();
         let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-        if !covering(heap, index, &mut base, pr.cast(), None)? {
+        if !covering(unsafe { &*heap }, unsafe { &*index }, &mut base, pr.cast(), None)? {
             base.rel = ptr::null_mut();
         }
     }
@@ -327,16 +331,16 @@ pub(crate) fn derived_depend_rs(index: *mut sift_abi::HostRel, old: u32, base: *
     sift_pdl_pg_lock_relation(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
     sift_pdl_pg_base_dependencies(u64::from(rel_oid(index.cast())), u64::from(old), u64::from(target))
 }
-pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, SiftError> {
-    if name.is_null() {
+pub(crate) fn derived_base_names_rs(name: Option<&CStr>) -> Result<*mut c_void, SiftError> {
+    let Some(name) = name else {
         return Ok(ptr::null_mut());
-    }
-    let a = sift_pdl_pg_split_identifier_string(name.cast(), u64::from(b'.'))?;
+    };
+    let a = sift_pdl_pg_split_identifier_string(name.as_ptr().cast(), u64::from(b'.'))?;
     let names = a.0;
     if a.1 == 0 || names.is_null() || list_len(names.cast()) > 2 {
         ereport_err(
             PDL_ERR_INVALID_PARAM,
-            &format!("invalid base index name: \"{}\"", unsafe { cstr_to_str(name) }),
+            &format!("invalid base index name: \"{}\"", name.to_string_lossy()),
             None,
             None,
         )?;
@@ -344,7 +348,7 @@ pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, 
     Ok(names.cast())
 }
 pub(crate) fn derived_named_base_rs(heap: *mut sift_abi::HostRel, name: *const c_char) -> Result<u32, SiftError> {
-    let names = derived_base_names_rs(name)?;
+    let names = derived_base_names_rs((!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }))?;
     let nlen = list_len(names.cast());
     let schema = if nlen == 2 {
         let ns = sift_pdl_pg_get_namespace_oid(list_nth_ptr(names.cast(), 0).cast(), 1)?;

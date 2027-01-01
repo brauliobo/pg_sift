@@ -4,6 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::subxact;
 use std::ffi::CString;
 mod predicate;
 mod resolve;
@@ -43,23 +44,27 @@ pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
     ereport_err(PDL_ERR_SYNTAX, &format!("invalid list_lookup declaration: expected {expected}"), None, None)
 }
 pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool {
-    let mut ok = false;
-    pg_call(|| unsafe { crate::host::sift_rs_lookup_is_bypass_suffix(p, &mut ok) });
-    ok
+    crate::host::is_bypass_suffix(unsafe { sift_pg_base::guard::cstr_or_empty(p) })
 }
 pub(crate) fn list_lookup_parse_rs(p: *const c_char, unnest: *const c_char) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let d = palloc_pg(size_of::<CListLookupDecl>(), true)?.cast::<CListLookupDecl>();
-        let (mut where_tail, mut expected, mut rc) = (ptr::null_mut(), ptr::null(), 0i32);
-        crate::host::sift_rs_lookup_decl_parse(p, unnest, d, &mut where_tail, &mut expected, &mut rc)?;
-        if rc == 1 {
-            ereport_err(PDL_ERR_INVALID_PARAM, cstr_to_str(expected), None, None)?;
-        }
-        if rc != 0 {
-            syntax_error(cstr_to_str(expected))?;
-        }
-        if !where_tail.is_null() {
-            let rw = sift_pdl_pg_parse_where(where_tail.cast())?;
+        use crate::host::{LookupDeclErr, lookup_decl, parse_lookup_decl};
+        use sift_pg_base::pg::{McxtOps as _, McxtRef, xact};
+        let input = sift_pg_base::guard::cstr_or_empty(p);
+        let unnest = (!unnest.is_null()).then(|| sift_pg_base::guard::cstr_or_empty(unnest));
+        let parsed = match parse_lookup_decl(input, unnest) {
+            Ok(decl) => decl,
+            Err(LookupDeclErr::UnclosedQuote) => {
+                return ereport_err(PDL_ERR_INVALID_PARAM, "unterminated quoted identifier", None, None)
+                    .map(|_| ptr::null_mut());
+            }
+            Err(LookupDeclErr::Expected(token)) => return syntax_error(token).map(|_| ptr::null_mut()),
+        };
+        let cx = McxtRef::from_raw(xact::current_context());
+        let d = cx.boxed(lookup_decl(cx, &parsed)?)?.into_raw();
+        if let Some(tail) = parsed.where_tail {
+            let where_tail = sift_pg_base::cstr::cstring_lossy(tail);
+            let rw = sift_pdl_pg_parse_where(where_tail.as_ptr().cast())?;
             let d = &mut *d;
             d.where_sql = rw.0.cast();
             if rw.2 == 0 {
@@ -216,23 +221,7 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut sift_abi::PgNode, lookup:
         Ok(a)
     })
 }
-#[repr(C)]
-pub(crate) struct OwnerPredSubCtx {
-    kind: i32,
-    index: *mut sift_abi::HostRel,
-    lookup: *mut c_void,
-    text: *const c_char,
-    qual: *mut sift_abi::PgList,
-}
-pub(crate) fn subxact_owner_predicate(arg: *mut OwnerPredSubCtx) {
-    pg_call(|| {
-        let p = unsafe { &mut *arg };
-        let a = sift_pdl_pg_prepare_where(p.index.cast(), p.lookup, p.text.cast(), 0)?;
-        p.qual = a.0.cast();
-        Ok(())
-    });
-}
-pub(crate) fn list_lookup_prepare_error_rs(code: i32) -> bool {
+fn is_prepare_error(code: i32) -> bool {
     let cat = code & 0x0FFF;
     cat == PDL_ERR_CAT_SYNTAX
         || cat == PDL_ERR_CAT_DATA
@@ -240,6 +229,13 @@ pub(crate) fn list_lookup_prepare_error_rs(code: i32) -> bool {
         || cat == PDL_ERR_CAT_SCHEMA
         || cat == PDL_ERR_CAT_CATALOG
         || code == PDL_ERR_RAISE_EXC
+}
+/// `None` when the lookup cannot be prepared as it is written, which leaves it out.
+pub(crate) fn prepared<T>(result: Result<T, SiftError>) -> Result<Option<T>, SiftError> {
+    match result {
+        Err(error) if is_prepare_error(error.sqlstate().0) => Ok(None),
+        result => result.map(Some),
+    }
 }
 pub(crate) fn list_lookup_predicate_rs(
     index: *mut sift_abi::HostRel,
@@ -251,25 +247,16 @@ pub(crate) fn list_lookup_predicate_rs(
     if text.is_null() {
         return Ok(true);
     }
-    let in_par = sift_pdl_parallel_mode() != 0;
+    let in_par = sift_pg_sys::pg::IsInParallelMode();
     let in_tx = (sift_pdl_maintenance_flags() & 128) != 0;
     if in_par || !in_tx {
         let a = sift_pdl_pg_try_prepare_where(index.cast(), lookup, text.cast())?;
         *qual_out = a.0;
         return Ok(a.1 != 0);
     }
-    let mut ctx = OwnerPredSubCtx { kind: 5, index, lookup, text, qual: ptr::null_mut() };
-    let e = run_subxact(&mut ctx)?;
-    if e.is_null() {
-        *qual_out = ctx.qual.cast();
-        return Ok(true);
-    }
-    let code = sift_pdl_error_code(e);
-    if !list_lookup_prepare_error_rs(code) {
-        sift_pdl_pg_error_rethrow(e)?;
-    }
-    sift_pdl_pg_free_error_data(e)?;
-    Ok(false)
+    let qual = prepared(subxact(|| sift_pdl_pg_prepare_where(index.cast(), lookup, text.cast(), 0))?)?;
+    *qual_out = qual.map_or(ptr::null_mut(), |qual| qual.0.cast());
+    Ok(qual.is_some())
 }
 pub(super) fn journal_index_rs(idx: *mut sift_abi::HostRel, heap: u32) -> Result<bool, SiftError> {
     if rel_indrelid(idx.cast()) != heap || (rel_indflags(idx.cast()) & 1) == 0 {

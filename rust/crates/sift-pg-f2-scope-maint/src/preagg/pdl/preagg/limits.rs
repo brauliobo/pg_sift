@@ -1,34 +1,11 @@
+use crate::f2::preagg::derived_host_plan::CPlanSnapshot;
+use crate::f2::preagg::views::PlanSnapshotView;
 use crate::preagg::pdl::preagg::*;
-use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn sift_host_with_stage_guard(
-    index: *mut sift_abi::HostRel,
-    target: *mut sift_abi::HostBuildGuard,
-    fn_cb: unsafe extern "C" fn(*mut sift_abi::HostBuildGuard, *mut c_void) -> bool,
-    arg: *mut c_void,
-) -> bool {
-    pg_call_val(|| {
-        let mut stage_guard = [0u64; 175]; // sizeof(SiftUncommittedGuard) == 1400, 8-byte aligned
-        let sg = stage_guard.as_mut_ptr().cast();
-        sift_pdl_pg_uncommitted_guard_init(sg, index.cast())?;
-        let res = unsafe { sift_pg_base::pg::pg_try_call(|| fn_cb(sg.cast(), arg)) };
-        match res {
-            Ok(ok) => {
-                if ok {
-                    unsafe {
-                        crate::host::sift_uncommitted_guard_transfer(target.cast(), sg.cast());
-                    }
-                } else {
-                    sift_pdl_pg_uncommitted_guard_finish(sg, 0)?;
-                }
-                Ok(ok)
-            }
-            Err(error) => {
-                sift_pdl_pg_uncommitted_guard_finish(sg, 0)?;
-                Err(error)
-            }
-        }
-    })
-}
+use sift_abi::HostRel;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::guard;
+use sift_pg_f2_storage::storage::l0::delvec_wire::DvHeader;
 pub fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
     sift_pdl_current_context()
 }
@@ -69,9 +46,6 @@ pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
 pub(crate) fn sift_host_preagg_set_cancel_pending() {
     sift_pdl_cancel();
 }
-pub(crate) fn sift_host_preagg_repalloc(old: *mut c_void, bytes: usize) -> *mut c_void {
-    pg_call_val(|| sift_pdl_pg_repalloc(old, bytes as u64))
-}
 pub(crate) fn sift_host_preagg_mem_commit(batch: *mut c_void, charge: u64) {
     pg_call(|| sift_pdl_pg_commit_memory(batch, charge));
 }
@@ -110,51 +84,31 @@ pub(crate) unsafe fn sift_preagg_host_unseen_rows(o: *const c_void, unseen: *mut
 pub(crate) fn sift_preagg_host_pending_mask_visit() {
     f2c_phase_visit(169);
 }
-pub(crate) unsafe fn sift_host_preagg_cd_load_part(
-    base: *mut u8,
-    plan: *const crate::f2::preagg::derived_host_plan::CPlanSnapshot,
+/// Reads what a snapshot shows of the changed columns in `att_bloom` of a part, or returns null if nothing changed.
+pub(crate) fn load_column_deltas(
+    base: &HostRel,
+    snapshot: Option<&CPlanSnapshot>,
     part_id: u32,
     part_gen: u64,
     ngranules: u32,
     att_bloom: u64,
-) -> *mut c_void {
-    pg_call_val(|| {
-        f2c_phase_visit(170);
-        if plan.is_null() || att_bloom == 0 {
-            return Ok(ptr::null_mut());
-        }
-        let Some(pv) = (unsafe { crate::f2::preagg::views::PlanSnapshotView::from_ptr(plan) }) else {
-            return Ok(ptr::null_mut());
-        };
-        let tails = pv.tails();
-        if tails.is_empty() {
-            return Ok(ptr::null_mut());
-        }
-        for (pe, tv) in pv.partitions().iter().zip(tails.iter()) {
-            if (pe.part_id as u32) != part_id {
-                continue;
-            }
-            if !tv.has_col_delta {
-                return Ok(ptr::null_mut());
-            }
-            let snap = crate::host::sift_vacuum_maint_snap(true);
-            if snap.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let a = sift_pdl_pg_tbl_f2_vis_begin(
-                base.cast(),
-                (pe as *const _ as *mut u8).cast(),
-                (tv as *const _ as *mut u8).cast(),
-                snap.cast(),
-                part_gen,
-                att_bloom,
-                u64::from(ngranules),
-                pv.raw().manifest_version,
-            )?;
-            return Ok(a);
-        }
-        Ok(ptr::null_mut())
-    })
+) -> Result<*mut c_void, SiftError> {
+    f2c_phase_visit(170);
+    let Some(view) = snapshot.map(PlanSnapshotView::new).filter(|_| att_bloom != 0) else {
+        return Ok(ptr::null_mut());
+    };
+    let mut parts = view.partitions().iter().zip(view.tails());
+    let Some((entry, tail)) = parts.find(|(entry, _)| entry.part_id as u32 == part_id).filter(|p| p.1.has_col_delta)
+    else {
+        return Ok(ptr::null_mut());
+    };
+    let snap = guard(|| crate::host::sift_vacuum_maint_snap(true))?;
+    if snap.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let (entry, tail) = (ptr::from_ref(entry).cast_mut().cast(), ptr::from_ref(tail).cast_mut().cast());
+    let (ngranules, version) = (u64::from(ngranules), view.raw().manifest_version);
+    sift_pdl_pg_tbl_f2_vis_begin(base.as_ptr(), entry, tail, snap, part_gen, att_bloom, ngranules, version)
 }
 pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
     base: *mut u8,
@@ -194,32 +148,6 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
         )?;
         Ok(a)
     })
-}
-pub(crate) unsafe fn sift_host_preagg_stamp_part(
-    hdr: *const SiftDerivedListHdr,
-    index: *mut sift_abi::HostRel,
-    where_str: *const c_char,
-    e_stamp: *const SiftConnStamp,
-    l_stamp: *const SiftConnStamp,
-    out: *mut SiftDerivedListPart,
-) {
-    unsafe {
-        let mut dlp = <SiftDerivedListPart as FromZeros>::new_zeroed();
-        dlp.source = index.cast();
-        dlp.hdr = *hdr;
-        dlp.where_str = where_str.cast_mut();
-        let hp = &mut *((&raw mut dlp.hdr).cast::<CPdlDerivedListHdr>());
-        if !where_str.is_null() {
-            hp.where_str_len = CStr::from_ptr(where_str).to_bytes().len() as u32;
-        }
-        if !e_stamp.is_null() {
-            hp.entity_stamp = *e_stamp;
-        }
-        if !l_stamp.is_null() {
-            hp.lookup_stamp = *l_stamp;
-        }
-        *out = dlp;
-    }
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -283,57 +211,47 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
         Ok(dv)
     })
 }
-pub(crate) unsafe fn sift_host_preagg_serialize_dv(dv: *const CDv, len_out: *mut u32) -> *mut c_char {
-    pg_call_val(|| {
-        let a = sift_pdl_pg_serialize_dv(dv.cast())?;
-        unsafe { *len_out = a.1 as u32 };
-        Ok(a.0.cast())
-    })
+/// The stored form of the deletes of a part.
+///
+/// # Safety
+/// The deletes have their granules, and the current context outlives `'a`.
+pub(crate) unsafe fn store_deletes<'a>(deletes: &CDv) -> Result<&'a [u8], SiftError> {
+    let (data, len) = sift_pdl_pg_serialize_dv(ptr::from_ref(deletes).cast())?;
+    // SAFETY: the leaf allocated this many bytes.
+    Ok(unsafe { opt_slice(data.cast::<u8>(), len as usize) })
 }
-pub(crate) unsafe fn sift_host_preagg_serialize_packed_dv(
-    slice: *const CDv,
-    dir_off: *const c_void,
-    ndead_out: *mut u64,
-    len_out: *mut u64,
-) -> *mut c_void {
-    unsafe {
-        pg_call_val(|| {
-            *ndead_out = slice.as_ref().map_or(0, |slice| {
-                sift_pg_base::guard::opt_slice(slice.gran, slice.ndirty as usize)
-                    .iter()
-                    .map(|gran| gran.ndead as u64)
-                    .sum()
-            });
-            let a = sift_pdl_pg_serialize_dv_chain(slice.cast(), dir_off.cast_mut())?;
-            *len_out = a.1;
-            Ok(a.0)
-        })
-    }
+/// The stored form of the deletes of some `granules` of a part, which count from the first of them.
+///
+/// # Safety
+/// As for `store_deletes`.
+pub(crate) unsafe fn store_granule_deletes<'a>(
+    deletes: &CDv,
+    granules: &[CSiftGranuleDesc],
+) -> Result<&'a [u8], SiftError> {
+    let granules = granules.as_ptr().cast_mut().cast();
+    let (data, len) = sift_pdl_pg_serialize_dv_chain(ptr::from_ref(deletes).cast(), granules)?;
+    // SAFETY: as above.
+    Ok(unsafe { opt_slice(data.cast::<u8>(), len as usize) })
 }
-pub(crate) unsafe fn sift_host_preagg_cd_part_dv_deser(
-    hdr: *const CPdlDvHeaderData,
-    len: u64,
+/// Decodes the deletes of a whole part, or returns `None` if they are not those of `src_gen` up to `src_dv_gen`.
+pub(crate) fn read_part_deletes<'a>(
+    list: &[u8],
     src_gen: u64,
     src_dv_gen: u64,
-    dir: *const sift_abi::ffi::CSiftGranuleDesc,
-    ng: u32,
-) -> *const CDv {
-    pg_call_val(|| {
-        if len < size_of::<CPdlDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
-            return Ok(ptr::null());
-        }
-        let dh = unsafe { &*hdr };
-        if dh.ngranules != ng || dh.part_gen != src_gen || dh.dv_gen == 0 || dh.dv_gen > src_dv_gen {
-            return Ok(ptr::null());
-        }
-        let h_dv_gen = dh.dv_gen;
-        let rows = palloc_pg((ng.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
-        for g in 0..(ng as usize) {
-            unsafe { *rows.add(g) = (*dir.add(g)).nrows };
-        }
-        let a = sift_pdl_pg_read_dv(hdr.cast(), rows.cast(), len, src_gen, h_dv_gen)?;
-        Ok(a.cast())
-    })
+    granules: &[CSiftGranuleDesc],
+) -> Result<Option<sift_pg_f2_storage::storage::abi::Deletes<'a>>, SiftError> {
+    let Ok(header) = DvHeader::decode(list) else {
+        return Ok(None);
+    };
+    let known = header.part_gen == src_gen && (1..=src_dv_gen).contains(&header.dv_gen);
+    if !known || header.ngranules as usize != granules.len() || list.len() > u32::MAX as usize {
+        return Ok(None);
+    }
+    let mut rows: Vec<u16> = granules.iter().map(|granule| granule.nrows).collect();
+    let (list, len) = (list.as_ptr().cast(), list.len() as u64);
+    let raw = sift_pdl_pg_read_dv(list, rows.as_mut_ptr().cast(), len, src_gen, header.dv_gen)?.cast_const().cast();
+    // SAFETY: `sift_pdl_pg_read_dv` allocates a valid `CDv` in the current memory context.
+    Ok(unsafe { sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw) })
 }
 pub(crate) unsafe fn sift_host_preagg_synopsis_allowed(index: *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| {

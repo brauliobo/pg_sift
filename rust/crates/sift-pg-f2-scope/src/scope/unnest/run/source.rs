@@ -17,7 +17,9 @@ impl CUnRun {
                 return source.begin(None);
             }
             let spec = shared.map_or(&raw const self.ps, ptr::from_ref);
-            crate::call_host_ptr(|err| sift_r3_rs_pull_begin(self.host.cast(), self.snap, spec, &mut self.pull, err))
+            sift_pg_base::guard::call_host(|err| {
+                sift_r3_rs_pull_begin(self.host.cast(), self.snap, spec, &mut self.pull, err)
+            })
         }
     }
     /// The next batch, which lives until the source reads again.
@@ -44,7 +46,7 @@ impl CUnRun {
         unsafe {
             match self.format1.as_mut() {
                 Some(source) => source.end(),
-                None => crate::call_host_ptr(|err| sift_r3_rs_pull_end(self.pull, err)),
+                None => sift_pg_base::guard::call_host(|err| sift_r3_rs_pull_end(self.pull, err)),
             }
         }
     }

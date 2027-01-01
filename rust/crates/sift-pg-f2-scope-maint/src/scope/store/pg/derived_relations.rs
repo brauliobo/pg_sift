@@ -1,6 +1,6 @@
 use super::{call_host_out, storage};
 use crate::f2::preagg::derived_maint_api::maint_step::sift_derived_wants_restart;
-use crate::scope::store::abi::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
+use crate::scope::store::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::scope::store::cfg::structs::CScopeMapMeasures;
 use crate::scope::store::open::CScopeLayoutFull;
 use crate::scope::store::pg::phase_stats::sift_pg_w5b_rel_is_scope_am;
@@ -29,23 +29,23 @@ pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
         crate::scope::store::pg::pg_try_copy(|| {
             crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_write_below(
                 ix.cast(),
-                nx.cast(),
-                prev.cast(),
-                guard,
+                &*nx.cast(),
+                prev.cast::<SiftDerivedLedger>().as_ref(),
+                &mut *guard.cast(),
                 cut,
             );
         })
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w6a_derived_identity(base_rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store, summary: *mut sift_abi::HostRel, out: *mut CDerivedLinkHeader) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_derived_identity(base_rel, store, summary, out.cast(), err) });
-    pub(crate) sift_pg_w6a_derived_scope_root(index: *mut HostRel, meta: *const SiftColMetaPageData, hdr: *mut CDerivedLinkHeader, root: *mut CDerivedRecord, found_out: &mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *found_out = crate::f2::preagg::derived_ledger_api::epochs::sift_derived_scope_root(index, meta.cast(), hdr.cast(), root.cast(),) });
+    pub(crate) sift_pg_w6a_derived_identity(base_rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store, summary: *mut sift_abi::HostRel, out: *mut SiftDerivedLinkHeader) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_derived_identity(base_rel, store, summary, out.cast(), err) });
+    pub(crate) sift_pg_w6a_derived_scope_root(index: *mut HostRel, meta: *const SiftColMetaPageData, hdr: *mut SiftDerivedLinkHeader, root: *mut SiftDerivedRecord, found_out: &mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *found_out = crate::f2::preagg::derived_ledger_api::epochs::sift_derived_scope_root(index, meta.cast(), hdr.cast(), root.cast(),) });
 }
 pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
     summary: *mut sift_abi::HostRel,
     base_rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    hdr: *const CDerivedLinkHeader,
+    hdr: *const SiftDerivedLinkHeader,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
 pub(crate) unsafe fn sift_pg_w6a_derived_ledger_read(
     summary: *mut sift_abi::HostRel,
     cm: *const SiftColMetaPageData,
-    ledger: *mut CDerivedLedger,
+    ledger: *mut SiftDerivedLedger,
     read_all: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -210,7 +210,12 @@ pub(crate) unsafe fn sift_pg_plan_ensure_inputs<T>(
     let mcxt = crate::scope::store::pg::pg_cur_mcxt();
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_plan_ensure_inputs(&*base.cast::<sift_abi::HostRel>(), plan_io.cast(), mcxt, 0);
+            crate::host::sift_plan_ensure_inputs(
+                &*base.cast::<sift_abi::HostRel>(),
+                plan_io.cast(),
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(mcxt),
+                0,
+            );
         })
     }
 }
@@ -237,7 +242,11 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
         let mcxt = sift_pg_base::pg::mcxt::mcxt_current();
 
         crate::scope::store::pg::pg_try_copy(|| {
-            *has_l0_out = crate::host::sift_plan_has_l0(&*base.cast::<sift_abi::HostRel>(), plan_io.cast(), mcxt)
+            *has_l0_out = crate::host::sift_plan_has_l0(
+                &*base.cast::<sift_abi::HostRel>(),
+                plan_io.cast(),
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(mcxt),
+            )
         })
     }
 }

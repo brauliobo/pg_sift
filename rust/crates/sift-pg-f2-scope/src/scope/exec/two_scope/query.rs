@@ -7,7 +7,7 @@ use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{
     constant_fields, init_and_eval_expr, list_len, list_nth, two_base_type_ex, with_array,
 };
-use crate::f2::scope::unnest::run::abi::{CScanKeyData, CUnLeaves, UN_QUALS_EXACT};
+use crate::f2::scope::unnest::run::abi::{CUnLeaves, ScanKeyData, UN_QUALS_EXACT};
 use crate::f2::scope::unnest::where_eval::{parse_quals_ctx, sift_f2_unnest_nn_elem};
 use crate::host::{agg_class_of_oid, sift_agg_preagg_fn_map, sift_agg_preagg_fn_ok, vqual_compile_inner};
 use crate::scope::leaf::call_host_init;
@@ -235,7 +235,7 @@ pub(super) struct Query<'p> {
     pub(super) ext: &'p CSiftTwoExtPlan,
     pub(super) heap: Option<&'p HostRel>,
     pub(super) index: &'p HostRel,
-    pub(super) scan_keys: &'p [CScanKeyData],
+    pub(super) scan_keys: &'p [ScanKeyData],
     pub(super) snap: &'p HostSnap,
     pub(super) star: Option<&'p CSiftAggStarRun>,
     pub(super) has_spine: bool,
@@ -396,7 +396,7 @@ impl<'p> Query<'p> {
         offer.schema = ptr::from_ref(schema).cast_mut().cast();
         // SAFETY: the plan and the offer are borrowed for the call.
         let compiled = call_host_init(ptr::null_mut(), |out, err| unsafe {
-            *out = vqual_compile_inner(spec, &raw const offer, err);
+            *out = vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer), err);
             SiftStatus::from_u32((*err).status)
         })?;
         // SAFETY: what was compiled lives in the current context.

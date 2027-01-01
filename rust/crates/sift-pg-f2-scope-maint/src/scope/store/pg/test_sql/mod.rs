@@ -1,6 +1,7 @@
 #![cfg(feature = "testing")]
 use sift_pg_base::pg::CallArgs;
 use sift_pg_sys::pg::LockRelationOid;
+pub(super) use sift_pg_sys::pg::{ERRCODE_DATATYPE_MISMATCH, ERRCODE_NO_DATA_FOUND};
 #[cfg(feature = "testing")]
 pub(crate) mod cases;
 #[cfg(feature = "testing")]
@@ -27,8 +28,6 @@ pub(super) use sift_abi::pg::{FLOAT8OID, INT8OID, TEXTOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_pg_base::pg::frame::pg_rs_call;
-pub(super) const ERRCODE_NO_DATA_FOUND: i32 = 0x0200_0020;
-pub(super) const ERRCODE_DATATYPE_MISMATCH: i32 = 0x0400_8084;
 pub(super) const TEST_INTERNAL_ERROR: i32 = sift_pg_base::abi::consts::ERRCODE_INTERNAL_ERROR as i32;
 /// Exact C ABI mirror of `SiftScopeProjEmTestStats` (40 bytes).
 #[derive(Copy, Clone, Debug)]
@@ -221,7 +220,7 @@ pub(super) fn test_scoped_relid(relid: u32) -> u32 {
         };
         let am = ra_u2 as u32;
         if am != ca_u3 as u32 && am != ca_u4 as u32 {
-            let name = sql_try(ptr::null_mut(), || sift_pg_base::pg::externs::get_rel_name(relid));
+            let name = sql_try(ptr::null_mut(), || sift_pg_sys::pg::get_rel_name(relid));
             let rname = if name.is_null() { "?" } else { { CStr::from_ptr(name.cast()) }.to_str().unwrap_or("?") };
             let mut buf = [0u8; 256];
             let s = format!("\"{rname}\" is not a sift_col index or sift_table\0");

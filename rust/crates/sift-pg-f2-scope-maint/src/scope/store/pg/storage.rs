@@ -3,7 +3,7 @@ use sift_abi::handles::{
     ColView, SiftByteRange, SiftCDict, SiftColPred, SiftConnKeys, SiftConnPred, SiftDerivedLinkHeader,
     SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store, SiftGranuleView, SiftKeyMap, SiftKeyStore,
     SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart, SiftPartDict,
-    SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftXlog,
+    SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftXlog,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::{ExprState, ScanKeyData, Tuplesortstate};
@@ -94,13 +94,9 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_keystore_find(i0: i64, p0: *mut sift_abi::HostRel, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_cdict_intern(p0: *mut SiftCDict, p1: *const core::ffi::c_char, u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_pair_iter_close(p0: *mut SiftPairIter);
-    pub(super) fn sift_f2s_pg_uncommitted_guard_track_part(p0: *mut sift_abi::HostBuildGuard, p1: *const sift_pg_base::abi::CSiftPartDesc, u1: u64, u2: u64);
     pub(super) fn sift_f2s_pg_derived_identity(p0: *mut sift_abi::HostRel, p1: *mut sift_pg_table::types::CSiftF2Store, p2: *mut sift_abi::HostRel, p3: *mut SiftDerivedLinkHeader);
     pub(super) fn sift_f2s_pg_col_meta_read_transform_find_lineage_ref(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::ffi::CSiftManifestScopeRef, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_run_in_subxact(p0: *mut c_void, p1: *mut sift_abi::HostRel, u1: u64, u2: u64, out_u3: *mut u64);
-    pub(super) fn sift_f2s_pg_u64set_init(p0: *mut SiftU64Set, u1: u64);
-    pub(super) fn sift_f2s_pg_u64set_add(p0: *mut SiftU64Set, u1: u64);
-    pub(super) fn sift_f2s_pg_u64set_free(p0: *mut SiftU64Set);
     pub(super) fn sift_f2s_pg_par_pool_start(i0: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void);
     pub(super) fn sift_f2s_pg_dsa_allocate(p0: *mut sift_abi::PgDsaArea, p1: *const c_void, u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_par_barrier_await(i0: i64, i1: i64, p0: *mut SiftParMember, p1: *mut SiftParBarrier, out_u1: *mut u64);

@@ -35,8 +35,6 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut part_to_aff = CGenMap::default();
-        let mut retired_set = [0u64; 135]; // SiftU64Set (1080 bytes)
-        let mut added_set = [0u64; 135];
         crate::scope::store::pg::pg_try_copy(|| {
             slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
             let aff_s = sift_pg_base::guard::opt_slice(aff, (naff) as usize);
@@ -44,54 +42,26 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
                 slot_rt::sift_f2s_gen_map_put(&mut part_to_aff, aff_s[a as usize].part_id + 1, a);
             }
         })?;
-        let d = &*diff;
-        let res: Result<(), sift_host::SiftError> = (|| {
-            sift_pg_base::guard::call_host(|err| {
-                storage::sift_f2s_pg_u64set_init(retired_set.as_mut_ptr().cast(), u64::from(d.nretired.max(4)), err)
-            })?;
-            sift_pg_base::guard::call_host(|err| {
-                storage::sift_f2s_pg_u64set_init(added_set.as_mut_ptr().cast(), u64::from(d.nadded.max(4)), err)
-            })?;
-            let retired_s = sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize);
-            for i in 0..d.nretired as usize {
-                sift_pg_base::guard::call_host(|err| {
-                    storage::sift_f2s_pg_u64set_add(retired_set.as_mut_ptr().cast(), retired_s[i], err)
-                })?;
-            }
-            let added_s = sift_pg_base::guard::opt_slice(d.added, d.nadded as usize);
-            for i in 0..d.nadded as usize {
-                sift_pg_base::guard::call_host(|err| {
-                    storage::sift_f2s_pg_u64set_add(added_set.as_mut_ptr().cast(), added_s[i].part_gen, err)
-                })?;
-            }
-            crate::scope::store::pg::pg_try_copy(|| {
-                *ok_out = api::sift_f2s_lineage_plan_remap(
-                    old.cast(),
-                    diff,
-                    log.cast(),
-                    aff.cast(),
-                    naff,
-                    naff_runs,
-                    runs,
-                    (&raw const part_to_aff).cast(),
-                    retired_set.as_ptr().cast(),
-                    added_set.as_ptr().cast(),
-                    read_bloom,
-                    out,
-                )
-            })
-        })();
+        let res = crate::scope::store::pg::pg_try_copy(|| {
+            *ok_out = api::sift_f2s_lineage_plan_remap(
+                old.cast(),
+                diff,
+                log.cast(),
+                aff.cast(),
+                naff,
+                naff_runs,
+                runs,
+                (&raw const part_to_aff).cast(),
+                read_bloom,
+                out,
+            )
+        });
         if !part_to_aff.gen_arr.is_null() {
             sift_host_free(part_to_aff.gen_arr);
         }
         if !part_to_aff.val_arr.is_null() {
             sift_host_free(part_to_aff.val_arr);
         }
-        let _ = sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_u64set_free(retired_set.as_mut_ptr().cast(), err)
-        });
-        let _ =
-            sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), err));
         res
     }
 }

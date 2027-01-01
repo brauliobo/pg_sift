@@ -74,7 +74,10 @@ pub unsafe fn sift_f2a_list_meas_write(
         let lists = list_meas.cast::<sift_pg_f2_storage::storage::cube::meas::CListMeasures>();
 
         *wrote_out = write_meas_if((&*lists).n > 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_write(buf.as_mut_ptr().cast(), lists)
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_write(
+                &mut *buf.as_mut_ptr().cast(),
+                &*lists,
+            )
         })?;
         Ok(())
     }

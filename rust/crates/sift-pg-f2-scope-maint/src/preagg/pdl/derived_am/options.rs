@@ -41,8 +41,8 @@ pub unsafe extern "C" fn sift_derived_register_options() -> u32 {
         Ok(a as u32)
     })
 }
-pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const CDerivedOps {
-    pg_call_val(|| derived_ops_rs(index.cast()))
+pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> &'static CDerivedOps {
+    unsafe { crate::pg_result_val(index, || derived_ops_rs(index.cast())) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_part_id(index: *mut sift_abi::HostRel) -> u32 {
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
             let index = sift_pdl_pg_index_open(u64::from(oid), PDL_SHARE_UPDATE_EXCL_LOCK, u64::from(false))?;
             let opt = derived_base_name_ptr(index.cast());
             if !opt.is_null() {
-                let names = derived_base_names_rs(opt)?;
+                let names = derived_base_names_rs(Some(unsafe { CStr::from_ptr(opt) }))?;
                 let qualified = list_len(names.cast()) == 2 || name_str == "auto";
                 let schema_ptr = if qualified {
                     let ns = sift_pdl_pg_get_rel_namespace(u64::from(base))?;
@@ -206,8 +206,8 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
             let ops = derived_ops_rs(index.cast())?;
             let cs = sift_pdl_pg_concurrent_validation_start(heap.cast(), index.cast())?;
             let custom = cs != 0;
-            if !(unsafe { (*ops).prepare_concurrent_scan }).is_null() {
-                sift_pdl_pg_prepare_concurrent_scan(ops.cast(), heap.cast(), index.cast())?;
+            if !ops.prepare_concurrent_scan.is_null() {
+                sift_pdl_pg_prepare_concurrent_scan(ptr::from_ref(ops).cast(), heap.cast(), index.cast())?;
                 let def = sift_pdl_pg_tbl_defer_derived_build(u64::from(rel_oid(index.cast())))?;
                 if !derived_async_build_rs(index.cast()) && def == 0 {
                     let mut base = derived_bind_rs(heap.cast(), index.cast())?;
@@ -218,7 +218,9 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
                         u64::from(rel_oid(index.cast())),
                     )?;
                     sift_pdl_set_workers(ii.cast(), pw as usize);
-                    let r = populate_index(heap.cast(), index.cast(), &base, true, ii.cast());
+                    let r = populate_index(unsafe { &*heap.cast() }, unsafe { &*index.cast() }, &base, true, unsafe {
+                        ii.cast::<sift_abi::PgIndexInfo>().as_ref()
+                    });
                     let _ = derived_base_close_rs(&mut base, heap.cast());
                     r?;
                 }
@@ -243,28 +245,28 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
         let sk = sift_pdl_pg_quarantine_skips(index.cast(), PDL_SKIP_VACUUM)?;
         let skipped = sk != 0;
         if !skipped && derived_refresh_mode_rs(index.cast()) != PDL_DERIVED_MANUAL {
-            let mut ctx = VacCheckCtx { kind: 0, needed: false, heap: heap.cast(), index: index.cast() };
-            let err =
-                run_subxact_warn((&raw mut ctx).cast(), index.cast(), "could not be checked during vacuum cleanup")?;
+            let needed = subxact_or_warn(index.cast(), "could not be checked during vacuum cleanup", || {
+                // SAFETY: vacuum keeps both relations open.
+                unsafe { sift_pg_base::pg::pg_try_call(|| sift_derived_needs_refresh(heap.cast(), index.cast())) }
+            })?;
             let async_avail = derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC && {
                 crate::host::sift_maint_here_available()
             };
-            if err {
+            if needed.is_none() {
                 if !unsafe { crate::host::sift_index_quarantined(index.cast()) } && async_avail {
                     derived_request_delayed_rs(index.cast())?;
                 }
-            } else if ctx.needed {
+            } else if needed == Some(true) {
                 if async_avail {
                     derived_request_delayed_rs(index.cast())?;
                 } else {
                     let vd = sift_pdl_pg_vacuum_defer(info.cast())?;
                     if vd == 0 {
-                        let mut sctx = VacStepCtx { kind: 1, indexoid: rel_oid(index.cast()) };
-                        let _ = run_subxact_warn(
-                            (&raw mut sctx).cast(),
-                            index.cast(),
-                            "could not be refreshed during vacuum cleanup",
-                        )?;
+                        let oid = rel_oid(index.cast());
+                        subxact_or_warn(index.cast(), "could not be refreshed during vacuum cleanup", || {
+                            // SAFETY: a step needs nothing from its caller.
+                            unsafe { sift_pg_base::pg::pg_try_call(|| sift_derived_step(oid)) }
+                        })?;
                     }
                 }
             }
@@ -272,15 +274,17 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
         if stats.is_null() {
             stats = palloc_pg(128, true)?.cast();
         }
-        let mut mctx = MetaRowsCtx { kind: 2, index: index.cast(), total_rows: 0 };
-        if !skipped && !unsafe { crate::host::sift_index_quarantined(index.cast()) } {
-            let _ = run_subxact_warn(
-                (&raw mut mctx).cast(),
-                index.cast(),
-                "metadata could not be read during vacuum cleanup",
-            )?;
-        }
-        let v = [u64::from(rel_nblocks(index.cast())), mctx.total_rows];
+        let total_rows = if skipped || unsafe { crate::host::sift_index_quarantined(index.cast()) } {
+            0
+        } else {
+            subxact_or_warn(index.cast(), "metadata could not be read during vacuum cleanup", || {
+                let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
+                sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
+                Ok(meta.total_rows)
+            })?
+            .unwrap_or(0)
+        };
+        let v = [u64::from(rel_nblocks(index.cast())), total_rows];
         sift_pdl_vacuum_result(stats.cast(), v.as_ptr().cast());
         Ok(stats)
     })
@@ -322,14 +326,16 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
             base = derived_choose_base_rs(heap, index, ptr::null_mut(), true, true)?;
         }
         let _ = derived_validate_spec(heap, index, &base, true, !sync)?;
-        if !(unsafe { (*ops).prepare_build }).is_null() {
-            sift_pdl_pg_prepare_build(ops.cast(), heap.cast(), index.cast(), info.cast())?;
+        if !ops.prepare_build.is_null() {
+            sift_pdl_pg_prepare_build(ptr::from_ref(ops).cast(), heap.cast(), index.cast(), info.cast())?;
         }
         derived_depend_rs(index, old, base.rel.cast())?;
-        sift_pdl_pg_col_meta_init(index.cast(), unsafe { (*ops).kind as u64 }, PDL_F21_DERIVED_INDEX, 0)?;
+        sift_pdl_pg_col_meta_init(index.cast(), ops.kind as u64, PDL_F21_DERIVED_INDEX, 0)?;
         let def = sift_pdl_pg_tbl_defer_derived_build(u64::from(idx_oid))?;
-        if def == 0 && (!sync || !conc || (unsafe { (*ops).prepare_concurrent_scan }).is_null()) {
-            populate_index(heap, index, &base, sync, info.cast())?;
+        if def == 0 && (!sync || !conc || ops.prepare_concurrent_scan.is_null()) {
+            populate_index(unsafe { &*heap }, unsafe { &*index }, &base, sync, unsafe {
+                info.cast::<sift_abi::PgIndexInfo>().as_ref()
+            })?;
         }
         if !sync && sift_pdl_async_maintenance() != 0 && { crate::host::sift_maint_workers_disabled() } {
             ereport_pg(
@@ -409,7 +415,7 @@ pub unsafe extern "C" fn sift_derived_queue_change(
     });
 }
 pub unsafe extern "C" fn sift_derived_request_for_base_part(base: *mut sift_abi::HostRel, change: c_int, dirty: u64) {
-    let sub = sift_pdl_subxid();
+    let sub = sift_pg_sys::pg::GetCurrentSubTransactionId();
     f2c_phase_visit(154);
     unsafe { sift_derived_queue_change(base, change, sub, dirty, false) };
 }

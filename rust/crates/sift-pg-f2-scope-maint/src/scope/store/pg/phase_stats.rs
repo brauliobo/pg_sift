@@ -301,7 +301,7 @@ pub(crate) fn sift_pg_w6b_limit_build_mem_min() -> u64 {
     unsafe { reads::sift_f2s_pg_w6b_limit_build_mem_min() }
 }
 pub(crate) fn sift_pg_w6b_is_in_parallel_mode() -> bool {
-    unsafe { sift_pg_base::pg::externs::IsInParallelMode() }
+    sift_pg_sys::pg::IsInParallelMode()
 }
 pub(crate) fn sift_pg_w6b_is_autovacuum() -> bool {
     unsafe { reads::sift_f2s_pg_am_auto_vacuum_worker_process() != 0 }
@@ -313,16 +313,16 @@ pub(crate) fn sift_pg_read_next_fxid() -> u64 {
     unsafe { sift_pg_base::pg::externs::ReadNextFullTransactionId() }
 }
 pub(crate) fn sift_pg_w5a_in_xact_xid() -> bool {
-    unsafe { sift_pg_base::pg::externs::GetTopTransactionIdIfAny() != 0 }
+    sift_pg_sys::pg::GetTopTransactionIdIfAny() != 0
 }
 pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
     unsafe {
-        let fx = sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny();
+        let fx = sift_pg_sys::pg::GetTopFullTransactionIdIfAny().value;
         if fx != 0 { fx } else { sift_pg_base::pg::externs::ReadNextFullTransactionId() }
     }
 }
 pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
-    sift_pg_base::pg::externs::GetCurrentSubTransactionId()
+    sift_pg_sys::pg::GetCurrentSubTransactionId()
 }
 pub(crate) fn sift_pg_w6b_par_worker_num() -> i32 {
     unsafe { sift_pg_base::pg::externs::ParallelWorkerNumber }

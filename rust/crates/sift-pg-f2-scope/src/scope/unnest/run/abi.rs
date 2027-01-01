@@ -279,23 +279,8 @@ pub struct CUNodeInfo {
     pub p1: *const c_void,
     pub p2: *const c_void,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScanKeyData {
-    pub sk_flags: c_int,
-    pub sk_attno: i16,
-    pub sk_strategy: i16,
-    pub sk_subtype: u32,
-    pub sk_collation: u32,
-    pub sk_func: [u8; 48],
-    pub sk_argument: usize,
-}
-sift_pg_base::from_zeros!(CScanKeyData);
-const _: () = {
-    assert!(size_of::<CScanKeyData>() == 72);
-    assert!(offset_of!(CScanKeyData, sk_argument) == 64);
-};
 pub use sift_pg_agg_abi::CSiftAggScanArm;
+pub use sift_pg_sys::pg::ScanKeyData;
 const _: () = {
     assert!(size_of::<CSiftAggScanArm>() == 40);
     assert!(offset_of!(CSiftAggScanArm, star) == 32);
@@ -544,7 +529,7 @@ pub unsafe fn pg_alloc_rs(
     crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
         let p = unsafe {
             if old.is_null() {
-                crate::host::pg_mcxt_alloc(cx, sz, align, zero, err)
+                crate::host::pg_mcxt_alloc(cx.as_ref(), sz, align, zero, Some(err))
             } else {
                 crate::host::pg_repalloc0(old.cast(), old_sz, sz, err)
             }

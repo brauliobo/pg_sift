@@ -14,7 +14,7 @@ use crate::host::{
     sift_progress_build_inputs, sift_progress_build_unit, sift_progress_checkpoint, sift_progress_in_build,
 };
 use crate::scope::store::abi::{
-    CDerivedBuild, CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CMemTracker, CScopeBuildSpec, CScopeStorageFull,
+    CMemTracker, CScopeBuildSpec, CScopeStorageFull, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
 pub(crate) use crate::scope::store::pg::{
     clear_rebuild_reason, record_dirty_members, record_fallback_reason, record_folded_rows, record_full_build,
@@ -22,14 +22,13 @@ pub(crate) use crate::scope::store::pg::{
     record_scope_build, sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans, sift_pg_horizon_vac_begin,
     sift_pg_mcxt_create_exact, sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_plan_cache_get,
     sift_pg_rel_is_index, sift_pg_rel_locator, sift_pg_rel_oid, sift_pg_scope_njournals, sift_pg_scope_spec_at,
-    sift_pg_snap_unregister, sift_pg_temp_file_limit, sift_pg_uncommitted_track_part_guard,
-    sift_pg_w4_scope_am_options, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_col_meta_ro_compat,
-    sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read, sift_pg_w6a_derived_note_unusable,
-    sift_pg_w6a_derived_scope_root, sift_pg_w6a_err_budget_small, sift_pg_w6a_index_info_read,
-    sift_pg_w6a_lock_heap_nowait, sift_pg_w6a_part_blocks_add, sift_pg_w6a_part_blocks_init,
-    sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_plan_has_l0, sift_pg_w6a_plan_memo_ctx, sift_pg_w6a_rel_is_tbl_am,
-    sift_pg_w6a_scope_take, sift_pg_w6a_unlock_heap, sift_pg_w6a_validate_index_shape, sift_pg_w6b_alloc_huge,
-    sift_pg_w6b_buffile_close, sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_create_temp,
+    sift_pg_snap_unregister, sift_pg_temp_file_limit, sift_pg_w4_scope_am_options, sift_pg_w6a_bridge_cv_cancel,
+    sift_pg_w6a_col_meta_ro_compat, sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read,
+    sift_pg_w6a_derived_note_unusable, sift_pg_w6a_derived_scope_root, sift_pg_w6a_err_budget_small,
+    sift_pg_w6a_index_info_read, sift_pg_w6a_lock_heap_nowait, sift_pg_w6a_part_blocks_add,
+    sift_pg_w6a_part_blocks_init, sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_plan_has_l0, sift_pg_w6a_plan_memo_ctx,
+    sift_pg_w6a_rel_is_tbl_am, sift_pg_w6a_scope_take, sift_pg_w6a_unlock_heap, sift_pg_w6a_validate_index_shape,
+    sift_pg_w6b_alloc_huge, sift_pg_w6b_buffile_close, sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_create_temp,
     sift_pg_w6b_buffile_delete_fs, sift_pg_w6b_buffile_open_fs, sift_pg_w6b_build_stats_ptr,
     sift_pg_w6b_commit_scope_move, sift_pg_w6b_crc32c_step, sift_pg_w6b_current_resowner, sift_pg_w6b_fsm_reclaim,
     sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share, sift_pg_w6b_index_open_share,
@@ -44,8 +43,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w6b_top_xact_mcxt, sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest,
     sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
 };
-use crate::scope::store::pg_leaf::{sift_pg_derived_append, sift_pg_stringinfo_init};
-use crate::shared::SiftPartDesc;
+use crate::scope::store::pg_leaf::sift_pg_stringinfo_init;
 use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_abi::{HostMemCtx, HostRel};
@@ -235,7 +233,10 @@ pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
 }
 /* ---- Direct Rust wrappers replacing redundant C trampolines ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_derived_same_base(a: *const CDerivedLinkHeader, b: *const CDerivedLinkHeader) -> bool {
+pub(crate) unsafe fn sift_pg_w6a_derived_same_base(
+    a: *const SiftDerivedLinkHeader,
+    b: *const SiftDerivedLinkHeader,
+) -> bool {
     unsafe { crate::f2::preagg::derived::demand::sift_derived_same_base(a.cast(), b.cast()) }
 }
 #[inline]
@@ -295,13 +296,6 @@ pub(crate) unsafe fn sift_pg_w6b_par_barrier_finish(m: *mut c_void) {
 pub(crate) unsafe fn sift_pg_w6b_par_barrier_leave(m: *mut c_void) {
     unsafe { sift_par_barrier_leave(m.cast()) };
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w6a_derived_append(
-    build: *mut CDerivedBuild,
-    rec: *const CDerivedRecord,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_derived_append(build.cast(), rec.cast()) }
-}
 pub(crate) use crate::scope::store::pg_leaf::sift_pg_manifest_new_gen as sift_pg_w6b_manifest_new_gen;
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: *mut StringInfoDataC) {
@@ -310,13 +304,6 @@ pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: *mut StringInfoDataC) {
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(snap: *mut sift_abi::HostSnap) {
     unsafe { sift_pg_snap_unregister(snap) };
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6a_uncommitted_track(
-    guard: *mut sift_abi::HostBuildGuard,
-    part: *const SiftPartDesc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_uncommitted_track_part_guard(guard, part.cast()) }
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {

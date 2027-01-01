@@ -107,7 +107,7 @@ unsafe fn sift_part_read_nonnull_rows(
 ) -> u16 {
     unsafe { crate::host::sift_part_read_nonnull_rows(rel.cast(), p.cast(), gd.cast(), col, out, cap) }
 }
-use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
+use crate::f2::preagg::common::sift_part_granule_dir;
 #[inline]
 unsafe fn sift_part_read_granule(
     rel: *mut sift_abi::HostRel,

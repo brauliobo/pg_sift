@@ -32,6 +32,7 @@ host-pg = [
     "dep:sift-f2-agg",
     "dep:sift-col-am",
     "dep:sift-f2-wire",
+    "dep:sift-page",
     "dep:sift-f2-cube",
     "dep:sift-f2-manifest",
     "dep:sift-f2-preagg",
@@ -85,6 +86,7 @@ sift-shm = { workspace = true, optional = true }
 sift-f2-agg = { workspace = true, optional = true }
 sift-col-am = { workspace = true, optional = true }
 sift-f2-wire = { workspace = true, optional = true }
+sift-page = { workspace = true, optional = true }
 sift-f2-cube = { workspace = true, optional = true }
 sift-f2-manifest = { workspace = true, optional = true }
 sift-f2-preagg = { workspace = true, optional = true }

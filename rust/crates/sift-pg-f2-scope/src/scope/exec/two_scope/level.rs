@@ -11,7 +11,7 @@ use crate::f2::scope::exec::cube::OpenKey;
 use crate::f2::scope::exec::run::abi::{SIFT_SMETA_DUAL_EXCL, to_f2b_span};
 use crate::f2::scope::exec::run::pg::{PV_TWO_LEVEL, child_context, f2s_pg_phase_visit};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::f2::scope::unnest::run::abi::CScanKeyData;
+use crate::f2::scope::unnest::run::abi::ScanKeyData;
 use crate::scope::store::open::{OpenRequest, ScopeSource};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CSiftAggSpec, CSiftStarDim, CSiftTwoExtPlan, SSC_INT};
@@ -163,10 +163,8 @@ fn collect<'m>(
         read(&filters.days, 0)?;
         return Ok(found.stage);
     };
-    for (r, row) in periods.rng_ord().iter().enumerate() {
-        if let Some((lo, hi)) = periods.period(r) {
-            read(&filters.days_in(&[DaySpan { lo, hi }])?, *row)?;
-        }
+    for p in periods.periods() {
+        read(&filters.days_in(&[DaySpan { lo: p.lo, hi: p.hi }])?, p.row)?;
     }
     Ok(found.stage)
 }
@@ -214,7 +212,7 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
     inner_ps: *mut PlanState,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *const CScanKeyData,
+    keys: *const ScanKeyData,
     nkeys: c_int,
     snap: *mut HostSnap,
     star: *mut c_void,

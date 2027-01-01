@@ -5,6 +5,8 @@ pub(crate) use crate::host::{
     sift_fsm_rehome_cut, sift_fsm_reusable_blocks, sift_fsm_slab_rehome_start, sift_maint_standby_blocks_tail,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
     index: *mut sift_abi::HostRel,
@@ -16,16 +18,7 @@ pub(crate) unsafe fn sift_fsm_alloc_below(
 ) -> c_int {
     unsafe { crate::host::sift_fsm_alloc_below(index, want, cut, meta, to.cast(), max) }
 }
-#[inline]
-pub(crate) unsafe fn sift_uncommitted_guard_track_extents(
-    guard: *mut sift_abi::HostBuildGuard,
-    to: *const CSiftExtent,
-    n: c_int,
-) {
-    unsafe { crate::host::sift_uncommitted_guard_track_extents(guard.cast(), to.cast(), n) }
-}
-use super::super::derived_ledger_api::dir::derived_dir_touched_pages;
-use super::super::derived_ledger_api::{CU64SetPrefix, sift_derived_get};
+use super::super::derived_ledger_api::sift_derived_get;
 pub(crate) use super::reclaim::*;
 pub(super) use crate::f2::consts::SIFT_TAIL_SHRINK_MIN_BLOCKS;
 pub(super) use crate::f2::preagg::derived::maintenance::{
@@ -36,10 +29,12 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_maint_can_write_pages, sift_host_derived_open_part_rec, sift_host_derived_part_tail_info,
     sift_host_derived_reclaim_pacer_defer, sift_host_derived_reclaimable_blocks, sift_host_derived_relocate_batch_exec,
     sift_host_derived_step_budget_spent, sift_host_derived_tail_blocks_from, sift_host_derived_tail_coarse,
-    sift_host_derived_tail_shrink, sift_host_derived_u64set_build_from_parts, sift_host_derived_u64set_free,
+    sift_host_derived_tail_shrink,
 };
-use crate::host::{sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init};
+use crate::f2::preagg::part::part_gen_of;
+use crate::host::UncommittedGuard;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::io::derived_dir_touched_pages;
 use crate::preagg::derived::ledger::payload_reps;
 use core::ffi::c_int;
 use core::ptr;
@@ -75,7 +70,6 @@ pub struct CPartTailInfo {
     pub _pad: [u8; 6],
 }
 pub(super) use crate::pg::externs::sift_xid_unassignable;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_close;
 unsafe fn part_tail_info(p: *const CSiftPart) -> CPartTailInfo {
     let mut info = CPartTailInfo::default();
     unsafe { sift_host_derived_part_tail_info(p.cast(), &mut info) };
@@ -83,7 +77,7 @@ unsafe fn part_tail_info(p: *const CSiftPart) -> CPartTailInfo {
 }
 unsafe fn live_tail_part(
     index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
+    previous: &SiftDerivedLedger,
     hw: u32,
     skip_gen_from: u64,
     tail_dir: &mut bool,
@@ -91,12 +85,11 @@ unsafe fn live_tail_part(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIVE_TAIL_PART);
     *tail_dir = false;
     unsafe {
-        let previous_ref = &*previous;
         let (mut ptype, mut pgen) = (0u16, 0u64);
         sift_host_derived_tail_page_peek(index, hw - 1, &mut ptype, &mut pgen);
         let mut item = SiftDerivedRecord::default();
-        let gens = (0..previous_ref.n).map(|i| (*sift_derived_get(previous, i, &raw mut item)).link.derived_gen);
-        let dir_blocks = opt_slice(previous_ref.blocks, previous_ref.nblocks.max(0) as usize);
+        let gens = (0..previous.n).map(|i| (*sift_derived_get(previous, i, &raw mut item)).link.derived_gen);
+        let dir_blocks = &previous.blocks[..];
         let (action, at) = classify_live_tail_page(ptype, pgen, skip_gen_from, hw, dir_blocks, gens);
         match action {
             LiveTailPageAction::None => return ptr::null(),
@@ -171,12 +164,7 @@ pub(super) unsafe fn tail_rehome_start(index: *mut sift_abi::HostRel, hw: u32, r
         top
     }
 }
-pub(crate) unsafe fn sift_derived_tail_cut(
-    index: *mut sift_abi::HostRel,
-    _previous: *const SiftDerivedLedger,
-    hw: u32,
-    cut_out: &mut u32,
-) -> bool {
+pub(crate) unsafe fn sift_derived_tail_cut(index: *mut sift_abi::HostRel, hw: u32, cut_out: &mut u32) -> bool {
     unsafe {
         let mut nblocks = 0u32;
         let _ = sift_host_derived_meta_hw(index, &mut nblocks);
@@ -234,8 +222,8 @@ pub(crate) unsafe fn sift_derived_tail_cut(
 }
 pub unsafe fn sift_rs_derived_move_tail_attempts(
     index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    next: *mut SiftDerivedLedger,
+    previous: &SiftDerivedLedger,
+    next: &mut SiftDerivedLedger,
     parts: *mut *const CSiftPart,
     mut nparts: c_int,
     mut cut: u32,
@@ -243,7 +231,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
     hw: u32,
     max_dir: u32,
     reusable: u64,
-    guard: *mut sift_abi::HostBuildGuard,
+    guard: &mut UncommittedGuard,
 ) -> bool {
     unsafe {
         for _attempt in 0..16 {
@@ -264,10 +252,10 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
             if nparts == 0 && max_dir <= cut {
                 break;
             }
-            let moved_gens = sift_host_derived_u64set_build_from_parts(parts, nparts);
-            let dir_meta =
-                derived_dir_touched_pages(previous, (*next).records, moved_gens.cast::<CU64SetPrefix>(), cut);
-            sift_host_derived_u64set_free(moved_gens);
+            let dir_meta = {
+                let moved: Vec<u64> = opt_slice(parts, nparts as usize).iter().map(|&p| part_gen_of(p)).collect();
+                derived_dir_touched_pages(previous, &next.records, &moved, cut)
+            };
             want_meta += dir_meta;
             let next_cut = next_tail_shrink_cut(cut, span_cut, hw, SIFT_TAIL_SHRINK_MIN_BLOCKS as u32);
             let meta_cap = if next_cut.is_some() { SIFT_FSM_META_SLAB } else { want_meta };
@@ -291,7 +279,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     to = host_alloc_array::<CSiftExtent>(max as usize, false);
                     nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
                     if nto > 0 {
-                        sift_uncommitted_guard_track_extents(guard, to, nto);
+                        pg_global::result(|| guard.track_extents(opt_slice(to.cast_const(), nto as usize)));
                     }
                 }
                 if want_data == 0 || nto > 0 {
@@ -319,8 +307,8 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                         return true;
                     }
                     if nto > 0 {
-                        sift_uncommitted_guard_abort_quiet(guard.cast());
-                        sift_uncommitted_guard_init(guard.cast(), index);
+                        guard.abort();
+                        *guard = UncommittedGuard::new(index);
                     }
                 }
             }
@@ -332,8 +320,8 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
 }
 pub unsafe extern "C" fn sift_derived_move_idle_tail(
     index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    guard: *mut sift_abi::HostBuildGuard,
+    previous: &SiftDerivedLedger,
+    guard: &mut UncommittedGuard,
     skip_gen_from: u64,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MOVE_IDLE_TAIL);
@@ -350,7 +338,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             return false;
         }
         let mut cut = 0u32;
-        if !sift_derived_tail_cut(index, previous, raw_hw, &mut cut) {
+        if !sift_derived_tail_cut(index, raw_hw, &mut cut) {
             return false;
         }
         let reusable = sift_fsm_reusable_blocks(&*index);
@@ -360,19 +348,17 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             SIFT_TAIL_SHRINK_MIN_BLOCKS,
             SIFT_TAIL_MOVE_BLOCKS,
         );
-        let mut next = *previous;
-        next.input = ptr::null_mut();
-        next.records = if next.n > 0 {
-            let p = host_alloc_array::<SiftDerivedRecord>(next.n as usize, false);
-            for i in 0..next.n {
-                let _ = sift_derived_get(previous, i, p.add(i as usize));
+        let mut next = previous.clone();
+        next.input = None;
+        next.records = crate::pg_result_val(index, || {
+            let records = McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice(next.n.max(0) as usize)?;
+            for (i, record) in records.iter_mut().enumerate() {
+                *record = previous.record(i)?;
             }
-            p
-        } else {
-            ptr::null_mut()
-        };
+            sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(records).map(|array| array.into_raw())
+        });
         let live_info = if part.is_null() { CPartTailInfo::default() } else { part_tail_info(part) };
-        let records = opt_slice(next.records.cast_const(), next.n.max(0) as usize);
+        let records = &next.records[..];
         let reps = host_alloc_array::<c_int>(records.len(), false);
         let nreps = payload_reps(records, true, opt_slice_mut(reps, records.len()));
         let cand_parts = host_alloc_array::<*const CSiftPart>(nreps as usize, false);
@@ -416,11 +402,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         cut = plan.cut;
         let nparts = plan.kept_indices.len() as c_int;
         drop(plan);
-        let mut max_dir = 0u32;
-        let previous_ref = &*previous;
-        for i in 0..(previous_ref.nblocks as usize) {
-            max_dir = max_dir.max(*previous_ref.blocks.add(i) + 1);
-        }
+        let max_dir = previous.blocks.iter().max().map_or(0, |last| last + 1);
         sift_host_derived_try_move_tail_loop(
             index, previous, &mut next, parts_pg, nparts, cut, span_cut, hw, max_dir, reusable, guard,
         )

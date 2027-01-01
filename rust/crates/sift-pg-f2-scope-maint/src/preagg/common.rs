@@ -1,9 +1,8 @@
 pub(crate) use crate::f2::consts::{
     F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END, F2C_PV_ELIDE_SAME_REFS,
     F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH, F2C_PV_LDEP_RANGE_OVERLAP,
-    F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL,
-    F2C_PV_LDEP_V2_VALIDATE, F2C_PV_LDEP_VEC_PUSH, F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS,
-    F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD,
+    F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_VEC_PUSH, F2C_PV_SOA_BINS_PICK,
+    F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS, F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::consts::{F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT};
@@ -11,14 +10,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_f2_preagg::maint_common_consts::*;
-#[inline]
-pub(crate) fn try_host_status(
-    f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
-) -> Result<(), sift_host::SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let rc = f(&mut eb);
-    sift_pg_base::guard::check_status(rc, &eb)
-}
 #[inline]
 pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
     unsafe { sift_pg_f2_storage::storage::common::host_alloc_bytes(n.max(1) * size_of::<T>(), zeroed).cast::<T>() }
@@ -98,19 +89,6 @@ unsafe extern "C" {
         a2: *mut core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
 }
-/// Makes `guard` release the blocks of `part` when its build does not commit.
-pub unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut sift_abi::HostBuildGuard,
-    part: &crate::shared::SiftPartDesc,
-    part_id: u32,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            let part = (&raw const *part).cast();
-            crate::host::sift_rs_uncommitted_guard_track_part(guard.cast(), part, part_id, eb)
-        });
-    }
-}
 pub unsafe fn sift_col_delta_part_map_free(source: *mut sift_abi::handles::SiftColDeltaPartMap) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
@@ -151,13 +129,6 @@ pub(crate) unsafe fn sift_dv_read(
     grows: *const u16,
 ) -> *mut crate::shared::CDv {
     unsafe { crate::host::sift_dv_read(rel, desc.cast(), part_id, grows) }
-}
-#[inline]
-pub(crate) unsafe fn sift_part_write(
-    rel: *mut sift_abi::HostRel,
-    part_in: *const crate::shared::CPartIn,
-) -> crate::shared::SiftPartDesc {
-    unsafe { pod_cast(crate::host::sift_part_write(rel, part_in.cast())) }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_begin_raw(
@@ -234,12 +205,6 @@ pub use crate::f2::consts::{
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
 };
 pub use sift_pg_f2_storage::host::SIFT_PREAGG_MAX_SKETCHES;
-#[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
-pub struct SiftDerivedPgIoCtxC {
-    pub index: *mut sift_abi::HostRel,
-    pub guard: *mut core::ffi::c_void,
-}
 pub use sift_pg_f2_storage::host::SiftPreaggSketchSpec;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDerivedLeafInput {
@@ -282,10 +247,6 @@ pub const SIFT_DTRIG_MANUAL: core::ffi::c_int = 5;
 pub const SIFT_LOOKUP_BUSY: core::ffi::c_int = 1;
 pub const SIFT_LOOKUP_OK: core::ffi::c_int = 0;
 pub const SIFT_LOOKUP_SNAPSHOT: core::ffi::c_int = 5;
-pub const SIFT_MLU_CLEAN: core::ffi::c_int = 0;
-pub const SIFT_MLU_DIRTY: core::ffi::c_int = 2;
-pub const SIFT_MLU_ROUTE_ONLY: core::ffi::c_int = 1;
-pub const SIFT_MLU_UNUSABLE: core::ffi::c_int = 3;
 pub const SIFT_STAT_PREAGG_DICT_SORT_VALUES: core::ffi::c_int = 34;
 pub const SPM_COUNT: core::ffi::c_int = 1;
 pub const SPM_COUNT_DISTINCT: core::ffi::c_int = 6;

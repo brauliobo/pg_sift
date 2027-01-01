@@ -1,8 +1,9 @@
-use super::abi::pg::{MyProcPid, cube_reads::sift_pg_cube_read_debug};
+use super::abi::pg::cube_reads::sift_pg_cube_read_debug;
 use super::abi::{RustScopeBuild, SiftEmitC, SiftScopeL0SliceEntryC, SiftScopePoolC, record_bytes};
 use super::emit::scope_l0_entry_bytes;
 use super::evict::{ST_IMPURE, ST_ROW_DECODES, ST_RUNS};
 use sift_pg_base::hash::hash_bytes_seeded;
+use sift_pg_base::pg::externs::MyProcPid;
 use sift_pg_sys::pg::GetMemoryChunkSpace;
 
 fn report(kind: &str, fields: core::fmt::Arguments<'_>) {

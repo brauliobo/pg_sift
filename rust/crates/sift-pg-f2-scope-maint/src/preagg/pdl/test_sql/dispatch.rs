@@ -1,5 +1,6 @@
 //! Split submodule of `pdl_pg::test_sql`.
 
+use crate::host::UncommittedGuard;
 use crate::preagg::pdl::test_sql::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -92,12 +93,12 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             result_row(fcinfo, &v, &[false; 7])
         }
         6 => {
-            let ledger = with_derived_ledger(args[0] as u32, PDL_ACCESS_SHARE_LOCK, true, |_, _, l| Ok(*l))?;
-            if ledger.validated.count != 1 || ledger.n == 0 {
+            let ledger = with_derived_ledger(args[0] as u32, PDL_ACCESS_SHARE_LOCK, true, |_, _, l| Ok(l.clone()))?;
+            let ([epoch], Some(last)) = (&ledger.epochs[..], ledger.records.last()) else {
                 ereport_err(PDL_ERR_INVALID_PARAM, "expected one validated source", None, None)?;
-            }
-            let link = unsafe { &(*ledger.records.add((ledger.n - 1) as usize)).link };
-            let epoch = unsafe { &*ledger.epochs };
+                return Ok(0);
+            };
+            let link = &last.link;
             Ok(u64::from(
                 link.src_gen == epoch.src_gen
                     && u64::from(link.src_ndead) < epoch.ndead
@@ -113,12 +114,13 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a projection or preaggregate", None, None)?;
                 }
                 if legacy != 0 {
-                    let mut next = *ledger;
+                    let mut next = ledger.clone();
                     next.legacy = legacy;
                     next.validated = Default::default();
-                    let mut gbuf = [0u64; 175];
-                    sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
-                    unsafe { sift_derived_ledger_write(index.cast(), &next, ledger, gbuf.as_mut_ptr().cast()) };
+                    unsafe {
+                        let mut guard = UncommittedGuard::new(index);
+                        sift_derived_ledger_write(index.cast(), &next, ledger, &mut guard);
+                    }
                     let _ = sift_pdl_pg_col_meta_read(index, (meta as *mut CColMetaPageData).cast())?;
                     unsafe {
                         sift_derived_ledger_read(index.cast(), (meta as *const CColMetaPageData).cast(), ledger, false)
@@ -139,17 +141,18 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             if rel_am(index.cast_const().cast()) != sift_pdl_scope_am() {
                 ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
             }
-            let mut next = *ledger;
+            let mut next = ledger.clone();
             next.links_base_rows = false;
             next.header.total_linked_rows = 0;
-            for rec in unsafe { opt_slice(ledger.records, ledger.n.max(0) as usize) } {
+            for rec in &ledger.records[..] {
                 if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
                     next.header.total_linked_rows += rec.part.nrows;
                 }
             }
-            let mut gbuf = [0u8; 1400];
-            sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
-            unsafe { sift_derived_ledger_write(index.cast(), &next, ledger, gbuf.as_mut_ptr().cast()) };
+            unsafe {
+                let mut guard = UncommittedGuard::new(index);
+                sift_derived_ledger_write(index.cast(), &next, ledger, &mut guard);
+            }
             Ok(next.header.total_linked_rows)
         }),
         9 => {

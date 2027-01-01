@@ -1,6 +1,7 @@
 use crate::preagg::pdl::derived_run::*;
 use core::ffi::CStr;
 use sift_f2_derived::status::{DueInput, maint_due, state_label};
+use sift_pg_base::pg::subxact_read;
 pub(crate) unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
     heap: *mut sift_abi::HostRel,
@@ -12,15 +13,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
             let st = crate::host::sift_f2_inspect_free(&*index);
-            let mut ctx = StatusSubCtx {
-                kind: 4,
-                check_lag: sift_pdl_check_lag(row) != 0,
-                heap,
-                base: base.cast(),
-                index,
-                meta: (&raw const meta).cast(),
-                out: <CDerivedStatusReadOut as sift_pg_base::zero::FromZeros>::new_zeroed(),
-            };
+            let check_lag = sift_pdl_check_lag(row) != 0;
             let is_scope = rel_am(index.cast()) == sift_pdl_scope_am();
             let rel_blocks = i64::from(rel_nblocks(index.cast()));
             let size = rel_blocks * (BLCKSZ as i64);
@@ -36,65 +29,69 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             let shrink_blocked_by = info.0.cast::<c_char>();
             let busy = info.1 != 0;
             let tb = info.2 as i64;
-            const SIFT_SUBXACT_ROLLBACK: u64 = 1;
-            let sx = sift_pdl_pg_run_in_subxact(
-                (&raw mut ctx).cast(),
-                sift_pdl_current_context(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                SIFT_SUBXACT_ROLLBACK,
-                0,
-            )?;
-            let e = sx;
+            let read = subxact_read(|| {
+                pg_try_call(|| {
+                    let mut out = <CDerivedStatusReadOut as FromZeros>::new_zeroed();
+                    status_read(heap, base, index, (&raw const meta).cast(), check_lag, &mut out);
+                    out
+                })
+            })?;
             let mut format_note: *const c_char = ptr::null();
             let state_str: *const c_char;
             let mut due_str: *const c_char = ptr::null();
             let mut derived_lag: *const c_char = ptr::null();
-            if !e.is_null() {
-                let _ = crate::host::sift_damage_caught(e);
-                let fn_a = sift_pdl_pg_psprintf(e.cast(), u64::from(meta.format_major), u64::from(meta.format_minor))?;
-                format_note = fn_a.cast();
+            let out = read.as_ref().map_or_else(|_| FromZeros::new_zeroed(), |out: &CDerivedStatusReadOut| *out);
+            if let Err(error) = &read {
+                sift_rs_quar_consume_damage(error.sqlstate().0);
+                let reason = match error.reported_detail() {
+                    detail if detail.is_empty() => error.reported_message(),
+                    detail => detail,
+                };
+                format_note = pstrdup_str(&format!(
+                    "Format {}.{} derived index (unreadable ledger: {}: {reason})",
+                    meta.format_major,
+                    meta.format_minor,
+                    error.sqlstate()
+                ))?;
                 state_str = c"failing".as_ptr();
-                sift_pdl_pg_free_error_data(e)?;
             } else {
                 let hw =
                     i64::from(crate::host::sift_fsm_effective_high_water(&*index, meta.high_water, rel_blocks as u32));
                 let due = DueInput {
-                    state: ctx.out.state,
-                    lagging: ctx.out.lagging,
+                    state: out.state,
+                    lagging: out.lagging,
                     scope: is_scope,
                     reusable_blocks: st.reusable_blocks,
                     high_water: hw,
                     rel_blocks,
                     tail_blocks: tb,
                 };
-                due_str = maint_due(due, &ctx.out.dirty).map_or(ptr::null(), CStr::as_ptr);
-                derived_lag = ctx.out.derived_lag;
-                state_str = state_label(ctx.out.state, meta.failures_consec, busy).as_ptr();
+                due_str = maint_due(due, &out.dirty).map_or(ptr::null(), CStr::as_ptr);
+                derived_lag = out.derived_lag;
+                state_str = state_label(out.state, meta.failures_consec, busy).as_ptr();
             }
-            let scopes = if e.is_null() && (ctx.out.state == PDL_DERIVED_READY || ctx.out.state == PDL_DERIVED_STALE) {
+            let scopes = if read.is_ok() && (out.state == PDL_DERIVED_READY || out.state == PDL_DERIVED_STALE) {
                 1i64
             } else {
                 0
             };
-            let scope_stale =
-                if scopes > 0 && (ctx.out.state == PDL_DERIVED_STALE || ctx.out.lagging) { 1i64 } else { 0 };
+            let scope_stale = if scopes > 0 && (out.state == PDL_DERIVED_STALE || out.lagging) { 1i64 } else { 0 };
             let vals = [
-                ctx.out.live_rows,
+                out.live_rows,
                 size,
                 free_bytes,
-                ctx.out.slack_bytes,
-                ctx.out.data_bytes,
+                out.slack_bytes,
+                out.data_bytes,
                 reusable_bytes,
-                ctx.out.dirty.dirty_rows,
-                ctx.out.dirty.dirty_granules,
+                out.dirty.dirty_rows,
+                out.dirty.dirty_granules,
                 scopes,
                 scope_stale,
                 st.struct_pending_blocks as i64,
             ];
             let strs = [format_note, derived_lag, state_str, due_str, shrink_blocked_by];
-            let fl = u64::from(ctx.out.has_slack)
-                | (u64::from(ctx.out.dirty.dirty_known) << 1)
+            let fl = u64::from(out.has_slack)
+                | (u64::from(out.dirty.dirty_known) << 1)
                 | (u64::from(is_scope) << 2)
                 | (u64::from(busy) << 3);
             sift_pdl_pg_status_row(row, (&raw const meta).cast(), vals.as_ptr().cast(), strs.as_ptr().cast(), fl)

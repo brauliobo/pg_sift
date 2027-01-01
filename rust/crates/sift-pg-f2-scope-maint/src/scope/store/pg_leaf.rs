@@ -7,13 +7,12 @@ pub(crate) use crate::scope::store::pg::{
     count_cow_bytes, count_cow_spans_deduplicated, count_cow_spans_reused, count_member_cubes_reencoded,
     count_member_spans_rebuilt, count_member_spans_reused, count_reused_payload, sift_pg_bms_add_member,
     sift_pg_col_meta_caps, sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply, sift_pg_colz_require,
-    sift_pg_corrupt, sift_pg_debug1, sift_pg_derived_append, sift_pg_frozen_fxid, sift_pg_fs_create, sift_pg_fs_open,
-    sift_pg_invariant_fail, sift_pg_manifest_new_gen, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
-    sift_pg_opt_stats_set, sift_pg_pack_threads, sift_pg_page_col_meta, sift_pg_par_pool_run, sift_pg_part_header_blk,
-    sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
-    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes, sift_pg_rel_and_store_meta,
-    sift_pg_seg_corrupt, sift_pg_spool_new_file, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set,
-    sift_pg_syn_page_meta_ok, sift_pg_uncommitted_track_part,
+    sift_pg_corrupt, sift_pg_debug1, sift_pg_frozen_fxid, sift_pg_fs_create, sift_pg_fs_open, sift_pg_invariant_fail,
+    sift_pg_manifest_new_gen, sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_opt_stats_set, sift_pg_pack_threads,
+    sift_pg_page_col_meta, sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc,
+    sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one,
+    sift_pg_plan_scopes, sift_pg_rel_and_store_meta, sift_pg_seg_corrupt, sift_pg_spool_new_file,
+    sift_pg_stringinfo_init, sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{

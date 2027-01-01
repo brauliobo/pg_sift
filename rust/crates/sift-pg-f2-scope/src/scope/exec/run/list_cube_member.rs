@@ -7,12 +7,15 @@ use super::summary_read::ListScan;
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_ok, int_key_of};
-use crate::scope::exec::run::pg::{child_next, child_rescan, css_meta, datum_copy, pg_mcxt_create, slot_col, type_ops};
+use crate::scope::exec::run::pg::{
+    child_next, child_rescan, css_meta, datum_copy, pg_mcxt_create, slot_column, type_ops,
+};
 use crate::scope::store::structs::ScopeHandle;
 use sift_f2_agg::scope::exec::ListCubeExecTable;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_LOOKUP, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
+use sift_pg_base::pg::executor::Slot;
 use std::collections::HashMap;
 
 const MAX_MEMBER_LC_MEMBERS: usize = 65_536;
@@ -57,10 +60,8 @@ unsafe fn collect_member_groups(
             check_interrupts_rs()?;
             child_next(ps)?
         } {
-            let (md, mnull, mtypid, _, _) = slot_col(sl, 1)?;
-            if mnull {
-                continue;
-            }
+            let Some(md) = sl.value(0)? else { continue };
+            let mtypid = slot_column(sl, 0)?.type_id;
             total_rows += 1;
             if total_rows > MAX_MEMBER_LC_MEMBERS {
                 st.read.reject(c"member list cube exceeded member bound");
@@ -75,7 +76,9 @@ unsafe fn collect_member_groups(
             let mut rnulls = vec![false; ndim_cols];
             let mut h = 0xcbf2_9ce4_8422_2325u64;
             for j in 0..ndim_cols {
-                let (d, isnull, typid, typlen, typbyval) = slot_col(sl, (j + 2) as i32)?;
+                let (value, column) = (sl.value(j + 1)?, slot_column(sl, j + 1)?);
+                let (d, isnull) = (value.unwrap_or(0), value.is_none());
+                let (typid, typlen, typbyval) = (column.type_id, column.size, column.by_value);
                 if col_ops[j].is_none() && typid != 0 {
                     let (Some(ops), _, _) = type_ops(typid)? else {
                         st.read.inexact = true;

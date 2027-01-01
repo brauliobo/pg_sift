@@ -13,7 +13,7 @@ use crate::scope::store::pg::phase_stats::{sift_pg_f2_delta_attnum, sift_pg_rowb
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::CSiftColDeltaGranMap;
-use crate::shared::{CColPred, CColView, CTidHashHdr};
+use crate::shared::{CColPred, CColView};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -72,10 +72,10 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                     );
                 }
             }
-            let cur_p0 = (sift_pg_base::pg::mcxt::mcxt_current() as *mut u8).cast();
-            let mcxt = cur_p0;
-            let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
-            crate::host::sift_cdi_patch_granule(gm, ncols, parent, views, tid, rb_n, mcxt, None, ptr::null_mut());
+            use sift_pg_base::pg::{McxtOps as _, McxtRef, xact};
+            let cx = McxtRef::from_raw(xact::current_context());
+            let parent = crate::host::sift_cdi_schema_parent(&*store.schema.cast(), cx);
+            crate::host::sift_cdi_patch_granule(gm, ncols, Some(parent), views, tid, rb_n, cx, None, ptr::null_mut());
         })?;
         let want_s = sift_pg_base::guard::opt_slice(want, rb_ncols as usize);
         let i_s = sift_pg_base::guard::opt_slice_mut(rb.i, rb_ncols as usize);
@@ -137,19 +137,12 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         }
         let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
         let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
-        let mut hdr = CTidHashHdr::default();
+        let mut hdr = Default::default();
         for &tid in opt_slice(miss, nmiss as usize) {
-            let mut hits = ptr::null_mut();
-            let mut nh = 0i32;
-            crate::scope::store::pg::pg_try_copy(|| {
-                nh = crate::host::sift_tid_hash_find(&*rel, part, nrows, tid, (&raw mut hdr).cast(), &raw mut hits);
-            })?;
-            let hits_s = sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize);
-            for h in 0..nh.max(0) as usize {
+            for hit in crate::host::sift_tid_hash_find(&*rel, &*part.cast(), nrows, tid, &mut hdr)? {
                 ht.push(tid);
-                hg.push(hits_s[h].granule_id);
+                hg.push(hit.granule_id);
             }
-            sift_pg_base::guard::free_opt(hits);
         }
         crate::scope::store::pg::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out)
     }

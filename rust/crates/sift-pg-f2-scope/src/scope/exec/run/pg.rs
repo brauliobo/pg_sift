@@ -1,12 +1,12 @@
 use crate::f2::scope::common::Datum;
 pub(crate) use crate::f2::scope::leaf::custom_scan::{
-    f2s_pg_datum_op, f2s_pg_phase_visit, f2s_pg_state_tail, f2s_pg_tz_op, fallback_reason, scan_column_type,
-    start_memory_tracking, store_result_row,
+    f2s_pg_datum_op, f2s_pg_phase_visit, f2s_pg_state_tail, f2s_pg_tz_op, fallback_reason, start_memory_tracking,
+    store_result_row,
 };
 pub(crate) use crate::f2::scope::leaf::entity_probe::{
     base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open, btree_cursor_probe,
     constant_fields, drop_tuple_slot, eval_outer, free_expression_context, make_expression_context, make_tuple_slot,
-    reset_expression_context, slot_step,
+    reset_expression_context,
 };
 use crate::scope::exec::run::abi::CScopeStateTail;
 pub use crate::scope::exec::run::cube::*;
@@ -16,7 +16,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExprContext, PgList, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::executor::{Executor, ScanNode};
+use sift_pg_base::pg::executor::{Executor, ScanNode, Slot, SlotColumn};
 pub use sift_pg_base::pg::mcxt::{pg_alloc_cur as pg_alloc, pg_mcxt_reset};
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 
@@ -99,7 +99,8 @@ pub unsafe fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
         }
         let integer = |i| primitive::IntVal::new(list_nth(pair.cast(), i).cast());
         let first = integer(0).query().index0;
-        let (status, second) = integer(1).with_status(ptr::null_mut());
+        let mut second = integer(1);
+        let status = second.invoke(None);
         (first, if status.is_ok() { second.index0 } else { 0 })
     }
 }
@@ -228,14 +229,17 @@ pub(super) unsafe fn output_attrs(
     Ok(natts)
 }
 
-pub unsafe fn slot_col(slot: &mut HostSlot, attno: i32) -> Result<(Datum, bool, u32, i16, bool), SiftError> {
-    let value =
-        call_host_init(leaf::custom_scan::SlotGetattr::new(attno, ptr::from_mut(slot).cast()), |r, err| unsafe {
-            r.call(err)
-        })?;
-    let attr =
-        call_host_init(leaf::primitives::TupleDescAttr::new(9, attno, value.arg1), |r, err| unsafe { r.call(err) })?;
-    Ok((value.value0 as Datum, value.flag0, attr.oid0, attr.index1 as i16, attr.flag0))
+/// A copy of the value of column `index`, counted from 0, in the current memory.
+pub fn copy_column(slot: &HostSlot, index: usize) -> Result<Option<Datum>, SiftError> {
+    let Some(value) = slot.value(index)? else { return Ok(None) };
+    let column = slot_column(slot, index)?;
+    // SAFETY: the value is of the type of its column.
+    unsafe { datum_copy(value, column.by_value, column.size) }.map(|copy| Some(copy.0))
+}
+
+/// Column `index` of the row in `slot`, counted from 0.
+pub fn slot_column(slot: &HostSlot, index: usize) -> Result<SlotColumn, SiftError> {
+    slot.column(index).ok_or_else(|| SiftError::invariant("a slot has no column at this position"))
 }
 
 unsafe fn eval_in_plan(
@@ -342,16 +346,15 @@ pub unsafe fn datum_copy(d: Datum, byval: bool, len: i16) -> Result<(Datum, usiz
 #[inline]
 pub fn cstring_to_text(s: &[u8]) -> Result<Datum, SiftError> {
     let len = i32::try_from(s.len()).map_err(|_| SiftError::invalid("scope text too long"))?;
-    call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s.as_ptr().cast(), out, err) })
+    call_host_init(primitive::CstringToText::new(len, s.as_ptr().cast_mut().cast()), |text, err| unsafe {
+        text.call(err)
+    })
+    .map(|text| text.value0 as Datum)
 }
 
 #[inline]
 pub unsafe fn tz_is_utc() -> bool {
-    let mut oi = 0i32;
-    let _ = crate::call_host_ptr(|eb| unsafe {
-        f2s_pg_tz_op(-1, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut oi, eb)
-    });
-    oi != 0
+    unsafe { primitive::Catalog231::new(1).query().flag0 }
 }
 
 pub unsafe fn list_first_int(l: &PgList, idx: i32) -> i32 {

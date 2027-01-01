@@ -3,8 +3,8 @@ use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
 use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
-    BtreeCursor, btree_eq_col, css_meta, datum_copy, eval_expr, init_expr, list_first_int, list_nth, slot_col,
-    state_tail, tlist_varattno, type_ops,
+    BtreeCursor, btree_eq_col, copy_column, css_meta, datum_copy, eval_expr, init_expr, list_first_int, list_nth,
+    slot_column, state_tail, tlist_varattno, type_ops,
 };
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
@@ -39,13 +39,6 @@ struct TopkFetchDim {
     leaf_pos: usize,
     vals: Vec<Datum>,
     nulls: Vec<bool>,
-}
-
-unsafe fn copy_slot_col(slot: &mut sift_abi::HostSlot, att: i32) -> Result<(Datum, bool), SiftError> {
-    unsafe {
-        let (v, isnull, _, len, byval) = slot_col(slot, att)?;
-        if isnull { Ok((0, true)) } else { Ok((datum_copy(v, byval, len)?.0, false)) }
-    }
 }
 
 pub unsafe fn topk_run(
@@ -222,7 +215,7 @@ pub unsafe fn topk_run(
                         ok = false;
                         break;
                     };
-                    let mut check_col = |col: i32, at: usize| -> Result<bool, SiftError> {
+                    let check_col = |col: i32, at: usize| -> Result<bool, SiftError> {
                         let cc = &cells[k * nleaves + at];
                         if cc.isnull {
                             return Ok(false);
@@ -233,7 +226,7 @@ pub unsafe fn topk_run(
                             let idx = (col - 1) as usize;
                             i32::from(opt_slice(indkey, idx + 1)[idx])
                         };
-                        let (_, _, atype, _, _) = slot_col(slot, att)?;
+                        let atype = slot_column(slot, att as usize - 1)?.type_id;
                         let cd = cell_datum(col_scale(leaves[at]), atype, cc)?;
                         btree_eq_col(cd, slot, att)
                     };
@@ -248,17 +241,17 @@ pub unsafe fn topk_run(
                                     let tlist =
                                         cm.tlist.ok_or_else(|| SiftError::invariant("missing heap target list"))?;
                                     let att = tlist_varattno(tlist, j as i32);
-                                    let (copied, isnull) = copy_slot_col(slot, att)?;
-                                    rn_s[j] = isnull;
-                                    rv_s[j] = copied;
+                                    let value = copy_column(slot, att as usize - 1)?;
+                                    rn_s[j] = value.is_none();
+                                    rv_s[j] = value.unwrap_or(0);
                                 }
                             }
                         }
                         for (d, td) in topk_dims.iter().enumerate() {
                             if !dims[d].vals.is_empty() && (k >= out_start || !td.left) {
-                                let (copied, isnull) = copy_slot_col(slot, i32::from(td.fk_att))?;
-                                dims[d].nulls[k] = isnull;
-                                dims[d].vals[k] = copied;
+                                let value = copy_column(slot, td.fk_att as usize - 1)?;
+                                dims[d].nulls[k] = value.is_none();
+                                dims[d].vals[k] = value.unwrap_or(0);
                             }
                         }
                     }

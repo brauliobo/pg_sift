@@ -1,17 +1,21 @@
 use crate::preagg::pdl::preagg_spec::*;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn preagg_spec(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
-    s: *mut CPreaggIndexSpec,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    base: &CDerivedBase,
+    s: &mut CPreaggIndexSpec,
 ) -> Result<Option<String>, SiftError> {
     unsafe {
-        let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
+        let heap = heap.as_ptr();
+        let index = index.as_ptr();
+        let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>().as_ref();
         let measures = pa_opt_str(opt, |o| o.measures);
         let sketches = pa_opt_str(opt, |o| o.sketches);
         let grouping_sets = pa_opt_str(opt, |o| o.grouping_sets);
-        let base_ref = &*base;
+        let base_ref = base;
+        let base = ptr::from_ref(base);
+        let s: *mut CPreaggIndexSpec = ptr::from_mut(s);
         let store = base_ref.store.cast();
         let mut phys_schema = *(sift_pdl_schema(store) as *const CColSchema);
         phys_schema.ncols = sift_pdl_store_ncols(store) as i32;
@@ -128,7 +132,7 @@ pub(super) fn preagg_spec(
                     continue;
                 }
             }
-            let _ = walk_filter_columns(d.filter_expr[m].cast(), (&raw mut d.filters).cast());
+            let _ = walk_filter_columns(d.filter_expr[m].cast(), &mut d.filters);
         }
         let heap_oid = rel_oid(heap.cast());
         for &name in &d.filters {
@@ -245,22 +249,22 @@ pub(super) fn preagg_spec(
     }
 }
 pub(crate) fn preagg_index_uses_part_partials_rs(
-    base: *const CDerivedBase,
-    index: *mut sift_abi::HostRel,
+    base: Option<&CDerivedBase>,
+    index: &sift_abi::HostRel,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let index = index.as_ptr();
         if preagg_index_granularity_rs(index.cast()) != PDL_PREAGG_PART {
             return Ok(false);
         }
-        if !base.is_null() && !((*base).rel).is_null() && rel_kind((*base).rel.cast()) == PDL_RELKIND_RELATION {
+        if base.is_some_and(|base| !base.rel.is_null() && rel_kind(base.rel.cast()) == PDL_RELKIND_RELATION) {
             return Ok(true);
         }
-        let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
-        if opt.is_null() {
+        let Some(opt) = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>().as_ref() else {
             return Ok(false);
-        }
+        };
         let mut d = PreaggDecl::default();
-        if read_decl(opt, &mut d)?.is_some() {
+        if read_decl(Some(opt), &mut d)?.is_some() {
             return Ok(false);
         }
         if !d.paths.list_lookup.is_null()
@@ -341,7 +345,7 @@ pub unsafe extern "C" fn sift_preagg_index_base_error(
 ) -> *const c_char {
     pg_call_val(|| {
         let mut spec = <CPreaggIndexSpec as FromZeros>::new_zeroed();
-        match preagg_spec(heap, index, base, &mut spec)? {
+        match preagg_spec(unsafe { &*heap }, unsafe { &*index }, unsafe { &*base }, &mut spec)? {
             Some(why) => Ok(pstrdup_str(&why)?.cast_const()),
             None => Ok(ptr::null()),
         }
@@ -356,13 +360,13 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
     unsafe {
         pg_call_val(|| {
             let s = palloc_pg(size_of::<CPreaggIndexSpec>(), true)?.cast::<CPreaggIndexSpec>();
-            if let Some(why) = preagg_spec(heap, index, base, s)? {
+            if let Some(why) = preagg_spec(&*heap, &*index, &*base, &mut *s)? {
                 if creating {
                     ereport_err(PDL_ERR_INVALID_OBJ_DEF, "unsupported sift_preagg index definition", Some(&why), None)?;
                 }
                 return Ok(ptr::null_mut());
             }
-            if creating && sift_pdl_parallel_mode() == 0 {
+            if creating && !sift_pg_sys::pg::IsInParallelMode() {
                 sift_list_lookup_ddl(&(*s).lookup);
             }
             let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;

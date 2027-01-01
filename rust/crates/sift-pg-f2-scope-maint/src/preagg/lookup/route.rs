@@ -1,25 +1,11 @@
 use super::deps_sec::rdep_damage;
-use crate::host::{sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
-pub use sift_pg_f2_storage::host::SiftPlanBudget;
-const _: () = assert!(size_of::<SiftPlanBudget>() == 24);
 use crate::host::maxalign64 as align8;
 pub use sift_f2_preagg::lookup_route_wire_types::SiftLookupRouteHdr;
-pub unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool {
-    let Some(b) = (unsafe { budget.as_mut() }) else {
-        return false;
-    };
-    b.spent = b.spent.wrapping_add(bytes);
-    let step_hit = sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
-    if (b.cap > 0 && b.spent >= b.cap) || step_hit {
-        b.exhausted = true;
-    }
-    b.exhausted
-}
 pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) -> *const c_char {
     unsafe {
         let Some(h) = crate::preagg::read_sec_pod::<SiftLookupRouteHdr>(sec, len) else {

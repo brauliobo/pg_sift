@@ -141,7 +141,7 @@ pub(super) unsafe fn load_dim_maps(
 }
 #[derive(Copy, Clone)]
 pub(super) struct PreaggRecSpan {
-    rec: CDerivedRecord,
+    rec: SiftDerivedRecord,
     phys_g0: u32,
     ngrans: u32,
 }
@@ -156,14 +156,14 @@ pub(super) unsafe fn collect_part_records(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         recs.clear();
-        if stored.has_lookup || (!whole_part && stored.granularity != SIFT_PREAGG_GRANULE as u8) {
+        if stored.has_lookup || (!whole_part && stored.granularity != SIFT_PREAGG_GRANULE as u32) {
             return Ok(false);
         }
-        if stored.ledger_link_mode != SIFT_DERIVED_GRANULE_LINKS {
+        if stored.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS {
             if !whole_part {
                 return Ok(false);
             }
-            let mut rec_p: *const CDerivedRecord = ptr::null();
+            let mut rec_p: *const SiftDerivedRecord = ptr::null();
             sift_pg_w4_preagg_stored_part(stored, desc, &mut rec_p)?;
             if rec_p.is_null() {
                 return Ok(false);
@@ -171,7 +171,7 @@ pub(super) unsafe fn collect_part_records(
             let rec = *rec_p;
             if rec.link.src_dv_gen != 0
                 || rec.link.src_ndead != 0
-                || (rec.link.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) != 0
+                || (rec.link.flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) != 0
             {
                 return Ok(false);
             }
@@ -184,7 +184,7 @@ pub(super) unsafe fn collect_part_records(
             if g >= phys_hi {
                 break;
             }
-            let mut rec_p: *const CDerivedRecord = ptr::null();
+            let mut rec_p: *const SiftDerivedRecord = ptr::null();
             sift_pg_w4_preagg_gran_rec(stored, desc.part_gen, g, &mut rec_p)?;
             if rec_p.is_null() {
                 return Ok(false);
@@ -195,7 +195,7 @@ pub(super) unsafe fn collect_part_records(
                 && sift_pg_w4_preagg_dv_current(rec_p, desc)
                 && rec.link.src_dv_gen == 0
                 && rec.link.src_ndead == 0
-                && (rec.link.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
+                && (rec.link.flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
                 && recs.len() < SIFT_SCOPE_L1_CAP
                 && sift_rs_f2b_preagg_step_gran(
                     g,
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
                 for rs_rec in &recs {
                     let sliced = sift_pg_w4_derived_is_slice(&rs_rec.rec);
                     let use_rollup =
-                        (!whole_part || sliced) && (rs_rec.rec.link.link_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
+                        (!whole_part || sliced) && (rs_rec.rec.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
                     let (mut ppart, mut pp_ptr) = (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
                     sift_pg_w4_preagg_open_part_sec(
                         cand.stored.index,
@@ -302,13 +302,13 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
                         return Ok(false);
                     }
                     let pp = &*pp_ptr;
-                    let per_gran = cand.stored.granularity == SIFT_PREAGG_GRANULE as u8 || sliced || use_rollup;
+                    let per_gran = cand.stored.granularity == SIFT_PREAGG_GRANULE as u32 || sliced || use_rollup;
                     let rg0 = if per_gran { sift_pg_w4_derived_payload_slot(&rs_rec.rec, rs_rec.phys_g0) } else { 0 };
                     let rg1 = if per_gran { rg0 + rs_rec.ngrans } else { pp.hdr.ngranules };
                     let ci = cand.cube as usize;
                     if rg1 > pp.hdr.ngranules
                         || ci >= usize::from(pp.hdr.ncubes)
-                        || !sift_pg_w4_preagg_same_cube(&cand.stored.plan_cubes[ci], &pp.cube[ci])
+                        || !sift_pg_w4_preagg_same_cube(&cand.stored.plan_layout.cube[ci], &pp.cube[ci])
                     {
                         return Ok(false);
                     }

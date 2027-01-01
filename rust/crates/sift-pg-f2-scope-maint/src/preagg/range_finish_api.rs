@@ -1,254 +1,186 @@
+//! Writes the summaries of a source from its staged ranges, and brings the summary of the whole index up to date.
 use super::api::CPreaggMergePart;
-use super::api::abi::{CDerivedBase, CPreaggDvState};
-use super::api::build_idx::sift_preagg_write_payload;
+use super::api::abi::{CDerivedBase, CPreaggIndexSpec};
 use super::api::cd_stamp::sift_preagg_rollup_partials;
-use super::api::contrib_tree::{
-    sift_preagg_contrib_tree_finish, sift_preagg_mark_global_members, sift_preagg_record_mergeable,
-};
-use super::api::delta_merge::{
-    sift_preagg_dv_subtract_section, sift_preagg_global_subtract_ledger, sift_preagg_merge_inputs,
-};
+use super::api::contrib_tree::{contrib_tree_finish, mark_global_members};
+use super::api::delta_merge::{global_subtract_ledger, sift_preagg_dv_subtract_section, sift_preagg_merge_inputs};
 use super::api::engine_v2::sift_preagg_part_open;
-use super::api::merge_idx::sift_preagg_global_merge;
-use super::derived_ledger_api::CDerivedOutput;
-use super::derived_ledger_api::{
-    sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower, sift_derived_record,
-};
+use super::api::fold_changes::GlobalDeletes;
+use super::api::merge::merge_global;
 use super::f2c_phase_visit;
-use super::plan::SiftPreaggPlan;
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
+use super::payload::{Payload, PayloadSection, PayloadShape};
+use crate::f2::consts::{
+    SEC_PREAGG, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GLOBAL_GEN, SIFT_PREAGG_GLOBAL, SIFT_PSTREAM_MERGE_ONLY,
+    SIFT_SEC_FLAG_INLINE,
+};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE,
+    bms_add_member, host_alloc_array,
+};
+use crate::f2::preagg::pdl::preagg::sift_host_stat_add;
 use crate::host::sift_f2_store_attr_leaves;
 pub(crate) use crate::host::sift_meta_resolve_minor;
-use crate::preagg::api::abi::{CPreaggIndexSpec, derived_build_guard_ptr};
-use crate::preagg::derived::abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
-};
-use crate::shared::{CPartIn, CSecDirEntry, CSecInput, CSiftPart, SiftPartDesc};
+use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
+use crate::shared::{CSecDirEntry, CSiftPart, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_f2_preagg::contrib_tree::record_mergeable;
 use sift_f2_preagg::global_finish::{GlobalStep, RootState, SiftGlobalTally, carried_by_partial_step, keep_root};
 use sift_f2_preagg::merge_plan::plan_write_ranges;
 use sift_f2_preagg::ops_abi_types::PreaggRange;
 use sift_f2_preagg::quantile_walk::is_global_member;
+use sift_f2_wire::tags::SiftSectionTag;
+use sift_host::SiftError;
+use sift_pg_base::pg::guard;
+type OpenPart = *const sift_pg_col::host::types::CSiftPart;
+/// Reads the bytes of a staged range.
+pub(crate) type ReadRange<'r, 'a> = &'r dyn Fn(usize) -> Result<&'a [u8], SiftError>;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
-use crate::f2::consts::{
-    SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GLOBAL_GEN, SIFT_PREAGG_GLOBAL,
-    SIFT_PSTREAM_MERGE_ONLY, SIFT_SEC_FLAG_INLINE,
-};
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_PREAGG_GRANULE,
-};
 const FIRST_LOW_INVALID_HEAP_ATTR: c_int = -7;
-#[derive(Default)]
-struct PreaggSpecInfo {
-    granularity: c_int,
-    ncols: c_int,
-    has_lookup: bool,
-    summary_flags: u32,
-    plan: *const SiftPreaggPlan,
-    input_leaves_ptr: *mut *mut sift_abi::PgBitmapset,
-}
-use crate::f2::preagg::common::sift_part_write;
-unsafe fn sift_part_in_memory(
-    rel: *mut sift_abi::HostRel,
-    part_in: *const CPartIn,
-    desc: *mut SiftPartDesc,
-) -> *const sift_pg_col::host::types::CSiftPart {
-    unsafe { crate::host::sift_part_in_memory(rel, part_in, desc.cast()).cast_const() }
-}
-#[inline]
-unsafe fn read_spec_info(spec: *const CPreaggIndexSpec) -> PreaggSpecInfo {
-    unsafe {
-        let s = &*spec.cast::<super::api::abi::CPreaggIndexSpec>();
-        PreaggSpecInfo {
-            granularity: s.granularity,
-            ncols: s.plan.ncols,
-            has_lookup: !s.lookup.decl.is_null(),
-            summary_flags: s.stream_caps.summary_flags,
-            plan: &raw const s.plan,
-            input_leaves_ptr: (&raw const s.input_leaves).cast_mut(),
-        }
-    }
-}
+pub(super) const GLOBAL_ROLLUP_INPUTS: c_int = 32;
 unsafe extern "C" {
     fn bms_add_range(a: *mut sift_abi::PgBitmapset, lower: c_int, upper: c_int) -> *mut sift_abi::PgBitmapset;
 }
-use crate::f2::preagg::common::bms_add_member;
-use crate::f2::preagg::common::{sift_manifest_new_gen, sift_uncommitted_guard_track_part};
-use sift_pg_core::sys::runtime::spool::{sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled};
 /// Opens the section `data` of `range` as a merge input.
-unsafe fn open_range(
-    index: *mut sift_abi::HostRel,
-    ncols: c_int,
-    range: &PreaggRange,
-    data: *const u8,
-) -> CPreaggMergePart {
+unsafe fn open_range(index: *mut HostRel, ncols: c_int, range: &PreaggRange, data: &[u8]) -> CPreaggMergePart {
     unsafe {
         let secdir = host_alloc_array::<CSecDirEntry>(1, true);
         (*secdir).tag = SEC_PREAGG;
         (*secdir).flags = SIFT_SEC_FLAG_INLINE;
-        (*secdir).len = range.len;
+        (*secdir).len = data.len() as u64;
         let part = host_alloc_array::<CSiftPart>(1, true);
         let mut parts: sift_pg_col::host::types::CSiftPartParts = sift_pg_base::zero::FromZeros::new_zeroed();
         parts.hdr.ncols = ncols as u16;
         parts.hdr.ngranules = range.ngranules;
         parts.hdr.nsec = 1;
         parts.secdir = secdir;
-        parts.inline_payload = data.cast_mut().cast::<c_char>();
-        parts.inline_len = range.len as u32;
+        parts.inline_payload = data.as_ptr().cast_mut().cast::<c_char>();
+        parts.inline_len = data.len() as u32;
         if let Ok(p) = CSiftPart::from_parts(parts) {
             *part = p;
         }
         CPreaggMergePart::whole(index, sift_preagg_part_open(index, part), ptr::null())
     }
 }
-unsafe fn merge_ranges(
-    index: *mut sift_abi::HostRel,
-    info: &PreaggSpecInfo,
+unsafe fn merge_ranges<'a>(
+    index: *mut HostRel,
+    spec: &CPreaggIndexSpec,
     ranges: &[PreaggRange],
-    read: &mut dyn FnMut(usize) -> *const u8,
-    len: &mut u64,
-) -> *const u8 {
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
+    read: ReadRange<'_, '_>,
+) -> Option<&'a [u8]> {
+    let by_granule = spec.granularity == SIFT_PREAGG_GRANULE as i32
         || ranges.first().is_some_and(|r| r.flags & SIFT_DERIVED_PART_PARTIALS != 0);
     let (granules, granularity) = if by_granule {
         let granules = ranges.iter().map(|r| u64::from(r.ngranules)).sum();
         (granules, SIFT_PREAGG_GRANULE as i32)
     } else {
-        (1, info.granularity)
+        (1, spec.granularity)
     };
+    let flags = ranges.iter().fold(0, |flags, r| flags | r.format_flags);
+    // SAFETY: the index is open, and the bytes of a range stay while it is merged.
     unsafe {
-        sift_preagg_merge_inputs(
-            &mut |at| open_range(index, info.ncols, &ranges[at], read(at)),
-            ranges.len() as c_int,
-            granules,
-            ranges.iter().fold(0, |flags, r| flags | r.format_flags),
-            granularity,
-            ptr::null(),
-            len,
-        )
-        .cast_const()
-        .cast()
+        let mut open =
+            |at: usize| open_range(index, spec.plan.ncols, &ranges[at], crate::pg_result_val(index, || read(at)));
+        sift_preagg_merge_inputs(&mut open, ranges.len() as c_int, granules, flags, granularity, None)
     }
 }
-unsafe fn write_one_range(
-    index: *mut sift_abi::HostRel,
+/// Writes what `range` was made into, and appends its record. A range without a payload is only recorded.
+fn write_range(
+    index: &HostRel,
     part: &SiftPartDesc,
-    info: &PreaggSpecInfo,
+    spec: &CPreaggIndexSpec,
     range: PreaggRange,
-    data: *const u8,
-    partials: CSecInput,
-    build: *mut SiftDerivedBuildPrefix,
-) {
-    unsafe {
-        let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
-        let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-        let batch_dv = by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
-        let mut record = SiftDerivedRecord::default();
-        record.link.src_gen = part.part_gen;
-        record.link.flags = range.flags | if batch_dv && !data.is_null() { SIFT_DERIVED_BATCH_DV } else { 0 };
-        record.part.ngranules = range.ngranules;
-        record.granule = range.first;
-        if !data.is_null() {
-            let sections = [
-                CSecInput {
-                    tag: SEC_PREAGG,
-                    flags: 0,
-                    data,
-                    len: range.len,
-                    ..sift_pg_base::zero::FromZeros::new_zeroed()
-                },
-                partials,
-            ];
-            let mut part_in = CPartIn {
-                part_id: SIFT_DERIVED_PART_ID,
-                level: u16::from(part.level),
-                ncols: info.ncols as u16,
-                nrows: range.rows,
-                ngranules: range.ngranules,
-                granule_rows: range.granule_rows,
-                inline_extent_cap: -1,
-                sections: sections.as_ptr(),
-                nsections: if partials.data.is_null() { 1 } else { 2 },
-                ..CPartIn::default()
-            };
-            sift_preagg_write_payload(index, &mut part_in, &mut record, build);
+    payload: Option<&Payload<'_>>,
+    build: &mut SiftDerivedBuild<'_>,
+) -> Result<(), SiftError> {
+    let by_granule = spec.granularity == SIFT_PREAGG_GRANULE as i32;
+    let has_partials =
+        |payload: &Payload<'_>| payload.iter().any(|section| section.is(SiftSectionTag::SecPreaggRollup));
+    let mut record = SiftDerivedRecord::default();
+    record.link.src_gen = part.part_gen;
+    record.link.flags = range.flags;
+    record.part.ngranules = range.ngranules;
+    record.granule = range.first;
+    if let Some(payload) = payload {
+        let gran_links = build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+        if by_granule || (gran_links && (has_partials(payload) || part.ngranules == 1)) {
+            record.link.flags |= SIFT_DERIVED_BATCH_DV;
         }
-        sift_derived_append(build.cast(), &record);
-    }
-}
-/// Writes the summary of `source` from its staged `ranges`, whose bytes `read` returns.
-pub(crate) unsafe fn sift_preagg_write_ranges(
-    index: *mut sift_abi::HostRel,
-    source: &SiftDerivedSourcePart,
-    spec: *const CPreaggIndexSpec,
-    ranges: &[PreaggRange],
-    read: &mut dyn FnMut(usize) -> *const u8,
-    build: *mut SiftDerivedBuildPrefix,
-) {
-    unsafe {
-        let info = read_spec_info(spec);
-        let part = &source.part;
-        let link_mode = (*build).ledger.header.link_mode;
-        let plan = plan_write_ranges(info.granularity as u8, link_mode, part.ngranules, ranges);
-        let mut whole = PreaggRange {
-            granule_rows: ranges[0].granule_rows,
-            rows: part.nrows,
-            ngranules: plan.whole_ngranules,
-            flags: plan.whole_flags,
-            ..PreaggRange::default()
+        let shape = PayloadShape {
+            level: u16::from(part.level),
+            ncols: spec.plan.ncols,
+            rows: range.rows,
+            ngranules: range.ngranules,
+            granule_rows: range.granule_rows,
         };
-        let mut partials = CSecInput::default();
-        let mut data: *const u8 = ptr::null();
-        if plan.should_merge {
-            data = merge_ranges(index, &info, ranges, read, &mut whole.len);
-            if plan.part_partials && !data.is_null() {
-                partials.tag = SEC_PREAGG_ROLLUP;
-                partials.data = data;
-                partials.len = whole.len;
-                data = sift_preagg_rollup_partials(
-                    index,
-                    spec,
-                    ptr::null(),
-                    part.ngranules,
-                    part.nrows,
-                    whole.granule_rows,
-                    part.level,
-                    partials,
-                    &mut whole.len,
-                )
-                .cast_const()
-                .cast();
-                if data.is_null() {
-                    partials = CSecInput::default();
-                    whole.flags &= !SIFT_DERIVED_PART_PARTIALS;
-                }
+        payload.write_source(index, shape, &mut record, build)?;
+    }
+    build.append(&record, false)
+}
+/// Writes the summary of `source` from its staged `ranges`.
+///
+/// # Safety
+/// The index is open, the ranges are sections of `spec`, and the current context outlives the call.
+pub(crate) unsafe fn sift_preagg_write_ranges(
+    index: &HostRel,
+    source: &SiftDerivedSourcePart,
+    spec: &CPreaggIndexSpec,
+    ranges: &[PreaggRange],
+    read: ReadRange<'_, '_>,
+    build: &mut SiftDerivedBuild<'_>,
+) -> Result<(), SiftError> {
+    let (part, granule_rows) = (&source.part, ranges[0].granule_rows);
+    let plan = plan_write_ranges(spec.granularity as u8, build.ledger.header.link_mode, part.ngranules, ranges);
+    let mut whole = PreaggRange {
+        granule_rows,
+        rows: part.nrows,
+        ngranules: plan.whole_ngranules,
+        flags: plan.whole_flags,
+        ..PreaggRange::default()
+    };
+    let summary = |bytes| Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, bytes));
+    let mut payload = None;
+    if plan.should_merge {
+        // SAFETY: the caller upholds the same contract.
+        let merged = guard(|| unsafe { merge_ranges(index.as_ptr(), spec, ranges, read) })?;
+        payload = merged.map(summary);
+        if plan.part_partials
+            && let Some(partials) = merged
+        {
+            let (level, ncols) = (u16::from(part.level), spec.plan.ncols);
+            let shape = PayloadShape { level, ncols, rows: part.nrows, ngranules: part.ngranules, granule_rows };
+            // SAFETY: as above. There are no dictionaries.
+            let rolled =
+                guard(|| unsafe { sift_preagg_rollup_partials(index.as_ptr(), ptr::null(), shape, partials) })?;
+            payload = rolled.map(summary);
+            match &mut payload {
+                Some(payload) => payload.push(PayloadSection::new(SiftSectionTag::SecPreaggRollup, partials)),
+                None => whole.flags &= !SIFT_DERIVED_PART_PARTIALS,
             }
         }
-        if !data.is_null() || info.granularity != SIFT_PREAGG_GRANULE as i32 {
-            write_one_range(index, part, &info, whole, data, partials, build);
-            return;
-        }
-        for (at, range) in ranges.iter().enumerate().filter(|(_, r)| r.len != 0) {
-            write_one_range(index, part, &info, *range, read(at), CSecInput::default(), build);
-        }
     }
+    if payload.is_some() || spec.granularity != SIFT_PREAGG_GRANULE as i32 {
+        return write_range(index, part, spec, whole, payload.as_ref(), build);
+    }
+    for (at, range) in ranges.iter().enumerate().filter(|(_, range)| range.len != 0) {
+        write_range(index, part, spec, *range, Some(&summary(read(at)?)), build)?;
+    }
+    Ok(())
 }
-pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
-    spec: *mut sift_abi::handles::SiftAggSpec,
-    base: *const CDerivedBase,
-) {
+/// Collects the columns that the summaries of `spec` and its predicate read.
+///
+/// # Safety
+/// The base has an open store, and the current context outlives the spec.
+pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: &mut CPreaggIndexSpec, base: &CDerivedBase) {
     f2c_phase_visit(F2C_PV_MARK_INPUTS);
+    let plan = &spec.plan;
+    // SAFETY: the caller upholds the same contract.
     unsafe {
-        let info = read_spec_info(spec.cast());
-        let plan = &*info.plan;
-        let b = &*base;
-        let store = &*b.store.cast::<super::api::abi::CF2Store>();
-        let mut leaves = *info.input_leaves_ptr;
+        let store = &*base.store.cast::<super::api::abi::CF2Store>();
+        let mut leaves = spec.input_leaves;
         for k in 0..plan.ncubes.max(0) as usize {
             let c = &plan.cube[k];
             for i in 0..usize::from(c.ndims) {
@@ -267,11 +199,11 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
                 leaves = bms_add_member(leaves, c_int::from(plan.sketches[k][i].leaf));
             }
         }
-        for bit in sift_pg_base::pg::ast::bms_iter(b.required.cast()) {
+        for bit in sift_pg_base::pg::ast::bms_iter(base.required.cast()) {
             let att = (bit + FIRST_LOW_INVALID_HEAP_ATTR) as usize;
-            let first = c_int::from(*b.leaf.add(att));
+            let first = c_int::from(*base.leaf.add(att));
             let attno = c_int::from(*store.leaf_attno.add(first as usize));
-            let n = sift_f2_store_attr_leaves(b.store.cast(), attno);
+            let n = sift_f2_store_attr_leaves(base.store.cast(), attno);
             leaves = bms_add_range(leaves, first, first + n - 1);
         }
         for leaf in sift_pg_base::pg::ast::bms_iter(leaves.cast()) {
@@ -280,261 +212,181 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
                 leaves = bms_add_member(leaves, parent);
             }
         }
-        *info.input_leaves_ptr = leaves;
+        spec.input_leaves = leaves;
     }
 }
 pub unsafe extern "C" fn sift_preagg_index_finish(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     opaque: *const c_void,
     previous: *const SiftDerivedLedger,
-    build: *mut SiftDerivedBuildPrefix,
+    build: *mut SiftDerivedBuild<'_>,
 ) {
     f2c_phase_visit(F2C_PV_PREAGG_INDEX_FINISH);
+    // SAFETY: the caller passes an open index, its spec, its published ledger or null, and the build.
     unsafe {
-        let info = read_spec_info(opaque.cast());
-        if info.has_lookup {
-            crate::pg_result(index, || {
+        crate::pg_result(index, || {
+            let spec = &*opaque.cast::<CPreaggIndexSpec>();
+            if spec.lookup.decl.is_null() {
+                finish_global(&*index, spec, previous.as_ref(), &mut *build)
+            } else {
                 crate::host::lookup_route_finish(&*index, opaque.cast(), previous, build.cast())
-            });
-            return;
-        }
-        if info.granularity != SIFT_PREAGG_GLOBAL || (*build).ledger.n == 0 {
-            return;
-        }
-        if (*build).partial_step {
-            carry_global_nodes(previous, build);
-            return;
-        }
-        if sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_4
-            && sift_preagg_contrib_tree_finish(index, opaque.cast(), previous, build)
-        {
-            return;
-        }
-        let root = GlobalRoot::follow(index, opaque, &info, previous, build);
-        sift_preagg_mark_global_members(build, root.link.derived_gen != 0, false);
-        if root.link.derived_gen != 0 {
-            sift_derived_append(build.cast(), &root);
-        }
-        let output = (*build).ledger.output.cast::<CDerivedOutput>();
-        if !output.is_null() {
-            sift_spool_rewind((*output).records.cast());
-        }
+            }
+        });
     }
 }
-unsafe fn dv_state<'a>(build: *mut SiftDerivedBuildPrefix) -> Option<&'a CPreaggDvState> {
-    unsafe { (*build).am_state.cast::<CPreaggDvState>().as_ref() }
+/// Brings the summaries of a preaggregate of the whole index up to the parts that a refresh has recorded.
+unsafe fn finish_global(
+    index: &HostRel,
+    spec: &CPreaggIndexSpec,
+    previous: Option<&SiftDerivedLedger>,
+    build: &mut SiftDerivedBuild<'_>,
+) -> Result<(), SiftError> {
+    if spec.granularity != SIFT_PREAGG_GLOBAL || build.ledger.is_empty() {
+        return Ok(());
+    }
+    // SAFETY: the caller upholds the same contract.
+    unsafe {
+        if build.partial_step {
+            return previous.map_or(Ok(()), |previous| carry_global_nodes(previous, build));
+        }
+        let has_tree = guard(|| sift_meta_resolve_minor(index.as_ptr()))? >= SIFT_F2_FMT_2_4;
+        if has_tree && contrib_tree_finish(index, spec, previous, build)? {
+            return Ok(());
+        }
+        let root = GlobalRoot::follow(index, spec, previous, build)?;
+        let is_written = root.link.derived_gen != 0;
+        mark_global_members(build, is_written, false)?;
+        if is_written { build.append(&root, false) } else { Ok(()) }
+    }
 }
 /// Keeps the global summaries a partial step leaves valid.
-unsafe fn carry_global_nodes(previous: *const SiftDerivedLedger, build: *mut SiftDerivedBuildPrefix) {
-    unsafe {
-        if previous.is_null() || (*previous).n == 0 {
-            return;
-        }
-        let build_ref = &*build;
-        let keep = keep_root(
-            build_ref.has_missing_prev,
-            build_ref.global_member_invalidated,
-            build_ref.repacked_global_delta,
-            dv_state(build).map_or(0, |st| st.ndeltas),
-        );
-        let output = build_ref.ledger.output.cast::<CDerivedOutput>();
-        let spool = output.as_ref().map_or(ptr::null_mut(), |out| out.records);
-        let mut item = SiftDerivedRecord::default();
-        let mut appended = false;
-        for i in sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE)..(*previous).n {
-            let r = sift_derived_get(previous, i, &mut item);
-            if !carried_by_partial_step((*r).link.src_gen, (*r).link.flags, keep) {
-                continue;
-            }
-            if !appended && !spool.is_null() && sift_spool_spilled(spool.cast()) {
-                sift_spool_seek(spool.cast(), sift_spool_len(spool.cast()));
-            }
-            sift_derived_append_carried(build.cast(), r);
-            appended = true;
-        }
-        if appended && !spool.is_null() {
-            sift_spool_rewind(spool.cast());
+unsafe fn carry_global_nodes(previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+    // SAFETY: the caller upholds the same contract.
+    let deltas = unsafe { GlobalDeletes::of(build) }.map_or(0, |deletes| deletes.parts.count());
+    let keep = keep_root(build.has_missing_prev, build.global_member_invalidated, build.repacked_global_delta, deltas);
+    for at in previous.lower(SIFT_DERIVED_CONTRIB_GEN_BASE)?..previous.len() {
+        let record = previous.record(at)?;
+        if carried_by_partial_step(record.link.src_gen, record.link.flags, keep) {
+            build.append(&record, true)?;
         }
     }
+    Ok(())
 }
 /// The global summary of a refreshed index while it is brought up to its members.
-struct GlobalRoot<'a> {
-    index: *mut sift_abi::HostRel,
-    spec: *const c_void,
-    info: &'a PreaggSpecInfo,
-    previous: *const SiftDerivedLedger,
-    build: *mut SiftDerivedBuildPrefix,
-    prior: *const SiftDerivedRecord,
+struct GlobalRoot<'a, 'b> {
+    index: &'a HostRel,
+    spec: &'a CPreaggIndexSpec,
+    build: &'a mut SiftDerivedBuild<'b>,
     old_members: c_int,
     tally: SiftGlobalTally,
     record: SiftDerivedRecord,
 }
-impl<'a> GlobalRoot<'a> {
+impl<'a, 'b> GlobalRoot<'a, 'b> {
     /// The record of the root that covers the refreshed ledger, without a payload when no member is left.
     unsafe fn follow(
-        index: *mut sift_abi::HostRel,
-        spec: *const c_void,
-        info: &'a PreaggSpecInfo,
-        previous: *const SiftDerivedLedger,
-        build: *mut SiftDerivedBuildPrefix,
-    ) -> SiftDerivedRecord {
-        unsafe {
-            let mut item = SiftDerivedRecord::default();
-            let (mut prior, mut old_members) = (ptr::null(), 0);
-            if !previous.is_null() {
-                prior = sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN);
-                for i in 0..(*previous).n {
-                    let r = sift_derived_get(previous, i, &mut item);
-                    old_members += c_int::from(is_global_member((*r).link.flags));
-                }
+        index: &'a HostRel,
+        spec: &'a CPreaggIndexSpec,
+        previous: Option<&SiftDerivedLedger>,
+        build: &'a mut SiftDerivedBuild<'b>,
+    ) -> Result<SiftDerivedRecord, SiftError> {
+        let (mut prior, mut old_members) = (None, 0);
+        if let Some(previous) = previous {
+            prior = previous.find(SIFT_DERIVED_GLOBAL_GEN)?.map(|(_, record)| record);
+            for at in 0..previous.len() {
+                old_members += c_int::from(is_global_member(previous.record(at)?.link.flags));
             }
-            let current = &raw const (*build).ledger;
-            let mut tally = SiftGlobalTally::default();
-            for i in 0..(*current).n {
-                let r = &*sift_derived_get(current, i, &mut item);
-                if sift_preagg_record_mergeable(r) {
-                    tally.add(r.part.nrows, r.part.nbytes, is_global_member(r.link.flags));
-                }
-            }
-            let has_prior = !prior.is_null();
-            let deltas = dv_state(build);
-            let state = RootState {
-                incremental: tally.incremental(old_members, (*build).repacked_global_delta, has_prior),
-                has_prior,
-                merge_only: info.summary_flags & SIFT_PSTREAM_MERGE_ONLY != 0,
-                old_members,
-                deltas: deltas.map_or(0, |st| st.ndeltas),
-            };
-            let mut root = GlobalRoot {
-                index,
-                spec,
-                info,
-                previous,
-                build,
-                prior,
-                old_members,
-                tally,
-                record: SiftDerivedRecord::default(),
-            };
-            root.record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
-            let kept = match (tally.step(state), deltas) {
-                (GlobalStep::Drop, _) => return root.record,
-                (GlobalStep::Reuse, _) => return *prior,
-                (GlobalStep::SubtractMembers, _) => root.subtract_members(),
-                (GlobalStep::SubtractRows, Some(deltas)) => root.subtract_rows(deltas),
-                _ => state.incremental.then_some(ptr::null()),
-            };
-            if root.record.link.derived_gen == 0 {
-                root.merge(kept);
-            }
-            root.record
         }
+        let mut tally = SiftGlobalTally::default();
+        for at in 0..build.ledger.len() {
+            let record = build.ledger.record(at)?;
+            if record_mergeable(record.link.derived_gen, record.link.flags) {
+                tally.add(record.part.nrows, record.part.nbytes, is_global_member(record.link.flags));
+            }
+        }
+        // SAFETY: the caller upholds the same contract.
+        let deltas = unsafe { GlobalDeletes::of(build) };
+        let state = RootState {
+            incremental: tally.incremental(old_members, build.repacked_global_delta, prior.is_some()),
+            has_prior: prior.is_some(),
+            merge_only: spec.stream_caps.summary_flags & SIFT_PSTREAM_MERGE_ONLY != 0,
+            old_members,
+            deltas: deltas.map_or(0, |deletes| deletes.parts.count()),
+        };
+        let mut root = Self { index, spec, build, old_members, tally, record: SiftDerivedRecord::default() };
+        root.record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
+        // SAFETY: as above.
+        let kept = unsafe {
+            match (tally.step(state), &prior, previous, deltas) {
+                (GlobalStep::Drop, ..) => return Ok(root.record),
+                (GlobalStep::Reuse, Some(prior), ..) => return Ok(*prior),
+                (GlobalStep::SubtractMembers, Some(prior), Some(previous), _) => {
+                    root.subtract_members(prior, previous)?.map(|adjusted| (prior, adjusted))
+                }
+                (GlobalStep::SubtractRows, Some(prior), _, Some(deltas)) => {
+                    root.subtract_rows(prior, deltas)?.map(|adjusted| (prior, adjusted))
+                }
+                _ => prior.as_ref().filter(|_| state.incremental).map(|prior| (prior, ptr::null())),
+            }
+        };
+        if root.record.link.derived_gen == 0 {
+            // SAFETY: as above.
+            unsafe { root.merge(kept) }?;
+        }
+        Ok(root.record)
+    }
+    /// Keeps `payload` as the root when no member is missing in it, else as an input of the merge.
+    unsafe fn keep(&mut self, payload: &Payload<'_>, rows: u64) -> Result<OpenPart, SiftError> {
+        let shape = PayloadShape { level: 1, ncols: self.spec.plan.ncols, rows, ngranules: 1, granule_rows: 0 };
+        if self.tally.added == 0 {
+            payload.write(self.index, shape, &mut self.record, &mut self.build.guard)?;
+            return Ok(ptr::null());
+        }
+        let (part, desc) = payload.in_memory(self.index, shape)?;
+        self.tally.largest = self.tally.largest.max(desc.nbytes);
+        Ok(part)
     }
     /// Takes the members that left out of the published root; `None` when that is not possible.
-    unsafe fn subtract_members(&mut self) -> Option<*const sift_pg_col::host::types::CSiftPart> {
+    unsafe fn subtract_members(
+        &mut self,
+        prior: &SiftDerivedRecord,
+        previous: &SiftDerivedLedger,
+    ) -> Result<Option<OpenPart>, SiftError> {
+        let retired = self.old_members - self.tally.retained;
+        // SAFETY: the caller upholds the same contract.
         unsafe {
-            let mut desc: SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-            let whole = self.tally.added == 0;
-            let adjusted = sift_preagg_global_subtract_ledger(
-                self.index,
-                self.previous,
-                &raw mut (*self.build).ledger,
-                self.prior,
-                self.old_members - self.tally.retained,
-                self.info.ncols,
-                self.tally.total_nrows,
-                whole,
-                &mut self.record,
-                &mut desc,
-            );
-            if adjusted.is_null() {
-                return None;
-            }
-            if whole {
-                self.track_written();
-            } else {
-                self.tally.largest = self.tally.largest.max(desc.nbytes);
-            }
-            Some(adjusted)
+            let left = global_subtract_ledger(self.index, previous, &self.build.ledger, prior, retired as usize)?;
+            left.map(|payload| self.keep(&payload, self.tally.total_nrows)).transpose()
         }
     }
     /// Takes newly deleted rows out of the published root; `None` when that is not possible.
-    unsafe fn subtract_rows(&mut self, deltas: &CPreaggDvState) -> Option<*const sift_pg_col::host::types::CSiftPart> {
+    unsafe fn subtract_rows(
+        &mut self,
+        prior: &SiftDerivedRecord,
+        deletes: &GlobalDeletes,
+    ) -> Result<Option<OpenPart>, SiftError> {
+        let rows = if self.tally.added == 0 { self.tally.total_nrows } else { prior.part.nrows };
+        // SAFETY: the caller upholds the same contract.
         unsafe {
-            let mut sections: [CSecInput; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut nsections: c_int = 0;
-            if !sift_preagg_dv_subtract_section(
-                self.index,
-                deltas.base_rel.cast(),
-                self.spec.cast(),
-                self.prior,
-                deltas.deltas.cast(),
-                deltas.ndeltas,
-                sections.as_mut_ptr(),
-                &mut nsections,
-            ) {
-                return None;
-            }
-            let whole = self.tally.added == 0;
-            let mut part_in = CPartIn {
-                part_id: SIFT_DERIVED_PART_ID,
-                level: 1,
-                ncols: self.info.ncols as u16,
-                nrows: if whole { self.tally.total_nrows } else { (*self.prior).part.nrows },
-                ngranules: 1,
-                sections: sections.as_ptr(),
-                nsections,
-                inline_extent_cap: -1,
-                ..CPartIn::default()
-            };
-            if !whole {
-                let mut desc: SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-                let adjusted = sift_part_in_memory(self.index, &part_in, &mut desc);
-                self.tally.largest = self.tally.largest.max(desc.nbytes);
-                return Some(adjusted);
-            }
-            part_in.part_gen = sift_manifest_new_gen(self.index, 1);
-            part_in._pad3 = 1;
-            self.record.link.derived_gen = part_in.part_gen;
-            self.record.part = sift_part_write(self.index, &part_in);
-            self.track_written();
-            Some(ptr::null())
-        }
-    }
-    unsafe fn track_written(&self) {
-        unsafe {
-            #[cfg(feature = "testing")]
-            {
-                super::sift_preagg_refresh_stats.payload_bytes_written += self.record.part.nbytes as i64;
-            }
-            let guard = derived_build_guard_ptr(self.build);
-            sift_uncommitted_guard_track_part(guard, &self.record.part, SIFT_DERIVED_PART_ID);
+            let (index, leaf) = (self.index.as_ptr(), self.spec.group_leaf);
+            let left = guard(|| sift_preagg_dv_subtract_section(index, deletes.base, leaf, prior, &deletes.parts))?;
+            left.map(|payload| self.keep(&payload, rows)).transpose()
         }
     }
     /// Merges the members the root lacks: into what `kept` leaves of the published root, else all of them.
-    unsafe fn merge(&mut self, kept: Option<*const sift_pg_col::host::types::CSiftPart>) {
-        unsafe {
-            let n = self.tally.merge_inputs(kept.is_some());
-            let (prior, adjusted, largest) = match kept {
-                Some(adjusted) => (self.prior, adjusted, self.tally.largest.max((*self.prior).part.nbytes)),
-                None => (ptr::null(), ptr::null(), self.tally.largest),
-            };
-            if sift_preagg_global_merge(
-                self.index,
-                self.spec.cast(),
-                self.build,
-                prior,
-                adjusted,
-                n,
-                largest,
-                &mut self.record,
-            ) {
-                sift_stat_add(32, i64::from(n));
-                #[cfg(feature = "testing")]
-                {
-                    super::sift_preagg_refresh_stats.contrib_children_merged += i64::from(n);
-                }
+    unsafe fn merge(&mut self, kept: Option<(&SiftDerivedRecord, OpenPart)>) -> Result<(), SiftError> {
+        let inputs = self.tally.merge_inputs(kept.is_some());
+        let largest = self.tally.largest.max(kept.map_or(0, |(prior, _)| prior.part.nbytes));
+        let (index, spec, count) = (self.index, self.spec, inputs.max(0) as usize);
+        // SAFETY: the caller upholds the same contract.
+        let merged = unsafe { merge_global(index, spec, self.build, kept, count, largest, &mut self.record) }?;
+        if merged {
+            sift_host_stat_add(GLOBAL_ROLLUP_INPUTS, i64::from(inputs));
+            #[cfg(feature = "testing")]
+            // SAFETY: a counter of this backend.
+            unsafe {
+                super::sift_preagg_refresh_stats.contrib_children_merged += i64::from(inputs);
             }
         }
+        Ok(())
     }
 }

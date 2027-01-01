@@ -55,7 +55,8 @@ pub mod test_sql;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
+use sift_host::{SiftError, SqlState};
+use sift_pg_core::sys::runtime::quarantine::sift_rs_quar_consume_damage;
 use std::ffi::CString;
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
@@ -93,6 +94,12 @@ pub(crate) fn ereport_pg(
 #[inline]
 pub(crate) fn ereport_err(code: u64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     ereport_pg(PDL_ELEVEL_ERROR, code, msg, detail, hint)
+}
+/// Warns that the work named by `what` failed, and goes on without it.
+pub(crate) fn warn_failed(error: &SiftError, what: &str) -> Result<(), SiftError> {
+    sift_rs_quar_consume_damage(error.sqlstate().0);
+    let detail = format!("{}: {}", error.sqlstate(), error.summary());
+    ereport_pg(PDL_ELEVEL_WARNING, SqlState::new(b"01000").0 as u64, what, Some(&detail), None)
 }
 pub(crate) use sift_pg_base::guard::cstr_or_empty as cstr_to_str;
 #[inline]
@@ -174,28 +181,15 @@ pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
     sift_pdl_pg_pstrdup(cs.as_ptr().cast())
 }
-pub unsafe extern "C" fn sift_rs_pdl_subtransaction_body(arg: *mut c_void) {
-    let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };
-    match kind {
-        0 => crate::preagg::pdl::derived_am::subxact_vac_check(arg.cast()),
-        1 => crate::preagg::pdl::derived_am::subxact_vac_step(arg.cast()),
-        2 => crate::preagg::pdl::derived_am::subxact_meta_rows(arg.cast()),
-        3 => crate::preagg::pdl::derived_am::subxact_is_building(arg.cast()),
-        4 => crate::preagg::pdl::derived_run::subxact_status_read(arg.cast()),
-        5 => crate::preagg::pdl::lookup_ddl::subxact_owner_predicate(arg.cast()),
-        6 => crate::preagg::pdl::lookup_probe::subxact_eval_btree(arg.cast()),
-        _ => {}
-    }
-}
 pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(kind: i32, node: *mut sift_abi::PgNode, arg: *mut c_void) -> bool {
     match kind {
         0 => crate::preagg::pdl::lookup_ddl::walk_unsafe_predicate(node, arg),
         1 => crate::preagg::pdl::lookup_ddl::walk_where_value_atts(node, arg),
         2 => crate::preagg::pdl::lookup_ddl::walk_unverified_const_call(node, arg),
         3 => crate::preagg::pdl::lookup_probe::walk_qual_needs_sec(node, arg),
-        4 => crate::preagg::pdl::lookup::walk_native_table_ref(node, arg),
-        5 => crate::preagg::pdl::preagg_spec::walk_filter_columns(node, arg),
-        99 => crate::preagg::pdl::lookup::check_old_lookup_dep(node as usize as u32, arg.cast()),
+        4 => crate::preagg::pdl::lookup::walk_native_table_ref(node, unsafe { &*arg.cast() }),
+        5 => crate::preagg::pdl::preagg_spec::walk_filter_columns(node, unsafe { &mut *arg.cast() }),
+        99 => crate::preagg::pdl::lookup::check_old_lookup_dep(node as usize as u32, unsafe { &*arg.cast() }),
         _ => false,
     }
 }
@@ -209,11 +203,8 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
 pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };
     if kind == 0 {
-        crate::preagg::pdl::lookup_probe::owner_scan_lookup_cb(arg.cast());
+        crate::preagg::pdl::lookup_probe::owner_scan_lookup_cb(unsafe { &mut *arg.cast() });
     } else if kind == 1 {
-        crate::preagg::pdl::lookup_probe::owner_probe_scan_cb(arg.cast());
+        crate::preagg::pdl::lookup_probe::owner_probe_scan_cb(unsafe { &mut *arg.cast() });
     }
-}
-fn run_subxact<T>(ctx: &mut T) -> Result<*mut sift_abi::PgErrorData, SiftError> {
-    sift_pdl_pg_run_in_subxact((ctx as *mut T).cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0)
 }

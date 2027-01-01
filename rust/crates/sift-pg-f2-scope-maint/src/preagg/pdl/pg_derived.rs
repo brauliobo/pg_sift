@@ -30,7 +30,6 @@ leaf!(sift_pdl_pg_test_phase_wait(u0: u64) -> ());
 leaf!(sift_pdl_pg_get_current_timestamp(p0: *mut c_void) -> (out_i2: i64));
 leaf!(sift_pdl_pg_elog(p0: *const c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_api_shrink_blocked_by(p0: *mut c_void, u0: u64, u2: u64, u3: u64) -> (out_p1: *mut c_void, out_u1: u64, out_u2: u64));
-leaf!(sift_pdl_pg_psprintf(p0: *mut c_void, u0: u64, u1: u64) -> (out_p1: *mut c_void));
 leaf!(
     sift_pdl_pg_buf_file_create_file_set(
         p0: *mut c_void,
@@ -90,18 +89,6 @@ pg_try_fn!(list_free_pg(l: *mut sift_abi::PgList) -> () => if !l.is_null() { pge
 pg_try_fn!(bms_add_pg(b: *mut sift_abi::PgBitmapset, m: i32) -> *mut sift_abi::PgBitmapset => pgs::bms_add_member(b, m as c_int));
 pg_try_fn!(bms_free_pg(b: *mut sift_abi::PgBitmapset) -> () => if !b.is_null() { pge::bms_free(b); });
 leaf!(sift_pdl_pg_palloc0(u0: u64, u1: u64) -> (out_u0: u64));
-pub(crate) fn sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> Result<*mut c_void, SiftError> {
-    if p0.is_null() {
-        return sift_pg_base::pg::mcxt::pg_alloc_cur(u0 as usize, false).map(|p| p.cast());
-    }
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let ptr =
-        unsafe { sift_pg_base::c::sift_host_realloc(p0.cast(), core::ptr::null_mut(), (u0 as usize).max(1), &mut eb) };
-    if ptr.is_null() {
-        return Err(sift_pg_base::pg::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
-    }
-    Ok(ptr.cast())
-}
 pg_try_fn!(pfree_pg(p: *mut c_void) -> () => if !p.is_null() { pge::pfree(p.cast()); });
 pg_try_fn!(sift_pdl_pg_pstrdup(p0: *const c_char) -> *mut c_char => pge::MemoryContextStrdup(pge::CurrentMemoryContext, p0));
 pg_try_fn!(sift_pdl_pg_memory_context_alloc_zero(p0: *mut sift_abi::HostMemCtx, u0: u64) -> *mut c_void => pgs::MemoryContextAllocZero(p0, u0 as usize).cast());
@@ -110,9 +97,6 @@ pg_try_fn!(mcxt_reset(cx: *mut sift_abi::HostMemCtx) -> () => pge::MemoryContext
 pg_try_fn!(mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> () => pge::MemoryContextDelete(cx));
 pg_try_fn!(sift_pdl_pg_memory_context_register_reset_callback(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void) -> () => pge::MemoryContextRegisterResetCallback(p0, p1.cast()));
 pg_try_fn!(sift_pdl_pg_list_append_unique_oid(p0: *mut PgList, u0: u64) -> *mut PgList => pge::list_append_unique_oid(p0.cast(), u0 as u32).cast());
-pg_try_fn!(sift_pdl_pg_uncommitted_guard_init(p0: *mut c_void, p1: *mut HostRel) -> () => crate::host::sift_uncommitted_guard_init(p0.cast(), p1));
-pg_try_fn!(sift_pdl_pg_uncommitted_guard_disarm(p0: *mut c_void) -> () => crate::host::sift_uncommitted_guard_disarm(p0.cast()));
-pg_try_fn!(sift_pdl_pg_uncommitted_guard_finish(p0: *mut c_void, u0: u64) -> () => crate::host::sift_uncommitted_guard_finish(p0.cast(), u0 != 0));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_palloc_object(p0: *mut c_void, p1: *mut c_void) -> ());
 pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_result_row(p0: *mut sift_abi::HostCallInfo, p1: *const u64, p2: *const bool) -> u64 => sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(p0.cast(), p1.cast_mut(), p2.cast_mut()));

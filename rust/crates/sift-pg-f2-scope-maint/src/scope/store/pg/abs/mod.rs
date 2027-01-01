@@ -265,11 +265,13 @@ pub(crate) unsafe fn settled_deltas<'a>(
                 crate::host::sift_xid_horizon_status(now, xmin) == SIFT_H_COMMITTED_OLD
             })
         };
-        let (map, why) = build_map(&mut chain, part_gen, ngranules, u32::MAX, u64::MAX, settled, |_| Ok(()))?;
-        if !why.is_null() {
-            crate::scope::store::pg_leaf::sift_pg_seg_corrupt(rel, part_gen, why)?;
+        use sift_pg_base::pg::{McxtOps as _, McxtRef, xact};
+        let cx = McxtRef::from_raw(xact::current_context());
+        let (map, why) = build_map(cx, &mut chain, part_gen, ngranules, u32::MAX, u64::MAX, settled, |_| Ok(()))?;
+        if let Some(reason) = why {
+            crate::scope::store::pg_leaf::sift_pg_seg_corrupt(rel, part_gen, reason.as_ptr())?;
         }
-        Ok(PartDeltas::from_ptr(map))
+        Ok(map.map(|m| PartDeltas::new(m.leak())))
     }
 }
 pub(crate) unsafe fn sift_pg_pair_edits_count(

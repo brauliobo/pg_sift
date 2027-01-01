@@ -1,27 +1,25 @@
+use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::host::{host_free_ptr, sift_deps_pool_parse};
+use crate::host::host_free_ptr;
 use crate::preagg::{
     F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH, F2C_PV_LDEP_RANGE_OVERLAP,
-    F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_VEC_PUSH, f2c_phase_visit,
+    F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_VEC_PUSH, f2c_phase_visit,
 };
-use core::ffi::{CStr, c_char};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
 use sift_abi::sorted::sort_dedup;
-use sift_f2_derived::lookup::{
-    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP,
-    SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_FK_COMPLETE,
-    SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
-    make_lookup_spec,
+use sift_f2_derived::lookup::section::{DepsSection, GranuleDeps};
+use sift_f2_derived::lookup::{SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_MAP_COMPLETE};
+use sift_f2_derived::lookup_deps_ops::{
+    range_overlaps_sorted as pure_range_overlaps_sorted, sets_intersect_packed, sorted_i64_bytes_contains,
 };
+use sift_f2_part::lookup::deps_writer::GranDepsSummary;
+use sift_f2_part::lookup::list_deps::ListGranule;
+use sift_f2_wire::lookup_deps::DepRefs;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::{hash_bytes, hash_bytes_seeded};
+use sift_pg_f2_storage::host::open_deps_section;
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
-use crate::f2::consts::{SIFT_DERIVED_LIST_DEPS, SIFT_KJ_MULTI_SPEC};
-pub use sift_pg_f2_storage::host::SiftLookupDepsHdr;
-const _: () = assert!(size_of::<SiftLookupDepsHdr>() == 32);
-pub use sift_pg_f2_storage::host::SiftLookupDepsSlot;
-const _: () = assert!(size_of::<SiftLookupDepsSlot>() == 64);
 pub use sift_pg_f2_storage::host::SiftDerivedGranDeps;
 const _: () = assert!(size_of::<SiftDerivedGranDeps>() == 40);
 pub use sift_pg_f2_storage::host::{SiftConnKeys, SiftGranDepsBuf};
@@ -32,29 +30,12 @@ const _: () = assert!(size_of::<SiftLookupDirtyView>() == 136);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, entity_ids) == 40);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, map_hashes) == 80);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, entity_bloom_union) == 120);
-pub use sift_pg_f2_storage::host::{SiftDerivedListHdr, SiftDerivedListRefSpan};
+pub use sift_pg_f2_storage::host::{SiftDerivedListHdr, SiftDerivedListPart};
 const _: () = assert!(size_of::<SiftDerivedListHdr>() == 168);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, flags) == 6);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, lk_attr_attnum) == 124);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, lk_key_attnum) == 126);
-pub use sift_pg_f2_storage::host::SiftDerivedListPart;
-const _: () = assert!(size_of::<SiftDerivedListPart>() == 408);
-const _: () = assert!(offset_of!(SiftDerivedListPart, hdr) == 24);
-const _: () = assert!(offset_of!(SiftDerivedListPart, dependent) == 296);
-const _: () = assert!(offset_of!(SiftDerivedListPart, deps_v2_hdr) == 320);
-const _: () = assert!(offset_of!(SiftDerivedListPart, deps_v2_len) == 344);
-const _: () = assert!(offset_of!(SiftDerivedListPart, deps_pool_nstrings) == 352);
-const _: () = assert!(offset_of!(SiftDerivedListPart, rdep_data) == 376);
-const _: () = assert!(offset_of!(SiftDerivedListPart, deps_loaded) == 405);
 pub use crate::host::maxalign64 as align8;
-pub(crate) use sift_f2_derived::lookup_deps_ops::{
-    LookupDepsSlotMeta, deps_slot_validate_meta, deps_spec_valid, ldep_packed_bytes,
-    range_overlaps_sorted as pure_range_overlaps_sorted, sets_intersect_packed, sorted_i64_bytes_contains,
-};
-fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: &[i64]) -> bool {
-    f2c_phase_visit(F2C_PV_LDEP_INTERSECT);
-    sets_intersect_packed(a, fk_min, bw, packed, na, b)
-}
 fn range_overlaps_sorted(keys: &[i64], lo: i64, hi: i64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_RANGE_OVERLAP);
     pure_range_overlaps_sorted(keys, lo, hi)
@@ -75,37 +56,8 @@ fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
     }
     false
 }
-fn sorted_i64_contains(a: &[u8], n: u32, target: i64) -> bool {
-    f2c_phase_visit(F2C_PV_LDEP_V2_CONTAINS);
-    sorted_i64_bytes_contains(a, n, target)
-}
 fn conn_keys_slice<'a>(k: &SiftConnKeys) -> &'a [i64] {
     unsafe { crate::guard::opt_slice(k.keys, k.n as usize) }
-}
-pub(crate) fn deps_slot_validate(
-    sec: &[u8],
-    s: &SiftLookupDepsSlot,
-    version: u16,
-    hdr_flags: u16,
-    dir_end: u64,
-    len: u64,
-) -> Option<&'static CStr> {
-    let meta = LookupDepsSlotMeta {
-        flags: s.flags,
-        fk_codec: s.fk_codec,
-        map_codec: s.map_codec,
-        nfks: s.nfks,
-        nmaps: s.nmaps,
-        fk_off: s.fk_off,
-        map_off: s.map_off,
-        refs_off: s.refs_off,
-        refs_len: s.refs_len,
-        fk_bloom: s.fk_bloom,
-        map_bloom: s.map_bloom,
-        fk_min: s.fk_min,
-        fk_max: s.fk_max,
-    };
-    deps_slot_validate_meta(sec, &meta, version, hdr_flags, dir_end, len)
 }
 pub fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32 {
     let mut buf = [0u8; 6];
@@ -151,200 +103,120 @@ pub(crate) fn sift_lookup_bloom_mask(val: u64) -> u64 {
     h2 ^= h2 >> 33;
     (1u64 << (h1 & 63)) | (1u64 << (h2 & 63))
 }
-pub unsafe extern "C" fn sift_lookup_deps_pruned(
-    dlp: *const SiftDerivedListPart,
-    g: u32,
-    dirty: *const SiftLookupDirtyView,
-    refs_off: *mut u64,
-    corrupt: *mut bool,
-) -> bool {
-    unsafe {
-        *refs_off = 0;
-        *corrupt = false;
-        let p = &*dlp;
-        if !p.deps_v2_hdr.is_null() {
-            let dh = &*p.deps_v2_hdr;
-            if (dh.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
-                return true;
-            }
+/// What one granule reads of the lookup, from the dependencies section or, in a part without one, from the list.
+#[derive(Debug)]
+pub(crate) enum GranuleReads<'a> {
+    Section(GranuleDeps<'a>),
+    List(ListGranule<'a>),
+}
+impl<'a> GranuleReads<'a> {
+    /// None when the granule is damaged.
+    pub(crate) fn of(list: &'a SiftDerivedListPart, g: u32) -> Option<Self> {
+        match list.granule_section() {
+            Some(section) => Self::of_section(section, g, list.list_deps().is_dependent(g) == Some(true)),
+            None => list.list_deps().granule(g).map(Self::List),
         }
-        if !p.deps_v2_slots.is_null() {
-            if p.deps_v2_hdr.is_null() || p.deps_v2_data.is_null() {
-                *corrupt = true;
-                return false;
-            }
-            let dh = &*p.deps_v2_hdr;
-            let expected_spec = make_lookup_spec(p.hdr.lk_attr_attnum, p.hdr.lk_key_attnum[0], p.hdr.lk_key_attnum[1]);
-            let known_flags =
-                SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED;
-            if dh.magic != SIFT_LOOKUP_DEPS_MAGIC
-                || (dh.version != SIFT_LOOKUP_DEPS_VERSION && dh.version != SIFT_LOOKUP_DEPS_VERSION_V2)
-                || (dh.flags & !known_flags) != 0
-                || dh.directory_off != size_of::<SiftLookupDepsHdr>() as u32
-                || g >= dh.ngranules
-                || !deps_spec_valid(dh.spec)
-                || dh.spec != expected_spec
-            {
-                *corrupt = true;
-                return false;
-            }
-            let dir_end =
-                u64::from(dh.directory_off) + u64::from(dh.ngranules) * (size_of::<SiftLookupDepsSlot>() as u64);
-            if dir_end > p.deps_v2_len
-                || if (dh.flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 {
-                    dh.data_bytes > p.deps_v2_len - dir_end
-                } else {
-                    dh.data_bytes != p.deps_v2_len - dir_end
-                }
-            {
-                *corrupt = true;
-                return false;
-            }
-            let mut payload_end = dir_end + dh.data_bytes;
-            if (dh.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 {
-                if dh.version < SIFT_LOOKUP_DEPS_VERSION_V2 || (dh.flags & SIFT_LDEP_HDR_HAS_REFS) == 0 {
-                    *corrupt = true;
-                    return false;
-                }
-                f2c_phase_visit(F2C_PV_LDEP_V2_POOL_PARSE);
-                let perr = sift_deps_pool_parse(
-                    p.deps_v2_data.cast(),
-                    dir_end,
-                    dh.data_bytes,
-                    false,
-                    &mut payload_end,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                if !perr.is_null() {
-                    *corrupt = true;
-                    return false;
-                }
-            }
-            let (sec_slice, s) = (opt_slice(p.deps_v2_data, p.deps_v2_len as usize), &*p.deps_v2_slots.add(g as usize));
-            if deps_slot_validate(sec_slice, s, dh.version, dh.flags, dir_end, payload_end).is_some() {
-                *corrupt = true;
-                return false;
-            }
-            if (s.flags & SIFT_LDEP_SLOT_BYPASS) != 0 {
-                if !p.dependent.is_null() {
-                    let bit = ((*p.dependent.add((g / 8) as usize)) >> (g % 8)) & 1;
-                    if bit != 0 {
-                        *corrupt = true;
-                        return false;
-                    }
-                }
-                return true;
-            }
-            let Some(dv) = dirty.as_ref() else {
-                return false;
-            };
-            let (mut entity_hit, mut map_hit) = (false, false);
-            if !dv.entity_unchanged {
-                if !dv.entity_exact || dv.entity_unkeyed_add || (s.flags & SIFT_LDEP_SLOT_FK_COMPLETE) == 0 {
-                    return false;
-                }
-                let eids = conn_keys_slice(&dv.entity_ids);
-                if s.nfks > 0
-                    && range_overlaps_sorted(eids, s.fk_min, s.fk_max)
-                    && bloom_may_match(s.fk_bloom, eids, dv.entity_bloom_union)
-                {
-                    if s.fk_codec == SIFT_LDEP_CODEC_FIXED64 {
-                        let off = s.fk_off as usize;
-                        entity_hit = sets_intersect_impl(
-                            &sec_slice[off..off + (s.nfks as usize) * 8],
-                            0,
-                            0,
-                            false,
-                            s.nfks,
-                            eids,
-                        );
-                    } else if s.fk_codec == SIFT_LDEP_CODEC_PACKED_OFF {
-                        let off = s.fk_off as usize;
-                        let bw = sec_slice[off];
-                        let bytes = ldep_packed_bytes(s.nfks, bw) as usize;
-                        entity_hit =
-                            sets_intersect_impl(&sec_slice[off..off + bytes], s.fk_min, bw, true, s.nfks, eids);
-                    } else {
-                        entity_hit = true;
-                    }
-                }
-            }
-            if !dv.lookup_unchanged {
-                if !dv.lookup_exact || (s.flags & SIFT_LDEP_SLOT_MAP_COMPLETE) == 0 {
-                    return false;
-                }
-                let mhs = conn_keys_slice(&dv.map_hashes);
-                if s.nmaps > 0 && bloom_may_match(s.map_bloom, mhs, dv.map_bloom_union) {
-                    if s.map_codec == SIFT_LDEP_CODEC_FIXED64 {
-                        let off = s.map_off as usize;
-                        map_hit = sets_intersect_impl(
-                            &sec_slice[off..off + (s.nmaps as usize) * 8],
-                            0,
-                            0,
-                            false,
-                            s.nmaps,
-                            mhs,
-                        );
-                    } else {
-                        map_hit = true;
-                    }
-                }
-            }
-            return !entity_hit && !map_hit;
-        }
-        if (p.hdr.flags & SIFT_DERIVED_LIST_DEPS) == 0 || p.refs.is_null() || p.ref_data.is_null() {
-            return false;
-        }
-        let rspan = *p.refs.add(g as usize);
-        if (rspan.len as usize) < size_of::<SiftDerivedGranDeps>() {
-            *corrupt = true;
-            return false;
-        }
-        let span_bytes = opt_slice(p.ref_data.add(rspan.off as usize), rspan.len as usize);
-        let mut deps = SiftDerivedGranDeps::default();
-        sift_pg_base::guard::copy_opt(
-            span_bytes.as_ptr(),
-            (&raw mut deps).cast::<u8>(),
-            size_of::<SiftDerivedGranDeps>(),
-        );
-        let (fks_size, maps_size) = (u64::from(deps.n_fks) * 8, u64::from(deps.n_maps) * 8);
-        let need = (size_of::<SiftDerivedGranDeps>() as u64) + fks_size + maps_size;
-        if need > u64::from(rspan.len) {
-            *corrupt = true;
-            return false;
-        }
-        *refs_off = need;
-        let Some(dv) = dirty.as_ref() else {
-            return false;
-        };
-        let fk_off = size_of::<SiftDerivedGranDeps>();
-        let map_off = fk_off + (fks_size as usize);
-        let (mut entity_hit, mut map_hit) = (false, false);
-        if !dv.entity_unchanged {
-            if !dv.entity_exact || dv.entity_unkeyed_add {
-                return false;
-            }
-            let eids = conn_keys_slice(&dv.entity_ids);
-            if deps.n_fks > 0
-                && range_overlaps_sorted(eids, deps.fk_min, deps.fk_max)
-                && bloom_may_match(deps.fk_bloom, eids, dv.entity_bloom_union)
-            {
-                entity_hit = sets_intersect_impl(&span_bytes[fk_off..map_off], 0, 0, false, deps.n_fks, eids);
-            }
-        }
-        if !dv.lookup_unchanged {
-            if !dv.lookup_exact {
-                return false;
-            }
-            let mhs = conn_keys_slice(&dv.map_hashes);
-            if deps.n_maps > 0 && bloom_may_match(deps.map_bloom, mhs, dv.map_bloom_union) {
-                map_hit = sets_intersect_impl(&span_bytes[map_off..need as usize], 0, 0, false, deps.n_maps, mhs);
-            }
-        }
-        !entity_hit && !map_hit
     }
+    /// A section that calls a granule independent contradicts a list that has it as `listed`.
+    fn of_section(section: &DepsSection<'a>, g: u32, listed: bool) -> Option<Self> {
+        let granule = section.granule(g).ok()?;
+        (!listed || granule.slot().flags & SIFT_LDEP_SLOT_BYPASS == 0).then_some(Self::Section(granule))
+    }
+    pub(crate) fn refs(&self, n_out: u16) -> DepRefs<'a> {
+        match self {
+            Self::Section(granule) => granule.refs(n_out),
+            Self::List(granule) => granule.refs(n_out),
+        }
+    }
+    /// Whether the granule lists the map key `hash`.
+    pub(crate) fn lists_map(&self, hash: i64) -> bool {
+        f2c_phase_visit(F2C_PV_LDEP_V2_CONTAINS);
+        match self {
+            Self::Section(granule) => granule.lists_map(hash),
+            Self::List(granule) => {
+                granule.summary.is_some_and(|keys| sorted_i64_bytes_contains(keys.map_bytes, keys.head.n_maps, hash))
+            }
+        }
+    }
+    fn has_entity(&self, ids: &[i64]) -> bool {
+        f2c_phase_visit(F2C_PV_LDEP_INTERSECT);
+        match self {
+            Self::Section(granule) => granule.has_entity(ids),
+            Self::List(granule) => granule
+                .summary
+                .is_none_or(|keys| sets_intersect_packed(keys.fk_bytes, 0, 0, false, keys.head.n_fks, ids)),
+        }
+    }
+    fn has_map(&self, hashes: &[i64]) -> bool {
+        f2c_phase_visit(F2C_PV_LDEP_INTERSECT);
+        match self {
+            Self::Section(granule) => granule.has_map(hashes),
+            Self::List(granule) => granule
+                .summary
+                .is_none_or(|keys| sets_intersect_packed(keys.map_bytes, 0, 0, false, keys.head.n_maps, hashes)),
+        }
+    }
+    /// The keys of the granule in short, and whether they are all of its entities and all of its map keys.
+    fn summary(&self) -> Option<(GranDepsSummary, bool, bool)> {
+        match self {
+            Self::Section(granule) => {
+                let slot = granule.slot();
+                let keys = GranDepsSummary {
+                    fk_min: slot.fk_min,
+                    fk_max: slot.fk_max,
+                    fk_bloom: slot.fk_bloom,
+                    map_bloom: slot.map_bloom,
+                    n_fks: slot.nfks,
+                    n_maps: slot.nmaps,
+                };
+                let has = |flag| slot.flags & flag != 0;
+                Some((keys, has(SIFT_LDEP_SLOT_FK_COMPLETE), has(SIFT_LDEP_SLOT_MAP_COMPLETE)))
+            }
+            Self::List(granule) => granule.summary.map(|keys| (keys.head, true, true)),
+        }
+    }
+    /// Whether the granule reads none of the `changed` keys. False when that is not known.
+    pub(crate) fn is_untouched(&self, changed: Option<&SiftLookupDirtyView>) -> bool {
+        if matches!(self, Self::Section(granule) if granule.slot().flags & SIFT_LDEP_SLOT_BYPASS != 0) {
+            return true;
+        }
+        let (Some(changed), Some((keys, all_fks, all_maps))) = (changed, self.summary()) else { return false };
+        let ids_known = changed.entity_unchanged || changed.entity_exact && !changed.entity_unkeyed_add && all_fks;
+        let maps_known = changed.lookup_unchanged || changed.lookup_exact && all_maps;
+        if !ids_known || !maps_known {
+            return false;
+        }
+        let (ids, hashes) = (conn_keys_slice(&changed.entity_ids), conn_keys_slice(&changed.map_hashes));
+        let reads_id = || {
+            keys.n_fks > 0
+                && range_overlaps_sorted(ids, keys.fk_min, keys.fk_max)
+                && bloom_may_match(keys.fk_bloom, ids, changed.entity_bloom_union)
+                && self.has_entity(ids)
+        };
+        let reads_map = || {
+            keys.n_maps > 0 && bloom_may_match(keys.map_bloom, hashes, changed.map_bloom_union) && self.has_map(hashes)
+        };
+        (changed.entity_unchanged || !reads_id()) && (changed.lookup_unchanged || !reads_map())
+    }
+}
+/// For the C unit tests: 1 when granule `g` of a section reads none of the `changed` keys, 0 when it may read one,
+/// -1 when the section is damaged.
+///
+/// # Safety
+/// `sec` is null or has `len` bytes, `changed` is null or valid.
+pub unsafe extern "C" fn sift_lookup_deps_pruned(
+    sec: *const c_void,
+    len: u64,
+    ngranules: u32,
+    spec: u64,
+    g: u32,
+    listed: bool,
+    changed: *const SiftLookupDirtyView,
+) -> c_int {
+    let bytes = unsafe { opt_slice(sec.cast(), len as usize) };
+    let section = open_deps_section(bytes, ngranules, spec);
+    let granule = section.ok().and_then(|section| GranuleReads::of_section(&section, g, listed));
+    granule.map_or(-1, |granule| granule.is_untouched(unsafe { changed.as_ref() }).into())
 }
 unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64) {
     unsafe {
@@ -402,36 +274,5 @@ pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *
             }
         }
         (size_of::<SiftDerivedGranDeps>() as u64) + u64::from(b.n_fks) * 8 + u64::from(b.n_maps) * 8
-    }
-}
-pub(crate) unsafe fn sift_lookup_deps_has_map(p: &SiftDerivedListPart, g: u32, map_hash: i64) -> bool {
-    unsafe {
-        if !p.deps_v2_slots.is_null() {
-            let s = &*p.deps_v2_slots.add(g as usize);
-            if s.nmaps == 0 || s.map_codec != SIFT_LDEP_CODEC_FIXED64 || p.deps_v2_data.is_null() {
-                return false;
-            }
-            let m = opt_slice(p.deps_v2_data.add(s.map_off as usize), (s.nmaps as usize) * 8);
-            return sorted_i64_contains(m, s.nmaps, map_hash);
-        }
-        if (p.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 && !p.refs.is_null() && !p.ref_data.is_null() {
-            let rs = *p.refs.add(g as usize);
-            if (rs.len as usize) < size_of::<SiftDerivedGranDeps>() {
-                return false;
-            }
-            let sb = opt_slice(p.ref_data.add(rs.off as usize), rs.len as usize);
-            let deps: SiftDerivedGranDeps = crate::preagg::read_pod(sb.as_ptr());
-            if deps.n_maps == 0 {
-                return false;
-            }
-            let fks_size = (deps.n_fks as usize) * 8;
-            let maps_size = (deps.n_maps as usize) * 8;
-            let start = size_of::<SiftDerivedGranDeps>() + fks_size;
-            if start + maps_size > sb.len() {
-                return false;
-            }
-            return sorted_i64_contains(&sb[start..start + maps_size], deps.n_maps, map_hash);
-        }
-        false
     }
 }

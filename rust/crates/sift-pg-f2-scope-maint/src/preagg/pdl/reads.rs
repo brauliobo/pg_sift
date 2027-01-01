@@ -63,13 +63,11 @@ pub(super) fn sift_pdl_scope_vtable() -> *const c_void {
     &raw const sift_scope_derived_ops
 }
 pg_read_fn!(sift_pdl_my_database() -> u32 => pge::MyDatabaseId);
-pg_read_fn!(sift_pdl_parallel_mode() -> u64 => u64::from(pge::IsInParallelMode()));
 pg_read_fn!(sift_pdl_parallel_worker() -> u64 => u64::from(pge::sift_pg_is_parallel_worker()));
 pg_read_fn!(sift_pdl_worker_number() -> i32 => pge::ParallelWorkerNumber);
 pg_read_fn!(sift_pdl_current_context() -> *mut HostMemCtx => sift_pg_base::pg::mcxt::mcxt_current());
 pg_read_fn!(sift_pdl_invalidations() -> u64 => sift_pg_sys::pg::SharedInvalidMessageCounter);
 pg_read_fn!(sift_pdl_command_id() -> u32 => pge::GetCurrentCommandId(false));
-pub(super) use pge::GetCurrentSubTransactionId as sift_pdl_subxid;
 pg_read_fn!(sift_pdl_wal_bytes() -> u64 => pge::pgWalUsage.wal_bytes);
 read!(sift_pdl_refresh_threshold() -> i32);
 read!(sift_pdl_refresh_scale() -> u64);
@@ -97,7 +95,6 @@ read!(sift_pdl_vacuum_result(p0: *const c_void, p1: *const u64) -> u64);
 read!(sift_pdl_build_result(p0: *const c_void, p1: usize) -> u64);
 read!(sift_pdl_ddl_stmt(p0: *const PgNode, p1: *mut u64) -> u64);
 read!(sift_pdl_partition_cmd(p0: *const c_void, p1: *const c_void) -> u64);
-pg_read_fn!(sift_pdl_error_code(p0: *const sift_abi::PgErrorData) -> i32 => (*p0.cast::<sift_pg_base::abi::pg_types::CErrorDataHead>()).sqlerrcode);
 read!(sift_pdl_check_lag(p0: *const c_void) -> u64);
 read!(sift_pdl_leader(p0: *const sift_abi::handles::SiftParLeader, p1: *mut u64) -> u64);
 read!(sift_pdl_worker(p0: *const c_void, p1: *mut u64) -> u64);
@@ -137,7 +134,6 @@ read!(sift_pdl_validation_room(p0: *const c_void, p1: usize) -> u64);
 read!(sift_pdl_cache_room(p0: *const c_void, p1: usize) -> u64);
 pg_read_fn!(sift_pdl_chunk_context(p0: *const c_void) -> *mut HostMemCtx => pge::sift_r3_host_mcxt_chunk_ctx(p0 as *mut _));
 pg_read_fn!(sift_pdl_hash_bytes(p0: *const u8, p1: usize) -> u32 => pge::hash_bytes(p0, p1 as c_int));
-pg_read_fn!(sift_pdl_popcount(p0: *const u8, p1: usize) -> u64 => crate::guard::opt_slice(p0, p1).iter().map(|b| u64::from(b.count_ones())).sum());
 read!(sift_pdl_interval(p0: usize, p1: *mut i64) -> u64);
 read!(sift_pdl_cache_fields(p0: *const c_void, p1: *mut u64) -> u64);
 read!(sift_pdl_scan_key(p0: *const u8, p1: *mut u64) -> u64);

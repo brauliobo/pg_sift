@@ -1,41 +1,45 @@
 use super::{
-    CDerivedOutput, CU64SetPrefix, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED,
-    SIFT_FSM_QUEUE_CAP, append_record, derived_track_payload_gen, record_is_slice, sift_derived_get,
-    sift_derived_ledger_account_part, sift_fsm_release, sift_host_derived_u64set_free,
-    sift_host_derived_u64set_new_retain, sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind,
-    sift_spool_write,
+    SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP, sift_fsm_release,
 };
-use crate::c::sift_host_free;
-use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::sift_part_open_desc;
 use crate::guard::opt_slice;
-use crate::host::host_alloc_bytes;
-use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
+use crate::host::sift_compact_lineage_source_gens;
+use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedSourcePart};
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::shared::SiftPartDesc;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CSiftExtent;
 use sift_f2_derived::dir_codec::filter_retained_previous_gens;
 use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
-use sift_pg_base::guard::opt_slice_mut;
+use sift_host::SiftError;
+use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_core::sys::runtime::spool::RecordSpool;
 /// # Safety
-/// The ledger owns `validated.count` initialized epochs that nothing else refers to.
+/// Nothing reads the epochs through a copy of the ledger during the call.
 pub(crate) unsafe fn sort_epochs(l: &mut SiftDerivedLedger) {
-    let epochs = unsafe { opt_slice_mut(l.epochs, l.validated.count as usize) };
+    let epochs = unsafe { l.epochs.as_mut_slice() };
     sift_host::sort::sort_unstable_by(epochs, &mut |a, b| cmp_epoch(a, b));
 }
 pub(crate) const fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
     epoch_of_part(part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags)
 }
-pub(crate) unsafe fn derived_epoch_add(l: &mut SiftDerivedLedger, part_id: u32, part: *const SiftPartDesc) {
-    unsafe {
-        l.has_dv |= (*part).dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
-        let idx = l.validated.count as usize;
-        l.validated.count += 1;
-        l.epochs.add(idx).write(derived_epoch_of(part_id, &*part));
-    }
+/// # Safety
+/// `cx` lives for as long as the ledger, whose epochs come from this function and have no other reader.
+pub(crate) unsafe fn derived_epoch_add(
+    l: &mut SiftDerivedLedger,
+    cx: McxtRef<'_>,
+    part_id: u32,
+    part: &SiftPartDesc,
+) -> Result<(), SiftError> {
+    l.has_dv |= part.dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
+    l.validated.count += 1;
+    // SAFETY: the caller upholds the same contract.
+    unsafe { l.epochs.push_sole(cx, derived_epoch_of(part_id, part)) }
 }
 pub(crate) unsafe fn derived_preserve_validated(
     next: &mut SiftDerivedLedger,
@@ -59,17 +63,18 @@ pub(crate) unsafe fn derived_preserve_validated(
             nr.has_dv = pr.has_dv;
             nr.epochs = pr.epochs;
             if nsettled > 0 {
-                let (nprev, nset) = (pr.validated.count as usize, nsettled as usize);
                 crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS);
-                nr.epochs = host_alloc_array::<SiftDerivedEpoch>(nprev + nset, false);
-                let (merged, has_dv) = merge_settled_epochs(opt_slice(pr.epochs, nprev), opt_slice(settled, nset));
-                sift_pg_base::guard::copy_opt(merged.as_ptr(), nr.epochs, merged.len());
-                nr.has_dv |= has_dv;
-                nr.validated.count = merged.len() as u32;
+                pg_global::result(|| {
+                    let (merged, has_dv) = merge_settled_epochs(&pr.epochs, opt_slice(settled, nsettled as usize));
+                    nr.epochs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &merged)?;
+                    nr.has_dv |= has_dv;
+                    nr.validated.count = merged.len() as u32;
+                    Ok(())
+                });
             }
         } else {
             nr.validated = SiftDerivedWatermark::default();
-            nr.epochs = ptr::null_mut();
+            nr.epochs = CountedArray::default();
             nr.has_dv = false;
         }
     }
@@ -95,154 +100,112 @@ pub(crate) unsafe fn derived_retire_push(
         }
     }
 }
-pub(crate) unsafe fn derived_retain_superseded(
+/// The generations, sorted, that the sources in `pending` were made from.
+///
+/// # Safety
+/// `base_rel` is open, and the sources are parts of it.
+unsafe fn retained_gens(
     base_rel: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    build: *mut SiftDerivedBuildPrefix,
-    pending: *mut c_void,
-) {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETAIN_SUPERSEDED);
-    unsafe {
-        let previous_ref = &*previous;
-        let build_ref = &mut *build;
-        if build_ref.checked_missing_prev && !build_ref.has_missing_prev {
-            return;
+    pending: RecordSpool<SiftDerivedSourcePart>,
+) -> Result<Vec<u64>, SiftError> {
+    let mut gens = Vec::new();
+    pending.rewind()?;
+    for _ in 0..pending.count() {
+        let source = pending.read()?;
+        // SAFETY: the part and its lineage live in a context of their own, which nothing uses after it is gone.
+        unsafe {
+            let cx = McxtRef::from_raw(ptr::null_mut()).child(c"sift retain lineage")?;
+            let made_from = cx.switch(|| {
+                let part = guard(|| sift_part_open_desc(base_rel, &source.part, source.part_id))?;
+                sift_compact_lineage_source_gens(base_rel, part)
+            });
+            pg_mcxt_delete(cx.as_ptr());
+            gens.extend(made_from?);
         }
-        let retain = sift_host_derived_u64set_new_retain(base_rel, pending);
-        if retain.is_null() {
-            return;
-        }
-        let cur = &raw mut build_ref.ledger;
-        let cur_ref = &*cur;
-        if cur_ref.output.is_null() {
-            let cur_n = cur_ref.n.max(0) as usize;
-            let prev_n = previous_ref.n.max(0) as usize;
-            let cur_gens = if cur_n > 0 { host_alloc_array::<u64>(cur_n, false) } else { ptr::null_mut() };
-            let prev_gens = if prev_n > 0 { host_alloc_array::<u64>(prev_n, false) } else { ptr::null_mut() };
-            let rset = &*retain.cast::<CU64SetPrefix>();
-            let ret_gens = host_alloc_bytes((rset.n as usize).max(1) * size_of::<u64>(), false).cast::<u64>();
-            let indices = if prev_n > 0 { host_alloc_array::<c_int>(prev_n, false) } else { ptr::null_mut() };
-            for k in 0..cur_n {
-                cur_gens.add(k).write((*cur_ref.records.add(k)).link.src_gen);
-            }
-            let mut b = SiftDerivedRecord::default();
-            for k in 0..prev_n {
-                let br = sift_derived_get(previous, k as i32, &raw mut b);
-                prev_gens.add(k).write((*br).link.src_gen);
-            }
-            let mut nret: c_int = 0;
-            let lim = rset.mask + 1;
-            let key_s = sift_pg_base::guard::opt_slice(rset.key, (lim) as usize);
-            for s in 0..lim {
-                if ((*rset.used.add((s / 64) as usize) >> (s % 64)) & 1) != 0 {
-                    ret_gens.add(nret as usize).write(key_s[s as usize]);
-                    nret += 1;
-                }
-            }
-            let nkept = {
-                let kept = filter_retained_previous_gens(
-                    opt_slice(cur_gens, cur_n),
-                    opt_slice(prev_gens, prev_n),
-                    opt_slice(ret_gens, nret.max(0) as usize),
-                    SIFT_DERIVED_CONTRIB_GEN_BASE,
-                );
-                for (k, &at) in kept.iter().enumerate() {
-                    indices.add(k).write(at as c_int);
-                }
-                kept.len() as c_int
-            };
-            let indices_s = sift_pg_base::guard::opt_slice(indices, (nkept) as usize);
-            for k in 0..nkept {
-                let idx = indices_s[k as usize];
-                let br = sift_derived_get(previous, idx, &raw mut b);
-                (*br).link.flags |= SIFT_DERIVED_RETAINED;
-                append_record(build, &*br, true);
-            }
-            sift_pg_base::guard::free_opt(cur_gens);
-            sift_pg_base::guard::free_opt(prev_gens);
-            sift_host_free(ret_gens);
-            sift_pg_base::guard::free_opt(indices);
-            sift_host_derived_u64set_free(retain);
-            return;
-        }
-        let merged = sift_spool_budget(((*build).budget / 16) as usize);
-        let out_p = &mut *cur_ref.output.cast::<CDerivedOutput>();
-        sift_spool_rewind(out_p.records.cast());
-        let mut i: c_int = 0;
-        let mut j: c_int = 0;
-        let mut out_n: c_int = 0;
-        let mut a = SiftDerivedRecord::default();
-        let mut b = SiftDerivedRecord::default();
-        let (mut have_a, mut have_b, mut skip_gen) = (false, false, 0u64);
-        while i < (*cur).n || have_b || j < previous_ref.n {
-            if !have_a && i < (*cur).n {
-                sift_spool_read(out_p.records.cast(), (&raw mut a).cast(), size_of::<SiftDerivedRecord>());
-                have_a = true;
-            }
-            while !have_b && j < previous_ref.n {
-                let br = sift_derived_get(previous, j, &raw mut b);
-                j += 1;
-                if !is_synthetic_gen((*br).link.src_gen)
-                    && (*br).link.src_gen != skip_gen
-                    && crate::f2::preagg::part::u64set_has(retain.cast(), (*br).link.src_gen)
-                {
-                    (*br).link.flags |= SIFT_DERIVED_RETAINED;
-                    have_b = true;
-                }
-            }
-            if have_a && (!have_b || (&a).link.src_gen <= (&b).link.src_gen) {
-                skip_gen = (&a).link.src_gen;
-                if have_b && (&b).link.src_gen == skip_gen {
-                    have_b = false;
-                }
-                sift_spool_write(merged, (&raw const a).cast(), size_of::<SiftDerivedRecord>());
-                have_a = false;
-                i += 1;
-                out_n += 1;
-            } else if have_b {
-                let br = &b;
-                sift_spool_write(merged, (&raw const b).cast(), size_of::<SiftDerivedRecord>());
-                if derived_track_payload_gen(build, br.link.derived_gen) {
-                    sift_derived_ledger_account_part(cur, br, true);
-                }
-                out_p.lookup_refs |= (br.link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
-                out_p.has_slices |= record_is_slice(br);
-                have_b = false;
-                out_n += 1;
-            }
-        }
-        sift_spool_close(out_p.records.cast());
-        out_p.records = merged.cast();
-        (*cur).n = out_n;
-        sift_host_derived_u64set_free(retain);
     }
+    gens.sort_unstable();
+    gens.dedup();
+    Ok(gens)
 }
-pub(crate) unsafe fn derived_note_prev_tail(
-    previous: *const SiftDerivedLedger,
-    mut pos: c_int,
-    last_prev_gen: u64,
-    build: *mut SiftDerivedBuildPrefix,
-) {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_NOTE_PREV_TAIL);
-    if previous.is_null() {
-        return;
+/// Keeps the records of sources that a pending source replaces, until that one has its own.
+///
+/// # Safety
+/// `base_rel` is open, the sources are parts of it, and nothing else uses the build.
+pub(super) unsafe fn derived_retain_superseded(
+    base_rel: *mut sift_abi::HostRel,
+    previous: &SiftDerivedLedger,
+    build: &mut SiftDerivedBuild<'_>,
+    pending: RecordSpool<SiftDerivedSourcePart>,
+) -> Result<(), SiftError> {
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETAIN_SUPERSEDED);
+    if build.checked_missing_prev && !build.has_missing_prev {
+        return Ok(());
     }
-    unsafe {
-        let build = &mut *build;
-        if build.has_missing_prev {
-            return;
+    // SAFETY: the caller upholds the same contract.
+    let retain = unsafe { retained_gens(base_rel, pending)? };
+    if retain.is_empty() {
+        return Ok(());
+    }
+    if build.ledger.output.open {
+        return merge_retained(previous, build, &retain);
+    }
+    let current: Vec<u64> = build.ledger.records.iter().map(|record| record.link.src_gen).collect();
+    let prior: Vec<u64> =
+        (0..previous.len()).map(|at| Ok(previous.record(at)?.link.src_gen)).collect::<Result<_, SiftError>>()?;
+    for at in filter_retained_previous_gens(&current, &prior, &retain, SIFT_DERIVED_CONTRIB_GEN_BASE) {
+        let mut record = previous.record(at)?;
+        record.link.flags |= SIFT_DERIVED_RETAINED;
+        build.append(&record, true)?;
+    }
+    Ok(())
+}
+/// Puts the superseded records whose sources are in `retain` between the new ones, in the order of their sources.
+fn merge_retained(
+    previous: &SiftDerivedLedger,
+    build: &mut SiftDerivedBuild<'_>,
+    retain: &[u64],
+) -> Result<(), SiftError> {
+    let Some(records) = build.ledger.output.records else { return Ok(()) };
+    // SAFETY: the current context is the one of the build, like for the spool that this one replaces.
+    let merged = unsafe { RecordSpool::begin((build.budget / 16) as usize)? };
+    let (mut next, mut kept) = (None, None);
+    let (mut read, mut at, mut skip_gen) = (0, 0, 0);
+    records.rewind()?;
+    loop {
+        if next.is_none() && read < build.ledger.len() {
+            next = Some(records.read()?);
+            read += 1;
         }
-        let mut tail = SiftDerivedRecord::default();
-        while pos < (*previous).n {
-            let tr = &*(sift_derived_get(previous, pos, &raw mut tail));
-            pos += 1;
-            if is_synthetic_gen(tr.link.src_gen) {
-                break;
+        while kept.is_none() && at < previous.len() {
+            let mut record = previous.record(at)?;
+            let src_gen = record.link.src_gen;
+            at += 1;
+            if !is_synthetic_gen(src_gen) && src_gen != skip_gen && retain.binary_search(&src_gen).is_ok() {
+                record.link.flags |= SIFT_DERIVED_RETAINED;
+                kept = Some(record);
             }
-            if tr.link.src_gen != last_prev_gen {
-                build.has_missing_prev = true;
-                break;
+        }
+        match (next, kept) {
+            (None, None) => break,
+            (Some(record), other) if other.is_none_or(|other| record.link.src_gen <= other.link.src_gen) => {
+                skip_gen = record.link.src_gen;
+                kept = other.filter(|other| other.link.src_gen != skip_gen);
+                merged.push(&record)?;
+                next = None;
             }
+            (_, Some(record)) => {
+                merged.push(&record)?;
+                build.count_payload_once(&record)?;
+                build.ledger.output.lookup_refs |= record.link.flags & SIFT_DERIVED_LOOKUP_REFS != 0;
+                build.ledger.output.has_slices |= record.is_slice();
+                kept = None;
+            }
+            (Some(_), None) => {}
         }
     }
+    build.ledger.n = merged.count() as c_int;
+    build.ledger.output.records = Some(merged);
+    // SAFETY: the output had the only copy in use.
+    unsafe { records.close() };
+    Ok(())
 }

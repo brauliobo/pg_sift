@@ -1,7 +1,6 @@
 use crate::f2::preagg::pdl::preagg::{
     sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows, sift_preagg_host_unseen_rows,
 };
-use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_dv_visible_rows(
     g: *const sift_abi::handles::SiftDvGran,
@@ -12,13 +11,13 @@ unsafe fn sift_dv_visible_rows(
     unsafe { crate::host::sift_dv_visible_rows(g.cast(), snap, out, max) }
 }
 use super::api::abi::CColDeltaGranMap;
-use super::overlay::{sift_preagg_excluded_cap, sift_preagg_mask_rows, sift_preagg_merge_excluded};
+use super::overlay::sift_preagg_mask_rows;
 use crate::f2::consts::{SIFT_GVIS_HEAP, SIFT_GVIS_PER_ROW};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_f2_preagg::delta_rows::PREAGG_DEAD_MAX;
+use sift_f2_preagg::delta_rows::{PREAGG_DEAD_MAX, excluded_cap, merge_excluded};
 const SIFT_CD_ATT_TID_REMAP_BIT: u64 = 1;
 #[repr(C)]
 #[allow(missing_debug_implementations)]
@@ -95,62 +94,45 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
         if usize::from(n) > PREAGG_DEAD_MAX {
             return false;
         }
-        sift_preagg_mask_rows(opt_slice(rows.as_ptr(), c_int::from(n).max(0) as usize), dead);
+        sift_preagg_mask_rows(&rows[..usize::from(n)], dead);
         true
     }
 }
-pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: *mut u16) -> c_int {
+/// Writes the rows of a granule that are not to be read, and returns their number or `None` if there are too many.
+///
+/// # Safety
+/// The offer and what it points to are valid.
+pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: &mut [u16; PREAGG_DEAD_MAX]) -> Option<usize> {
+    // SAFETY: the caller upholds the same contract, and each buffer has the size that is passed.
     unsafe {
-        let info = offer_info(o.cast());
+        let info = offer_info(o);
         if !info.has_gd {
-            return 0;
+            return Some(0);
         }
-        let mut dv = [0u16; PREAGG_DEAD_MAX];
-        let mut pend = [0u16; PREAGG_DEAD_MAX];
-        let ndv = if info.has_dead {
-            let offer = &*o.cast::<CF2GranOffer>();
-            sift_dv_visible_rows(offer.dead.cast(), offer.snap, dv.as_mut_ptr(), PREAGG_DEAD_MAX as u16)
-        } else {
-            0
-        };
-        let npend = if usize::from(ndv) > PREAGG_DEAD_MAX {
-            0
-        } else {
-            sift_preagg_host_pending_rows(o.cast(), pend.as_mut_ptr(), PREAGG_DEAD_MAX as u16)
-        };
-        if usize::from(ndv) > PREAGG_DEAD_MAX || usize::from(npend) > PREAGG_DEAD_MAX {
-            return -1;
-        }
-        sift_preagg_merge_excluded(
-            dv.as_ptr(),
-            c_int::from(ndv),
-            pend.as_ptr(),
-            c_int::from(npend),
-            u32::from(info.nrows),
-            dead,
-        )
+        let (mut dv, mut pending) = ([0u16; PREAGG_DEAD_MAX], [0u16; PREAGG_DEAD_MAX]);
+        let cap = PREAGG_DEAD_MAX as u16;
+        let deleted =
+            if info.has_dead { sift_dv_visible_rows((*o).dead.cast(), (*o).snap, dv.as_mut_ptr(), cap) } else { 0 };
+        let deleted = dv.get(..usize::from(deleted))?;
+        let pending_len = sift_preagg_host_pending_rows(o.cast(), pending.as_mut_ptr(), cap);
+        merge_excluded(deleted, pending.get(..usize::from(pending_len))?, u32::from(info.nrows), dead)
     }
 }
-pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
+/// Like [`sift_preagg_dead_rows`], with the rows that the snapshot does not see yet.
+///
+/// # Safety
+/// As there.
+pub unsafe fn sift_preagg_excl_rows(o: *const CF2GranOffer, excluded: &mut [u16; PREAGG_DEAD_MAX]) -> Option<usize> {
+    // SAFETY: the caller upholds the same contract, and the buffer has room for `cap` rows.
     unsafe {
-        let mut dead = [0u16; PREAGG_DEAD_MAX];
-        let mut unseen = [0u16; PREAGG_DEAD_MAX];
-        let ndead = sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr());
-        if ndead < 0 {
-            return -1;
-        }
-        let info = offer_info(o.cast());
+        let info = offer_info(o);
         if !info.is_per_row {
-            if ndead > 0 {
-                sift_pg_base::guard::copy_opt(dead.as_ptr(), excl, ndead.max(0) as usize);
-            }
-            return ndead;
+            return sift_preagg_dead_rows(o, excluded);
         }
-        let cap = sift_preagg_excluded_cap(u32::from(info.nrows));
-        let nunseen = sift_preagg_host_unseen_rows(o, unseen.as_mut_ptr(), cap);
-        if nunseen < 0 {
-            return -1;
-        }
-        sift_preagg_merge_excluded(dead.as_ptr(), ndead, unseen.as_ptr(), nunseen, u32::from(info.nrows), excl)
+        let (mut dead, mut unseen) = ([0u16; PREAGG_DEAD_MAX], [0u16; PREAGG_DEAD_MAX]);
+        let ndead = sift_preagg_dead_rows(o, &mut dead)?;
+        let nrows = u32::from(info.nrows);
+        let nunseen = sift_preagg_host_unseen_rows(o.cast(), unseen.as_mut_ptr(), excluded_cap(nrows) as u16);
+        merge_excluded(&dead[..ndead], unseen.get(..usize::try_from(nunseen).ok()?)?, nrows, excluded)
     }
 }

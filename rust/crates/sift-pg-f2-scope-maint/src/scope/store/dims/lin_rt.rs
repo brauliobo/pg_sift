@@ -139,7 +139,6 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_set_off(aff: *mut CHandoffAffPart
     unsafe { (*aff.add(a as usize)).local_off = loff };
 }
 pub(crate) use self::sift_pg_gen_map_find as sift_f2b_hook_gen_map_find;
-pub(crate) use crate::scope::store::pg::sift_pg_u64set_has as sift_f2b_hook_u64set_has;
 /* ---- 2. dims_p1 hooks ---- */
 pub(crate) use self::sift_pg_cdict_find as sift_f2b_hook_cdict_find;
 pub(crate) unsafe fn sift_f2b_hook_cdict_intern(

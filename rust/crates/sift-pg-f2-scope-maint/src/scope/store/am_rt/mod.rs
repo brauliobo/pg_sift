@@ -48,7 +48,7 @@ pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 pub(super) use std::collections::HashMap;
 #[inline]
-pub(super) fn summary_ref(record: &CDerivedRecord) -> CSiftManifestScopeRef {
+pub(super) fn summary_ref(record: &SiftDerivedRecord) -> CSiftManifestScopeRef {
     CSiftManifestScopeRef {
         scope_ord: 0,
         flags: SIFT_SCOPEREF_ACTIVE,
@@ -80,7 +80,7 @@ pub(super) unsafe fn delete_mcxt(rel: *mut sift_abi::HostRel, cx: *mut sift_abi:
 unsafe fn cached_scope_root(
     index: *mut sift_abi::HostRel,
     meta: &SiftColMetaPageData,
-) -> Result<(CDerivedLinkHeader, Option<CDerivedRecord>), sift_host::SiftError> {
+) -> Result<(SiftDerivedLinkHeader, Option<SiftDerivedRecord>), sift_host::SiftError> {
     let loc = unsafe { sift_pg_rel_locator(index) };
     let blk = meta.derived_link_blk;
     let links = meta.nderived_links;
@@ -88,8 +88,8 @@ unsafe fn cached_scope_root(
     if let Some(entry) = SCOPE_ROOT_CACHE.with(|c| c.borrow().lookup(loc, blk, links, generation)) {
         return Ok(entry);
     }
-    let mut header = CDerivedLinkHeader::default();
-    let mut root: CDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut header = SiftDerivedLinkHeader::default();
+    let mut root: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut found = false;
     unsafe { sift_pg_w6a_derived_scope_root(index, meta, &mut header, &mut root, &mut found)? };
     let record = found.then_some(root);
@@ -101,7 +101,7 @@ pub(super) struct AmRefMemoEntry {
     inval: u64,
     cid: u32,
     ref_val: CSiftManifestScopeRef,
-    header: CDerivedLinkHeader,
+    header: SiftDerivedLinkHeader,
     found: bool,
     ok: bool,
 }
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare_concurrent(
 pub(crate) unsafe fn sift_scope_am_ref_header(
     storage_ptr: *const CScopeStorageFull,
     ref_out: *mut CSiftManifestScopeRef,
-    header_out: *mut CDerivedLinkHeader,
+    header_out: *mut SiftDerivedLinkHeader,
     found_out: *mut bool,
 ) -> bool {
     unsafe {
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
             }
         }
         let mut store = ptr::null_mut();
-        let mut identity = CDerivedLinkHeader::default();
+        let mut identity = SiftDerivedLinkHeader::default();
         let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::pg_result(st.base.cast(), || sift_pg_f2_store_open(st.base.cast(), &mut store));
         crate::pg_result(st.summaries.cast(), || {
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_scope_am_ref(
     storage_ptr: *const CScopeStorageFull,
     ref_out: *mut CSiftManifestScopeRef,
 ) -> bool {
-    let mut header: CDerivedLinkHeader = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut header = SiftDerivedLinkHeader::default();
     let ok = unsafe { sift_scope_am_ref_header(storage_ptr, ref_out, &mut header, ptr::null_mut()) };
     if !ok {
         let st = unsafe { &*storage_ptr };
@@ -338,18 +338,20 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
 pub(crate) unsafe fn sift_scope_am_delta_only(
     base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    ledger_ptr: *const CDerivedLedger,
+    ledger_ptr: *const SiftDerivedLedger,
     plan: *const CPlanSnapshot,
 ) -> bool {
     let ledger = unsafe { &*ledger_ptr };
-    if ledger.n == 0
-        || ledger.header.derived_state != SIFT_DERIVED_READY
+    let Some(root) = ledger.records.first() else {
+        return false;
+    };
+    if ledger.header.derived_state != SIFT_DERIVED_READY
         || !unsafe { sift_pg_w6a_derived_record(ledger_ptr, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null()
         || !unsafe { sift_f2s_delta_only(base, index, ptr::null(), plan) }
     {
         return false;
     }
-    let r = summary_ref(unsafe { &*ledger.records });
+    let r = summary_ref(root);
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         crate::scope::store::cow::api::sift_f2_scope_open_ref(
@@ -371,7 +373,7 @@ pub unsafe extern "C" fn sift_scope_am_current(
     unsafe {
         let mut plan = ptr::null();
         let cm = read_col_meta(summary.cast());
-        let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::pg_result(base.cast(), || sift_pg_w4_plan_cache_get(base.cast(), &mut plan));
         crate::pg_result(summary.cast(), || sift_pg_w6a_derived_ledger_read(summary, &cm, &mut ledger, true));
         let snap = crate::pg_result_val(base, || Ok(RegisteredSnap::fresh()?));
@@ -446,12 +448,12 @@ pub(super) unsafe fn checkpoint_pairs_changed(
 pub(super) unsafe fn deltas_unread(
     base: &sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    previous: &CDerivedLedger,
+    previous: &SiftDerivedLedger,
     for_refresh: bool,
 ) -> bool {
-    if previous.n == 0 || previous.header.derived_state != SIFT_DERIVED_READY {
+    let Some(root) = previous.records.first().filter(|_| previous.header.derived_state == SIFT_DERIVED_READY) else {
         return false;
-    }
+    };
     let min_absorb = if !for_refresh
         || (unsafe { sift_pg_w6a_maint_step_active() && sift_pg_w6a_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC })
     {
@@ -459,7 +461,7 @@ pub(super) unsafe fn deltas_unread(
     } else {
         1
     };
-    let (mut meta, plan) = unsafe { open_summary_plan(base, index, &*previous.records) };
+    let (mut meta, plan) = unsafe { open_summary_plan(base, index, root) };
     unsafe {
         let unread =
             sift_f2s_plan_deltas_unread(base.as_ptr().cast(), index, (&raw const meta), plan.cast(), min_absorb.into());
@@ -469,18 +471,21 @@ pub(super) unsafe fn deltas_unread(
 }
 pub(super) unsafe fn scope_pairs_refresh_needed(
     index: *mut sift_abi::HostRel,
-    previous: *const CDerivedLedger,
+    previous: *const SiftDerivedLedger,
     for_refresh: bool,
     restamp_journal: bool,
 ) -> bool {
     let prev = unsafe { &*previous };
-    if prev.n == 0 || !unsafe { sift_pg_w6a_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null() {
+    let Some(root) = prev.records.first() else {
+        return true;
+    };
+    if !unsafe { sift_pg_w6a_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null() {
         return true;
     }
     let Some(snap) = (unsafe { crate::pg_result_val(index, || Ok(RegisteredSnap::fresh()?)) }) else {
         return true;
     };
-    let r = summary_ref(unsafe { &*prev.records });
+    let r = summary_ref(root);
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut journal_lagged = false;
     unsafe {
@@ -512,7 +517,7 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
 pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
     base: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    previous: *const CDerivedLedger,
+    previous: *const SiftDerivedLedger,
     for_refresh: bool,
 ) -> bool {
     let prev = unsafe { &*previous };
@@ -523,12 +528,13 @@ pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
     } {
         return true;
     }
-    prev.n > 0 && unsafe { sift_scope_cow_needs_repack(index, (&raw const (*prev.records).part).cast()) }
+    let root = prev.records.first();
+    root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(index, (&raw const root.part).cast()) })
 }
 pub(super) unsafe fn open_summary_plan(
     base: &sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    root: &CDerivedRecord,
+    root: &SiftDerivedRecord,
 ) -> (SiftScopeMetaC, *const CPlanSnapshot) {
     let r = summary_ref(root);
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -546,7 +552,7 @@ pub(super) unsafe fn open_summary_plan(
 }
 pub(crate) unsafe fn sift_scope_am_pairs_changed_nowait(
     index: *mut sift_abi::HostRel,
-    ledger: *const CDerivedLedger,
+    ledger: *const SiftDerivedLedger,
 ) -> bool {
     unsafe {
         crate::pg_result_val(index, || {

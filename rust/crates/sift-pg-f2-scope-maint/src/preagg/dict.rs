@@ -1,10 +1,13 @@
 use super::distinct::SiftDictEnc;
-use crate::f2::preagg::common::host_alloc_array;
-use core::ffi::c_char;
+use crate::f2::preagg::common::{SIFT_DICT_KIND_STR, sift_part_dict_load};
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_abi::HostRel;
 use sift_f2_preagg::merge_plan::kway_merge_dict_order;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_col::host::types::CSiftPart;
 use sift_pg_f2_storage::host::SiftPartDictC;
 /// Borrows the strings of a stored part dictionary in code order.
 pub(crate) unsafe fn part_dict_strings<'a>(d: &SiftPartDictC) -> Vec<&'a [u8]> {
@@ -26,20 +29,50 @@ pub(crate) unsafe fn dict_enc_strings<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
         strings.iter().zip(lens).map(|(&s, &len)| opt_slice(s.cast::<u8>(), len as usize)).collect()
     }
 }
-unsafe fn alloc_dict_enc(unique: &[&[u8]], row_codes: &[u32]) -> *mut SiftDictEnc {
+/// The string of a code of a dictionary under construction.
+pub(crate) unsafe fn dict_enc_string<'a>(d: &SiftDictEnc, code: u32) -> Option<&'a [u8]> {
+    // SAFETY: the caller has the dictionary open, and it has a string for each code below `n`.
+    (code < d.n).then(|| unsafe { opt_slice((*d.p.add(code as usize)).cast(), *d.len.add(code as usize) as usize) })
+}
+/// Makes a dictionary of `strings`, which stay where they are.
+pub(crate) fn dict_enc<'a>(
+    cx: McxtRef<'a>,
+    strings: &[&[u8]],
+    row_codes: &[u32],
+) -> Result<&'a mut SiftDictEnc, SiftError> {
+    let starts: Vec<*const c_char> = strings.iter().map(|string| string.as_ptr().cast()).collect();
+    let lengths: Vec<u32> = strings.iter().map(|string| string.len() as u32).collect();
+    cx.alloc(SiftDictEnc {
+        n: strings.len() as u32,
+        p: cx.alloc_slice(&starts)?.as_mut_ptr(),
+        len: cx.alloc_slice(&lengths)?.as_mut_ptr(),
+        row_codes: if row_codes.is_empty() { ptr::null_mut() } else { cx.alloc_slice(row_codes)?.as_mut_ptr() },
+        nrows: row_codes.len() as i32,
+    })
+}
+/// The stored dictionary of a part for the strings of a column, or null. It raises errors.
+///
+/// # Safety
+/// As for [`part_dictionary`].
+pub(crate) unsafe fn load_part_dict(rel: *mut HostRel, part: *const CSiftPart, leaf: c_int) -> *const SiftPartDictC {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR as i32) }.cast()
+}
+/// The dictionary that a stored part has for a column, or null. It stays valid as long as the current context.
+///
+/// # Safety
+/// The part is one of `rel`, and stays open as long.
+pub(crate) unsafe fn part_dictionary(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    leaf: c_int,
+) -> Result<*mut SiftDictEnc, SiftError> {
+    // SAFETY: the caller upholds the same contract.
     unsafe {
-        let enc = host_alloc_array::<SiftDictEnc>(1, true);
-        let p = host_alloc_array::<*const c_char>(unique.len(), true);
-        let len = host_alloc_array::<u32>(unique.len(), true);
-        let codes = host_alloc_array::<u32>(row_codes.len(), true);
-        for ((p, len), s) in opt_slice_mut(p, unique.len()).iter_mut().zip(opt_slice_mut(len, unique.len())).zip(unique)
-        {
-            *p = s.as_ptr().cast();
-            *len = s.len() as u32;
-        }
-        opt_slice_mut(codes, row_codes.len()).copy_from_slice(row_codes);
-        *enc = SiftDictEnc { n: unique.len() as u32, p, len, row_codes: codes, nrows: row_codes.len() as i32 };
-        enc
+        let Some(stored) = guard(|| load_part_dict(rel, part, leaf))?.as_ref() else {
+            return Ok(ptr::null_mut());
+        };
+        Ok(dict_enc(McxtRef::from_raw(ptr::null_mut()), &part_dict_strings(stored), &[])?)
     }
 }
 /// Merges sorted part dictionaries into one whose `row_codes` map the codes of all sources in order.
@@ -55,9 +88,9 @@ pub(crate) unsafe fn merge_part_dicts(
             return Ok(None);
         };
         if order.is_empty() {
-            return Ok(Some(core::ptr::null_mut()));
+            return Ok(Some(ptr::null_mut()));
         }
         let unique: Vec<&[u8]> = order.iter().map(|&(part, code)| strings[part][code]).collect();
-        pg_try_call(|| alloc_dict_enc(&unique, &row_codes)).map(Some)
+        Ok(Some(dict_enc(McxtRef::from_raw(ptr::null_mut()), &unique, &row_codes)?))
     }
 }

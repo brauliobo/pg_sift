@@ -18,7 +18,7 @@ use crate::preagg::pdl::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use std::ffi::CString;
+use sift_pg_base::pg::subxact;
 mod alter;
 mod options;
 pub use crate::preagg::pdl::derived_am::alter::*;
@@ -70,7 +70,7 @@ pub(crate) fn derived_async_build_rs(index: *const sift_abi::HostRel) -> bool {
 pub(crate) fn derived_refresh_mode_rs(index: *const sift_abi::HostRel) -> c_int {
     derived_opts(index).refresh
 }
-pub(crate) fn derived_ops_rs(index: *const sift_abi::HostRel) -> Result<*const CDerivedOps, SiftError> {
+pub(crate) fn derived_ops_rs(index: *const sift_abi::HostRel) -> Result<&'static CDerivedOps, SiftError> {
     let am = rel_am(index);
     let ops = match derived_kind_rs(am) {
         PDL_AM_PROJ => sift_pdl_proj_vtable(),
@@ -83,48 +83,50 @@ pub(crate) fn derived_ops_rs(index: *const sift_abi::HostRel) -> Result<*const C
                 None,
                 Some("Use an implemented derived index access method."),
             )?;
-            return Ok(ptr::null());
+            return Err(SiftError::invariant("unsupported derived index access method"));
         }
     };
-    Ok(ops.cast::<CDerivedOps>())
+    // SAFETY: each derived AM vtable is a static C struct.
+    Ok(unsafe { &*ops.cast::<CDerivedOps>() })
 }
 pub(crate) fn derived_part_id_rs(index: *const sift_abi::HostRel) -> u32 {
     if derived_kind_rs(rel_am(index)) == PDL_AM_SCOPE { 0 } else { PDL_PROJ_PART_ID }
 }
 pub(super) fn call_ops_validate(
-    ops: *const CDerivedOps,
+    ops: &CDerivedOps,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     creating: bool,
 ) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_validate(ops.cast(), index.cast(), base.cast(), u64::from(creating))?;
+    let a = sift_pdl_pg_validate(ptr::from_ref(ops).cast(), index.cast(), base.cast(), u64::from(creating))?;
     Ok(a != 0)
 }
 pub(crate) fn call_ops_prepare(
-    ops: *const CDerivedOps,
+    ops: &CDerivedOps,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     creating: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let a = sift_pdl_pg_prepare(ops.cast(), heap.cast(), index.cast(), base.cast(), u64::from(creating))?;
+    let a =
+        sift_pdl_pg_prepare(ptr::from_ref(ops).cast(), heap.cast(), index.cast(), base.cast(), u64::from(creating))?;
     Ok(a)
 }
 pub(crate) fn call_ops_base_error(
-    ops: *const CDerivedOps,
+    ops: &CDerivedOps,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> Result<*const c_char, SiftError> {
-    let a = sift_pdl_pg_base_error(ops.cast(), heap.cast(), index.cast(), base.cast())?;
+    let a = sift_pdl_pg_base_error(ptr::from_ref(ops).cast(), heap.cast(), index.cast(), base.cast())?;
     Ok(a.cast())
 }
 pub(crate) fn call_ops_covers(
-    ops: *const CDerivedOps,
+    ops: &CDerivedOps,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_covers(ops.cast(), index.cast(), base.cast())?;
+    let a = sift_pdl_pg_covers(ptr::from_ref(ops).cast(), index.cast(), base.cast())?;
     Ok(a != 0)
 }
 pub(super) fn derived_validate_spec(
@@ -135,11 +137,11 @@ pub(super) fn derived_validate_spec(
     async_build: bool,
 ) -> Result<bool, SiftError> {
     let ops = derived_ops_rs(index.cast())?;
-    if !(unsafe { (*ops).validate }).is_null() {
+    if !ops.validate.is_null() {
         return call_ops_validate(ops, index, base, creating);
     }
     let spec = call_ops_prepare(ops, heap, index, base, creating)?;
-    if !spec.is_null() && async_build && unsafe { (*ops).kind } == PDL_AM_PREAGG {
+    if !spec.is_null() && async_build && ops.kind == PDL_AM_PREAGG {
         let preagg = spec.cast::<CPreaggIndexSpec>();
         if !(unsafe { (*preagg).lookup.decl }).is_null() {
             let lookup_ptr = unsafe { &raw const (*preagg).lookup };
@@ -160,43 +162,23 @@ pub(super) fn derived_uses_lookup(index: *const sift_abi::HostRel) -> bool {
     let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
     !opt.is_null() && unsafe { (*opt).list_lookup != 0 }
 }
-#[repr(C)]
-pub(crate) struct BuildingSubCtx {
-    kind: i32,
-    building: bool,
-    index: *mut sift_abi::HostRel,
-}
-pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
-    pg_call(|| {
-        let ctx = unsafe { &mut *arg };
-        let g = sift_pdl_pg_horizon_read_guard(ctx.index.cast())?;
-        let guarded = g != 0;
-        let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
-        sift_pdl_pg_col_meta_read(ctx.index.cast(), (&raw mut meta).cast())?;
-        let mut header = SiftDerivedLinkHeader::default();
-        let hp = &raw mut header;
-        let idx_p = ctx.index;
-        let mp = (&raw const meta).cast();
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_derived_ledger_first(idx_p, mp, hp, ptr::null_mut());
-            })
-        }?;
-        sift_pdl_pg_horizon_read_unguard(ctx.index.cast(), u64::from(guarded))?;
-        ctx.building = header.derived_state == 0 || header.derived_state == PDL_DERIVED_BUILDING;
-        Ok(())
-    });
+fn read_is_building(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+    let guarded = sift_pdl_pg_horizon_read_guard(index)?;
+    let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
+    sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
+    let mut header = SiftDerivedLinkHeader::default();
+    // SAFETY: the caller opened the index, and the page and the header are values of this frame.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_derived_ledger_first(index, (&raw const meta).cast(), &mut header, ptr::null_mut())
+        })
+    }?;
+    sift_pdl_pg_horizon_read_unguard(index, guarded)?;
+    Ok(header.derived_state == 0 || header.derived_state == PDL_DERIVED_BUILDING)
 }
 pub(super) fn derived_is_building(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    let mut ctx = BuildingSubCtx { kind: 3, building: false, index };
-    let e = run_subxact(&mut ctx)?;
-    if !e.is_null() {
-        let msg = format!("derived index \"{}\" could not be inspected while queueing refresh", rel_name(index.cast()));
-        let cm = CString::new(msg).unwrap_or_default();
-        sift_pdl_pg_subxact_warn_free(e, cm.as_ptr().cast())?;
-        return Ok(false);
-    }
-    Ok(ctx.building)
+    let building = subxact_or_warn(index, "could not be inspected while queueing refresh", || read_is_building(index))?;
+    Ok(building.unwrap_or(false))
 }
 pub(crate) fn derived_allows_async_refresh_rs(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     if derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC {
@@ -226,12 +208,14 @@ pub(crate) fn derived_request_delayed_rs(index: *mut sift_abi::HostRel) -> Resul
     Ok(())
 }
 pub(super) fn populate_index(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    base: &CDerivedBase,
     sync: bool,
-    info: *const sift_abi::PgIndexInfo,
+    info: Option<&sift_abi::PgIndexInfo>,
 ) -> Result<(), SiftError> {
+    let (heap, index) = (heap.as_ptr(), index.as_ptr());
+    let info = info.map_or(ptr::null(), ptr::from_ref);
     if sync {
         let conc = sift_pdl_concurrent(info.cast()) != 0;
         sift_pdl_pg_progress_build(
@@ -242,7 +226,7 @@ pub(super) fn populate_index(
     }
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let _ = sift_derived_refresh(heap, index, base.cast(), sync, info, ptr::null_mut());
+            let _ = sift_derived_refresh(heap, index, ptr::from_ref(base).cast(), sync, info, ptr::null_mut());
             crate::host::sift_fsm_meta_pool_drain(&*index);
             crate::host::sift_fsm_mark_clean_init(&*index);
             let _ = crate::host::sift_fsm_tail_shrink(&*index, false);
@@ -253,68 +237,19 @@ pub(super) fn populate_index(
     }
     Ok(())
 }
-#[repr(C)]
-pub(crate) struct VacCheckCtx {
-    kind: i32,
-    needed: bool,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-}
-pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
-    unsafe {
-        pg_call(|| {
-            let ctx = &mut *arg;
-            ctx.needed = sift_pg_base::pg::pg_try_call(|| sift_derived_needs_refresh(ctx.heap, ctx.index))?;
-            Ok(())
-        });
-    }
-}
-#[repr(C)]
-pub(crate) struct VacStepCtx {
-    kind: i32,
-    indexoid: u32,
-}
-pub(crate) fn subxact_vac_step(arg: *mut VacStepCtx) {
-    unsafe {
-        pg_call(|| {
-            let oid = (*arg).indexoid;
-            sift_pg_base::pg::pg_try_call(|| {
-                let _ = sift_derived_step(oid);
-            })?;
-            Ok(())
-        });
-    }
-}
-#[repr(C)]
-pub(crate) struct MetaRowsCtx {
-    kind: i32,
-    index: *mut sift_abi::HostRel,
-    total_rows: u64,
-}
-pub(crate) fn subxact_meta_rows(arg: *mut MetaRowsCtx) {
-    unsafe {
-        pg_call(|| {
-            let ctx = &mut *arg;
-            let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_pdl_pg_col_meta_read(ctx.index.cast(), (&raw mut meta).cast())?;
-            ctx.total_rows = meta.total_rows;
-            Ok(())
-        });
-    }
-}
-pub(super) fn run_subxact_warn(
-    ctx: *mut c_void,
+/// What `body` read or did in a subtransaction, or `None` after a warning that `index` was left as it is.
+pub(super) fn subxact_or_warn<T>(
     index: *const sift_abi::HostRel,
     what: &str,
-) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_run_in_subxact(ctx, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut(), 0, 0)?;
-    if !a.is_null() {
-        let msg = format!("derived index \"{}\" {what}", rel_name(index.cast()));
-        let cm = CString::new(msg).unwrap_or_default();
-        sift_pdl_pg_subxact_warn_free(a, cm.as_ptr().cast())?;
-        return Ok(true);
+    body: impl FnOnce() -> Result<T, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    match subxact(body)? {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => {
+            warn_failed(&error, &format!("derived index \"{}\" {what}", rel_name(index)))?;
+            Ok(None)
+        }
     }
-    Ok(false)
 }
 pub(super) fn visit_derived_deps(
     base: *mut c_void,
@@ -451,7 +386,8 @@ pub(super) fn request_derived_index(
 /* ---- C-ABI Exports & Trampolines ---- */
 pub unsafe extern "C" fn sift_rs_pdl_validate_base(value: *const c_char) {
     pg_call(|| {
-        let _ = derived_base_names_rs(value)?;
+        let name = (!value.is_null()).then(|| unsafe { CStr::from_ptr(value) });
+        let _ = derived_base_names_rs(name)?;
         Ok(())
     });
 }

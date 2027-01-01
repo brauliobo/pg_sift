@@ -1,9 +1,9 @@
 use super::parallel::{BuildLeader, ParCommonHead};
 use super::span::{participant_begin, participant_end};
 use super::{CLAIM_BYTES, SIFT_BUDGET_MAINT_MEM};
-use crate::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec, derived_build_guard_cx};
+use crate::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec};
 use crate::preagg::common::f2c_phase_visit;
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
+use crate::preagg::derived::abi::{BuildMem, SiftDerivedBuild};
 use crate::preagg::derived_plan_api::sched_exec::{
     CClaimWindow, CSchedule, sift_rs_derived_sched_dispatch, sift_rs_derived_sched_visit_parts,
     sift_rs_derived_sched_window_bytes,
@@ -13,12 +13,7 @@ use crate::preagg::pdl::*;
 use core::mem::size_of;
 use sift_f2_derived::schedule_exec::{PlanScheduleRunArgs, ScheduleRunPlan, plan_schedule_run};
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    #[link_name = "sift_spool_temp_bytes"]
-    fn pdl_spool_temp_bytes(sp: *const c_void) -> u64;
-    #[link_name = "sift_spool_spilled"]
-    fn pdl_spool_spilled(sp: *const c_void) -> bool;
-}
+use sift_pg_core::sys::runtime::spool::RecordSpool;
 /// Runs the planned schedule and leaves its summaries in the ledger of the build.
 unsafe fn run_schedule(
     s: *mut CSchedule,
@@ -40,8 +35,8 @@ unsafe fn run_schedule(
         let mut leader = BuildLeader::new(index, (&raw mut (*s).leader.phase).cast());
         let run = dispatch(s, walk, base, info, plan, &mut leader);
         if let Err(error) = run {
-            let entered = sift_pg_base::pg::PgMcxtGuard::switch(derived_build_guard_cx((*s).build));
-            (*(*s).build).mem = ptr::null_mut();
+            let entered = sift_pg_base::pg::PgMcxtGuard::switch((*(*s).build).guard.context());
+            (*(*s).build).mem = BuildMem::default();
             drop(leader);
             if !(*s).leader.cx.is_null() {
                 let _ = participant_end(&mut (*s).leader);
@@ -127,19 +122,14 @@ unsafe fn dispatch(
 unsafe fn report_schedule(s: &CSchedule, workers: c_int, dsm: usize) {
     // SAFETY: the build and its output are live until the caller closes the schedule.
     unsafe {
-        let out = (*s.build).ledger.output.cast::<crate::f2::preagg::derived_ledger_api::CDerivedOutput>();
-        if !out.is_null() {
-            let out = &*out;
-            let spill = if !out.sort.is_null() {
-                crate::host::sift_bsort_spilled_bytes(out.sort.cast())
-            } else {
-                pdl_spool_temp_bytes(out.records)
-            };
+        let out = (*s.build).ledger.output;
+        if out.open {
+            let spill = match out.sort {
+                Some(sort) => crate::host::sift_bsort_spilled_bytes(sort.raw().as_ptr().cast()),
+                None => out.records.map_or(0, RecordSpool::temp_bytes),
+            } + out.pending.map_or(0, RecordSpool::temp_bytes);
             if spill > 0 {
                 crate::host::sift_f2_build_add_derived_temp(spill);
-            }
-            if pdl_spool_spilled(out.pending) {
-                crate::host::sift_f2_build_add_derived_temp(pdl_spool_temp_bytes(out.pending));
             }
             use crate::f2::scope::store::pg_leaf::debug1_str;
             let build = &*s.build;
@@ -156,10 +146,13 @@ unsafe fn report_schedule(s: &CSchedule, workers: c_int, dsm: usize) {
                 s.claimed,
                 build.granules_read,
                 build.ledger.n,
-                i32::from(!out.sort.is_null())
+                i32::from(out.sort.is_some())
             ));
             crate::host::sift_f2_build_set_derived_workers(s.participants - 1);
-            crate::host::sift_f2_build_set_derived_parts(s.vst.nparts, out.written);
+            crate::host::sift_f2_build_set_derived_parts(
+                s.vst.nparts,
+                out.pending.map_or(0, RecordSpool::count) as c_int,
+            );
         }
     }
 }
@@ -169,7 +162,7 @@ pub(crate) unsafe fn sift_derived_schedule(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     info: *const sift_abi::PgIndexInfo,
-    build: *mut SiftDerivedBuildPrefix,
+    build: *mut SiftDerivedBuild<'_>,
 ) -> bool {
     unsafe {
         pg_call_val(|| {
@@ -192,7 +185,7 @@ pub(crate) unsafe fn sift_derived_schedule(
             schedule.leader.index = index;
             schedule.leader.base = base;
             schedule.leader.spec = spec;
-            schedule.build = build;
+            schedule.build = build.cast();
             schedule.progress = !info.is_null();
             schedule.vst.limit = if !info.is_null() { u64::MAX } else { (*build).budget };
             let mut read_buf = [0u64; 3]; // sizeof(SiftStructRead) == 24, 8-byte aligned
@@ -228,7 +221,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     planned,
                     more,
                     locked: meta_ok != 0,
-                    in_parallel: sift_pdl_parallel_mode() != 0,
+                    in_parallel: sift_pg_sys::pg::IsInParallelMode(),
                     unordered: schedule.vst.unordered,
                     has_whole: !schedule.whole.is_null(),
                 });

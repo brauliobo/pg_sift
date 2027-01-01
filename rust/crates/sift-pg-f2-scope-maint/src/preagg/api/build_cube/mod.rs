@@ -1,375 +1,742 @@
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
-use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
-#[inline]
-unsafe fn sift_derived_list_stamps_current(
-    verdict: *mut c_void,
-    dlp: *const SiftDerivedListPart,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    unsafe { crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current(verdict.cast(), dlp, snap) }
-}
-use super::super::derived_ledger_api::{record_granule_span, sift_derived_granule_record, sift_derived_record};
+//! Makes the summaries of granules of a base part: carries those that still hold and reads the rest again.
+use self::carry::{Carried, Prior, PriorCubes, scattered_payloads};
+use super::super::dict::dict_enc_string;
 use super::super::distinct::SiftDictEnc;
+use super::super::images::Images;
+use super::super::part::derived_list_link_flags;
+use super::super::payload::{PayloadSection, PayloadShape, open_payload};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
-use super::abi::{
-    CDerivedBase, CDv, CPart, CPreaggIndexSpec, CPreaggPartInput, DerivedRepackSet, apply_lookup_cert,
-    part_repack_payloads, preagg_batch_target, record_payload_base_granule, record_payload_range, record_payload_slot,
-    record_range_contains, record_range_end, record_range_slot, record_same_payload, repack_contains,
-};
-use super::build_idx::{emit_carried_slice, range_clean_in_plan, write_cube};
-use super::build_read::{
-    sift_preagg_add_granule, sift_preagg_dv_diff_excluded, sift_preagg_index_dictionary, sift_preagg_part_dicts,
-    sift_preagg_physical_columns,
-};
-use super::cd_stamp::{
-    cd_equal, sift_preagg_cd_begin, sift_preagg_cd_granule_digest, sift_preagg_cd_load_part, sift_preagg_cd_part_dv,
-    sift_preagg_cd_read, sift_preagg_cd_slot, sift_preagg_dicts_match, sift_preagg_image_deletes_preserved,
-    sift_preagg_rollup_partials,
-};
+use super::super::stream::CubeStream;
+use super::CPreaggSectionOpener;
+use super::abi::{CDerivedBase, CPart, CPreaggIndexSpec, CPreaggPartInput, CSiftColRemap, preagg_batch_target};
+use super::am::sift_preagg_packed_dv;
+use super::build_idx::{CubeSections, CubeSource};
+use super::build_read::{ReadColumns, sift_preagg_add_granule, sift_preagg_part_dicts};
+use super::cd_stamp::{part_deletes, sift_preagg_cd_begin, sift_preagg_rollup_partials};
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
 use super::engine_v2::{
-    sift_preagg_part_open, sift_preagg_part_open_section, sift_preagg_v2_copy_granule, sift_preagg_v2_finish_ng,
-    sift_preagg_v2_grow, sift_preagg_v2_remap_images,
+    bms_is_member, sift_preagg_v2_begin, sift_preagg_v2_finish_ng, sift_preagg_v2_grow, sift_preagg_v2_remap_images,
 };
-use super::stream_img::{
-    sift_preagg_images_begin, sift_preagg_images_finish, sift_preagg_remap_prior_image_key, sift_preagg_stream_begin,
-    sift_preagg_stream_cube_elems, sift_preagg_stream_finish, sift_preagg_stream_member_rows, sift_preagg_v2_begin,
-};
-use super::{CPreaggPriorImageRemap, CPreaggSectionOpener};
-use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_PAG_BUDGET_SLACK};
-use crate::f2::preagg::api::am::sift_part_open_desc;
-use crate::f2::preagg::api::build_cd::{sift_dv_read, sift_part_granule_dir};
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, sift_col_delta_part_map_free};
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LOOKUP_REFS,
-    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PART_PARTIALS,
+    SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, sift_col_delta_part_map_free, sift_dv_read,
+    sift_part_granule_dir, sift_part_open_desc,
 };
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::part::derived_list_link_flags as sift_derived_list_link_flags;
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-use crate::host::sift_maint_step_lock_waiter;
-pub(crate) use crate::host::sift_part_view_section;
+use crate::f2::preagg::pdl::derived_par::RangeStage;
+use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
+use crate::f2::preagg::pdl::preagg::{load_column_deltas, sift_host_preagg_check_interrupts};
 use crate::host::{
-    sift_col_delta_gran_map, sift_derived_list_abort, sift_derived_list_begin_on_view,
-    sift_derived_list_build_granule_current, sift_derived_list_copy_granule_remap, sift_derived_list_finish,
-    sift_derived_list_remap_granule, sift_derived_list_set_deps_out, sift_derived_list_used, sift_dv_granule,
-    sift_dv_granule_equal,
+    sift_derived_list_abort, sift_derived_list_begin_on_view, sift_derived_list_build_granule_current,
+    sift_derived_list_copy_granule_remap, sift_derived_list_finish, sift_derived_list_remap_granule,
+    sift_derived_list_set_deps_out, sift_derived_list_used, sift_maint_step_lock_waiter, sift_preagg_v2_copy_granule,
+    sift_preagg_v2_cube_elems, sift_preagg_v2_member_rows, sift_preagg_v2_stage_granules,
 };
-use crate::host::{
-    sift_deps_writer_close, sift_derived_list_matches_plan, sift_part_section, sift_preagg_v2_cube_elems,
-    sift_preagg_v2_member_rows, sift_preagg_v2_stage_granules,
-};
-use crate::preagg::api::am::sift_preagg_packed_dv;
-use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::budget::{
-    sift_derived_budget_hit, sift_derived_budget_yield, sift_derived_progress_copied, sift_derived_progress_rows,
-};
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
-use crate::preagg::lookup::read_api::sift_derived_list_open;
-use crate::shared::{CDerivedListBuildView, CPreaggBudget, CPreaggPart, CSecInput, SiftPartDesc};
-use core::ffi::{c_char, c_void};
+use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
+use crate::shared::{CPreaggBudget, CPreaggBuild, CSecInput, LookupView, MapKey, SiftDerivedListBuild, SiftPartDesc};
+use core::cell::Cell;
+use core::ffi::c_int;
+use core::ops::Range;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
+use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_preagg::cd_stamp::CdDigest;
-use sift_pg_base::pg::externs::sift_format_write_ceiling;
-#[derive(Copy, Clone)]
-pub(crate) struct PackedPreaggSource {
-    preagg: *const CPreaggPart,
-    lookup: *const SiftDerivedListPart,
-    section: *const c_char,
-    prior_dicts: *mut *const SiftDictEnc,
-    dv: *const CDv,
-    cd: *const c_void,
-    part_ngranules: u32,
-    batch_dv: bool,
-    can_carry: bool,
-    lookup_current: bool,
-    lookup_stale: *const u8,
+use sift_f2_preagg::merge_plan::Repack;
+use sift_f2_preagg::ops_abi_types::PreaggRange;
+use sift_f2_wire::tags::SiftSectionTag;
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::ast::bms_iter;
+use sift_pg_base::pg::mcxt::PgMemCtx;
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_col::host::types::CSiftPart;
+
+mod carry;
+
+type OpenPart<'c> = (*const CSiftPart, &'c [CSiftGranuleDesc], *const CSiftColRemap);
+
+/// The granules of a base part whose summaries a refresh asks for.
+#[derive(Clone, Copy)]
+pub(crate) struct CubeJob<'a> {
+    pub heap: *mut HostRel,
+    pub index: &'a HostRel,
+    pub base: &'a CDerivedBase,
+    pub spec: &'a CPreaggIndexSpec,
+    pub part: &'a SiftPartDesc,
+    pub part_id: u32,
+    /// What each record says about the part.
+    pub record: SiftDerivedRecord,
+    pub first: u32,
+    pub end: u32,
+    /// Where a participant leaves its summary, instead of writing it.
+    pub stage: Option<&'a RangeStage<'a>>,
 }
-sift_pg_base::from_zeros!(PackedPreaggSource);
-impl PackedPreaggSource {
-    const fn zero() -> Self {
-        Self {
-            preagg: ptr::null(),
-            lookup: ptr::null(),
-            section: ptr::null(),
-            prior_dicts: ptr::null_mut(),
-            dv: ptr::null(),
-            cd: ptr::null(),
-            part_ngranules: 0,
-            batch_dv: false,
-            can_carry: false,
-            lookup_current: false,
-            lookup_stale: ptr::null(),
+
+impl<'a> CubeJob<'a> {
+    /// All granules of `source`.
+    pub(crate) fn new(
+        heap: *mut HostRel,
+        index: &'a HostRel,
+        base: &'a CDerivedBase,
+        spec: &'a CPreaggIndexSpec,
+        source: &'a SiftDerivedSourcePart,
+    ) -> Self {
+        let part = &source.part;
+        let mut record = SiftDerivedRecord::default();
+        record.link.src_gen = part.part_gen;
+        if part.dv_blk != INVALID_BLOCK_NUMBER {
+            record.link.src_dv_gen = part.dv_gen;
+            if part.flags & SIFT_PART_FLAG_DV_SETTLED as u16 == 0 {
+                record.link.flags = SIFT_DERIVED_UNSETTLED_DV;
+            } else {
+                record.link.src_ndead = part.ndead as u32;
+            }
         }
+        let (part_id, end) = (source.part_id, part.ngranules);
+        Self { heap, index, base, spec, part, part_id, record, first: 0, end, stage: None }
+    }
+
+    pub(crate) const fn only(self, granules: Range<u32>) -> Self {
+        Self { first: granules.start, end: granules.end, ..self }
+    }
+
+    pub(crate) const fn staged(self, stage: &'a RangeStage<'a>) -> Self {
+        Self { stage: Some(stage), ..self }
+    }
+
+    /// Opens the base part, with its granules and the map to where it stores its columns, if they were moved.
+    ///
+    /// # Safety
+    /// The base is open, and `cx` is current.
+    pub(super) unsafe fn open_part<'c>(self, cx: McxtRef<'c>) -> Result<OpenPart<'c>, SiftError> {
+        let CubeJob { base, part, part_id, .. } = self;
+        // SAFETY: the caller upholds the same contract, and the part is one of the base.
+        Ok(guard(|| unsafe {
+            let part = sift_part_open_desc(base.rel, part, part_id).cast_const();
+            let ngranules = (*part.cast::<CPart>()).hdr().ngranules as usize;
+            let remap = (*(*base.store).host).build_col_remap.map_or(ptr::null(), |remap| {
+                remap(base.store.cast_const().cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast())
+            });
+            (part, opt_slice(sift_part_granule_dir(base.rel, part), ngranules), remap.cast())
+        })?)
+    }
+
+    pub(super) const fn has_settled_deletes(self) -> bool {
+        self.part.flags & SIFT_PART_FLAG_DV_SETTLED as u16 != 0 && self.part.dv_blk != INVALID_BLOCK_NUMBER
+    }
+
+    /// Reads the deletes of the base part, or returns `None` if it has none that are settled.
+    ///
+    /// # Safety
+    /// The base is open, and `granules` are those of the part.
+    pub(super) unsafe fn settled_deletes<'c>(
+        self,
+        granules: &[CSiftGranuleDesc],
+    ) -> Result<Option<sift_pg_f2_storage::storage::abi::Deletes<'c>>, SiftError> {
+        if !self.has_settled_deletes() {
+            return Ok(None);
+        }
+        let rows: Vec<u16> = granules.iter().map(|granule| granule.nrows).collect();
+        let (base, rows) = (self.base.rel, rows.as_ptr());
+        // SAFETY: the caller upholds the same contract. `rows` has an entry for each granule.
+        let raw = guard(|| unsafe { sift_dv_read(base, self.part, self.part_id, rows).cast_const() })?;
+        // SAFETY: `sift_dv_read` allocates in the current context.
+        Ok(unsafe { sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw) })
     }
 }
-pub(crate) struct PriorSourceCache {
-    cx: *mut sift_abi::HostMemCtx,
-    rec: SiftDerivedRecord,
-    src: PackedPreaggSource,
-    valid: bool,
+
+/// How the summaries of an index are cut into payloads.
+#[derive(Clone, Copy)]
+struct Layout {
+    by_granule: bool,
+    has_lookup: bool,
+    /// A payload has the partial aggregates of each granule and a summary of them.
+    partials: bool,
+    /// Many granules go into one payload, up to a number of bytes.
+    batch: bool,
 }
-macro_rules! open_packed_dv {
-    ($index:expr, $rec:expr, $part:expr, $dir:expr, $base_g:expr) => {{
-        let hdr = (*$part).hdr();
-        sift_preagg_packed_dv($index, $rec, ($part).cast(), hdr.ngranules, hdr.nrows, ($dir).add($base_g as usize))
-            .cast()
-    }};
+
+/// Granules whose summaries go into one payload.
+struct CubeBatch<'a> {
+    start: u32,
+    next: u32,
+    images: Option<Images<'a>>,
+    lookup: *mut SiftDerivedListBuild,
+    stream: Option<CubeStream<'a>>,
+    cubes: *mut CPreaggBuild,
+    digests: Option<&'a mut [CdDigest]>,
+    flags: u32,
+    rows: u64,
+    decoded_rows: u64,
+    copied_rows: u64,
+    complete: bool,
 }
-unsafe fn open_packed_source(
-    index: *mut sift_abi::HostRel,
-    old: *const SiftDerivedRecord,
-    spec: *const CPreaggIndexSpec,
-    build: &mut SiftDerivedBuildPrefix,
-    local: *const c_void,
-    dicts: *const *const SiftDictEnc,
-    remap_local: bool,
-    dir: *const CSiftGranuleDesc,
-    prior_dv: *const CDv,
-) -> PackedPreaggSource {
+
+struct CubeBuilder<'a> {
+    job: CubeJob<'a>,
+    source: CubeSource<'a>,
+    layout: Layout,
+    columns: ReadColumns,
+    dicts: &'a [Cell<*const SiftDictEnc>],
+    opener: &'a CPreaggSectionOpener,
+    granule_rows: u32,
+    previous: Option<&'a SiftDerivedLedger>,
+    /// The first stored record of the part, if its payloads can be used again.
+    old: Option<SiftDerivedRecord>,
+    /// The deletes of a stored summary that does not keep its own.
+    old_deletes: Option<sift_pg_f2_storage::storage::abi::Deletes<'a>>,
+    prior: Prior<'a>,
+    prior_cx: PgMemCtx<'a>,
+    granule_cx: PgMemCtx<'a>,
+    /// Which stored payloads are too scattered to be linked once more.
+    repack: Option<Repack>,
+    /// Every payload is written before the next batch starts.
+    slices_partials: bool,
+}
+
+/// Makes the summaries of the granules of `job`, and appends their records to the ledger of `build`.
+///
+/// # Safety
+/// The relations of the job are open, and `build` is a refresh of its index.
+pub(crate) unsafe fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+    // SAFETY: the current context outlives this call.
+    let outer = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+    // SAFETY: the caller upholds the same contract.
+    let (input, granules) = unsafe { open_input(job, outer, build) }?;
+    // SAFETY: as above, and the input was just opened.
     unsafe {
-        let spec_ref = &*spec;
-        let mut source = PackedPreaggSource::zero();
-        if old.is_null() || (*old).link.derived_gen == 0 || ((*old).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
-            return source;
-        }
-        #[cfg(feature = "testing")]
-        {
-            sift_preagg_refresh_stats.prior_payload_opens += 1;
-        }
-        let part = sift_part_open_desc(index, &(*old).part, SIFT_DERIVED_PART_ID).cast::<CPart>();
-        if !sift_preagg_dicts_match(index, old, part.cast(), spec, local.cast(), dicts) {
-            return source;
-        }
-        if remap_local && !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 {
-            let ncols = spec_ref.plan.ncols as usize;
-            let pd = host_alloc_array::<*const SiftDictEnc>(ncols, true);
-            source.prior_dicts = pd;
-            for c in sift_pg_base::pg::ast::bms_iter(local.cast()) {
-                let d = sift_preagg_index_dictionary(index, part.cast(), c);
-                *pd.add(c as usize) = d;
-                if d.is_null() {
-                    return PackedPreaggSource::zero();
+        CubeBuilder::open(*job, input, granules, outer, build)?.run(outer, build)?;
+        guard(|| {
+            if !input.cd_map.is_null() {
+                sift_col_delta_part_map_free(input.cd_map.cast());
+            }
+            sift_derived_predicate_end(input.predicate.cast_mut().cast());
+        })?;
+    }
+    Ok(())
+}
+
+/// Opens the base part of a job in the current context, with its deletes and changed columns.
+unsafe fn open_input<'a>(
+    job: &CubeJob<'a>,
+    outer: McxtRef<'a>,
+    build: &SiftDerivedBuild<'_>,
+) -> Result<(&'a mut CPreaggPartInput, &'a [CSiftGranuleDesc]), SiftError> {
+    let CubeJob { heap, base, spec, part: desc, part_id, .. } = *job;
+    // SAFETY: the caller has the relations open, and a plan of a refresh is a snapshot of the base.
+    let ((part, granules, remap), predicate, dv, cd_map) = unsafe {
+        let opened = job.open_part(outer)?;
+        let predicate = guard(|| sift_derived_predicate_begin(heap, spec.predicate))?;
+        let snapshot = build.plan;
+        let (dv, count) = (job.settled_deletes(opened.1)?, opened.1.len() as u32);
+        let cd_map = load_column_deltas(&*base.rel, snapshot, part_id, desc.part_gen, count, spec.att_bloom)?;
+        (opened, predicate, dv, cd_map)
+    };
+    let predicate = ptr::from_mut(outer.alloc(predicate)?);
+    let part = part.cast();
+    let dv = dv.map_or(ptr::null(), sift_pg_f2_storage::storage::abi::Deletes::as_ptr);
+    let input = CPreaggPartInput { base, part, remap, predicate, dv, cd_map, local_dicts: ptr::null_mut() };
+    Ok((outer.alloc(input)?, granules))
+}
+
+impl<'a> CubeBuilder<'a> {
+    unsafe fn open(
+        job: CubeJob<'a>,
+        input: &'a mut CPreaggPartInput,
+        granules: &'a [CSiftGranuleDesc],
+        outer: McxtRef<'a>,
+        build: &SiftDerivedBuild<'a>,
+    ) -> Result<Self, SiftError> {
+        let CubeJob { heap, index, base, spec, part, .. } = job;
+        // SAFETY: the caller has all of them open.
+        let (previous, hdr) = unsafe { (build.previous, (*input.part).hdr()) };
+        let mut old =
+            previous.map(|ledger| ledger.find(part.part_gen)).transpose()?.flatten().map(|(_, record)| record);
+        let (by_granule, has_lookup) = (spec.granularity == SIFT_PREAGG_GRANULE as i32, !spec.lookup.decl.is_null());
+        let granule_links = build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+        let has_partials = |old: &SiftDerivedRecord| old.link.flags & SIFT_DERIVED_PART_PARTIALS != 0;
+        let span = if job.stage.is_some() { part.ngranules } else { job.end - job.first };
+        let partials = !by_granule
+            && (has_lookup
+                || (span > 1
+                    && (spec.stream_caps.summary_flags & 2 != 0
+                        || sift_preagg_plan_keeps_fact_lists(&spec.plan)
+                        || !input.cd_map.is_null()
+                        || (spec.granularity == SIFT_PREAGG_PART as i32 && base.rel == heap)
+                        || old.as_ref().is_some_and(has_partials))));
+        old = old.filter(|old| {
+            by_granule
+                || (partials
+                    && (has_partials(old)
+                        || (has_lookup && old.part.ngranules == hdr.ngranules)
+                        || (granule_links && old.link.flags & SIFT_DERIVED_BATCH_DV != 0)))
+        });
+        let mut old_deletes = None;
+        let keeps_deletes = SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV;
+        if let Some(record) = old.filter(|old| old.link.derived_gen != 0 && old.link.flags & keeps_deletes == 0) {
+            // SAFETY: the record is one of the index.
+            unsafe {
+                if by_granule {
+                    let (stored, granules) = (open_payload(index, &record.part)?, granules.as_ptr());
+                    let raw = guard(|| {
+                        sift_preagg_packed_dv(index.as_ptr(), &record, stored, hdr.ngranules, hdr.nrows, granules)
+                    })?
+                    .cast_const()
+                    .cast();
+                    old_deletes = sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw);
+                } else {
+                    old_deletes = part_deletes(index.as_ptr(), &record, granules)?;
+                    old = old.filter(|_| record.link.src_dv_gen == 0 || old_deletes.is_some());
                 }
             }
         }
-        source.part_ngranules = (*part).hdr().ngranules;
-        source.batch_dv = ((*old).link.flags & SIFT_DERIVED_BATCH_DV) != 0;
-        source.can_carry = source.batch_dv
-            || sift_part_section(part.cast(), sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16).is_null();
-        source.dv = if source.batch_dv {
-            let base_g = record_payload_base_granule(&*old);
-            open_packed_dv!(index, old, part, dir, base_g)
-        } else {
-            prior_dv
+        // SAFETY: as above.
+        let dicts = &*Cell::from_mut(outer.alloc_zeroed_slice(spec.plan.ncols as usize)?).as_slice_of_cells();
+        // SAFETY: as above.
+        let columns = unsafe {
+            input.local_dicts = sift_preagg_part_dicts(base.rel, input.part.cast(), input.remap, spec, dicts)?;
+            guard(|| ReadColumns::new(input, spec))?
         };
-        if !spec_ref.lookup.decl.is_null() {
-            let dlp = sift_derived_list_open(index, part.cast());
-            if dlp.is_null()
-                || !sift_derived_list_matches_plan(
-                    dlp.cast(),
-                    &spec_ref.plan as *const super::super::plan::SiftPreaggPlan,
-                    spec_ref.plan.ncols,
+        let slices_partials = partials
+            && !has_lookup
+            && job.stage.is_none()
+            && granule_links
+            && previous.is_some_and(|ledger| ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS);
+        let whole = job.first == 0 && job.end == part.ngranules;
+        let repack = match previous.filter(|_| whole && old.is_some() && (by_granule || slices_partials)) {
+            Some(ledger) => scattered_payloads(ledger, part.part_gen)?,
+            None => None,
+        };
+        let opener = CPreaggSectionOpener {
+            index: index.as_ptr(),
+            ncols: spec.plan.ncols,
+            level: part.level,
+            _pad0: [0; 3],
+            granule_rows: hdr.granule_rows,
+            _pad1: 0,
+        };
+        Ok(Self {
+            source: CubeSource { index, spec, part, granules, input, dicts: dicts.as_ptr().cast() },
+            layout: Layout { by_granule, has_lookup, partials, batch: by_granule || has_lookup },
+            columns,
+            dicts,
+            opener: outer.alloc(opener)?,
+            granule_rows: hdr.granule_rows,
+            previous,
+            old,
+            old_deletes,
+            prior: Prior::default(),
+            prior_cx: PgMemCtx::growing(outer, c"sift preagg previous payload")?,
+            granule_cx: PgMemCtx::growing(outer, c"sift preagg base granule")?,
+            repack: repack.map(|repack| if slices_partials { Repack::All } else { repack }),
+            slices_partials,
+            job,
+        })
+    }
+
+    unsafe fn run(mut self, outer: McxtRef<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+        let mut batch_cx = PgMemCtx::growing(outer, c"sift preagg payload")?;
+        let mut next = Some(self.job.first);
+        while let Some(start) = next.filter(|&start| start < self.job.end) {
+            // SAFETY: the guard takes the errors that PostgreSQL raises, before they leave the context.
+            next = batch_cx.mcxt().switch(|| guard(|| unsafe { self.advance(start, build) }))??;
+            batch_cx.reset()?;
+        }
+        Ok(())
+    }
+
+    /// Makes the records of some granules from `start` on, and returns the granule that comes next, if any does.
+    ///
+    /// # Safety
+    /// Here and below: a guard catches the errors that PostgreSQL raises.
+    unsafe fn advance(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Option<u32>, SiftError> {
+        // SAFETY: the caller upholds the same contract.
+        unsafe {
+            match self.carry(start, build)? {
+                Carried::Until(next) => Ok(Some(next)),
+                Carried::Not(stop) => self.rebuild(start, stop, build),
+            }
+        }
+    }
+
+    /// Reads granules from `start` on again, at most up to `stop`, and writes the payload that they make.
+    unsafe fn rebuild(
+        &mut self,
+        start: u32,
+        mut stop: u32,
+        build: &mut SiftDerivedBuild<'_>,
+    ) -> Result<Option<u32>, SiftError> {
+        // SAFETY: the caller upholds the same contract. The context of the batch is current, and outlives it.
+        unsafe {
+            let mut images = None;
+            if !self.source.input.local_dicts.is_null() {
+                match self.reuse_images(start, stop)? {
+                    Some(covered) => stop = covered,
+                    None => {
+                        let cx = McxtRef::from_raw(ptr::null_mut());
+                        images = Some(Images::begin(cx, self.local_leaves(), self.dicts)?);
+                    }
+                }
+            }
+            let mut batch = self.begin(start, stop, images, build)?;
+            if !self.fill(&mut batch, stop, build)? {
+                if !batch.lookup.is_null() {
+                    sift_derived_list_abort(batch.lookup.as_mut());
+                }
+                return Ok(None);
+            }
+            let Some(mut made) = self.finish(&mut batch)? else {
+                self.layout.partials = false;
+                return Ok(Some(start));
+            };
+            self.keep(&batch, &mut made, build)?;
+            if let Some(partials) = made.partials {
+                partials.close()?;
+            }
+            build.report_rows(batch.decoded_rows);
+            build.count_copied_rows(batch.copied_rows);
+            let one = !self.layout.batch && !self.slices_partials;
+            let yields = self.job.stage.is_none() && batch.next < self.job.end && build.budget_yield(batch.next);
+            Ok((!one && !yields).then_some(batch.next))
+        }
+    }
+
+    unsafe fn begin(
+        &self,
+        start: u32,
+        stop: u32,
+        images: Option<Images<'a>>,
+        build: &SiftDerivedBuild<'_>,
+    ) -> Result<CubeBatch<'a>, SiftError> {
+        let (spec, layout, count) = (self.job.spec, self.layout, stop - start);
+        // SAFETY: the context of the batch is current, and outlives it.
+        let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+        let cap = match layout {
+            Layout { has_lookup: true, .. } => build.budget,
+            Layout { batch: true, .. } => 0,
+            _ => build.budget / 2,
+        };
+        let mut batch = CubeBatch {
+            start,
+            next: start,
+            images,
+            lookup: ptr::null_mut(),
+            stream: None,
+            cubes: ptr::null_mut(),
+            digests: sift_preagg_cd_begin(self.source.input.cd_map, count)?,
+            flags: 0,
+            rows: 0,
+            decoded_rows: 0,
+            copied_rows: 0,
+            complete: true,
+        };
+        // SAFETY: the caller upholds the same contract. The budget stays in place while the builders use it.
+        unsafe {
+            if layout.has_lookup {
+                let (source, view) = (ptr::from_ref(&spec.lookup).cast(), LookupView::raw(build.lookup_view));
+                let by_granule = layout.by_granule || layout.partials;
+                batch.lookup =
+                    sift_derived_list_begin_on_view(source, &spec.plan, count, view, by_granule, by_granule, cap);
+                if batch.lookup.is_null() {
+                    batch.next = self.job.end;
+                }
+            } else if !layout.by_granule && !layout.partials {
+                let opener = batch.images.is_none().then_some(self.opener);
+                batch.stream = Some(CubeStream::begin(cx, &spec.plan, cap, opener)?);
+            } else {
+                let room = if layout.batch { count.min(16) } else { count };
+                batch.cubes = sift_preagg_v2_begin(&spec.plan, room, cx.alloc(CPreaggBudget::capped(cap))?);
+                if layout.batch && !batch.cubes.is_null() {
+                    sift_preagg_v2_stage_granules(batch.cubes);
+                }
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Adds granules until `stop` or until the batch is full. Returns `false` if another backend waits for a lock.
+    unsafe fn fill(
+        &mut self,
+        batch: &mut CubeBatch<'_>,
+        stop: u32,
+        build: &mut SiftDerivedBuild<'_>,
+    ) -> Result<bool, SiftError> {
+        let target = preagg_batch_target(build.budget);
+        // SAFETY: the caller upholds the same contract.
+        unsafe {
+            while batch.next < stop {
+                let granule = batch.next;
+                sift_host_preagg_check_interrupts();
+                if sift_maint_step_lock_waiter() {
+                    return Ok(false);
+                }
+                if self.layout.batch && !batch.cubes.is_null() {
+                    sift_preagg_v2_grow(batch.cubes, granule - batch.start + 1);
+                }
+                if self.old.is_some() && (self.layout.by_granule || self.layout.partials) {
+                    let record = if self.links_granules() { self.stored_record(granule)? } else { self.old };
+                    self.open_prior(record, batch.images.is_some(), build)?;
+                }
+                let digest = self.digest(granule);
+                if let Some(digests) = &mut batch.digests {
+                    digests[(granule - batch.start) as usize] = digest;
+                }
+                self.granule_cx.mcxt().switch(|| {
+                    if self.copy_stored(batch, digest, build)? { Ok(()) } else { self.scan(batch, build) }
+                })?;
+                batch.rows += u64::from(self.source.granules[granule as usize].nrows);
+                batch.next += 1;
+                self.granule_cx.reset()?;
+                let used = match batch.lookup.as_ref() {
+                    Some(list) => sift_derived_list_used(list),
+                    None => batch.cubes.as_ref().map_or(0, |cubes| (*cubes.budget).used_bytes()),
+                };
+                let full = used >= target || (self.job.stage.is_none() && build.budget_hit());
+                if (!batch.complete && batch.stream.is_some()) || (self.layout.batch && full) {
+                    break;
+                }
+            }
+            Ok(!sift_maint_step_lock_waiter())
+        }
+    }
+
+    /// Copies the stored summary of the next granule, if it still holds.
+    unsafe fn copy_stored(
+        &self,
+        batch: &mut CubeBatch<'_>,
+        digest: CdDigest,
+        build: &mut SiftDerivedBuild<'_>,
+    ) -> Result<bool, SiftError> {
+        let (Some(record), Some(prior)) = (&self.prior.record, &self.prior.cubes) else {
+            return Ok(false);
+        };
+        if batch.images.is_some() && batch.cubes.is_null() {
+            return Ok(false);
+        }
+        let (granule, slot) = (batch.next, batch.next - batch.start);
+        let (desc, stored_slot) = (&self.source.granules[granule as usize], record.payload_range().slot(granule));
+        // SAFETY: the caller upholds the same contract, and the payload has the granule.
+        unsafe {
+            if !self.has_same_rows(prior, record, granule, digest)? {
+                return Ok(false);
+            }
+            let is_current = prior.lookup.is_null()
+                || prior.lookup_current
+                || sift_derived_list_build_granule_current(&*batch.lookup, &*prior.lookup, stored_slot);
+            if is_current {
+                batch.complete &= self.copy_cubes(batch, prior, stored_slot);
+            } else if !batch.lookup.is_null()
+                && (*prior.lookup).has_raw_cube
+                && sift_derived_list_remap_granule(
+                    &mut *batch.lookup,
+                    &*prior.lookup,
+                    stored_slot,
+                    slot,
+                    &*ptr::from_ref(desc).cast(),
                 )
             {
-                return PackedPreaggSource::zero();
+                build.scanned_bytes += u64::from(desc.data_len);
+            } else {
+                return Ok(false);
             }
-            let hdr_mut = &mut *((&raw mut (*dlp).hdr).cast::<crate::shared::CDerivedListHdr>());
-            let mut s0 = crate::preagg::derived::abi::SiftConnStamp {
-                lineage: hdr_mut.entity_stamp_lineage,
-                xmin: hdr_mut.entity_stamp_xmin,
-                reserved: 0,
-            };
-            let mut s1 = crate::preagg::derived::abi::SiftConnStamp {
-                lineage: hdr_mut.lookup_stamp_lineage,
-                xmin: hdr_mut.lookup_stamp_xmin,
-                reserved: 0,
-            };
-            apply_lookup_cert(build.previous, old, &mut s0, &mut s1);
-            hdr_mut.entity_stamp_lineage = s0.lineage;
-            hdr_mut.entity_stamp_xmin = s0.xmin;
-            hdr_mut.lookup_stamp_lineage = s1.lineage;
-            hdr_mut.lookup_stamp_xmin = s1.xmin;
-            source.lookup = dlp;
-            source.preagg = (*dlp).preagg.cast();
-            let lv = build.lookup_view.cast::<CDerivedListBuildView>();
-            source.lookup_current = sift_derived_list_stamps_current((*build.previous).verdict, dlp, (*lv).snapshot);
-            if !source.lookup_current {
-                source.lookup_stale = sift_derived_list_stale_slots(
-                    (&spec_ref.lookup as *const super::abi::CListLookupSource).cast(),
-                    spec_ref.plan.ncols,
-                    lv,
-                    dlp,
-                    (*build.previous).verdict,
+        }
+        batch.flags |= record.link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
+        batch.copied_rows += u64::from(desc.nrows);
+        count_reused(1);
+        Ok(true)
+    }
+
+    unsafe fn copy_cubes(&self, batch: &mut CubeBatch<'_>, prior: &PriorCubes<'_>, stored_slot: u32) -> bool {
+        let (desc, slot) = (&self.source.granules[batch.next as usize], batch.next - batch.start);
+        // SAFETY: the caller upholds the same contract.
+        unsafe {
+            if !batch.lookup.is_null() {
+                return sift_derived_list_copy_granule_remap(
+                    batch.lookup,
+                    prior.lookup,
+                    prior.section,
+                    stored_slot,
+                    slot,
+                    ptr::from_ref(desc).cast(),
+                    ptr::null(),
+                    !prior.lookup_current,
                 );
             }
-        } else if spec_ref.granularity != SIFT_PREAGG_GRANULE as i32 {
-            let old_ref = &*old;
-            source.preagg = if (old_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
-                sift_preagg_part_open_section(
-                    index,
-                    part.cast(),
-                    sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16,
-                )
-            } else if (old_ref.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
-                sift_preagg_part_open(index, part.cast())
-            } else {
-                ptr::null_mut()
+            let (local, ncols) = (self.source.input.local_dicts, self.job.spec.plan.ncols);
+            let (cubes, images) = (batch.cubes, &mut batch.images);
+            let has_images = images.is_some();
+            let mut remap = |leaf: c_int, key| {
+                if !(0..ncols).contains(&leaf) || !bms_is_member(leaf, local.cast_const().cast()) {
+                    return Ok(Some(key));
+                }
+                let dict = prior.dicts.and_then(|dicts| dicts[leaf as usize].as_ref());
+                let string = dict.and_then(|dict| dict_enc_string(dict, key as u32));
+                let code = string.and_then(|string| images.as_mut()?.intern(leaf as usize, string));
+                Ok(code.map(i64::from))
             };
-        } else {
-            source.preagg = sift_preagg_part_open(index, part.cast());
+            let map_key = has_images.then_some(&mut remap as &mut MapKey<'_>);
+            crate::pg_result_val(self.job.index.as_ptr(), || {
+                let granule = &*ptr::from_ref(desc).cast();
+                sift_preagg_v2_copy_granule(cubes, &*prior.cubes, prior.section, stored_slot, slot, granule, map_key)
+            })
         }
-        if source.preagg.is_null() {
-            return PackedPreaggSource::zero();
-        }
-        source.cd = (sift_preagg_cd_read(index, old, part.cast())).cast_const().cast();
-        let sec = sift_part_section(part.cast(), (*source.preagg).sec_tag);
-        source.section =
-            sift_part_view_section(index, part.cast(), sec).cast::<c_char>().add((*source.preagg).sec_base as usize);
-        source
     }
-}
-unsafe fn ensure_prior_source(
-    cache: &mut PriorSourceCache,
-    index: *mut sift_abi::HostRel,
-    r: *const SiftDerivedRecord,
-    spec: *const CPreaggIndexSpec,
-    build: &mut SiftDerivedBuildPrefix,
-    local: *const c_void,
-    dicts: *const *const SiftDictEnc,
-    remap_local: bool,
-    dir: *const CSiftGranuleDesc,
-    prior_dv: *const CDv,
-) {
-    unsafe {
-        if r.is_null() {
-            cache.valid = false;
-            cache.src = PackedPreaggSource::zero();
+
+    /// Summarizes the rows of the next granule.
+    unsafe fn scan(&self, batch: &mut CubeBatch<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+        let desc = &self.source.granules[batch.next as usize];
+        // SAFETY: the caller upholds the same contract.
+        batch.complete &= unsafe {
+            sift_preagg_add_granule(
+                batch.cubes,
+                batch.stream.as_mut(),
+                batch.lookup,
+                batch.next,
+                batch.next - batch.start,
+                desc,
+                self.source.input,
+                self.job.spec,
+                &self.columns,
+                self.source.dicts,
+                batch.images.as_mut(),
+            )
+        }?;
+        let rows = u64::from(desc.nrows);
+        build.granules_read += 1;
+        build.base_rows_rescanned += rows;
+        build.scanned_bytes += u64::from(desc.data_len);
+        batch.decoded_rows += rows;
+        #[cfg(feature = "testing")]
+        // SAFETY: a counter of this backend.
+        unsafe {
+            sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
+        }
+        Ok(())
+    }
+
+    /// The columns whose strings are collected while the part is read.
+    fn local_leaves(&self) -> impl Iterator<Item = usize> + use<'a> {
+        // SAFETY: the set belongs to the input.
+        unsafe { bms_iter(self.source.input.local_dicts.cast_const().cast()) }.map(|leaf| leaf as usize)
+    }
+
+    /// Makes the sections of a batch. Returns `None` if they have to be made again without partial aggregates.
+    unsafe fn finish(&self, batch: &mut CubeBatch<'a>) -> Result<Option<CubeSections<'a>>, SiftError> {
+        let (mut made, count, ncols) = (CubeSections::default(), batch.next - batch.start, self.job.spec.plan.ncols);
+        let has_images = batch.images.is_some();
+        if let Some(images) = batch.images.take() {
+            images.finish(self.local_leaves(), self.dicts)?;
+        }
+        // SAFETY: the caller upholds the same contract. The sections are in the context of the batch.
+        unsafe {
+            let images = if has_images { self.source.dicts } else { ptr::null() };
+            if !batch.lookup.is_null() {
+                let (mut deps, mut raw, mut has_refs, mut len) = (CSecInput::default(), CSecInput::default(), false, 0);
+                sift_derived_list_set_deps_out(batch.lookup.as_mut(), &mut deps, Some(&mut raw), &mut has_refs);
+                let list = sift_derived_list_finish(batch.lookup, count, images, &mut len).cast_const();
+                if !list.is_null() {
+                    let list = opt_slice(list.cast::<u8>(), len as usize);
+                    made.summary = Some(PayloadSection::new(SiftSectionTag::SecDerivedList, list));
+                }
+                (made.partials, made.raw) = (PayloadSection::from_input(deps), PayloadSection::from_input(raw));
+                batch.flags |= derived_list_link_flags(list.cast());
+                batch.flags |= if has_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 };
+            } else if let Some(stream) = batch.stream.as_mut().filter(|_| batch.complete) {
+                let summary = stream.finish(self.source.dicts, has_images)?;
+                made.summary = summary.map(|bytes| PayloadSection::new(SiftSectionTag::SecPreagg, bytes));
+            } else if !batch.cubes.is_null()
+                && (batch.complete || self.layout.by_granule)
+                && (!has_images || sift_preagg_v2_remap_images(&mut *batch.cubes, count, self.source.dicts, ncols))
+            {
+                let whole = batch.start == 0 && batch.next == self.job.part.ngranules && count > 1;
+                let cubes = sift_preagg_v2_finish_ng(batch.cubes, count);
+                if self.layout.partials && (self.job.stage.is_some() || whole) {
+                    made.partials = cubes.map(|bytes| PayloadSection::new(SiftSectionTag::SecPreaggRollup, bytes));
+                } else {
+                    made.summary = cubes.map(|bytes| PayloadSection::new(SiftSectionTag::SecPreagg, bytes));
+                }
+            } else if self.layout.partials && !batch.complete {
+                return Ok(None);
+            }
+        }
+        Ok(Some(made))
+    }
+
+    /// Makes the summary of partial aggregates, or drops both if they have none.
+    unsafe fn roll_up(&self, made: &mut CubeSections<'_>, ngranules: u32, rows: u64) {
+        let partials = made.partials.filter(|partials| partials.is(SiftSectionTag::SecPreaggRollup));
+        let Some(partials) = partials.filter(|_| made.summary.is_none()) else {
             return;
+        };
+        let (level, ncols) = (u16::from(self.job.part.level), self.job.spec.plan.ncols);
+        let shape = PayloadShape { level, ncols, rows, ngranules, granule_rows: self.granule_rows };
+        let bytes = partials.bytes().unwrap_or_default();
+        // SAFETY: the caller upholds the same contract.
+        let summary = unsafe { sift_preagg_rollup_partials(self.job.index.as_ptr(), self.source.dicts, shape, bytes) };
+        made.summary = summary.map(|bytes| PayloadSection::new(SiftSectionTag::SecPreagg, bytes));
+        made.partials = made.summary.and(made.partials);
+    }
+
+    /// Leaves the sections of a batch for the leader, or writes them.
+    unsafe fn keep(
+        &self,
+        batch: &CubeBatch<'_>,
+        made: &mut CubeSections<'_>,
+        build: &mut SiftDerivedBuild<'_>,
+    ) -> Result<(), SiftError> {
+        let (count, rows) = (batch.next - batch.start, batch.rows);
+        // SAFETY: the caller upholds the same contract.
+        unsafe {
+            if self.job.stage.is_none() {
+                self.roll_up(made, count, rows);
+            }
+            let partials = made.partials.and_then(|partials| partials.bytes());
+            let mut record = self.job.record;
+            record.granule = batch.start;
+            record.link.flags |= batch.flags;
+            let lacks_strings =
+                !self.source.input.local_dicts.is_null() && made.summary.is_none() && partials.is_none();
+            if !batch.complete || lacks_strings {
+                record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
+            }
+            if let Some(stage) = self.job.stage {
+                let partials = partials.filter(|_| self.layout.partials);
+                let by_granule = self.layout.by_granule || self.layout.partials;
+                let range = PreaggRange {
+                    first: batch.start,
+                    ngranules: if by_granule { count } else { 1 },
+                    granule_rows: self.granule_rows,
+                    flags: record.link.flags | if partials.is_some() { SIFT_DERIVED_PART_PARTIALS } else { 0 },
+                    rows,
+                    ..PreaggRange::default()
+                };
+                let section = partials.or_else(|| made.summary.and_then(|summary| summary.bytes()));
+                if stage.stage(section.unwrap_or_default(), range)? {
+                    return Ok(());
+                }
+                self.roll_up(made, count, rows);
+            }
+            let (cube_elems, member_rows) = match &batch.stream {
+                Some(stream) => (Some(stream.cube_elems()), stream.member_rows()),
+                None if batch.cubes.is_null() => (None, rows),
+                None => (sift_preagg_v2_cube_elems(batch.cubes), sift_preagg_v2_member_rows(batch.cubes)),
+            };
+            let digests = batch.digests.as_deref().map(|digests| &digests[..count as usize]);
+            self.source.write(&CubeSections { digests, cube_elems, member_rows, ..*made }, record, count, rows, build)
         }
-        if cache.valid
-            && record_same_payload(&cache.rec, &*r)
-            && (!remap_local
-                || local.is_null()
-                || ((*r).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0
-                || !cache.src.prior_dicts.is_null())
-        {
-            cache.rec = *r;
-            return;
-        }
-        MemoryContextReset(cache.cx);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cache.cx);
-        cache.src = open_packed_source(index, r, spec, &mut *(build), local, dicts, remap_local, dir, prior_dv);
-        drop(_mcxt);
-        cache.rec = *r;
-        cache.valid = true;
     }
-}
-fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) -> bool {
-    let pslot = record_range_slot(record_payload_range(rec), g);
-    if prior.lookup.is_null() || prior.lookup_current {
-        return false;
-    }
-    if prior.lookup_stale.is_null() {
-        return true;
-    }
-    unsafe { ((*prior.lookup_stale.add((pslot >> 3) as usize)) & (1u8 << (pslot & 7))) != 0 }
 }
 
-unsafe fn granule_clean_in_prior(
-    prior: &PackedPreaggSource,
-    rec: &SiftDerivedRecord,
-    input: *const CPreaggPartInput,
-    spec: *const CPreaggIndexSpec,
-    gd: *const CSiftGranuleDesc,
-    g: u32,
-    pred_want: *const bool,
-    pred_phys: *const bool,
-    gran_cx: *mut sift_abi::HostMemCtx,
-) -> bool {
+/// Counts granules whose stored summary is kept.
+#[cfg_attr(not(feature = "testing"), expect(unused_variables))]
+pub(super) fn count_reused(granules: u32) {
+    #[cfg(feature = "testing")]
+    // SAFETY: a counter of this backend.
     unsafe {
-        let input_ref = &*input;
-        let spec = &*spec;
-        let range = record_payload_range(rec);
-        let pslot = record_range_slot(range, g);
-        let prior_slot = if prior.batch_dv { pslot } else { g };
-        let cur_cd = if !input_ref.cd_map.is_null() {
-            sift_preagg_cd_granule_digest(
-                sift_col_delta_gran_map(input_ref.cd_map.cast(), g).cast(),
-                spec.att_bloom,
-                spec.input_leaves,
-                (*input_ref.base).store.cast(),
-            )
-        } else {
-            CdDigest::default()
-        };
-        if !prior.batch_dv && !prior.dv.is_null() {
-            let dg = sift_dv_granule(prior.dv, g);
-            if !dg.is_null() && (*dg).ndead > 0 {
-                return false;
-            }
-        }
-        if lookup_stale_at(prior, rec, g) {
-            return false;
-        }
-        if !cd_equal(sift_preagg_cd_slot(prior.cd, pslot), cur_cd) {
-            return false;
-        }
-        if sift_dv_granule_equal(prior.dv, prior_slot, input_ref.dv, g) {
-            return true;
-        }
-        sift_preagg_dv_diff_excluded(
-            input.cast(),
-            gd,
-            g,
-            prior.dv.cast(),
-            prior_slot,
-            input_ref.dv.cast(),
-            pred_want,
-            pred_phys,
-            gran_cx,
-        )
+        sift_preagg_refresh_stats.summary_granules_reused += i64::from(granules);
     }
 }
-unsafe fn repack_rebuild_stop(
-    previous: *const SiftDerivedLedger,
-    part_gen: u64,
-    mut stop: u32,
-    end: u32,
-    repack_sliced: bool,
-    repack_set: &DerivedRepackSet,
-) -> u32 {
-    if !repack_sliced {
-        return stop;
-    }
-    unsafe {
-        if repack_set.all {
-            return end;
-        }
-        loop {
-            if stop >= end {
-                break;
-            }
-            let next = sift_derived_granule_record(previous, part_gen, stop);
-            if next.is_null() || ((*next).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
-                stop += 1;
-                continue;
-            }
-            let nr = record_payload_range(&*next);
-            if nr.payload_id != 0 && !repack_contains(repack_set, nr.payload_id) {
-                break;
-            }
-            stop = end.min(record_range_end(nr));
-        }
-        stop
-    }
-}
-mod exec;
-pub(super) use exec::*;

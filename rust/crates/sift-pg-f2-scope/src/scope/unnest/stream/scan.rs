@@ -278,7 +278,9 @@ impl<'a> StreamScan<'a> {
             pipe.sink_arg = ptr::from_ref(&shared).cast_mut().cast();
             run.ps.router = source.router.cast();
             xtest_open_inner(run)?;
-            crate::call_host_ptr(|err| sift_r3_rs_pull_begin(run.host.cast(), run.snap, &run.ps, &mut run.pull, err))?;
+            sift_pg_base::guard::call_host(|err| {
+                sift_r3_rs_pull_begin(run.host.cast(), run.snap, &run.ps, &mut run.pull, err)
+            })?;
             let whole = self.complete && source.router.is_null();
             let result = self.sink(cx, &outputs, &types, whole).and_then(|sink| {
                 shared.sink.replace(sink);

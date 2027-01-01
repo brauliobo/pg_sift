@@ -9,11 +9,10 @@ pub(crate) use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_DERIVED_STALE
 use crate::scope::store::PgBackendRaw;
 use crate::scope::store::cfg::structs::CScopeMapMeasures;
 use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
-use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 pub use sift_f2_scope_store::store_abi_types::{
-    CDerivedLinkEntry, CF2ScopeRun, CHandoffLen, CScopeLeafShape, CScopeLeafStats, CScopeRefreshes, CScopeStampImage,
+    CF2ScopeRun, CHandoffLen, CScopeLeafShape, CScopeLeafStats, CScopeRefreshes, CScopeStampImage,
 };
 pub(crate) const SIFT_DERIVED_ASYNC: i32 = 1;
 pub(crate) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
@@ -22,8 +21,7 @@ pub(crate) const SIFT_SCOPE_REFRESH_READY: i32 = 1;
 pub(crate) const SIFT_SCOPE_REFRESH_MORE: i32 = 2;
 pub(crate) const SIFT_SCOPE_REFRESH_DEFERRED: i32 = 3;
 pub(crate) const SIFT_SCOPE_REFRESH_FRONTIER: i32 = 4;
-pub(crate) use crate::f2::consts::NO_DERIVED_TRIGGER;
-pub(crate) const SIFT_DTRIG_SCOPE_PAIRS: i32 = 4;
+pub(crate) const SIFT_DTRIG_SCOPE_PAIRS: u32 = 4;
 pub(crate) const SIFT_SCOPE_STAGING_SRC_GEN: u64 = u64::MAX - 1;
 pub(crate) use crate::f2::consts::{SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SIFT_SCOPEREF_LIVE};
 pub(crate) use crate::f2::consts::{
@@ -63,60 +61,7 @@ pub(crate) fn with_refreshes<R>(f: impl FnOnce(&mut CScopeRefreshes) -> R) -> R 
 }
 /// C ABI mirror of `SiftDerivedBase` (32 bytes).
 pub use crate::f2::preagg::api::abi::CDerivedBase;
-/// C ABI mirror of `SiftDerivedLinkHeader` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDerivedLinkHeader {
-    pub _head: [u8; 16],
-    pub derived_state: u8,
-    pub _pad0: [u8; 7],
-    pub synced_base_manifest_version: u64,
-    pub total_linked_rows: u64,
-    pub total_derived_bytes: u64,
-}
-sift_pg_base::from_zeros!(CDerivedLinkHeader);
-/// C ABI mirror of `SiftDerivedRecord` (384 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDerivedRecord {
-    pub link: CDerivedLinkEntry,
-    pub part: SiftPartDesc,
-    pub granule: u32,
-    pub _tail: [u8; 36],
-}
-sift_pg_base::from_zeros!(CDerivedRecord);
-/// C ABI mirror of `SiftDerivedLedger` (296 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDerivedLedger {
-    pub header: CDerivedLinkHeader,
-    pub records: *mut CDerivedRecord,
-    pub _mid0: [u8; 29],
-    pub links_base_rows: bool,
-    pub scope_absorbed: bool,
-    pub _mid1: [u8; 25],
-    pub total_slack_bytes: u64,
-    pub _mid2: [u8; 144],
-    pub n: i32,
-    pub _tail: [u8; 28],
-}
-sift_pg_base::from_zeros!(CDerivedLedger);
-/// C ABI mirror of `SiftDerivedBuild` (1920 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDerivedBuild {
-    pub ledger: CDerivedLedger,
-    pub _mid0: [u8; 24],
-    pub am_state: *mut c_void,
-    pub _mid1: [u8; 16],
-    pub mem: *mut c_void,
-    pub publication_cost: u64,
-    pub publication_admitted: bool,
-    pub _mid2: [u8; 79],
-    pub trigger: i32,
-    pub _mid3: [u8; 76],
-    pub guard: [u8; 1400],
-}
+pub use sift_pg_f2_storage::host::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 /// C ABI mirror of `SiftScopeOptions` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -271,22 +216,6 @@ const _: () = {
     assert!(size_of::<CScopeRefreshes>() == 64);
     assert!(offset_of!(CScopeRefreshes, reread_granules) == 48);
     assert!(size_of::<CDerivedBase>() == 32);
-    assert!(size_of::<CDerivedLinkHeader>() == 48);
-    assert!(offset_of!(CDerivedLinkHeader, derived_state) == 16);
-    assert!(size_of::<CDerivedRecord>() == 384);
-    assert!(offset_of!(CDerivedRecord, part) == 32);
-    assert!(size_of::<CDerivedLedger>() == 296);
-    assert!(offset_of!(CDerivedLedger, links_base_rows) == 85);
-    assert!(offset_of!(CDerivedLedger, scope_absorbed) == 86);
-    assert!(offset_of!(CDerivedLedger, total_slack_bytes) == 112);
-    assert!(offset_of!(CDerivedLedger, n) == 264);
-    assert!(size_of::<CDerivedBuild>() == 1920);
-    assert!(offset_of!(CDerivedBuild, am_state) == 320);
-    assert!(offset_of!(CDerivedBuild, mem) == 344);
-    assert!(offset_of!(CDerivedBuild, publication_cost) == 352);
-    assert!(offset_of!(CDerivedBuild, publication_admitted) == 360);
-    assert!(offset_of!(CDerivedBuild, trigger) == 440);
-    assert!(offset_of!(CDerivedBuild, guard) == 520);
     assert!(size_of::<CScopeOptions>() == 56);
     assert!(size_of::<CF2ScopeRun>() == 8);
     assert!(size_of::<CScopeStorageFull>() == 40);

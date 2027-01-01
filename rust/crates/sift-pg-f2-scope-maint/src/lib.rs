@@ -36,7 +36,7 @@ pub(crate) unsafe fn pg_result_val<T>(
 #[cfg(feature = "host-pg")]
 use sift_pg_base::{abi, c, ffi_catch_or, guard, pg};
 #[cfg(feature = "host-pg")]
-use sift_pg_core::{kll, kll_wire};
+use sift_pg_core::kll;
 #[cfg(feature = "host-pg")]
 pub unsafe fn pg_status(
     rel: *mut sift_abi::HostRel,

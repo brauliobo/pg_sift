@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut sift_abi::HostRel) {
     unsafe { crate::pg_result(rel, || sift_rs_f2b_unnamed_written(rel)) };
 }
 pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es: *mut sift_abi::PgExplainState) {
-    unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(&*x, es)) };
+    unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(&*x, &*es)) };
 }
 pub(crate) unsafe fn sift_scope_pck2_cursor_open(c: &mut CSiftScopePck2Cursor, s: Section<'_>) {
     unsafe { pg_global::result(|| sift_rs_f2b_pck2_cursor_open(c, s)) };

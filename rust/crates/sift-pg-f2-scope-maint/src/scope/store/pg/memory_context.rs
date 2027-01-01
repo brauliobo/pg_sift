@@ -117,24 +117,6 @@ pub(crate) unsafe fn sift_pg_stringinfo_init_set(
         string_info::append(si.cast(), opt_slice(data, len as usize))
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_xs_prop_u64(es: *mut c_void, name: *const c_char, val: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_explain_property_uinteger(es.cast(), name.cast(), val, err) });
-    pub(crate) sift_pg_xs_prop_text(es: *mut c_void, name: *const c_char, val: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_explain_property_text(es.cast(), name.cast(), val.cast(), err,) });
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_xs_group(
-    es: *mut c_void,
-    name: *const c_char,
-    open: bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        if open {
-            access::sift_f2s_pg_explain_open_group(es.cast(), name.cast(), err)
-        } else {
-            access::sift_f2s_pg_explain_close_group(es.cast(), name.cast(), err)
-        }
-    })
-}
 /* ---- BufFile / FileSet / Spill / Spool / Colz / Part / Manifest / Horizon ---- */
 pub(crate) unsafe fn sift_pg_spool_new_file(
     mem: *mut c_void,

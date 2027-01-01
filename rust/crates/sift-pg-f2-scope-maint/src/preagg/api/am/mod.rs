@@ -1,12 +1,10 @@
-use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
 use crate::f2::preagg::pdl::derived_run::{sift_host_derived_corrupt, sift_host_derived_seg_corrupt};
 use crate::f2::preagg::pdl::lookup::sift_derived_list_slots_current;
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_fail_corrupt, sift_host_preagg_index_has_lookup, sift_host_preagg_is_parallel_worker,
-    sift_host_preagg_packed_dv_deser, sift_host_preagg_stamp_part, sift_host_preagg_verdict_cert_get,
-    sift_host_preagg_verdict_cert_info, sift_host_preagg_verdict_cert_set, sift_preagg_family_predicate_hash,
-    sift_preagg_index_granularity,
+    sift_host_preagg_packed_dv_deser, sift_host_preagg_verdict_cert_get, sift_host_preagg_verdict_cert_info,
+    sift_host_preagg_verdict_cert_set, sift_preagg_family_predicate_hash, sift_preagg_index_granularity,
 };
 use sift_abi::handles::{SiftDerivedBase, SiftJournalVerdict, SiftPart, SiftPreaggCellCounts};
 use sift_pg_base::guard::opt_slice;
@@ -34,12 +32,9 @@ use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as f24_cell_counts_w
 use crate::host::sift_derived_list_stamps_current;
 pub(crate) use crate::host::sift_part_read_section_bytes;
 use crate::host::sift_part_read_section_prefix;
-use crate::host::{
-    SiftLookupPlanPartArgs, SiftPreaggSecGranCellsArgs, host_alloc_bytes, sift_lookup_plan_part, sift_part_section,
-    sift_preagg_sec_gran_cells,
-};
+use crate::host::{SiftPreaggSecGranCellsArgs, host_alloc_bytes, sift_part_section, sift_preagg_sec_gran_cells};
 use crate::host::{sift_col_meta_upgrade_minor, sift_f2_journal_flush, sift_part_read_section, sift_vacuum_maint_snap};
-use crate::preagg::api::build_read::{sift_preagg_physical_columns, sift_preagg_read_granule};
+use crate::preagg::api::build_read::sift_preagg_physical_columns;
 use crate::preagg::cond_io::{
     SiftPreaggCondEntry, SiftPreaggCondPart, SiftPreaggCondSecHdr, SiftPreaggCondStreamDesc,
     sift_preagg_cond_build_add_granule, sift_preagg_cond_build_begin, sift_preagg_cond_build_finish,
@@ -48,7 +43,7 @@ use crate::preagg::derived::abi::{
     SiftConnStamp, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord, SiftDerivedSourcePart,
 };
 use crate::preagg::derived_ledger_api::dir::sift_derived_ledger_first;
-use crate::preagg::derived_ledger_api::{record_granule_span, record_is_slice, record_slice_offset, sift_derived_get};
+use crate::preagg::derived_ledger_api::sift_derived_get;
 use crate::preagg::distinct::{SiftDictEnc, sift_preagg_dist_decode};
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
@@ -60,10 +55,7 @@ use crate::preagg::plan::SiftColIn;
 #[cfg(feature = "testing")]
 use crate::preagg::sift_preagg_refresh_stats;
 use crate::preagg::soa_pack::SiftPreaggSecHdr;
-use crate::shared::{
-    CDerivedListBuildView, CDerivedListHdr, CLookupPartImpact, CLookupPlanCtx, CSecInput, SiftPartBuf, SiftPartDesc,
-    SiftPreaggCubeDesc,
-};
+use crate::shared::{CDerivedListHdr, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -124,7 +116,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         let mut len = 0u64;
         let hdr = sift_part_read_section(index, part, sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16, &mut len);
         let stored = (!hdr.is_null()).then(|| opt_slice(hdr.cast::<u8>(), len as usize));
-        let corrupt = match check_packed_dv(record_source(record), record_is_slice(record), stored, ng, rows) {
+        let corrupt = match check_packed_dv(record_source(record), record.is_slice(), stored, ng, rows) {
             PackedDv::Absent => return ptr::null_mut(),
             PackedDv::Present => None,
             PackedDv::UnsettledStored => Some(c"The packed pre-aggregate stores an unsettled deletion vector."),
@@ -139,49 +131,6 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         dv.cast()
     }
 }
-pub(crate) unsafe fn sift_preagg_dv_slice(
-    dv: *const crate::preagg::api::abi::CDv,
-    start: u32,
-    ng: u32,
-    out: *mut crate::preagg::api::abi::CDv,
-    grans_out: &mut *mut c_void,
-) -> bool {
-    unsafe {
-        if dv.is_null() {
-            return false;
-        }
-        let cdv = &*dv;
-        let stop = start + ng;
-        let mut ndirty = 0usize;
-        for i in 0..(cdv.ndirty.max(0) as usize) {
-            let g = &*cdv.gran.add(i);
-            if g.granule_id >= start && g.granule_id < stop && g.ndead > 0 {
-                ndirty += 1;
-            }
-        }
-        if ndirty == 0 {
-            return false;
-        }
-        let grans = host_alloc_array::<crate::preagg::api::abi::CDvGran>(ndirty, false);
-        let mut k = 0usize;
-        for i in 0..(cdv.ndirty.max(0) as usize) {
-            let g = &*cdv.gran.add(i);
-            if g.granule_id >= start && g.granule_id < stop && g.ndead > 0 {
-                let mut cp = *g;
-                cp.granule_id -= start;
-                *grans.add(k) = cp;
-                k += 1;
-            }
-        }
-        let dst = &mut *out;
-        *dst = *cdv;
-        dst.ngranules = ng;
-        dst.ndirty = ndirty as c_int;
-        dst.gran = grans;
-        *grans_out = grans.cast();
-        true
-    }
-}
 unsafe fn read_list_hdr(
     index: *mut HostRel,
     desc: &SiftPartDesc,
@@ -194,7 +143,12 @@ unsafe fn read_list_hdr(
         if sec.is_null() {
             sift_host_derived_corrupt(index, c"A lookup preaggregate part has no list header.".as_ptr());
         }
-        sift_part_read_section_prefix(&*index, part, sec, size_of::<CDerivedListHdr>() as u64, hdr.cast());
+        sift_part_read_section_prefix(
+            &*index,
+            &*part,
+            &*sec,
+            sift_pg_base::guard::opt_slice_mut(hdr.cast(), size_of::<CDerivedListHdr>()),
+        );
         let mut where_str: *mut c_char = ptr::null_mut();
         let hdr = &*hdr;
         if hdr.where_str_len > 0 {
@@ -217,13 +171,13 @@ unsafe fn read_list_hdr(
 pub(crate) unsafe fn sift_preagg_certified_lookup_current(
     index: *mut HostRel,
     meta: *const c_void,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
 ) -> bool {
     unsafe {
         if !sift_host_preagg_index_has_lookup(index) {
             return true;
         }
-        if ledger.is_null() || !(*ledger).lookup_certified {
+        if !ledger.lookup_certified {
             return false;
         }
         let snap = sift_vacuum_maint_snap(false);
@@ -231,11 +185,11 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
             return false;
         }
         let mut current = false;
-        if sift_host_preagg_verdict_cert_get((*ledger).verdict.cast(), snap, &mut current) {
+        if sift_host_preagg_verdict_cert_get(ledger.verdict.cast(), snap, &mut current) {
             return current;
         }
         let mut first = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
-        if (*ledger).n > 0 {
+        if ledger.n > 0 {
             sift_derived_get(ledger, 0, &mut first);
         } else if !meta.is_null() && (*meta.cast::<crate::preagg::api::abi::CColMetaPageData>()).nderived_links > 0 {
             let mut hdr_tmp = SiftDerivedLinkHeader::default();
@@ -254,16 +208,8 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-        let mut lookup = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
         let ledger_ref = &*ledger;
-        sift_host_preagg_stamp_part(
-            (&raw const hdr).cast(),
-            index,
-            where_str,
-            &ledger_ref.certified_lookup[0],
-            &ledger_ref.certified_lookup[1],
-            &mut lookup,
-        );
+        let lookup = SiftDerivedListPart::stamped(index, &hdr, where_str, Some(&ledger_ref.certified_lookup));
         if !ledger_ref.verdict.is_null() {
             current = sift_derived_list_stamps_current(ledger_ref.verdict.cast(), &lookup, snap);
         } else {
@@ -317,37 +263,17 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut part = ptr::null_mut();
         let where_str = read_list_hdr(index, &old.part, &mut hdr, &mut part);
-        let mut lookup = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let has_stamps = (old.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0;
+        let stamps = if v_cert { Some(&cert_stamps) } else { has_stamps.then_some(&old.lookup_stamp) };
+        let lookup = SiftDerivedListPart::stamped(index, &hdr, where_str, stamps);
         if v_cert {
             let mut cert_hdr = hdr;
             cert_hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-            let mut cert = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_host_preagg_stamp_part(
-                (&raw const cert_hdr).cast(),
-                index,
-                where_str,
-                &cert_stamps[0],
-                &cert_stamps[1],
-                &mut cert,
-            );
+            let cert = SiftDerivedListPart::stamped(index, &cert_hdr, where_str, stamps);
             current = sift_derived_list_stamps_current(verdict.cast(), &cert, snap);
             sift_host_preagg_verdict_cert_set(verdict.cast(), snap, current);
-            sift_host_preagg_stamp_part(
-                (&raw const hdr).cast(),
-                index,
-                where_str,
-                &cert_stamps[0],
-                &cert_stamps[1],
-                &mut lookup,
-            );
-            if !current && (hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0 {
-                current = sift_derived_list_stamps_current(verdict.cast(), &lookup, snap);
-            }
-        } else {
-            let has_stamps = (old.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0;
-            let es = if has_stamps { &raw const old.lookup_stamp[0] } else { ptr::null() };
-            let ls = if has_stamps { &raw const old.lookup_stamp[1] } else { ptr::null() };
-            sift_host_preagg_stamp_part((&raw const hdr).cast(), index, where_str, es, ls, &mut lookup);
+        }
+        if !current && (!v_cert || (hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0) {
             current = sift_derived_list_stamps_current(verdict.cast(), &lookup, snap);
         }
         if !current
@@ -356,8 +282,8 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             && !base.is_null()
         {
             let dlp = sift_derived_list_open(index, part);
-            let rlen = record_granule_span(&*old);
-            let pstart = record_slice_offset(&*old);
+            let rlen = (*old).granule_span();
+            let pstart = (*old).slice_offset();
             let nslots = if rlen > 0 { rlen } else { (*part.cast::<crate::preagg::api::abi::CPart>()).hdr().ngranules };
             if sift_derived_list_mvcc_bypass(dlp, snap) {
                 let cbase = base.cast::<crate::preagg::api::abi::CDerivedBase>();
@@ -375,38 +301,6 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         drop(_mcxt);
         MemoryContextDelete(cx.cast());
         current
-    }
-}
-pub(crate) unsafe fn sift_preagg_validate_lookup(
-    index: *mut HostRel,
-    base: *const u8,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    source: *const SiftDerivedSourcePart,
-    ledger: *const SiftDerivedLedger,
-    lookup_view: *mut CDerivedListBuildView,
-    verdict: *mut c_void,
-    lctx: *mut CLookupPlanCtx,
-    note_stats: bool,
-    dirty_bits: *mut u64,
-    impact: &mut CLookupPartImpact,
-) -> bool {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_VALIDATE_LOOKUP);
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_VALIDATE_PART_RECORDS);
-    unsafe {
-        sift_lookup_plan_part(SiftLookupPlanPartArgs {
-            index,
-            base,
-            spec: spec.cast(),
-            source,
-            ledger,
-            view: lookup_view,
-            verdict,
-            lctx,
-            stop_on_first_dirty: false,
-            note_stats,
-            dirty_bits,
-            impact,
-        })
     }
 }
 /* ---- 2. Bridge section helpers (formerly col/f2/preagg/pg_bridge.c) ---- */

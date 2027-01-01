@@ -1,6 +1,13 @@
 use super::*;
 use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::payload::{Payload, PayloadSection};
+use crate::preagg::api::build_idx::{CubeSections, CubeSource};
+use crate::preagg::api::exec_read::read_granule_exec;
+use core::ops::Range;
 use sift_abi::handles::SiftPart;
+use sift_f2_wire::tags::SiftSectionTag;
+use sift_host::SiftError;
+use sift_pg_base::pg::guard;
 pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     input: *const c_void,
@@ -87,22 +94,17 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     gran_ncells[k] = nc;
                 }
             }
-            if sift_preagg_read_granule(
-                input,
-                spec.cast(),
-                g,
-                dir.add(g as usize),
-                want,
-                phys_want,
-                ptr::null(),
-                ptr::null(),
-                dicts,
-                ptr::null_mut(),
-                cols,
-                &mut selected,
-                &mut nrows,
-            ) && nrows > 0
-            {
+            let (none, desc) = (ptr::null(), dir.add(g as usize));
+            let is_read = crate::pg_result_val(ptr::null_mut(), || {
+                Ok(guard(|| {
+                    let (input, cols) = (input.cast(), cols.cast());
+                    let (rows, selected) = (&raw mut nrows, &mut selected);
+                    read_granule_exec(
+                        input, spec, g, desc, want, phys_want, none, none, dicts, None, cols, selected, rows,
+                    )
+                })??)
+            });
+            if is_read && nrows > 0 {
                 sift_preagg_cond_build_add_granule(
                     cb,
                     tgt_g,
@@ -127,95 +129,82 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         Ok(out_buf)
     }
 }
-pub(crate) unsafe fn sift_preagg_f24_append_sections(
-    index: *mut sift_abi::HostRel,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    input: *const c_void,
-    dicts: *const *const SiftDictEnc,
-    dir: *const CSiftGranuleDesc,
-    pag_sec: &CSecInput,
-    link_flags: u32,
-    first_gran: u32,
-    ng: u32,
-    cube_elems: *const u64,
-    member_rows: u64,
-    sections: *mut CSecInput,
-    nsections: &mut c_int,
-    max_sections: c_int,
-) {
-    unsafe {
-        if pag_sec.data.is_null() || pag_sec.tag != sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16 {
-            return;
+impl CubeSource<'_> {
+    /// Adds what describes the cubes of a summary, and the counts of its conditional streams.
+    ///
+    /// # Safety
+    /// As for `write`.
+    pub(in crate::preagg::api) unsafe fn push_family(
+        &self,
+        payload: &mut Payload<'_>,
+        made: &CubeSections<'_>,
+        link_flags: u32,
+        granules: Range<u32>,
+    ) -> Result<(), SiftError> {
+        let (index, spec) = (self.index.as_ptr(), self.spec);
+        let summary = made.summary.filter(|summary| summary.is(SiftSectionTag::SecPreagg)).and_then(|s| s.bytes());
+        let Some(summary) = summary else {
+            return Ok(());
+        };
+        // SAFETY: settings of this backend.
+        let (ceiling, version) = unsafe { (sift_format_write_ceiling, sift_format_version) };
+        let oldest = c_int::from(SIFT_F2_FMT_2_4);
+        if ceiling < oldest || (version < oldest && spec.plan.ncubes <= 1 && spec.ncond_streams == 0) {
+            return Ok(());
         }
-        if sift_format_write_ceiling < c_int::from(SIFT_F2_FMT_2_4) {
-            return;
-        }
-        let cspec = &*spec;
-        if sift_format_version < c_int::from(SIFT_F2_FMT_2_4) && cspec.plan.ncubes <= 1 && cspec.ncond_streams == 0 {
-            return;
-        }
-        let mut dict_domains = 0u16;
-        if (link_flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
-            dict_domains |= SIFT_CFAM_DICT_BASE_REF;
-        } else if !cspec.dict_leaves.is_null() {
-            dict_domains |= SIFT_CFAM_DICT_OWN;
-        }
-        if !cspec.image_leaves.is_null() {
-            dict_domains |= SIFT_CFAM_DICT_IMAGE32;
-        }
-        let pred_hash = sift_preagg_family_predicate_hash(cspec.predicate);
-        let mut fm_len = 0u64;
-        let fm_data = sift_preagg_family_meta_serialize(
-            pag_sec.data.cast(),
-            pag_sec.len,
-            cspec.granularity as u8,
-            dict_domains,
-            pred_hash,
-            cspec.ncond_streams as u16,
-            cube_elems,
-            member_rows,
-            &mut fm_len,
-        );
-        if !fm_data.is_null() && *nsections < max_sections {
-            sift_preagg_family_meta_ensure_compat(index);
-            let idx = *nsections as usize;
-            *sections.add(idx) = CSecInput {
-                tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggFamilyMeta as u16,
-                data: fm_data.cast(),
-                len: fm_len,
-                ..CSecInput::default()
-            };
-            *nsections += 1;
-        }
-        if cspec.ncond_streams > 0 && !input.is_null() && !dir.is_null() && *nsections < max_sections {
-            let mut cs_len = 0u64;
-            let cs_data = sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
-                *out = sift_preagg_cond_build_from_sec(
-                    spec,
-                    input,
-                    dicts,
-                    dir,
-                    pag_sec.data.cast(),
-                    pag_sec.len,
-                    first_gran,
-                    ng,
-                    cspec.granularity == SIFT_PREAGG_GRANULE as i32,
-                    &mut cs_len,
-                )?;
-                Ok(())
-            });
-            if !cs_data.is_null() {
+        let own_dicts = if link_flags & SIFT_DERIVED_BASE_DICT_REF != 0 {
+            SIFT_CFAM_DICT_BASE_REF
+        } else if !spec.dict_leaves.is_null() {
+            SIFT_CFAM_DICT_OWN
+        } else {
+            0
+        };
+        let dict_domains = own_dicts | if spec.image_leaves.is_null() { 0 } else { SIFT_CFAM_DICT_IMAGE32 };
+        // SAFETY: the caller upholds the same contract.
+        let family = guard(|| unsafe {
+            let mut len = 0;
+            let data = sift_preagg_family_meta_serialize(
+                summary.as_ptr().cast(),
+                summary.len() as u64,
+                spec.granularity as u8,
+                dict_domains,
+                sift_preagg_family_predicate_hash(spec.predicate),
+                spec.ncond_streams as u16,
+                made.cube_elems.map_or(ptr::null(), |elems| elems.as_ptr()),
+                made.member_rows,
+                &mut len,
+            );
+            if !data.is_null() {
                 sift_preagg_family_meta_ensure_compat(index);
-                let idx = *nsections as usize;
-                *sections.add(idx) = CSecInput {
-                    tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggCondStreams as u16,
-                    data: cs_data.cast(),
-                    len: cs_len,
-                    ..CSecInput::default()
-                };
-                *nsections += 1;
             }
+            (data, len)
+        })?;
+        // SAFETY: as above.
+        let streams = guard(|| unsafe {
+            let mut len = 0;
+            let data = sift_preagg_cond_build_from_sec(
+                spec,
+                ptr::from_ref(self.input).cast(),
+                self.dicts,
+                self.granules.as_ptr(),
+                summary.as_ptr().cast(),
+                summary.len() as u64,
+                granules.start,
+                granules.len() as u32,
+                spec.granularity == SIFT_PREAGG_GRANULE as i32,
+                &mut len,
+            )?;
+            if !data.is_null() {
+                sift_preagg_family_meta_ensure_compat(index);
+            }
+            Ok::<_, SiftError>((data, len))
+        })??;
+        let tags = [SiftSectionTag::SecPreaggFamilyMeta, SiftSectionTag::SecPreaggCondStreams];
+        for (tag, (data, len)) in tags.into_iter().zip([family, streams]).filter(|(_, (data, _))| !data.is_null()) {
+            // SAFETY: both functions allocate this many bytes in the current context.
+            payload.push(PayloadSection::new(tag, unsafe { opt_slice(data.cast::<u8>(), len as usize) }));
         }
+        Ok(())
     }
 }
 #[unsafe(no_mangle)]

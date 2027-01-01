@@ -377,33 +377,6 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
         })
     })
 }
-pub(crate) unsafe fn sift_pg_transform_prune_gens(
-    rel: *mut HostRel,
-    gens: *const u64,
-    ngens: u32,
-    mver: u64,
-    mack: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut named = [0u64; 135]; // SiftU64Set (1080 bytes)
-        sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_u64set_init(named.as_mut_ptr().cast(), u64::from(ngens.max(64)), err)
-        })?;
-        let res: Result<(), sift_host::SiftError> = (|| {
-            let gens_s = sift_pg_base::guard::opt_slice(gens, ngens as usize);
-            for i in 0..ngens as usize {
-                sift_pg_base::guard::call_host(|err| {
-                    storage::sift_f2s_pg_u64set_add(named.as_mut_ptr().cast(), gens_s[i], err)
-                })?;
-            }
-            crate::scope::store::pg::pg_try_copy(|| {
-                crate::host::sift_transform_prune(&*rel, named.as_mut_ptr().cast(), mver, mack);
-            })
-        })();
-        let _ = sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err));
-        res
-    }
-}
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
     rel: *mut HostRel,

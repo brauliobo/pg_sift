@@ -144,9 +144,8 @@ pub(crate) unsafe fn syn_collect(
         raw.covered_base_rows = ledger.header.total_linked_rows;
         raw.ready = ledger.header.derived_state == SIFT_DERIVED_READY;
         let mut root_rec = None;
-        if raw.ready && !ledger.records.is_null() && ledger.n > 0 {
-            let recs = sift_pg_base::guard::opt_slice(ledger.records, ledger.n.max(0) as usize);
-            for r in recs {
+        if raw.ready {
+            for r in &ledger.records[..] {
                 if r.link.src_gen == 1
                     && r.link.derived_gen != 0
                     && (u32::from(r.part.flags) & SIFT_PART_FLAG_SCOPE) != 0

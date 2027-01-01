@@ -1,11 +1,12 @@
 use super::*;
 use sift_abi::handles::SiftListLookupDecl;
 pub(super) fn find_journal(
-    heap: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     ref_key: i16,
     ddl: bool,
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
+    let heap = heap.as_ptr();
     let heap_oid = rel_oid(heap.cast());
     let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
     let oids = il;
@@ -113,12 +114,9 @@ pub(super) fn find_journal(
     }
     Ok(found)
 }
-pub(super) fn resolve_col(
-    rel: *mut sift_abi::HostRel,
-    col: *const c_char,
-    integer: bool,
-    ddl: bool,
-) -> Result<i16, SiftError> {
+pub(super) fn resolve_col(rel: &sift_abi::HostRel, col: &CStr, integer: bool, ddl: bool) -> Result<i16, SiftError> {
+    let rel = rel.as_ptr();
+    let col = col.as_ptr();
     unsafe {
         let an = sift_pdl_pg_attname_att_num(rel.cast(), col.cast())?;
         let att = an as i16;
@@ -177,27 +175,13 @@ pub(super) fn resolve_col(
     }
 }
 pub(super) fn match_leaf(
-    base: *const u8,
-    s: *const CColSchema,
-    name: *const c_char,
+    base: &sift_abi::HostRel,
+    s: &CColSchema,
+    name: &CStr,
     parent: c_int,
 ) -> Result<c_int, SiftError> {
-    let ncols = unsafe { (*s).ncols }.max(0) as usize;
-    let mut metas = Vec::with_capacity(ncols.max(1));
-    for i in 0..ncols {
-        let d = unsafe { &*(*s).cols.cast::<CPdlColDef>().add(i) };
-        metas.push(CSchemaLeafMeta {
-            att_name: sift_pdl_attname(base.cast(), (d.attno - 1) as usize),
-            path: d.path,
-            parent: c_int::from(d.parent),
-            lane: d.lane,
-            derived: (d.flags & 96) != 0, // SIFT_COLD_DERIVED
-            _pad: [0; 2],
-        });
-    }
-    let _idx = -1i32;
+    let base = base.as_ptr();
     unsafe {
-        let s = &*s;
         let ncols = (s.ncols).max(0) as usize;
         let mut metas = Vec::with_capacity(ncols.max(1));
         for i in 0..ncols {
@@ -211,9 +195,7 @@ pub(super) fn match_leaf(
                 _pad: [0; 2],
             });
         }
-        let mut idx = -1i32;
-        (crate::host::sift_rs_lookup_match_leaf(&metas[..ncols], name, parent, &mut idx))?;
-        Ok(idx)
+        Ok(crate::host::sift_rs_lookup_match_leaf(&metas, name, parent))
     }
 }
 pub(super) fn open_lookup_heap(
@@ -272,11 +254,12 @@ pub(crate) fn list_lookup_resolve_rs(
     source: &CListLookupSource,
     r: &mut CPdlListLookupResolved,
     ddl: bool,
-    journals: *const u32,
+    journals: Option<&[u32; 2]>,
 ) -> Result<c_int, SiftError> {
     let index = source.index;
     let base = source.base;
     let s = source.schema;
+    let (base_ref, s_ref) = unsafe { (&*base.cast::<sift_abi::HostRel>(), &*s) };
     let d = unsafe { &*source.decl.cast::<CListLookupDecl>() };
     let bad_leaf = || -> Result<c_int, SiftError> {
         if ddl {
@@ -289,13 +272,15 @@ pub(crate) fn list_lookup_resolve_rs(
         }
         Ok(PDL_LOOKUP_BIND)
     };
-    r.fk = match_leaf(base, s, d.fk, -1)?;
-    r.group = match_leaf(base, s, d.list_path, -1)?;
+    let cstr = |p: *const c_char| if p.is_null() { c"" } else { unsafe { CStr::from_ptr(p) } };
+    r.fk = match_leaf(base_ref, s_ref, cstr(d.fk), -1)?;
+    r.group = match_leaf(base_ref, s_ref, cstr(d.list_path), -1)?;
     if r.group < 0 {
         let lp = CString::new(format!("{}[]", unsafe { cstr_to_str(d.list_path) })).unwrap_or_default();
-        r.group = match_leaf(base, s, lp.as_ptr(), -1)?;
+        r.group = match_leaf(base_ref, s_ref, &lp, -1)?;
     }
-    r.bypass = if !d.bypass.is_null() { match_leaf(base, s, d.bypass, -1)? } else { -1 };
+    r.bypass =
+        if !d.bypass.is_null() { match_leaf(base_ref, s_ref, unsafe { CStr::from_ptr(d.bypass) }, -1)? } else { -1 };
     if r.fk < 0 || r.group < 0 {
         return bad_leaf();
     }
@@ -320,7 +305,11 @@ pub(crate) fn list_lookup_resolve_rs(
         return bad_leaf();
     }
     for i in 0..2 {
-        r.raw[i] = if !d.raw[i].is_null() { match_leaf(base, s, d.raw[i], r.group)? } else { -1 };
+        r.raw[i] = if !d.raw[i].is_null() {
+            match_leaf(base_ref, s_ref, unsafe { CStr::from_ptr(d.raw[i]) }, r.group)?
+        } else {
+            -1
+        };
         if !d.raw[i].is_null() && (r.raw[i] < 0 || unsafe { (*cols.add(r.raw[i] as usize)).col_type != 8 }) {
             return bad_leaf();
         }
@@ -328,7 +317,7 @@ pub(crate) fn list_lookup_resolve_rs(
     if !d.bypass.is_null() && !d.out[1].is_null() && d.raw[1].is_null() {
         return bad_leaf();
     }
-    let wait_lock = ddl || (sift_pdl_parallel_worker() != 0 && !journals.is_null());
+    let wait_lock = ddl || (sift_pdl_parallel_worker() != 0 && journals.is_some());
     let fact_oid = rel_indrelid(index.cast());
     let owner_oid = sift_pdl_owner(index.cast());
     for i in 0..2 {
@@ -370,9 +359,9 @@ pub(crate) fn list_lookup_resolve_rs(
             return Ok(PDL_LOOKUP_BIND);
         }
     }
-    r.entity_pk = resolve_col(r.heap[0].cast(), d.entity_pk, true, ddl)?;
-    r.entity_attr = resolve_col(r.heap[0].cast(), d.entity_attr, false, ddl)?;
-    r.lk_attr = resolve_col(r.heap[1].cast(), d.lk_attr, false, ddl)?;
+    r.entity_pk = resolve_col(unsafe { &*r.heap[0].cast() }, cstr(d.entity_pk), true, ddl)?;
+    r.entity_attr = resolve_col(unsafe { &*r.heap[0].cast() }, cstr(d.entity_attr), false, ddl)?;
+    r.lk_attr = resolve_col(unsafe { &*r.heap[1].cast() }, cstr(d.lk_attr), false, ddl)?;
     if r.entity_pk == 0 || r.entity_attr == 0 || r.lk_attr == 0 {
         return Ok(PDL_LOOKUP_BIND);
     }
@@ -386,13 +375,13 @@ pub(crate) fn list_lookup_resolve_rs(
     }
     for i in 0..2 {
         if !d.key[i].is_null() {
-            r.key[i] = resolve_col(r.heap[1].cast(), d.key[i], false, ddl)?;
+            r.key[i] = resolve_col(unsafe { &*r.heap[1].cast() }, unsafe { CStr::from_ptr(d.key[i]) }, false, ddl)?;
             if r.key[i] == 0 {
                 return Ok(PDL_LOOKUP_BIND);
             }
         }
         if !d.out[i].is_null() {
-            r.out[i] = resolve_col(r.heap[1].cast(), d.out[i], false, ddl)?;
+            r.out[i] = resolve_col(unsafe { &*r.heap[1].cast() }, unsafe { CStr::from_ptr(d.out[i]) }, false, ddl)?;
             if r.out[i] == 0 {
                 return Ok(PDL_LOOKUP_BIND);
             }
@@ -415,14 +404,14 @@ pub(crate) fn list_lookup_resolve_rs(
     for j in 0..2 {
         let i = first ^ j;
         let mut st = PDL_LOOKUP_JOURNAL;
-        let journal = if !journals.is_null() {
-            let (ok, rel) = list_lookup_open_index_rs(unsafe { *journals.add(i) }, wait_lock)?;
+        let journal = if let Some(journals) = journals {
+            let (ok, rel) = list_lookup_open_index_rs(journals[i], wait_lock)?;
             if !ok {
                 return Ok(PDL_LOOKUP_BUSY);
             }
             rel
         } else {
-            find_journal(r.heap[i].cast(), if i == 0 { r.entity_pk } else { 0 }, ddl, &mut st)?
+            find_journal(unsafe { &*r.heap[i].cast() }, if i == 0 { r.entity_pk } else { 0 }, ddl, &mut st)?
         };
         if journal.is_null() {
             if !ddl {
@@ -474,5 +463,5 @@ pub unsafe extern "C" fn sift_list_lookup_validate(value: *const c_char) {
     }
 }
 pub unsafe extern "C" fn sift_list_lookup_prepare_error(code: c_int) -> bool {
-    list_lookup_prepare_error_rs(code)
+    is_prepare_error(code)
 }

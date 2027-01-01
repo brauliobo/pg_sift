@@ -1,6 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::ledger::{decode_record, ledger_records};
+use crate::preagg::derived::ledger::decode_record;
 use crate::shared::{SiftDropResult, SiftPartDesc};
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -15,15 +15,13 @@ pub(crate) fn source_extent(records: &[SiftDerivedRecord], src_gen: u64) -> (u32
         (granules + span, rows + r.part.nrows)
     })
 }
-/// # Safety
-/// As [`ledger_records`].
-pub(crate) unsafe fn ledger_totals_agree(
+pub(crate) fn ledger_totals_agree(
     l: &SiftDerivedLedger,
     meta_rows: u64,
     meta_bytes: u64,
     scope_base_rows: bool,
 ) -> bool {
-    let records = unsafe { ledger_records(l) };
+    let records = &l.records[..];
     let mut seen = std::collections::HashSet::with_capacity(records.len());
     let found = ledger_totals(records.iter().map(|r| {
         let linked = Linked {

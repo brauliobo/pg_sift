@@ -1,4 +1,3 @@
-use super::sketch::SiftPreaggSketchRef;
 use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::f2::preagg::pdl::preagg::sift_f2c_limit_preagg_off_max;
@@ -9,6 +8,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use sift_abi::format::SIFT_PCUBE_KIND;
 use sift_f2_preagg::wire::{SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES};
+use sift_pg_f2_storage::host::SiftPreaggSketchRef;
 #[inline]
 const fn join_sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {
     base <= slen && off <= slen - base && len <= (slen - base) - off

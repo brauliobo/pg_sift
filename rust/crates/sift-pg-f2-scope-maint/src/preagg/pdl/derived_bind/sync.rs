@@ -9,7 +9,7 @@ pub unsafe extern "C" fn sift_derived_identity(
     unsafe {
         pg_call_val(|| {
             let ops = derived_ops_rs(index.cast())?;
-            let sh = sift_pdl_pg_describe_columns(index.cast(), ops.cast())?;
+            let sh = sift_pdl_pg_describe_columns(index.cast(), ptr::from_ref(ops).cast())?;
             let mut h = SiftDerivedLinkHeader {
                 spec_hash: sh as u32,
                 link_mode: PDL_DERIVED_PART_1TO1,
@@ -18,7 +18,7 @@ pub unsafe extern "C" fn sift_derived_identity(
             if derived_kind_rs(rel_am(index.cast())) == PDL_AM_PREAGG
                 && (preagg_index_granularity_rs(index.cast()) == PDL_PREAGG_GRANULE
                     || !list_lookup_option_ptr(index.cast()).is_null()
-                    || preagg_index_uses_part_partials_rs(base, index)?)
+                    || preagg_index_uses_part_partials_rs(base.as_ref(), &*index)?)
             {
                 h.link_mode = PDL_DERIVED_GRANULE_LINKS;
             }

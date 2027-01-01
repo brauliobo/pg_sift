@@ -1,6 +1,5 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_f2_derived::ledger_ops::{compare_ledger_records, payload_slack_bytes};
@@ -9,20 +8,6 @@ use sift_f2_derived::record::{DerivedRecord, is_lookup_route_gen};
 use sift_f2_wire::caps::SiftDerivedLinkMode;
 use sift_host::SiftError;
 use std::collections::HashSet;
-/// The records of a ledger that is held in memory.
-///
-/// # Safety
-/// `l` owns `l.n` initialized records at `l.records`, unless that is null.
-pub(crate) unsafe fn ledger_records(l: &SiftDerivedLedger) -> &[SiftDerivedRecord] {
-    unsafe { opt_slice(l.records, l.n.max(0) as usize) }
-}
-/// The validated epochs of a ledger, empty when they were not read.
-///
-/// # Safety
-/// `l` owns `l.validated.count` initialized epochs at `l.epochs`, unless that is null.
-pub(crate) unsafe fn validated_epochs(l: &SiftDerivedLedger) -> &[SiftDerivedEpoch] {
-    unsafe { opt_slice(l.epochs, l.validated.count as usize) }
-}
 pub(crate) const fn ledger_facts(l: &SiftDerivedLedger) -> LedgerFacts {
     LedgerFacts {
         v3: l.v3,
@@ -60,7 +45,7 @@ pub(crate) fn publish_diff(
 /// Puts the records in ledger order and marks sources that got several summaries.
 ///
 /// # Safety
-/// As [`ledger_records`], and nothing else refers to the records.
+/// Nothing reads the records through a copy of the ledger during the call.
 pub(crate) unsafe fn order_ledger(l: &mut SiftDerivedLedger) {
     let mode = l.header.link_mode;
     let order = |a: &SiftDerivedRecord, b: &SiftDerivedRecord| {
@@ -75,7 +60,7 @@ pub(crate) unsafe fn order_ledger(l: &mut SiftDerivedLedger) {
         )
         .cmp(&0)
     };
-    let records = unsafe { opt_slice_mut(l.records, l.n.max(0) as usize) };
+    let records = unsafe { l.records.as_mut_slice() };
     if !records.is_sorted_by(|a, b| order(a, b).is_le()) {
         sift_host::sort::sort_unstable_by(records, &mut |a, b| order(a, b));
     }

@@ -4,7 +4,7 @@ use super::tail::{
     sift_fsm_effective_high_water, sift_fsm_reclaim_maintenance, sift_fsm_rehome_cut, sift_fsm_slab_rehome_start,
     sift_host_derived_meta_hw, sift_host_derived_move_ready_tail, sift_host_derived_open_part_rec,
     sift_host_derived_reclaim_pacer_defer, sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_step_budget_spent,
-    sift_host_derived_tail_coarse, sift_host_derived_tail_shrink, sift_maint_standby_blocks_tail, sift_spool_close,
+    sift_host_derived_tail_coarse, sift_host_derived_tail_shrink, sift_maint_standby_blocks_tail,
     sift_xid_unassignable,
 };
 use crate::c::sift_host_free;
@@ -86,7 +86,7 @@ unsafe fn derived_tail_pinned(index: *mut sift_abi::HostRel, meta: *const c_void
         let len = pn.max(0) as usize;
         let check = precheck_tail_pinned(
             previous.header.derived_state,
-            opt_slice(previous.blocks, previous.nblocks.max(0) as usize),
+            &previous.blocks,
             opt_slice(rgens, len),
             opt_slice(rhdrs, len),
             cut,
@@ -111,8 +111,8 @@ unsafe fn derived_tail_pinned(index: *mut sift_abi::HostRel, meta: *const c_void
             sift_host_free(rhdrs);
             sift_host_free(cidx);
         }
-        if !previous.input.is_null() {
-            sift_spool_close(previous.input.cast());
+        if let Some(input) = previous.input {
+            input.close();
         }
         pinned
     }

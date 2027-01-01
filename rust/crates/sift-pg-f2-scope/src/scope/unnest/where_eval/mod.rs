@@ -75,12 +75,12 @@ pub(crate) unsafe fn parse_quals_ctx(
     mut u_opt: Option<&mut CUnRun>,
     r: &CUnLeaves,
     where_list: *const sift_abi::PgList,
-    star: &[CScanKeyData],
+    star: &[ScanKeyData],
 ) -> Result<ParsedQuals, SiftError> {
     unsafe {
         let (es, vqual, vqp) = match u_opt.as_deref() {
-            Some(u) => (u_pg_where_estate(u), (*u.spec).vqual, (*u.spec).vqual_prune_n),
-            None => (ptr::null_mut(), ptr::null_mut(), 0),
+            Some(u) => (u_pg_where_estate(u).as_ref(), (*u.spec).vqual, (*u.spec).vqual_prune_n),
+            None => (None, ptr::null_mut(), 0),
         };
         let (_store_io, td, _hdrless, natts_raw) = pg_rel_meta_query(host.cast(), ptr::null(), false)?;
         let natts = natts_raw.max(1) as usize;
@@ -89,7 +89,7 @@ pub(crate) unsafe fn parse_quals_ctx(
         let vql = vq_len_all.min(vqp.max(0) as usize);
         let ns = star.len();
         let cap = (ns + (wlen + vql) * natts).max(1);
-        let mut keys: Vec<CScanKeyData> = vec![FromZeros::new_zeroed(); cap];
+        let mut keys: Vec<ScanKeyData> = vec![FromZeros::new_zeroed(); cap];
         let mut jpreds: Vec<SiftColPred> = Vec::new();
         let mut vqc: *mut c_void = ptr::null_mut();
         let mut all_ex = true;
@@ -139,7 +139,7 @@ pub(crate) unsafe fn parse_quals_ctx(
                 }
                 all_ex = false;
             } else if qi.kind == UN_NODE_BOOLEXPR && qi.i1 == UN_BOOL_OR {
-                let mut ok_arr: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
+                let mut ok_arr: [ScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
                 let OrKeys { count: nor, empty, exact } =
                     where_or_keys(host, ptr::null(), es, q, false, &mut ok_arr, None)?;
                 if empty {
@@ -181,7 +181,7 @@ pub(crate) unsafe fn parse_quals_ctx(
                 let mut qi = CUNodeInfo::default();
                 u_pg_node_unpack(q, false, &mut qi);
                 if qi.kind == UN_NODE_BOOLEXPR && qi.i1 == UN_BOOL_OR {
-                    let mut ok_arr: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
+                    let mut ok_arr: [ScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
                     let mut on_arr = [false; INDEX_MAX_KEYS];
                     let OrKeys { count: nor, empty, exact } =
                         where_or_keys(host, ptr::null(), es, q, true, &mut ok_arr, Some(&mut on_arr))?;
@@ -208,7 +208,7 @@ pub(crate) unsafe fn parse_quals_ctx(
         let mut ck = make_col_keys(sch, r.first, td, false, false);
         if n > 0 {
             let mut kp_ok = false;
-            crate::call_host_ptr(|err| {
+            sift_pg_base::guard::call_host(|err| {
                 sift_rs_col_key_preds(keys.as_ptr().cast(), n as c_int, &mut ck, preds, &mut kp_ok, err)
             })?;
             if !kp_ok {
@@ -241,11 +241,11 @@ pub(crate) unsafe fn where_preds_inner(
             let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
             let mut q = CSiftStoreQuals::default();
             let (x_where, jsonqual) = ((*u.x).r#where, (*u.spec).jsonqual);
-            crate::call_host_ptr(|err| {
+            sift_pg_base::guard::call_host(|err| {
                 sift_r3_rs_f2_store_compile_quals(u.host.cast(), store, x_where.cast(), jsonqual, cur_cx, &mut q, err)
             })?;
             if q.nrt > 0 && !u.econtext.is_null() {
-                crate::call_host_ptr(|err| {
+                sift_pg_base::guard::call_host(|err| {
                     sift_r3_rs_f2_store_bind_quals(u.host.cast(), store, &mut q, u.econtext, err)
                 })?;
             }
@@ -389,7 +389,7 @@ pub struct SiftRsAggOrZoneTestArgs<'a0, 'a1> {
     pub store: *const sift_pg_table::types::CSiftF2Store,
     pub schema: *const CSiftColSchema,
     pub first: *const i32,
-    pub estate: *mut sift_abi::PgExecutorState,
+    pub estate: Option<&'a0 sift_abi::PgExecutorState>,
     pub or_expr: *const c_void,
     pub out: *mut CSiftColPrune,
     pub ok_out: &'a0 mut bool,
@@ -401,12 +401,12 @@ unsafe fn agg_or_zone_test_impl(
     store: *const sift_pg_table::types::CSiftF2Store,
     schema: *const CSiftColSchema,
     first: *const i32,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: Option<&sift_abi::PgExecutorState>,
     or_expr: *const c_void,
 ) -> Result<Option<CSiftColPrune>, SiftError> {
     unsafe {
         let sch = &*schema.cast::<CSiftColSchema>();
-        let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
+        let mut keys: [ScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
         let OrKeys { count: n, empty, .. } = where_or_keys(host.cast(), store, estate, or_expr, true, &mut keys, None)?;
         if empty {
             return or_empty_zone(sch.cols());
@@ -418,7 +418,7 @@ unsafe fn agg_or_zone_test_impl(
         let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(host, store, false)?;
         let mut ck = make_col_keys(sch, first, td, !store.is_null(), !store.is_null() && hdrless);
         let mut kp_ok = false;
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             sift_rs_col_key_preds(keys.as_ptr().cast(), n as c_int, &mut ck, preds, &mut kp_ok, err)
         })?;
         if !kp_ok {

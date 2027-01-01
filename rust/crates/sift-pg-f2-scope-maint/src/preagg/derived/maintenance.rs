@@ -28,11 +28,11 @@ use crate::f2::scope::store::ctree_open_rt::OPEN_CHECK_EM;
 use crate::f2::scope::store::cur_rt::{sift_derived_lock_inputs, sift_f2s_scope_tables_unlock};
 use crate::f2::scope::store::ops_api::sift_f2s_absorbed_verify;
 use crate::f2::scope::store::storage_api::sift_f2s_snapshot;
+use crate::host::UncommittedGuard;
 use crate::host::{
     SiftMaintHistoryNoteStepArgs, host_alloc_bytes, sift_fsm_meta_move_set, sift_horizon_read_unguard,
     sift_horizon_vacuum_reading, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
     sift_maint_rel_obs_note_synced, sift_maint_rel_obs_synced_ver, sift_maint_standby_streams, sift_mem_used,
-    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
 use crate::host::{
     sift_fsm_meta_short_below, sift_fsm_meta_used_from, sift_fsm_reclaim_exclusive, sift_fsm_reclaim_maintenance,
@@ -40,7 +40,7 @@ use crate::host::{
     sift_maint_step_active,
 };
 use crate::preagg::api::abi::{CColMetaPageData, CDerivedBase};
-use crate::preagg::derived::abi::SiftDerivedLedger;
+use crate::preagg::derived::abi::{BuildMem, SiftDerivedBuild, SiftDerivedLedger};
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived_ledger_api::epochs::{
     sift_derived_ledger_read, sift_derived_ledger_write, sift_derived_previous,
@@ -54,7 +54,6 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_sys::pg::{ConditionalLockRelationOid, UnlockRelationOid};
 const HISTORY_HAS_BLOCKS: u32 = 2;
-use crate::f2::preagg::common::{GUARD_ARMED_OFF, UNCOMMITTED_GUARD_BYTES};
 const PROJ_SPEC_BYTES: usize = 268;
 const PROJ_PART_SPEC_BYTES: usize = 2536;
 use crate::f2::consts::SCOPE_META_BYTES;
@@ -62,8 +61,6 @@ const SCOPE_META_ABSORBED_LEN_OFF: usize = 22224;
 const MEM_TRACKER_BYTES: usize = 112;
 const MEM_TRACKER_ROOT_CX_OFF: usize = 8;
 const SCOPE_INPUT_ROWS_OFF: usize = 4016;
-const DERIVED_BUILD_AM_STATE_OFF: usize = 320;
-const DERIVED_BUILD_MEM_OFF: usize = 344;
 use sift_pg_f2_storage::storage::col_delta::CPlanSnapshotPrefix;
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, npartitions) == 84);
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 88);
@@ -88,7 +85,6 @@ unsafe fn sift_mem_init(
     unsafe { crate::host::sift_mem_init(m.cast(), name, parent, strict, budget, num, den) }
 }
 use crate::host::sift_f2_progress_parts;
-use sift_pg_core::sys::runtime::spool::sift_spool_close;
 pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -> u64 {
     unsafe {
         if !sift_maint_standby_streams()
@@ -108,7 +104,7 @@ pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -
 }
 pub unsafe fn sift_host_derived_try_move_tail_loop(
     index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
+    previous: &SiftDerivedLedger,
     next: &mut SiftDerivedLedger,
     parts: *const *const sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
@@ -117,19 +113,18 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
     hw: u32,
     max_dir: u32,
     reusable: u64,
-    guard: *mut sift_abi::HostBuildGuard,
+    guard: &mut UncommittedGuard,
 ) -> bool {
     unsafe {
         let prev_meta = sift_fsm_meta_move_set(index);
-        let next_ptr: *mut SiftDerivedLedger = next;
-        let mut moved = false;
+        let mut state = (false, guard, next);
         run_with_try_with(
-            &mut moved,
-            |m| {
-                *m = sift_rs_derived_move_tail_attempts(
+            &mut state,
+            |(moved, guard, next)| {
+                *moved = sift_rs_derived_move_tail_attempts(
                     index,
                     previous,
-                    next_ptr,
+                    next,
                     parts.cast_mut(),
                     nparts,
                     cut,
@@ -145,7 +140,7 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
             },
         );
         let _ = sift_fsm_meta_move_set(prev_meta.cast());
-        moved
+        state.0
     }
 }
 pub unsafe fn sift_host_derived_move_ready_tail(
@@ -155,7 +150,7 @@ pub unsafe fn sift_host_derived_move_ready_tail(
 ) -> bool {
     unsafe {
         let ops = sift_derived_ops(index);
-        let relocate = (*ops).relocate_tail;
+        let relocate = ops.relocate_tail;
         *has_relocate_out = relocate.is_some();
         let Some(relocate_fn) = relocate else {
             return false;
@@ -165,26 +160,19 @@ pub unsafe fn sift_host_derived_move_ready_tail(
         sift_derived_previous(index, (&raw const meta).cast(), &mut previous);
         let mut moved = false;
         if previous.header.derived_state == SIFT_DERIVED_READY {
-            let mut guard_buf = [0u64; UNCOMMITTED_GUARD_BYTES / 8];
-            let guard = guard_buf.as_mut_ptr().cast::<u8>();
-            sift_uncommitted_guard_init(guard.cast(), index);
-            let prev_ptr: *const SiftDerivedLedger = &previous;
+            let mut state = (false, UncommittedGuard::new(index));
             run_with_try_with(
-                &mut moved,
-                |m| {
-                    *m = relocate_fn(index.cast(), prev_ptr, guard.cast(), skip_gen_from);
-                },
-                |_| {
-                    let armed = *guard.byte_add(GUARD_ARMED_OFF).cast::<bool>();
-                    sift_uncommitted_guard_finish(guard.cast(), !armed);
-                },
+                &mut state,
+                |(moved, guard)| *moved = relocate_fn(index.cast(), &previous, guard, skip_gen_from),
+                |(_, guard)| guard.finish(false),
             );
+            moved = state.0;
             if !moved {
-                sift_uncommitted_guard_abort_quiet(guard.cast());
+                state.1.abort();
             }
         }
-        if !previous.input.is_null() {
-            sift_spool_close(previous.input.cast());
+        if let Some(input) = previous.input {
+            input.close();
         }
         moved
     }
@@ -291,7 +279,7 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
     index: *mut sift_abi::HostRel,
     meta: *const CColMetaPageData,
     base: *const CDerivedBase,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     state: u8,
     out: &mut CInspectMetaInfo,
 ) {
@@ -313,9 +301,8 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
                 o.base_total_rows = bmeta.total_rows;
                 o.base_manifest_ver = bmeta.manifest_version;
                 if state == SIFT_DERIVED_READY
-                    && !ledger.is_null()
-                    && (*ledger).header.synced_base_manifest_version > 0
-                    && (*ledger).resume.src_gen == 0
+                    && ledger.header.synced_base_manifest_version > 0
+                    && ledger.resume.src_gen == 0
                 {
                     o.obs_synced_ver = sift_maint_rel_obs_synced_ver(
                         sift_host_derived_my_db_id(),
@@ -340,13 +327,13 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
     base_rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     info: *const sift_abi::PgIndexInfo,
-    build: *mut c_void,
+    build: *mut SiftDerivedBuild<'_>,
     synced_ver_out: &mut u64,
     consumer_out: &mut c_int,
 ) {
     unsafe {
-        let mem = host_alloc_bytes(MEM_TRACKER_BYTES, true).cast();
-        *build.byte_add(DERIVED_BUILD_MEM_OFF).cast::<*mut c_void>() = mem;
+        let mem = host_alloc_bytes(MEM_TRACKER_BYTES, true).cast::<sift_abi::HostMemTracker>();
+        (*build).mem = BuildMem::new(mem.cast());
         sift_mem_init(
             mem.cast(),
             c"scope_manifest".as_ptr(),
@@ -361,7 +348,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(root_cx.cast());
         let input = sift_f2s_snapshot(base_rel, synced_ver_out);
         sift_f2s_lineage_consumer_set_version(*consumer_out, *synced_ver_out);
-        *build.byte_add(DERIVED_BUILD_AM_STATE_OFF).cast::<*mut c_void>() = input;
+        (*build).am_state = input;
         let _ = sift_mem_used(mem.cast());
         drop(_mcxt);
         if !info.is_null() {
@@ -558,20 +545,16 @@ pub unsafe extern "C" fn sift_derived_rekey(
         let mut prev = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, (&raw const meta).cast(), &mut prev, false);
         if prev.header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&prev.header, &old_id) {
-            let mut next = prev;
+            let mut next = prev.clone();
             next.header.base_schema_hash = new_id.base_schema_hash;
             next.header.spec_hash = new_id.spec_hash;
-            let mut guard_buf = [0u64; UNCOMMITTED_GUARD_BYTES / 8];
-            let guard = guard_buf.as_mut_ptr().cast::<u8>();
-            sift_uncommitted_guard_init(guard.cast(), index);
-            sift_derived_ledger_write(index, &next, &prev, guard.cast());
-            sift_uncommitted_guard_finish(guard.cast(), false);
+            let mut guard = UncommittedGuard::new(index);
+            sift_derived_ledger_write(index, &next, &prev, &mut guard);
+            guard.finish(false);
         }
-        if !prev.records.is_null() {
-            sift_host_free(prev.records);
-            sift_host_free(prev.blocks);
-        }
-        sift_pg_base::guard::free_opt(prev.epochs);
+        prev.records.free();
+        prev.blocks.free();
+        prev.epochs.free();
         let _ = size_of::<CColMetaPageData>();
     }
 }

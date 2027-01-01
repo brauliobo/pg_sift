@@ -1,13 +1,13 @@
 use super::super::plan::SiftPreaggPlan;
-use super::CPreaggDvPart;
+use crate::host::UncommittedGuard;
 use crate::preagg::derived::abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
+    SiftConnStamp, SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
 };
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::shared::CSiftCompactLineageGran;
+use crate::shared::CDerivedListHdr;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-pub use sift_f2_preagg::api_abi_types::{CColDeltaGranMap, CGranuleStateSec, CPreaggStreamCaps};
+use sift_abi::xid::xid_precedes;
+pub use sift_f2_preagg::api_abi_types::{CColDeltaGranMap, CPreaggStreamCaps};
 pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
 pub use sift_pg_f2_storage::host::CListLookupSource;
 const _: () = assert!(size_of::<CListLookupSource>() == 32);
@@ -57,16 +57,6 @@ pub struct CPreaggPartInput {
 }
 sift_pg_base::from_zeros!(CPreaggPartInput);
 const _: () = assert!(size_of::<CPreaggPartInput>() == 56);
-/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/journal.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPreaggDvState {
-    pub base_rel: *mut sift_abi::HostRel,
-    pub ndeltas: c_int,
-    pub cap: c_int,
-    pub deltas: *mut CPreaggDvPart,
-}
-const _: () = assert!(size_of::<CPreaggDvState>() == 24);
 /// C-ABI mirror of `SiftDvGran` (`src/col/f2/f2.h`, 40 bytes).
 pub use crate::shared::CDvGran;
 const _: () = assert!(size_of::<CDvGran>() == 40);
@@ -75,32 +65,9 @@ const _: () = assert!(offset_of!(CDvGran, rows) == 16);
 pub use crate::shared::CDv;
 const _: () = assert!(size_of::<CDv>() == 48);
 const _: () = assert!(offset_of!(CDv, gran) == 40);
-/// C-ABI mirror of `SiftDvHeaderData` (`src/col/f2/f2.h`, 72 bytes).
-pub use crate::shared::CDvHeaderData;
-const _: () = assert!(size_of::<CDvHeaderData>() == 72);
-/// C-ABI mirror of `SiftDvGranuleEntry` (`src/col/f2/f2.h`, 24 bytes).
-pub use crate::shared::CDvGranuleEntry;
-const _: () = assert!(size_of::<CDvGranuleEntry>() == 24);
-/// C-ABI mirror of `SiftGranuleState` (`src/col/f2/journal.h`, 56 bytes).
-pub use crate::shared::CGranuleState;
-const _: () = assert!(size_of::<CGranuleState>() == 56);
-const _: () = assert!(offset_of!(CGranuleState, flags) == 4);
 /// C-ABI mirror of `SiftCorrRowBuf` (`src/col/f2/compact/corr_row.h`, 48 bytes).
 pub use crate::shared::CCorrRowBuf;
 const _: () = assert!(size_of::<CCorrRowBuf>() == 48);
-/// C-ABI mirror of `SiftMergeLookupSources` (`src/col/f2/preagg/merge_lookup.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMergeLookupSources {
-    pub n: c_int,
-    pub _pad0: u32,
-    pub recs: *mut *const SiftDerivedRecord,
-    pub lineage: *mut u32,
-    pub parts: *mut *mut CPart,
-    pub dlps: *mut *mut SiftDerivedListPart,
-    pub gmap: *mut CSiftCompactLineageGran,
-}
-const _: () = assert!(size_of::<CMergeLookupSources>() == 48);
 /// C-ABI mirror of `SiftColRemap` (`src/col/f2/preagg/v2.h`, 40 bytes).
 pub use crate::shared::CSiftColRemap;
 const _: () = assert!(size_of::<CSiftColRemap>() == 40);
@@ -215,7 +182,7 @@ pub struct CDerivedOps {
             *const CDerivedBase,
             *const crate::preagg::api::abi::CPreaggIndexSpec,
             *const SiftDerivedSourcePart,
-            *mut SiftDerivedBuildPrefix,
+            *mut SiftDerivedBuild<'_>,
         ),
     >,
     pub reuse_part:
@@ -229,25 +196,25 @@ pub struct CDerivedOps {
             *const CDerivedBase,
             *const crate::preagg::api::abi::CPreaggIndexSpec,
             *const SiftDerivedSourcePart,
-            *const SiftDerivedLedger,
-            *mut SiftDerivedBuildPrefix,
+            Option<&SiftDerivedLedger>,
+            *mut SiftDerivedBuild<'_>,
         ) -> bool,
     >,
     pub finish: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *const crate::preagg::api::abi::CPreaggIndexSpec,
-            *const SiftDerivedLedger,
-            *mut SiftDerivedBuildPrefix,
+            Option<&SiftDerivedLedger>,
+            *mut SiftDerivedBuild<'_>,
         ),
     >,
-    pub refresh_needed: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const SiftDerivedLedger, bool) -> bool>,
+    pub refresh_needed: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, &SiftDerivedLedger, bool) -> bool>,
     pub build: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *mut c_void,
             *const c_void,
-            *const SiftDerivedLedger,
+            Option<&SiftDerivedLedger>,
             *const c_void,
             *mut c_void,
             *const c_void,
@@ -256,49 +223,10 @@ pub struct CDerivedOps {
     >,
     pub hash_options: *const c_void,
     pub col_delta_bloom: Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> u64>,
-    pub relocate_tail: Option<unsafe extern "C" fn(*mut c_void, *const SiftDerivedLedger, *mut c_void, u64) -> bool>,
+    pub relocate_tail:
+        Option<unsafe extern "C" fn(*mut c_void, &SiftDerivedLedger, &mut UncommittedGuard, u64) -> bool>,
 }
 const _: () = assert!(size_of::<CDerivedOps>() == 160);
-#[repr(C)]
-pub(crate) struct CDerivedBuildGuard {
-    pub rel: *mut c_void,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub _mid: [u8; 1376],
-    pub armed: bool,
-}
-#[repr(C)]
-pub(crate) struct CDerivedBuildLayout {
-    pub _prefix: [u8; 520],
-    pub guard: CDerivedBuildGuard,
-}
-const _: () = {
-    assert!(offset_of!(CDerivedBuildLayout, guard) == 520);
-    assert!(offset_of!(CDerivedBuildGuard, rel) == 0);
-    assert!(offset_of!(CDerivedBuildGuard, cx) == 8);
-    assert!(offset_of!(CDerivedBuildGuard, armed) == 1392);
-};
-#[inline]
-pub(crate) unsafe fn derived_build_guard_ptr(build: *mut SiftDerivedBuildPrefix) -> *mut sift_abi::HostBuildGuard {
-    unsafe { (&raw mut (*build.cast::<CDerivedBuildLayout>()).guard).cast() }
-}
-#[inline]
-pub(crate) unsafe fn derived_build_guard_armed(build: *const SiftDerivedBuildPrefix) -> bool {
-    unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.armed }
-}
-#[inline]
-pub(crate) unsafe fn derived_build_guard_cx(build: *const SiftDerivedBuildPrefix) -> *mut sift_abi::HostMemCtx {
-    unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.cx }
-}
-#[inline]
-pub(crate) unsafe fn derived_build_guard_rel(build: *const SiftDerivedBuildPrefix) -> *mut c_void {
-    unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.rel }
-}
-#[repr(C)]
-pub(crate) struct CSecFlagsHdr {
-    pub _head: [u8; 6],
-    pub flags: u16,
-}
-const _: () = assert!(offset_of!(CSecFlagsHdr, flags) == 6);
 #[inline]
 pub(crate) unsafe fn granule_hdr_chunk(hdr: *const CGranuleHeader, idx: usize) -> *const CChunkRef {
     const _: () = assert!(size_of::<CGranuleHeader>() == 16);
@@ -354,181 +282,30 @@ const _: () = assert!(offset_of!(CColMetaPageData, derived_link_gen) == 152);
 const _: () = assert!(offset_of!(CColMetaPageData, failures_consec) == 224);
 const _: () = assert!(offset_of!(CColMetaPageData, shrink_blocked) == 234);
 const _: () = assert!(offset_of!(CColMetaPageData, inline_len) == 238);
-pub(crate) use sift_pg_f2_storage::host::DerivedPayloadRange;
-#[inline]
-pub(crate) fn record_same_payload(a: &SiftDerivedRecord, b: &SiftDerivedRecord) -> bool {
-    a.link.derived_gen != 0 && a.link.derived_gen == b.link.derived_gen && a.part.header_blk == b.part.header_blk
-}
-#[inline]
-pub fn record_payload_range(rec: &SiftDerivedRecord) -> DerivedPayloadRange {
-    DerivedPayloadRange {
-        payload_id: rec.link.derived_gen,
-        logical_start: rec.granule,
-        physical_start: super::super::derived_ledger_api::record_slice_offset(rec),
-        len: super::super::derived_ledger_api::record_granule_span(rec),
-    }
-}
-#[inline]
-pub(crate) fn record_range_end(r: DerivedPayloadRange) -> u32 {
-    r.logical_start + r.len
-}
-#[inline]
-pub(crate) fn record_range_contains(r: DerivedPayloadRange, g: u32) -> bool {
-    g >= r.logical_start && g < r.logical_start + r.len
-}
-#[inline]
-pub(crate) fn record_range_slot(r: DerivedPayloadRange, g: u32) -> u32 {
-    r.physical_start + (g - r.logical_start)
-}
-#[inline]
-pub(crate) fn record_payload_slot(rec: &SiftDerivedRecord, g: u32) -> u32 {
-    record_range_slot(record_payload_range(rec), g)
-}
-#[inline]
-pub(crate) fn record_payload_base_granule(rec: &SiftDerivedRecord) -> u32 {
-    rec.granule - super::super::derived_ledger_api::record_slice_offset(rec)
-}
 #[inline]
 pub(crate) fn preagg_batch_target(budget: u64) -> u64 {
     (budget / 4).max(65_536).min(16_777_216 / 2)
 }
-/// Inline mirror of `SiftDerivedRepackSet`.
-#[derive(Copy, Clone)]
-pub(crate) struct DerivedRepackSet {
-    pub pids: [u64; 64],
-    pub n: usize,
-    pub all: bool,
-}
-impl Default for DerivedRepackSet {
-    fn default() -> Self {
-        Self { pids: [0; 64], n: 0, all: false }
-    }
-}
-#[inline]
-pub(crate) fn repack_contains(set: &DerivedRepackSet, pid: u64) -> bool {
-    if set.all {
-        return true;
-    }
-    for i in 0..set.n {
-        if set.pids[i] == pid {
-            return true;
-        }
-    }
-    false
-}
-/// Rust mirror of `sift_derived_part_repack_payloads` (`src/col/f2/derived/derived.h`).
-pub(crate) unsafe fn part_repack_payloads(
-    previous: *const SiftDerivedLedger,
-    part_gen: u64,
-    out: &mut DerivedRepackSet,
-) -> bool {
-    *out = DerivedRepackSet::default();
-    if previous.is_null() {
-        return false;
-    }
-    unsafe {
-        let mut seen_pid = [0u64; 64];
-        let mut seen_total = [0u64; 64];
-        let mut seen_live = [0u64; 64];
-        let mut seen_bytes = [0u64; 64];
-        let (mut nseen, mut nrecs) = (0usize, 0usize);
-        let mut pos = super::super::derived_ledger_api::sift_derived_lower(previous, part_gen);
-        let mut rec = SiftDerivedRecord::default();
-        while super::super::derived_ledger_api::sift_derived_next_record(previous, part_gen, &mut pos, &mut rec) {
-            let range = record_payload_range(&rec);
-            let (pid, rec_total) = (range.payload_id, u64::from(rec.part.ngranules));
-            let rec_live = u64::from(range.len);
-            if pid == 0 || rec_total == 0 {
-                continue;
-            }
-            nrecs += 1;
-            let mut found = false;
-            if nseen > 0 && seen_pid[nseen - 1] == pid {
-                seen_live[nseen - 1] += rec_live;
-                found = true;
-            } else {
-                for i in 0..nseen {
-                    if seen_pid[i] == pid {
-                        seen_live[i] += rec_live;
-                        found = true;
-                        break;
-                    }
-                }
-            }
-            if !found {
-                if nseen == 64 {
-                    out.all = true;
-                    return true;
-                }
-                seen_pid[nseen] = pid;
-                seen_total[nseen] = rec_total;
-                seen_live[nseen] = rec_live;
-                seen_bytes[nseen] = rec.part.nbytes;
-                nseen += 1;
-            }
-        }
-        let (mut total, mut live, mut tiny_count, mut tiny_bytes) = (0u64, 0u64, 0usize, 0u64);
-        for i in 0..nseen {
-            total += seen_total[i];
-            live += seen_live[i].min(seen_total[i]);
-            if seen_total[i] == 1 {
-                tiny_count += 1;
-                tiny_bytes = tiny_bytes.saturating_add(seen_bytes[i]);
-            }
-            if seen_live[i] < seen_total[i] && out.n < 64 {
-                out.pids[out.n] = seen_pid[i];
-                out.n += 1;
-            }
-        }
-        if live == 0 {
-            out.n = 0;
-            return false;
-        }
-        if sift_f2_preagg::merge_plan::is_small_payload_fragmented(tiny_count, tiny_bytes) {
-            out.all = true;
-            return true;
-        }
-        if (total - live) * 100 < live * 15 {
-            out.n = 0;
-            return false;
-        }
-        if nrecs > nseen || nrecs * 2 > (100 + 15 - 1) / 15 + 1 || (nrecs as u64) * 2 >= live {
-            out.all = true;
-        }
-        true
-    }
-}
-/// Rust mirror of `sift_derived_apply_lookup_cert` (`src/col/f2/derived/derived.h`).
-pub(crate) unsafe fn apply_lookup_cert(
-    ledger: *const SiftDerivedLedger,
-    record: *const SiftDerivedRecord,
-    entity_stamp: &mut crate::preagg::derived::abi::SiftConnStamp,
-    lookup_stamp: &mut crate::preagg::derived::abi::SiftConnStamp,
+/// Sets the stamps of a list header to the newest ones that a refresh checked for `record`.
+pub(crate) fn certify_list_header(
+    hdr: &mut CDerivedListHdr,
+    ledger: Option<&SiftDerivedLedger>,
+    record: &SiftDerivedRecord,
 ) {
-    use sift_abi::xid::xid_precedes;
-    #[inline]
-    unsafe fn apply_one(
-        cert: &crate::preagg::derived::abi::SiftConnStamp,
-        cur: &mut crate::preagg::derived::abi::SiftConnStamp,
-        replace: bool,
-    ) {
-        if cert.lineage == 0 || cert.xmin == 0 {
-            return;
+    let mut stamps = hdr.stamps();
+    let mut certify = |certified: &[SiftConnStamp; 2], replace: bool| {
+        for (stamp, cert) in stamps.iter_mut().zip(certified).filter(|(_, cert)| cert.lineage != 0 && cert.xmin != 0) {
+            if replace || (stamp.lineage == cert.lineage && xid_precedes(stamp.xmin, cert.xmin)) {
+                *stamp = *cert;
+            }
         }
-        if replace || (cur.lineage == cert.lineage && xid_precedes(cur.xmin, cert.xmin)) {
-            *cur = *cert;
-        }
+    };
+    let certified = ledger.filter(|ledger| ledger.lookup_certified);
+    if let Some(ledger) = certified {
+        certify(&ledger.certified_lookup, ledger.header.synced_base_manifest_version != 0);
     }
-    unsafe {
-        if !ledger.is_null() && (*ledger).lookup_certified {
-            let full = (*ledger).header.synced_base_manifest_version != 0;
-            apply_one(&(*ledger).certified_lookup[0], entity_stamp, full);
-            apply_one(&(*ledger).certified_lookup[1], lookup_stamp, full);
-        }
-        if !record.is_null() && ((*record).link.flags & ((1u32 << 0) | (1u32 << 9))) != 0 {
-            let full = ledger.is_null() || !(*ledger).lookup_certified;
-            apply_one(&(*record).lookup_stamp[0], entity_stamp, full);
-            apply_one(&(*record).lookup_stamp[1], lookup_stamp, full);
-        }
+    if record.link.flags & (1 | 1 << 9) != 0 {
+        certify(&record.lookup_stamp, certified.is_none());
     }
+    hdr.set_stamps(&stamps);
 }

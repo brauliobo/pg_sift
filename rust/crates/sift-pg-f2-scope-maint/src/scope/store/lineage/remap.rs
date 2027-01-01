@@ -98,7 +98,7 @@ const _: () = assert!(size_of::<CSiftHandoffExtra>() == 32);
 const _: () = assert!(size_of::<CSiftHandoffRemap>() == 88);
 use crate::scope::store::dims::lin_rt::{
     sift_f2b_hook_gen_map_find, sift_f2b_hook_lineage_aff_read_runs, sift_f2b_hook_lineage_aff_set_off,
-    sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init, sift_f2b_hook_u64set_has,
+    sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init,
 };
 fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
     gms.partition_point(|x| {
@@ -114,8 +114,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     _naff_runs: u32,
     runs: *mut ScopeGenerationRunV3C,
     part_to_aff: *const c_void,
-    retired_set: *const c_void,
-    added_set: *const c_void,
     read_bloom: u64,
     out: *mut CSiftHandoffRemap,
     ok_out: &mut bool,
@@ -288,6 +286,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             }
             ptruns[aidx] = next_tr;
         }
+        let d = &*diff;
+        let retired: HashSet<u64> =
+            sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize).iter().copied().collect();
+        let added: HashSet<u64> =
+            sift_pg_base::guard::opt_slice(d.added, d.nadded as usize).iter().map(|p| p.part_gen).collect();
         let mut still_retired: HashSet<u64> = HashSet::new();
         let mut nremapped_g = 0u64;
         let mut gen_swaps: Vec<CSiftScopeGenSwap> = Vec::new();
@@ -298,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                     continue;
                 }
                 if tr.part_gen != tr.orig_gen {
-                    if !sift_f2b_hook_u64set_has(added_set, tr.part_gen) {
+                    if !added.contains(&tr.part_gen) {
                         tr.part_gen = tr.orig_gen;
                         tr.physical_first = tr.orig_phys;
                     } else {
@@ -307,7 +310,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                         cov.push((tr.part_gen, tr.physical_first, tr.granule_count));
                     }
                 }
-                if tr.part_gen != 0 && sift_f2b_hook_u64set_has(retired_set, tr.part_gen) {
+                if tr.part_gen != 0 && retired.contains(&tr.part_gen) {
                     still_retired.insert(tr.part_gen);
                 }
             }
@@ -318,7 +321,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             *ok_out = false;
             return Ok(());
         }
-        let d = &*diff;
         let want_bytes = !d.added_bytes.is_null();
         sift_host::sort::sort_unstable_by_key(&mut cov[..], |&(pg, pf, _)| (pg, pf));
         let mut mand_parts: Vec<CScopeNewPart> = Vec::new();

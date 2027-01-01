@@ -3,12 +3,12 @@ use super::distinct::SiftDictEnc;
 use super::format_24_ext_write_allowed;
 use super::meta::SiftPreaggFamilyMeta;
 use crate::guard::opt_slice;
-use crate::host::host_alloc_bytes;
 use crate::preagg::api::abi::CPreaggIndexSpec;
 use crate::preagg::derived::abi::SiftDerivedLinkHeader;
 use crate::shared::CSiftTransformPreaggCorrs;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
+use core::ptr;
 pub use sift_f2_preagg::corr_abi_types::{SiftPreaggCorrFilterC, SiftPreaggCostSynopsisCubeC};
 use sift_f2_preagg::corr_apply::{
     ApplyCorrectionsSectionArgs, ContribPatchPart, CorrFilter, CorrRecord, apply_corrections_section,
@@ -16,7 +16,7 @@ use sift_f2_preagg::corr_apply::{
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 use sift_host::SiftError;
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::host::SiftPartDictC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -57,32 +57,34 @@ pub struct SiftPreaggCostSynopsisC {
     pub hdr: SiftPreaggCostSynopsisHdrC,
     pub cube: [SiftPreaggCostSynopsisCubeC; SIFT_PREAGG_MAX_CUBES],
 }
-/// Copies a section into the current memory context and returns its address and length.
-fn copy_section(section: Option<Vec<u8>>) -> Result<Option<(*mut c_void, u64)>, SiftError> {
+/// Copies a section into the current memory context.
+///
+/// # Safety
+/// The context outlives `'a`.
+unsafe fn copy_section<'a>(section: Option<Vec<u8>>) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(bytes) = section.filter(|bytes| !bytes.is_empty()) else {
         return Ok(None);
     };
-    let copy = || unsafe {
-        let p = host_alloc_bytes(bytes.len(), false);
-        sift_pg_base::guard::write_slice(p, &bytes);
-        p.cast()
-    };
-    Ok(Some((unsafe { pg_try_call(copy) }?, bytes.len() as u64)))
+    // SAFETY: the caller upholds the same contract.
+    Ok(Some(unsafe { McxtRef::from_raw(ptr::null_mut()) }.alloc_slice(&bytes)?))
 }
 /// Applies the row corrections of a compaction to a serialized section of an index without a predicate.
 /// Returns `None` if the section does not keep enough state for them.
-pub(crate) unsafe fn sift_preagg_apply_corrections(
+///
+/// # Safety
+/// The dictionaries and the corrections are those of the index, and the current context outlives `'a`.
+pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
     spec: &CPreaggIndexSpec,
-    section: (*const c_void, u64),
+    section: &[u8],
     dicts: *const *const SiftDictEnc,
     ngranules: u32,
     by_granule: bool,
     corrs: *const CSiftTransformPreaggCorrs,
     filters: &[SiftPreaggCorrFilterC],
-) -> Option<(*mut c_void, u64)> {
+) -> Option<&'a [u8]> {
     unsafe {
         let corrs = corrs.as_ref().filter(|corrs| corrs.complete)?;
-        if !spec.predicate.is_null() || section.0.is_null() || section.1 == 0 {
+        if !spec.predicate.is_null() || section.is_empty() {
             return None;
         }
         crate::pg_result_val(core::ptr::null_mut(), || {
@@ -93,7 +95,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
             let rows: Vec<CorrRecord> = rows.iter().map(CorrRecord::from).collect();
             let filters: Vec<CorrFilter> = filters.iter().map(CorrFilter::from).collect();
             copy_section(apply_corrections_section(ApplyCorrectionsSectionArgs {
-                pa_data: opt_slice(section.0.cast::<u8>(), section.1 as usize),
+                pa_data: section,
                 group_leaf: spec.group_leaf,
                 dicts: &dicts,
                 ngranules,
@@ -107,11 +109,14 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
     }
 }
 /// Adds and subtracts the sections of children to and from the section of a prior node.
-pub(crate) unsafe fn patched_contrib_section(
+///
+/// # Safety
+/// The inputs have their sections and dictionaries, and the current context outlives `'a`.
+pub(crate) unsafe fn patched_contrib_section<'a>(
     prior: &SiftContribPatchInputC,
     added: &[SiftContribPatchInputC],
     retired: &[SiftContribPatchInputC],
-) -> Result<Option<(*mut c_void, u64)>, SiftError> {
+) -> Result<Option<&'a [u8]>, SiftError> {
     let part = |input: &SiftContribPatchInputC| unsafe {
         let dicts = opt_slice(input.dicts, input.ndicts.max(0) as usize);
         ContribPatchPart {
@@ -120,7 +125,9 @@ pub(crate) unsafe fn patched_contrib_section(
         }
     };
     let parts = |inputs: &[SiftContribPatchInputC]| -> Vec<_> { inputs.iter().map(part).collect() };
-    copy_section(patch_contrib_sections(&part(prior), &parts(added), &parts(retired), format_24_ext_write_allowed()))
+    let patched = patch_contrib_sections(&part(prior), &parts(added), &parts(retired), format_24_ext_write_allowed());
+    // SAFETY: the caller upholds the same contract.
+    unsafe { copy_section(patched) }
 }
 impl SiftPreaggCostSynopsisC {
     /// The family statistics that the synopsis carries, or empty ones.

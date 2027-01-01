@@ -87,7 +87,9 @@ pub(crate) unsafe fn json_column(
                 let ru = r as usize;
                 let mut plen = 0u32;
                 let mut pay = ptr::null();
-                crate::call_host_ptr(|err| sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err))?;
+                sift_pg_base::guard::call_host(|err| {
+                    sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err)
+                })?;
                 let mut res = UN_JX_NULL;
                 let mut ival = 0i64;
                 let mut fval = 0.0f64;
@@ -155,7 +157,9 @@ pub(crate) unsafe fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<
         let pcol_i = opt_slice(u.pcol, ncols)[i];
         let mut plen = 0u32;
         let mut pay = ptr::null();
-        crate::call_host_ptr(|err| sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err))?;
+        sift_pg_base::guard::call_host(|err| {
+            sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err)
+        })?;
         if pay.is_null() {
             return Ok(());
         }
@@ -560,7 +564,7 @@ pub(crate) unsafe fn member_column(
                     } else if c_copy.length && !u.pull.is_null() {
                         let mut tag = SIFT_COLTAG_UNSURE;
                         let pcol_i = opt_slice(u.pcol, ncols)[i];
-                        crate::call_host_ptr(|err| {
+                        sift_pg_base::guard::call_host(|err| {
                             sift_r3_rs_pull_tag(u.pull.cast(), pcol_i, r as u16, &mut tag, err)
                         })?;
                         if tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE {

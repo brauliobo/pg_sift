@@ -1,8 +1,6 @@
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
-use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::pnstrdup;
 #[inline]
@@ -39,17 +37,17 @@ unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel
     unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx) }
 }
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
+use super::super::dict::dict_enc_strings;
 use super::super::distinct::SiftDictEnc;
+use super::super::images::{Images, StringRows};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
     CArrayLayout, CColDeltaGranMap, CColDeltaPatch, CCorrRowBuf, CDerivedBase, CDerivedPredicate, CDv, CDvGran,
-    CF2Store, CGranuleDict, CGranuleView, CPart, CPreaggDvState, CPreaggIndexSpec, CPreaggPartInput, CRowBuf, CStrCell,
+    CF2Store, CGranuleDict, CGranuleView, CPart, CPreaggIndexSpec, CPreaggPartInput, CRowBuf, CStrCell,
     granule_hdr_chunk,
 };
-use super::build_read::{sift_preagg_physical_columns, sift_preagg_want_predicate};
-use super::stream_img::sift_preagg_image_codes;
-use super::{CPreaggDvGran, CPreaggDvPart};
+use super::build_read::sift_preagg_physical_columns;
 use crate::abi::consts::{
     SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_IS_NULL, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS,
     SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
@@ -60,14 +58,12 @@ use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_F2_HOST_TABLE};
-use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part::col_delta_patch_next as sift_col_delta_patch_next;
 use crate::host::{
     host_alloc_bytes, sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
     sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold, sift_dv_granule, sift_f2_store_attr_leaves,
     sift_granule_state_digest_col_patch, sift_granule_state_digest_finish, sift_rowbuf_rows,
 };
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
 use crate::shared::{CColIn, CPreaggGran, CSiftTransformPreaggCorrs, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -76,9 +72,11 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLT_BYTEA;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_preagg::cd_stamp::CdDigest;
+use sift_f2_preagg::image::dict_find_sorted;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const _: () = assert!(size_of::<CSiftCell>() == 56);
 /// C-ABI mirror of `SiftGranuleColDigest` (24 bytes).
 #[repr(C)]
@@ -603,12 +601,12 @@ unsafe fn encode_dictionaries(
     spec: *const CPreaggIndexSpec,
     view: &CGranuleView,
     dicts: *const *const SiftDictEnc,
-    images: *mut c_void,
+    mut images: Option<&mut Images<'_>>,
     passthrough: *const bool,
     cols: *mut CColIn,
     nrows: c_int,
     selected: *const bool,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let input = &*input;
         let store = &*(*input.base).store;
@@ -625,17 +623,21 @@ unsafe fn encode_dictionaries(
             if bms_is_member(leaf, input.local_dicts.cast()) {
                 let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
                 let strip = !store.headerless && schema_v.col(ul).is_some_and(|c| c.r#type == SIFT_COLT_BYTEA);
-                if !sift_preagg_image_codes(
-                    images.cast(),
-                    leaf,
-                    col.cast(),
-                    n,
-                    if eoff.is_null() { selected } else { ptr::null() },
-                    strip,
-                    dict,
-                ) {
-                    return false;
+                let selected = if eoff.is_null() { selected } else { ptr::null() };
+                let rows = StringRows::new(&*col, n.max(0) as usize, selected, strip);
+                let codes = McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice(rows.len())?;
+                let is_encoded = match (images.as_deref_mut(), dict.as_ref()) {
+                    (Some(images), _) => images.encode(ul, &rows, codes)?,
+                    (None, Some(dict)) => {
+                        let known = dict_enc_strings(dict);
+                        rows.encode(codes, |string| dict_find_sorted(&known, string))
+                    }
+                    (None, None) => false,
+                };
+                if !is_encoded {
+                    return Ok(false);
                 }
+                (*col).dcode = codes.as_ptr();
                 continue;
             }
             let phys = if !input.remap.is_null() { c_int::from(*(*input.remap).phys.add(ul)) } else { leaf };
@@ -643,7 +645,7 @@ unsafe fn encode_dictionaries(
                 continue;
             }
             if (dict).is_null() {
-                return false;
+                return Ok(false);
             }
             let col_ref = &mut *col;
             if col_ref.s.is_null() && n > 0 && pass {
@@ -676,10 +678,10 @@ unsafe fn encode_dictionaries(
             let dc = sift_hybrid_encode_col_dcodes(dict, &*col, n);
             (*col).dcode = dc;
             if dc.is_null() {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 mod gran;

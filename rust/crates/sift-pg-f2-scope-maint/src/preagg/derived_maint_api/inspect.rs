@@ -8,14 +8,13 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::f2::preagg::derived::demand::sift_derived_same_base;
 use crate::f2::preagg::derived::epochs::sift_derived_epoch_pages;
-use crate::f2::preagg::derived::ledger::{ledger_records, payload_reps, slack_bytes};
+use crate::f2::preagg::derived::ledger::{payload_reps, slack_bytes};
 use crate::f2::preagg::derived::maintenance::sift_host_derived_inspect_meta_info;
 use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_close_lplanner,
     sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
 };
 use crate::f2::preagg::derived_ledger_api::dir::{sift_derived_ledger_first, sift_derived_ledger_read};
-use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::f2::preagg::derived_run::{
     sift_host_derived_base_has_rel, sift_host_derived_bound, sift_host_derived_identity, sift_host_derived_pstrdup,
 };
@@ -28,7 +27,6 @@ use crate::shared::SiftPartDesc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftColMetaPageData, SiftDerivedBase};
-use sift_f2_derived::record::is_synthetic_gen;
 use sift_f2_derived::status::{DiagSizes, SiftDerivedDirty, cached_diag_applies, within_diag_budget};
 use sift_pg_base::guard::opt_slice_mut;
 type DerivedPartFn = unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
@@ -79,7 +77,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
             ptr::null_mut()
         };
         sift_derived_ledger_read(index, meta, &mut ledger, false);
-        let records = ledger_records(&ledger);
+        let records = &ledger.records[..];
         let reps = host_alloc_array::<c_int>(records.len(), false);
         let n = payload_reps(records, false, opt_slice_mut(reps, records.len()));
         if let Some(cb) = visit {
@@ -97,10 +95,8 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         if !scratch.is_null() {
             MemoryContextDelete(scratch.cast());
         }
-        if !ledger.records.is_null() {
-            sift_host_free(ledger.records);
-            sift_host_free(ledger.blocks);
-        }
+        ledger.records.free();
+        ledger.blocks.free();
         n
     }
 }
@@ -123,29 +119,6 @@ unsafe fn compute_derived_state(
             return SIFT_DERIVED_STALE;
         }
         hr.derived_state
-    }
-}
-pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_int {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LEDGER_GENS);
-    unsafe {
-        let ledger_ref = &*ledger;
-        if ledger_ref.gens_valid {
-            return ledger_ref.gens;
-        }
-        let mut n: c_int = 0;
-        let mut prev = 0u64;
-        let mut item = SiftDerivedRecord::default();
-        for i in 0..ledger_ref.n {
-            let pgen = (*sift_derived_get(ledger, i, &raw mut item)).link.src_gen;
-            if !is_synthetic_gen(pgen) && pgen != prev {
-                n += 1;
-            }
-            prev = pgen;
-        }
-        let ml = &mut *ledger.cast_mut();
-        ml.gens = n;
-        ml.gens_valid = true;
-        n
     }
 }
 pub unsafe extern "C" fn sift_derived_note_unusable(
@@ -254,11 +227,9 @@ unsafe fn derived_dirty_summary(
             lplanner_buf.as_mut_ptr().cast(),
             &mut dirty,
         );
-        if !full.records.is_null() {
-            sift_host_free(full.records);
-            sift_host_free(full.blocks);
-        }
-        sift_pg_base::guard::free_opt(full.epochs);
+        full.records.free();
+        full.blocks.free();
+        full.epochs.free();
         sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
         dirty
     }
@@ -326,12 +297,10 @@ pub(crate) unsafe fn status_read(
             let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_derived_ledger_read(index, meta.cast(), &mut full, false);
             out.has_slack = true;
-            out.slack_bytes = slack_bytes(ledger_records(&full)) as i64;
-            if !full.records.is_null() {
-                sift_host_free(full.records);
-                sift_host_free(full.blocks);
-            }
-            sift_pg_base::guard::free_opt(full.epochs);
+            out.slack_bytes = slack_bytes(&full.records) as i64;
+            full.records.free();
+            full.blocks.free();
+            full.epochs.free();
         }
         out.live_rows = ledger.header.total_linked_rows as i64;
         out.data_bytes = ledger.header.total_derived_bytes as i64;

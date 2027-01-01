@@ -10,8 +10,8 @@ use crate::scope::store::pg::{
     sift_pg_collect_derived_list, sift_pg_collect_derived_oids, sift_pg_lineage_lock_try, sift_pg_lineage_unlock,
     sift_pg_probe_preagg_floor, sift_pg_transform_abort, sift_pg_transform_attach_draft,
     sift_pg_transform_find_lineage_ref, sift_pg_transform_has_folded_check, sift_pg_transform_prepare_generic,
-    sift_pg_transform_prune_gens, sift_pg_transform_read_part_ev, sift_pg_transform_root_exists,
-    sift_pg_transform_to_scope_log, sift_pg_visit_derived_summary,
+    sift_pg_transform_read_part_ev, sift_pg_transform_root_exists, sift_pg_transform_to_scope_log,
+    sift_pg_visit_derived_summary,
 };
 use crate::scope::store::pg_leaf::{
     enter_temp_mcxt, sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec,
@@ -525,7 +525,7 @@ unsafe fn lineage_prune_in_cx(
         let root_now = sift_pg_transform_root_exists(rel)?;
         let narr: Vec<u64> = named.into_iter().collect();
         if root_now {
-            return sift_pg_transform_prune_gens(rel, narr.as_ptr(), narr.len() as u32, mver, mack);
+            return crate::host::sift_transform_prune(rel, &narr, mver, mack);
         }
         let mut got = false;
         let rs = sift_rs_f2b_lineage_read(rel, log, &mut got);

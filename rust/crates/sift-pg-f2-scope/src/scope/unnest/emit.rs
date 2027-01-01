@@ -71,7 +71,7 @@ pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> 
 unsafe fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut found = false;
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             sift_f2agg_unnest_qual(core::ptr::from_mut(u).cast(), tid, &mut found, kept_out, err)
         })?;
         {

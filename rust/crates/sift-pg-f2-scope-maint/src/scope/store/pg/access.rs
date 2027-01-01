@@ -39,10 +39,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_mem_used_fuse_par_merge_worker(p0: *mut sift_abi::HostMemTracker, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_mem_end(p0: *mut sift_abi::HostMemTracker);
     pub(super) fn sift_f2s_pg_init_string_info(p0: *mut sift_abi::ffi::CStringInfoData);
-    pub(super) fn sift_f2s_pg_explain_property_uinteger(p0: *mut sift_abi::PgExplainState, p1: *const core::ffi::c_char, u1: u64);
-    pub(super) fn sift_f2s_pg_explain_property_text(p0: *mut sift_abi::PgExplainState, p1: *const core::ffi::c_char, p2: *const core::ffi::c_char);
-    pub(super) fn sift_f2s_pg_explain_open_group(p0: *mut sift_abi::PgExplainState, p1: *const core::ffi::c_char);
-    pub(super) fn sift_f2s_pg_explain_close_group(p0: *mut sift_abi::PgExplainState, p1: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_spool_new_file(p0: *mut sift_abi::HostMemCtx, p1: *mut sift_abi::HostMemTracker, out_p3: *mut *mut HostBufFile);
     pub(super) fn sift_f2s_pg_fs_create(p0: *mut HostMemCtx, p1: *mut PgSharedFileSet, p2: *const core::ffi::c_char, u1: u64, out_p3: *mut *mut HostBufFile);
     pub(super) fn sift_f2s_pg_fs_open(p0: *mut sift_abi::HostMemCtx, p1: *mut PgSharedFileSet, p2: *const core::ffi::c_char, u1: u64, out_p3: *mut *mut HostBufFile);

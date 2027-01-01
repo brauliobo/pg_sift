@@ -1,11 +1,11 @@
-use super::abi::{CDerivedLinkHeader, CDerivedRecord};
+use super::abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
 use core::cell::RefCell;
 use sift_abi::ffi::CRelFileLocator;
 use sift_f2_scope_store::cur_twohop_exec::{
     JournalStamps, RangeResumeState, ScopeRootRingCache, WatermarkState, journal_stamps_from_meta,
 };
 
-type RootCache = ScopeRootRingCache<CDerivedLinkHeader, CDerivedRecord>;
+type RootCache = ScopeRootRingCache<SiftDerivedLinkHeader, SiftDerivedRecord>;
 
 sift_pg_base::pg_backend_local! {
     pub(super) static WATERMARK: RefCell<WatermarkState> = RefCell::new(WatermarkState::default());

@@ -7,10 +7,10 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::preagg::derived::check::{ledger_totals_agree, packed_dv_src_gens, source_extent};
-use crate::f2::preagg::derived::ledger::{ledger_records, payload_reps};
+use crate::f2::preagg::derived::ledger::payload_reps;
 use crate::f2::preagg::derived::maintenance::{sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part};
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_ledger_read;
-use crate::f2::preagg::derived_ledger_api::{record_granule_span, record_slice_offset, sift_derived_record};
+use crate::f2::preagg::derived_ledger_api::sift_derived_record;
 use crate::f2::preagg::derived_run::{
     sift_host_derived_check_base_manifest_ver, sift_host_derived_check_close_base,
     sift_host_derived_check_collect_base_parts, sift_host_derived_check_open_base_dir,
@@ -102,7 +102,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         let mut bp_descs: *mut SiftPartDesc = ptr::null_mut();
         let mut bp_pids: *mut u32 = ptr::null_mut();
         let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift check derived part".as_ptr());
-        let records = ledger_records(&ledger);
+        let records = &ledger.records[..];
         let reps = host_alloc_array::<c_int>(records.len(), false);
         let nreps = payload_reps(records, true, opt_slice_mut(reps, records.len()));
         for &i in opt_slice(reps.cast_const(), nreps as usize) {
@@ -140,7 +140,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                     } else if has_dv_sec && dv_base_matches {
                         let first = sift_derived_record(&ledger, r.link.src_gen);
                         if !first.is_null() {
-                            let first = first.offset_from(ledger.records) as usize;
+                            let first = first.offset_from(ledger.records.as_ptr()) as usize;
                             full_source_granules = source_extent(&records[first..], r.link.src_gen).0;
                         }
                     }
@@ -150,7 +150,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                         dv_base_matches,
                         part_ngranules: part_ng,
                         part_nrows,
-                        rec_span: record_granule_span(r),
+                        rec_span: r.granule_span(),
                         rest_granules,
                         rest_rows,
                         full_source_granules,
@@ -234,7 +234,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                         sift_test_check_base_dirs += 1;
                                     }
                                     dir = if is_batch_dv && !bdir.is_null() {
-                                        let base_g = r.granule - record_slice_offset(r);
+                                        let base_g = r.granule - r.slice_offset();
                                         sift_host_derived_dir_offset(bdir.cast(), base_g)
                                     } else {
                                         bdir

@@ -166,37 +166,35 @@ unsafe fn load_patch_input(
             if ncols > 0 { host_alloc_array::<*const SiftPartDictC>(ncols as usize, true) } else { ptr::null_mut() };
         let dicts_s = sift_pg_base::guard::opt_slice_mut(dicts, (ncols) as usize);
         for c in 0..ncols {
-            dicts_s[c as usize] = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR as i32);
+            dicts_s[c as usize] = load_part_dict(index, part, c);
         }
         Some(SiftContribPatchInputC { sec_data: sec.cast(), sec_len: len, dicts, ndicts: ncols })
     }
 }
-pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
+/// The section of a merged part once `retired` parts have left it and `added` ones have come.
+///
+/// # Safety
+/// The parts are open parts of `index`, and the current context outlives `'a`.
+pub(crate) unsafe fn sift_preagg_contrib_patch_parts<'a>(
     index: *mut sift_abi::HostRel,
     prior_part: *const sift_pg_col::host::types::CSiftPart,
-    retired_parts: *const *const sift_pg_col::host::types::CSiftPart,
-    nretired: c_int,
-    added_parts: *const *const sift_pg_col::host::types::CSiftPart,
-    nadded: c_int,
-    out_len: *mut u64,
-) -> *mut c_void {
+    retired: &[*const sift_pg_col::host::types::CSiftPart],
+    added: &[*const sift_pg_col::host::types::CSiftPart],
+) -> Option<&'a [u8]> {
     unsafe {
-        *out_len = 0;
-        if prior_part.is_null() || (nretired <= 0 && nadded <= 0) {
-            return ptr::null_mut();
+        if prior_part.is_null() || (retired.is_empty() && added.is_empty()) {
+            return None;
         }
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let prior = &*prior_part.cast::<super::super::abi::CPart>();
         let ncols = c_int::from(prior.hdr().ncols);
         let cx = sift_mem_allocset_create(outer.cast(), c"sift preagg contrib patch".as_ptr());
-        let mut result = ptr::null_mut();
+        let mut result = None;
         let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         'done: {
             let Some(prior_in) = load_patch_input(index, prior_part, ncols) else {
                 break 'done;
             };
-            let added = opt_slice(added_parts, nadded.max(0) as usize);
-            let retired = opt_slice(retired_parts, nretired.max(0) as usize);
             let Some(added_in) = load_patch_inputs(index, added, ncols) else {
                 break 'done;
             };
@@ -204,14 +202,13 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
                 break 'done;
             };
             _mcxt.take();
-            (result, *out_len) = crate::pg_result_val(ptr::null_mut(), || {
+            result = crate::pg_result_val(ptr::null_mut(), || {
                 patched_contrib_section(
                     &prior_in,
                     opt_slice(added_in, added.len()),
                     opt_slice(retired_in, retired.len()),
                 )
-            })
-            .unwrap_or((ptr::null_mut(), 0));
+            });
         }
         _mcxt.take();
         MemoryContextDelete(cx.cast());

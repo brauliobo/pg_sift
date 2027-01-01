@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_scope_time_leaf(cols: *const CColDef, ncols: i32) -> i
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_def_map_key(d: *const CColDef) -> bool {
-    unsafe { crate::host::sift_f2_def_map_key(d.cast()) }
+    unsafe { crate::host::sift_f2_def_map_key(&*d.cast()) }
 }
 #[inline]
 pub(crate) fn base_measures_of(cfg: &CScopeCfgFull) -> i32 {

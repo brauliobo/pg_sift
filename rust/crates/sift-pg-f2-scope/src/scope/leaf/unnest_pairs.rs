@@ -217,7 +217,7 @@ pub(crate) unsafe fn t_pg_detoast_str(
     len_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             let mut a = leaf::primitives::PgDetoastDatumPacked::new(3, d as u64);
             let st = a.call(err);
             if st == SiftStatus::Ok {
@@ -239,11 +239,11 @@ pub(crate) unsafe fn t_pg_fold_direct_inputs(
 pub(crate) unsafe fn t_pg_fold_new(
     spec: *const CSiftAggSpec,
     inputs: *mut PgList,
-    fcx: *mut PgExprContext,
+    fcx: &PgExprContext,
     pcx: *mut HostMemCtx,
     desc: *mut PgTupleDesc,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let req = leaf::custom_scan::TwoFoldNew::new(spec as *mut _, inputs, fcx.cast(), pcx, desc);
+    let req = leaf::custom_scan::TwoFoldNew::new(spec as *mut _, inputs, fcx.as_ptr().cast(), pcx, desc);
     Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.arg0)
 }
 pub(crate) unsafe fn new_probe(desc: *mut PgTupleDesc) -> Result<*mut HostSlot, sift_host::SiftError> {
@@ -251,10 +251,6 @@ pub(crate) unsafe fn new_probe(desc: *mut PgTupleDesc) -> Result<*mut HostSlot, 
     let slot = call_host_init(req, |r, e| unsafe { r.call(e) })?;
     let init = leaf::custom_scan::ExecStoreAllNullTuple::new(slot.arg0.cast());
     Ok(call_host_init(init, |r, e| unsafe { r.call(e) })?.arg0)
-}
-pub(crate) unsafe fn probe_values(slot: *mut HostSlot) -> (*mut usize, *mut bool) {
-    let values = unsafe { leaf::custom_scan::TtsValues::new(21, slot).query() };
-    (values.arg0.cast(), values.arg1)
 }
 pub(crate) unsafe fn t_pg_spine_rescan(spine: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -288,7 +284,7 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
     keys_out: &mut *const *mut CSiftVec,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
+    sift_pg_base::guard::call_host(|err| {
         #[repr(C, align(64))]
         struct GenKeysBdBuf([u64; 600]);
         let mut it_buf = [0u64; 32];

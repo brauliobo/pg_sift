@@ -4,7 +4,6 @@ use super::codes::Codes;
 use super::key_column::MergeColumn;
 use super::outer_shape::{ArmOutput, OuterPlan, SpineTable};
 use crate::f2::scope::common::check_interrupts_rs;
-use crate::f2::scope::unnest::two_plan::probe_values;
 use crate::host::{
     SiftRsTwoFoldMergeVecsArgs, sift_par_pool_drain, sift_par_pool_start, sift_rs_two_fold_merge_vecs,
     sift_rs_two_fold_values, sift_two_fold_partials, sift_two_hash_left, sift_two_hash_mark_matched,
@@ -20,8 +19,7 @@ use sift_f2_agg::unnest::stream::outer::{OuterAgg, OuterBatch, OuterGroup, Outer
 use sift_f2_agg::unnest::stream::{MAX_AGGS, MAX_KEYS, StreamRow, Words};
 use sift_host::SiftError;
 use sift_pg_agg_exec::two::hash::{two_hash_next, two_hash_probe};
-use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_f2_storage::storage::leaf::custom_scan::{ExecClearTuple, ExecStoreVirtualTuple};
+use sift_pg_base::pg::executor::Slot;
 use sift_vec::VEC_LEN;
 use std::sync::Arc;
 
@@ -97,14 +95,16 @@ impl SpineProbe {
         let hash = self.table.hash;
         // SAFETY: the slot has a value and a null flag for every column of the arms, and lives as long as the scan.
         let mut row = unsafe {
-            ExecClearTuple::new(self.slot).query();
-            let (datums, nulls) = probe_values(self.slot);
-            let (datums, nulls) = (opt_slice_mut(datums, values.len()), opt_slice_mut(nulls, values.len()));
-            for (&(column, _), datum) in self.table.keys.iter().zip(&key) {
-                (datums[column], nulls[column]) = (datum.unwrap_or_default(), datum.is_none());
-            }
-            ExecStoreVirtualTuple::new(self.slot).query();
-            two_hash_probe(&mut *hash, self.slot)?;
+            let slot = &*self.slot;
+            slot.store(|datums, nulls| {
+                for (&(column, _), datum) in self.table.keys.iter().zip(&key) {
+                    if let Some(d) = datum {
+                        datums[column].set(*d as _);
+                        nulls[column].set(false);
+                    }
+                }
+            })?;
+            two_hash_probe(&mut *hash, slot.as_ptr().cast())?;
             two_hash_next(&mut *hash)?
         };
         let first = row;
@@ -228,7 +228,7 @@ fn merge_vecs(fold: *mut TwoFold, mut keys: Vec<CSiftVec>, rows: usize, merge: M
         Merge::Distinct(agg, values) => (ptr::null(), agg as i32, Some(values), 0),
     };
     let dist_arg = values.as_mut().map_or(ptr::null_mut(), |values| ptr::from_mut(values).cast());
-    crate::call_host_ptr(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (keyvec, n) = (keys.as_ptr(), rows as u16);
         sift_rs_two_fold_merge_vecs(SiftRsTwoFoldMergeVecsArgs {
             f: &mut *fold,
@@ -255,7 +255,7 @@ impl StreamTarget for FoldTarget<'_> {
         let (fold, inputs) = (self.fold, self.inputs);
         // SAFETY: the fold and its inputs live as long as the target, and the arrays cover the columns of the arms.
         let put = |spine: *mut HostSlot| {
-            crate::call_host_ptr(|err| unsafe {
+            sift_pg_base::guard::call_host(|err| unsafe {
                 sift_rs_two_fold_values(&mut *fold, inputs, datums.as_ptr(), nulls.as_ptr(), spine.cast(), err)
             })
         };

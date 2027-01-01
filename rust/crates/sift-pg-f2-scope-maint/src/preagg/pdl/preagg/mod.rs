@@ -4,7 +4,7 @@ use crate::f2::preagg::cond::SiftPreaggCondPred as SiftPreaggCondPredC;
 use crate::f2::preagg::cond::SiftPreaggCondTerm as SiftPreaggCondTermC;
 use crate::f2::preagg::cond::sift_preagg_cond_canonicalize;
 use crate::f2::preagg::derived::abi::SiftConnStamp;
-use crate::f2::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart};
+use crate::f2::preagg::lookup::deps::SiftDerivedListPart;
 use crate::f2::preagg::lookup::orch::{sift_derived_list_mvcc_ok, sift_derived_list_unlock};
 use crate::f2::preagg::overlay::SiftCondLiteral as SiftCondLiteralC;
 use crate::f2::preagg::overlay::{sift_preagg_cond_op, sift_preagg_cond_value};
@@ -454,7 +454,7 @@ pub unsafe fn sift_derived_list_stamps_current(
                 key.stamps.as_mut_ptr(),
                 STAMPS_PREFIX_LEN,
             );
-            let hs = sift_pdl_pg_hash_search(1, (*verdict).entries.cast(), (&raw mut key).cast())?;
+            let hs = sift_pdl_pg_hash_search(true, (*verdict).entries.cast(), (&raw mut key).cast())?;
             let entry = &mut *hs.0.cast::<JournalEntry>();
             if hs.1 == 0 {
                 if sift_pdl_parallel_worker() == 0 {

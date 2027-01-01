@@ -256,11 +256,11 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             let tracker = &raw mut mt;
             let deltas = part_deltas(
                 &*p.rel,
-                p.mr.entries.add(k as usize),
-                p.tails.add(k as usize),
+                &*p.mr.entries.add(k as usize),
+                p.tails.add(k as usize).as_ref(),
                 p.mr.version,
-                part,
-                p.xc.as_ptr().cast(),
+                &*part,
+                &mut *p.xc.as_ptr().cast(),
                 |pages| {
                     count_replaced_pages(pages as u64);
                     Phase::MapPeak.visit();
@@ -270,7 +270,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             )?;
             if mt.peak_bytes > mt.budget || mt.admit_denied {
                 ok = false;
-            } else if let Some(deltas) = PartDeltas::from_ptr(deltas) {
+            } else if let Some(deltas) = deltas.as_ref().map(|m| PartDeltas::new(m)) {
                 let _ = super::slot_meta_rt::sift_f2s_slot_phys(p, s_ptr, sc.member_leaf);
                 if !s.map.is_null() {
                     record_replace_fallback(c"delta_schema_conversion", c"column delta requires schema conversion");

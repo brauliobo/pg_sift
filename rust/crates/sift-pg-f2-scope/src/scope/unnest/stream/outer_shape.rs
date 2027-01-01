@@ -371,7 +371,7 @@ impl<'a> OuterBuilder<'a> {
     fn spine_column(&mut self, at: usize, slot: *mut c_void) -> Result<Option<i64>, SiftError> {
         let column = &self.spec.keys[self.columns[at]];
         let (mut datum, mut valid) = (0, false);
-        crate::call_host_ptr(|err| unsafe {
+        sift_pg_base::guard::call_host(|err| unsafe {
             let inputs = self.inputs.as_ptr();
             sift_rs_two_fold_eval_spine(&mut *self.fold, inputs, column.attno - 1, slot, &mut datum, &mut valid, err)
         })?;

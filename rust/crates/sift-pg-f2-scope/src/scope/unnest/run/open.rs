@@ -143,7 +143,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 SiftStatus::Ok
             }
         })?;
-        crate::call_host_ptr(|err| {
+        sift_pg_base::guard::call_host(|err| {
             sift_rs_r3_mem_init(u.rmt.as_mut_ptr().cast(), c"agg_unnest_heap_row".as_ptr(), cur_cx, true, 0, 1, 1, err)
         })?;
         let rmt_root = un_rmt_root_cx(u);

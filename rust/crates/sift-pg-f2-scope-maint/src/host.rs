@@ -21,14 +21,9 @@ pub use sift_pg_f2_storage::manifest::fsm::entry::{
     sift_fsm_effective_high_water, sift_fsm_is_meta_block, sift_fsm_meta_short_below, sift_fsm_meta_used_from,
     sift_fsm_move_meta_below, sift_fsm_rehome_lists, sift_fsm_reusable_blocks, sift_fsm_shrink_block,
     sift_fsm_slab_rehome_start, sift_fsm_slab_room_below, sift_fsm_tail_coarse, sift_fsm_tail_shrink,
-    sift_uncommitted_guard_alloc_meta, sift_uncommitted_guard_track_extents, sift_uncommitted_guard_transfer,
 };
 pub use sift_pg_f2_storage::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
-pub use sift_pg_f2_storage::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_fsm_release_part_quiet, sift_rs_uncommitted_guard_track_part,
-    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish,
-    sift_uncommitted_guard_init,
-};
+pub use sift_pg_f2_storage::manifest::fsm::release_guard::{UncommittedGuard, sift_fsm_release_part_quiet};
 pub use sift_pg_f2_storage::manifest::fsm::rt::sift_fsm_alloc_below;
 pub use sift_pg_f2_storage::manifest::fsm::rt_reclaim::sift_fsm_reclaim_maintenance;
 pub use sift_pg_f2_storage::manifest::fsm::rt_release::{
@@ -92,12 +87,6 @@ pub use sift_pg_f2_storage::storage::cube::core::{
 pub use sift_pg_f2_storage::storage::cube::fit::sift_tstride_build;
 pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;
 pub use sift_pg_f2_storage::storage::cube::scope::{sift_scope_router_wants_part, sift_scope_spans_valid};
-pub use sift_pg_f2_storage::storage::derived::core::{
-    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
-};
-pub use sift_pg_f2_storage::storage::derived::split::{
-    sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
-};
 pub use sift_pg_f2_storage::storage::granule::codes::sift_granule_part_dict;
 pub use sift_pg_f2_storage::storage::granule::part::read::{granule_head_ok, granule_section};
 pub use sift_pg_f2_storage::storage::granule::vec::layout::{
@@ -111,7 +100,6 @@ pub use sift_pg_f2_storage::storage::l0::delvec::api::{
 };
 pub use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_dv_granule_equal};
 pub use sift_pg_f2_storage::storage::l0::delvec::fxid_precedes;
-pub use sift_pg_f2_storage::storage::l0::delvec_wire::{sift_dv_cov_check_stream, sift_dvd_check_stream};
 pub use sift_pg_f2_storage::storage::l0::ops::slab::{show_heap_rows, show_slab, sift_l0_slab_stamp};
 pub use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;
 pub use sift_pg_f2_storage::storage::l0::rdep::{
@@ -136,12 +124,11 @@ pub use sift_pg_f2_storage::storage::lookup::build_read::{
 };
 pub use sift_pg_f2_storage::storage::lookup::codecs::{sift_lookup_raw_open, sift_rs_lookup_raw_decode_api};
 pub use sift_pg_f2_storage::storage::lookup::decl_cache::{
-    SiftRsLookupLruFindArgs, SiftRsLookupLruInsertArgs, sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert,
-    sift_rs_dirty_view_probe, sift_rs_entity_cache_erase, sift_rs_entity_cache_find, sift_rs_entity_cache_put,
-    sift_rs_entity_filter_missing_fks, sift_rs_lookup_cache_free, sift_rs_lookup_cache_new, sift_rs_lookup_decl_parse,
-    sift_rs_lookup_is_bypass_suffix, sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert,
-    sift_rs_lookup_lru_stats, sift_rs_lookup_match_leaf, sift_rs_lookup_stage_name, sift_rs_str_pool_find,
-    sift_rs_str_pool_insert,
+    LookupCacheHost, LookupDeclErr, is_bypass_suffix, lookup_decl, lookup_stage_name, parse_lookup_decl,
+    sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert, sift_rs_dirty_view_probe, sift_rs_entity_cache_erase,
+    sift_rs_entity_cache_find, sift_rs_entity_cache_put, sift_rs_entity_filter_missing_fks, sift_rs_lookup_lru_evict,
+    sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert, sift_rs_lookup_lru_stats, sift_rs_lookup_match_leaf,
+    sift_rs_str_pool_find, sift_rs_str_pool_insert,
 };
 pub use sift_pg_f2_storage::storage::lookup::deps_writer::{
     SiftDepsWriterCopySlotArgs, sift_deps_writer_begin, sift_deps_writer_close, sift_deps_writer_copy_slot,
@@ -172,8 +159,7 @@ pub use sift_pg_f2_storage::storage::part::base::format_exports::{sift_part_writ
 pub use sift_pg_f2_storage::storage::part::base::sift_part_open;
 pub use sift_pg_f2_storage::storage::part::granule_state::cd_att_bit as granule_cd_att_bit;
 pub use sift_pg_f2_storage::storage::part::granule_state::{
-    sift_granule_state_digest_col_patch, sift_granule_state_digest_finish, sift_granule_state_find,
-    sift_granule_state_project_digest,
+    sift_granule_state_digest_col_patch, sift_granule_state_digest_finish,
 };
 pub use sift_pg_f2_storage::storage::part::marks::sift_f2_key_plan;
 pub use sift_pg_f2_storage::storage::part::prune::{
@@ -182,7 +168,6 @@ pub use sift_pg_f2_storage::storage::part::prune::{
 pub use sift_pg_f2_storage::storage::part::vis::{
     sift_vis_granule_inserts_settled, sift_vis_inserted_cached, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
 };
-pub use sift_pg_f2_storage::storage::preagg::engine::sift_rs_preagg_gran_exceeds_budget;
 pub use sift_pg_f2_storage::storage::preagg::rollup::{
     SiftPreaggRollupElideArgs, SiftPreaggSecGranCellsArgs, sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
     sift_preagg_sec_gran_cells,
@@ -193,17 +178,12 @@ pub use sift_pg_f2_storage::storage::preagg::v2_add::{
     sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
     sift_rs_preagg_v2_skip_granule,
 };
-pub use sift_pg_f2_storage::storage::preagg::v2_join::{
-    SiftRsPreaggV2CopyGranuleArgs, sift_rs_preagg_v2_copy_granule, sift_rs_preagg_v2_join,
-};
-pub use sift_pg_f2_storage::storage::preagg::v2_read::entry::{
-    sift_rs_preagg_cube_skipped_grans, sift_rs_preagg_dist_span_read, sift_rs_preagg_gran_dist_batch_read,
-    sift_rs_preagg_gran_nulls_read, sift_rs_preagg_gran_read, sift_rs_preagg_gran_wire_len,
-};
+pub use sift_pg_f2_storage::storage::preagg::v2_join::{sift_preagg_v2_copy_granule, sift_rs_preagg_v2_join};
+
 pub use sift_pg_f2_storage::storage::preagg::v2_stage::{
     build_cube_bytes, sift_preagg_build_fits, sift_preagg_v2_stage_granules, sift_rs_preagg_v2_finish_ng,
 };
-pub use sift_pg_f2_storage::storage::preagg::v2_wire::{sift_rs_preagg_part_open_embedded, wire_layout_buf};
+pub use sift_pg_f2_storage::storage::preagg::v2_wire::{open_embedded, wire_layout_buf};
 pub use sift_pg_f2_storage::storage::root::cache::views::{
     SiftPlanScopeMapPutArgs, sift_plan_scope_map_get, sift_plan_scope_map_put,
 };
@@ -215,14 +195,11 @@ pub use sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_flush;
 pub use sift_pg_f2_storage::storage::root::rel::meta::sift_col_meta_upgrade_minor;
 pub use sift_pg_f2_storage::storage::root::rel::meta_ops::{sift_col_meta_note_ok, sift_col_meta_read};
 pub use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_map_key, sift_f2_def_top_key};
-pub use sift_pg_f2_storage::storage::root::stor::{
-    sift_derived_proj_spec, sift_proj_host_fill_col, sift_proj_host_store_ncols,
-};
+pub use sift_pg_f2_storage::storage::root::stor::{sift_derived_proj_spec, sift_proj_host_fill_col};
 pub use sift_pg_f2_storage::storage::root::tail::rehome::sift_f2_reclaimable_blocks;
 pub use sift_pg_f2_storage::storage::root::tail::sift_tail_write_below_cut;
 pub use sift_pg_f2_storage::storage::root::trampolines::{
-    sift_granule_state_ensure_compat, sift_granule_state_read, sift_granule_state_serialize, sift_part_decoded_size,
-    sift_skip_open, sift_skip_probe, sift_skip_query, sift_tid_hash_find,
+    sift_part_decoded_size, sift_skip_open, sift_skip_probe, sift_skip_query, sift_tid_hash_find,
 };
 pub use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_keyp, sift_f2_decode_view, sift_f2_rowbuf_view};
 pub use sift_pg_f2_storage::storage::store::jsonb::sift_f2_path_granule_exact;
@@ -318,14 +295,13 @@ pub use sift_pg_agg_plan::plan::scope::union_probe::{
     has_via_key as sift_agg_scope_union_probe_has_via_key, open_probe as sift_agg_scope_union_probe_open,
     sift_agg_scope_union_probe_close,
 };
-pub use sift_pg_agg_plan::plan::star::dense::sift_star_dense_next;
 pub use sift_pg_agg_plan::plan::star::host::key_filters::sift_agg_star_add_key_filters;
 pub use sift_pg_agg_plan::plan::star::lazy::exec::{sift_star_lazy_same, sift_star_lazy_same_pay};
 pub use sift_pg_agg_plan::plan::star::probe::{
     sift_star_apply, sift_star_gather_bits, sift_star_gather_str, sift_star_probe_key,
 };
 pub use sift_pg_agg_plan::plan::star::probe_batch::sift_rs_star_probe;
-pub use sift_pg_agg_plan::plan::star::push::{sift_star_dim_range, sift_star_push};
+pub use sift_pg_agg_plan::plan::star::push::sift_star_push;
 pub use sift_pg_agg_plan::plan::star::run_exports::{
     sift_agg_star_close, sift_agg_star_joins_none, sift_agg_star_scan_end,
 };
@@ -361,12 +337,10 @@ pub use sift_pg_table::f2::api_cache::sift_tbl_f2_vis_begin;
 pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 sift_pg_base::host_table! {
 F2ScopeHost;
-rs_unsafe fn desc_part_gen(desc: *const sift_abi::PgTupleDesc) -> u64;
 rs_unsafe fn sift_agg_pgexpr_item(s: *const CSiftAggSpec, d: *const CSiftAggDerive, out: *mut CSiftAggPgItem);
 rs_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 rs_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;
 rs_unsafe fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32;
-rs_unsafe fn sift_agg_preagg_star_vec_type(dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim, pay: c_int) -> u32;
 rs_unsafe fn sift_agg_preagg_visible_parts(heap: *mut HostRel, base: *mut sift_abi::HostRel, snap: *mut HostSnap, plan_p: *mut *const CSiftPlanSnapshot, att_bloom: u64) -> CSiftPreaggVisibleParts;
 c_unsafe fn sift_agg_vis_free(m: *mut AggVisMap);
 rs_unsafe fn sift_agg_vis_open(m: *mut sift_abi::handles::AggVisMap, v: *mut sift_abi::handles::SiftAggVet, index: *mut sift_abi::HostRel);
@@ -482,7 +456,6 @@ c_safe fn sift_progress_build_inputs(published: u64, remaining: u64);
 c_safe fn sift_progress_build_mem(mem_bytes: u64, mem_budget: u64, spills: u64);
 c_unsafe fn sift_progress_build_phase(phase: *const c_char, total: u64);
 rs_unsafe fn sift_progress_build_refresh(t: *const crate::f2::preagg::derived_plan_api::CRefreshTelemetry);
-rs_safe fn sift_progress_build_reused(copied: u64, carried: u64);
 c_safe fn sift_progress_build_rows(rows: u32);
 c_safe fn sift_progress_build_unit();
 rs_safe fn sift_progress_checkpoint();
@@ -501,10 +474,10 @@ rs_unsafe fn sift_r3_rs_pull_next(p: *mut c_void, out: *mut *const CSiftF2ExtBat
 rs_unsafe fn sift_r3_rs_pull_payload(p: *mut c_void, i: c_int, row: u16, len: *mut u32, out: *mut *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_tag(p: *mut u8, i: c_int, row: u16, out: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_unit(p: *mut c_void, ref_p: *const c_void, first: u32, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_rs_map_preagg_begin(u: *mut CMapUnRun, out: *mut *mut CMapPreagg, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_rs_map_preagg_cover(m: *mut CMapPreagg, snap: *mut HostSnap, skip: *mut *const u64, nskip: *mut c_int, ret_out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> SiftStatus;
-c_unsafe fn sift_rs_map_preagg_try_granule(m: *mut CMapPreagg, o: *const CSiftF2GranOffer, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_map_preagg_begin(u: *mut sift_abi::handles::UnRun, out: *mut *mut sift_abi::handles::SiftAggMapPreagg, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_map_preagg_cover(m: *mut sift_abi::handles::SiftAggMapPreagg, snap: *mut HostSnap, skip: *mut *const u64, nskip: *mut c_int, ret_out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_rs_map_preagg_end(m: *mut sift_abi::handles::SiftAggMapPreagg, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_rs_map_preagg_try_granule(m: *mut sift_abi::handles::SiftAggMapPreagg, o: &GranuleOffer<'_>, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_par_run(cfg: &CParCfg, ops: &CParOps, ctx: *mut c_void, arenas: *mut CParArenas) -> Result<ParEnd, sift_host::SiftError>;
 rs_unsafe fn sift_rs_r3_cache_adopt_in(cx: *mut HostMemCtx, parent_in: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
@@ -520,5 +493,5 @@ c_safe fn sift_worker_paced() -> bool;
 c_unsafe fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut HostSnap);
 c_unsafe fn sift_xid_horizon_init(c: *mut CXidHorizonCache, horizon: sift_pg_core::sys::common::CFullTransactionId);
 c_unsafe fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: u32) -> i32;
-rs_unsafe fn vqual_compile_inner(spec: *const CSiftAggSpec, o: *const CSiftF2GranOffer, err: *mut SiftErrBuf) -> *mut CSiftPreaggVqual;
+rs_unsafe fn vqual_compile_inner(spec: *const CSiftAggSpec, o: &GranuleOffer<'_>, err: *mut SiftErrBuf) -> *mut CSiftPreaggVqual;
 }

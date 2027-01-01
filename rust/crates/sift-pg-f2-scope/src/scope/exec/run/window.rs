@@ -3,9 +3,8 @@ use crate::abi::consts::{BT_GREATER_STRATEGY, DT_NOBEGIN, DT_NOEND, END_TIMESTAM
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
-    child_next, datum_copy, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, slot_col, type_ops, tz_is_utc, with_array,
+    child_next, copy_column, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, slot_column, type_ops, tz_is_utc, with_array,
 };
-use crate::scope::leaf::call_host_init;
 use crate::shared::CScopeSpec;
 
 use core::ptr;
@@ -21,6 +20,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_sys::pg::{ExprState, PlanState};
 use sift_scope_plan::window::shift_ts_safe;
 
@@ -92,18 +92,16 @@ pub unsafe fn scope_key_list(
         let mut raw_keys: Vec<i64> = Vec::with_capacity(64);
         let mut out = ScopeKeyListOut { width: ng, ..Default::default() };
         while let Some(sl) = child_next(rel_plan)? {
-            let (d, isnull, typid, _, _) = slot_col(sl, 1)?;
-            if isnull {
-                continue;
-            }
+            let Some(d) = sl.value(0)? else { continue };
+            let typid = slot_column(sl, 0)?.type_id;
             if raw_keys.len() == SIFT_SCOPE_KEY_REL_MAX_KEYS {
                 return Ok(None);
             }
             raw_keys.push(scope_key_code(typid, km.as_deref_mut(), d)?);
             for c in 0..ng {
-                let (cv, cn, _, len, byval) = slot_col(sl, (c + 2) as i32)?;
-                out.nulls.push(cn);
-                out.vals.push(if cn { 0 } else { datum_copy(cv, byval, len)?.0 });
+                let value = copy_column(sl, c + 1)?;
+                out.nulls.push(value.is_none());
+                out.vals.push(value.unwrap_or(0));
             }
         }
         if ng == 0 {
@@ -197,12 +195,6 @@ pub unsafe fn scope_group_kr<'a>(sp: &CScopeSpec, rows: &'a ScopeKeyListOut) -> 
     }
 }
 
-unsafe fn tz_op_call(op: i32, a: i64) -> Result<(i64, i64, i64, i32), SiftError> {
-    call_host_init((0i64, 0i64, 0i64, 0i32), |out, err| unsafe {
-        f2s_pg_tz_op(op, a, &mut out.0, &mut out.1, &mut out.2, &mut out.3, err)
-    })
-}
-
 #[inline]
 fn finish_dst_bound(v: i32, val: i64, clr: bool, out: &mut i64, hi_max: Option<&mut bool>) -> i32 {
     if v == BOUND_OK {
@@ -276,16 +268,16 @@ unsafe fn eval_bound(
             if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
                 return Ok(BOUND_FALLBACK);
             }
-            let mut day = tz_op_call(3, t)?.0 as i32;
-            while is_valid_date(day - 1) && tz_op_call(0, i64::from(day))?.0 > t {
+            let mut day = f2s_pg_tz_op(3, t)?.0 as i32;
+            while is_valid_date(day - 1) && f2s_pg_tz_op(0, i64::from(day))?.0 > t {
                 day -= 1;
             }
-            while is_valid_date(day + 1) && tz_op_call(0, i64::from(day + 1))?.0 <= t {
+            while is_valid_date(day + 1) && f2s_pg_tz_op(0, i64::from(day + 1))?.0 <= t {
                 day += 1;
             }
             let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
                 i64::from(day) + 1
-            } else if tz_op_call(0, i64::from(day))?.0 == t {
+            } else if f2s_pg_tz_op(0, i64::from(day))?.0 == t {
                 i64::from(day)
             } else {
                 i64::from(day) + 1
@@ -304,7 +296,7 @@ unsafe fn eval_bound(
                     if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY {
                         return Ok(BOUND_FALLBACK);
                     }
-                    let (from1, off0, off1, nz) = tz_op_call(5, tz_b)?;
+                    let (from1, off0, off1, nz) = f2s_pg_tz_op(5, tz_b)?;
                     if nz < 0 {
                         return Ok(BOUND_FALLBACK);
                     }
@@ -315,7 +307,7 @@ unsafe fn eval_bound(
             let (t, ovf) = if btype == TIMESTAMPOID {
                 (d as i64, 0)
             } else {
-                let (r, _, _, o) = tz_op_call(1, i64::from(d as i32))?;
+                let (r, _, _, o) = f2s_pg_tz_op(1, i64::from(d as i32))?;
                 (r, o)
             };
             return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
@@ -323,10 +315,10 @@ unsafe fn eval_bound(
         let (t, ovf) = if btype == TIMESTAMPTZOID {
             (d as i64, 0)
         } else if btype == DATEOID {
-            let (r, _, _, o) = tz_op_call(0, i64::from(d as i32))?;
+            let (r, _, _, o) = f2s_pg_tz_op(0, i64::from(d as i32))?;
             (r, o)
         } else {
-            let (r, _, _, o) = tz_op_call(2, d as i64)?;
+            let (r, _, _, o) = f2s_pg_tz_op(2, d as i64)?;
             (r, o)
         };
         Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
@@ -365,9 +357,7 @@ pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<D
             } else {
                 (14, start)
             };
-            call_host_init(0usize, |out, err| {
-                f2s_pg_datum_op(op, 0.0, 0, arg, sp.shift_months, sp.shift_days, sp.shift_time, ptr::null(), out, err)
-            })
+            f2s_pg_datum_op(op, 0.0, 0, arg, sp.shift_months, sp.shift_days, sp.shift_time)
         } else if sp.month_type == DATEOID {
             let d = if start == DT_NOBEGIN {
                 DATEVAL_NOBEGIN
@@ -385,7 +375,7 @@ pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<D
             } else {
                 (start / USECS_PER_DAY) as i32
             };
-            call_host_init(0usize, |out, err| f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0, ptr::null(), out, err))
+            f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0)
         } else {
             Ok(start as Datum)
         }
@@ -401,15 +391,15 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
             if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) {
                 return Ok(true);
             }
-            let (t0, _, _, ovf0) = tz_op_call(0, i64::from(bucket))?;
+            let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
             return Ok(ovf0 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t0));
         }
         if grain == GRAIN_WEEK {
             if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) - 7 {
                 return Ok(true);
             }
-            let (t0, _, _, ovf0) = tz_op_call(0, i64::from(bucket))?;
-            let (t1, _, _, ovf1) = tz_op_call(0, i64::from(bucket + 6))?;
+            let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
+            let (t1, _, _, ovf1) = f2s_pg_tz_op(0, i64::from(bucket + 6))?;
             return Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1));
         }
         let start = bucket_start(grain, bucket);
@@ -417,8 +407,8 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
         if start <= i64::MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP {
             return Ok(start <= i64::MIN || start >= END_TIMESTAMP);
         }
-        let (t0, _, _, ovf0) = tz_op_call(0, start / USECS_PER_DAY)?;
-        let (t1, _, _, ovf1) = tz_op_call(0, end / USECS_PER_DAY - 1)?;
+        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, start / USECS_PER_DAY)?;
+        let (t1, _, _, ovf1) = f2s_pg_tz_op(0, end / USECS_PER_DAY - 1)?;
         Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
     }
 }

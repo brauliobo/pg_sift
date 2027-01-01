@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::consts::SIFT_PAG_WIRE_SOA;
 use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::{SIFT_DERIVED_LIST_REFS, SIFT_DERIVED_LOOKUP_REFS};
@@ -12,10 +11,8 @@ pub(crate) use crate::host::{sift_f2d_f24_ext_write_allowed, sift_r3_rb_granule_
 use crate::preagg::api::abi::{CColDeltaPatch, CF2Store, CPart};
 use crate::preagg::delta::SiftStrCellC;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived_ledger_api::record_granule_span;
 use crate::shared::{
-    CDerivedListHdr, CPreaggPart, CSiftU64Set, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_LEGACY_V2, SiftPartBuf,
-    SiftPreaggCubeDesc,
+    CDerivedListHdr, CPreaggPart, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_LEGACY_V2, SiftPartBuf, SiftPreaggCubeDesc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -35,7 +32,7 @@ pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPar
 #[inline]
 pub(crate) fn derived_part_share(rec: &SiftDerivedRecord) -> f64 {
     let r = rec;
-    f64::from(record_granule_span(r)) / f64::from(r.part.ngranules.max(1))
+    f64::from(r.granule_span()) / f64::from(r.part.ngranules.max(1))
 }
 #[inline]
 pub(crate) unsafe fn derived_list_link_flags(section: *const CDerivedListHdr) -> u32 {
@@ -51,26 +48,20 @@ pub(crate) const fn preagg_part_delta_ok(nrows: u64, ndead: u64) -> bool {
     ndead <= if cap < pct { cap } else { pct }
 }
 #[inline]
-pub(crate) unsafe fn preagg_cost_synopsis_may_carry(
-    ledger: &SiftDerivedLedger,
-    previous: *const SiftDerivedLedger,
-) -> bool {
-    if previous.is_null() {
+pub(crate) fn preagg_cost_synopsis_may_carry(ledger: &SiftDerivedLedger, previous: Option<&SiftDerivedLedger>) -> bool {
+    let Some(p) = previous else {
+        return false;
+    };
+    if ledger.n <= 64
+        || p.header.total_derived_bytes == 0
+        || p.header.base_relnumber != ledger.header.base_relnumber
+        || p.header.spec_hash != ledger.header.spec_hash
+    {
         return false;
     }
-    unsafe {
-        let (l, p) = (ledger, &*previous);
-        if l.n <= 64
-            || p.header.total_derived_bytes == 0
-            || p.header.base_relnumber != l.header.base_relnumber
-            || p.header.spec_hash != l.header.spec_hash
-        {
-            return false;
-        }
-        let (prev_b, cur_b) = (p.header.total_derived_bytes, l.header.total_derived_bytes);
-        let diff_b = cur_b.abs_diff(prev_b);
-        diff_b.saturating_mul(10) <= prev_b
-    }
+    let (prev_b, cur_b) = (p.header.total_derived_bytes, ledger.header.total_derived_bytes);
+    let diff_b = cur_b.abs_diff(prev_b);
+    diff_b.saturating_mul(10) <= prev_b
 }
 pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
     unsafe {
@@ -101,16 +92,6 @@ pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const u8, n: usi
         let buf = &mut *b;
         sift_pg_base::guard::copy_opt(src.cast::<u8>(), buf.data.add(buf.len as usize), n);
         buf.len += n as u64;
-    }
-}
-#[inline]
-pub(crate) unsafe fn preagg_budget_add_granule(b: *mut c_void, bytes: u64, nrows: c_int, ncols: c_int) {
-    unsafe {
-        let p = b.cast::<u64>();
-        let nr = nrows.max(0) as u64;
-        let nc = ncols.max(1) as u64;
-        *p = (*p).saturating_add(bytes.max(nr * 8));
-        *p.add(1) = (*p.add(1)).saturating_add(bytes.max(nr * nc * 4));
     }
 }
 #[inline]
@@ -283,109 +264,4 @@ pub(crate) fn tail_stream_hi(stream: &[CSiftExtent]) -> u32 {
     }
 
     hi
-}
-#[inline]
-const fn u64_slot(mask: u64, k: u64) -> u64 {
-    let h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (h ^ (h >> 32)) & mask
-}
-#[inline]
-unsafe fn bit_get(used: *const u64, p: u64) -> bool {
-    unsafe { ((*used.add((p >> 6) as usize) >> (p & 63)) & 1) != 0 }
-}
-#[inline]
-unsafe fn bit_set(used: *mut u64, p: u64) {
-    unsafe { *used.add((p >> 6) as usize) |= 1u64 << (p & 63) };
-}
-fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
-    unsafe {
-        let words = cap as usize / 64;
-        s.mask = cap - 1;
-        if cap as usize == s.stack_key.len() {
-            s.key = s.stack_key.as_mut_ptr();
-            s.used = s.stack_used.as_mut_ptr();
-        } else {
-            let mut eb = sift_abi::SiftErrBuf::uninit_header();
-            s.key =
-                sift_host_alloc_huge(s.cxt.cast(), cap as usize * size_of::<u64>(), 0, false, eb.as_mut_ptr()).cast();
-            s.used = sift_host_alloc_huge(s.cxt.cast(), words * size_of::<u64>(), 0, false, eb.as_mut_ptr()).cast();
-        }
-        sift_pg_base::guard::opt_slice_mut(s.used, words).fill(0);
-    }
-}
-unsafe fn u64set_free_table(s: &mut CSiftU64Set, key: *mut u64, used: *mut u64) {
-    if key != s.stack_key.as_mut_ptr() {
-        unsafe {
-            sift_host_free(key);
-            sift_host_free(used);
-        }
-    }
-}
-pub(crate) unsafe fn u64set_init(set: *mut CSiftU64Set, n: u64) {
-    unsafe {
-        let s = &mut *set;
-        let mut cap = s.stack_key.len() as u64;
-        while cap < (1u64 << 28) && cap / 2 < n {
-            cap *= 2;
-        }
-        s.n = 0;
-        s.cxt = sift_f2c_current_mem_ctx().cast();
-        u64set_alloc(s, cap);
-    }
-}
-pub(crate) unsafe fn u64set_has(set: *const CSiftU64Set, k: u64) -> bool {
-    unsafe {
-        let s = &*set;
-        if s.used.is_null() {
-            return false;
-        }
-        let mut p = u64_slot(s.mask, k);
-        while bit_get(s.used, p) {
-            if *s.key.add(p as usize) == k {
-                return true;
-            }
-            p = (p + 1) & s.mask;
-        }
-        false
-    }
-}
-pub(crate) unsafe fn u64set_add(set: *mut CSiftU64Set, k: u64) -> bool {
-    unsafe {
-        let s = &mut *set;
-        let cap = s.mask + 1;
-        if s.n * 2 >= cap {
-            let (old_cap, old_key, old_used) = (cap, s.key, s.used);
-            u64set_alloc(s, old_cap * 2);
-            for i in 0..old_cap {
-                if bit_get(old_used, i) {
-                    let ok = *old_key.add(i as usize);
-                    let mut p = u64_slot(s.mask, ok);
-                    while bit_get(s.used, p) {
-                        p = (p + 1) & s.mask;
-                    }
-                    *s.key.add(p as usize) = ok;
-                    bit_set(s.used, p);
-                }
-            }
-            u64set_free_table(s, old_key, old_used);
-        }
-        let mut p = u64_slot(s.mask, k);
-        while bit_get(s.used, p) {
-            if *s.key.add(p as usize) == k {
-                return false;
-            }
-            p = (p + 1) & s.mask;
-        }
-        *s.key.add(p as usize) = k;
-        bit_set(s.used, p);
-        s.n += 1;
-        true
-    }
-}
-pub(crate) unsafe fn u64set_free(set: *mut CSiftU64Set) {
-    unsafe {
-        let s = &mut *set;
-        let (key, used) = (s.key, s.used);
-        u64set_free_table(s, key, used);
-    }
 }

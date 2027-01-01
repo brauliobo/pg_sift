@@ -424,7 +424,7 @@ pub unsafe fn sift_rs_preagg_spec_prepare_finish(
         for k in 0..(s.plan.ncubes as usize) {
             s.plan.cube[k].max_groups_per_gran = u32::MAX;
         }
-        sift_preagg_spec_mark_inputs(core::ptr::from_mut(s).cast(), core::ptr::from_ref(base).cast());
+        sift_preagg_spec_mark_inputs(s, base);
         s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves, base.store);
     }
 }

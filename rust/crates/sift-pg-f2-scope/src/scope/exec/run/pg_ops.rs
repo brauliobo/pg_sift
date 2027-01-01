@@ -2,7 +2,7 @@ use super::abi::{SpecView, to_f2b_span};
 use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::pg::{
     base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open, btree_cursor_probe,
-    scan_column_type, slot_step, store_result_row,
+    store_result_row,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::open::{KeyCodes, OpenRequest, OpenScope, PlannedMaps, ScopeRead, sift_f2_scope_plan_keymap};
@@ -73,11 +73,6 @@ pub(crate) unsafe fn with_array<T>(
 }
 
 #[inline]
-pub unsafe fn scan_col_typid(st: &PgCustomScanState, col: i32) -> u32 {
-    unsafe { scan_column_type(ptr::from_ref(st).cast_mut(), col) }
-}
-
-#[inline]
 pub unsafe fn push_row_raw(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
     unsafe { store_result_row(st, v.as_mut_ptr(), n.as_mut_ptr()) }
 }
@@ -109,9 +104,9 @@ impl BtreeCursor {
     }
 
     #[inline]
-    pub unsafe fn probe(&mut self, kdat: Datum) -> Result<Option<&mut HostSlot>, SiftError> {
+    pub unsafe fn probe(&mut self, kdat: Datum) -> Result<Option<&HostSlot>, SiftError> {
         let (slot, hit) = unsafe { btree_cursor_probe(&mut self.raw, kdat) }?;
-        Ok(if hit { unsafe { slot.cast::<HostSlot>().as_mut() } } else { None })
+        Ok(hit.then_some(slot))
     }
 
     #[inline]
@@ -134,13 +129,8 @@ impl Drop for BtreeCursor {
 }
 
 #[inline]
-pub unsafe fn btree_eq_col(cd: Datum, slot: &mut HostSlot, att: i32) -> Result<bool, SiftError> {
+pub unsafe fn btree_eq_col(cd: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
     unsafe { btree_cursor_matches(cd, slot, att) }
-}
-
-#[inline]
-pub unsafe fn two_slot_op(slot: &mut HostSlot, i0: i32, i1: i32, k0: i64) -> Result<(), SiftError> {
-    unsafe { slot_step(ptr::from_mut(slot).cast(), i0, i1, k0) }
 }
 
 #[inline]

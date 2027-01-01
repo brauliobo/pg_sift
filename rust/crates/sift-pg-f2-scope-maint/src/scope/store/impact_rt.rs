@@ -156,8 +156,7 @@ unsafe fn plan_base_impact(
                 });
             }
         }
-        let ledger_first_nbytes =
-            if ledger.n > 0 && !ledger.records.is_null() { (*ledger.records).part.nbytes } else { 0 };
+        let ledger_first_nbytes = ledger.records.first().map_or(0, |first| first.part.nbytes);
         sift_rs_f2b_impact_base(
             &all_g,
             &dirty_g,
@@ -195,10 +194,9 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
             return Ok(());
         }
         let ledger = &*ledger_ptr.cast::<SiftDerivedLedger>();
-        if ledger.n <= 0 || ledger.header.derived_state != SIFT_DERIVED_READY || ledger.records.is_null() {
+        let Some(first) = ledger.records.first().filter(|_| ledger.header.derived_state == SIFT_DERIVED_READY) else {
             return Ok(());
-        }
-        let first = &*ledger.records;
+        };
         let mut meta = super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
         let res: Result<(), sift_host::SiftError> = (|| {
             if sift_pg_col_meta_manifest_version(base.cast()) > ledger.header.synced_base_manifest_version {

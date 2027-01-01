@@ -172,7 +172,7 @@ impl MergeHost {
         // SAFETY: the varlena is allocated with its header, and the slot has a column for each value.
         unsafe {
             let varlena = call_host_init(ptr::null_mut(), |out: &mut *mut u8, err| {
-                *out = pg_mcxt_alloc(self.memory.mcxt().as_ptr(), bytes, 0, false, err).cast();
+                *out = pg_mcxt_alloc(Some(self.memory.mcxt()), bytes, 0, false, Some(err)).cast();
                 if out.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             })?;
             varlena.cast::<u32>().write_unaligned((bytes as u32) << 2);

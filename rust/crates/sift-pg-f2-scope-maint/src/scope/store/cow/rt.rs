@@ -3,6 +3,7 @@ use crate::f2::consts::{SEC_SCOPE_COW_DIR, SIFT_PART_HDR_SIZE};
 use crate::f2::preagg::derived::abi::SiftDerivedRecord;
 use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 use crate::host::maxalign64 as maxalign;
+use crate::preagg::derived::abi::SiftDerivedBuild;
 use crate::scope::store::Phase;
 use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open, sift_scope_cow_size,
@@ -11,11 +12,10 @@ use crate::scope::store::chunk::cow_plan::{cow_dir_write_cost_rs, sift_rs_f2b_co
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::sift_rs_f2b_dj_read_hdr;
 use crate::scope::store::pg_leaf::{
-    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_pg_derived_append, sift_pg_frozen_fxid,
-    sift_pg_maint_can_write_since, sift_pg_maint_objects, sift_pg_manifest_new_gen, sift_pg_mcxt_create,
-    sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
-    sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost,
-    sift_pg_part_write_one, sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
+    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_pg_frozen_fxid, sift_pg_maint_can_write_since,
+    sift_pg_maint_objects, sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_part_header_blk, sift_pg_part_open,
+    sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_section,
+    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost, sift_pg_part_write_one, sift_pg_seg_corrupt,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::{
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
             (&raw mut input).cast(),
             (&raw mut desc).cast(),
         )?;
-        sift_pg_uncommitted_track_part(build, (&raw const desc).cast(), 0)?;
+        (*build.cast::<SiftDerivedBuild<'_>>()).guard.track_part(&*(&raw const desc).cast(), 0)?;
         sift_pg_maint_objects(desc.nbytes);
         count_cow_bytes(desc.nbytes);
         let (mut part_off, first_idx) = (0u64, *idxs);
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     rel: *mut HostRel,
     root: *const sift_abi::HostPlannerInfo,
     staging: *const c_void,
-    build: *mut c_void,
+    build: *mut SiftDerivedBuild<'_>,
 ) -> Result<(), SiftError> {
     let mut p1 = ptr::null_mut();
     unsafe { sift_pg_part_open_desc(rel, root.cast(), 0, &mut p1) }?;
@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
         base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
         base_rec.part.min_xid = frozen;
         base_rec.part.max_xid = frozen;
-        unsafe { sift_pg_derived_append(build, (&raw const base_rec).cast()) }?;
+        unsafe { (*build).append(&base_rec, false) }?;
         unsafe { sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen, 0, &mut p1) }?;
     }
     let mut d1 = ptr::null();
@@ -505,7 +505,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
             rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
             rec.part.min_xid = frozen;
             rec.part.max_xid = frozen;
-            sift_pg_derived_append(build, (&raw const rec).cast())?;
+            (*build).append(&rec, false)?;
         }
     }
     Ok(())

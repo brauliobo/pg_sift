@@ -1,16 +1,16 @@
 use super::*;
-pub use sift_pg_f2_storage::host::{DListHead, DListNode};
+use sift_pg_sys::pg::{dlist_head, dlist_node};
 /// Two-queue pinned/eligible LRU (`src/core/runtime.h` `SiftPinLru`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftPinLru {
-    pub eligible: DListHead,
-    pub held: DListHead,
+    pub eligible: dlist_head,
+    pub held: dlist_head,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCacheSlot {
-    pub node: DListNode,
+    pub node: dlist_node,
     pub cx: *mut HostMemCtx,
     pub used: u64,
     pub pins: u32,

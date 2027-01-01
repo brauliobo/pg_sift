@@ -3,7 +3,7 @@ use sift_abi::handles::{
     SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2ColMap, SiftF2KeySet, SiftF2Rel, SiftF2Store,
     SiftParLeader, SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPlanSnapshot,
     SiftPreaggCubeDesc, SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap,
-    SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage, SiftU64Set,
+    SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage,
 };
 use sift_pg_sys::pg::{FileSet, Integer, ResourceOwnerData, String};
 unsafe extern "C" {
@@ -72,7 +72,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_f2_delta_attnum(i0: i64, p0: *const sift_pg_table::types::CSiftF2Store) -> u64;
     pub(super) fn sift_f2s_pg_col_def_value_lanes(p0: *const sift_abi::ffi::CSiftColDef) -> u64;
     pub(super) fn sift_f2s_pg_rowbuf_is_group(i0: i64, p0: *const sift_abi::HostRowBuf) -> u64;
-    pub(super) fn sift_f2s_pg_u64set_has(p0: *const SiftU64Set, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_col_def_is_present(p0: *const sift_abi::ffi::CSiftColDef) -> u64;
     pub(super) fn sift_f2s_pg_scope_njournals(p0: *const SiftScopeSpec) -> u64;
     pub(super) fn sift_f2s_pg_f2s_int_type(u1: u64, u2: u64) -> u64;
@@ -99,7 +98,7 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_worker_paced(p0: *const SiftScopeStorage, p1: *mut sift_abi::HostRel, p2: *mut crate::scope::store::unnamed::CParBgPolicyEnv) -> u64;
     pub(super) fn sift_f2s_pg_col_plan_memo_readiness_env(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *mut sift_abi::HostSnap, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64, out_u4: *mut u64, out_u5: *mut u64, out_u6: *mut u64, out_u7: *mut u64) -> u64;
     pub(super) fn sift_f2s_pg_col_plan_memo_w6a_plan_memo_ctx(out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64) -> u64;
-    pub(super) fn sift_f2s_pg_explain_wanted(p0: *mut sift_abi::PgExplainState, out_u1: *mut u64, out_u2: *mut u64);
+    pub(in crate::scope::store) fn sift_f2s_pg_explain_wanted(p0: *mut sift_abi::PgExplainState) -> u64;
     pub(super) fn sift_f2s_pg_int_val(p0: *mut Integer) -> u64;
     pub(super) fn sift_f2s_pg_str_val(p0: *mut String, out_p1: *mut *mut core::ffi::c_char) -> u64;
     pub(super) fn sift_f2s_pg_cd_att_bit(i0: i64) -> u64;

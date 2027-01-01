@@ -1,11 +1,13 @@
 use crate::f2::scope::common::Datum;
 use crate::host::{pg_mcxt_alloc, pg_pfree};
+use crate::scope::exec::run::pg::slot_column;
 use crate::scope::leaf::call_host_init;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::{HostRel, HostSlot, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 #[repr(C)]
@@ -32,7 +34,7 @@ pub(crate) unsafe fn btree_cursor_open(
         return Ok((ptr::null_mut(), eq.oid0, false));
     }
     let m: *mut F2sBtreeCtx = call_host_init(ptr::null_mut(), |out, err| {
-        let p = unsafe { pg_mcxt_alloc(ptr::null_mut(), size_of::<F2sBtreeCtx>(), 0, true, err) };
+        let p = unsafe { pg_mcxt_alloc(None, size_of::<F2sBtreeCtx>(), 0, true, Some(err)) };
         if p.is_null() {
             SiftStatus::ErrOom
         } else {
@@ -74,17 +76,21 @@ pub(crate) unsafe fn btree_cursor_open(
     }
     Ok((m.cast(), eq.oid0, true))
 }
-pub(crate) unsafe fn btree_cursor_probe(ctx_io: *mut *mut u8, d0: Datum) -> Result<(*mut u8, bool), SiftError> {
+pub(crate) unsafe fn btree_cursor_probe<'a>(
+    ctx_io: *mut *mut u8,
+    d0: Datum,
+) -> Result<(&'a HostSlot, bool), SiftError> {
     let bc: *mut F2sBtreeCtx = if ctx_io.is_null() { ptr::null_mut() } else { unsafe { (*ctx_io).cast() } };
     let r = unsafe { &*bc };
     let a = call_host_init(
         leaf::custom_scan::ScanKeyInit::new(r.eq, d0 as u64, r.scan.cast(), r.slot.cast()),
         |req, e| unsafe { req.call(e) },
     )?;
+    let slot = unsafe { &*r.slot.cast::<HostSlot>() };
     if a.flag0 {
-        call_host_init(leaf::custom_scan::SlotGetallattrs::new(r.slot.cast()), |req, e| unsafe { req.call(e) })?;
+        slot.load()?;
     }
-    Ok((r.slot.cast(), a.flag0))
+    Ok((slot, a.flag0))
 }
 pub(crate) unsafe fn btree_cursor_eval(
     ctx_io: *mut *mut u8,
@@ -102,27 +108,16 @@ pub(crate) unsafe fn btree_cursor_eval(
             req.call(e)
         });
     se.arg1 = saved.cast();
-    unsafe { se.call(ptr::null_mut()) };
+    unsafe { se.invoke(None) };
     let ev = res?;
     Ok((ev.value0 as usize, ev.flag0))
 }
-pub(crate) unsafe fn btree_cursor_matches(
-    d0: Datum,
-    slot: &mut sift_abi::HostSlot,
-    att: i32,
-) -> Result<bool, SiftError> {
-    let ga =
-        call_host_init(leaf::custom_scan::SlotGetattr::new(att, core::ptr::from_mut(slot).cast()), |req, e| unsafe {
-            req.call(e)
-        })?;
-    if ga.flag0 {
-        return Ok(false);
-    }
-    let at = unsafe { leaf::primitives::TupleDescAttr::new(9, att, ga.arg1).query() };
-    call_host_init(leaf::primitives::DatumImageEq::new(at.index1, ga.value0, d0 as u64, at.flag0), |req, e| unsafe {
-        req.call(e)
-    })
-    .map(|eq| eq.flag0)
+pub(crate) unsafe fn btree_cursor_matches(d0: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
+    let index = att as usize - 1;
+    let Some(value) = slot.value(index)? else { return Ok(false) };
+    let at = slot_column(slot, index)?;
+    let request = leaf::primitives::DatumImageEq::new(at.size.into(), value as u64, d0 as u64, at.by_value);
+    call_host_init(request, |req, e| unsafe { req.call(e) }).map(|eq| eq.flag0)
 }
 pub(crate) unsafe fn btree_cursor_close(ctx_io: *mut *mut u8) {
     let bc: *mut F2sBtreeCtx = if ctx_io.is_null() { ptr::null_mut() } else { unsafe { (*ctx_io).cast() } };
@@ -172,34 +167,12 @@ pub(crate) unsafe fn reset_expression_context(a0: *mut u8) {
     let _ = unsafe { leaf::custom_scan::ResetExprContext::new(a0.cast()).query() };
 }
 
-pub(crate) unsafe fn slot_step(a0: *mut u8, i0: i32, i1: i32, k0: i64) -> Result<(), SiftError> {
-    if i0 < 0 {
-        unsafe {
-            leaf::custom_scan::ExecClearTuple::new(a0.cast()).query();
-            let sl = leaf::custom_scan::TtsValues::new(21, a0.cast()).query();
-            let n = sl.index0 as usize;
-            sift_pg_base::guard::opt_slice_mut(sl.arg1.cast::<u8>(), n).fill(1);
-            {
-                let ptr: *mut Datum = sl.arg0.cast();
-                sift_pg_base::guard::opt_slice_mut(ptr, n)
-            }
-            .fill(0);
-        }
-        Ok(())
-    } else if i1 != 0 {
-        let mut a = leaf::custom_scan::ExecStoreVirtualTuple::default();
-        a.arg0 = a0.cast();
-        call_host_init(a, |r, e| unsafe { r.call(e) }).map(drop)
-    } else {
-        unsafe {
-            let sl = leaf::custom_scan::TtsValues::new(21, a0.cast()).query();
-            *sl.arg1.cast::<bool>().add(i0 as usize) = false;
-            *sl.arg0.cast::<Datum>().add(i0 as usize) = k0 as usize;
-        }
-        Ok(())
-    }
+pub(crate) unsafe fn constant_fields(a0: *mut u8) -> (bool, u32, Datum, bool) {
+    let s = unsafe { leaf::primitives::LeafAStripRelabel::new(a0.cast()).query() };
+    let u = unsafe { node_view(s.arg0, false) };
+    let is_c = u.kind == 2;
+    if is_c { (true, u.type_id, u.value as usize, u.is_null) } else { (false, 0, 0, true) }
 }
-/// The value of an expression over the outer row in `slot`.
 pub(crate) unsafe fn eval_outer(cx: *mut u8, slot: *mut u8, expr: *mut u8) -> Result<Option<Datum>, SiftError> {
     let value = leaf::custom_scan::AggVecPutDatum {
         arg0: cx.cast(),
@@ -208,10 +181,4 @@ pub(crate) unsafe fn eval_outer(cx: *mut u8, slot: *mut u8, expr: *mut u8) -> Re
         ..Default::default()
     };
     call_host_init(value, |r, e| unsafe { r.call(e) }).map(|r| (!r.flag0).then_some(r.value0 as Datum))
-}
-pub(crate) unsafe fn constant_fields(a0: *mut u8) -> (bool, u32, Datum, bool) {
-    let s = unsafe { leaf::primitives::LeafAStripRelabel::new(a0.cast()).query() };
-    let u = unsafe { node_view(s.arg0, false) };
-    let is_c = u.kind == 2;
-    if is_c { (true, u.type_id, u.value as usize, u.is_null) } else { (false, 0, 0, true) }
 }

@@ -196,11 +196,8 @@ pub(crate) fn with_xs(count: impl FnOnce(&mut CSiftScopeExecStats)) {
         count(unsafe { &mut *sift_scope_xs.as_ptr() });
     }
 }
-use crate::scope::store::dj_rt::{
-    sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge,
-    sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info, sift_pg_xs_group as sift_f2b_hook_xs_group,
-    sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text, sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64,
-};
+use crate::scope::store::dj_rt::sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge;
+use sift_pg_base::pg::explain::Explain;
 pub unsafe extern "C" fn sift_rs_f2b_xs_add(into: *mut CSiftScopeExecStats, x: *const CSiftScopeExecStats) {
     unsafe {
         let (dst, src) = (&mut *into, &*x);
@@ -238,80 +235,71 @@ pub unsafe extern "C" fn sift_rs_f2b_xs_add(into: *mut CSiftScopeExecStats, x: *
         }
     }
 }
-fn emit_u64(es: *mut sift_abi::PgExplainState, name: &CStr, val: u64) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_xs_prop_u64(es.cast(), name.as_ptr(), val) }
-}
-fn emit_text(es: *mut sift_abi::PgExplainState, name: &CStr, val: *const c_char) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_xs_prop_text(es.cast(), name.as_ptr(), val) }
-}
-fn emit_group(es: *mut sift_abi::PgExplainState, name: &CStr, open: bool) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_xs_group(es.cast(), name.as_ptr(), open) }
-}
 fn emit_cache_structured(
-    es: *mut sift_abi::PgExplainState,
+    es: &sift_abi::PgExplainState,
     name: &CStr,
     c: &CSiftXsCache,
 ) -> Result<(), sift_host::SiftError> {
-    emit_group(es, name, true)?;
-    emit_u64(es, c"Hits", c.hit)?;
-    emit_u64(es, c"Misses", c.miss)?;
-    emit_group(es, name, false)
+    es.open_group(name, Some(name), true)?;
+    es.unsigned(c"Hits", c.hit)?;
+    es.unsigned(c"Misses", c.miss)?;
+    Ok(es.close_group(name, Some(name), true)?)
 }
 pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     xs: &CSiftScopeExecStats,
-    es: *mut sift_abi::PgExplainState,
+    es: &sift_abi::PgExplainState,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut details, mut is_text) = (false, true);
-        sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text);
+        let details = crate::scope::store::pg::reads::sift_f2s_pg_explain_wanted(es.as_ptr()) != 0;
+        let is_text = es.is_text();
         let delta_updates = xs.delta[4];
         let delta_peak = xs.delta[8];
         let delta_partitions = xs.delta[9];
         if xs.slice_fallbacks > 0 || !is_text {
-            emit_u64(es.cast(), c"Month Slices Rebuilt From Rows", xs.slice_fallbacks)?;
+            es.unsigned(c"Month Slices Rebuilt From Rows", xs.slice_fallbacks)?;
         }
         let delta_pages = xs.delta[10];
         if !details && is_text && delta_partitions == 0 {
             return Ok(());
         }
-        emit_u64(es.cast(), c"Column Delta Partitions Read", delta_partitions)?;
-        emit_u64(es.cast(), c"Column Delta Pages Read", delta_pages)?;
-        emit_u64(es.cast(), c"Column Delta Rows Corrected", delta_updates)?;
-        emit_u64(es.cast(), c"Overlay Peak Bytes", delta_peak)?;
+        es.unsigned(c"Column Delta Partitions Read", delta_partitions)?;
+        es.unsigned(c"Column Delta Pages Read", delta_pages)?;
+        es.unsigned(c"Column Delta Rows Corrected", delta_updates)?;
+        es.unsigned(c"Overlay Peak Bytes", delta_peak)?;
         if !details {
             return Ok(());
         }
         if !is_text {
-            emit_group(es.cast(), c"Scope Summary Work", true)?;
-            emit_u64(es.cast(), c"Years", xs.years)?;
-            emit_u64(es.cast(), c"Months", xs.months)?;
-            emit_u64(es.cast(), c"Day Blocks", xs.dayblocks)?;
-            emit_u64(es.cast(), c"Slice Fallbacks", xs.slice_fallbacks)?;
+            es.open_group(c"Scope Summary Work", Some(c"Scope Summary Work"), true)?;
+            es.unsigned(c"Years", xs.years)?;
+            es.unsigned(c"Months", xs.months)?;
+            es.unsigned(c"Day Blocks", xs.dayblocks)?;
+            es.unsigned(c"Slice Fallbacks", xs.slice_fallbacks)?;
             if !xs.slice_why.is_null() {
-                emit_text(es.cast(), c"Slice Fallback Reason", xs.slice_why)?;
+                es.text(c"Slice Fallback Reason", CStr::from_ptr(xs.slice_why))?;
             }
-            emit_u64(es.cast(), c"L1 Mask Scans", xs.l1_mask_scans)?;
-            emit_u64(es.cast(), c"L1 Mask Granules", xs.l1_mask_granules)?;
-            emit_u64(es.cast(), c"Pending Delete TIDs From Memo", xs.pd_memo)?;
-            emit_u64(es.cast(), c"Pending Delete TIDs From Hash", xs.pd_hash)?;
-            emit_u64(es.cast(), c"Pending Delete TIDs From Granules", xs.pd_granule)?;
-            emit_u64(es.cast(), c"Overlay Added Rows", xs.added_rows)?;
-            emit_u64(es.cast(), c"Overlay Added Parts", xs.added_parts)?;
-            emit_u64(es.cast(), c"Overlay Added Slabs", xs.added_slabs)?;
-            emit_u64(es.cast(), c"Overlay Gone Rows", xs.gone_rows)?;
-            emit_u64(es.cast(), c"Overlay Gone Granules", xs.gone_grans)?;
-            emit_u64(es.cast(), c"DV Rows Decoded", xs.dv_rows_decoded)?;
-            emit_group(es.cast(), c"Scope Summary Work", false)?;
-            emit_group(es.cast(), c"Scope Caches", true)?;
-            emit_cache_structured(es.cast(), c"DV Delta", &xs.dv_delta)?;
-            emit_cache_structured(es.cast(), c"Slab", &xs.slab)?;
-            emit_cache_structured(es.cast(), c"Gone", &xs.gone)?;
-            emit_cache_structured(es.cast(), c"Hot Sub", &xs.hot_sub)?;
-            emit_cache_structured(es.cast(), c"Live Cube", &xs.live_cube)?;
+            es.unsigned(c"L1 Mask Scans", xs.l1_mask_scans)?;
+            es.unsigned(c"L1 Mask Granules", xs.l1_mask_granules)?;
+            es.unsigned(c"Pending Delete TIDs From Memo", xs.pd_memo)?;
+            es.unsigned(c"Pending Delete TIDs From Hash", xs.pd_hash)?;
+            es.unsigned(c"Pending Delete TIDs From Granules", xs.pd_granule)?;
+            es.unsigned(c"Overlay Added Rows", xs.added_rows)?;
+            es.unsigned(c"Overlay Added Parts", xs.added_parts)?;
+            es.unsigned(c"Overlay Added Slabs", xs.added_slabs)?;
+            es.unsigned(c"Overlay Gone Rows", xs.gone_rows)?;
+            es.unsigned(c"Overlay Gone Granules", xs.gone_grans)?;
+            es.unsigned(c"DV Rows Decoded", xs.dv_rows_decoded)?;
+            es.close_group(c"Scope Summary Work", Some(c"Scope Summary Work"), true)?;
+            es.open_group(c"Scope Caches", Some(c"Scope Caches"), true)?;
+            emit_cache_structured(es, c"DV Delta", &xs.dv_delta)?;
+            emit_cache_structured(es, c"Slab", &xs.slab)?;
+            emit_cache_structured(es, c"Gone", &xs.gone)?;
+            emit_cache_structured(es, c"Hot Sub", &xs.hot_sub)?;
+            emit_cache_structured(es, c"Live Cube", &xs.live_cube)?;
             if !xs.bypass.is_null() {
-                emit_text(es.cast(), c"Bypass", xs.bypass)?;
+                es.text(c"Bypass", CStr::from_ptr(xs.bypass))?;
             }
-            emit_group(es.cast(), c"Scope Caches", false)?;
+            es.close_group(c"Scope Caches", Some(c"Scope Caches"), true)?;
             return Ok(());
         }
         let mut work = String::with_capacity(256);
@@ -326,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
         }
         let _ = write!(
             work,
-            ", l1_mask_scans={} (granules={}), pend_del_tids: memo={} hash={} granule={}, overlay: added={} rows ({} parts, {} slabs), gone={} rows ({} grans)\0",
+            ", l1_mask_scans={} (granules={}), pend_del_tids: memo={} hash={} granule={}, overlay: added={} rows ({} parts, {} slabs), gone={} rows ({} grans)",
             xs.l1_mask_scans,
             xs.l1_mask_granules,
             xs.pd_memo,
@@ -338,7 +326,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
             xs.gone_rows,
             xs.gone_grans
         );
-        emit_text(es.cast(), c"Scope Summary Work", work.as_ptr().cast::<c_char>())?;
+        es.words(c"Scope Summary Work", &work)?;
         let mut caches = String::with_capacity(160);
         let _ = write!(
             caches,
@@ -358,8 +346,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
             let s = CStr::from_ptr(xs.bypass).to_string_lossy();
             let _ = write!(caches, ", bypass: {s}");
         }
-        caches.push('\0');
-        emit_text(es.cast(), c"Scope Caches", caches.as_ptr().cast::<c_char>())
+        Ok(es.words(c"Scope Caches", &caches)?)
     }
 }
 /* ---- par_build.c ---- */

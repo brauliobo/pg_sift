@@ -73,18 +73,19 @@ pub(super) fn call_name(funcname: *const sift_abi::PgList) -> &'static str {
     }
     ""
 }
-pub(crate) fn walk_filter_columns(node: *mut sift_abi::PgNode, arg: *mut c_void) -> bool {
+pub(crate) fn walk_filter_columns(node: *mut sift_abi::PgNode, list: &mut Vec<*const c_char>) -> bool {
     if node.is_null() {
         return false;
     }
     if sift_pdl_node_tag(node.cast()) != 14 {
-        return sift_pdl_pg_raw_expression_tree_walker(5, node.cast(), arg).map(|a| a != 0).unwrap_or(true);
+        return sift_pdl_pg_raw_expression_tree_walker(5, node.cast(), ptr::from_mut(list).cast())
+            .map(|a| a != 0)
+            .unwrap_or(true);
     }
     let name = column_name(node);
     if name.is_null() {
         return true;
     }
-    let list = unsafe { &mut *arg.cast::<Vec<*const c_char>>() };
     let ns = unsafe { cstr_to_str(name) };
     if list.iter().any(|&old| unsafe { cstr_to_str(old) } == ns) {
         return false;
@@ -150,7 +151,7 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut sift_abi::PgNode) -> b
     }
     if !agg_filter.is_null() {
         let mut tmp: Vec<*const c_char> = Vec::new();
-        if walk_filter_columns(agg_filter.cast(), (&raw mut tmp).cast()) {
+        if walk_filter_columns(agg_filter.cast(), &mut tmp) {
             return false;
         }
     }
@@ -226,12 +227,12 @@ pub(super) fn read_measures(d: &mut PreaggDecl, value: *const c_char) -> Result<
 }
 #[inline]
 pub(super) fn pa_opt_str(
-    opt: *const CPdlPreaggIndexOptions,
+    opt: Option<&CPdlPreaggIndexOptions>,
     field: impl FnOnce(&CPdlPreaggIndexOptions) -> c_int,
 ) -> *const c_char {
-    if opt.is_null() { ptr::null() } else { opt_str_at(opt.cast(), field(unsafe { &*opt })) }
+    opt.map_or(ptr::null(), |o| opt_str_at(ptr::from_ref(o).cast(), field(o)))
 }
-pub(super) fn read_decl(opt: *const CPdlPreaggIndexOptions, d: &mut PreaggDecl) -> Result<Option<String>, SiftError> {
+pub(super) fn read_decl(opt: Option<&CPdlPreaggIndexOptions>, d: &mut PreaggDecl) -> Result<Option<String>, SiftError> {
     let dims = pa_opt_str(opt, |o| o.dims);
     let measures = pa_opt_str(opt, |o| o.measures);
     let lookup = pa_opt_str(opt, |o| o.list_lookup);

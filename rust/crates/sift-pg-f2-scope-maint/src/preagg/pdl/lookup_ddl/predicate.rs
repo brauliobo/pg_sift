@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_list_lookup_resolve(
     ddl: bool,
     journals: *const u32,
 ) -> c_int {
-    unsafe { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals)) }
+    unsafe { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals.cast::<[u32; 2]>().as_ref())) }
 }
 pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut sift_abi::HostRel) {
     if !list_lookup_option_ptr(index.cast()).is_null() {

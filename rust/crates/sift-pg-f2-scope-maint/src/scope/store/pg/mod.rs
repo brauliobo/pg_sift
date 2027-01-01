@@ -4,7 +4,7 @@ pub mod bridge;
 pub mod lin;
 pub mod pred;
 pub mod probe;
-mod reads;
+pub(in crate::scope::store) mod reads;
 mod storage;
 pub use sift_pg_agg_abi::externs::sift_scope_am_pairs;
 pub mod delta_keys;
