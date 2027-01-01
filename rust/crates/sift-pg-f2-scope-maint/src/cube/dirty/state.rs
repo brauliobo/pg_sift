@@ -140,7 +140,7 @@ pub unsafe fn sift_scope_apply_repair(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_sub_state_init(
-    st: *mut SiftKeySubStateC,
+    st: &mut SiftKeySubStateC,
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             if tables.all.is_null() {
                 return Ok(false);
             }
-            sift_rs_f2a_scope_sub_state_init(l2, shape, has_time, dual_excl, null_filt)?;
+            sift_rs_f2a_scope_sub_state_init(&mut *l2, shape, has_time, dual_excl, null_filt)?;
             let l2r = &mut *l2;
             scube_merge_inner(&mut l2r.all, &*tables.all)?;
             if !tables.months.is_null() {
@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             l2r.excl = core::mem::take(&mut tables.excl);
             return Ok(true);
         }
-        if let Err(e) = sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt) {
+        if let Err(e) = sift_rs_f2a_scope_sub_state_init(&mut *l2, all.shape, has_time, dual_excl, null_filt) {
             let mut all_drop = all;
             sift_scube_free(&mut all_drop);
             return Err(e);

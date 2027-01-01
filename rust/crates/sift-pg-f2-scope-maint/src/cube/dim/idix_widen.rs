@@ -151,18 +151,18 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     row: u32,
     valid: &[bool],
     bin_cut: *const [f64; 2],
-    bytes_io: *mut usize,
+    mut bytes_io: Option<&mut usize>,
 ) -> Result<(), sift_host::SiftError> {
     let (sr, _rr) = (&*s, &*r);
     let ndims = u32::from(sr.ndims);
     let ndall = ndims + u32::from(sr.nrollups);
     for i in 0..ndall {
         let d_ptr = unsafe { dims.add(i as usize) };
-        let before = if !bytes_io.is_null() { dim_bytes_of(sr, unsafe { &*d_ptr }) } else { 0 };
+        let before = if bytes_io.is_some() { dim_bytes_of(sr, unsafe { &*d_ptr }) } else { 0 };
         unsafe { crate::f2::cube::cube::ops::dim_note_row(s, &mut *d_ptr, i, &*r, row, valid, bin_cut)? };
-        if !bytes_io.is_null() {
+        if let Some(bytes_io) = bytes_io.as_deref_mut() {
             let after = dim_bytes_of(sr, unsafe { &*d_ptr });
-            let bio = unsafe { &mut *bytes_io };
+            let bio = &mut *bytes_io;
             if after >= before {
                 *bio += after - before;
             } else {
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,
     dst_dims: *mut SiftScopeDimC,
     src: &SiftScopeCubeAccC,
-    bytes_io: *mut usize,
+    mut bytes_io: Option<&mut usize>,
 ) -> Result<(), sift_host::SiftError> {
     let (sr, srcr) = (&*s, src);
     if sr.dim_bins && !srcr.shape.dim_bins {
@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     for i in 0..ndall {
         let ddr = unsafe { &mut *dst_dims.add(i as usize) };
         let sdr = if i < ndims { &srcr.dim[i as usize] } else { &srcr.rollup[(i - ndims) as usize] };
-        let before = if !bytes_io.is_null() { dim_bytes_of(sr, ddr) } else { 0 };
+        let before = if bytes_io.is_some() { dim_bytes_of(sr, ddr) } else { 0 };
         if sdr.overflow {
             unsafe { sift_sdim_overflow(ddr) };
         } else if sr.dim_bins == srcr.shape.dim_bins {
@@ -321,9 +321,9 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
                 unsafe { scube_group_merge_inner(sr, drec, srec, nk) };
             }
         }
-        if !bytes_io.is_null() {
+        if let Some(bytes_io) = bytes_io.as_deref_mut() {
             let after = dim_bytes_of(sr, ddr);
-            let bio = unsafe { &mut *bytes_io };
+            let bio = &mut *bytes_io;
             if after >= before {
                 *bio += after - before;
             } else {

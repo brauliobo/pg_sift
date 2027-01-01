@@ -53,7 +53,7 @@ pub(crate) unsafe fn pck2_find_block_opt(
     }
     let (mut bidx, mut found) = (0u64, false);
     unsafe {
-        sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, ptr::null_mut(), &mut found)?;
+        sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, None, &mut found)?;
     }
     Ok(found.then_some(bidx))
 }
@@ -414,7 +414,7 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
     h: &SiftPairCkptV2HdrC,
     member: i64,
     bidx_out: &mut u64,
-    blk_out: *mut SiftPairBlockV2C,
+    mut blk_out: Option<&mut SiftPairBlockV2C>,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
             return Ok(());
         }
         *bidx_out = lo - 1;
-        if !blk_out.is_null() {
+        if let Some(blk_out) = blk_out.as_deref_mut() {
             pck2_read_block(s, hr, lo - 1, &mut *blk_out)?;
         }
         *found_out = true;

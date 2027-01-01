@@ -82,7 +82,7 @@ fn sbld_mpost_want(v: &SiftBuildViewC, gidx: u32) -> bool {
 #[inline]
 fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
     unsafe {
-        if !sift_em_live(*v.em_ptr) {
+        if !sift_em_live((*v.em_ptr).as_ref()) {
             return false;
         }
         let m = *v.mask_ptr;

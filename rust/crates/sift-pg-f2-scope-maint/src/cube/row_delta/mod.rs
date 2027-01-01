@@ -38,15 +38,15 @@ use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn load_node_refs_and_pid(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    psub: *mut PartSubCtx<'_>,
+    psub: Option<&mut PartSubCtx<'_>>,
 ) -> Result<([SiftScopeGranRefC; SIFT_SCOPE_L1_CAP], u32, u64), sift_host::SiftError> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut nr = 0u32;
         sift_rs_f2a_scope_node_refs(old, nd, refs.as_mut_ptr(), &mut nr)?;
         let mut pid = 0u64;
-        if !psub.is_null() {
-            sift_f2a_scope_node_part_id(old, nd, &mut pid)?;
+        if psub.is_some() {
+            sift_f2a_scope_node_part_id(old, Some(nd), &mut pid)?;
         }
         Ok((refs, nr, pid))
     }
@@ -57,7 +57,7 @@ pub(super) unsafe fn init_sub_state_plain(
 ) -> Result<SiftKeySubStateC, sift_host::SiftError> {
     unsafe {
         let mut st_out = SiftKeySubStateC::default();
-        sift_rs_f2a_scope_sub_state_init(&raw mut st_out, shape, has_time, false, false)?;
+        sift_rs_f2a_scope_sub_state_init(&mut st_out, shape, has_time, false, false)?;
         Ok(st_out)
     }
 }
@@ -178,8 +178,8 @@ impl Delta {
             }
             let mut taken: SiftKeySubStateC = FromZeros::new_zeroed();
             let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
-            sift_rs_f2a_scope_sub_state_init(&raw mut taken, self.shape, self.has_time, false, false)?;
-            if let Err(e) = sift_rs_f2a_scope_sub_state_init(&raw mut live, self.shape, self.has_time, false, false) {
+            sift_rs_f2a_scope_sub_state_init(&mut taken, self.shape, self.has_time, false, false)?;
+            if let Err(e) = sift_rs_f2a_scope_sub_state_init(&mut live, self.shape, self.has_time, false, false) {
                 sift_scope_sub_state_free(&mut taken);
                 return Err(e);
             }
@@ -398,7 +398,7 @@ unsafe fn take_node(
     unsafe {
         let l2_ref = &*l2;
         sift_f2a_phase_visit_row_delta(6);
-        let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub)?;
+        let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub.as_mut())?;
         let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
         let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut gives: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);

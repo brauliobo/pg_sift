@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_em_live(b: &RustScopeBuild) -> bool {
-    unsafe { sift_em_live(b.em) }
+    unsafe { sift_em_live(b.em.as_ref()) }
 }
 unsafe fn sift_rs_f2a_sbld_run_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {

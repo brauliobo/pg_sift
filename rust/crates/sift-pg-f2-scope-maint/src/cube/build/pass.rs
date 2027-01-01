@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         } else {
             0
         };
-        sift_em_set_part(*v.em_ptr, *v.cur_part_id);
+        sift_em_set_part((*v.em_ptr).as_mut(), *v.cur_part_id);
         let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
         status = (*src).head(gidx).map(|head| h = head);
         drop(_prev_mcxt);

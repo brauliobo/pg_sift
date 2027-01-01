@@ -118,8 +118,8 @@ pub(crate) unsafe fn sift_v3_resolve_local(
     m: &crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
     local_granule: u64,
-    part_gen: *mut u64,
-    physical_granule: *mut u32,
+    part_gen: Option<&mut u64>,
+    physical_granule: Option<&mut u32>,
 ) -> bool {
     unsafe {
         rs_out(false, |o| {

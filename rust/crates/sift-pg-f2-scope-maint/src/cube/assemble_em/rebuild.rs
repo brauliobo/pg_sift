@@ -51,7 +51,7 @@ unsafe fn rebuild_affected_em(
                 if status.is_ok() {
                     if !snap.part_ids.is_null() {
                         let pid = sift_scope_part_id_in(snap.parts, snap.base_order, snap.part_ids, snap.nparts, g);
-                        sift_em_set_part(acc, pid);
+                        sift_em_set_part(acc.as_mut(), pid);
                     }
                     let head = (*src).head(g);
                     if let Err(e) = head {

@@ -153,12 +153,15 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
 }
 pub unsafe fn sift_rs_f2a_scope_node_part_id(
     m: &SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
+    nd: Option<&SiftScopeL1NodeC>,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = 0;
-        if !m.is_part_aligned() || nd.is_null() {
+        let Some(nd) = nd else {
+            return Ok(());
+        };
+        if !m.is_part_aligned() {
             return Ok(());
         }
         let ndr = &*nd;
@@ -242,9 +245,15 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(w: *mut SiftPartContribWriterC, borrow_source: *const c_void) {
+pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
+    w: Option<&mut SiftPartContribWriterC>,
+    borrow_source: *const c_void,
+) {
     unsafe {
-        if w.is_null() || borrow_source.is_null() {
+        let Some(w) = w else {
+            return;
+        };
+        if borrow_source.is_null() {
             return;
         }
         let wr = &mut *w;

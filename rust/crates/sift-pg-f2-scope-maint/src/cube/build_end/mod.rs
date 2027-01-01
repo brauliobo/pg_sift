@@ -212,14 +212,14 @@ unsafe fn decode_end_block(
     sp: &SiftBuildSpecSnapC,
     nd: &SiftScopeL1NodeC,
     block: Section<'_>,
-    c_all: *mut SiftScopeCubeAccC,
+    mut c_all: Option<&mut SiftScopeCubeAccC>,
     c_months: *mut SiftScopeMonthTableC,
     c_days: *mut SiftScopeDayTableC,
     c_excl: *mut *mut KeyExclAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
-        if !c_all.is_null() {
+        if let Some(c_all) = c_all.as_deref_mut() {
             decode_merge_block_cube(
                 block,
                 nd.all_cube_off,
@@ -286,7 +286,7 @@ unsafe fn decode_end_block(
             let res = sift_rs_f2a_l1_excl_fold(
                 bytes.as_ptr().cast(),
                 nd.excl_len,
-                if !c_all.is_null() { &raw mut ea } else { ptr::null_mut() },
+                if c_all.is_some() { &raw mut ea } else { ptr::null_mut() },
                 &mut ce.months,
                 &mut ce.days,
                 &mut ok,
@@ -299,7 +299,7 @@ unsafe fn decode_end_block(
                     "scope build: damaged L1 excl block during coalesce",
                 ));
             }
-            if !c_all.is_null() {
+            if c_all.is_some() {
                 let res = sift_rs_f2a_scube_merge(&mut ce.all, &ea);
                 sift_scube_free(&raw mut ea);
                 res?;
@@ -363,15 +363,7 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             let block = end_node_section(l1r, &node)?;
             sift_pg_base::pg::error::check_interrupts()?;
             let k_ref = &mut *k;
-            decode_end_block(
-                &sp,
-                &node.d,
-                block,
-                ptr::null_mut(),
-                &mut k_ref.l2_months,
-                &mut k_ref.l2_days,
-                &mut k_ref.excl,
-            )?;
+            decode_end_block(&sp, &node.d, block, None, &mut k_ref.l2_months, &mut k_ref.l2_days, &mut k_ref.excl)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
         (&mut *k).l2_from_l1 = false;

@@ -226,7 +226,7 @@ unsafe fn cow_walk_blocks_range(
             return Ok(());
         }
         let (mut bidx, mut found) = (0u64, false);
-        sift_rs_f2a_pck2_find_block(p.sec.get(), &p.h, lo, &mut bidx, ptr::null_mut(), &mut found)?;
+        sift_rs_f2a_pck2_find_block(p.sec.get(), &p.h, lo, &mut bidx, None, &mut found)?;
         if !found {
             bidx = 0;
         }

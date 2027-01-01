@@ -419,7 +419,7 @@ unsafe fn plan_dirty_key(
                     hits.as_ptr(),
                     hits.len() as u32,
                     p,
-                    job,
+                    &mut *job,
                     &mut took,
                 );
                 if !st.is_ok() || took {

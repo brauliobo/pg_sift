@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 row,
                 &valid,
                 if ar.has_cut { ar.bin_cut.as_ptr() } else { ptr::null() },
-                &mut ar.dim_bytes,
+                Some(&mut ar.dim_bytes),
             );
             drop(_mcxt);
             st?;
@@ -417,8 +417,12 @@ unsafe fn em_slot_add_cube(
         }
         if !a.slot_dims.is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(a.mcxt);
-            let st =
-                sift_rs_f2a_scube_dim_merge_dims(&a.shape, em_slot_dims(a, slot_dim_slot(h)), src, &mut a.dim_bytes);
+            let st = sift_rs_f2a_scube_dim_merge_dims(
+                &a.shape,
+                em_slot_dims(a, slot_dim_slot(h)),
+                src,
+                Some(&mut a.dim_bytes),
+            );
             drop(_mcxt);
             st?;
         }

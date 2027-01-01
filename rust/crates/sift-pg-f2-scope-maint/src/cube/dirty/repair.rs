@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         scube_init_inner(&raw mut r_all, l2r.l1_sh)?;
         sift_smonth_init(&raw mut r_mo);
         sift_sday_init(&raw mut r_day);
-        let st = sift_rs_f2a_scope_sub_state_init(&raw mut r_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
+        let st = sift_rs_f2a_scope_sub_state_init(&mut r_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
         if !st.is_ok() {
             sift_scube_free(&raw mut r_all);
             sift_smonth_free(&raw mut r_mo);
@@ -152,8 +152,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             let mut n_ex = SiftKeySubStateC::default();
             sift_smonth_init(&raw mut n_mo);
             sift_sday_init(&raw mut n_day);
-            status =
-                sift_rs_f2a_scope_sub_state_init(&raw mut n_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
+            status = sift_rs_f2a_scope_sub_state_init(&mut n_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
             if !status.is_ok() {
                 break;
             }
@@ -382,7 +381,7 @@ impl ColdSource<'_> {
             for i in 0..self.root.l1_count {
                 let node = node_at(&*self.old, self.root.l1_first + i)?;
                 let mut pid = 0;
-                sift_f2a_scope_node_part_id(&*self.old, &node, &mut pid)?;
+                sift_f2a_scope_node_part_id(&*self.old, Some(&node), &mut pid)?;
                 if pid == 0 || self.dirty.binary_search(&pid).is_ok() {
                     continue;
                 }

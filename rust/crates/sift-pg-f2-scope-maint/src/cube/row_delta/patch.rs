@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     live: *const u32,
     nlive: u32,
     p: *mut SiftCubeKeyPlanC,
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -282,7 +282,7 @@ unsafe fn patch_mem_node(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: &SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     l2: &mut SiftKeySubStateC,
     psub: *mut PartSubCtx<'_>,
@@ -297,7 +297,7 @@ unsafe fn patch_mem_node(
         if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
             return Ok(false);
         }
-        let (mut refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub)?;
+        let (mut refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub.as_mut())?;
         let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
         let dmems = if d.nmembers > 0 && !d.members.is_null() {
             sift_pg_base::guard::opt_slice(d.members, d.nmembers as usize)
@@ -514,7 +514,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                         old,
                         nd,
                         dr,
-                        src,
+                        &*src,
                         hits_s,
                         l2,
                         psub,

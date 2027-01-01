@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
             return Ok(());
         }
         let nd = node_at(m, rr.l1_first)?;
-        sift_f2a_scope_node_part_id(m, &nd, out)
+        sift_f2a_scope_node_part_id(m, Some(&nd), out)
     }
 }
 impl ColdTables {

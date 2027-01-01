@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i
 pub unsafe fn sift_rs_f2a_spm_primary_key(
     pm: *mut SiftScopePairMapC,
     member: i64,
-    multi: *mut bool,
+    mut multi: Option<&mut bool>,
     key_out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
     let mut it = crate::f2::cube::empty_owners();
@@ -181,7 +181,7 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
         spm_owners_res(pm, member, &mut it)?;
         let (mut first, mut found) = (0u32, false);
         spm_next_res(&mut it, &mut first, &mut found)?;
-        if !multi.is_null() {
+        if let Some(multi) = multi.as_deref_mut() {
             let (mut second, mut has_second) = (0u32, false);
             if found {
                 spm_next_res(&mut it, &mut second, &mut has_second)?;

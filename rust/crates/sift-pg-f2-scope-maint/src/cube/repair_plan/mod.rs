@@ -60,7 +60,7 @@ pub(super) unsafe fn dirty_parts(
         for i in 0..root.l1_count {
             let nd = node_at(old, root.l1_first + i)?;
             let mut pid = 0;
-            sift_f2a_scope_node_part_id(old, &nd, &mut pid)?;
+            sift_f2a_scope_node_part_id(old, Some(&nd), &mut pid)?;
             if pid == 0 {
                 return Ok(None);
             }

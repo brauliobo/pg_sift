@@ -53,7 +53,7 @@ pub(super) unsafe fn collect_granule_contrib(
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
-        sift_rs_f2a_scope_sub_state_init(out, shape, has_time, dual_excl, null_filt)?;
+        sift_rs_f2a_scope_sub_state_init(&mut *out, shape, has_time, dual_excl, null_filt)?;
         let outr = &mut *out;
         if !outr.dual_excl && sliced {
             let mut sl_ok = false;

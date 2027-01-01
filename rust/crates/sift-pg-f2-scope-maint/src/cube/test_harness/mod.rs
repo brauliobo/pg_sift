@@ -264,8 +264,8 @@ fn scenario_probed(t: &mut TCheck) {
             }
             let (mut hpk, mut ppk) = (0i64, 0i64);
             {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(held, member, ptr::null_mut(), &mut hpk);
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(probed, member, ptr::null_mut(), &mut ppk);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(held, member, None, &mut hpk);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(probed, member, None, &mut ppk);
             }
             t.chk(hpk == ppk, "probed primary_key mismatch");
         }

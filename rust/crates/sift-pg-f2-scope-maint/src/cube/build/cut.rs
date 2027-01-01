@@ -252,7 +252,7 @@ pub(super) unsafe fn granule_cut(
         }
         in_context(*v.caller_ptr, || (*src).rows(gidx, rows_full))?;
         let rows = rows_full.as_rows();
-        want_em = want_em && sift_em_live(*v.em_ptr);
+        want_em = want_em && sift_em_live((*v.em_ptr).as_ref());
         if rows.n == 0 {
             return Ok(());
         }

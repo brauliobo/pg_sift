@@ -92,7 +92,7 @@ unsafe fn coalesce_end_run<'a>(
                 sp,
                 nd,
                 cur.block.get(),
-                &raw mut c_all,
+                Some(&mut c_all),
                 &raw mut c_months,
                 &raw mut c_days,
                 &mut c_excl,
@@ -394,7 +394,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                             sp,
                             &nj.d,
                             block,
-                            ptr::null_mut(),
+                            None,
                             &mut key.l2_months,
                             &mut key.l2_days,
                             &mut key.excl,
@@ -595,7 +595,7 @@ pub(super) unsafe fn update_stream_room(
 pub(super) unsafe fn end_next_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
-    raw: *mut SiftSbldRawIterState,
+    mut raw: Option<&mut SiftSbldRawIterState>,
     l1_sec: Section<'_>,
     ki: u32,
     n: &mut u32,
@@ -604,7 +604,7 @@ pub(super) unsafe fn end_next_key(
     k_out: &mut *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !raw.is_null() {
+        if let Some(raw) = raw.as_deref_mut() {
             return sift_rs_f2a_sbld_raw_next(&mut *b, &mut *raw, l1_sec, nodes, nnodes, k_out);
         }
         let nactive = *v.nactive;

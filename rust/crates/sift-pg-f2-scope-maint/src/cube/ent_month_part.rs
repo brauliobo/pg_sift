@@ -59,11 +59,11 @@ fn em_cache_hit(a: &SiftEntityMonthAccC, k: &EmKeyC) -> *mut c_char {
 }
 use crate::f2::cube::ent_month::{set_slot_dim_slot, slot_dim_slot};
 #[inline]
-pub(crate) unsafe fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
+pub(crate) unsafe fn sift_em_live(a: Option<&SiftEntityMonthAccC>) -> bool {
     unsafe {
-        if a.is_null() {
+        let Some(a) = a else {
             return false;
-        }
+        };
         let ar = &*a;
         if ar.sparse {
             return false;
@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        if !sift_em_live(a) {
+        if !sift_em_live(a.as_ref()) {
             return Ok(());
         }
         if !src.as_ref().is_some_and(crate::cube::abi::SiftScopeGranSourceC::has_rows) {
@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         (*src).rows(gidx, rows)?;
         let rb = rows.as_rows();
         for r in 0..rb.n {
-            if !sift_em_live(a) {
+            if !sift_em_live(a.as_ref()) {
                 break;
             }
             let ri = r as usize;
