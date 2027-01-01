@@ -21,7 +21,6 @@
 1	const	SLOT_INLINE_BYTES
 1	const	UDM_PAIR_HT_CAP
 1	const	WHOLE_PART
-6	fn	bit_ptr
 13	fn	budget_apply
 3	fn	col_is_flag
 13	fn	default

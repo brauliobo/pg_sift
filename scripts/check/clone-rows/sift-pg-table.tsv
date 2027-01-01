@@ -157,9 +157,8 @@
 3	fn	sys_rel_gone
 4	fn	t1_rel_loc
 3	fn	take
-8	fn	tbl_pg_cptr
-8	fn	tbl_pg_ptr
-7	fn	tbl_pg_val
+10	fn	tbl_pg_cptr
+10	fn	tbl_pg_ptr
 3	fn	to_cache_loc
 3	fn	to_loc
 6	fn	to_raw_head

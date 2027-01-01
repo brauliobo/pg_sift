@@ -5,7 +5,6 @@
 4	fn	f1_tbl_bm_price
 4	fn	move_trigger_dep
 4	fn	oids_from_list
-3	fn	open_zone_cb
 3	fn	sift_cm_fold_prefix
 8	fn	sift_cm_gpw_phase_visit
 5	fn	sift_cm_names_update_text_oid_text

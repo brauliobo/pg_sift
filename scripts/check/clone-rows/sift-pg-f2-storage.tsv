@@ -404,7 +404,6 @@
 13	fn	sift_f2_check_part
 3	fn	sift_f2_entry_meets_time
 9	fn	sift_f2_exc_blocks_pred
-8	fn	sift_f2_first_reaching
 8	fn	sift_f2_gbuf_hold
 10	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans

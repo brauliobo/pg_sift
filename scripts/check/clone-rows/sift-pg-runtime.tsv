@@ -54,7 +54,7 @@
 1	fn	lease_pages_take
 3	fn	locator
 2	fn	may_feed
-3	fn	named_in_errors
+4	fn	named_in_errors
 2	fn	note_no_room
 9	fn	par_cv_prep
 2	fn	part_shard_hash

@@ -4,7 +4,6 @@
 1	const	BT_GREATER_EQUAL
 1	const	BT_LESS
 1	const	BT_LESS_EQUAL
-1	const	COL_TEST_CACHE
 1	const	ELEM_EACH
 1	const	ELEM_EACH_TEXT
 1	const	ELEM_MEMBERS
@@ -89,8 +88,11 @@
 1	const	STATUS_MAINT_FAILURES_COLUMN
 1	const	STORE_JOB_MERGE
 1	const	STORE_JOB_REWRITE
+9	fn	floats_into
 16	fn	from_u16
 10	fn	from_u8
+7	fn	keys_into
+4	fn	rows
 5	fn	to_bytes
 11	struct	CSiftCZone
 30	struct	CSiftF1MetaPage
@@ -114,4 +116,5 @@
 5	struct	UnnestColumn
 9	struct	VersHeaderC
 5	struct	XStamp
+1	text	invalid column chunk: %
 1	text	malformed DVEC slot sequence
