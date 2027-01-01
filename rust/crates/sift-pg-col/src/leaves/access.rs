@@ -67,7 +67,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_names_capture_identity(heap: Handle, p1: Handle, out_b0: *mut bool, out_u0: *mut u64, out_u1: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_catalog_exists(p0: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_change_info(p0: Handle, u0: u64, out_i0: *mut i64, out_p1: *mut Handle, out_p2: *mut Handle, out_p3: *mut Handle, out_u1: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_check_rename(p0: Handle, sift_rs_names_set_following: Handle, sift_rs_col_names_follow_ddl: Handle, sift_rs_names_before_clear: Handle, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_names_check_rename(p0: Handle, follow_ddl: sift_pg_base::host_type!(c_unsafe, (Handle, ErrorBuf), Status), eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_expression_refs(p1: Handle, text: Handle, out_p2: *mut Handle, out_p3: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_inheritors(relid: u64, out_p0: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_lookup_list(text: Handle, p1: Handle, eb: ErrorBuf) -> Status;

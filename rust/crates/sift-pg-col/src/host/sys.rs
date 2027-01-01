@@ -107,8 +107,6 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     safe sift_rs_names_is_following() -> bool;
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_names_set_following(val: bool);
-    #[cfg(feature = "host-pg")]
     raw sift_rs_names_splice_expr(
         sql: *const c_char,
         prefix_len: usize,

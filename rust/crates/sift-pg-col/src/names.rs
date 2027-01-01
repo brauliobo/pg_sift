@@ -10,8 +10,7 @@ use crate::host::agg::{
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::sys::{
-    sift_names_list_option, sift_rs_names_before_clear, sift_rs_names_is_following,
-    sift_rs_names_rewrite_option_for_am, sift_rs_names_set_following, sift_rs_names_splice_expr,
+    sift_names_list_option, sift_rs_names_is_following, sift_rs_names_rewrite_option_for_am, sift_rs_names_splice_expr,
 };
 use crate::host::types::SiftNameChange;
 use crate::host::types::agg::{SiftRsScopeRelView, SiftRsScopeSpecView};
@@ -372,12 +371,7 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 if !info.event_trigger {
                     return raise_err_msg(7, "not fired by the event trigger manager");
                 }
-                host_result!(access::sift_cm_names_check_rename(
-                    info.statement,
-                    (sift_rs_names_set_following as *mut u8).cast(),
-                    (sift_rs_col_names_follow_ddl as *mut u8).cast(),
-                    (sift_rs_names_before_clear as *mut u8).cast(),
-                ))
+                host_result!(access::sift_cm_names_check_rename(info.statement, sift_rs_col_names_follow_ddl))
             }
             43 | 44 => {
                 if fcinfo.args().is_null(0) {

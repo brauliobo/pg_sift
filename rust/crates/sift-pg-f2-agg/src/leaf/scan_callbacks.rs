@@ -451,3 +451,16 @@ pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int,
         })
     }
 }
+
+use sift_pg_f2_storage::storage::root::ops::{CSiftColFormatOps, ScanOps, format_ops};
+#[unsafe(no_mangle)]
+pub static sift_col_v2_ops: CSiftColFormatOps = format_ops(ScanOps {
+    ambeginscan: sift_f2_ambeginscan,
+    amrescan: sift_f2_amrescan,
+    amgetbitmap: sift_f2_amgetbitmap,
+    amgettuple: sift_f2_ord_gettuple,
+    amendscan: sift_f2_amendscan,
+    amcanreturn: crate::proj::ordered_tuples::sift_f2_amcanreturn,
+    ammarkpos: sift_f2_ord_markpos,
+    amrestrpos: sift_f2_ord_restrpos,
+});

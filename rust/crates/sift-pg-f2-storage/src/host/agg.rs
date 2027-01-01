@@ -110,16 +110,6 @@ rs_unsafe fn sift_unnest_weights(input: *const CSiftUnnestIn, weight: *mut u32, 
 c_unsafe fn sift_agg_elem_eval_open(cx: *mut sift_abi::HostMemCtx, quals: *const sift_abi::PgList) -> *mut sift_abi::handles::SiftAggElemEval;
 rs_unsafe fn sift_pg_map_granule_rows() -> u32;
 rs_unsafe fn f2_rel_fields(rel: *mut sift_abi::HostRel, with_blks: bool, err: *mut SiftErrBuf) -> (SiftStatus,ScanRelationFields);
-c_unsafe fn sift_f2_ambeginscan(index: *mut sift_abi::HostRel, nkeys: c_int, norderbys: c_int) -> *mut c_void;
-c_unsafe fn sift_f2_amendscan(scan: *mut c_void);
-c_unsafe fn sift_f2_amgetbitmap(scan: *mut sift_abi::HostF2Scan, tbm: *mut c_void) -> i64;
-c_unsafe fn sift_f2_amrescan(
-    scan: *mut c_void,
-    scankey: *mut c_void,
-    nscankeys: c_int,
-    orderbys: *mut c_void,
-    norderbys: c_int,
-);
 c_unsafe fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
@@ -128,9 +118,6 @@ c_unsafe fn sift_f2_deferred_leaf_zone(
 ) -> bool;
 c_unsafe fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, elems: *const u16, nelems: c_int);
 c_unsafe fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) -> bool;
-c_unsafe fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool;
-c_unsafe fn sift_f2_ord_markpos(scan: *mut c_void);
-c_unsafe fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan);
 rs_unsafe fn sift_f2_part_dicts_answer(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -262,7 +249,6 @@ rs_unsafe fn sift_agg_preagg_find_meas(
 rs_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 rs_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;
 rs_unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::SiftAggSpec) -> bool;
-c_unsafe fn sift_f2_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) -> bool;
 c_unsafe fn sift_f2_call_part_sink(
     s: *mut sift_abi::HostF2Scan,
     d: *const sift_pg_base::abi::sift_types::CSiftPartDesc,

@@ -23,7 +23,11 @@ FN = re.compile(
     r'((?:unsafe[ \t]+)?(?:extern[ \t]+"[^"]+"[ \t]+)?)fn[ \t]+(\w+)'
 )
 BRACKET = re.compile(r'\[\s*((?:unsafe\s+)?(?:extern\s+"[^"]+"\s*)?)\]\s*(?:pub\s+)?(?:unsafe\s+)?fn\s+(\w+)')
-EXTERN = re.compile(r'extern "[^"]+"\s*\{')
+HOST_TABLE = re.compile(r'\b(sift_pg_base::)?host_table!\s*\{')
+HOST_FN = re.compile(r'\b((?:c|rs)_(?:safe|unsafe|try))\s+fn\s+(\w+)')
+HOST_GROUP = re.compile(r'\bhost_group!\s*\{')
+GROUP_FN = re.compile(r'\b(?:safe|raw|fallible)(?:_c)?\s+(\w+)\s*\(')
+EXTERN = re.compile(r'(?:extern "[^"]+"|\bsift_pg_base::pg_extern!)\s*\{')
 CAST = re.compile(r'\bas\s+(?:\*(?:mut|const)\b|usize\b)')
 TRANS = re.compile(r'\btransmute(?:::<[^;{}]*?>)?\(\s*((?:\w+::)*[a-z_]\w*)\s*(?:as\b[^,)]*)?\)')
 NAME = re.compile(r'(?<![\w.:])((?:\w+::)*[a-z_]\w*)\s*$')
@@ -96,6 +100,14 @@ def read_file(path):
     )
     defs = [(m.group(3), kind(m), len(m.group(1).expandtabs(4)), line(m.start(3)), m.start()) for m in FN.finditer(s)]
     macro = [(m.group(2), 'c' if 'extern' in m.group(1) else 'macro', 0, line(m.start(2)), m.start()) for m in BRACKET.finditer(s)]
+    for table in HOST_TABLE.finditer(s):
+        # The shared host_call! generates Rust wrappers even for extern "C" fields.
+        for entry in HOST_FN.finditer(s, table.end(), close(s, table.end())):
+            abi = 'c' if not table[1] and entry[1] in ('c_safe', 'c_unsafe') else 'rust'
+            macro.append((entry[2], abi, 0, line(entry.start(2)), entry.start()))
+    for group in HOST_GROUP.finditer(s):
+        for entry in GROUP_FN.finditer(s, group.end(), close(s, group.end())):
+            macro.append((entry[1], 'rust', 0, line(entry.start(1)), entry.start()))
     uses, pub_direct, pub_globs, found = {}, {}, [], []
     for m in USE.finditer(s):
         d, g = parse_uses(m.group(2))
@@ -113,6 +125,8 @@ def read_file(path):
         if bare:
             start = max((d[4] for d in defs if d[4] <= at and d[2] == 0), default=0)
             body, n = s[start:at], re.escape(name)
+            if re.search(r'(?m)^(?:pub(?:\([^)]*\))?\s+)?(?:static|const)\s+\w+\s*:[^;]*\Z', body):
+                body = ''
             if re.search(
                 rf'(?:\blet\b[^=;]*|\bfor\b[^{{;]*|\bfn\b[^{{]*|\bstatic\b\s*(?:mut\s+)?|\bconst\b\s*|[|(,]\s*(?:mut\s+|ref\s+)*|\{{[^{{}};]*)\b{n}\b\s*(?:[:=,|)\]@}}]|in\b)',
                 body,
@@ -305,9 +319,27 @@ def selftest():
             '}\n'
         ))
 
+        write('rust/crates/crate-a/src/host/mod.rs', 'pub use scan::*;\n')
+        write('rust/crates/crate-a/src/host/scan.rs', (
+            'sift_pg_base::host_table! { ScanHost;\n'
+            'c_unsafe fn begin_scan(index: *mut HostRel);\n'
+            'rs_safe fn scan_count() -> usize;\n'
+            '}\n'
+            'host_group! { scan: ScanHost { raw_c scan_close(p: *mut State); } }\n'
+            'host_table! { scan ScanHost; c_unsafe fn local_entry(p: *mut State);\n'
+            '}\n'
+        ))
+        write('rust/crates/crate-a/src/ops.rs', (
+            'use crate::host::{begin_scan, scan_count as count, scan_close, local_entry};\n'
+            'static OPS: Ops = Ops { begin: begin_scan as *const _, count: count as *const _,\n'
+            '    close: scan_close as *const _, local: local_entry as *const _ };\n'
+        ))
         bad, unclear, _ = check_tree(root)
         assert not unclear, f'unexpected unclear: {unclear}'
-        assert len(bad) == 2, f'expected 2 findings, got {bad}'
+        assert any('ops.rs:2: begin_scan' in b for b in bad), bad
+        assert any('ops.rs:2: count' in b for b in bad), bad
+        assert any('ops.rs:3: scan_close' in b for b in bad), bad
+        assert len(bad) == 5, f'expected 5 findings, got {bad}'
         assert any('use_it.rs:10: crate_b::exports::other_rust' in b for b in bad), bad
         assert any('use_it.rs:13: bad_cb' in b for b in bad), bad
         assert not any('score_outputs' in b for b in bad), bad
@@ -323,6 +355,8 @@ def main():
         return selftest()
     root = args[0] if args else str(Path(__file__).resolve().parents[2])
     bad, unclear, nfiles = check_tree(root)
+    for row in unclear:
+        print('unclear', row)
     for row in bad:
         print(row)
     print(f'rust-bare-address: {len(bad)} wrong, {len(unclear)} unclear, {nfiles} files')

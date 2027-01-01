@@ -262,20 +262,19 @@ SiftStatus sift_cm_names_change_info(void *p0, uint64 u0, int64 *out_i0, void **
 	else if (as && (as->objectType == OBJECT_TABLE || as->objectType == OBJECT_MATVIEW))
 	(*out_i0 = 5), (*out_p3 = as->newschema));
 }
-SiftStatus sift_cm_names_check_rename(void *p0, void *sift_rs_names_set_following, void *sift_rs_col_names_follow_ddl, void *sift_rs_names_before_clear, SiftErrBuf *eb) {
+SiftStatus sift_cm_names_check_rename(void *p0, SiftStatus (*sift_rs_col_names_follow_ddl)(void *, SiftErrBuf *), SiftErrBuf *eb) {
 	CF_TRY(
 		eb, Node *stmt = p0; if (IsA(stmt, RenameStmt) || IsA(stmt, AlterObjectSchemaStmt)) {
 			SIFT_INVARIANT(SPI_connect() == SPI_OK_CONNECT, "sift: SPI_connect failed");
-			((void (*)(bool)) sift_rs_names_set_following)(true);
+			sift_rs_names_set_following(true);
 			PG_TRY();
 			{
-				CF_CALL(NULL,
-						((SiftStatus (*)(void *, SiftErrBuf *)) sift_rs_col_names_follow_ddl)(stmt, &_sift_eb));
+				CF_CALL(NULL, sift_rs_col_names_follow_ddl(stmt, &_sift_eb));
 			}
 			PG_FINALLY();
 			{
-				((void (*)(bool)) sift_rs_names_set_following)(false),
-					((void (*)(void)) sift_rs_names_before_clear)();
+				sift_rs_names_set_following(false);
+				sift_rs_names_before_clear();
 			}
 			PG_END_TRY();
 			SPI_finish();

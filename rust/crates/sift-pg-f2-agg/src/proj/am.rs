@@ -10,6 +10,7 @@ use crate::leaf::pg_req::{
     sift_f2as_quarantine_guard, sift_f2as_quarantine_planned, sift_f2as_quarantined, sift_f2as_refuse_candidate,
     sift_f2as_restriction, sift_f2as_varattnos,
 };
+use crate::leaf::scan_callbacks::sift_col_v2_ops;
 use crate::leaf::trampolines::sift_agg_proj_plan_rest_rows;
 use crate::preagg::core::abi::CSiftAggProjHost;
 use core::ffi::{c_char, c_int, c_void};
@@ -22,7 +23,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_scope::{scope::store::abi::CDerivedLedger, shared::CSiftDerivedBase};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
-use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
 use sift_pg_sys::pg::get_rel_relam;
 use std::ffi::CString;
 unsafe extern "C" {

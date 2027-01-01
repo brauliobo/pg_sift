@@ -349,7 +349,6 @@
 5	struct	CSiftXWait
 6	struct	ColTestC
 15	struct	ColViewC
-37	struct	F1ColFormatOpsC
 9	struct	F1OrderOpsC
 10	struct	F1ParLeader
 12	struct	F1ParWorker

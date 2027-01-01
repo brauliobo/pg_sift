@@ -5,6 +5,7 @@ use crate::leaf::pg_req::{
     sift_f2as_scan_collect, sift_f2as_scan_count, sift_f2as_scan_plan, sift_f2as_scan_slab, sift_f2as_slab_wanted,
     sift_f2as_slot_action, sift_f2as_slot_drop, sift_f2as_snapshot, sift_f2as_sort_action, sift_f2as_sort_get,
 };
+use crate::leaf::scan_callbacks::sift_col_v2_ops;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::scan::layout::{IndexScanPrefix, OrderedCursor, OrderedScan, ScanState};
 use crate::scan::zones::sift_f2_scan_set_dyn_preds;
@@ -29,7 +30,6 @@ use sift_pg_f2_storage::storage::abi::structs::{
 use sift_pg_f2_storage::storage::build::scan::sift_f2_bound_excludes;
 use sift_pg_f2_storage::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
 use sift_pg_f2_storage::storage::store::op_dispatch::CSiftF2PinSlot;
 unsafe extern "C" {
     fn qsort_arg(base: *mut u8, nel: usize, width: usize, cmp: *const c_void, arg: *mut c_void);

@@ -84,8 +84,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_names_is_following: sift_pg_runtime::root::col::names::sift_rs_names_is_following,
         #[cfg(feature = "host-pg")]
-        sift_rs_names_set_following: sift_pg_runtime::root::col::names::sift_rs_names_set_following,
-        #[cfg(feature = "host-pg")]
         sift_rs_names_splice_expr: sift_pg_runtime::root::col::names::sift_rs_names_splice_expr,
         #[cfg(feature = "host-pg")]
         sift_names_list_option: sift_pg_runtime::root::col::names_text::sift_names_list_option,
