@@ -20,3 +20,4 @@ sift-pg-runtime	1981	972
 sift-pg-table	2354	1370
 sift-simd	23	5
 sift-sqlite	23	14
+sift-vulkan	41	7
