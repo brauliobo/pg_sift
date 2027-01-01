@@ -15,6 +15,7 @@ use sift_keystore::run_ops::{
 };
 use sift_keystore::view::RunKey;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
 use crate::host::sift_member_hash_bytes;
@@ -30,31 +31,20 @@ fn sift_cache_room(bytes: usize) -> bool {
 }
 use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try, sift_ks_member_hash_bits,
-    sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try, sift_ks_rel_info, sift_ks_rel_uninitialized_try,
-    sift_ks_repalloc_try,
+    sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
 pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
 pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
 }
-pub(crate) fn rel_name(rel: *mut HostRel) -> String {
-    let (mut oid, mut file) = (0u32, 0u32);
-    let mut buf = [0u8; 128];
-    unsafe { sift_ks_rel_info(&*rel, &mut oid, &mut file, buf.as_mut_ptr(), buf.len()) };
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    String::from_utf8_lossy(&buf[..end]).into_owned()
+fn rel_key(rel: &HostRel, epoch: u64, generation: u64) -> RunKey {
+    RunKey { epoch, generation, store_oid: rel.oid(), rel_file: rel.locator().rel_number }
 }
-fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
-    let (mut oid, mut file) = (0u32, 0u32);
-    let mut buf = [0u8; 1];
-    unsafe { sift_ks_rel_info(&*rel, &mut oid, &mut file, buf.as_mut_ptr(), 0) };
-    RunKey { epoch, generation, store_oid: oid, rel_file: file }
-}
-pub(crate) fn ks_corrupt(rel: *mut HostRel, what: &str) -> sift_host::SiftError {
-    corrupt_other_err(format!("scope key store \"{}\": {what}", rel_name(rel)))
+pub(crate) fn ks_corrupt(rel: &HostRel, what: &str) -> sift_host::SiftError {
+    corrupt_other_err(format!("scope key store \"{}\": {what}", rel.name()))
 }
 pub(crate) fn dir_runs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     segs: &[CSiftSegEntry],
     epoch: u64,
 ) -> Result<Vec<CSiftSegEntry>, sift_host::SiftError> {
@@ -73,7 +63,7 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_hos
         host_result!(sift_ks_dir_read_try(&*ks.rel, empty, &mut snap))?;
         if !ks.has_runs || ks.version != snap.version {
             let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
-            let runs = match dir_runs(ks.rel, segs, ks.epoch) {
+            let runs = match dir_runs(&*ks.rel, segs, ks.epoch) {
                 Ok(r) => r,
                 Err(e) => {
                     sift_ks_dir_free(snap.snap);
@@ -91,13 +81,13 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_hos
 }
 pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        let key = rel_key(ks.rel, ks.epoch, e.generation);
+        let key = rel_key(&*ks.rel, ks.epoch, e.generation);
         let cached = ks.get_cached(key);
         if !cached.is_null() {
             return Ok(cached);
         }
         if e.bytes < (VRUN_HEAD_SIZE + CDICT_HEADER_BYTES) as u64 {
-            return Err(ks_corrupt(ks.rel, "a run is shorter than its header"));
+            return Err(ks_corrupt(&*ks.rel, "a run is shorter than its header"));
         }
         let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
         let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
@@ -117,18 +107,18 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
             )
         })?;
         let head = VRunHead::decode(&vhead_bytes)
-            .map_err(|_| ks_corrupt(ks.rel, "a run does not match its directory entry"))?;
+            .map_err(|_| ks_corrupt(&*ks.rel, "a run does not match its directory entry"))?;
         if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
             if !info.mcxt.is_null() {
                 sift_ks_mcxt_delete(info.mcxt);
             }
-            return Err(ks_corrupt(ks.rel, "a run does not match its directory entry"));
+            return Err(ks_corrupt(&*ks.rel, "a run does not match its directory entry"));
         }
         if dict.is_null() || info.n != head.n || !info.stored_order {
             if !info.mcxt.is_null() {
                 sift_ks_mcxt_delete(info.mcxt);
             }
-            return Err(ks_corrupt(ks.rel, "a run does not parse"));
+            return Err(ks_corrupt(&*ks.rel, "a run does not parse"));
         }
         ks.put_cached(key, dict.cast(), info.mcxt, admitted);
         Ok(dict.cast())
@@ -145,7 +135,7 @@ pub(crate) fn get_string(
             sift_ks_dir_free(snap.snap);
         }
         if u64::from(code) >= ks.total {
-            return Err(ks_corrupt(ks.rel, "a code is past the codes of the store"));
+            return Err(ks_corrupt(&*ks.rel, "a code is past the codes of the store"));
         }
         let idx = find_run_for_code(&ks.runs, u64::from(code));
         let e = ks.runs[idx];

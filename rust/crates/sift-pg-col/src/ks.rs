@@ -1,6 +1,4 @@
-use crate::am::relation_access::{
-    EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_pfree, sift_cpg_rel_name, sift_r3_raise_err_try,
-};
+use crate::am::relation_access::{EXCLUSIVE_LOCK, sift_cpg_pfree, sift_r3_raise_err_try};
 use crate::host::f1::sift_rs_ks_finish_layout;
 use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
 pub use crate::ks_catalog::{
@@ -211,28 +209,6 @@ pub unsafe fn sift_ks_own_view(
     let mut slot = ptr::null_mut();
     // SAFETY: caller guarantees `cx`, `ptr_v`, and `drop_fn` are valid.
     unsafe { crate::pg_prim::sift_cpg_mcxt_register_drop(cx, ptr_v, drop_fn, &mut slot, err) }
-}
-
-pub unsafe fn sift_ks_rel_info(
-    rel: &HostRel,
-    oid_out: &mut u32,
-    file_out: &mut u32,
-    name_buf: *mut u8,
-    name_cap: usize,
-) {
-    // SAFETY: `rel` is an open relation; caller guarantees `name_buf` is writable for `name_cap` bytes.
-    unsafe {
-        let info = cm_rel_info(rel.as_ptr());
-        *oid_out = rel.oid();
-        *file_out = info.file_number;
-        if name_cap > 0 {
-            let src = sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(rel.as_ptr()));
-            let dst = sift_pg_base::guard::opt_slice_mut(name_buf, name_cap);
-            let len = src.len().min(name_cap - 1);
-            dst[..len].copy_from_slice(&src[..len]);
-            dst[len] = 0;
-        }
-    }
 }
 
 pub fn sift_ks_finish_layout_try(rel: &HostRel) -> Result<(), SiftError> {

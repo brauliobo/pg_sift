@@ -2,7 +2,7 @@ use crate::common::{host_out, invariant_err, limit_err};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::ks::run::{
-    CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view, rel_name,
+    CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view,
     sift_cdict_str, sift_ks_cdict_info, sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
@@ -16,6 +16,7 @@ use sift_keystore::{
     VRUN_MERGE_WIDTH, VRunHead,
 };
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CDirEditArg {
@@ -125,7 +126,7 @@ fn write_run(
 fn merge_runs(ks: &mut RsKeyStore, pol: *const c_void, snap: &CDirSnapView) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
-        let runs = dir_runs(ks.rel, segs, ks.epoch)?;
+        let runs = dir_runs(&*ks.rel, segs, ks.epoch)?;
         sift_ks_visit(KS_VISIT_MERGE_RUNS);
         let n = runs.len();
         if n <= VRUN_MERGE_ABOVE {
@@ -258,7 +259,7 @@ fn append_missing(
             let max_codes = sift_ks_limit_codes(SIFT_KEYSTORE_MAX_CODES as i64) as u64;
             if u64::from(lo) + u64::from(finfo.n) > max_codes {
                 return Err(sift_host::SiftError::limit_with_detail(
-                    format!("scope key store \"{}\" cannot hold more than {max_codes} keys", rel_name(ks.rel)),
+                    format!("scope key store \"{}\" cannot hold more than {max_codes} keys", (*ks.rel).name()),
                     format!("It has {lo} and the batch needs {} more.", finfo.n),
                 ));
             }
