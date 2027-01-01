@@ -21,7 +21,6 @@ use crate::shared::CScopeSpec;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
-use sift_pg_base::abi::engine::CSiftKeyMap;
 
 use core::mem::size_of;
 use sift_abi::PgCustomScanState;
@@ -89,43 +88,6 @@ pub(super) fn setup_dim_view<'a>(
     cube: &'a SiftScopeCubeAccC,
 ) -> Option<(&'a SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
     sift_f2_scope_dim_setup(sp, ext, cube)
-}
-pub(super) unsafe fn resolve_array_dist_members(
-    sc: &ScopeHandle,
-    sp_ref: &crate::shared::CScopeSpec,
-    arg: &mut PgCustomScanState,
-    max_members: u32,
-) -> Result<Option<DistMemberIds<'static>>, sift_host::SiftError> {
-    let (st, cm) = unsafe { crate::scope::exec::run::pg::scan_parts(arg) };
-    let Some(kl) = (unsafe {
-        crate::scope::exec::run::core::scope_key_list(
-            st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut(),
-            st.key_type,
-            true,
-            None,
-            st.km.cast::<CSiftKeyMap>().as_mut(),
-            cm.ec,
-            0,
-        )
-    })?
-    else {
-        return Ok(None);
-    };
-    let mut merged: Vec<i64> = Vec::new();
-    // SAFETY: the key map of the node outlives this read.
-    let codes = unsafe { KeyCodes::from_raw(st.km.cast()) };
-    for &k in &kl.keys {
-        let Some(live) = crate::f2::scope::exec::map_each::fetch_scope_live_members(sc, sp_ref, k, codes)? else {
-            return Ok(None);
-        };
-        merged.extend_from_slice(&live);
-        let u = sift_abi::sorted::sort_dedup(&mut merged);
-        merged.truncate(u);
-        if merged.len() > max_members as usize {
-            return Ok(None);
-        }
-    }
-    Ok(Some(DistMemberIds::Owned(merged)))
 }
 pub(super) struct EntMonthDistPrep<'a> {
     pub(super) mo_lo: i32,

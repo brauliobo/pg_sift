@@ -272,25 +272,39 @@ pub(crate) fn resolve_dist_member_ids<'a>(
         return Ok(None);
     }
     let (st, cm) = unsafe { scan_parts(arg) };
-    if st.key.is_null() {
-        return Ok(None);
-    }
-    if sp_ref.key_array {
-        return unsafe { crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg, max_members) };
-    }
-    let (kd, isnull) = unsafe { eval_expr(&mut *st.key.cast::<sift_pg_sys::pg::ExprState>(), cm.context()?) }?;
-    if isnull {
-        return Ok(None);
-    }
-    let key =
-        unsafe { scope_key_code(st.key_type, st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(), kd) }?;
-    let Some(live) = fetch_scope_live_members(sc, sp_ref, key, unsafe { KeyCodes::from_raw(st.km.cast()) })? else {
+    let Some(expr) = (unsafe { st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut() }) else {
         return Ok(None);
     };
-    if live.len() > max_members as usize {
-        return Ok(None);
+    let codes = unsafe { KeyCodes::from_raw(st.km.cast()) };
+    let mut km = unsafe { st.km.cast::<CSiftKeyMap>().as_mut() };
+    if !sp_ref.key_array {
+        let (kd, isnull) = unsafe { eval_expr(expr, cm.context()?) }?;
+        if isnull {
+            return Ok(None);
+        }
+        let key = unsafe { scope_key_code(st.key_type, km.as_deref_mut(), kd) }?;
+        let live = fetch_scope_live_members(sc, sp_ref, key, codes)?;
+        return Ok(live.filter(|ids| ids.len() <= max_members as usize).map(DistMemberIds::Owned));
     }
-    Ok(Some(DistMemberIds::Owned(live)))
+    let Some(list) = (unsafe {
+        crate::scope::exec::run::core::scope_key_list(Some(expr), st.key_type, true, None, km.as_deref_mut(), cm.ec, 0)
+    })?
+    else {
+        return Ok(None);
+    };
+    let mut merged = Vec::new();
+    for key in list.keys {
+        let Some(live) = fetch_scope_live_members(sc, sp_ref, key, codes)? else {
+            return Ok(None);
+        };
+        merged.extend(live);
+        let n = sift_abi::sorted::sort_dedup(&mut merged);
+        merged.truncate(n);
+        if n > max_members as usize {
+            return Ok(None);
+        }
+    }
+    Ok(Some(DistMemberIds::Owned(merged)))
 }
 pub(crate) fn accumulate_presence_dist(
     ids: &[i64],
