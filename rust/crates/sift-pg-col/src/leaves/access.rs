@@ -77,7 +77,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_names_qualified_names(ch: Handle, p1: Handle, p2: Handle, p3: Handle, out_p4: *mut Handle, out_p5: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_rekey(heap: Handle, p1: Handle, bhash: u64, shash: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_rename_attribute(indexoid: u64, pos: i64, p0: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_sample(p0: Handle, p1: Handle, p2: Handle, sift_rs_suggest_walk_doc: Handle, sift_rs_suggest_docs: Handle, i0: i64, i1: i64, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_names_sample(p0: Handle, p1: Handle, p2: Handle, sift_rs_suggest_walk_doc: Handle, i0: i64, i1: i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_set_options(p0: Handle, renamed: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_spi_oids(sql: Handle, err_msg: Handle, out_p2: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_suggest_info(p0: Handle, col: Handle, out_i0: *mut i64, out_u0: *mut u64, out_b0: *mut bool, eb: ErrorBuf) -> Status;

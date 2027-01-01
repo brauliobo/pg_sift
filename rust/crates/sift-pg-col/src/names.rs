@@ -248,10 +248,6 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     }
 }
 
-unsafe extern "C" fn sift_rs_suggest_docs(tree: *const SuggestTree) -> u32 {
-    unsafe { &*tree }.docs()
-}
-
 pub unsafe fn suggest_spec_try(
     rel: &HostRel,
     attno: i16,
@@ -261,14 +257,13 @@ pub unsafe fn suggest_spec_try(
     sample: Option<&SiftColSample>,
 ) -> Result<(String, i32, i32), SiftError> {
     let mut tree = SuggestTree::new(counts.0, counts.1);
-    // The sampler calls both callbacks synchronously with this tree.
+    // The sampler calls the walker synchronously with this tree.
     unsafe {
         host_result!(access::sift_cm_names_sample(
             rel.as_ptr().cast(),
             sample.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast()),
             (&raw mut tree).cast(),
             (sift_rs_suggest_walk_doc as *mut u8).cast(),
-            (sift_rs_suggest_docs as *mut u8).cast(),
             i64::from(attno),
             i64::from(count),
         ))?;

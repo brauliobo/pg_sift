@@ -805,29 +805,28 @@ SiftStatus sift_cm_names_lookup_list(void *text, void *p1, SiftErrBuf *eb) {
 								 d->schema[1], d->relation[1], d->lk_attr, d->key[0], d->key[1], d->raw[0],
 								 d->raw[1], d->out[0], d->out[1], d->where, d->bypass});
 }
-SiftStatus sift_cm_names_sample(void *p0, void *p1, void *p2, void *sift_rs_suggest_walk_doc, void *sift_rs_suggest_docs, int64 i0, int64 i1, SiftErrBuf *eb) {
+SiftStatus sift_cm_names_sample(void *p0, void *p1, void *p2, void *sift_rs_suggest_walk_doc, int64 i0, int64 i1, SiftErrBuf *eb) {
 	CF_TRY(eb, Relation rel = p0;
 	const SiftColSample *sample = p1;
 	void *tree = p2;
 	SiftStatus (*walk)(void *, const void *, bool, bool *, SiftErrBuf *) = sift_rs_suggest_walk_doc;
-	uint32 (*docs)(const void *) = sift_rs_suggest_docs;
 	AttrNumber attno = (AttrNumber) i0;
-	int count = (int) i1;
+	int count = (int) i1, docs = 0;
 	MemoryContext tree_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift suggest paths"), doc_cx = AllocSetContextCreate(CurrentMemoryContext, "sift suggest document", ALLOCSET_SMALL_SIZES);
 	SiftMemTracker mt;
 	sift_mem_init_sub(&mt, "col_suggest", tree_cx, false, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1));
 	if (sample) {
 	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsHeapTuple);
-	int quota = (count + Max(sample->nranges, 1) - 1) / Max(sample->nranges, 1), range = -1, got = 0;
-	for (int i = 0; i < sample->nrows && (int) docs(tree) < count; i++)
-	(void) (sample->rows[i].range != range ? ((range = sample->rows[i].range), (got = 0)) : 0, got < quota ? (ExecStoreHeapTuple(sample->rows[i].tuple, slot, false), (got += suggest_doc(tree, walk, &mt, slot, attno, doc_cx))) : 0);
+	int quota = (count + Max(sample->nranges, 1) - 1) / Max(sample->nranges, 1), range = -1, got = 0, hit;
+	for (int i = 0; i < sample->nrows && docs < count; i++)
+	(void) (sample->rows[i].range != range ? ((range = sample->rows[i].range), (got = 0)) : 0, got < quota ? (ExecStoreHeapTuple(sample->rows[i].tuple, slot, false), (hit = suggest_doc(tree, walk, &mt, slot, attno, doc_cx)), (got += hit), (docs += hit)) : 0);
 	ExecDropSingleTupleTableSlot(slot);
 	} else {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	bool heap = rel->rd_tableam == GetHeapamTableAmRoutine();
 	int nchunks = heap ? (int) Min(SAMPLE_CHUNKS, nblocks) : 1;
 	TupleTableSlot *slot = table_slot_create(rel, NULL);
-	for (int ch = 0; ch < nchunks && (int) docs(tree) < count; ch++) {
+	for (int ch = 0; ch < nchunks && docs < count; ch++) {
 	int quota = (count + nchunks - 1) / nchunks, got = 0;
 	TableScanDesc scan = table_beginscan_strat(rel, GetActiveSnapshot(), 0, NULL, true, false);
 	if (heap)
@@ -835,6 +834,7 @@ SiftStatus sift_cm_names_sample(void *p0, void *p1, void *p2, void *sift_rs_sugg
 	while (got < quota && table_scan_getnextslot(scan, ForwardScanDirection, slot))
 	got += suggest_doc(tree, walk, &mt, slot, attno, doc_cx);
 	table_endscan(scan);
+	docs += got;
 	}
 	ExecDropSingleTupleTableSlot(slot);
 	}
