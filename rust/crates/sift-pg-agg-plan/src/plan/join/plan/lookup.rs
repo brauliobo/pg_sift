@@ -189,14 +189,19 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
         }
         if bms_num_members(jd.rels)? == 1 && !jd.lateral {
             jd.path = unsafe {
+                use sift_pg_base::pg::planner::live;
+                let keys = probe_attno
+                    .iter()
+                    .zip(jd.key.iter())
+                    .take(jd.nkeys.max(0) as usize)
+                    .map(|(&att, &key)| (att, PgRef::from_raw(key.cast())))
+                    .collect::<Vec<_>>();
                 crate::ile::dim_keys::sift_agg_dim_path(
                     PgRef::from_raw(root.cast()),
-                    sh.fact.cast(),
+                    live(sh.fact)?,
                     PgRef::from_raw(jd.rel),
                     jd.mode,
-                    jd.nkeys,
-                    probe_attno.as_ptr(),
-                    jd.key.as_ptr(),
+                    &keys,
                 )?
             }
             .cast();

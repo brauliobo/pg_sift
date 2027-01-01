@@ -812,17 +812,11 @@ pub(crate) fn join_push_paths_impl(
             continue;
         }
         let mode = if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI };
-        let key = j.dim_var.cast_const().cast();
         j.dim_path = unsafe {
-            crate::ile::dim_keys::sift_agg_dim_path(
-                PgRef::from_raw(r.cast()),
-                fact.cast(),
-                PgRef::from_raw(dim.cast()),
-                mode,
-                1,
-                &j.fact_attno,
-                &key,
-            )?
+            use sift_pg_base::pg::planner::live;
+            let keys = [(j.fact_attno, PgRef::from_raw(j.dim_var.cast()))];
+            let (root, dim) = (PgRef::from_raw(r.cast()), PgRef::from_raw(dim.cast()));
+            crate::ile::dim_keys::sift_agg_dim_path(root, live(fact)?, dim, mode, &keys)?
         }
         .cast();
         let mut charged = 1.0;

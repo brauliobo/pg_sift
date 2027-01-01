@@ -1,6 +1,7 @@
 use crate::guard::run_ffi;
 use crate::hooks::pg_fields;
 use crate::ile::{leaf, native};
+use crate::pg::NodeOpt;
 use crate::plan::host::client;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::join::pg::u64_p;
@@ -9,7 +10,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::inline::sift_f2_granule_rows;
-use sift_pg_base::pg::borrow::{PgOidList, PgRef};
+use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::{guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -131,17 +132,17 @@ pub fn expr_type(n: *const PgNode) -> Result<u32, SiftError> {
     sift_pg_base::pg::exprs::type_of(unsafe { PgRef::from_raw(n.cast()) })
 }
 #[inline]
-pub fn children_of(n: *const PgNode, kind: c_int, flags: c_int) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
-    if n.is_null() {
+pub fn children_of(n: NodeOpt<'_>, kind: c_int, flags: c_int) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+    if n.is_none() {
         return Ok(sift_host::StackVec::new());
     }
     if kind == 0 {
         let mut out = sift_host::StackVec::new();
-        if crate::plan::host::client::try_expr_children_fast(n.cast_mut(), false, &mut out) {
+        if crate::plan::host::client::try_expr_children_fast(n.as_ptr(), false, &mut out) {
             return Ok(out);
         }
     }
-    sift_pg_core::sys::crt::host_cb::with_pg_children(u64_p(n), kind, flags, false, |items| {
+    sift_pg_core::sys::crt::host_cb::with_pg_children(u64_p(n.as_ptr()), kind, flags, false, |items| {
         Ok(sift_host::StackVec::from_slice(items))
     })
 }

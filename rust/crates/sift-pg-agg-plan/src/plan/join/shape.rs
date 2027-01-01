@@ -502,11 +502,12 @@ pub fn join_chain_dims(
                 let rel_pl = join_host::structs::relation_paths_ptrs(rel)[0];
                 let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
                 let cands = unsafe {
+                    use sift_pg_base::pg::planner::live;
                     crate::ile::dim_keys::sift_agg_dim_join_paths(
                         PgRef::from_raw(root.cast()),
                         PgRef::from_raw(rel.cast()),
-                        pe.cast(),
-                        pd.cast(),
+                        live(pe)?,
+                        live(pd)?,
                         !is_semi_pure,
                     )?
                 };

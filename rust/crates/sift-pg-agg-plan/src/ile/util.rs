@@ -10,12 +10,13 @@ use crate::ile::pg::{
     TAG_VAR, TAG_XIDLIST, children_of, expr_type, list_first, list_len, node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::CLit;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_sys::{Node, pg as sys};
 
 use sift_abi::handles::{SiftAggSource, SiftAggVexpr, SiftCardStatsView};
@@ -305,23 +306,23 @@ pub(super) unsafe extern "C" fn jsonpath_vars(vars: *const sys::Node, ok: *mut b
     })
 }
 /* ---- session_dependent & packed_has_volatile ---- */
-fn session_value_walk(n: *const PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
+fn session_value_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if n.is_none() {
         return Ok(false);
     }
-    match node_tag(n) {
+    match node_tag(n.as_ptr()) {
         TAG_SQL_VALUE_FUNC | TAG_NEXT_VALUE_EXPR => return Ok(true),
         TAG_COERCE_VIA_IO => {
-            let w = native::coercion_raw(n as *mut _)?;
+            let w = native::coercion_raw(n.as_ptr() as *mut _)?;
             let arg_t = expr_type(u64_ptr(w[0]))?;
             if !native::guc_bool(0, u64::from(arg_t))? || !native::guc_bool(1, w[1])? || !native::guc_bool(2, w[2])? {
                 return Ok(true);
             }
         }
         TAG_FUNCEXPR => {
-            let res_t = pg_fields::result_type(n.cast()) as u32;
+            let res_t = pg_fields::result_type(n.as_ptr().cast()) as u32;
             if res_t == CSTRINGOID {
-                let args = pg_fields::func_args(n.cast());
+                let args = pg_fields::func_args(n.as_ptr().cast());
                 if list_len(args) != 1 {
                     return Ok(true);
                 }
@@ -334,7 +335,7 @@ fn session_value_walk(n: *const PgNode) -> Result<bool, SiftError> {
         _ => {}
     }
     for child in children_of(n, 0, 0)? {
-        if session_value_walk(u64_ptr(child))? {
+        if session_value_walk(unsafe { PgRef::from_raw(u64_ptr(child)) })? {
             return Ok(true);
         }
     }
@@ -382,7 +383,7 @@ pub(crate) fn packed_expr_matches(n: *mut PgNode, volatile_only: bool) -> Result
             if volatile_only {
                 Ok(native_ast::volatile(n.cast())? != 0)
             } else {
-                Ok(session_value_walk(n)? || native_ast::mutable(n.cast())? != 0)
+                Ok(session_value_walk(unsafe { PgRef::from_raw(n) })? || native_ast::mutable(n.cast())? != 0)
             }
         }
     }
