@@ -194,7 +194,11 @@ eval "$pg_env"
 ASAN_OPTIONS=detect_leaks=$([[ $(uname -s) == Linux ]] && echo 1 || echo 0)
 export ASAN_OPTIONS PGOPTIONS='-c client_min_messages=warning'
 mkdir -p "$OUT"
-[[ -n ${FZ_PREBUILT:-} ]] || prep
+if [[ -n ${FZ_PREBUILT:-} ]]; then
+	[[ -d $FZ_PREBUILT ]] || { echo "fuzz: prebuilt harnesses missing ($FZ_PREBUILT): fuzz build failed" >&2; exit 1; }
+else
+	prep
+fi
 status=0
 
 one() {

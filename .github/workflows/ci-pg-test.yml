@@ -84,6 +84,9 @@ jobs:
           if [[ "${{ contains(format(' {0} ', join(fromJSON(inputs.builds).*.flavors, ' ')), ' sb8 ') }}" == true ]]; then
             echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
           fi
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'fuzz') }}" == true ]]; then
+            echo "FZ_PREBUILT=$RUNNER_TEMP/bin/root-fuzz" >> "$GITHUB_ENV"
+          fi
           if [[ -n "${{ inputs.prev_bin }}" ]]; then
             echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin-prev/root-testing" >> "$GITHUB_ENV"
           elif [[ "${{ contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}" == true ]]; then
@@ -196,9 +199,6 @@ jobs:
           archives+=("$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst)
           (( ${#archives[@]} > 0 )) || { echo "no staged archives in $RUNNER_TEMP/bin-archive" >&2; exit 1; }
           for a in "${archives[@]}"; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
-          if [[ -d "$RUNNER_TEMP/bin/root-fuzz" ]]; then
-            echo "FZ_PREBUILT=$RUNNER_TEMP/bin/root-fuzz" >> "$GITHUB_ENV"
-          fi
           if [[ "${{ steps.needs.outputs.toolchain }}" != yes && -z "${{ matrix.image }}" ]]; then
             [[ -d "$RUNNER_TEMP/bin/pgtools" ]] || { echo "missing bundled pgtools in staged testing archive" >&2; exit 1; }
             tar -C "$RUNNER_TEMP/bin/pgtools" -cf - . | sudo tar -C / --no-same-owner --no-overwrite-dir -xf -
