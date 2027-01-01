@@ -6,7 +6,7 @@ use crate::shm::manifest_epoch::{CStructEpochStats, epoch_table, mapped_epoch_ta
 use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
-use sift_abi::{HostRel, PgErrorData};
+use sift_abi::HostRel;
 use sift_f2_tier::fc_shm::TierQuota;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
@@ -174,18 +174,9 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     ctx: *mut u8,
     batch: *const *mut CCombHdr,
     nb: u32,
-    saved_err: *mut *mut PgErrorData,
-) -> bool {
-    unsafe {
-        crate::crt::host::pg::sift_crt_pg_apply_batch(
-            (apply as *mut u8).cast(),
-            ctx.cast(),
-            crate::ffi_ptr(batch),
-            u64::from(nb),
-            saved_err,
-        )
-        .map_or(false, |v| v != 0)
-    }
+) -> Result<(), SiftError> {
+    let (apply, batch) = ((apply as *mut u8).cast(), crate::ffi_ptr(batch));
+    unsafe { pg::sift_crt_pg_apply_batch(apply, ctx.cast(), batch, u64::from(nb)) }
 }
 pub unsafe fn sift_comb_queue_init(q: *mut u8, tranche_id: c_int) {
     unsafe { CombQueue::init(q.cast(), tranche_id) };
@@ -203,16 +194,11 @@ pub unsafe extern "C" fn sift_comb_submit(
         let q = &*q.cast::<CombQueue>();
         let mut force_lead = false;
         loop {
-            let mut err_ptr = ptr::null_mut();
-            let rc = sift_rs_comb_submit(a, q, &*ops, ctx, req, used, force_lead, &mut err_ptr);
-            if rc == 0 {
-                return;
+            match sift_rs_comb_submit(a, q, &*ops, ctx, req, used, force_lead) {
+                Ok(true) => return,
+                Ok(false) => pg_global::result(|| pg::sift_crt_pg_check_interrupts()),
+                Err(e) => return pg_global::result(|| Err(e)),
             }
-            if rc == 1 {
-                pg_global::result(|| pg::sift_crt_pg_rethrow(err_ptr));
-                return;
-            }
-            pg_global::result(|| pg::sift_crt_pg_check_interrupts());
             force_lead = true;
         }
     }

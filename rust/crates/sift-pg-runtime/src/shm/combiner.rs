@@ -9,6 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
+use sift_host::SiftError;
 const SIFT_COMB_NONE: u32 = u32::MAX;
 const SIFT_COMB_POOL_SLOTS: usize = 64;
 use sift_pg_base::pg::shmem::{ShmGuard, ShmLock};
@@ -24,9 +25,6 @@ const SIFT_COMB_APPLYING: u32 = 5;
 const SIFT_COMB_CANCELLED: u32 = 6;
 use crate::abi::consts::SIFT_COMB_APPLIED;
 const SIFT_COMB_MAX_RETRIES: i32 = 64;
-pub const COMB_SUBMIT_OK: i32 = 0;
-pub const COMB_SUBMIT_ERROR: i32 = 1;
-pub const COMB_SUBMIT_CHECK_INTERRUPTS: i32 = 2;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCombHdr {
@@ -68,12 +66,11 @@ pub struct CombQueue {
     gathering: AtomicU32,
 }
 const _: () = assert!(size_of::<CombQueue>() == 128 && offset_of!(CombQueue, wait_head) == 20);
-/// What a leader applies a batch with: the operations of the queue and where their error goes.
+/// What a leader applies a batch with.
 #[derive(Copy, Clone)]
 struct Applier<'a> {
     ops: &'a CCombOps,
     ctx: *mut c_void,
-    saved_err: *mut *mut sift_abi::PgErrorData,
 }
 /// The lock of a queue. Its holder leads.
 type Lead<'q> = ShmGuard<'q, u32>;
@@ -382,12 +379,12 @@ unsafe fn run_leader(
     applier: Applier<'_>,
     key: *mut CCombHdr,
     key_idx: u32,
-) -> bool {
-    let Applier { ops, ctx, saved_err } = applier;
+) -> Result<(), SiftError> {
+    let Applier { ops, ctx } = applier;
     let key_local = key_idx == SIFT_COMB_NONE;
     unsafe {
         let mut lead = Some(lead);
-        let mut ok = true;
+        let mut outcome = Ok(());
         let mut batch = [ptr::null_mut::<CCombHdr>(); SIFT_COMB_BATCH_MAX];
         let mut sel = [0usize; SIFT_COMB_BATCH_MAX];
         batch[0] = key;
@@ -447,8 +444,8 @@ unsafe fn run_leader(
             }
         });
         if holds_key {
-            ok = sift_shm_host_comb_apply_try(ops.apply, ctx.cast(), batch.as_ptr(), nb as u32, saved_err);
-            if ok {
+            outcome = sift_shm_host_comb_apply_try(ops.apply, ctx.cast(), batch.as_ptr(), nb as u32);
+            if outcome.is_ok() {
                 LEAD_STATE.with(|cell| {
                     let mut ld = cell.borrow_mut();
                     for i in 0..ld.n {
@@ -464,13 +461,13 @@ unsafe fn run_leader(
             drop(lead.take());
             resolve(a, &mut ld, key_idx);
             end_apply(a, &mut ld);
-            if !ok && !key_local {
+            if outcome.is_err() && !key_local {
                 wait_slot(key, false);
                 pool_release(a.pool, key_idx);
             }
             ld.own = SIFT_COMB_NONE;
         });
-        ok
+        outcome
     }
 }
 fn note_contention(q: &CombQueue) {
@@ -489,20 +486,16 @@ unsafe fn leader_parked(
     applier: Applier<'_>,
     slot: *mut CCombHdr,
     idx: u32,
-) -> bool {
+) -> Result<(), SiftError> {
     unsafe {
         let lead = q.appliers.lock();
         match (&*slot).state.load(Ordering::Relaxed) {
-            SIFT_COMB_WAITING if *lead == 0 => {
-                if !run_leader(a, q, lead, applier, slot, idx) {
-                    return false;
-                }
-            }
+            SIFT_COMB_WAITING if *lead == 0 => run_leader(a, q, lead, applier, slot, idx)?,
             SIFT_COMB_CANCELLED if *lead == 0 => cancel_detach_resolve(a, q, lead, idx),
             _ => drop(lead),
         }
         wait_slot(slot, true);
-        true
+        Ok(())
     }
 }
 fn cancel_detach_resolve(a: &CCombArena, q: &CombQueue, lead: Lead<'_>, idx: u32) {
@@ -540,7 +533,7 @@ unsafe fn park(
     req: *mut CCombHdr,
     used: usize,
     idx: u32,
-) -> Option<u32> {
+) -> Result<u32, SiftError> {
     unsafe {
         let slot = slot_at(a, idx);
         sift_pg_base::guard::copy_opt(req.cast::<u8>(), slot.cast::<u8>(), used);
@@ -555,9 +548,7 @@ unsafe fn park(
         let mut lead = push(q, slot, idx) == SIFT_COMB_NONE;
         loop {
             if lead {
-                if !leader_parked(a, q, applier, slot, idx) {
-                    return None;
-                }
+                leader_parked(a, q, applier, slot, idx)?;
             } else {
                 wait_slot(slot, true);
             }
@@ -575,9 +566,10 @@ unsafe fn park(
                 break;
             }
         }
-        Some((&*slot).state.load(Ordering::Relaxed))
+        Ok((&*slot).state.load(Ordering::Relaxed))
     }
 }
+/// False when an interrupt is to be handled before the request is submitted.
 pub(crate) unsafe fn sift_rs_comb_submit(
     a: *const CCombArena,
     q: &'static CombQueue,
@@ -586,15 +578,12 @@ pub(crate) unsafe fn sift_rs_comb_submit(
     req: *mut CCombHdr,
     used: usize,
     force_lead: bool,
-    saved_err: *mut *mut sift_abi::PgErrorData,
-) -> i32 {
+) -> Result<bool, SiftError> {
     unsafe {
-        let (arena, applier) = (&*a, Applier { ops, ctx, saved_err });
-        let run = |lead: Lead<'static>| {
-            if run_leader(arena, q, lead, applier, req, SIFT_COMB_NONE) { COMB_SUBMIT_OK } else { COMB_SUBMIT_ERROR }
-        };
+        let (arena, applier) = (&*a, Applier { ops, ctx });
+        let run = |lead: Lead<'static>| run_leader(arena, q, lead, applier, req, SIFT_COMB_NONE).map(|()| true);
         if force_lead {
-            return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
+            return q.wait_to_lead().map_or(Ok(false), run);
         }
         if let Some(lead) = q.try_lead() {
             let cs = &q.contend_streak;
@@ -606,23 +595,21 @@ pub(crate) unsafe fn sift_rs_comb_submit(
         note_contention(q);
         let idx = pool_claim(&*arena.pool);
         if idx < 0 {
-            return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
+            return q.wait_to_lead().map_or(Ok(false), run);
         }
         let (uidx, mut retries) = (idx as u32, 0i32);
         loop {
-            let Some(state) = park(arena, q, applier, req, used, uidx) else {
-                return COMB_SUBMIT_ERROR;
-            };
+            let state = park(arena, q, applier, req, used, uidx)?;
             if state != SIFT_COMB_RETRY {
                 break;
             }
             if sift_shm_host_interrupts_pending() {
                 pool_release(arena.pool, uidx);
-                return COMB_SUBMIT_CHECK_INTERRUPTS;
+                return Ok(false);
             }
             if retries >= SIFT_COMB_MAX_RETRIES {
                 pool_release(arena.pool, uidx);
-                return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
+                return q.wait_to_lead().map_or(Ok(false), run);
             }
             sift_shm_host_comb_backoff(retries);
             retries += 1;
@@ -631,6 +618,6 @@ pub(crate) unsafe fn sift_rs_comb_submit(
         r.result = s.result;
         r.out = s.out;
         pool_release(arena.pool, uidx);
-        COMB_SUBMIT_OK
+        Ok(true)
     }
 }

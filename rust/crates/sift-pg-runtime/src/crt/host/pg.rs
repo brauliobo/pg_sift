@@ -202,6 +202,7 @@ pg_actions! {
     sift_crt_pg_scan_end(p0: *mut TableScanDescData);
     sift_crt_pg_backend_status(i1: i64, out_u0: *mut u64, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64, out_i2: *mut i64);
     sift_crt_pg_deconstruct_array(p0: *mut ArrayType, u0: u64, u1: u64, i1: i64, out_p0: *mut *mut u64, out_p1: *mut *mut bool, out_i1: *mut i64);
+    sift_crt_pg_apply_batch(p0: *mut u8, p1: *mut u8, p2: *mut SiftCombHdr, u0: u64);
 }
 pg_ret_actions! {
     sift_crt_pg_cache_oldest(p0: *mut SiftCacheKind);
@@ -240,7 +241,6 @@ pg_ret_actions! {
     sift_crt_pg_tbm_next(p0: *mut TBMPrivateIterator, p1: *mut u32, p2: *mut bool, p3: *mut u16, p4: *mut i32);
     sift_crt_pg_reuse_data(p0: *mut XLogReaderState, out_p1: *mut *mut core::ffi::c_char, out_u0: *mut u64);
     sift_crt_pg_epoch_hold(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostMemCtx);
-    sift_crt_pg_apply_batch(p0: *mut u8, p1: *mut u8, p2: *mut SiftCombHdr, u0: u64, out_p3: *mut *mut PgErrorData);
     sift_crt_pg_form_tuple(p0: *mut sift_abi::HostCallInfo, p1: *mut u64, p2: *mut bool, p3: *mut sift_abi::PgTupleDesc);
     sift_crt_pg_limit_defaults(p0: *mut SiftResource, p1: *mut SiftPhaseInputs);
     sift_crt_pg_reserve_below(p0: *mut sift_abi::HostRel, u0: u64, u1: u64, u2: u64, i1: i64, out_u3: *mut u64);

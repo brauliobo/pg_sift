@@ -50,6 +50,18 @@ SELECT pg_backend_pid() AS pid \gset
 CREATE TABLE cbp_dirty (id int PRIMARY KEY, grp int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO cbp_dirty SELECT i, i % 10, jsonb_build_object('v', i % 17 + 0.5) FROM generate_series(1, 2000) i;
 CREATE INDEX cbp_dirty_col ON cbp_dirty USING sift_col (id, grp, doc) WITH (paths = 'doc.v float8');
+-- the first write to a fresh index publishes through the commit combiner
+CREATE TABLE cbp_pub (id int PRIMARY KEY, grp int, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO cbp_pub SELECT * FROM cbp_dirty;
+CREATE INDEX cbp_pub_col ON cbp_pub USING sift_col (id, grp, doc) WITH (paths = 'doc.v float8');
+SET sift.test_callback_fault = 'publish_batch_cb';
+UPDATE cbp_pub SET doc = '{"v": "x"}' WHERE grp = 9 AND id % 50 = 9;
+RESET sift.test_callback_fault;
+SELECT count(*) AS written, pg_backend_pid() = :pid AS same_backend FROM cbp_pub WHERE doc ->> 'v' = 'x';
+SELECT count(*) AS problems FROM sift.check('cbp_pub_col', true);
+UPDATE cbp_pub SET doc = '{"v": "x"}' WHERE grp = 9 AND id % 50 = 9;
+SELECT count(*) AS written FROM cbp_pub WHERE doc ->> 'v' = 'x';
+SELECT count(*) AS problems FROM sift.check('cbp_pub_col', true);
 SET sift.test_callback_fault = 'sift_blk_new';
 UPDATE cbp_dirty SET doc = '{"v": "x"}' WHERE grp = 9 AND id % 50 = 9;
 RESET sift.test_callback_fault;
@@ -63,5 +75,5 @@ SELECT count(*) FROM cbp;
 RESET sift.test_callback_fault;
 SELECT pg_backend_pid() = :pid AS same_backend;
 \set VERBOSITY default
-DROP TABLE cbp, cbp_query, cbp_map, cbp_dirty;
+DROP TABLE cbp, cbp_query, cbp_map, cbp_dirty, cbp_pub;
 DROP FUNCTION cbp_outcome(text, text);

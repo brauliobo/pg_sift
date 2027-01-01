@@ -32,12 +32,10 @@
 2	fn	fmt
 7	fn	from_pg
 3	fn	from_raw
-3	fn	lock_to_finish
 3	fn	meta_u64
 10	fn	new
 3	fn	overlaps
 5	fn	pg_try_eb_or
-3	fn	read
 7	fn	shape
 6	fn	wide
 19	fn	zstd_dctx_get

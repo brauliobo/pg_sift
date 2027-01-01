@@ -159,14 +159,11 @@ impl CSiftAggRows {
     }
 }
 pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(ctx: *mut c_void, item: i32, isnull: *mut bool) -> u64 {
-    sift_pg_base::ffi_catch_keep!(0, {
-        unsafe {
-            let c = &*ctx.cast::<DatumCand>();
-            let tk = (*(*c.r).spec).topk_item[item as usize];
-            let pos = tk.pos as usize;
-            *isnull = *c.isnull.add(pos);
-            *c.values.add(pos)
-        }
+    crate::common::pg_run(0, || unsafe {
+        let c = &*ctx.cast::<DatumCand>();
+        let pos = (*(*c.r).spec).topk_item[item as usize].pos as usize;
+        *isnull = *c.isnull.add(pos);
+        Ok(*c.values.add(pos))
     })
 }
 unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {

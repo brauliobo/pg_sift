@@ -288,10 +288,10 @@ struct CombineCtx<'a> {
     combined_committed: &'a mut bool,
 }
 unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64 {
-    sift_pg_base::ffi_catch_keep!(0, {
-        unsafe {
-            let c = &mut *ctx.cast::<CombineCtx<'_>>();
-            let rel = c.rel;
+    unsafe {
+        let c = &mut *ctx.cast::<CombineCtx<'_>>();
+        let rel = c.rel;
+        pg_call_res(rel.as_ptr(), || {
             let delta_ptrs = opt_slice(deltas, n as usize);
             let mut keys = Vec::with_capacity(n as usize);
             for &dp in delta_ptrs {
@@ -313,8 +313,7 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
                     let mut t = read_tree_paths_inner(rel, &keys)?;
                     let mut leaves: Vec<i32> = Vec::with_capacity(n as usize);
                     for &dp in delta_ptrs {
-                        let d = &*dp;
-                        let ent: SiftPartitionEntry = ptr::read_unaligned(d.entry.as_ptr().cast());
+                        let ent: SiftPartitionEntry = ptr::read_unaligned((*dp).entry.as_ptr().cast());
                         leaves.push(find_leaf(&t, &ent.key_lo) as i32);
                     }
                     let nleaves = dedup_sorted_leaves(&mut leaves);
@@ -347,14 +346,12 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
                         }
                         ch.note_key_sig(d.key_sig);
                         ch.note_list(d.key_least_gen);
-                        if (d.nrelease as usize) <= SIFT_MC_MAX_RELEASE {
-                            for j in 0..d.nrelease as usize {
-                                ch.release
-                                    .push(CSiftExtent { start: d.release[j].start, nblocks: d.release[j].nblocks });
-                            }
+                        let held = d.nrelease as usize;
+                        if held <= SIFT_MC_MAX_RELEASE {
+                            let inline = d.release[..held].iter();
+                            ch.release.extend(inline.map(|r| CSiftExtent { start: r.start, nblocks: r.nblocks }));
                         } else {
-                            let n = d.nrelease as usize;
-                            let list = read_extlist(&f2_pages(rel), d.release_blk, 0, d.part_id as u32, n)?;
+                            let list = read_extlist(&f2_pages(rel), d.release_blk, 0, d.part_id as u32, held)?;
                             ch.release.extend(list.extents);
                         }
                     }
@@ -370,25 +367,24 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
                     *c.combined_committed = true;
                     if n > 1 {
                         note_orphans(rel);
-                        return version;
+                        return Ok(version);
                     }
                 }
                 created.free_created(rel, true);
                 if !batch_committed.get() {
                     note_orphans(rel);
                 }
-                drop((keys, created));
-                pg_call_res(rel.as_ptr(), || Err(e))
+                Err(e)
             } else {
                 if let Some(committed) = c.committed {
                     committed.set(true);
                 }
                 c.caller_created.blks.clear();
                 *c.combined_committed = true;
-                version
+                Ok(version)
             }
-        }
-    })
+        })
+    }
 }
 
 pub(crate) fn commit_combined_inner(

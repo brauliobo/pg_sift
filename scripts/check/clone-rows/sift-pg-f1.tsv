@@ -134,7 +134,7 @@
 5	fn	gorder_count
 5	fn	gorder_ends
 16	fn	gorder_group_at
-22	fn	gorder_head
+21	fn	gorder_head
 5	fn	gorder_slot
 5	fn	gorder_str
 15	fn	gorder_tids

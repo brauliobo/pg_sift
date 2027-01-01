@@ -1,5 +1,6 @@
 10	block	dml_tuple_update_try
 12	block	make_gq_shift
+8	block	with_pending_log
 1	const	ACCESS_EXCL_LOCK
 1	const	ARR_OID_INT4
 1	const	ARR_OID_INT8
@@ -36,8 +37,6 @@
 1	const	SIFT_PART_COL_IDENTITY_SIZE
 1	const	SIFT_PART_TAIL_SIZE
 1	const	SIFT_ROCOMPAT_TABLE_VM
-1	const	SIFT_ROWLOCK_BUCKETS
-1	const	SIFT_ROWLOCK_PARTITIONS
 1	const	SIFT_TBL_F2_MAX_COLS
 1	const	SIFT_TBL_F2_MAX_COLS_DEFAULT
 1	const	SIFT_XID_CACHE_SIZE
@@ -49,15 +48,12 @@
 1	const	sift_test_col_gorder_ends
 1	const	sift_test_col_gorder_noskip
 8	fn	alloc_cx
-8	fn	alloc_cx
-9	fn	alloc_zero_holder
 5	fn	anchor_flags_of
 5	fn	append_inpl_fast
 6	fn	as_mut_slice
-8	fn	bits_any
 4	fn	cast_fn_ptr
-17	fn	cc_cd_follow_try
-7	fn	cc_stamp_read_try
+5	fn	cc_stamp_read_try
+3	fn	cd_corrupt_err
 8	fn	cd_fold_page_read_try
 6	fn	cd_invariant_fail
 3	fn	cleanup_on_error
@@ -70,18 +66,19 @@
 10	fn	default
 11	fn	default
 18	fn	default
+3	fn	dict_pred_prepare
 6	fn	dlist_delete
-9	fn	dml_insert_spec_try
+4	fn	dml_cc_fails
+8	fn	dml_insert_spec_try
 2	fn	drop
 5	fn	drop_sort
 3	fn	dvd_part_takes
 12	fn	empty_col_value
-2	fn	entry
-6	fn	esc_dir_lock
 5	fn	esc_eff_caps_local
 2	fn	exact_at
 5	fn	f1_opt_int_rs
 9	fn	fi_coarse_conflicts
+13	fn	filter_page_visit_try
 7	fn	fmix64
 2	fn	fmt
 5	fn	forget_db
@@ -89,17 +86,21 @@
 14	fn	from
 14	fn	from
 14	fn	from
+20	fn	gbuf_load_or_open_sliced
+3	fn	global_vis_test_for
 3	fn	grp_sbits
+5	fn	hold_resource
 4	fn	host_alloc
 7	fn	ix_set
 2	fn	loc_eq
 10	fn	lock
 5	fn	lock_top_xid
+8	fn	new
 22	fn	next_patch_from_iter
 11	fn	orphan_attach
 2	fn	orphan_clear
-23	fn	ovf_hash_insert
-2	fn	ovf_total_n_add
+4	fn	part_change_held
+3	fn	part_dict_load_str
 3	fn	part_tid_excludes
 3	fn	pdel_idx_may_hit_granule
 3	fn	perm_bytes
@@ -108,26 +109,21 @@
 13	fn	read_option_rows_rs
 5	fn	read_page
 2	fn	rel_loc_eq
-8	fn	root_chunk_set
 5	fn	row_at
 2	fn	seek_upgrade
 14	fn	sift_cddir_chain_entries
 9	fn	sift_cddir_cov_page_items
 9	fn	sift_cddir_read_entries
-6	fn	sift_cdict_plain_begin
 9	fn	sift_cgord_ends
 7	fn	sift_cgord_pos_decode
 8	fn	sift_col_delta_load_chain
 10	fn	sift_col_delta_scan_begin
 15	fn	sift_cpoint_build_tids
-5	fn	sift_cset_pres_leaf_ok
-2	fn	sift_esc_drop_db
-3	fn	sift_esc_drop_rel
+4	fn	sift_cset_pres_leaf_ok
+3	fn	sift_esc_drop_db
 6	fn	sift_esc_note_tier1_release
-14	fn	sift_f2_gcache_cell_f8
-14	fn	sift_f2_gcache_cell_str
 12	fn	sift_f2_gcache_get
-8	fn	sift_row_version_at
+10	fn	sift_row_version_at
 1	fn	sift_rs_cc_oldest
 14	fn	sift_rs_cgord_build
 5	fn	sift_rs_col_route_ambuildempty
@@ -142,40 +138,35 @@
 7	fn	sift_rs_foreign_oldest
 3	fn	sift_rs_gc_b_oldest
 15	fn	sift_rs_jrnl_vouches
-10	fn	sift_rs_tbl_f2_check_ncols
-17	fn	sift_rs_tbl_f2_tid_ensure
+8	fn	sift_rs_tbl_f2_check_ncols
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
 3	fn	sift_rs_util_val_forget
-12	fn	sift_tbl_blob_read
-13	fn	sift_tbl_blob_release_ref
 23	fn	sift_tbl_cd_fo_prepare
-12	fn	sift_tbl_f2_fetch_filter_page
-7	fn	sift_tbl_f2_fetch_order
-6	fn	sift_tbl_f2_scan_sample_next_block
-10	fn	sift_tbl_f2_scan_sample_next_tuple
-12	fn	sift_tbl_f2_store_locked_row
+8	fn	sift_tbl_f2_scan_analyze_next_block
+8	fn	sift_tbl_f2_scan_getnextslot
 16	fn	sift_tbl_reset_option_rs
 5	fn	sift_tbl_vm_orphan_clear
 7	fn	sift_tbl_vm_orphan_note
 4	fn	sift_touched_key
 5	fn	sift_touched_remove
-28	fn	sl_patch_datum_try
+3	fn	slot_attribute
+5	fn	slot_virtual_getsysattr
+5	fn	snapshot_self
 11	fn	strategy_op
 3	fn	sys_rel_gone
 4	fn	t1_rel_loc
-4	fn	t1_stripe_entries
 3	fn	take
 8	fn	tbl_pg_cptr
 8	fn	tbl_pg_ptr
 7	fn	tbl_pg_val
-6	fn	tid_next_packed
 3	fn	to_cache_loc
 3	fn	to_loc
 6	fn	to_raw_head
 3	fn	to_shm_loc
 4	fn	unpack
+6	fn	view
 7	fn	vm_orphan_shm_init
 6	fn	vmc_lock_stripe_try
 8	fn	vmo_visit
@@ -190,7 +181,6 @@
 5	struct	CItemPtr
 10	struct	CMetaCommon
 8	struct	CParPlanPrefix
-12	struct	CPartEscEntry
 5	struct	CPatchVal
 7	struct	CScanPartRef
 5	struct	CScanRoot
@@ -227,7 +217,6 @@
 11	struct	CSiftPendDelIndex
 14	struct	CSiftPredSet
 5	struct	CSiftSourcePage
-9	struct	CSiftStageBy
 6	struct	CSiftStructRead
 15	struct	CSiftTblF2ExtraPrefix
 9	struct	CSiftTblTidPool
@@ -270,6 +259,7 @@
 1	text	an item is 'column: bloom' or 'column: trigram'
 1	text	an item is 'column: bloom' or 'column: trigram'
 1	text	an item is 'column: bloom' or 'column: trigram'
+1	text	attribute outside tuple descripto
 1	text	invalid % option \"%\": %
 1	text	invalid % option \"%\": %
 1	text	invalid % option \"%\": %
@@ -281,6 +271,7 @@
 1	text	invalid list of column names: \"%\" follows a quoted name
 1	text	invalid list of column names: the quote that opens at \"%\"
 1	text	invalid value for key_order: \"%\
+1	text	missing locked row store
 1	text	not an integer, date or timestamp column
 1	text	not fired by the event trigger manage
 1	text	not fired by the event trigger manage

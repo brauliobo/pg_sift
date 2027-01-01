@@ -83,7 +83,6 @@
 7	fn	sift_errctx_freeze
 10	fn	sift_errctx_frozen_name
 7	fn	sift_errctx_thaw
-6	fn	sift_esc_coarse_leave
 8	fn	sift_extend_zeroed_to_bas
 4	fn	sift_f2_pace_advance_wal
 7	fn	sift_f2_pace_fg_leave

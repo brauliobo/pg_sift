@@ -438,22 +438,8 @@ SiftStatus sift_crt_pg_epoch_hold(Relation p0, MemoryContext p1, uint64 *out_ret
 		*out_ret = 1;
 done: ;  CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_apply_batch(void *p0, void *p1, void *p2, uint64 u0, void **saved_error, uint64 *out_ret, SiftErrBuf *err))
-	MemoryContext cx = CurrentMemoryContext;
-	uint32 ho = InterruptHoldoffCount;
-	bool ok = true;
-	*saved_error = NULL;
-	PG_TRY(); {
-		((void (*)(void *, SiftCombHdr *const *, uint32)) p0)(p1, (SiftCombHdr *const *) p2, (uint32) u0);
-	} PG_CATCH(); {
-		InterruptHoldoffCount = ho;
-		MemoryContextSwitchTo(cx);
-		*saved_error = CopyErrorData();
-		FlushErrorState();
-		ok = false;
-	} PG_END_TRY();
-	*out_ret = ok;
-CRT_END
+CRT_ACTION(SiftStatus sift_crt_pg_apply_batch(void *p0, void *p1, void *p2, uint64 u0, SiftErrBuf *err),
+		   ((void (*)(void *, SiftCombHdr *const *, uint32)) p0)(p1, (SiftCombHdr *const *) p2, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_form_tuple(FunctionCallInfo p0, Datum *p1, bool *p2, TupleDesc *p3,
 											 uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (get_call_result_type(p0, NULL, p3),
