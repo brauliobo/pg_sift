@@ -404,14 +404,11 @@ fn search_key_first<'p>(plan: Planning<'p>, rel: Relation<'p>, postings: f64) ->
     Ok(false)
 }
 
-pub unsafe fn sift_agg_search_key_first(
-    root: PlanRootOpt<'_>,
-    rel: Relation<'_>,
-    postings: f64,
-) -> Result<bool, SiftError> {
+pub fn sift_agg_search_key_first(root: PlanRootOpt<'_>, rel: Relation<'_>, postings: f64) -> Result<bool, SiftError> {
     if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
         return Ok(false);
     }
+    // SAFETY: a borrowed root stays readable for the call, and nothing made in the planning scope leaves it.
     unsafe { planning(root.as_ptr().cast(), |plan| search_key_first(plan, rel, postings)) }
 }
 /* ---- BM25 text execution state ---- */

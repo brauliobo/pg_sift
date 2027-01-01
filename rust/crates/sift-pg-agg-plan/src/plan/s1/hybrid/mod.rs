@@ -454,5 +454,5 @@ pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
 pub fn search_key_first(root: *mut PgNode, rel: *mut PgNode, rows: f64) -> Result<bool, SiftError> {
     // SAFETY: the planner keeps its state and the relation.
     let (root, rel) = unsafe { (PgRef::from_raw(root.cast()), sift_pg_base::pg::planner::live(rel)?) };
-    Ok(unsafe { sift_agg_search_key_first(root, rel, rows) }.map(u64::from)? != 0)
+    Ok(sift_agg_search_key_first(root, rel, rows).map(u64::from)? != 0)
 }
