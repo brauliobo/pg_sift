@@ -302,22 +302,22 @@ fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) ->
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
-    rel: *mut HostRel,
-    tid: *const CItemPointerData,
+    rel: &HostRel,
+    tid: &CItemPointerData,
     cid: u32,
-    _snap: *mut HostSnap,
-    crosscheck: *mut HostSnap,
+    _snap: Option<&HostSnap>,
+    crosscheck: Option<&HostSnap>,
     wait: bool,
-    failure: *mut TM_FailureData,
+    failure: &mut TM_FailureData,
     moved: bool,
 ) -> c_int {
     // SAFETY: PostgreSQL passes an open table, a row address, live snapshots and a record for the failure.
     unsafe {
-        tbl_pg_val(rel, || {
-            let (mut t, tid) = (F1Table::open(&*rel)?, *tid);
+        tbl_pg_val(rel.as_ptr(), || {
+            let (mut t, tid) = (F1Table::open(rel)?, *tid);
             let published = is_published(&t)?;
             let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
-            match claim_for_change(&mut t, tid, policy, crosscheck.as_ref(), &mut *failure)? {
+            match claim_for_change(&mut t, tid, policy, crosscheck, failure)? {
                 Claim::Refused(result) => Ok(result),
                 Claim::Held { mut row, .. } => {
                     delete(&mut t, tid, &mut row, cid, moved, published)?;
@@ -330,30 +330,30 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
-    rel: *mut HostRel,
-    tid: *const CItemPointerData,
-    slot: *mut HostSlot,
+    rel: &HostRel,
+    tid: &CItemPointerData,
+    slot: &mut HostSlot,
     cid: u32,
-    _snap: *mut HostSnap,
-    crosscheck: *mut HostSnap,
+    _snap: Option<&HostSnap>,
+    crosscheck: Option<&HostSnap>,
     wait: bool,
-    failure: *mut TM_FailureData,
-    lock_mode: *mut c_int,
-    index_updates: *mut c_int,
+    failure: &mut TM_FailureData,
+    lock_mode: &mut c_int,
+    index_updates: &mut c_int,
 ) -> c_int {
     // SAFETY: as for a delete; the slot holds the new row, and both results have a place.
     unsafe {
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ptr(), || {
             let old = *tid;
             *lock_mode = LOCK_TUPLE_EXCLUSIVE;
             *index_updates = TU_ALL;
-            let mut t = F1Table::open(&*rel)?;
+            let mut t = F1Table::open(rel)?;
             let published = is_published(&t)?;
             let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
-            match claim_for_change(&mut t, old, policy, crosscheck.as_ref(), &mut *failure)? {
+            match claim_for_change(&mut t, old, policy, crosscheck, failure)? {
                 Claim::Refused(result) => Ok(result),
                 Claim::Held { mut row, .. } => {
-                    if update(&mut t, old, &mut row, &mut *slot, cid, published)? {
+                    if update(&mut t, old, &mut row, slot, cid, published)? {
                         *index_updates = TU_NONE;
                     }
                     release(&mut t, old, &mut row)?;
@@ -365,42 +365,42 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
-    rel: *mut HostRel,
-    tid: *mut CItemPointerData,
-    _snap: *mut HostSnap,
-    slot: *mut HostSlot,
+    rel: &HostRel,
+    tid: &mut CItemPointerData,
+    _snap: Option<&HostSnap>,
+    slot: &mut HostSlot,
     cid: u32,
     _mode: c_int,
     wait_policy: c_int,
     flags: u8,
-    failure: *mut TM_FailureData,
+    failure: &mut TM_FailureData,
 ) -> c_int {
     // SAFETY: as for a delete; the slot is for rows of the table.
     unsafe {
-        tbl_pg_val(rel, || {
+        tbl_pg_val(rel.as_ptr(), || {
             let policy = ClaimPolicy { cid, wait: true, wait_policy, locking: true };
             let follow = flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION != 0;
-            lock(&mut F1Table::open(&*rel)?, &mut *tid, &mut *slot, policy, follow, &mut *failure)
+            lock(&mut F1Table::open(rel)?, tid, slot, policy, follow, failure)
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(rel: *mut HostRel, slot: *mut HostSlot, _token: u32, keep: bool) {
+pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(rel: &HostRel, slot: &mut HostSlot, _token: u32, keep: bool) {
     // SAFETY: PostgreSQL passes an open table and the slot of the inserted row.
-    unsafe { tbl_pg_void(rel, || complete_speculative(&mut F1Table::open(&*rel)?, &mut *slot, keep)) };
+    unsafe { tbl_pg_void(rel.as_ptr(), || complete_speculative(&mut F1Table::open(rel)?, slot, keep)) };
 }
 pub unsafe extern "C" fn sift_tbl_f1_chain_end(
-    rel: *mut HostRel,
+    rel: &HostRel,
     tid: u64,
-    xmin: *mut u32,
-    cmin: *mut u32,
-    xmax: *mut u32,
-    cmax: *mut u32,
+    xmin: &mut u32,
+    cmin: &mut u32,
+    xmax: &mut u32,
+    cmax: &mut u32,
 ) -> bool {
     // SAFETY: the caller passes an open table and four places for the result.
     unsafe {
-        tbl_pg_val(rel, || {
-            let ends = F1Table::open(&*rel)?.chain_end(tid)?;
+        tbl_pg_val(rel.as_ptr(), || {
+            let ends = F1Table::open(rel)?.chain_end(tid)?;
             let found = ends.is_some();
             let ends = ends.unwrap_or_default();
             (*xmin, *cmin) = ends.inserted;

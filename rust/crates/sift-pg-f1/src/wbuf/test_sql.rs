@@ -39,10 +39,6 @@ unsafe extern "C" {
     fn pg_prng_bool(state: *mut Prng) -> bool;
     fn pg_prng_double(state: *mut Prng) -> f64;
 }
-#[inline]
-unsafe fn pg_prng_uint64_range(state: *mut Prng, rmin: u64, rmax: u64) -> u64 {
-    unsafe { crate::pg::externs::pg_prng_uint64_range(state.cast(), rmin, rmax) }
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Prng {
@@ -59,7 +55,7 @@ impl Prng {
         unsafe { pg_prng_uint64(self) }
     }
     fn range(&mut self, lo: u64, hi: u64) -> u64 {
-        unsafe { pg_prng_uint64_range(self, lo, hi) }
+        unsafe { crate::pg::externs::pg_prng_uint64_range(ptr::from_mut(self).cast(), lo, hi) }
     }
     fn next_bool(&mut self) -> bool {
         unsafe { pg_prng_bool(self) }
@@ -331,35 +327,34 @@ pub unsafe fn sift_rs_test_wbuf_append(
     }
 }
 pub unsafe fn sift_rs_test_wbuf_special(
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
+    index: &HostRel,
+    sc: &SiftColSchema,
     is_long: bool,
     seed: u64,
     id: i64,
     fail_after: c_int,
-    cbs: *const WbufTestCbs,
+    cb: &WbufTestCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cb = &*cbs;
         let mut hint: SiftCWbufHintC = FromZeros::new_zeroed();
         if is_long {
-            let mut owned = gen_row(&*(sc), 1, 1);
+            let mut owned = gen_row(sc, 1, 1);
             let big = vec![0u8; 300_000];
             owned.val[2] = FromZeros::new_zeroed();
             owned.val[2].v = big.as_ptr() as usize;
             owned.val[2].len = 300_000;
             let row = owned.as_row();
-            let _ = sift_rs_cwbuf_append(&*index, &mut hint, &*sc, &row, INVALID_XID, false)?;
+            let _ = sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false)?;
             drop(big);
             return Ok(());
         }
         if id % 1000 != 999 {
             return Err(SiftError::invalid("only the rows with id % 1000 = 999 are big enough to be torn"));
         }
-        let mut owned = gen_row(&*(sc), seed, id as u64);
+        let mut owned = gen_row(sc, seed, id as u64);
         let row = owned.as_row();
         (cb.set_fail_grow)(fail_after);
-        let res = sift_rs_cwbuf_append(&*index, &mut hint, &*sc, &row, INVALID_XID, false);
+        let res = sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false);
         (cb.set_fail_grow)(0);
         res.map(|_| ())
     }
@@ -604,8 +599,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                         sift_cpg_pfree(blks.cast());
                     }
                 } else {
-                    let (mut nrows, mut npages) = (0u64, 0u64);
-                    sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages)?;
+                    let (nrows, npages) = sift_rs_cwbuf_summary(&*index, e)?;
                     let (next, ext_p) = sift_rs_cwbuf_pages(&*index, e)?;
                     let mut blocks = 0i64;
                     let ext = ext_p.cast::<CSiftExtent>();
@@ -654,37 +648,15 @@ unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_voi
     }
 }
 pub unsafe fn sift_rs_test_wbuf_delete(
-    index: *mut HostRel,
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    modulus: i32,
-    stats: *mut c_void,
-    removed_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (mut m, mut removed) = (modulus, 0i64);
-            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
-                if !is_wbuf(e) {
-                    continue;
-                }
-                let r: i64 = host_out(0, |output, err| {
-                    sift_rs_cwbuf_bulkdelete(
-                        index,
-                        e,
-                        dead_every_cb,
-                        (&raw mut m).cast(),
-                        stats.cast(),
-                        output,
-                        &mut *err,
-                    )
-                })?;
-                removed += r;
-            }
-            *removed_out = removed;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+    index: &HostRel,
+    segs: &[SiftSegEntryC],
+    mut modulus: i32,
+    stats: Option<&sift_abi::handles::SiftAggScanStats>,
+) -> Result<i64, SiftError> {
+    let mut removed = 0;
+    for entry in segs.iter().filter(|e| is_wbuf(e)) {
+        let dead = crate::bm25::bm25::DeadRows(dead_every_cb, ptr::from_mut(&mut modulus).cast());
+        removed += unsafe { sift_rs_cwbuf_bulkdelete(index, entry, dead, stats)? };
     }
+    Ok(removed)
 }

@@ -26,8 +26,8 @@ impl HeapTuple {
     ///
     /// # Safety
     /// `tuple` is null or an exclusively owned palloc'd `HeapTupleData` freed via `heap_freetuple`.
-    pub(crate) unsafe fn from_raw<T>(tuple: *mut T) -> Result<Self, SiftError> {
-        NonNull::new(tuple.cast()).map(Self).ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
+    pub(crate) unsafe fn from_owned(tuple: Option<NonNull<HeapTupleData>>) -> Result<Self, SiftError> {
+        tuple.map(Self).ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
     }
     /// Makes the tuple of the stored minimal tuple `bytes`, in the current memory context.
     pub(crate) fn expand(bytes: &mut [u8]) -> Result<Self, SiftError> {

@@ -603,7 +603,8 @@ pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<V
     Ok(rl.segs)
 }
 #[repr(C)]
-pub(crate) struct F1WorkerToc {
+#[derive(Debug)]
+pub struct F1WorkerToc {
     _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
     _backend_thread: core::marker::PhantomData<*mut ()>,
 }

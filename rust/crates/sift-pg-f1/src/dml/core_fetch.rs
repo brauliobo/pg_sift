@@ -237,19 +237,19 @@ pub(crate) fn read_wbuf_page_copy_rs(
         Ok(!is_overflow_page(page))
     })
 }
-pub unsafe extern "C" fn sift_tbl_refresh(rel: *mut HostRel, st: *mut HostTableState) {
+pub unsafe extern "C" fn sift_tbl_refresh(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
-    unsafe { tbl_pg_void(rel, || refresh(&*rel, F1TblRel::from_host(st))) };
+    unsafe { tbl_pg_void(rel.as_ptr(), || refresh(rel, F1TblRel::from_host(st))) };
 }
-pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut HostRel, st: *mut HostTableState) {
+pub unsafe extern "C" fn sift_tbl_refresh_full(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
-    unsafe { tbl_pg_void(rel, || refresh_full(&*rel, F1TblRel::from_host(st))) };
+    unsafe { tbl_pg_void(rel.as_ptr(), || refresh_full(rel, F1TblRel::from_host(st))) };
 }
-pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: *mut HostRel, seg: *mut CSiftTblSeg, idx: u32) -> u32 {
+pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: &HostRel, seg: &mut CSiftTblSeg, idx: u32) -> u32 {
     // SAFETY: caller passes an open relation and a live `CSiftTblSeg`.
-    unsafe { tbl_pg_val(rel, || wbuf_page_rs(&f1_pages(&*rel), &mut *seg, idx)) }
+    unsafe { tbl_pg_val(rel.as_ptr(), || wbuf_page_rs(&f1_pages(rel), seg, idx)) }
 }
-pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut HostRel) -> u64 {
+pub unsafe extern "C" fn sift_tbl_nvblocks(rel: &HostRel) -> u64 {
     // SAFETY: caller passes an open relation.
-    unsafe { tbl_pg_val(rel, || nvblocks_rs(&*rel)) }
+    unsafe { tbl_pg_val(rel.as_ptr(), || nvblocks_rs(rel)) }
 }

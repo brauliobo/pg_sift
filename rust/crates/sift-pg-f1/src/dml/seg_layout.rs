@@ -343,24 +343,24 @@ pub(crate) fn layout_check_rs(rel: &HostRel) -> Result<(), SiftError> {
     let paths = declared_paths_rs(rel, 0, None)?;
     layout_build_rs(rel, cx.mcxt(), paths.as_deref()).map(|_| ())
 }
-pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: *mut HostRel, attno: i16, spec: *const c_char) {
+pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec: Option<core::ptr::NonNull<c_char>>) {
     // SAFETY: caller passes an open relation and either null or a valid C string in `spec`.
     unsafe {
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.as_ptr(), || {
             let cx = mcxt_create_small_here(c"sift_table paths layout")?;
-            let extra = (!spec.is_null()).then(|| cstr_str(spec));
-            let paths = declared_paths_rs(&*rel, attno, extra)?;
-            let r = layout_build_rs(&*rel, &*cx, paths.as_deref()).map(|_| ());
+            let extra = spec.map(|s| cstr_str(s.as_ptr()));
+            let paths = declared_paths_rs(rel, attno, extra)?;
+            let r = layout_build_rs(rel, &*cx, paths.as_deref()).map(|_| ());
             let _ = mcxt_delete(cx);
             r
         });
     }
 }
-pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCallInfo) {
+pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL SQL function entry point.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let args = crate::table::f2::pg::paths_args(fcinfo)?;
+            let args = crate::table::f2::pg::paths_args(fcinfo.as_ptr())?;
             let raw_oid = args.relid;
             let col_p: *const c_char = args.column.cast();
             let spec_p: *const c_char = args.path.cast();
@@ -428,11 +428,11 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
         });
     }
 }
-pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCallInfo) {
+pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL event-trigger SQL entry point.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let ev = crate::table::f2::leaf_fast::ddl_event(fcinfo.cast())?;
+            let ev = crate::table::f2::leaf_fast::ddl_event(fcinfo.as_ptr().cast())?;
             let (kind, altered) = (ev.kind, ev.at_end != 0);
             let mut rv = ptr::null_mut();
             if altered && kind == 1 {

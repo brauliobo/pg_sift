@@ -54,11 +54,11 @@ fn set_victim() -> Option<NonNull<BatchSetC>> {
     })
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_oldest")]
-pub extern "C" fn sets_cache_oldest(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sets_cache_oldest(_ctx: Option<core::ptr::NonNull<c_void>>) -> u64 {
     set_victim().map_or(u64::MAX, |s| unsafe { s.as_ref().used })
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_evict")]
-pub extern "C" fn sets_cache_evict(_ctx: *mut c_void) -> bool {
+pub extern "C" fn sets_cache_evict(_ctx: Option<core::ptr::NonNull<c_void>>) -> bool {
     let Some(s) = set_victim() else {
         return false;
     };

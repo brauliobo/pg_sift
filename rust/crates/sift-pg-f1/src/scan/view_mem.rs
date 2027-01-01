@@ -5,7 +5,6 @@ use crate::abi::ws::{
 
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_free;
-use crate::core::SiftColBatchC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::guard::call_host;
@@ -14,7 +13,7 @@ use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dvec_open_try};
 use crate::tomb::abi::{CSiftTombLog, CSiftTombMemo};
 use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
-use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
+use crate::wbuf::core_wbuf::wbuf_key_leaf_ref;
 use crate::wbuf::pending::cwbuf_flush_impl;
 use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SiftCWbufKeysC, SiftCWbufTokenC, block_sb};
 use core::ffi::c_int;
@@ -141,7 +140,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
                 seg,
                 &*schema,
                 dirver,
-                keys.as_ref(),
+                keys,
                 mcxt.as_ref(),
                 tok_ptr.as_mut(),
                 Some(&mut stamp),
@@ -174,7 +173,7 @@ pub unsafe fn scan_load_mem_impl(src: &mut SiftColSourceC, preds: &[SiftColPredC
         let mut keys = SiftCWbufKeysC { leaf: -1, lo: i64::MIN, hi: i64::MAX };
         let mut has_keys = false;
         if (flags & COLO_TABLE) == 0 {
-            let leaf = sift_cwbuf_key_leaf(index.as_ptr());
+            let leaf = wbuf_key_leaf_ref(index);
             if leaf >= 0 {
                 keys.leaf = leaf;
                 for p in preds {

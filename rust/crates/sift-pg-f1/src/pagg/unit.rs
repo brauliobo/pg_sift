@@ -110,7 +110,7 @@ unsafe fn hist_except(
         if !x_rollup(seg, u, parent, mcxt, &mut r)? {
             return Ok(false);
         }
-        Ok(rollup_dim(&r, dim, mcxt.as_ptr(), &mut x) && sift_rs_col_hist_subtract(h, &x))
+        Ok(rollup_dim(&r, dim, mcxt, &mut x) && sift_rs_col_hist_subtract(h, &x))
     }
 }
 unsafe fn seg_hist(
@@ -145,7 +145,7 @@ unsafe fn seg_hist(
         if !sift_cpagg_rollup_decode(Some(F1SchemaView::from_ref(schema)), &blob, mcxt, &mut r) {
             return Err(corrupt_cube(seg, u));
         }
-        Ok(rollup_dim(&r, dim, mcxt.as_ptr(), out))
+        Ok(rollup_dim(&r, dim, mcxt, out))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -159,7 +159,7 @@ unsafe fn decode_dim_or_corrupt(
     out: &mut SiftCHistDimC,
 ) -> Result<c_int, SiftError> {
     // SAFETY: `seg` is open with a live schema and `mcxt` is live.
-    let found = unsafe { decode_dim(seg.schema(), blob, mcxt.as_ptr(), dim, need, out) };
+    let found = unsafe { decode_dim(seg.schema(), blob, mcxt, dim, need, out) };
     if found < 0 {
         return Err(corrupt_cube(seg, u));
     }

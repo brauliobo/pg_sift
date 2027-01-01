@@ -30,6 +30,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 
 use sift_pg_core::sys::root::range::SiftBound;
 pub(crate) unsafe fn maint_scope_fill_begin_rs(

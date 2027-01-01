@@ -1,12 +1,12 @@
 pub(crate) use crate::abi::sift_types::CSiftTblScanState;
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
-use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+pub use crate::pg::mcxt::host_mcxt_delete as mcxt_delete;
+use crate::pg::mcxt::host_mcxt_reset;
 pub(crate) use crate::store::abi::sift_dir_version;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::PgMemCtx;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 unsafe extern "C" {
@@ -24,13 +24,6 @@ pub(crate) fn isolation_is_serializable() -> bool {
 #[inline]
 pub unsafe fn isolation_uses_xact_snapshot() -> bool {
     unsafe { XactIsoLevel >= 2 }
-}
-#[inline]
-pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
-    unsafe {
-        let natts = rd_at::<c_int>(d, 0).max(0) as usize;
-        d.cast::<u8>().add(pg_off(9) + natts * pg_off(10) + idx * pg_off(11)).cast_mut()
-    }
 }
 pub(crate) use sift_pg_base::pg::mcxt::{mcxt_create_small, mcxt_create_small_here};
 #[inline]
@@ -59,18 +52,6 @@ pub(crate) fn mcxt_create_default(parent: Option<&HostMemCtx>) -> Result<*mut Ho
 pub(crate) fn mcxt_reset(cx: Option<&HostMemCtx>) -> Result<(), SiftError> {
     unsafe { host_mcxt_reset(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) }
 }
-#[inline]
-pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    unsafe { host_mcxt_delete(cx) }
-}
-#[inline]
-pub(crate) unsafe fn mcxt_reg_cb(
-    cx: &HostMemCtx,
-    func: unsafe extern "C" fn(*mut c_void),
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_mcxt_register_cb(cx.as_ptr(), func, arg)) }
-}
 pub(crate) fn box_in_mcxt<T>(cx: Option<&HostMemCtx>, val: T) -> Result<*mut T, SiftError> {
     let cx_ptr = cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
     // SAFETY: `cx_ptr` is null (current context) or a valid Postgres `HostMemCtx`.
@@ -88,10 +69,6 @@ pub fn emit_pg_msg(elevel: i64, msg: &str, detail: Option<&str>, hint: Option<&s
 }
 /* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
 pub(crate) use sift_pg_table::types::rd_at;
-#[inline]
-pub unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void {
-    unsafe { base.byte_add(off).cast::<core::ffi::c_void>().cast_mut() }
-}
 pub mod rel_off {
     pub use sift_pg_table::types::CXT;
     pub use sift_pg_table::types::RELID;

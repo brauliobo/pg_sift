@@ -1,7 +1,7 @@
 //! The states of the open tables of Format 1 in this backend.
 use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use crate::abi::src::SiftDirSnapshotC;
-use crate::dml::c_prims::{dir_off, mcxt_reg_cb, rd_at, rel_off};
+use crate::dml::c_prims::{dir_off, sift_host_mcxt_register_cb, rd_at, rel_off};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
 use crate::dml::leaf::{
@@ -81,9 +81,9 @@ impl F1TblRel {
     /// # Safety
     /// `st` must point to a live `F1TblRel` belonging to the backend relcache for `'a`.
     #[inline]
-    pub(crate) unsafe fn from_host<'a>(st: *const HostTableState) -> &'a Self {
-        // SAFETY: caller guarantees `st` is a live `F1TblRel` for `'a`.
-        unsafe { &*st.cast::<Self>() }
+    pub(crate) unsafe fn from_host(st: &HostTableState) -> &Self {
+        // SAFETY: caller guarantees `st` is a live `F1TblRel`.
+        unsafe { &*st.as_ptr().cast::<Self>() }
     }
     #[inline]
     pub(crate) fn options(&self) -> &SiftTblOptsRs {
@@ -327,11 +327,11 @@ pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
     relcache_drain_deleted();
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: Option<core::ptr::NonNull<c_void>>) -> u64 {
     relcache_oldest()
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
+pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: Option<core::ptr::NonNull<c_void>>) -> bool {
     relcache_evict()
 }
 fn end_transaction(st: &F1TblRel) -> Result<(), SiftError> {
@@ -357,7 +357,7 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     let cxt_ref = unsafe { cxt.as_ref() }.ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
     let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
     // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
-    unsafe { mcxt_reg_cb(cxt_ref, sift_rs_f1_gcache_drop, raw.cast())? };
+    unsafe { sift_pg_base::host_result!(sift_host_mcxt_register_cb(cxt_ref.as_ptr(), sift_rs_f1_gcache_drop, raw.cast()))? };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
     let dir = NonNull::new(dir).ok_or_else(|| SiftError::invariant("missing initial directory"))?;
     let opts = NonNull::new(f1_opts_load_rs(relid, cxt.cast())?)

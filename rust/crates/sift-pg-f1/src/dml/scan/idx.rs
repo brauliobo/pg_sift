@@ -19,26 +19,26 @@ use sift_pg_sys::pg::{TM_IndexDeleteOp, TupleTableSlot};
 use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
-    rel: *mut HostRel,
-    tid: *mut CItemPointerData,
-    snap: *mut HostSnap,
-    slot: *mut HostSlot,
+    rel: &HostRel,
+    tid: &mut CItemPointerData,
+    snap: &HostSnap,
+    slot: &mut HostSlot,
 ) -> bool {
     // SAFETY: PostgreSQL passes an open relation, tid, snapshot, and slot.
     unsafe {
-        tbl_pg_val(rel, || {
-            F1Table::open(&*rel)?.in_context(|table| {
-                crate::table::f2::pg::predicate_lock(rel, snap)?;
+        tbl_pg_val(rel.as_ptr(), || {
+            F1Table::open(rel)?.in_context(|table| {
+                crate::table::f2::pg::predicate_lock(rel.as_ptr(), snap.as_ptr())?;
                 table.sync()?;
-                Ok(table.fetch_visible(*tid, &*snap, &mut *slot, false, true)?.0)
+                Ok(table.fetch_visible(*tid, snap, slot, false, true)?.0)
             })
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_tuple_tid_valid(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    tid: *mut CItemPointerData,
+pub(crate) unsafe extern "C" fn sift_tbl_tuple_tid_valid(
+    s: &mut SiftTblScan<'_>,
+    tid: &mut CItemPointerData,
 ) -> bool {
     // SAFETY: PostgreSQL passes a live scan and tid.
     unsafe {
@@ -47,22 +47,22 @@ pub unsafe extern "C" fn sift_tbl_tuple_tid_valid(
         if !(1..=SIFT_TBL_MAX_OFF).contains(&off) {
             return false;
         }
-        let rel = SiftTblScan::from_raw(scan).host_rel();
+        let rel = s.host_rel();
         tbl_pg_val(rel.as_ptr(), || Ok(u64::from(ip.block()) < nvblocks_rs(rel)?))
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
-    rel: *mut HostRel,
-    slot: *mut HostSlot,
-    snap: *mut HostSnap,
+    rel: &HostRel,
+    slot: &mut HostSlot,
+    snap: &HostSnap,
 ) -> bool {
     // SAFETY: PostgreSQL passes an open relation, live slot, and snapshot.
     unsafe {
-        tbl_pg_val(rel, || {
-            let mut table = F1Table::open(&*rel)?;
+        tbl_pg_val(rel.as_ptr(), || {
+            let mut table = F1Table::open(rel)?;
             table.sync()?;
-            let pg_tid = (*slot.cast::<TupleTableSlot>()).tts_tid;
+            let pg_tid = (*slot.as_ptr().cast::<TupleTableSlot>()).tts_tid;
             let tid = CItemPointerData {
                 bi_hi: pg_tid.ip_blkid.bi_hi,
                 bi_lo: pg_tid.ip_blkid.bi_lo,
@@ -71,35 +71,35 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
             let Some(row) = table.find(tid)? else {
                 return Ok(false);
             };
-            let seen = table.sees(&*snap, &row)?;
+            let seen = table.sees(snap, &row)?;
             drop(row);
             Ok(seen)
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    slot: *mut HostSlot,
-    recheck: *mut bool,
-    lossy_pages: *mut u64,
-    exact_pages: *mut u64,
+pub(crate) unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
+    s: &mut SiftTblScan<'_>,
+    slot: &mut HostSlot,
+    recheck: &mut core::mem::MaybeUninit<bool>,
+    lossy_pages: &mut u64,
+    exact_pages: &mut u64,
 ) -> bool {
     // SAFETY: PostgreSQL passes a live scan, slot, and output pointers.
     unsafe {
-        let s = SiftTblScan::from_raw(scan);
+        
         let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
             loop {
                 let no_vis = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 4) != 0;
                 let bulk_rows = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 5) as u32;
                 let found =
-                    s.in_context(|s| s.run_engine(slot.as_mut(), None, |eng, host| eng.bitmap_emit(host, no_vis)))?;
+                    s.in_context(|s| s.run_engine(Some(slot), None, |eng, host| eng.bitmap_emit(host, no_vis)))?;
                 if found {
                     return Ok(true);
                 }
                 let mut offsets = [0u16; 292];
-                let it = crate::table::f2::pg::bitmap_next(scan.cast(), offsets.as_mut_ptr().cast())?;
+                let it = crate::table::f2::pg::bitmap_next(ptr::from_mut(s).cast(), offsets.as_mut_ptr().cast())?;
                 if !it.ok {
                     return Ok(false);
                 }
@@ -113,18 +113,18 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 } else {
                     *exact_pages += 1;
                 }
-                *recheck = rc;
+                recheck.write(rc);
             }
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_index_delete_tuples(rel: *mut HostRel, delstate: *mut TM_IndexDeleteOp) -> u32 {
+pub unsafe extern "C" fn sift_tbl_index_delete_tuples(rel: &HostRel, delstate: &mut TM_IndexDeleteOp) -> u32 {
     // SAFETY: PostgreSQL passes an open table, and the entries of one index page with a status for each.
     unsafe {
-        let op = &mut *delstate;
-        tbl_pg_val(rel, || {
-            let mut table = F1Table::open(&*rel)?;
+        let op = delstate;
+        tbl_pg_val(rel.as_ptr(), || {
+            let mut table = F1Table::open(rel)?;
             table.sync()?;
             let n = usize::try_from(op.ndeltids).unwrap_or(0);
             let (entries, status) = (opt_slice_mut(op.deltids, n), opt_slice_mut(op.status, n));
@@ -136,16 +136,16 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(rel: *mut HostRel, delstat
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    stream: *mut sift_abi::HostReadStream,
+pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
+    s: &mut SiftTblScan<'_>,
+    stream: &sift_abi::HostReadStream,
 ) -> bool {
     // SAFETY: PostgreSQL passes a live scan and read stream.
     unsafe {
-        let s = SiftTblScan::from_raw(scan);
+        
         let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
-            if !crate::table::f2::pg::read_next(stream.cast())? {
+            if !crate::table::f2::pg::read_next(stream.as_ptr().cast())? {
                 return Ok(false);
             }
             s.run_engine(None, None, |eng, host| eng.analyze_next_block(host))?;
@@ -156,9 +156,9 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
-    table_rel: *mut HostRel,
-    index_rel: *mut HostRel,
-    index_info: *mut sift_abi::PgIndexInfo,
+    table_rel: &HostRel,
+    index_rel: &HostRel,
+    index_info: &sift_abi::PgIndexInfo,
     _allow_sync: bool,
     anyvisible: bool,
     _progress: bool,
@@ -170,22 +170,22 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
 ) -> f64 {
     // SAFETY: PostgreSQL passes open table/index relations and valid build state.
     unsafe {
-        tbl_pg_val(table_rel.cast(), || {
+        tbl_pg_val(table_rel.as_ptr().cast(), || {
             let end = if numblocks == INVALID_BLOCK_NUMBER {
                 INVALID_BLOCK_NUMBER
             } else {
                 start_blockno.wrapping_add(numblocks)
             };
-            let init = crate::table::f2::tuple::index_build(&*table_rel, index_info, scan_in.cast())?;
+            let init = crate::table::f2::tuple::index_build(table_rel, index_info.as_ptr(), scan_in.cast())?;
             let (estate, econtext, slot, snapshot, index_attrs) =
                 (init.estate, init.context, init.slot, init.snapshot, init.attrs);
             let (temp_snap, mvcc, oldest) = (init.temporary != 0, init.mvcc != 0, init.oldest as u32);
             let scan_raw = if scan_in.is_null() {
-                sift_tbl_scan_begin(table_rel.cast(), snapshot, 0, ptr::null_mut(), ptr::null_mut(), 1 | 4)
+                sift_tbl_scan_begin(table_rel, snapshot.as_ref(), 0, None, None, 1 | 4)
             } else {
                 scan_in
             };
-            let s = SiftTblScan::from_raw(scan_raw);
+            let s = &mut *scan_raw.cast::<SiftTblScan<'_>>();
             s.want = index_attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref();
             if let Some(g) = &mut s.g {
                 gscan_want_rs(g.get_mut(), s.want)?;
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         None => build_verdict(&mut table, &rv, rules)?,
                     };
                     if entry.is_some_and(|entry| entry.broken) {
-                        crate::table::f2::tuple::broken_chain(index_info)?;
+                        crate::table::f2::tuple::broken_chain(index_info.as_ptr())?;
                     }
                     if verdict == 0 {
                         continue;
@@ -230,8 +230,8 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                     }
                     reltuples += 1.0;
                     crate::table::f2::pg::build_callback(
-                        index_rel,
-                        index_info,
+                        index_rel.as_ptr(),
+                        index_info.as_ptr(),
                         estate,
                         econtext.cast(),
                         slot,
@@ -243,8 +243,8 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                 }
                 Ok(())
             })();
-            sift_tbl_scan_end(scan_raw.cast());
-            let _ = crate::table::f2::pg::end_executor(snapshot, slot, estate, index_info, temp_snap);
+            sift_tbl_scan_end(s);
+            let _ = crate::table::f2::pg::end_executor(snapshot, slot, estate, index_info.as_ptr(), temp_snap);
             loop_res?;
             Ok(reltuples)
         })

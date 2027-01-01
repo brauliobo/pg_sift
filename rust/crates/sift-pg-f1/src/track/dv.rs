@@ -48,10 +48,7 @@ struct FoundState<'a> {
     xid: u32,
     cid: u32,
     seg_gen: u64,
-    mcxt: McxtRef<'a>,
-    slots: *mut SiftTombC,
-    nslots: u32,
-    capslots: u32,
+    slots: DeletionSlots<'a>,
     resolved: Vec<u64>,
 }
 fn u64_lower_bound_from(keys: &[u64], lo: usize, target: u64) -> usize {
@@ -66,11 +63,7 @@ fn record_found_unit(f: &mut FoundState<'_>, u: u32, rows: &[u32], at: &[u64]) -
     if dv_slots >= nrows {
         return Ok(());
     }
-    // SAFETY: `f.mcxt` is live and `rows` has `nrows` elements.
-    unsafe {
-        DeletionSlots::borrow(&mut f.slots, &mut f.nslots, &mut f.capslots, Some(f.mcxt))
-            .encode(f.seg_gen, u, f.xid, f.cid, rows)?;
-    }
+    f.slots.encode(f.seg_gen, u, f.xid, f.cid, rows)?;
     let mut k = 0usize;
     for &key in at {
         k = u64_lower_bound_from(f.keys, k, key);
@@ -171,10 +164,7 @@ impl SiftColDeadRs {
             xid: self.xid,
             cid: self.cid,
             seg_gen: 0,
-            mcxt: tmp_mcxt,
-            slots: ptr::null_mut(),
-            nslots: 0,
-            capslots: 0,
+            slots: DeletionSlots::new(Some(tmp_mcxt)),
             resolved: vec![0u64; nwords],
         };
         if !has_scope {
@@ -200,9 +190,11 @@ impl SiftColDeadRs {
             }
         }
         dv_test_phase_wait()?;
-        if found.nslots > 0 {
+        let entries = found.slots.slots();
+        if !entries.is_empty() {
             dv_stamp_format(self.index(), self.log(), SIFT_COL_FORMAT_TOMBDV)?;
-            let slots = unsafe { opt_slice(found.slots, found.nslots as usize) };
+            // SAFETY: both tomb records have the same checked C layout.
+            let slots = unsafe { opt_slice(entries.as_ptr().cast(), entries.len()) };
             dv_append_many(self.index(), self.log(), slots)?;
             let mut rest = Vec::with_capacity(keys.len());
             for (i, &k) in keys.iter().enumerate() {

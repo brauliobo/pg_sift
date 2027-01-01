@@ -116,10 +116,10 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_check(ck: *mut SiftCheck, rel: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_tbl_f1_check(ck: Option<&mut SiftCheck>, rel: &sift_abi::HostRel) {
     unsafe {
-        tbl_pg_void(rel, || {
-            let _ = tbl_verify_run_rs(ck.as_mut(), &*rel)?;
+        tbl_pg_void(rel.as_ptr(), || {
+            let _ = tbl_verify_run_rs(ck, rel)?;
             Ok(())
         });
     }
@@ -363,7 +363,7 @@ fn text_datum(s: &str) -> Result<usize, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
     Ok(crate::table::f2::pg::text_datum(cs.as_ptr().cast())?)
 }
-pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
+pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let oid = u64::from(crate::table::f2::pg::require_relation(relid)?);
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                 let ts = crate::table::f2::pg::transaction_snapshot()?;
                 let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
                 let inner: Result<(), SiftError> = (|| {
-                    crate::table::f2::pg::init_srf(fcinfo)?;
+                    crate::table::f2::pg::init_srf(fcinfo.as_ptr())?;
                     refresh(&*rel, st)?;
                     for e in st.dir_segs_copy() {
                         let mut v = [0usize; 12];
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                                 nl[8] = e.format == 0;
                             }
                         }
-                        crate::table::f2::pg::put_values(fcinfo, v.as_mut_ptr().cast(), nl.as_mut_ptr().cast())?;
+                        crate::table::f2::pg::put_values(fcinfo.as_ptr(), v.as_mut_ptr().cast(), nl.as_mut_ptr().cast())?;
                     }
                     Ok(())
                 })();
@@ -437,14 +437,14 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
         });
     }
 }
-pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
+pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let oid = u64::from(crate::table::f2::pg::require_relation(relid)?);
             let rel = crate::table::f2::pg::open_table(oid as u32, ACCESS_SHARE_LOCK)?;
             let res: Result<(), SiftError> = (|| {
                 crate::table::f2::pg::check_inspect(oid as u32)?;
-                crate::table::f2::pg::init_srf(fcinfo)?;
+                crate::table::f2::pg::init_srf(fcinfo.as_ptr())?;
                 let st = tbl_rel(&*rel)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let kd = key_order_rs(&*rel, st, &mut att)? > 0;
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallIn
                         ))?;
                     }
                 }
-                crate::table::f2::pg::put_values(fcinfo, v.as_mut_ptr().cast(), nl.as_mut_ptr().cast())?;
+                crate::table::f2::pg::put_values(fcinfo.as_ptr(), v.as_mut_ptr().cast(), nl.as_mut_ptr().cast())?;
                 Ok(())
             })();
             let _ = crate::table::f2::pg::close_table(rel, ACCESS_SHARE_LOCK);
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallIn
         });
     }
 }
-pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) -> usize {
+pub unsafe extern "C" fn sift_table_space_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let oid = u64::from(crate::table::f2::pg::require_relation(relid)?);
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut sift_abi::HostCallInfo
                     fs[1] as i64,
                     i64::from(MAX_BLOCK_NUMBER) - (next_vb as i64),
                 ];
-                let out = crate::table::f2::tuple::integer_row(fcinfo, &vals)?;
+                let out = crate::table::f2::tuple::integer_row(fcinfo.as_ptr(), &vals)?;
                 Ok(out as usize)
             })();
             let _ = crate::table::f2::pg::close_table(rel, ACCESS_SHARE_LOCK);
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut sift_abi::HostCallInfo
         })
     }
 }
-pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) -> usize {
+pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut r = CSiftTblMaintain::default();
@@ -549,7 +549,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut sift_abi::HostCallI
             ];
             let nl = [false; 6];
             let out =
-                crate::table::f2::pg::result_row(fcinfo, v.as_ptr().cast::<u64>().cast_mut(), nl.as_ptr().cast_mut())?;
+                crate::table::f2::pg::result_row(fcinfo.as_ptr(), v.as_ptr().cast::<u64>().cast_mut(), nl.as_ptr().cast_mut())?;
             Ok(out)
         })
     }

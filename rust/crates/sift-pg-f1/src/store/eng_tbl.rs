@@ -55,7 +55,7 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
         return Ok(());
     }
     unsafe {
-        let st_rel = crate::dml::core_orch::F1TblRel::from_host(ptr::from_mut(st_rel).cast());
+        let st_rel = crate::dml::core_orch::F1TblRel::from_host(&*ptr::from_mut(st_rel).cast());
         let dir_p = crate::store::host::tbl_refresh_dir_op(rel, st_rel, false)?;
         let snap = sift_dir_copy(dir_p);
         let segcx =

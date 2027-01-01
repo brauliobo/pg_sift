@@ -35,7 +35,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC};
-use sift_abi::handles::{SiftAggGranCounts, SiftColValue, SiftFilter, SiftSrcLayout, SiftSrcPrune, SiftSrcUnit};
+use sift_abi::handles::{SiftFilter, SiftSrcLayout, SiftSrcPrune};
 use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, INTERVALOID, INVALID_OID, JSONBOID, NUMERICOID, TIMEOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
@@ -132,21 +132,21 @@ pub(crate) struct Reader<'a> {
     pub win_hi: u32,
     pub last: c_int,
 }
-pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut SiftSrcLayout {
+pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSrcLayout {
     // SAFETY: caller passes an open relation.
     unsafe {
-        tbl_pg_ptr(rel, || {
-            let st = tbl_rel(&*rel)?;
-            let l = layout_of_rs(&*rel, st)?;
+        tbl_pg_ptr(rel.as_ptr(), || {
+            let st = tbl_rel(rel)?;
+            let l = layout_of_rs(rel, st)?;
             let sv = l.view().schema;
             let schema = sv.raw();
-            let desc = crate::table::f2::leaf_fast::relation_desc(&*rel);
+            let desc = crate::table::f2::leaf_fast::relation_desc(rel);
             let natts = crate::table::f2::leaf_fast::natts(desc) as c_int;
             let lay = pg_alloc_in(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), true)?.cast::<SiftSrcLayoutC>();
             let mut attexprs = ptr::null_mut();
             let mut attalias = ptr::null_mut();
             for k in 1..=natts {
-                let va = crate::table::f2::pg::column_expr(rel, k)?;
+                let va = crate::table::f2::pg::column_expr(rel.as_ptr(), k)?;
                 attexprs = crate::table::f2::pg::append(attexprs, va.variable.cast())?;
                 attalias = crate::table::f2::pg::append(attalias, va.expression.cast())?;
             }
@@ -154,7 +154,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
             let leaves =
                 pg_alloc_in(ptr::null_mut(), nleaves.max(1) * size_of::<SiftSrcLeafC>(), true)?.cast::<SiftSrcLeafC>();
             lay.write(SiftSrcLayoutC {
-                heapoid: tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32,
+                heapoid: tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32,
                 is_table: true,
                 natts,
                 attexprs: attexprs.cast(),
@@ -222,40 +222,41 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
-    heap: *mut HostRel,
-    _index: *mut HostRel,
-    snapshot: *mut HostSnap,
-    mcxt: *mut HostMemCtx,
-    view: *const TblViewHdr,
+    heap: &HostRel,
+    _index: Option<&HostRel>,
+    snapshot: &HostSnap,
+    mcxt: &HostMemCtx,
+    view: Option<core::ptr::NonNull<TblViewHdr>>,
 ) -> *mut SiftF1TblRs {
     // SAFETY: caller passes an open table, live snapshot, memory context, and optional view buffer.
     unsafe {
-        tbl_pg_ptr(heap, || {
-            let host = &*heap;
+        tbl_pg_ptr(heap.as_ptr(), || {
+            let host = heap;
             let st = tbl_rel(host)?;
             auto_defrag_tick(host, st)?;
             refresh(host, st)?;
             scan_note(host, st)?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
             let open_res: Result<*mut SiftF1TblRs, SiftError> = (|| {
-                let reg_snap = crate::table::f2::pg::register_snapshot(snapshot)?;
-                let relid = tbl_q(Q_REL_OID, heap.cast(), ptr::null(), 0);
+                let reg_snap = crate::table::f2::pg::register_snapshot(snapshot.as_ptr())?;
+                let relid = tbl_q(Q_REL_OID, heap.as_ptr().cast(), ptr::null(), 0);
                 let mut sel = ZERO_SEL;
-                let _ = crate::dml::stor_direct::init_selection(&mut sel, &*mcxt, relid)?;
-                crate::table::f2::pg::count_scan(heap)?;
-                let (dir, mut wbuf): (*mut SiftDirSnapshotC, Vec<CSiftTblSeg>) = if let Some(vh) = view.as_ref() {
-                    let d = pg_alloc_in(mcxt, vh.dir_len, false)?;
-                    let src_dir: *const u8 = view.cast::<u8>().add(size_of::<TblViewHdr>());
+                let _ = crate::dml::stor_direct::init_selection(&mut sel, mcxt, relid)?;
+                crate::table::f2::pg::count_scan(heap.as_ptr())?;
+                let (dir, mut wbuf): (*mut SiftDirSnapshotC, Vec<CSiftTblSeg>) = if let Some(view) = view {
+                    let vh = view.as_ref();
+                    let d = pg_alloc_in(mcxt.as_ptr(), vh.dir_len, false)?;
+                    let src_dir: *const u8 = view.as_ptr().cast::<u8>().add(size_of::<TblViewHdr>());
                     opt_slice_mut(d, vh.dir_len).copy_from_slice(opt_slice(src_dir, vh.dir_len));
                     let nw = vh.nwbuf.max(0) as usize;
                     let mut wb = vec![CSiftTblSeg::default(); nw];
                     if nw > 0 {
                         let off = maxalign(size_of::<TblViewHdr>() + vh.dir_len);
-                        let src_wb: *const CSiftTblSeg = view.byte_add(off).cast();
+                        let src_wb: *const CSiftTblSeg = view.as_ptr().byte_add(off).cast();
                         wb.copy_from_slice(opt_slice(src_wb, nw));
                     }
                     sift_tomb_sync_at(
-                        &*heap,
+                        heap,
                         &mut *st.tomb_ptr(),
                         d.cast::<crate::store::ops::CSiftDirSnapshot>().as_ref(),
                     );
@@ -272,7 +273,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 };
                 let nsegs = (*dir).nsegs.max(0) as usize;
                 let entries: &[CSiftSegEntry] = opt_slice((*dir).segs_ptr().cast(), nsegs);
-                let vers: *mut c_void = SegmentVersions::build(host, st, entries, &*mcxt)?.cast();
+                let vers: *mut c_void = SegmentVersions::build(host, st, entries, mcxt)?.cast();
                 let (mut wbuf_lo, mut wbuf_hi) = (u32::MAX, 0u32);
                 for s in &wbuf {
                     if s.npages > 0 {
@@ -283,7 +284,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let lay = sift_f1_tbl_layout(heap).cast::<SiftSrcLayoutC>();
                 let nl = (*lay).nleaves.max(0) as usize;
                 let leaves_sl = opt_slice((*lay).leaf, nl);
-                let desc = crate::table::f2::leaf_fast::relation_desc(&*heap);
+                let desc = crate::table::f2::leaf_fast::relation_desc(heap);
                 let mut absent = vec![ZERO_CONST; nl.max(1)];
                 for (ab, lf) in absent.iter_mut().zip(leaves_sl) {
                     if !lf.path.is_null() || lf.parent >= 0 {
@@ -310,11 +311,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let nwbuf_c = wbuf.len() as c_int;
                 let wbuf_ptr = if wbuf.is_empty() { ptr::null_mut() } else { wbuf.as_mut_ptr().cast() };
                 let t_ptr = box_in_mcxt(
-                    mcxt.as_ref(),
+                    Some(mcxt),
                     Reader {
                         rel: host,
                         st,
-                        cxt: &*mcxt,
+                        cxt: mcxt,
                         dir: &*dir,
                         wbuf,
                         wbuf_lo,
@@ -380,7 +381,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         &*dir,
                         &layouts,
                         &vis,
-                        &*mcxt,
+                        mcxt,
                         u64::from(sbs),
                     )?;
                     let sc_sv = F1SchemaView::from_ref(&*sc);
@@ -446,20 +447,18 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_view_size(impl_ptr: *mut SiftF1TblRs) -> usize {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_view_size(t: &Reader<'_>) -> usize {
     // SAFETY: caller passes a live `SiftF1TblRs` owning `dir`.
-    let (t, dlen) = unsafe {
-        let t = &*impl_ptr.cast::<Reader<'_>>();
-        (t, dir_bytes_rs(t.dir))
-    };
+    let dlen = dir_bytes_rs(t.dir);
     maxalign(size_of::<TblViewHdr>() + dlen) + t.wbuf.len() * size_of::<CSiftTblSeg>()
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_view_export(impl_ptr: *mut SiftF1TblRs, buf: *mut u8) {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_view_export(t: &Reader<'_>, buf: core::ptr::NonNull<TblViewHdr>) {
     // SAFETY: caller passes a live `SiftF1TblRs` and `buf` sized by `sift_rs_f1_rdr_view_size`.
     unsafe {
-        let t = &*impl_ptr.cast::<Reader<'_>>();
+        
         let dlen = dir_bytes_rs(t.dir);
+        let buf = buf.as_ptr().cast::<u8>();
         let vh = &mut *buf.cast::<TblViewHdr>();
         vh.nwbuf = t.wbuf.len() as c_int;
         vh.dir_len = dlen;
@@ -472,10 +471,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_view_export(impl_ptr: *mut SiftF1
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_close(impl_ptr: *mut SiftF1TblRs) {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_close(t: &mut Reader<'_>) {
     // SAFETY: caller passes a live `SiftF1TblRs`.
     unsafe {
-        let t = &mut *impl_ptr.cast::<Reader<'_>>();
+        
         tbl_pg_void(ptr::null_mut(), || {
             for p in &t.parts {
                 crate::dml::stor_direct::col_close(&p.src)?;
@@ -486,11 +485,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_close(impl_ptr: *mut SiftF1TblRs)
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_pruned(impl_ptr: *mut SiftF1TblRs, out: *mut SiftAggGranCounts) {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_pruned(t: &Reader<'_>, out_c: &mut SiftAggGranCountsC) {
     // SAFETY: caller passes a live `SiftF1TblRs` and `SiftAggGranCountsC`.
     unsafe {
-        let t = &*impl_ptr.cast::<Reader<'_>>();
-        let out_c = &mut *out.cast::<SiftAggGranCountsC>();
+        
+        
         for p in &t.parts {
             sift_f1_units_pruned(&*p.src.as_ptr(), out_c);
         }
@@ -498,14 +497,14 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_pruned(impl_ptr: *mut SiftF1TblRs
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_source_layout(impl_ptr: *const SiftF1TblRs) -> *const SiftSrcLayout {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_source_layout(t: &Reader<'_>) -> *const SiftSrcLayout {
     // SAFETY: caller passes a live `SiftF1TblRs`.
-    unsafe { ptr::from_ref((*impl_ptr.cast::<Reader<'_>>()).lay).cast() }
+    ptr::from_ref(t.lay).cast()
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_nsb(impl_ptr: *mut SiftF1TblRs) -> u32 {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_nsb(t: &Reader<'_>) -> u32 {
     // SAFETY: caller passes a live `SiftF1TblRs`.
     unsafe {
-        let t = &*impl_ptr.cast::<Reader<'_>>();
+        
         if t.parts.is_empty() {
             return 0;
         }
@@ -556,15 +555,15 @@ fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_begin(
-    impl_ptr: *mut SiftF1TblRs,
+    t: &mut Reader<'_>,
     sb_lo: u32,
     sb_hi: u32,
-    prune: *const SiftSrcPrune,
+    prune: Option<&SiftSrcPrune>,
     nprune: c_int,
 ) {
     // SAFETY: caller passes a live `SiftF1TblRs`.
     unsafe {
-        let t = &mut *impl_ptr.cast::<Reader<'_>>();
+        
         tbl_pg_void(ptr::null_mut(), || {
             // The predicate cache belongs to the reader context and changes only on begin.
             let mut out = vec![crate::core::ctest::SiftColPredC::default(); SIFT_SRCZONE_MAX];
@@ -576,7 +575,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_begin(
                     t.cxt.as_ptr(),
                     p.col.as_mut_ptr(),
                     t.absent.as_mut_ptr().cast(),
-                    prune.cast_mut().cast(),
+                    prune.map_or(ptr::null_mut(), SiftSrcPrune::as_ptr).cast(),
                     out.as_mut_ptr().cast(),
                     nprune.max(0),
                 )?;
@@ -588,11 +587,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_begin(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut SiftF1TblRs, unit: *mut SiftSrcUnit) -> bool {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(t: &mut Reader<'_>, unit: &mut SiftSrcUnitC) -> bool {
     // SAFETY: caller passes a live `SiftF1TblRs` and writable `SiftSrcUnitC`.
     unsafe {
-        let t = &mut *impl_ptr.cast::<Reader<'_>>();
-        let u = &mut *unit.cast::<SiftSrcUnitC>();
+        
+        let u = unit;
         tbl_pg_val(ptr::null_mut(), || {
             loop {
                 t.sel.compact = false;
@@ -635,45 +634,46 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut SiftF1TblRs, 
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_select(impl_ptr: *mut SiftF1TblRs, keep: *const SiftFilter) {
+pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_select(t: &mut Reader<'_>, keep: Option<&SiftFilter>) {
     // SAFETY: caller passes a live `SiftF1TblRs`.
-    unsafe { (*impl_ptr.cast::<Reader<'_>>()).sel.keep = keep.cast() };
+    t.sel.keep = keep.map_or(ptr::null_mut(), SiftFilter::as_ptr).cast();
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_dict_match(
-    _impl_ptr: *mut SiftF1TblRs,
-    unit: *const SiftSrcUnit,
+    _impl_ptr: Option<&Reader<'_>>,
+    unit: &SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
-    c: *const SiftColValue,
-    lut: *mut u64,
+    c: &crate::table::col::dict::SiftColValueC,
+    lut: Option<core::ptr::NonNull<u64>>,
 ) -> bool {
     // SAFETY: caller passes a live `SiftSrcUnitC` from `sift_rs_f1_rdr_next`.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let Some((p, col)) = unit_part_col(&*unit.cast::<SiftSrcUnitC>(), leaf) else {
+            let Some((p, col)) = unit_part_col(unit, leaf) else {
                 return Ok(false);
             };
             crate::common::host_out(false, |out, err| {
-                crate::scan::read::ops::sift_rs_col_unit_dict_match(&p.unit, col, op, c.cast(), lut, out, err)
+                crate::scan::read::ops::sift_rs_col_unit_dict_match(&p.unit, col, op, c, lut.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), out, err)
             })
         })
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
-    impl_ptr: *mut SiftF1TblRs,
-    unit: *const SiftSrcUnit,
+    t: &Reader<'_>,
+    unit: &SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
-    c: *const SiftColValue,
+    c: &crate::table::col::dict::SiftColValueC,
     negate: bool,
-    bits: *mut u64,
-    left: *mut bool,
+    bits: Option<core::ptr::NonNull<u64>>,
+    left: &mut core::mem::MaybeUninit<bool>,
 ) -> bool {
     // SAFETY: caller passes a live `SiftF1TblRs`, `SiftSrcUnitC`, bitmap, and output bool.
     unsafe {
-        let t = &*impl_ptr.cast::<Reader<'_>>();
-        let u = &*unit.cast::<SiftSrcUnitC>();
+        
+        let u = unit;
+        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), crate::seg::net::col_nwords(u.nrow as u32));
         tbl_pg_val(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             let col = p.col[leaf as usize];
@@ -683,65 +683,67 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
             let ok = crate::dml::stor_direct::col_unit_filter_inline_text(
                 i64::from(col),
                 &mut p.unit,
-                &*c.cast(),
-                opt_slice_mut(bits, crate::seg::net::col_nwords(u.nrow as u32)),
+                c,
+                bits,
                 u64::from(op as u32),
                 u64::from(negate),
             )?;
             if ok {
-                *left = sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, (u.nrow as usize).div_ceil(64)));
+                left.write(sift_srcsel_rows_left(bits));
             }
             Ok(ok)
         })
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_live(
-    impl_ptr: *mut SiftF1TblRs,
-    unit: *const SiftSrcUnit,
-    bits: *mut u64,
+    t: &mut Reader<'_>,
+    unit: &SiftSrcUnitC,
+    bits: Option<core::ptr::NonNull<core::mem::MaybeUninit<u64>>>,
 ) {
     // SAFETY: caller passes a live `SiftF1TblRs` and `SiftSrcUnitC`.
     unsafe {
-        let t = &mut *impl_ptr.cast::<Reader<'_>>();
-        let u = &*unit.cast::<SiftSrcUnitC>();
+        
+        let u = unit;
+        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), crate::seg::net::col_nwords(u.nrow as u32));
         tbl_pg_void(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             crate::dml::stor_direct::srcsel_live(
                 &mut t.sel,
                 &mut p.unit,
-                opt_slice_mut(bits.cast(), crate::seg::net::col_nwords(u.nrow as u32)),
+                bits,
             )?;
             Ok(())
         });
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet(
-    impl_ptr: *mut SiftF1TblRs,
-    unit: *const SiftSrcUnit,
-    bits: *mut u64,
+    t: &mut Reader<'_>,
+    unit: &SiftSrcUnitC,
+    bits: Option<core::ptr::NonNull<u64>>,
 ) {
     // SAFETY: caller passes a live `SiftF1TblRs` and `SiftSrcUnitC`.
     unsafe {
-        let t = &mut *impl_ptr.cast::<Reader<'_>>();
-        let u = &*unit.cast::<SiftSrcUnitC>();
+        
+        let u = unit;
+        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), crate::seg::net::col_nwords(u.nrow as u32));
         tbl_pg_void(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             crate::dml::stor_direct::srcsel_vet(
                 &mut t.sel,
                 &mut p.unit,
-                opt_slice_mut(bits, crate::seg::net::col_nwords(u.nrow as u32)),
+                bits,
             )?;
             Ok(())
         });
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet_needed(
-    _impl_ptr: *mut SiftF1TblRs,
-    unit: *const SiftSrcUnit,
+    _impl_ptr: Option<&Reader<'_>>,
+    unit: &SiftSrcUnitC,
 ) -> bool {
     // SAFETY: caller passes a live `SiftSrcUnitC`.
     unsafe {
-        let u = &*unit.cast::<SiftSrcUnitC>();
+        let u = unit;
         tbl_pg_val(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             Ok(crate::dml::stor_direct::srcsel_vet_needed(&mut p.unit)?)
@@ -749,20 +751,20 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet_needed(
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_tids(
-    impl_ptr: *mut SiftF1TblRs,
-    unit: *const SiftSrcUnit,
-    rows: *const u32,
+    t: &mut Reader<'_>,
+    unit: &SiftSrcUnitC,
+    rows: Option<core::ptr::NonNull<u32>>,
     n: c_int,
-    tids: *mut sift_abi::ffi::CItemPointerData,
+    tids: Option<core::ptr::NonNull<sift_abi::ffi::CItemPointerData>>,
 ) {
     // SAFETY: caller passes a live `SiftF1TblRs`, `SiftSrcUnitC`, and `n` rows/tids.
     unsafe {
-        let t = &mut *impl_ptr.cast::<Reader<'_>>();
-        let u = &*unit.cast::<SiftSrcUnitC>();
+        
+        let u = unit;
         tbl_pg_void(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             let n = n.max(0) as usize;
-            crate::dml::stor_direct::col_row_tids(&p.unit, &t.sel, opt_slice(rows, n), opt_slice_mut(tids, n))
+            crate::dml::stor_direct::col_row_tids(&p.unit, &t.sel, opt_slice(rows.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast_const(), n), opt_slice_mut(tids.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), n))
         });
     }
 }

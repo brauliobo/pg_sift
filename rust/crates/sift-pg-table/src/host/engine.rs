@@ -23,7 +23,6 @@ rs_safe fn key_order_notice_rs(
 ) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError>;
 rs_safe fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void;
 rs_safe fn quarantine_state() -> Result<QuarState, sift_host::SiftError>;
 rs_unsafe fn sift_col_wbuf_lookup_ok(
     def: *const sift_types::SiftColDef,
@@ -33,7 +32,6 @@ rs_unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *m
 rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);
 c_safe fn sift_maint_standby_streams() -> bool;
 rs_safe fn slot_tid() -> usize;
-rs_unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8;
 }
 pub(crate) unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     unsafe { (*tid).to_u64() }

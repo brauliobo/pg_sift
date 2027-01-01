@@ -370,14 +370,9 @@ fn prepare_wbuf_op(index: &HostRel) -> Result<(u16, usize), SiftError> {
     wbuf_flush_for_read_impl(index)?;
     Ok((format, wbuf_hs(format)))
 }
-pub unsafe fn sift_rs_cwbuf_seal(index: *mut HostRel, force: bool, out: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        let idx = &*index;
-        let (format, hs) = prepare_wbuf_op(idx)?;
-        let limit = seal_limit_try(idx, wbuf_limit_pages(idx))?;
-        sift_pg_base::guard::write_opt(out, lane_seal_try(idx, force, hs, format, limit, false)?);
-        Ok(())
-    }
+pub fn sift_rs_cwbuf_seal(index: &HostRel, force: bool) -> Result<u64, SiftError> {
+    let (format, hs) = prepare_wbuf_op(index)?;
+    unsafe { lane_seal_try(index, force, hs, format, seal_limit_try(index, wbuf_limit_pages(index))?, false) }
 }
 pub fn sift_rs_cwbuf_rotate(index: &HostRel) -> Result<u64, SiftError> {
     let (format, hs) = prepare_wbuf_op(index)?;

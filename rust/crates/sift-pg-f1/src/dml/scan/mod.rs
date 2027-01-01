@@ -188,14 +188,6 @@ const _: () = {
 };
 #[cfg(feature = "host-pg")]
 impl<'scan> SiftTblScan<'scan> {
-    /// # Safety
-    /// The scan is exclusive for `'a`, including any current snapshot. Its open relation, table state,
-    /// parallel header and exclusive page live for `'scan`.
-    #[inline]
-    pub(super) unsafe fn from_raw<'a, T>(raw: *mut T) -> &'a mut Self {
-        // SAFETY: caller guarantees `raw` is a live `SiftTblScan` with exclusive access for `'a`.
-        unsafe { &mut *raw.cast::<Self>() }
-    }
     #[inline]
     pub(super) fn host_rel(&self) -> &'scan HostRel {
         // SAFETY: the backend keeps the owning relation open for the scan.

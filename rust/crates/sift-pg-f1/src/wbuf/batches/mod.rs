@@ -145,8 +145,8 @@ impl Default for BatchesCache {
 sift_pg_base::pg_backend_local! {
     static BCACHE: RefCell<BatchesCache> = RefCell::new(BatchesCache::default());
 }
-pub unsafe fn sift_cwbuf_last_set(out: *mut SiftWbufSetStatsC) {
-    unsafe { sift_pg_base::guard::write_opt(out, BCACHE.with(|c| c.borrow().last_set)) };
+pub fn sift_cwbuf_last_set() -> SiftWbufSetStatsC {
+    BCACHE.with(|c| c.borrow().last_set)
 }
 pub fn sift_cwbuf_key_reads_reset() {
     BCACHE.with(|cell| {

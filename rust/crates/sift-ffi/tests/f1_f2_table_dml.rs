@@ -97,43 +97,37 @@ fn damaged_deletion_record_is_an_error() {
 #[test]
 fn deletion_records_that_cannot_be_written_are_an_error() {
     for (memory_is_full, rows) in [(true, [3u32, 7, 15]), (false, [7, 3, 15])] {
-        let (mut out, mut nout, mut cap) = (ptr::null_mut(), 0u32, 0u32);
+        let mut slots = DeletionSlots::new(None);
         MEMORY_IS_FULL.set(memory_is_full);
-        // SAFETY: `out` is empty and grows through the allocator stub.
-        let slots = unsafe { DeletionSlots::borrow(&mut out, &mut nout, &mut cap, None) };
         let written = slots.encode(1, 0, 1001, 0, &rows);
         MEMORY_IS_FULL.set(false);
         assert!(written.is_err());
-        assert!(out.is_null());
-        assert_eq!((nout, cap), (0, 0));
+        assert!(slots.slots().is_empty());
+        assert_eq!(slots.capacity(), 0);
     }
 }
 
 #[test]
 fn failed_growth_keeps_previously_encoded_deletions() {
-    let (mut out, mut nout, mut cap) = (ptr::null_mut(), 0, 0);
-    let rows = [3, 7, 15];
-    // SAFETY: only this test owns the initially empty buffer and its allocator stub.
-    unsafe {
-        let append = |out: &mut *mut CSiftTomb, nout: &mut u32, cap: &mut u32| {
-            DeletionSlots::borrow(out, nout, cap, None).encode(42, 7, 1001, 3, &rows)
-        };
-        let added = append(&mut out, &mut nout, &mut cap).unwrap();
-        while cap - nout >= added {
-            append(&mut out, &mut nout, &mut cap).unwrap();
-        }
-        let before = (out, nout, cap);
-        MEMORY_IS_FULL.set(true);
-        let result = append(&mut out, &mut nout, &mut cap);
-        MEMORY_IS_FULL.set(false);
-        assert!(result.is_err());
-        assert_eq!((out, nout, cap), before);
-        assert_eq!(sift_dv_slots_of(out, nout), added);
-        append(&mut out, &mut nout, &mut cap).unwrap();
-        assert_eq!(nout, before.1 + added);
-        assert_eq!(sift_dv_slots_of(out, nout), added);
-        sift_host_free(out.cast());
+    let mut slots = DeletionSlots::new(None);
+    let append = |slots: &mut DeletionSlots<'_>| slots.encode(42, 7, 1001, 3, &[3, 7, 15]);
+    let added = append(&mut slots).unwrap();
+    while slots.capacity() - slots.slots().len() >= added as usize {
+        append(&mut slots).unwrap();
     }
+    let before = (slots.slots().as_ptr(), slots.slots().len(), slots.capacity());
+    MEMORY_IS_FULL.set(true);
+    let result = append(&mut slots);
+    MEMORY_IS_FULL.set(false);
+    assert!(result.is_err());
+    assert_eq!((slots.slots().as_ptr(), slots.slots().len(), slots.capacity()), before);
+    // SAFETY: both reads use the initialized prefix owned by slots.
+    assert_eq!(unsafe { sift_dv_slots_of(slots.slots().as_ptr(), before.1 as u32) }, added);
+    append(&mut slots).unwrap();
+    assert_eq!(slots.slots().len(), before.1 + added as usize);
+    let records = slots.slots();
+    // SAFETY: the record slice covers the complete buffer after growth.
+    assert_eq!(unsafe { sift_dv_slots_of(records.as_ptr(), records.len() as u32) }, added);
 }
 
 #[test]
@@ -143,28 +137,20 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     let expected_slots = sift_dv_count(&rows);
     assert!(expected_slots >= 3);
 
-    let mut out: *mut CSiftTomb = ptr::null_mut();
-    let mut nout = 0u32;
-    let mut cap = 0u32;
-    // SAFETY: the host allocator stub grows an initially empty output.
-    let slots = unsafe { DeletionSlots::borrow(&mut out, &mut nout, &mut cap, None) };
+    let mut slots = DeletionSlots::new(None);
     let added = slots.encode(42, 7, 1001, 3, &rows).unwrap();
     assert_eq!(added, expected_slots);
+    let records = slots.slots();
+    let nout = records.len() as u32;
     assert_eq!(nout, expected_slots);
-    assert!(!out.is_null());
-
-    // SAFETY: `out` has `nout` valid `CSiftTomb` slots.
-    let sl = unsafe { sift_dv_slots_of(out, nout) };
-    assert_eq!(sl, nout);
-    // SAFETY: `out` has at least 2 slots.
-
-    // SAFETY: `out` holds `nout` live `CSiftTomb` slots.
-    sift_dv_rekey_slots(unsafe { sift_pg_base::guard::opt_slice_mut(out, nout as usize) }, 99, 11);
+    // SAFETY: records contains nout initialized slots.
+    assert_eq!(unsafe { sift_dv_slots_of(records.as_ptr(), nout) }, nout);
+    sift_dv_rekey_slots(records, 99, 11);
 
     let mut rec =
         CSiftDvRec { generation: 0, xid: 0, cid: 0, desc: CSiftDvDesc::default(), bitmap: false, data: [0u8; _] };
     // SAFETY: `out` has `nout` valid slots and `rec` is writable.
-    unsafe { sift_dv_decode(out, nout, &mut rec) };
+    unsafe { sift_dv_decode(records.as_ptr(), nout, &mut rec) };
     assert_eq!(rec.generation, 99);
     assert_eq!(rec.desc.part, 11);
     assert_eq!(rec.xid, 1001);
@@ -189,7 +175,6 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     assert_eq!(unsafe { sift_dv_slots_of(bad.as_ptr(), 2) }, 0);
 
     // SAFETY: free host-allocated buffer.
-    unsafe { sift_host_free(out.cast::<c_void>()) };
 }
 
 #[test]

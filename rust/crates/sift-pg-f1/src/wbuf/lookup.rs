@@ -22,7 +22,7 @@ use sift_abi::bytes::{PageBytes, put_u16_at, u16_at};
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
@@ -95,11 +95,11 @@ fn leaf_victim() -> Option<NonNull<WbufLeafC>> {
     })
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_oldest")]
-pub extern "C" fn lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn lookup_cache_oldest(_ctx: Option<core::ptr::NonNull<c_void>>) -> u64 {
     leaf_victim().map_or(u64::MAX, |lf| unsafe { lf.as_ref().used })
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_evict")]
-pub extern "C" fn lookup_cache_evict(_ctx: *mut c_void) -> bool {
+pub extern "C" fn lookup_cache_evict(_ctx: Option<core::ptr::NonNull<c_void>>) -> bool {
     let Some(lf) = leaf_victim() else {
         return false;
     };
@@ -382,26 +382,15 @@ pub(crate) fn sift_rs_wbuf_flag_row(page: &mut PageBytes, off: usize) {
     let flags = u16_at(page, at) | SIFT_COLR_DELETED;
     put_u16_at(page, at, flags);
 }
-pub unsafe fn sift_rs_cwbuf_bulkdelete(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    out: *mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            wbuf_flush_for_read_impl(&*index)?;
-            let hs = wbuf_hs(u16::from((*entry).format));
-            sift_pg_base::guard::write_opt(
-                out,
-                lane_bulkdelete_try(&*index, &*entry, hs, crate::bm25::bm25::DeadRows(cb, cbstate), stats)?,
-            );
-            Ok(())
-        })
-    }
+pub(crate) unsafe fn sift_rs_cwbuf_bulkdelete(
+    index: &HostRel,
+    entry: &SiftSegEntryC,
+    dead: crate::bm25::bm25::DeadRows,
+    stats: Option<&sift_abi::handles::SiftAggScanStats>,
+) -> Result<i64, SiftError> {
+    wbuf_flush_for_read_impl(index)?;
+    let hs = wbuf_hs(u16::from(entry.format));
+    unsafe { lane_bulkdelete_try(index, entry, hs, dead, stats.map_or(ptr::null_mut(), |s| s.as_ptr())) }
 }
 pub fn sift_rs_cwbuf_pages(index: &HostRel, entry: &SiftSegEntryC) -> Result<(c_int, *mut c_void), SiftError> {
     wbuf_flush_for_read_impl(index)?;
@@ -409,21 +398,10 @@ pub fn sift_rs_cwbuf_pages(index: &HostRel, entry: &SiftSegEntryC) -> Result<(c_
     let (n, out) = unsafe { lane_extents_try(index, entry)? };
     Ok((n, out.cast()))
 }
-pub unsafe fn sift_rs_cwbuf_summary(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    nrows: *mut u64,
-    npages: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (idx, eref) = (&*index, &*entry);
-        wbuf_flush_for_read_impl(idx)?;
-        let nr = wbuf_count_rows_impl(idx, eref, false)?;
-        let np = lane_npages_try(idx, eref)?;
-        sift_pg_base::guard::write_opt(nrows, nr);
-        sift_pg_base::guard::write_opt(npages, 1 + np);
-        Ok(())
-    }
+pub fn sift_rs_cwbuf_summary(index: &HostRel, entry: &SiftSegEntryC) -> Result<(u64, u64), SiftError> {
+    wbuf_flush_for_read_impl(index)?;
+    let rows = wbuf_count_rows_impl(index, entry, false)?;
+    Ok((rows, 1 + unsafe { lane_npages_try(index, entry)? }))
 }
 pub(crate) fn wbuf_verify_page_ref(
     hs: usize,

@@ -346,8 +346,7 @@ pub(super) unsafe fn prepare_promotion(
             sf: ptr::null_mut(),
         });
         host_result!(sift_rs_cwbuf_flag_sealed(&*index, &*s.cast()))?;
-        let mut bpages = 0u64;
-        sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages)?;
+        (ps.records, _) = sift_rs_cwbuf_summary(&*index, &*s.cast())?;
         let (stream, xw) = sift_rs_cwbuf_stream_open(&*index, &*s.cast(), &*schema)?;
         ps.xw = xw;
         ps.st = Box::into_raw(stream);
@@ -456,7 +455,7 @@ pub(super) unsafe fn commit_promotion(ps: Box<PromoteState>, rows: u64, success:
                     eb,
                 )
             })?;
-            return sift_rs_cwbuf_arena_drop(ps.index, s_gen);
+            return sift_rs_cwbuf_arena_drop(&*ps.index, s_gen);
         }
     }
     Ok(())

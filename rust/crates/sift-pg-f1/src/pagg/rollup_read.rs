@@ -198,7 +198,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         let Some(sv) = s else {
             return false;
         };
-        let mcxt = mcxt.as_ptr();
+        
         *rr = sift_pg_base::zero::FromZeros::new_zeroed();
         rr.list = -1;
         if blob.is_empty() {
@@ -238,7 +238,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     return false;
                 }
                 if want {
-                    nulls_ptr = host_alloc(mcxt, nt, 1, true).cast::<u8>();
+                    nulls_ptr = host_alloc(mcxt.as_ptr(), nt, 1, true).cast::<u8>();
                     if nulls_ptr.is_null() {
                         return false;
                     }
@@ -259,7 +259,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 rd.skip_u(nt_u32 - nnull);
                 continue;
             }
-            let kptr = host_alloc(mcxt, nt * size_of::<i64>(), 8, true).cast::<i64>();
+            let kptr = host_alloc(mcxt.as_ptr(), nt * size_of::<i64>(), 8, true).cast::<i64>();
             if kptr.is_null() {
                 return false;
             }
@@ -275,7 +275,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 *slot = prev;
             }
         }
-        let cnt_ptr = host_alloc(mcxt, nt * size_of::<u32>(), 4, false).cast::<u32>();
+        let cnt_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<u32>(), 4, false).cast::<u32>();
         if cnt_ptr.is_null() {
             return false;
         }
@@ -332,7 +332,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     return false;
                 }
                 if want_sums {
-                    let sf_ptr = host_alloc(mcxt, nt * size_of::<f64>(), 8, false).cast::<f64>();
+                    let sf_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<f64>(), 8, false).cast::<f64>();
                     if sf_ptr.is_null() {
                         return false;
                     }
@@ -343,7 +343,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             } else if !want_sums {
                 rd.skip_u(nt_u32);
             } else {
-                let sptr = host_alloc(mcxt, nt * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
+                let sptr = host_alloc(mcxt.as_ptr(), nt * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
                 if sptr.is_null() {
                     return false;
                 }
@@ -437,7 +437,7 @@ pub unsafe fn sift_cpagg_rollup_decode(
     unsafe { sift_cpagg_rollup_decode_need(s, blob, mcxt, None, r) }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: *mut HostMemCtx, o: &mut SiftCHistDimC) -> bool {
+pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: &HostMemCtx, o: &mut SiftCHistDimC) -> bool {
     // SAFETY: `rr`'s column arrays hold `rr.ntuples` elements and `mcxt` is a live memory context.
     unsafe {
         let Some(j) = (0..(rr.ndims as usize)).find(|&i| i32::from(rr.dim[i]) == leaf) else {
@@ -462,16 +462,16 @@ pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: *mut HostM
             }
             a.cmp(&b)
         });
-        o.key = host_alloc(mcxt, nt * size_of::<i64>(), 8, true).cast::<i64>();
-        o.count = host_alloc(mcxt, nt * size_of::<u32>(), 4, true).cast::<u32>();
+        o.key = host_alloc(mcxt.as_ptr(), nt * size_of::<i64>(), 8, true).cast::<i64>();
+        o.count = host_alloc(mcxt.as_ptr(), nt * size_of::<u32>(), 4, true).cast::<u32>();
         let nm = rr.nmeas as usize;
         for m in 0..nm {
             o.meas[m] = rr.meas[m];
-            o.nn[m] = host_alloc(mcxt, nt * size_of::<u32>(), 4, true).cast::<u32>();
+            o.nn[m] = host_alloc(mcxt.as_ptr(), nt * size_of::<u32>(), 4, true).cast::<u32>();
             if !rr.sum[m].is_null() {
-                o.sum[m] = host_alloc(mcxt, nt * size_of::<SiftW128C>(), 8, true).cast::<SiftW128C>();
+                o.sum[m] = host_alloc(mcxt.as_ptr(), nt * size_of::<SiftW128C>(), 8, true).cast::<SiftW128C>();
             } else {
-                o.sumf[m] = host_alloc(mcxt, nt * size_of::<f64>(), 8, true).cast::<f64>();
+                o.sumf[m] = host_alloc(mcxt.as_ptr(), nt * size_of::<f64>(), 8, true).cast::<f64>();
             }
         }
         let (okey, ocnt) = (crate::guard::opt_slice_mut(o.key, nt), crate::guard::opt_slice_mut(o.count, nt));
@@ -621,7 +621,7 @@ fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) ->
 }
 unsafe fn read_minmax_pair<T: Copy, F>(
     rd: &mut Rd<'_>,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     nns: &[u32],
     mut read_one: F,
 ) -> Option<(*mut T, *mut T)>
@@ -631,8 +631,8 @@ where
     let nt = nns.len();
     // SAFETY: `mcxt` is a live memory context; `mn_ptr` and `mx_ptr` hold `nt` elements.
     unsafe {
-        let mn_ptr = host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
-        let mx_ptr = host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
+        let mn_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
+        let mx_ptr = host_alloc(mcxt.as_ptr(), nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
         if mn_ptr.is_null() || mx_ptr.is_null() {
             return None;
         }

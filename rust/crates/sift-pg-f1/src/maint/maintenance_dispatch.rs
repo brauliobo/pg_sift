@@ -354,8 +354,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                                 let _ = sift_rs_maint_wbuf_share_due_idx(&*idx.cast::<sift_abi::HostRel>(), &mut sd);
                             }
                             if rd || sd {
-                                let mut sg = 0u64;
-                                let _ = sift_rs_cwbuf_seal(idx.cast(), true, &mut sg);
+                                let _ = sift_rs_cwbuf_seal(&*idx.cast(), true);
                             }
                         } else {
                             let mut fd = false;

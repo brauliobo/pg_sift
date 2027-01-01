@@ -76,18 +76,12 @@ fn init_data_page_rs(p: &mut PageBytes, vb: u32, fl: u16) {
     unsafe { sift_lane_init_page(p.as_mut_ptr(), TBL_PAGE_INIT as usize) };
     init_data_page(p, vb, fl);
 }
-unsafe extern "C" fn link_wb_cb(c: *mut c_void, n: *mut c_void, h: *mut c_void, arg: *mut c_void) {
-    // SAFETY: `lane_grow` passes pinned current, new, and header pages plus our `WbLink`.
-    unsafe {
-        let l = &mut *arg.cast::<WbLink>();
-        let next = u32_at(&*c.cast::<PageBytes>(), SIFT_PAGE_DATA_OFFSET);
-        l.vblock = l.header.push(&mut *h.cast(), next);
-        init_data_page_rs(&mut *n.cast(), l.vblock, l.flags);
-    }
+unsafe extern "C" fn link_wb_cb(c: &PageBytes, n: &mut PageBytes, h: &mut PageBytes, l: &mut WbLink) {
+    l.vblock = l.header.push(h, u32_at(c, SIFT_PAGE_DATA_OFFSET));
+    init_data_page_rs(n, l.vblock, l.flags);
 }
-unsafe extern "C" fn link_tail_cb(_c: *mut c_void, n: *mut c_void, _h: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: `lane_grow` passes a pinned writable new page.
-    init_data_page_rs(unsafe { &mut *n.cast() }, 0, SIFT_TBL_PAGE_OVFDATA | SIFT_TBL_PAGE_TAIL);
+unsafe extern "C" fn link_tail_cb(_c: Option<&PageBytes>, n: &mut PageBytes, _h: Option<&PageBytes>, _arg: Option<&WbLink>) {
+    init_data_page_rs(n, 0, SIFT_TBL_PAGE_OVFDATA | SIFT_TBL_PAGE_TAIL);
 }
 #[inline]
 pub(crate) fn dir_pressure_rs(st: &F1TblRel) -> bool {

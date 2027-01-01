@@ -21,7 +21,7 @@ use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::f1_opt_int_rs;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::xid::xid_precedes;
 use sift_abi::{HostMemCtx, HostRel};
@@ -37,10 +37,10 @@ struct CMergePolicy {
     small: u64,
     fanin: c_int,
     _pad0: u32,
-    dead: unsafe extern "C" fn(*mut c_void, *const CSiftSegEntry) -> bool,
+    dead: unsafe extern "C" fn(Option<&HostRel>, Option<&CSiftSegEntry>) -> bool,
     _rest: [u8; 32],
 }
-unsafe extern "C" fn no_dead_cb(_rel: *mut c_void, _e: *const CSiftSegEntry) -> bool {
+unsafe extern "C" fn no_dead_cb(_rel: Option<&HostRel>, _e: Option<&CSiftSegEntry>) -> bool {
     false
 }
 pub(crate) fn drop_dead_groups_rs(rel: &HostRel, st: &F1TblRel) -> Result<c_int, SiftError> {

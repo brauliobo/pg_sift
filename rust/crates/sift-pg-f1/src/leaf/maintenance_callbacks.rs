@@ -209,8 +209,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
             if pg::test_mutant() {
                 return SiftStatus::Ok;
             }
-            let mut out = 0i64;
-            crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete(index, e.cast(), cb, st, res.cast(), &mut out, eb)
+            crate::guard::run_ffi(eb, || crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete(&*index, &*e.cast(), crate::bm25::bm25::DeadRows(cb, st), res.cast::<sift_abi::handles::SiftAggScanStats>().as_ref()).map(|_| ()))
         });
     }
 }

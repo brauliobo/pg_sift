@@ -109,7 +109,7 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
         let v = &*arg.cast::<VisArg>();
         tbl_pg_void(v.rel, || {
             let (table, versions) = (
-                F1Table::with_state(&*v.rel, F1TblRel::from_host(v.ss.st.cast())),
+                F1Table::with_state(&*v.rel, F1TblRel::from_host(&*v.ss.st.cast())),
                 &*v.ss.vers.cast::<SegmentVersions<'_>>(),
             );
             let pl = sb_is_plain(table, versions, v.ss.snapshot.as_ref(), sb)?;
@@ -235,7 +235,7 @@ pub(crate) fn row_tuple_rs(
     }?;
     mcxt_reset(Some(g.rowcxt))?;
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
-    unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(tup) }
+    unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(core::ptr::NonNull::new(tup.cast())) }
 }
 fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(crate::seg::segment::Segment<'_>, u32)> {
     // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.

@@ -70,7 +70,7 @@ pub(crate) fn wbuf_arena_put_impl(
     }
 }
 pub unsafe fn sift_rs_wbuf_arena_full(
-    index: *mut HostRel,
+    index: &HostRel,
     seg_gen: u64,
     limit: usize,
     out: &mut bool,
@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
         *out = false;
         return Ok(());
     };
-    let (loc, indexoid) = rel_loc_and_oid(unsafe { &*index });
+    let (loc, indexoid) = rel_loc_and_oid(index);
     let mut guard = a.lock();
     *out = slot_find(&mut guard, indexoid, loc, seg_gen, false).is_some_and(|si| slot_full(&guard.slot[si], limit));
     Ok(())
@@ -89,14 +89,14 @@ pub unsafe fn sift_rs_cwbuf_arena_asked_back(index: &HostRel, out: &mut bool) ->
         *out = false;
         return Ok(());
     };
-    let (loc, _) = rel_loc_and_oid(unsafe { &*index.as_ptr() });
+    let (loc, _) = rel_loc_and_oid(index);
     let guard = a.lock();
     *out = guard.slot.iter().any(|s| s.used && s.seal_wanted && s.db == loc.db_oid && s.rel == loc.rel_number);
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_arena_drop(index: *mut HostRel, seg_gen: u64) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cwbuf_arena_drop(index: &HostRel, seg_gen: u64) -> Result<(), SiftError> {
     if let Some(a) = arena_get()? {
-        let (loc, indexoid) = rel_loc_and_oid(unsafe { &*index });
+        let (loc, indexoid) = rel_loc_and_oid(index);
         {
             let mut guard = a.lock();
             if let Some(si) = slot_find(&mut guard, indexoid, loc, seg_gen, false) {

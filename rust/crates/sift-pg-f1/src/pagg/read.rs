@@ -70,7 +70,7 @@ fn decode_dim_into(
     s: F1SchemaView<'_>,
     body: &[u8],
     leaf: i32,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     need: Option<&SiftCRollupNeedC>,
     hr: &mut SiftCHistDimC,
 ) -> bool {
@@ -105,8 +105,8 @@ fn decode_dim_into(
             }
             *slot = ml as i16;
         }
-        let key_ptr = host_alloc(mcxt, ng * size_of::<i64>(), 8, true).cast::<i64>();
-        let cnt_ptr = host_alloc(mcxt, ng * size_of::<u32>(), 4, false).cast::<u32>();
+        let key_ptr = host_alloc(mcxt.as_ptr(), ng * size_of::<i64>(), 8, true).cast::<i64>();
+        let cnt_ptr = host_alloc(mcxt.as_ptr(), ng * size_of::<u32>(), 4, false).cast::<u32>();
         if key_ptr.is_null() || cnt_ptr.is_null() {
             return false;
         }
@@ -171,7 +171,7 @@ fn decode_dim_into(
                 if r.rem() < ng * 8 {
                     return false;
                 }
-                let sf_ptr = host_alloc(mcxt, ng * size_of::<f64>(), 8, false).cast::<f64>();
+                let sf_ptr = host_alloc(mcxt.as_ptr(), ng * size_of::<f64>(), 8, false).cast::<f64>();
                 if sf_ptr.is_null() {
                     return false;
                 }
@@ -181,7 +181,7 @@ fn decode_dim_into(
                 r.pos += ng * 8;
                 continue;
             }
-            let sum_ptr = host_alloc(mcxt, ng * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
+            let sum_ptr = host_alloc(mcxt.as_ptr(), ng * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
             if sum_ptr.is_null() {
                 return false;
             }
@@ -197,8 +197,8 @@ fn decode_dim_into(
                 r.skip_u(2 * nnz);
                 continue;
             }
-            let mn_ptr = host_alloc(mcxt, ng * size_of::<i64>(), 8, true).cast::<i64>();
-            let mx_ptr = host_alloc(mcxt, ng * size_of::<i64>(), 8, true).cast::<i64>();
+            let mn_ptr = host_alloc(mcxt.as_ptr(), ng * size_of::<i64>(), 8, true).cast::<i64>();
+            let mx_ptr = host_alloc(mcxt.as_ptr(), ng * size_of::<i64>(), 8, true).cast::<i64>();
             if mn_ptr.is_null() || mx_ptr.is_null() {
                 return false;
             }
@@ -345,7 +345,7 @@ pub unsafe fn sift_cpagg_decode(
         return false;
     };
     for (d, (leaf, blen)) in entries.iter().enumerate() {
-        if !decode_dim_into(sr, &p[..*blen], *leaf, mcxt.as_ptr(), None, &mut hr.dim[d]) {
+        if !decode_dim_into(sr, &p[..*blen], *leaf, mcxt, None, &mut hr.dim[d]) {
             return false;
         }
         p = &p[*blen..];
@@ -357,7 +357,7 @@ pub unsafe fn sift_cpagg_decode(
 pub(crate) unsafe fn decode_dim(
     s: &crate::table::col::api::SiftColSchema,
     blob: &[u8],
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     leaf: c_int,
     need: Option<&SiftCRollupNeedC>,
     out: &mut SiftCHistDimC,

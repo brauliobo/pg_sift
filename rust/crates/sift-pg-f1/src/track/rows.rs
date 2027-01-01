@@ -124,7 +124,7 @@ fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         )
     }
 }
-pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut HostCallInfo) -> u64 {
+pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: &HostCallInfo) -> u64 {
     unsafe {
         let ev = TrackTriggerEventC::unpack(fcinfo);
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {

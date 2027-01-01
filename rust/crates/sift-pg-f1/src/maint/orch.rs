@@ -204,8 +204,7 @@ pub(super) unsafe fn wbuf_read_due(
         if paid < MAINT_HALF * 18600.0 * least {
             continue;
         }
-        let (mut rows, mut pages) = (0u64, 0u64);
-        unsafe { sift_rs_cwbuf_summary(index, ptr::from_ref(e).cast(), &mut rows, &mut pages) }?;
+        let (rows, _) = unsafe { sift_rs_cwbuf_summary(&*index, &*ptr::from_ref(e).cast())? };
         if rows as f64 >= least && paid >= MAINT_HALF * 18600.0 * rows as f64 {
             return Ok(true);
         }

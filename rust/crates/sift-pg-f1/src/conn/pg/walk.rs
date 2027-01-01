@@ -152,8 +152,7 @@ pub(crate) fn sift_r3_conn_wbuf_rows(index: &HostRel, e: &SiftSegEntry) -> Resul
     if e.kind != crate::wbuf::SIFT_SEG_WBUF_OPEN && e.kind != crate::wbuf::SIFT_SEG_WBUF_SEALED {
         return Ok(None);
     }
-    let (mut rows, mut pages) = (0u64, 0u64);
-    unsafe { sift_rs_cwbuf_summary(index.as_ptr(), ptr::from_ref(e).cast(), &mut rows, &mut pages)? };
+    let (rows, _) = unsafe { sift_rs_cwbuf_summary(index, &*ptr::from_ref(e).cast())? };
     Ok(Some(rows))
 }
 /// The rows inserted since `st`, or none when the stamp does not say.

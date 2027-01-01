@@ -46,25 +46,31 @@ pub fn sift_dv_count(rows: &[u32]) -> u32 {
 }
 #[derive(Debug)]
 pub struct DeletionSlots<'a> {
-    out: &'a mut *mut CSiftTomb,
-    nout: &'a mut u32,
-    cap: &'a mut u32,
+    data: Option<ptr::NonNull<CSiftTomb>>,
+    len: u32,
+    cap: u32,
     cxt: Option<&'a HostMemCtx>,
 }
-impl<'a> DeletionSlots<'a> {
-    /// # Safety
-    /// The output is empty or exclusively owns a host allocation of `cap` slots,
-    /// with its first `nout` slots initialized. Its context must remain live.
-    pub unsafe fn borrow(
-        out: &'a mut *mut CSiftTomb,
-        nout: &'a mut u32,
-        cap: &'a mut u32,
-        cxt: Option<&'a HostMemCtx>,
-    ) -> Self {
-        Self { out, nout, cap, cxt }
+impl Drop for DeletionSlots<'_> {
+    fn drop(&mut self) {
+        if let Some(data) = self.data {
+            // SAFETY: the buffer belongs to this value and its context is still live.
+            unsafe { sift_host_free(data.as_ptr()) };
+        }
     }
-    pub fn encode(self, generation: u64, part: u32, xid: u32, cid: u32, rows: &[u32]) -> Result<u32, SiftError> {
-        let Self { out, nout, cap, cxt } = self;
+}
+impl<'a> DeletionSlots<'a> {
+    pub fn new(cxt: Option<&'a HostMemCtx>) -> Self {
+        Self { data: None, len: 0, cap: 0, cxt }
+    }
+    pub fn capacity(&self) -> usize {
+        self.cap as usize
+    }
+    pub fn slots(&mut self) -> &mut [CSiftTomb] {
+        // SAFETY: encode publishes only initialized slots and the buffer has one owner.
+        unsafe { crate::guard::opt_slice_mut(self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr), self.len as usize) }
+    }
+    pub fn encode(&mut self, generation: u64, part: u32, xid: u32, cid: u32, rows: &[u32]) -> Result<u32, SiftError> {
         if rows.is_empty() {
             return Ok(0);
         }
@@ -73,16 +79,16 @@ impl<'a> DeletionSlots<'a> {
         if added == 0 {
             return Ok(0);
         }
-        let (cur_n, cur_cap) = ((*nout) as usize, (*cap) as usize);
+        let (cur_n, cur_cap) = (self.len as usize, self.capacity());
         let need = cur_n
             .checked_add(added)
             .filter(|n| u32::try_from(*n).is_ok())
             .ok_or_else(|| SiftError::oom("sift: too many deletion records", ""))?;
-        let mut buf = *out;
+        let mut buf = self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
         if need > cur_cap {
             let new_cap = cur_cap.saturating_mul(2).max(64).max(need).min(u32::MAX as usize);
             let new_bytes = new_cap * size_of::<CSiftTomb>();
-            let new_ptr = host_alloc_in(cxt, new_bytes, false).cast::<CSiftTomb>();
+            let new_ptr = host_alloc_in(self.cxt, new_bytes, false).cast::<CSiftTomb>();
             if new_ptr.is_null() {
                 return Err(SiftError::oom("sift: no memory for deletion records", ""));
             }
@@ -94,14 +100,14 @@ impl<'a> DeletionSlots<'a> {
                 }
             }
             buf = new_ptr;
-            *out = buf;
-            *cap = new_cap as u32;
+            self.data = ptr::NonNull::new(buf);
+            self.cap = new_cap as u32;
         }
         for (i, tomb) in encoded.into_iter().enumerate() {
             // SAFETY: the reserved tail has one slot per encoded record.
             unsafe { ptr::write(buf.add(cur_n + i), from_rs_tomb(tomb)) };
         }
-        *nout = need as u32;
+        self.len = need as u32;
         Ok(added as u32)
     }
 }

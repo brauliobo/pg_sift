@@ -24,7 +24,6 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::ReturnSetInfo;
@@ -61,8 +60,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
                 out.rows += e.ndocs as i64;
                 out.dead_rows += (e.ndocs.saturating_sub(live)) as i64;
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-                let (mut nr, mut np) = (0u64, 0u64);
-                sift_rs_cwbuf_summary(index.as_ptr(), ptr::from_ref(e).cast(), &mut nr, &mut np)?;
+                let (nr, _) = sift_rs_cwbuf_summary(&*index, &*ptr::from_ref(e).cast())?;
                 out.buffered_rows += nr as i64;
             }
         }
@@ -238,8 +236,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
         let mut buf = 0u64;
         for e in segs {
             if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-                let (mut nr, mut np) = (0u64, 0u64);
-                sift_rs_cwbuf_summary(index, ptr::from_ref(e).cast(), &mut nr, &mut np)?;
+                let (nr, _) = sift_rs_cwbuf_summary(&*index, &*ptr::from_ref(e).cast())?;
                 buf += nr;
             }
         }
@@ -291,8 +288,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 v[10] = usize::from(e.format);
                 nl[10] = e.format < SIFT_COL_FORMAT_M1;
             } else {
-                let (mut nr, mut np) = (0u64, 0u64);
-                sift_rs_cwbuf_summary(index.as_ptr(), ptr::from_ref(e).cast(), &mut nr, &mut np)?;
+                let (nr, np) = sift_rs_cwbuf_summary(&*index, &*ptr::from_ref(e).cast())?;
                 v[2] = nr as usize;
                 v[3] = (np * (BLCKSZ as u64)) as usize;
                 for k in [4, 5, 6, 7, 8, 9, 11] {

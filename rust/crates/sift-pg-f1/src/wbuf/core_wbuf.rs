@@ -223,11 +223,8 @@ pub(crate) fn wbuf_flag_ref_impl(index: &HostRel, h: &mut SiftCWbufHintC) -> Res
     h.ref_gen = h.seg_gen;
     Ok(())
 }
-pub(crate) fn wbuf_key_leaf_ref(index: &HostRel) -> c_int {
+pub fn wbuf_key_leaf_ref(index: &HostRel) -> c_int {
     unsafe { wbuf_key_leaf_pg(index) }
-}
-pub unsafe fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
-    unsafe { wbuf_key_leaf_pg(&*index) }
 }
 pub(crate) fn wbuf_new_format(index: &HostRel) -> u16 {
     if wbuf_key_leaf_ref(index) >= 0 { SIFT_COL_FORMAT_WBUFKEY as u16 } else { SIFT_COL_FORMAT_KINDS }

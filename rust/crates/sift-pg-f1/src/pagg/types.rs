@@ -177,10 +177,10 @@ impl<'a> Rd<'a> {
     }
     pub(crate) unsafe fn read_nn_array(
         &mut self,
-        mcxt: *mut sift_abi::HostMemCtx,
+        mcxt: &sift_abi::HostMemCtx,
         n: usize,
     ) -> Option<(*mut u32, u32)> {
-        let ptr = unsafe { crate::table::host_helpers::host_alloc(mcxt, n * core::mem::size_of::<u32>(), 4, false) }
+        let ptr = unsafe { crate::table::host_helpers::host_alloc(mcxt.as_ptr(), n * core::mem::size_of::<u32>(), 4, false) }
             .cast::<u32>();
         if ptr.is_null() {
             return None;

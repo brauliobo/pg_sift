@@ -88,9 +88,9 @@ impl TrackTriggerEventC {
     ///
     /// # Safety
     /// `fcinfo` must be a live PostgreSQL `FunctionCallInfo` for the trigger call.
-    pub(super) unsafe fn unpack(fcinfo: *mut HostCallInfo) -> Self {
+    pub(super) unsafe fn unpack(fcinfo: &HostCallInfo) -> Self {
         let mut ev = Self::default();
-        unsafe { sift_col_f1_unpack_trigger(fcinfo.cast(), &raw mut ev) };
+        unsafe { sift_col_f1_unpack_trigger(fcinfo.as_ptr().cast(), &raw mut ev) };
         ev
     }
     pub(super) fn tg_relation(&self) -> Option<&HostRel> {

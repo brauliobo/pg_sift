@@ -196,7 +196,6 @@ impl<'a> Fold<'a> {
     }
     fn clear_segment(&mut self, e: &SiftSegEntry, dead: &mut DeadKeys, scx: &HostMemCtx) -> Result<(), SiftError> {
         let scx = scx.as_ptr();
-        let mut removed = 0i64;
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx, o, eb))?;
@@ -206,9 +205,9 @@ impl<'a> Fold<'a> {
                 let _ = host_mcxt_reset(scx);
             } else if !pg::test_mutant() {
                 let is_dead = crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb;
-                let (entry, stats) = (ptr::from_ref(e).cast(), self.stats.as_mut_ptr().cast());
+                let (entry, stats) = (ptr::from_ref(e).cast(), self.stats.as_mut_ptr().cast::<sift_abi::handles::SiftAggScanStats>());
                 let arg = ptr::from_mut(dead).cast();
-                host_result!(sift_rs_cwbuf_bulkdelete(self.index, entry, is_dead, arg, stats, &mut removed))?;
+                sift_rs_cwbuf_bulkdelete(&*self.index, &*entry, crate::bm25::bm25::DeadRows(is_dead, arg), stats.as_ref())?;
             }
         }
         Ok(())

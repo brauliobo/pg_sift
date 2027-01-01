@@ -197,7 +197,7 @@ pub(crate) unsafe fn seal_limit_try(index: &HostRel, limit_pages: u32) -> Result
         for e in sift_pg_base::guard::opt_slice(dir.segs, dir.nsegs.max(0) as usize) {
             if e.kind == SIFT_SEG_WBUF_OPEN {
                 let mut full = false;
-                res = sift_rs_wbuf_arena_full(index.as_ptr(), e.seg_gen, (limit as usize) * BLCKSZ, &mut full);
+                res = sift_rs_wbuf_arena_full(index, e.seg_gen, (limit as usize) * BLCKSZ, &mut full);
                 if res.is_err() {
                     break;
                 }

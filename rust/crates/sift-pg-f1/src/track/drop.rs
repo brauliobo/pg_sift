@@ -139,8 +139,8 @@ fn gone_xact_impl(event: c_int) -> Result<(), SiftError> {
     remove_orphans_impl(funcoid)?;
     drop_cci()
 }
-pub unsafe extern "C" fn sift_rs_col_track_gone_xact(event: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || gone_xact_impl(event)) }
+pub unsafe extern "C" fn sift_rs_col_track_gone_xact(event: c_int, eb: Option<&mut SiftErrBuf>) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(eb.map_or(core::ptr::null_mut(), core::ptr::from_mut), || gone_xact_impl(event)) }
 }
 pub fn sift_rs_col_track_init() -> Result<(), SiftError> {
     let (in_xact, stmt_ts) = drop_init_callbacks()?;
@@ -218,10 +218,11 @@ pub fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_col_track_convert(out_n: *mut c_int, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_col_track_convert(out_n: Option<&mut core::mem::MaybeUninit<c_int>>, eb: Option<&mut SiftErrBuf>) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(eb, || {
-            sift_pg_base::guard::write_opt(out_n, drop_convert_impl()?);
+        crate::guard::run_ffi(eb.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
+            let count = drop_convert_impl()?;
+            if let Some(out) = out_n { out.write(count); }
             Ok(())
         })
     }

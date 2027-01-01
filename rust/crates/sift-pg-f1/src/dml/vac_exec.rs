@@ -27,7 +27,7 @@ use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::tbl_pg_void;
 use crate::table::f2::leaf::{sift_tbl_is_table, tbl_q};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::PageBytes;
@@ -283,12 +283,12 @@ fn relation_vacuum_rs(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_relation_vacuum(
-    rel: *mut HostRel,
-    params: *mut c_void,
-    bstrategy: *mut sift_pg_base::sys::pg::BufferAccessStrategyData,
+    rel: &HostRel,
+    params: &mut sift_pg_sys::pg::VacuumParams,
+    bstrategy: Option<&mut sift_pg_base::sys::pg::BufferAccessStrategyData>,
 ) {
     // SAFETY: PostgreSQL passes an open relation and valid vacuum parameters.
-    unsafe { tbl_pg_void(rel, || relation_vacuum_rs(&*rel, &mut *params.cast(), bstrategy.as_mut())) };
+    unsafe { tbl_pg_void(rel.as_ptr(), || relation_vacuum_rs(rel, params, bstrategy)) };
 }
 pub(crate) fn maintain_rs(
     rel: &HostRel,
@@ -339,9 +339,9 @@ pub(crate) fn maintain_rs(
     r.blocks_after = crate::table::f2::pg::blocks(rel_ptr)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_maintain(rel: *mut HostRel, background: bool, clear: bool, r: *mut CSiftTblMaintain) {
+pub unsafe extern "C" fn sift_tbl_maintain(rel: &HostRel, background: bool, clear: bool, r: &mut CSiftTblMaintain) {
     // SAFETY: caller passes an open relation and valid `CSiftTblMaintain`.
-    unsafe { tbl_pg_void(rel, || maintain_rs(&*rel, background, clear, &mut *r)) };
+    unsafe { tbl_pg_void(rel.as_ptr(), || maintain_rs(rel, background, clear, r)) };
 }
 fn removable_tombs_rs(rel: &HostRel, st: &F1TblRel, all: bool) -> Result<u64, SiftError> {
     let horizon = crate::table::f2::pg::oldest_xid(rel.as_ptr())?;

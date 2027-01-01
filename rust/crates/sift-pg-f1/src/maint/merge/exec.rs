@@ -46,7 +46,6 @@ use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;

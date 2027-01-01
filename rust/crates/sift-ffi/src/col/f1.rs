@@ -436,13 +436,13 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_cwbuf_key_reads_reset: crate::f1::wbuf::batches::sift_cwbuf_key_reads_reset,
     #[cfg(feature = "host-pg")]
-    sift_cwbuf_last_set: crate::f1::wbuf::batches::sift_cwbuf_last_set,
+    sift_cwbuf_last_set: |out| unsafe { sift_pg_base::guard::write_opt(out, crate::f1::wbuf::batches::sift_cwbuf_last_set()) },
     #[cfg(feature = "host-pg")]
-    sift_cwbuf_key_leaf: crate::f1::wbuf::core_wbuf::sift_cwbuf_key_leaf,
+    sift_cwbuf_key_leaf: |index| unsafe { crate::f1::wbuf::core_wbuf::wbuf_key_leaf_ref(&*index) },
     #[cfg(feature = "host-pg")]
-    sift_rs_cwbuf_summary: crate::f1::wbuf::lookup::sift_rs_cwbuf_summary,
+    sift_rs_cwbuf_summary: |index, entry, rows, pages| unsafe { let (nr, np) = crate::f1::wbuf::lookup::sift_rs_cwbuf_summary(&*index, &*entry)?; sift_pg_base::guard::write_opt(rows, nr); sift_pg_base::guard::write_opt(pages, np); Ok(()) },
     #[cfg(feature = "host-pg")]
-    sift_rs_cwbuf_seal: crate::f1::wbuf::pending::sift_rs_cwbuf_seal,
+    sift_rs_cwbuf_seal: |index, force, out| unsafe { sift_pg_base::guard::write_opt(out, crate::f1::wbuf::pending::sift_rs_cwbuf_seal(&*index, force)?); Ok(()) },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_wbuf_append: wbuf_test!(
         sift_rs_test_wbuf_append,
@@ -454,7 +454,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
         SiftRsTestWbufBatchesArgs { rsinfo, index, sc, mcxt, segs, nsegs, snap_ver, seed, shared, dirver, cbs }
     ),
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_delete: crate::f1::wbuf::test_sql::sift_rs_test_wbuf_delete,
+    sift_rs_test_wbuf_delete: |index, segs, n, modulus, stats, removed, err| unsafe { sift_pg_base::guard::run_ffi(err, || { *removed = crate::f1::wbuf::test_sql::sift_rs_test_wbuf_delete(&*index, sift_pg_base::guard::opt_slice(segs, n.max(0) as usize), modulus, stats.cast::<sift_abi::handles::SiftAggScanStats>().as_ref())?; Ok(()) }) },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_wbuf_inspect: wbuf_test!(
         sift_rs_test_wbuf_inspect,
@@ -487,5 +487,5 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_wbuf_set_small: crate::f1::wbuf::test_sql::sift_rs_test_wbuf_set_small,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_wbuf_special: crate::f1::wbuf::test_sql::sift_rs_test_wbuf_special,
+    sift_rs_test_wbuf_special: |index, sc, long, seed, id, fail, cbs| unsafe { crate::f1::wbuf::test_sql::sift_rs_test_wbuf_special(&*index, &*sc, long, seed, id, fail, &*cbs) },
 };

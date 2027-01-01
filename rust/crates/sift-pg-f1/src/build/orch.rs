@@ -363,8 +363,7 @@ pub(super) unsafe fn check_old_segments(
                 inputs.push(*e);
                 rows += e.ndocs;
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-                let (mut r, mut p) = (0u64, 0u64);
-                sift_rs_cwbuf_summary(view.cast(), ptr::from_ref(e).cast(), &mut r, &mut p)?;
+                let (r, _) = sift_rs_cwbuf_summary(&*view.cast(), &*ptr::from_ref(e).cast())?;
                 if r > 0 {
                     buffers.push(*e);
                     rows += r;

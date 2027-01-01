@@ -39,7 +39,7 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
     nrows: *mut u64,
     npages: *mut u64,
 ) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_cwbuf_summary(index, entry, nrows, npages)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || { let (rows, pages) = sift_rs_cwbuf_summary(&*index, &*entry)?; sift_pg_base::guard::write_opt(nrows, rows); sift_pg_base::guard::write_opt(npages, pages); Ok(()) }) };
 }
 pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
     unsafe {
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
     }
 }
 pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o)) }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| { *o = sift_rs_cwbuf_seal(&*index, force)?; Ok(()) }) }
 }
 pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
     unsafe {
