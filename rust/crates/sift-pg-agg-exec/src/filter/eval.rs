@@ -415,8 +415,7 @@ fn evaluate<'a, E>(
                     if let Some(nd) = &needle {
                         return nd.shape_holds(p.like, bytes);
                     }
-                    let eq = bytes.len() == p.s.len as usize
-                        && bytes == unsafe { p.s.as_slice() };
+                    let eq = bytes.len() == p.s.len as usize && bytes == unsafe { p.s.as_slice() };
                     eq == (p.op == FILTER_SPO_EQ)
                 };
                 for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {

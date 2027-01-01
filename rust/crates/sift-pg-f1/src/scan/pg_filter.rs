@@ -33,8 +33,6 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::externs::initStringInfo;
 use sift_pg_base::pg::externs::pgBufferUsage;
 use sift_pg_base::pg::guard;
-use sift_pg_base::zero::FromZeros;
-pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_ahead_cold: bool;

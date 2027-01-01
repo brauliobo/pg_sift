@@ -208,7 +208,8 @@ fn simd_ffi_kernel_tables_parity() {
 #[test]
 fn hll_dictionary_respects_codes_offsets_and_nulls() {
     use sift_pg_core::sys::hll::{SiftColDef, sift_hll_build_buf};
-    let def = SiftColDef { store: sift_abi::col::SIFT_COLS_STR, ..SiftColDef::default() };
+    let mut def = SiftColDef::default();
+    def.store = sift_abi::col::SIFT_COLS_STR;
     let dict = Some((&[0u32, 1, 3][..], &b"abc"[..]));
     let expected = sift_hll_build_buf(&def, &[1], &[], dict);
     assert!(expected.is_some());

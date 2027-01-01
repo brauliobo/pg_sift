@@ -321,7 +321,9 @@ pub(super) fn stats_reset() -> Result<(), SiftError> {
 pub(super) unsafe fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
     let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
     unsafe { c_try(|| sift_sql_pg_text(datum, &mut bytes, &mut size))? };
-    Ok(unsafe { sift_pg_core::sys::hll::sift_hll_hash_bytes(sift_pg_base::guard::opt_slice(bytes.cast(), size as usize)) })
+    Ok(unsafe {
+        sift_pg_core::sys::hll::sift_hll_hash_bytes(sift_pg_base::guard::opt_slice(bytes.cast(), size as usize))
+    })
 }
 pub(super) fn sketch_reference(spec: &CSiftAggSpec, index: usize) -> Result<(i32, u64), SiftError> {
     let (mut count, mut flags) = (0i64, 0u64);

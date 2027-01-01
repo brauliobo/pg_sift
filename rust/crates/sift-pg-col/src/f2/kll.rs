@@ -19,8 +19,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgSlice};
 use sift_pg_core::kll_wire::sift_kll_sec_build;
 
 use sift_pg_core::{
-    kll::SiftKll, kll::sift_kll_add, kll::sift_kll_free, kll::sift_kll_init_seeded,
-    kll::sift_kll_merge_wire,
+    kll::SiftKll, kll::sift_kll_add, kll::sift_kll_free, kll::sift_kll_init_seeded, kll::sift_kll_merge_wire,
 };
 use sift_sketches::kll::{KllSpecCol, sec_check, sec_find};
 /// Opaque to C. The column specification lives through the last update.
