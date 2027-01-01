@@ -11,7 +11,12 @@ use sift_pg_base::guard::opt_slice_mut;
 use std::alloc::{Layout, alloc, alloc_zeroed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_pg_f2_storage::manifest::col_delta::sift_col_delta_encode;
+use sift_pg_f2_storage::manifest::col_delta_coalesce::sift_col_delta_stage_coalesce;
+use sift_pg_f2_storage::manifest::fm_entry::sift_col_delta_stage_book;
 use sift_pg_table::am::col_opts::{
     CSiftKeyOrderItem, sift_col_paths_auto, sift_rs_col_key_cut_strip, sift_rs_col_paths_strip,
     sift_rs_col_sketch_validate, sift_rs_col_sql_requires_maintain, sift_rs_key_order_parse, sift_skip_index_syntax,
@@ -64,6 +69,7 @@ use sift_pg_table::lock::touched::{
     sift_touched_remove, sift_touched_reset, sift_touched_staged_count, sift_touched_sub_close, sift_touched_sub_first,
     sift_touched_sub_of,
 };
+use sift_pg_table::types::{CSiftColDeltaCol, CSiftColDeltaStage, CSiftColDeltaTarget, CSiftStageColDelta};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::dir_cov::cov_mark_pages;
 use sift_table_f2::col_delta::watch::WatchFields;
@@ -71,6 +77,35 @@ use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, rowlock_dirty_probe_entry, rowlock_stage_range, spec_aborted, spec_end, spec_flushed,
     spec_stage, spec_succeeded,
 };
+
+mod common;
+#[path = "common/try_call.rs"]
+mod try_call;
+
+// Linked by the coalesce and fold code, reached only on paths these tests do not take.
+#[unsafe(no_mangle)]
+static mut CurrentMemoryContext: *mut c_void = ptr::null_mut();
+#[unsafe(no_mangle)]
+static mut TopTransactionContext: *mut c_void = ptr::null_mut();
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextAllocExtended(_cx: *mut c_void, bytes: usize, _flags: i32) -> *mut c_void {
+    // SAFETY: a non-zero size and a valid alignment; the test process ends before anything is freed.
+    unsafe { alloc_zeroed(Layout::from_size_align_unchecked(bytes.max(1), 8)).cast() }
+}
+#[unsafe(no_mangle)]
+extern "C" fn pfree(_ptr: *mut c_void) {}
+#[unsafe(no_mangle)]
+extern "C" fn sift_ffi_frame_push() {}
+#[unsafe(no_mangle)]
+extern "C" fn sift_ffi_frame_pop() {}
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_raise_status() {
+    std::process::abort()
+}
+
+std::thread_local! {
+    static OUT_OF_MEMORY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
 
 /// # Safety
 /// Test stub allocator.
@@ -83,6 +118,9 @@ pub unsafe extern "C" fn sift_host_alloc(
     zero: bool,
     _err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    if OUT_OF_MEMORY.get() {
+        return ptr::null_mut();
+    }
     let Ok(layout) = Layout::from_size_align(bytes.max(1), align.max(8)) else {
         return ptr::null_mut();
     };
@@ -493,4 +531,43 @@ fn vm_vac_col_am_wal_and_utility() {
     assert_eq!(sift_rs_util_val_find(fake_p, 1, 2, loc, loc), fake_h);
     sift_rs_util_val_forget(fake_h);
     assert!(sift_rs_util_val_find(fake_p, 1, 2, loc, loc).is_null());
+}
+
+#[test]
+fn a_merged_record_that_cannot_be_allocated_fails_the_coalesce() {
+    let target = CSiftColDeltaTarget { part_gen: 7, granule_id: 0, row_ordinal: 3, tid: 9 };
+    let mut records: Vec<Vec<u64>> = (1..=2)
+        .map(|attnum| {
+            let mut col = CSiftColDeltaCol { attnum, kind: SIFT_CELL_INT, ..Default::default() };
+            col.cell.isnull = true;
+            let mut rec = vec![0u64; 64];
+            let len = unsafe {
+                sift_col_delta_encode(rec.as_mut_ptr().cast(), 512, &raw const target, 100, 1, 0, &raw const col, 1)
+            };
+            assert!(len > 0);
+            rec
+        })
+        .collect();
+    let mut items: Vec<CSiftStageColDelta> = records
+        .iter_mut()
+        .map(|rec| {
+            let mut item: CSiftStageColDelta = unsafe { common::zeroed() };
+            item.rec = rec.as_mut_ptr().cast();
+            item
+        })
+        .collect();
+    let mut stage: CSiftColDeltaStage = unsafe { common::zeroed() };
+    (stage.items, stage.n) = (items.as_mut_ptr(), 2);
+    for item in &items {
+        let bytes = unsafe { item.rec.cast::<SiftColDeltaEntryHdr>().read_unaligned() }.rec_bytes;
+        unsafe { sift_col_delta_stage_book(&raw mut stage, item, bytes.into(), 0) };
+    }
+
+    OUT_OF_MEMORY.set(true);
+    let failed = unsafe { sift_col_delta_stage_coalesce(&raw mut stage) };
+    OUT_OF_MEMORY.set(false);
+    assert!(failed.is_err());
+    assert_eq!(stage.n, 2);
+    assert_eq!(unsafe { sift_col_delta_stage_coalesce(&raw mut stage) }.unwrap(), 1);
+    assert_eq!(stage.n, 1);
 }

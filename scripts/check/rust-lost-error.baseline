@@ -83,7 +83,6 @@ rust/crates/sift-pg-f2-scope-maint/src/scope/store/common.rs	host_alloc_cur_a8	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/dims/rt.rs	sift_f2s_dims_append	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_overlay.rs	list_cube_overlay	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/refresh/main_rt/mod.rs	refresh_object	1
-rust/crates/sift-pg-f2-storage/src/manifest/col_delta_coalesce.rs	sift_col_delta_stage_coalesce	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_overlay/iter.rs	sift_rs_col_delta_part_map_hold_in	1
 rust/crates/sift-pg-f2-storage/src/storage/build/core/externs.rs	sift_r3_bs_release_one_part_quiet	1
 rust/crates/sift-pg-f2-storage/src/storage/build/metadata_hooks.rs	sift_f2d_cache_adopt_and_commit	1
@@ -123,7 +122,6 @@ rust/crates/sift-pg-table/src/leaf/cache/mod.rs	init_cache_kind	1
 rust/crates/sift-pg-table/src/leaf/cd_disk/mod.rs	cdc_run_new	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	cd_hc_new_on_stack	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	cd_test_classify_bytes	1
-rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	sift_col_delta_patch_widened	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/mod.rs	cd_fo_env_open	1
 rust/crates/sift-pg-table/src/leaf/cd_maint/mod.rs	cdf_stage_rs	1
 rust/crates/sift-pg-table/src/leaf/scan/window.rs	sc_pf_want_cb	1

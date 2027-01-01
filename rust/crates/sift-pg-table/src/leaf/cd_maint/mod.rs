@@ -434,7 +434,7 @@ pub unsafe fn cdf_flush_rs(
         let top_xid = crate::leaf::lock_top_xid().unwrap_or(0) as u32;
         unsafe {
             sift_col_delta_stage_normalize_top(cd, top_xid);
-            sift_col_delta_stage_coalesce(cd);
+            sift_col_delta_stage_coalesce(cd)?;
         }
     }
     let top = unsafe { &*sift_f2_pg_top_xact_cx().cast() };

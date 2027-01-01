@@ -226,7 +226,7 @@ rs_unsafe fn sift_col_delta_stage_book(
     bytes: i64,
     items: c_int,
 );
-rs_unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32;
+rs_unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> Result<i32, sift_host::SiftError>;
 rs_unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage);
 rs_unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32);
 rs_unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage);

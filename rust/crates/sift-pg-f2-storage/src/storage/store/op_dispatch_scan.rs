@@ -230,16 +230,14 @@ pub(super) unsafe fn patch_widened(
     scale: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_try(move || {
-            sift_col_delta_patch_widened(
-                buffer.cast(),
-                attno as i16,
-                scale as u8,
-                nulls.cast(),
-                strings.cast(),
-                lengths.cast(),
-            );
-        })
+        sift_col_delta_patch_widened(
+            buffer.cast(),
+            attno as i16,
+            scale as u8,
+            nulls.cast(),
+            strings.cast(),
+            lengths.cast(),
+        )
     }
 }
 

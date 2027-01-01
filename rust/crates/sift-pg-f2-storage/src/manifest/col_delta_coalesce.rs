@@ -5,10 +5,9 @@ use super::col_delta_types::{
     sift_col_delta_stage_book,
 };
 pub use super::col_delta_types::{CSiftColDeltaStage, CSiftStageColDelta};
-use crate::c::{sift_host_alloc, sift_host_free};
+use crate::c::sift_host_free;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
     let kind = col_kind(p.flags);
@@ -113,13 +112,13 @@ struct StageOrder {
     xmin: u32,
     at: usize,
 }
-pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 {
+pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> Result<i32, sift_host::SiftError> {
     unsafe {
         let Some(stage) = st.as_mut() else {
-            return 0;
+            return Ok(0);
         };
         if stage.n < 2 || stage.items.is_null() {
-            return 0;
+            return Ok(0);
         }
         let total = stage.n as usize;
         let mut ord: Vec<StageOrder> = Vec::with_capacity(total);
@@ -164,11 +163,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                 if n == 0 {
                     continue;
                 }
-                let mut eb = SiftErrBuf::default();
-                let copy = sift_host_alloc(stage.records, ptr::null_mut(), n as usize, 1, false, &mut eb).cast::<u8>();
-                if copy.is_null() {
-                    continue;
-                }
+                let copy = sift_pg_base::pg::mcxt::pg_alloc_in(stage.records, n as usize, false)?;
                 {
                     sift_pg_base::guard::copy_opt(rec_buf.as_ptr(), copy, n as usize);
                     let was = ptr::read_unaligned(rec_i.cast::<SiftColDeltaEntryHdr>());
@@ -196,6 +191,6 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
         }
         let items = sift_pg_base::guard::opt_slice_mut(stage.items, total);
         stage.n = sift_pg_base::guard::retain_prefix(items, |item| !item.rec.is_null()) as i32;
-        folded
+        Ok(folded)
     }
 }

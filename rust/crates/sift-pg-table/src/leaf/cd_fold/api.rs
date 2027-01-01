@@ -316,15 +316,14 @@ pub unsafe fn sift_col_delta_patch_widened(
     isnull: *mut bool,
     s: *mut *const c_char,
     slen: *mut u32,
-) {
+) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `gb_p` is valid when non-null.
     let Some(view) = (unsafe { crate::views::TableScanView::from_raw(gb_p) }) else {
-        return;
+        return Ok(());
     };
     let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
     let arg = if view.raw.patch.is_some() { view.raw.patch_arg.cast() } else { ptr::null() };
     unsafe { sift_col_delta_patches_of(&mut it, arg, attnum) };
-    let mut eb = SiftErrBuf::default();
     loop {
         let at = unsafe { patch_iter_next(&mut it) };
         if at.is_null() {
@@ -340,15 +339,14 @@ pub unsafe fn sift_col_delta_patch_widened(
                 s.add(r).write(ptr::null());
                 slen.add(r).write(0);
             } else {
-                let copy = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), usize::from(p.vlen), 1, false, &mut eb);
-                if !copy.is_null() {
-                    sift_pg_base::guard::copy_opt(p.val_bits as *const u8, copy.cast::<u8>(), usize::from(p.vlen));
-                }
-                s.add(r).write(copy.cast());
+                let copy = sift_pg_base::pg::mcxt::pg_alloc_cur(usize::from(p.vlen), false)?;
+                sift_pg_base::guard::copy_opt(p.val_bits as *const u8, copy, usize::from(p.vlen));
+                s.add(r).write(copy.cast_const().cast());
                 slen.add(r).write(u32::from(p.vlen));
             }
         }
     }
+    Ok(())
 }
 /* ---- EPQ / Watch / WalkRev / FoldIdx / Foreign hooks ---- */
 pub fn cd_epq_arm_xact() {
