@@ -4,10 +4,10 @@ use crate::host::agg::sift_gpu_dead_count;
 use crate::host::types::CZone;
 use crate::{
     f2::gpu_chunk::CSiftVkChunk, f2::gpu_chunk::SIFT_CELL_F8, f2::gpu_chunk::SIFT_CELL_STR,
-    f2::gpu_chunk::SIFT_CHINT_AUTO, f2::gpu_chunk::sift_gpu_chunk_key, f2::gpu_chunk::sift_gpu_granule_eligible,
-    f2::gpu_chunk::sift_gpu_leaf_ok, f2::gpu_chunk::sift_gpu_part_eligible,
+    f2::gpu_chunk::SIFT_CHINT_AUTO, f2::gpu_chunk::part_class, f2::gpu_chunk::sift_gpu_chunk_key,
+    f2::gpu_chunk::sift_gpu_granule_eligible, f2::gpu_chunk::sift_gpu_leaf_ok,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
@@ -195,19 +195,8 @@ fn dict_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind as u32 == SIFT_CELL_STR && hint == SIFT_CHINT_AUTO
 }
 #[inline]
-fn copy_why(dst: &mut [u8; 96], msg: *const c_char) {
+fn copy_why(dst: &mut [u8; 96], bytes: &[u8]) {
     dst.fill(0);
-    if msg.is_null() {
-        return;
-    }
-    let bytes = unsafe { CStr::from_ptr(msg) }.to_bytes();
-    let n = bytes.len().min(dst.len() - 1);
-    dst[..n].copy_from_slice(&bytes[..n]);
-}
-#[inline]
-fn copy_why_str(dst: &mut [u8; 96], s: &str) {
-    dst.fill(0);
-    let bytes = s.as_bytes();
     let n = bytes.len().min(dst.len() - 1);
     dst[..n].copy_from_slice(&bytes[..n]);
 }
@@ -431,12 +420,12 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let mut has_staged = false;
         sift_r3_gpu_stage_has_pending(&*qv.rel, &mut has_staged);
         if has_staged {
-            copy_why_str(&mut p.why, "this transaction has rows or deletes of its own staged");
+            copy_why(&mut p.why, b"this transaction has rows or deletes of its own staged");
         } else {
             let mut vet = false;
             sift_r3_gpu_needs_heap_vet(q, &mut vet)?;
             if vet && qv.heap.is_null() {
-                copy_why_str(&mut p.why, "the heap of the index is not at hand");
+                copy_why(&mut p.why, b"the heap of the index is not at hand");
             } else {
                 let (mut walk, mut manifest_ver, mut npartitions) = (ptr::null_mut(), 0u64, 0);
                 let mut xmin = 0u64;
@@ -465,12 +454,14 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                                 if skip {
                                     continue;
                                 }
-                                let (mut cls, mut why) = (0, ptr::null());
-                                if !sift_gpu_part_eligible(desc, xmin, &mut cls, &mut why) {
-                                    copy_why(&mut p.why, why);
-                                    p.cpu_rest = true;
-                                    continue;
-                                }
+                                let cls = match part_class(&*desc, xmin) {
+                                    Ok(class) => class,
+                                    Err(reason) => {
+                                        copy_why(&mut p.why, reason.to_bytes());
+                                        p.cpu_rest = true;
+                                        continue;
+                                    }
+                                };
                                 let mut leaf_ok = true;
                                 for c in 0..ncols {
                                     if !dict_leaf_ok(qv.kinds[c], qv.hints[c])
@@ -497,36 +488,31 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                                     pend: ptr::null_mut(),
                                 };
                                 let mut ok = false;
+                                let mut why = ptr::null();
                                 sift_r3_gpu_admit_part_pg(
                                     walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why, &mut ok,
                                 )?;
                                 if !ok {
-                                    copy_why(&mut p.why, why);
+                                    copy_why(&mut p.why, sift_pg_base::cstr::cstr_bytes(why));
                                     p.cpu_rest = true;
                                     continue;
                                 }
                                 if !leaf_ok {
                                     sift_r3_gpu_release_pin(adm.pin_slot);
-                                    copy_why_str(
+                                    copy_why(
                                         &mut p.why,
-                                        "a column is not an integer, a decimal, a float or a text the device decodes",
+                                        b"a column is not an integer, a decimal, a float or a text the device decodes",
                                     );
                                     p.cpu_rest = true;
                                     continue;
                                 }
                                 if cls == SIFT_VIS_PER_ROW {
-                                    let mut settled = true;
-                                    for g in 0..adm.ng as usize {
-                                        if !sift_gpu_granule_eligible(desc, adm.gdir.add(g), xmin) {
-                                            settled = false;
-                                            break;
-                                        }
-                                    }
-                                    if !settled {
+                                    let directory = sift_pg_base::guard::opt_slice(adm.gdir, adm.ng as usize);
+                                    if !directory.iter().all(|gd| sift_gpu_granule_eligible(&*desc, gd, xmin)) {
                                         sift_r3_gpu_release_pin(adm.pin_slot);
-                                        copy_why_str(
+                                        copy_why(
                                             &mut p.why,
-                                            "the inserters of some rows of the part are not settled for the snapshot",
+                                            b"the inserters of some rows of the part are not settled for the snapshot",
                                         );
                                         p.cpu_rest = true;
                                         continue;
@@ -662,4 +648,15 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         *out = p_ptr;
         Ok(())
     }
+}
+
+#[test]
+fn gpu_refusal_is_terminated_and_replaces_the_previous_reason() {
+    let mut dst = [0; 96];
+    copy_why(&mut dst, &[b'x'; 100]);
+    assert_eq!(dst[94], b'x');
+    assert_eq!(dst[95], 0);
+    copy_why(&mut dst, b"cpu");
+    assert_eq!(&dst[..3], b"cpu");
+    assert!(dst[3..].iter().all(|&b| b == 0));
 }

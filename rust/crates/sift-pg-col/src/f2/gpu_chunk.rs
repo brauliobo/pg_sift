@@ -13,7 +13,7 @@ use crate::gran::chunk_api::sift_chunk_validity_len;
 use crate::host::agg::sift_gpu_blob_unwrap;
 use crate::host::f2_part::{sift_vis_granule_class, sift_vis_part_class};
 use crate::host::types::{CGranuleView, CPartDesc, CZone};
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
@@ -191,6 +191,16 @@ pub fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
     }
     kind as u32 == SIFT_CELL_INT && (hint == SIFT_CHINT_AUTO || hint == SIFT_CHINT_NUM64 || hint == SIFT_CHINT_BOOL)
 }
+pub(super) fn part_class(desc: &CPartDesc, snap_xmin: u64) -> Result<c_int, &'static CStr> {
+    if desc.level == 0 {
+        return Err(c"a level 0 part is read on the CPU");
+    }
+    if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+        return Err(c"a part in object storage is read on the CPU");
+    }
+    Ok(unsafe { sift_vis_part_class(desc, false, snap_xmin) })
+}
+
 pub unsafe extern "C" fn sift_gpu_part_eligible(
     d: *const CPartDesc,
     snap_xmin: u64,
@@ -198,18 +208,19 @@ pub unsafe extern "C" fn sift_gpu_part_eligible(
     why: *mut *const c_char,
 ) -> bool {
     unsafe {
-        let desc = &*d;
-        if desc.level == 0 {
-            return refuse(why, c"a level 0 part is read on the CPU");
+        match part_class(&*d, snap_xmin) {
+            Ok(class) => {
+                *cls = class;
+                true
+            }
+            Err(reason) => {
+                sift_pg_base::guard::write_opt(why, reason.as_ptr());
+                false
+            }
         }
-        if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-            return refuse(why, c"a part in object storage is read on the CPU");
-        }
-        *cls = sift_vis_part_class(d, false, snap_xmin);
-        true
     }
 }
-pub unsafe fn sift_gpu_granule_eligible(d: *const CPartDesc, g: *const CGranuleDesc, snap_xmin: u64) -> bool {
+pub(super) fn sift_gpu_granule_eligible(d: &CPartDesc, g: &CGranuleDesc, snap_xmin: u64) -> bool {
     unsafe { sift_vis_granule_class(d, g, 0, false, snap_xmin) == SIFT_VIS_GRANULE_SETTLED }
 }
 pub unsafe fn sift_gpu_chunk_fill(
