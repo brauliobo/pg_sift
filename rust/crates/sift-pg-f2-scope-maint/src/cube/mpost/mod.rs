@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     part_id: u64,
     gidx: u32,
     hr: &SiftScopeGranHeadC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
     homes: Option<&SiftHomeSetC>,
     caller: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
                 return Ok(());
             }
         }
-        if let Some(src) = src.as_ref().filter(|src| src.has_members()) {
+        if let Some(src) = src.filter(|src| src.has_members()) {
             let mut runs = vec![SiftEntHomeC::default(); hr.nrows as usize];
             let runs = in_context(caller.as_ptr(), || src.runs(gidx, &mut runs))?;
             if !runs.is_empty() && mpost_can_fit(&*a, runs.len() as u32) {

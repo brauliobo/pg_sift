@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
                 pid,
                 gidx,
                 head,
-                ptr::null(),
+                None,
                 None,
                 sift_pg_base::pg::context(b.caller),
             )
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
 }
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     job: &mut crate::cube::abi::RustRefreshJob,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     mask: &SiftScopeGranMaskC,
     slice_base: u32,
     pool_inline: u64,
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     part_ids: *const u64,
     part_phys_first: *const u32,
     nparts: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut HostScopeBuildStats,
     reason: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         let mut bs = *spec;
         bs.flags |= old.hdr.flags
             & (super::SIFT_SMETA_ENTITY_MONTH | super::SIFT_SMETA_EM_DAY_MASKS | super::SIFT_SMETA_L1_MEAS_ONLY);
-        let src = (*src).renumbered(&moves);
+        let src = src.renumbered(&moves);
         let probe = super::probe_of(&*pm);
         let mat = match probe.and_then(|pr| Some((pr.materialize?, pr.arg))) {
             Some((materialize, arg)) => sift_pg_base::pg::pg_try_call(|| materialize(arg))?,

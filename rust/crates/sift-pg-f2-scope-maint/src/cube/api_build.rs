@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_scope_build_seed_strs(
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube as sift_scope_build_set_list_cube;
 pub(crate) unsafe fn sift_scope_build_try_preagg_part(
     b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     base_gidx: u32,
     ngranules: u32,
 ) -> bool {
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     swap: *const SiftScopePartSwapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut HostScopeBuildStats,
 ) {
     unsafe {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
     pm: *mut SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut HostScopeBuildStats,
 ) {
     unsafe {
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut HostScopeBuildStats,
 ) {
     unsafe {
@@ -159,34 +159,18 @@ pub(crate) unsafe fn sift_scope_ring_excl_mask(
 }
 pub(crate) unsafe fn sift_scope_rmask_build(
     m: &crate::cube::abi::SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    keys: &[i64],
+    changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
     span: *const SiftScopeSpanC,
-    out: *mut SiftScopeReadMaskC,
+    out: &mut SiftScopeReadMaskC,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(
-                m, keys, nkeys, changed, nchanged, src, &*span, &mut *out,
-            )
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(m, keys, changes, &*span, out)) };
 }
 pub unsafe fn sift_scope_rmask_members(
     m: &crate::cube::abi::SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    members: *const i64,
-    nmembers: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut SiftScopeReadMaskC,
+    keys: &[i64],
+    changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
+    out: &mut SiftScopeReadMaskC,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, nkeys, members, nmembers, src, &mut *out)
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, changes, out)) };
 }

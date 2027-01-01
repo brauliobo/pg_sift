@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                 (*p_raw).build = wb.b.cast();
                 let src = sift_f2s_source(&*p_raw);
                 for g in 0..ngranules {
-                    sift_scope_build_on_granule(wb.b.cast(), (&raw const src).cast(), local_base + g);
+                    sift_scope_build_on_granule(wb.b.cast(), &src, local_base + g);
                 }
             }
         }

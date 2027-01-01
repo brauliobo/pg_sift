@@ -5,7 +5,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn refresh_run_stream_assembly(
     job: *mut crate::cube::abi::RustRefreshJob,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     snap: &SiftRefreshJobSnapC,
     sinfo: &SiftRefreshSpecInfoC,
     old: &SiftScopeMetaC,

@@ -253,7 +253,7 @@ unsafe fn em_collect_affected_ents(
 }
 unsafe fn em_mark_affected_granules(
     snap: &SiftRefreshJobSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     affected: &[i64],
     live_old_grans: u64,
     scan_bits: &mut [u64],
@@ -328,7 +328,7 @@ unsafe fn em_mark_affected_granules(
                 if !bit_test(&live_bits, g) || bit_test(scan_bits, g) {
                     continue;
                 }
-                let h = (*src).head(g)?;
+                let h = src.head(g)?;
                 if h.nrows > 0 && (!h.member.has_min_max || set_meets_i64(&unmapped, h.member.min, h.member.max)) {
                     bit_set(scan_bits, g);
                 }
@@ -348,7 +348,7 @@ unsafe fn em_fold_whole(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if has_rows {
-            sift_rs_f2a_em_fold_granule(Some(acc), Some(src), g, h, None, has_time, is_excl)?;
+            sift_rs_f2a_em_fold_granule(Some(acc), src, g, h, None, has_time, is_excl)?;
             return Ok(true);
         }
         if has_time && h.time.nnull > 0 && h.time.nnull < h.nrows {
@@ -361,7 +361,7 @@ unsafe fn em_fold_whole(
                 return Ok(false);
             }
         }
-        sift_rs_f2a_em_fold_granule(Some(acc), Some(src), g, h, Some(&gc), has_time, is_excl)?;
+        sift_rs_f2a_em_fold_granule(Some(acc), src, g, h, Some(&gc), has_time, is_excl)?;
         Ok(true)
     }
 }

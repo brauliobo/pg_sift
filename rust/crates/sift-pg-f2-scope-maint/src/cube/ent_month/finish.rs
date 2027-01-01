@@ -244,7 +244,7 @@ unsafe fn fold_rows(
 }
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     a: Option<&mut SiftEntityMonthAccC>,
-    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     gc: Option<&SiftScopeGranCubeC>,
@@ -258,7 +258,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
         if !sift_em_live(Some(a)) {
             return Ok(false);
         }
-        let src = src.ok_or_else(|| sift_host::SiftError::invariant("entity_month: missing granule source"))?;
         let entity_id = h.member.min;
         if by_month && h.time.nnull > 0 && h.time.nnull < h.nrows && fold_rows(a, src, gidx, entity_id, is_excl)? {
             return Ok(true);

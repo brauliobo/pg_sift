@@ -3,7 +3,6 @@ use crate::cube::abi::Section;
 use crate::cube::abi::SiftPairBlockV2C;
 
 use core::mem::size_of;
-use core::ptr;
 use sift_host::SiftError;
 const SIFT_ROUTE_KEY_MASK_CACHE_MAX: u64 = 16 * 1024 * 1024;
 use crate::cube::wire::{WireCursor, wire_unzig};
@@ -400,7 +399,7 @@ pub(super) fn route_members_keys(
 unsafe fn fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> {
     let mut mask = SiftScopeReadMaskC::default();
     unsafe {
-        sift_rs_f2a_scope_rmask_members(m, &key, 1, ptr::null(), 0, ptr::null(), &mut mask)?;
+        sift_rs_f2a_scope_rmask_members(m, &[key], None, &mut mask)?;
     }
     Ok(mask)
 }

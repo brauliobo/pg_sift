@@ -80,7 +80,7 @@ pub(crate) unsafe fn refresh_object(
     pm: *mut SiftScopePairMapC,
     diff: &CSiftF2PartDiff,
     changed: &SiftConnKeysC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
 ) -> *mut bool {
     unsafe {
         let caller_cx = sift_pg_base::pg::mcxt_current();

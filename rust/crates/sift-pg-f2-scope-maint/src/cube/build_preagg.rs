@@ -309,7 +309,7 @@ fn key_members_overlap_zone(k: &KeyAccC, mz: &SiftScopeZoneC) -> bool {
 }
 pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     base_gidx: u32,
     ngranules: u32,
     ok_out: &mut bool,
@@ -319,7 +319,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         if ngranules == 0 || (ngranules as usize) > SIFT_SCOPE_L1_CAP {
             return Ok(());
         }
-        let (mut has_part_preagg, mut flags) = (false, 0u32);
+        let mut flags = 0u32;
         let mut shape = SiftScopeShapeC::default();
         let (mut time_leaf, mut has_list_meas, mut store_l0) = (-1i16, false, false);
         let (mut row_filter, mut key_shard_n, mut key_shard_id) = (false, 0u32, 0u32);
@@ -327,8 +327,6 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let (mut gran_cx, mut dset_filter_meas, mut em_live) = (ptr::null_mut(), -1i32, false);
         sift_f2a_sbld_preagg_info(
             &mut *b,
-            src.as_ref(),
-            &mut has_part_preagg,
             &mut flags,
             &mut shape,
             &mut time_leaf,
@@ -344,7 +342,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             &mut dset_filter_meas,
             &mut em_live,
         );
-        if !has_part_preagg {
+        if !src.has_members() {
             return Ok(());
         }
         if (flags
@@ -382,7 +380,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             let caller = (*b).caller;
             let mut heads = [SiftScopeGranHeadC::default(); SIFT_SCOPE_L1_CAP];
             for (g, head) in heads.iter_mut().take(ngranules as usize).enumerate() {
-                *head = in_context(caller, || (*src).head(base_gidx + (g as u32)))?;
+                *head = in_context(caller, || src.head(base_gidx + (g as u32)))?;
                 if head.nabsorbed != 0 {
                     return Ok(false);
                 }
@@ -424,8 +422,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 touched_map: HashMap::new(),
             };
             let granules = base_gidx..base_gidx + ngranules;
-            let found =
-                in_context(caller, || (*src).part_preagg(granules, &mut |cell| add_preagg_cell(&mut ctx, cell)));
+            let found = in_context(caller, || src.part_preagg(granules, &mut |cell| add_preagg_cell(&mut ctx, cell)));
             sift_scube_free(&mut ctx.cell_cube);
             sift_smonth_free(&mut ctx.cell_months);
             sift_sday_free(&mut ctx.cell_days);

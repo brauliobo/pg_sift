@@ -4,7 +4,7 @@ unsafe fn rebuild_affected_em(
     job: *const crate::cube::abi::RustRefreshJob,
     snap: &SiftRefreshJobSnapC,
     sinfo: &SiftRefreshSpecInfoC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     affected: Option<&[i64]>,
     scan_bits: &[u64],
     pool_inline: u64,
@@ -38,7 +38,7 @@ unsafe fn rebuild_affected_em(
                     return Err(e);
                 }
             };
-        let (has_rows, has_cube) = src.as_ref().map_or((false, false), |src| (src.has_rows(), src.has_cube()));
+        let (has_rows, has_cube) = (src.has_rows(), src.has_cube());
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let mut aborted_no_rows = false;
         for (w, &bits_init) in scan_bits.iter().enumerate() {
@@ -53,7 +53,7 @@ unsafe fn rebuild_affected_em(
                         let pid = sift_scope_part_id_in(snap.parts, snap.base_order, snap.part_ids, snap.nparts, g);
                         sift_em_set_part(Some(acc.as_mut()), pid);
                     }
-                    let head = (*src).head(g);
+                    let head = src.head(g);
                     if let Err(e) = head {
                         status = Err(e);
                     } else if let Ok(h) = head {
@@ -66,8 +66,7 @@ unsafe fn rebuild_affected_em(
                             if single_mem && affected.is_some_and(|a| a.binary_search(&h.member.min).is_err()) {
                                 handled = true;
                             } else if single_mem && !sinfo.row_filter && has_cube && (all_live || (dual && all_excl)) {
-                                match em_fold_whole(acc.as_mut(), &*src, g, &h, has_time, u8::from(all_excl), has_rows)
-                                {
+                                match em_fold_whole(acc.as_mut(), src, g, &h, has_time, u8::from(all_excl), has_rows) {
                                     Ok(did) => {
                                         handled = did;
                                         if handled {
@@ -85,7 +84,7 @@ unsafe fn rebuild_affected_em(
                                     (*&raw mut rows).want_filter = filt || sinfo.row_filter;
                                     &mut rows
                                 };
-                                status = (*src).rows(g, rows);
+                                status = src.rows(g, rows);
                                 if status.is_ok() {
                                     let rb = rows.as_rows();
                                     sift_f2a_rjob_add_stats(&mut *job.cast_mut(), 0, 0, 0, u64::from(rb.n));
@@ -194,7 +193,7 @@ unsafe fn finish_em_merge_into_pool(
 pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     job: *const crate::cube::abi::RustRefreshJob,
     fresh: &SiftScopeMetaC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     added_grans: u64,
     pool_inline: u64,
     out_pool: &mut SiftScopePoolC,
@@ -271,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
 pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     job: *const crate::cube::abi::RustRefreshJob,
     fresh: &SiftScopeMetaC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     live_old_grans: u64,
     added_grans: u64,
     pool_inline: u64,

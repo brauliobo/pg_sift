@@ -79,22 +79,11 @@ const _: () = {
     assert!(size_of::<CColPred>() == 32);
 };
 use crate::f2::cube::api_build::sift_scope_rmask_build;
+use crate::f2::cube::api_build::sift_scope_rmask_members;
 use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 use crate::scope::store::rt::{
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head, sift_pg_w5b_part_open,
 };
-#[inline]
-unsafe fn sift_scope_rmask_members(
-    m: &SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    keyless: *const i64,
-    nkeyless: u32,
-    src: *const SiftScopeGranSourceC,
-    mask: &mut SiftScopeReadMaskC,
-) {
-    unsafe { crate::f2::cube::api_build::sift_scope_rmask_members(m, keys, nkeys, keyless, nkeyless, src, mask) }
-}
 pub(super) struct RouteCacheState {
     slots: Box<[RouteMetaSlot; ROUTE_META_CACHE_SLOTS]>,
     pool: Box<SiftPinCache>,
@@ -358,7 +347,9 @@ pub(crate) unsafe fn sift_f2s_read_mask(
 ) {
     unsafe {
         let src = SiftScopeGranSourceC::new(p, if (*span).all { &MEMBER_ZONES } else { &TIMED_ZONES });
-        sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, &src, span.cast(), mask);
+        let keys = sift_pg_base::guard::opt_slice(keys, nkeys as usize);
+        let changed = sift_pg_base::guard::opt_slice(changed, nchanged as usize);
+        sift_scope_rmask_build(m, keys, (!changed.is_empty()).then_some((changed, &src)), span.cast(), mask);
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }

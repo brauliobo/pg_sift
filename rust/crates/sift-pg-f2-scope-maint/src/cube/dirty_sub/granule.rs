@@ -23,11 +23,11 @@ unsafe fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError>
 
 pub(super) unsafe fn collect_granule_contrib(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: Option<&crate::cube::abi::SiftScopeBuildSpecC>,
     nd: &SiftScopeL1NodeC,
     d: *const SiftScopeDirtyC,
     pm: *const SiftScopePairMapC,
-    mut src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     retired: &[SiftScopeGranRangeC],
     gref: SiftScopeGranRefC,
     key: i64,
@@ -38,18 +38,9 @@ pub(super) unsafe fn collect_granule_contrib(
         let oldr = old;
         let is_ret = !retired.is_empty() && gran_in_ranges(retired, gref.global_granule_idx);
         let sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
-        let (mut have_live, mut spec_shape) = (false, SiftScopeShapeC::default());
-        let mut old_src = ptr::null();
-        let mut bin_cut: *const [f64; 2] = ptr::null();
-        let (mut retired_lossless, mut has_spec) = (false, false);
-        if !spec.is_null() {
-            has_spec = true;
-            sift_f2a_spec_sub_info(&*spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
-            if !old_src.is_null() {
-                src = old_src;
-            }
-        }
-        let shape = if has_spec { spec_shape } else { (&*out).shape };
+        let mut have_live = false;
+        let shape = spec.map_or_else(|| (*out).shape, |s| s.shape);
+        let bin_cut = spec.map_or(ptr::null(), |s| s.bin_cut.as_ptr());
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
@@ -74,10 +65,10 @@ pub(super) unsafe fn collect_granule_contrib(
                 have_live = true;
             }
         }
-        if is_ret || src.is_null() {
+        if is_ret {
             return Ok(false);
         }
-        let src = &*src;
+        let src = spec.and_then(|s| s.old_src.as_ref()).unwrap_or(src);
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE
             && !outr.dual_excl
             && !outr.null_filt

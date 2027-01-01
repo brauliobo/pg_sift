@@ -15,7 +15,7 @@ unsafe fn plan_combined_key(
     h: Option<&[u32]>,
     held: *const u32,
     nheld: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     retired: &[SiftScopeGranRangeC],
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
@@ -130,7 +130,7 @@ unsafe fn finish_part_swap_job(
     swap: &SiftScopePartSwapC,
     plans: *mut SiftCubeKeyPlanC,
     keys: &[i64],
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -247,7 +247,7 @@ unsafe fn alloc_and_prepare_swap(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
     retired: &mut Vec<SiftScopeGranRangeC>,
 ) -> Result<Option<*mut crate::cube::abi::RustRefreshJob>, sift_host::SiftError> {
@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             (snap, old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut touched = Vec::new();
-        let mut status = keys_touched(&*pm, &*src, snap.all_lo, snap.all_hi, &mut touched);
+        let mut status = keys_touched(&*pm, src, snap.all_lo, snap.all_hi, &mut touched);
         let cap =
             if retired.is_empty() { touched.len().max(1) } else { ((oldr.hdr.nkeys as usize) + touched.len()).max(1) };
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     swap: &SiftScopePartSwapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         }
         let mut touched = Vec::new();
         if status.is_ok() {
-            status = keys_touched(&*pm, &*src, snap.all_lo, snap.all_hi, &mut touched);
+            status = keys_touched(&*pm, src, snap.all_lo, snap.all_hi, &mut touched);
         }
         let cap = ((oldr.hdr.nkeys as usize) + touched.len() + (ndirty as usize)).max(1);
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();

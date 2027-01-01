@@ -461,7 +461,7 @@ pub unsafe fn sift_em_part_local_sparse(ar: &SiftEntityMonthAccC) -> bool {
 }
 pub unsafe fn sift_rs_f2a_em_fold_rows(
     a: Option<&mut SiftEntityMonthAccC>,
-    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     want_filter: bool,
     dual: bool,
@@ -473,7 +473,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         if !sift_em_live(Some(a)) {
             return Ok(false);
         }
-        let Some(src) = src.filter(|s| s.has_rows()) else {
+        if !src.has_rows() {
             sift_em_drop(Some(a));
             return Ok(false);
         };

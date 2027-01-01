@@ -98,8 +98,6 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScop
 }
 pub unsafe fn sift_f2a_sbld_preagg_info(
     b_v: &mut RustScopeBuild,
-    src_v: Option<&SiftScopeGranSourceC>,
-    has_part_preagg: &mut bool,
     flags: &mut u32,
     shape: &mut SiftScopeShapeC,
     time_leaf: &mut i16,
@@ -117,7 +115,6 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 ) {
     unsafe {
         let b = &*b_v;
-        *has_part_preagg = src_v.is_some_and(SiftScopeGranSourceC::has_members);
         *flags = b.spec.flags;
         *shape = b.spec.shape;
         *time_leaf = b.spec.time_leaf;

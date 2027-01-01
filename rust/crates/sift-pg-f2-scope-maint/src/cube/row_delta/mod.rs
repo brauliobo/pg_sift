@@ -9,7 +9,6 @@ use crate::f2::cube::abi::{
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, SiftSliceSwapC,
     sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta,
     sift_f2a_refresh_job_row_delta_info, sift_f2a_refresh_job_row_delta_update, sift_f2a_scope_node_part_id,
-    sift_f2a_spec_row_delta_info,
 };
 use crate::f2::cube::cube::{
     scube_add_row_inner, scube_init_inner, sift_scube_dset_ids, sift_scube_free, sift_smonth_find, sift_smonth_free,
@@ -156,7 +155,6 @@ struct DeltaPart {
 pub(crate) struct Delta {
     spec_shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
-    taken_src: *const crate::cube::abi::SiftScopeGranSourceC,
     moves: bool,
     pm: *const SiftScopePairMapC,
     key: i64,
@@ -239,7 +237,7 @@ struct GranuleFold {
 }
 unsafe fn fold_granule(
     dl: &mut Delta,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gref: SiftScopeGranRefC,
     f: &GranuleFold,
 ) -> Result<(), sift_host::SiftError> {
@@ -254,7 +252,7 @@ unsafe fn fold_granule(
         )?;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = &mut rows;
-        let st = in_context(gran_cx, || (*src).rows(gref.global_granule_idx, rows));
+        let st = in_context(gran_cx, || src.rows(gref.global_granule_idx, rows));
         if !st.is_ok() {
             sift_f2a_mcxt_delete(gran_cx);
             return st;
@@ -385,7 +383,8 @@ unsafe fn take_node(
     dl: &mut Delta,
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
+    taken_src: &crate::cube::abi::SiftScopeGranSourceC,
     taken: &[u32],
     live: &[u32],
     l2: &mut SiftKeySubStateC,
@@ -458,7 +457,6 @@ unsafe fn take_node(
                     give: ptr::null_mut(),
                     taken_from: 0,
                 };
-                let taken_src = dl.taken_src;
                 status = fold_granule(dl, taken_src, gref, &f);
                 if status.is_err() {
                     break;

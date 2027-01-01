@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
     SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeLeafAggC,
     SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
     SiftScopeSubLossC, sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub,
-    sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
+    sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,

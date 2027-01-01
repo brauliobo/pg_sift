@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
@@ -144,13 +144,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             return Ok(());
         }
         let l2 = &mut l2;
-        let (mut spec_shape, mut old_src) = (SiftScopeShapeC::default(), ptr::null());
-        let mut bin_cut: *const [f64; 2] = ptr::null();
-        let mut retired_lossless = false;
-        if !spec.is_null() {
-            sift_f2a_spec_sub_info(&*spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
-        }
-        let lossless_ret = nretired > 0 && !spec.is_null() && retired_lossless && dirty.is_null();
+        let spec = spec.as_ref();
+        let lossless_ret = nretired > 0 && spec.is_some_and(|s| s.retired_lossless) && dirty.is_null();
         let by_dirty = sift_dset_gone_dirty(dirty);
         let never_gone = SiftDsetGoneC { fn_ptr: never_gone_cb, arg: ptr::null() };
         let gone: *const SiftDsetGoneC = if nretired == 0 && !dirty.is_null() {

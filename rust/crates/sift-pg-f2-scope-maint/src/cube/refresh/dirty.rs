@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     pm: *mut SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -202,7 +202,7 @@ pub(super) unsafe fn keys_touched(
         let pmr = pm;
         if crate::f2::cube::abi::probe_of(pm).is_some_and(|pr| pr.lazy_keys) {
             let mut keys = HashSet::with_capacity(64);
-            (*src).visit_members(pm, lo..hi, &mut |member| {
+            src.visit_members(pm, lo..hi, &mut |member| {
                 for_each_owner_key(pm, member, |key| {
                     keys.insert(key);
                     Ok(())
@@ -216,7 +216,7 @@ pub(super) unsafe fn keys_touched(
             return Ok(());
         }
         let mut hit = vec![false; pmr.nkeys as usize];
-        (*src).visit_members(pm, lo..hi, &mut |member| {
+        src.visit_members(pm, lo..hi, &mut |member| {
             let mut owners = crate::f2::cube::empty_owners();
             spm_owners_res(pm, member, &mut owners)?;
             loop {
@@ -271,7 +271,7 @@ pub(super) unsafe fn prepare_part_swap(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
     job: *mut crate::cube::abi::RustRefreshJob,
     retired_out: &mut Vec<SiftScopeGranRangeC>,

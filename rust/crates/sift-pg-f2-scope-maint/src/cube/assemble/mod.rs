@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const crate::f2::cube::abi::SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,

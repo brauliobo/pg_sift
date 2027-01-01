@@ -150,34 +150,6 @@ pub unsafe fn sift_f2a_allocset_exact_create(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_sub_info(
-    spec: &SiftScopeBuildSpecC,
-    shape: &mut SiftScopeShapeC,
-    old_src: &mut *const crate::cube::abi::SiftScopeGranSourceC,
-    bin_cut: &mut *const [f64; 2],
-    retired_lossless: &mut bool,
-) {
-    let sp = &*spec;
-    *shape = sp.shape;
-    *old_src = sp.old_src;
-    *bin_cut = sp.bin_cut.as_ptr();
-    *retired_lossless = sp.retired_lossless;
-}
-#[inline]
-pub unsafe fn sift_f2a_spec_row_delta_info(
-    spec: &SiftScopeBuildSpecC,
-    shape: &mut SiftScopeShapeC,
-    bin_cut: &mut *const [f64; 2],
-    taken_src: &mut *const crate::cube::abi::SiftScopeGranSourceC,
-    moves: &mut bool,
-) {
-    let sp = &*spec;
-    *shape = sp.shape;
-    *bin_cut = sp.bin_cut.as_ptr();
-    *taken_src = sp.taken_src;
-    *moves = sp.moves;
-}
-#[inline]
 pub unsafe fn sift_f2a_call_dset_gone(
     gone: &SiftDsetGoneC,
     d: u32,

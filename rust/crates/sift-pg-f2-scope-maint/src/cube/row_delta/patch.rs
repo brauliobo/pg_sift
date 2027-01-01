@@ -2,17 +2,6 @@ use super::*;
 use crate::cube::gran_source::in_context;
 use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
-unsafe fn spec_row_delta_info(
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-) -> (SiftScopeShapeC, *const [f64; 2], *const crate::cube::abi::SiftScopeGranSourceC, bool) {
-    let mut spec_shape = SiftScopeShapeC::default();
-    let mut bin_cut: *const [f64; 2] = ptr::null();
-    let (mut taken_src, mut moves) = (ptr::null(), false);
-    unsafe {
-        sift_f2a_spec_row_delta_info(spec, &mut spec_shape, &mut bin_cut, &mut taken_src, &mut moves);
-    }
-    (spec_shape, bin_cut, taken_src, moves)
-}
 unsafe fn with_l2_and_psub(
     old: &SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
@@ -125,7 +114,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: &SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     taken: *const u32,
     ntaken: u32,
     live: *const u32,
@@ -140,9 +129,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
             *ok_out = false;
             (old, d, &mut *p)
         };
-        let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
+        let Some(taken_src) = spec.taken_src.as_ref() else { return Ok(()) };
         if !dr.rows_only
-            || taken_src.is_null()
             || pr.old.is_null()
             || (oldr.hdr.flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_ENTITY_MONTH)) != 0
         {
@@ -152,10 +140,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
             let (mut sub_granules, mut new_l0_slices) = (ptr::null_mut(), 0u32);
             sift_f2a_refresh_job_row_delta_info(&mut *job, &mut sub_granules, &mut new_l0_slices);
             let mut dl = Delta {
-                spec_shape,
-                bin_cut,
-                taken_src,
-                moves,
+                spec_shape: spec.shape,
+                bin_cut: spec.bin_cut.as_ptr(),
+                moves: spec.moves,
                 pm,
                 key: pr.key,
                 dsets: l2.shape.ndsets > 0,
@@ -190,7 +177,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 ntaken,
                 None,
                 |dl, nd, pat, found, loss, time_lost| {
-                    take_node(dl, old, nd, src, taken_s, live_s, l2, psub, pat, found, loss, time_lost)
+                    take_node(dl, old, nd, src, taken_src, taken_s, live_s, l2, psub, pat, found, loss, time_lost)
                 },
             )?;
             Ok(())
@@ -344,7 +331,7 @@ unsafe fn patch_mem_node(
             }
             let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = &mut rows;
-            status = in_context(gran_cx, || (*src).rows(gidx, rows));
+            status = in_context(gran_cx, || src.rows(gidx, rows));
             if status.is_err() {
                 sift_f2a_mcxt_delete(gran_cx);
                 sift_scube_free(&raw mut slice);
@@ -445,7 +432,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     p: *mut SiftCubeKeyPlanC,
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -454,14 +441,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     let nhits = hits.len() as u32;
     unsafe {
         *ok_out = false;
-        if d.is_null() || nhits == 0 || src.is_null() {
+        if d.is_null() || nhits == 0 {
             return Ok(());
         }
         let (oldr, dr, pr) = (old, &*d, &mut *p);
         if dr.rows_only
             || dr.nmembers == 0
             || pr.old.is_null()
-            || !(*src).has_rows()
+            || !src.has_rows()
             || (oldr.hdr.flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET)) != 0
         {
             return Ok(());
@@ -474,15 +461,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
             }
         }
         with_l2_and_psub(old, p, |l2, psub| {
-            let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(&*spec);
+            let spec = &*spec;
             let (mut sub_granules, mut cur_new_l0) = (ptr::null_mut(), 0u32);
             sift_f2a_refresh_job_row_delta_info(&mut *job, &mut sub_granules, &mut cur_new_l0);
             let mut next_new_sid = oldr.hdr.nl0_slices + cur_new_l0;
             let mut dl = Delta {
-                spec_shape,
-                bin_cut,
-                taken_src,
-                moves,
+                spec_shape: spec.shape,
+                bin_cut: spec.bin_cut.as_ptr(),
+                moves: spec.moves,
                 pm,
                 key: pr.key,
                 dsets: false,
@@ -514,7 +500,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                         old,
                         nd,
                         dr,
-                        &*src,
+                        src,
                         hits_s,
                         l2,
                         psub,

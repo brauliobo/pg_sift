@@ -191,7 +191,7 @@ unsafe fn granules_hit(
     nparts: u32,
     dirty: &[SiftScopeDirtyC],
     ndirty: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     coded: bool,
     hits: &mut [Vec<u32>],
 ) -> Result<(), sift_host::SiftError> {
@@ -266,7 +266,7 @@ unsafe fn granules_hit(
                 let (mut keep, mut has_keep) = (Vec::new(), false);
                 if !runs.is_empty() && !members.is_empty() {
                     keep.resize(ng as usize, false);
-                    match (*src).member_mask(&members, base, &mut keep) {
+                    match src.member_mask(&members, base, &mut keep) {
                         Ok(known) => has_keep = known,
                         Err(e) => {
                             status = Err(e);
@@ -279,7 +279,7 @@ unsafe fn granules_hit(
                         continue;
                     }
                     if !runs.is_empty() {
-                        let runs = match (*src).runs(g, &mut runs) {
+                        let runs = match src.runs(g, &mut runs) {
                             Ok(runs) => runs,
                             Err(e) => {
                                 status = Err(e);
@@ -293,7 +293,7 @@ unsafe fn granules_hit(
                             }
                         }
                     } else {
-                        let h = match (*src).head(g) {
+                        let h = match src.head(g) {
                             Ok(h) => h,
                             Err(e) => {
                                 status = Err(e);
@@ -387,7 +387,7 @@ unsafe fn plan_dirty_key(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     held: *const u32,
     nheld: u32,

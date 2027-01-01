@@ -22,7 +22,7 @@ fn part_gen_in(parts: &[SiftScopePartMapEntryC], nparts: u32, gidx: u32) -> u64 
 }
 pub unsafe fn sift_rs_f2a_scope_build_on_granule(
     b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         };
         sift_em_set_part((*v.em_ptr).as_mut(), *v.cur_part_id);
         let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        status = (*src).head(gidx).map(|head| h = head);
+        status = src.head(gidx).map(|head| h = head);
         drop(_prev_mcxt);
         if !status.is_ok() {
             *v.in_granule = false;
@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         }
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[CUBE_GRANULES] += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
-            status = sift_rs_f2a_homes_runs(&mut *v.homes, &*src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
+            status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
             if status.is_ok() {
                 let pgen = if has_source {
                     active_gen
@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 *v.cur_part_id,
                 gidx,
                 &h,
-                ptr::null(),
+                None,
                 homes.as_ref(),
                 sift_pg_base::pg::context(*v.caller_ptr),
             );
@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, true);
                     } else {
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, &*src, gidx, &h, u32::MAX, &mut _t);
+                        status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
                     }
                 }
                 if status.is_ok() {
@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
             } else if sp.row_filter || nlive < h.nrows || h.nabsorbed > 0 {
                 let mut touched = false;
-                status = granule_cut(b, &v, &sp, &*src, gidx, &h, u32::MAX, &mut touched);
+                status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut touched);
                 if status.is_ok() {
                     *v.stats_core.add(if touched { ST_IMPURE } else { ST_SKIPPED }) += 1;
                 }
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, false);
                     } else {
                         if em_want(&v, gidx) && sbld_em_in_shard(&sp, h.member.min) {
-                            status = em_fold_granule(&v, &sp, src.as_ref(), gidx, &h, None, 0);
+                            status = em_fold_granule(&v, &sp, src, gidx, &h, None, 0);
                         }
                         if status.is_ok() {
                             sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
@@ -151,13 +151,8 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     status = spm_key_ordinal_res(&*v.pm, h.key.min, &mut ord);
                 }
                 if status.is_ok() && (sp.flags & SIFT_SMETA_CLUSTERED_11) != 0 {
-                    status = sift_rs_f2a_homes_runs(
-                        &mut *v.homes,
-                        &*src,
-                        gidx,
-                        &h,
-                        sift_pg_base::pg::context(*v.caller_ptr),
-                    );
+                    status =
+                        sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
                 }
                 let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
@@ -173,13 +168,13 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
                         let skip = if (fit & SIFT_HOMES_LACK) != 0 { u32::MAX } else { o };
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, &*src, gidx, &h, skip, &mut _t);
+                        status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t);
                     } else {
                         if ord < 0 {
                             sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         }
                         if em_want(&v, gidx) {
-                            status = em_fold_rows(&v, &sp, src.as_ref(), gidx);
+                            status = em_fold_rows(&v, &sp, src, gidx);
                         }
                     }
                 }
@@ -195,7 +190,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                             *v.cur_part_id,
                             gidx,
                             &h,
-                            src,
+                            Some(src),
                             None,
                             sift_pg_base::pg::context(*v.caller_ptr),
                         );
@@ -203,13 +198,13 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     if status.is_ok() {
                         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         if em_want(&v, gidx) {
-                            status = em_fold_rows(&v, &sp, src.as_ref(), gidx);
+                            status = em_fold_rows(&v, &sp, src, gidx);
                         }
                     }
                 } else if status.is_ok() {
                     sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
                     let mut _t = false;
-                    status = granule_cut(b, &v, &sp, &*src, gidx, &h, u32::MAX, &mut _t);
+                    status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
                 }
             }
         }
@@ -226,7 +221,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
 }
 pub(crate) unsafe fn build_pass_common(
     b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: Option<(*const u32, u32)>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -252,10 +247,10 @@ pub(crate) unsafe fn build_pass_common(
                     "scope build: a granule list that is not ascending or out of the parts",
                 ));
             }
-            total += u64::from((*src).head(gi)?.nrows);
+            total += u64::from(src.head(gi)?.nrows);
         }
         sift_f2a_bld_progress_phase(c"scan".as_ptr(), total);
-        let has_preagg = (*src).has_members();
+        let has_preagg = src.has_members();
         let mut i = 0u32;
         loop {
             if i >= count {
@@ -276,7 +271,7 @@ pub(crate) unsafe fn build_pass_common(
                         sift_rs_f2a_scope_build_try_preagg_part(b, src, gi, p.ngranules, &mut ok)?;
                         if ok {
                             for j in 0..p.ngranules {
-                                sift_f2a_bld_progress_rows(u64::from((*src).head(gran_at(i + j))?.nrows));
+                                sift_f2a_bld_progress_rows(u64::from(src.head(gran_at(i + j))?.nrows));
                             }
                             i += p.ngranules;
                             continue;
@@ -284,7 +279,7 @@ pub(crate) unsafe fn build_pass_common(
                     }
                 }
             }
-            let h = (*src).head(gi)?;
+            let h = src.head(gi)?;
             sift_rs_f2a_scope_build_on_granule(b, src, gi)?;
             sift_f2a_bld_progress_rows(u64::from(h.nrows));
             i += 1;

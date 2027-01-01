@@ -225,7 +225,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                     return false;
                 };
                 if nchanged == 0 {
-                    sift_scope_rmask_build(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
+                    sift_scope_rmask_build(&*m, opt_slice(keys, nkeys as usize), None, span.cast(), mask);
                 } else {
                     let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
                     if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(col)) {
@@ -454,13 +454,18 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                         routed.map_or_else(|| route_members_keys(&*m, members), Ok)
                     });
                 if nkeyless == 0 {
-                    sift_scope_rmask_members(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), mask);
+                    sift_scope_rmask_members(&*m, opt_slice(keys, nkeys as usize), None, mask);
                 } else {
                     let Some((p, _fact)) = named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, &*snap) else {
                         return false;
                     };
                     let src = SiftScopeGranSourceC::new(&*p, &MEMBER_ZONES);
-                    sift_scope_rmask_members(&*m, keys, nkeys, keyless, nkeyless, &src, mask);
+                    sift_scope_rmask_members(
+                        &*m,
+                        opt_slice(keys, nkeys as usize),
+                        Some((opt_slice(keyless, nkeyless as usize), &src)),
+                        mask,
+                    );
                 }
                 if !sift_rs_f2b_route_mask_worth(mask.kept, mask.n) {
                     return false;

@@ -37,7 +37,7 @@ fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
 pub(super) unsafe fn em_fold_granule(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     gc: Option<&SiftScopeGranCubeC>,
@@ -56,7 +56,7 @@ pub(super) unsafe fn em_fold_granule(
 pub(super) unsafe fn em_fold_rows(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -128,7 +128,7 @@ pub(super) unsafe fn granule_whole(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     mut owners: SiftScopeOwnersC,
@@ -149,7 +149,7 @@ pub(super) unsafe fn granule_whole(
         loop {
             if key_takes(v, sp, ord, gidx) {
                 if !cube_read {
-                    status = in_context(*v.caller_ptr, || (*src).cube(gidx)).map(|cube| gc = cube);
+                    status = in_context(*v.caller_ptr, || src.cube(gidx)).map(|cube| gc = cube);
                     if !status.is_ok() {
                         break;
                     }
@@ -160,7 +160,7 @@ pub(super) unsafe fn granule_whole(
                         stored = gcr.all.as_ref();
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-                        status = em_fold_granule(v, sp, src.as_ref(), gidx, h, Some(&gc), u8::from(all_excl));
+                        status = em_fold_granule(v, sp, src, gidx, h, Some(&gc), u8::from(all_excl));
                         if !status.is_ok() {
                             break;
                         }
@@ -201,7 +201,7 @@ pub(super) unsafe fn granule_whole(
                             continue;
                         }
                         if !tail_read[r as usize] {
-                            status = in_context(*v.caller_ptr, || (*src).tail_ring(gidx, r, &mut tail[r as usize]))
+                            status = in_context(*v.caller_ptr, || src.tail_ring(gidx, r, &mut tail[r as usize]))
                                 .map(|n| nt[r as usize] = n);
                             if !status.is_ok() {
                                 break;
@@ -248,7 +248,7 @@ pub(super) unsafe fn granule_whole(
             }
         }
         if status.is_ok() && single && !cube_read && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-            status = em_fold_granule(v, sp, src.as_ref(), gidx, h, None, u8::from(all_excl));
+            status = em_fold_granule(v, sp, src, gidx, h, None, u8::from(all_excl));
         }
         status
     }

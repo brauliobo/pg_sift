@@ -83,32 +83,30 @@ unsafe fn mark_key(
         Ok(())
     }
 }
-unsafe fn mark_changed(
+fn mark_changed(
     m: &crate::cube::abi::SiftScopeMetaC,
     nparts: u32,
     changed: &[i64],
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     span: ScopeTimeSpan,
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for e in 0..nparts {
-            let part = part_at(m, e)?;
-            if part.part_gen == 0 {
+    for e in 0..nparts {
+        let part = part_at(m, e)?;
+        if part.part_gen == 0 {
+            continue;
+        }
+        for g in part.base_granule_idx..(part.base_granule_idx + part.ngranules) {
+            let h = src.head(g)?;
+            if !span.all && (!h.time.has_min_max || !span.meets(h.time.min, h.time.max)) {
                 continue;
             }
-            for g in part.base_granule_idx..(part.base_granule_idx + part.ngranules) {
-                let h = (*src).head(g)?;
-                if !span.all && (!h.time.has_min_max || !span.meets(h.time.min, h.time.max)) {
-                    continue;
-                }
-                if !h.member.has_min_max || set_meets_i64(changed, h.member.min, h.member.max) {
-                    rmask_set_bit(words, g);
-                }
+            if !h.member.has_min_max || set_meets_i64(changed, h.member.min, h.member.max) {
+                rmask_set_bit(words, g);
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut [u64] {
     let nw = rmask_words(total_granules);
@@ -135,10 +133,6 @@ unsafe fn mark_keys(
         Ok(())
     }
 }
-#[inline]
-unsafe fn opt_i64_slice<'a>(p: *const i64, n: u32) -> &'a [i64] {
-    if n == 0 || p.is_null() { &[] } else { unsafe { sift_pg_base::guard::opt_slice(p, n as usize) } }
-}
 unsafe fn prepare_rmask<'a>(
     m: &crate::cube::abi::SiftScopeMetaC,
     or: &'a mut SiftScopeReadMaskC,
@@ -148,27 +142,24 @@ unsafe fn prepare_rmask<'a>(
 }
 pub unsafe fn sift_rs_f2a_scope_rmask_build(
     m: &crate::cube::abi::SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    keys: &[i64],
+    changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
     span: &SiftScopeSpanC,
     out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ((or, words, meta_nkeys, nparts), sp, ksl, csl) =
-            (prepare_rmask(m, &mut *out), to_span(span), opt_i64_slice(keys, nkeys), opt_i64_slice(changed, nchanged));
-        if !ksl.is_empty() {
-            mark_keys(m, ksl, sp, words)?;
+        let (or, words, meta_nkeys, nparts) = prepare_rmask(m, out);
+        let sp = to_span(span);
+        if !keys.is_empty() {
+            mark_keys(m, keys, sp, words)?;
         } else {
             for i in 0..meta_nkeys {
                 let root = root_at(m, i)?;
                 mark_key(m, &root, sp, words)?;
             }
         }
-        if !csl.is_empty() {
-            mark_changed(m, nparts, csl, src, sp, words)?;
+        if let Some((changed, src)) = changes {
+            mark_changed(m, nparts, changed, src, sp, words)?;
         }
         or.kept += rmask_count_ones(words, or.n);
         Ok(())
@@ -176,22 +167,18 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
 }
 pub unsafe fn sift_rs_f2a_scope_rmask_members(
     m: &crate::cube::abi::SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    members: *const i64,
-    nmembers: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    keys: &[i64],
+    changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
     out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let all = ScopeTimeSpan { all: true, hi_open: true, lo: i64::MIN, hi: 0 };
-        let ((or, words, _meta_nkeys, nparts), ksl, msl) =
-            (prepare_rmask(m, &mut *out), opt_i64_slice(keys, nkeys), opt_i64_slice(members, nmembers));
-        if !ksl.is_empty() {
-            mark_keys(m, ksl, all, words)?;
+        let (or, words, _, nparts) = prepare_rmask(m, out);
+        if !keys.is_empty() {
+            mark_keys(m, keys, all, words)?;
         }
-        if !msl.is_empty() {
-            mark_changed(m, nparts, msl, src, all, words)?;
+        if let Some((changed, src)) = changes {
+            mark_changed(m, nparts, changed, src, all, words)?;
         }
         or.kept += rmask_count_ones(words, or.n);
         Ok(())
