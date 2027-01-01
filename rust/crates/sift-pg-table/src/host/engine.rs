@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::SiftConnSpecs;
 use sift_pg_base::abi::sift_types;

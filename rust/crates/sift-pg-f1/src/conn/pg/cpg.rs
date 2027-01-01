@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_conn_text(s: *const SiftConnSpecC) -> *mut c_char 
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = pstrdup(cstr_of(&conn_text_impl(&*s)?).as_ptr())?;
+            out = pstrdup(&cstr_of(&conn_text_impl(&*s)?))?;
             Ok(())
         });
     }

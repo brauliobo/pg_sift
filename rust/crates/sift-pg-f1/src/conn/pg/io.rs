@@ -595,7 +595,7 @@ pub(crate) fn namespace_name(oid: u32) -> Result<Option<std::ffi::CString>, Sift
     }
     unsafe {
         let name = CStr::from_ptr(rnm.p1.cast()).to_owned();
-        pfree(rnm.p1);
+        crate::pg::externs::pfree(rnm.p1.cast());
         Ok(Some(name))
     }
 }

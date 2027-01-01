@@ -72,7 +72,7 @@ pub(crate) fn sift_rs_conn_leaves(
             .with_hint("Name the column of the index that holds the key of the parent table."));
         }
         let cf = crate::root::pg_callbacks::cstr_of(&format!("{}#found", fk_cs.to_str().unwrap_or("")));
-        let path = unsafe { crate::root::pg_callbacks::pstrdup(cf.as_ptr())? };
+        let path = unsafe { crate::root::pg_callbacks::pstrdup(&cf)? };
         found[ci].write(n);
         defs[n as usize].write(SiftColDef {
             id: n as i16,

@@ -115,7 +115,6 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(),
             };
             conn_scan_pairs_rs(Some(rel), ps.btree, ps.member, ps.kma, ps.skey, ps.km, ps.snap, &mut add)?;
         }
-        }
         ps.distinct();
         Ok(())
     }

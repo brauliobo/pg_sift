@@ -8,9 +8,7 @@ use crate::host::f1::{
     sift_rs_test_scope_stamps_emit, sift_rs_test_take_or_gen_tuple, sift_rs_wbuf_arena_test_slots,
 };
 use crate::host::sys::{sift_col_marks_paid, sift_cwbuf_decoded};
-use crate::host::types::SiftWbufSetStatsC;
 use crate::host::types::agg::SiftSegEntry;
-use crate::host::types::SiftConnGenC;
 use crate::pg_prim::{
     sift_cpg_arg_i64_array, sift_cpg_arg_tid, sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_dir_read,
     sift_cpg_ereport_msg, sift_cpg_f8_datum, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_lock_page,
@@ -256,7 +254,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                 })();
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
                 res?;
-                crate::pg_prim::text_datum_bytes(sift_conn_why_name(why).to_bytes())
+                crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))
             }
             15 => {
                 let mut c_b0: bool = false;
@@ -426,7 +424,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                     let mut st = SiftConnStampC::default();
                     let why =
                         sift_rs_conn_take(&*heap, &*idx.cast(), snap.cast::<sift_abi::HostSnap>().as_ref(), &mut st)?;
-                    let wd = crate::pg_prim::text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
+                    let wd = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))?;
                     let bad = why != SIFT_CONN_OK;
                     result_row(fcinfo, &[st.lineage as usize, st.xmin as usize, wd], &[bad, bad, false])
                 })();
@@ -459,7 +457,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                         None,
                         &mut keys,
                     )?;
-                    let wd = crate::pg_prim::text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
+                    let wd = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))?;
                     if why != SIFT_CONN_OK || keys.n == 0 {
                         let v = [wd, 0];
                         let nl = [false, true];
