@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::join::pg::u64_p;
 use crate::hooks::sift_like_longest_run;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
@@ -724,15 +725,15 @@ pub fn sift_agg_distinct_tests(d: *const c_void) -> Result<*mut c_void, sift_hos
     run_plan_tail_entry(12, &host, &[(d.cast_mut()) as usize as u64], &mut out)?;
     Ok(crate::pg::node_ptr(out[0]).cast())
 }
-pub unsafe fn sift_agg_normalize_or_membership(q: *mut c_void) {
-    if !unsafe { PgRef::from_raw(q.cast()) }.is_some_and(crate::plan::bridge::ast_helpers::sift_agg_query_has_or) {
+pub unsafe fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
+    if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {
         return;
     }
     unsafe {
         run_pg((), || {
             let host = PtRestHost::new(&prednorm_ext);
             let mut out = [0u64; 2];
-            run_plan_tail_entry(13, &host, &[(q) as usize as u64], &mut out)?;
+            run_plan_tail_entry(13, &host, &[u64_p(query.as_ptr())], &mut out)?;
             Ok(())
         });
     }

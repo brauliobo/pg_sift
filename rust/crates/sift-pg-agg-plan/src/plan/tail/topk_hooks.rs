@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use sift_pg_sys::pg as sys;
+use crate::plan::join::pg::u64_p;
 use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::hooks::{sift_agg_forced, sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
@@ -505,15 +507,15 @@ pub unsafe fn sift_agg_subquery_ordered(
         });
     }
 }
-pub fn sift_agg_invert_parents(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+pub fn sift_agg_invert_parents(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&pg_hooks_ext);
     let mut out = [0u64; 2];
-    run_plan_tail_entry(35, &host, &[(q) as usize as u64], &mut out)?;
+    run_plan_tail_entry(35, &host, &[u64_p(q.as_ptr())], &mut out)?;
     Ok(out[0] != 0)
 }
-pub fn sift_agg_distinct_key_presence(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+pub fn sift_agg_distinct_key_presence(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&pg_hooks_ext);
     let mut out = [0u64; 2];
-    run_plan_tail_entry(36, &host, &[(q) as usize as u64], &mut out)?;
+    run_plan_tail_entry(36, &host, &[u64_p(q.as_ptr())], &mut out)?;
     Ok(out[0] != 0)
 }

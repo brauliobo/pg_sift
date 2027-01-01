@@ -1,6 +1,8 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
+use sift_pg_sys::pg as sys;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::plan::abi::rewrite::{
     ANYOID, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE,
     REWRITE_TAG_VAR as TAG_VAR,
@@ -357,15 +359,15 @@ pub(crate) fn drop_restated(sl: NodeOpt<'_>, ctes: NodeOpt<'_>) -> Result<bool, 
     run_plan_tail_entry(4, &host, &[u64_p(sl.node()), u64_p(ctes.node()), 2], &mut out)?;
     Ok(out[0] != 0)
 }
-pub fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+pub fn sift_agg_cte_lineage_rewrite(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(5, &host, &[(q) as usize as u64], &mut out)?;
+    run_plan_tail_entry(5, &host, &[u64_p(q.as_ptr())], &mut out)?;
     Ok(out[0] != 0)
 }
-pub fn sift_agg_union_partials(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    if q.is_null() || read::query_command_type(q) != 1 {
+pub fn sift_agg_union_partials(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
+    if q.is_none() || read::query_command_type(q.as_ptr().cast()) != 1 {
         return Ok(false);
     }
-    PlanRestHost::run_query_entry(1, &up_ext_dispatch, q.cast())
+    PlanRestHost::run_query_entry(1, &up_ext_dispatch, q.as_ptr().cast())
 }

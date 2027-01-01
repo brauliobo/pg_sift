@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use sift_pg_sys::pg as sys;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::ile::safety;
 use crate::ile::unique_key::unique_key_under;
 use crate::pg::NodeOpt;
@@ -579,9 +581,9 @@ fn lp_ext_dispatch(
     }
     Ok(out)
 }
-pub fn sift_agg_left_join_partials(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    if q.is_null() {
+pub fn sift_agg_left_join_partials(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
+    if q.is_none() {
         return Ok(false);
     }
-    PlanRestHost::run_query_entry(5, &lp_ext_dispatch, q.cast())
+    PlanRestHost::run_query_entry(5, &lp_ext_dispatch, q.as_ptr().cast())
 }

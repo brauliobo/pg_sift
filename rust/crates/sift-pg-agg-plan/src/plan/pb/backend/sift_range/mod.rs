@@ -441,7 +441,7 @@ pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut PgNode, Si
     unsafe { pg_try_call(|| sift_agg_rel_card_view(relid as u32, is_table != 0) as *mut PgNode) }
 }
 pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<u64, SiftError> {
-    sift_agg_nulled_placeholder(placeholder.as_ptr().cast(), root).map(u64::from)
+    sift_agg_nulled_placeholder(placeholder, root).map(u64::from)
 }
 pub fn const_array_len(expr: *mut PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| u64::from(sift_agg_const_array_len(expr.cast()))) }

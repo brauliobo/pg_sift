@@ -253,7 +253,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
                         if (has_or || has_func) && rel_scannable_impl(relid)? {
                             if has_or {
                                 planner::pg_try(|| {
-                                    crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.as_ptr().cast())
+                                    crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse)
                                 })?;
                             }
                             if has_func && sift_json_build_object_calls(parse.as_ptr().cast()) {
@@ -290,7 +290,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
         let mut saved = PlainPlan::default();
         let mut best: *mut PgNode = ptr::null_mut();
         let run_res = (|| -> Result<(), SiftError> {
-            planner::pg_try(|| crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.as_ptr().cast()))?;
+            planner::pg_try(|| crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse))?;
             let has_cte = discovery.has_cte;
             let mut postgres: *mut PgNode = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {

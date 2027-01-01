@@ -4,6 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use sift_pg_sys::pg as sys;
+use crate::plan::join::pg::u64_p;
 use crate::pg::NodeOpt;
 use crate::pg::PlanRootOpt;
 use crate::pg::borrow_node;
@@ -526,8 +528,8 @@ pub fn placeholder_key_impl(ap: Option<&CAggPlan>, n: NodeOpt<'_>) -> Result<(bo
 
 // ---- Exported C-ABI entrypoints ----
 
-pub fn sift_agg_nulled_placeholder(n: *mut c_void, root: PlanRootOpt<'_>) -> Result<bool, sift_host::SiftError> {
-    if n.is_null()
+pub fn sift_agg_nulled_placeholder(n: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<bool, sift_host::SiftError> {
+    if n.is_none()
         || root.is_none()
         || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.as_ptr().cast()) }
             .is_none_or(|r| r.placeholder_list().is_empty())
@@ -536,7 +538,7 @@ pub fn sift_agg_nulled_placeholder(n: *mut c_void, root: PlanRootOpt<'_>) -> Res
     }
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(20, &host, &[(n) as usize as u64, (root.as_ptr()) as usize as u64], &mut out)?;
+    run_plan_tail_entry(20, &host, &[u64_p(n.as_ptr()), (root.as_ptr()) as usize as u64], &mut out)?;
     Ok(out[0] != 0)
 }
 
@@ -572,9 +574,9 @@ pub(crate) fn placeholder_above_join(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, Sift
     Ok(unsafe { borrow_node(crate::pg::node_ptr(out[0])) })
 }
 
-pub fn sift_agg_having_filter_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+pub fn sift_agg_having_filter_push(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(3, &host, &[(q) as usize as u64], &mut out)?;
+    run_plan_tail_entry(3, &host, &[u64_p(q.as_ptr())], &mut out)?;
     Ok(out[0] != 0)
 }

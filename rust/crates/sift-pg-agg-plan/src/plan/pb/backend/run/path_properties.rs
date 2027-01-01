@@ -310,6 +310,7 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
     let q = query;
     let borrowed = unsafe { PgRef::from_raw(q) };
+    let query = unsafe { PgRef::from_raw(q.cast::<sift_pg_sys::pg::Query>()) };
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(&rules_cte::all_rewrite_ext),
@@ -319,27 +320,27 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
             &PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4])),
             q as usize as u64,
         )?),
-        2 => u64::from(sift_agg_having_filter_push(q.cast())?),
-        3 => u64::from(sift_agg_distinct_key_presence(q.cast())?),
-        4 => u64::from(sift_agg_cte_lineage_rewrite(q.cast())?),
+        2 => u64::from(sift_agg_having_filter_push(query)?),
+        3 => u64::from(sift_agg_distinct_key_presence(query)?),
+        4 => u64::from(sift_agg_cte_lineage_rewrite(query)?),
         5 => u64::from(sift_agg_inline_laterals(borrowed)?),
         6 => u64::from(sift_agg_inline_mappings(borrowed)?),
         7 => u64::from(sift_agg_place_dimension_unnests(borrowed)?),
-        8 => u64::from(sift_agg_flat_decorrelate(unsafe { PgRef::from_raw(q.cast()) })?),
+        8 => u64::from(sift_agg_flat_decorrelate(query)?),
         9 => u64::from(sift_agg_mark_join_unnest(borrowed, true)?),
         10 => u64::from(exists_lookup_rewrite_impl(q)?),
-        11 => u64::from(sift_agg_invert_parents(q.cast())?),
-        12 => u64::from(sift_agg_left_join_partials(q.cast())?),
-        14 => u64::from(sift_agg_lateral_union(q.cast())?),
+        11 => u64::from(sift_agg_invert_parents(query)?),
+        12 => u64::from(sift_agg_left_join_partials(query)?),
+        14 => u64::from(sift_agg_lateral_union(query)?),
         15 => u64::from(shared_reduce::run_shared_fact_reduce(
             &PtRestHost::new(&rules_cte::shared_reduce_ext),
             q as usize as u64,
         )?),
-        16 => u64::from(sift_agg_union_partials(q.cast())?),
+        16 => u64::from(sift_agg_union_partials(query)?),
         17 => u64::from(window_cut_impl(q)?),
         18 => u64::from(first_value_distinct_impl(q)?),
-        19 => u64::from(sift_agg_key_push(q.cast())?),
-        20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(unsafe { PgRef::from_raw(q.cast()) })?),
+        19 => u64::from(sift_agg_key_push(query)?),
+        20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(query)?),
         22 => crate::plan::host::invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut PgNode, q)?,
         99 => u64::from(sift_cte_prune_materialized_outputs(borrowed)?),
         _ => 0,

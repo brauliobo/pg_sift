@@ -1,6 +1,8 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
+use sift_pg_sys::pg as sys;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
     copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit, make_string_node, make_tlist_entry,
@@ -116,7 +118,7 @@ fn make_key_array_saop(
     set::sublink_location(arr, (-1i64) as u64);
     crate::plan::bridge::pg::make_saop_node(opno, inputcollid, copy_object(key.node())?, arr)
 }
-pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+pub fn sift_agg_key_push(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&|op, a, b, c, d, in_u64, _| {
         let mut out = [0u64; 4];
         let (query, entry) =
@@ -146,6 +148,6 @@ pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
         Ok(out)
     });
     let mut out = [0u64; 2];
-    run_plan_tail_entry(9, &host, &[u64_p(q)], &mut out)?;
+    run_plan_tail_entry(9, &host, &[u64_p(q.as_ptr())], &mut out)?;
     Ok(out[0] != 0)
 }

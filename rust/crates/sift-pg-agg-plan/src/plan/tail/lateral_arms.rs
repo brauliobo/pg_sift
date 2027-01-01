@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use sift_pg_sys::pg as sys;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
@@ -454,11 +456,11 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     dispatch_entry(entry, &host, &handles, &mut out)?;
     Ok(out[0] != 0)
 }
-pub fn sift_agg_lateral_union(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    if q.is_null() || read::query_command_type(q) != 1 {
+pub fn sift_agg_lateral_union(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
+    if q.is_none() || read::query_command_type(q.as_ptr().cast()) != 1 {
         return Ok(false);
     }
-    enter_lateral(2, [u64_p(q)])
+    enter_lateral(2, [u64_p(q.as_ptr())])
 }
 pub fn sift_agg_is_lateral_arm_case(
     root: *const sift_abi::HostPlannerInfo,
