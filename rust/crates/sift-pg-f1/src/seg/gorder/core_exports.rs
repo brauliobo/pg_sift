@@ -1,5 +1,5 @@
 //! Global order metadata and fill accessors on `Segment`.
-use crate::seg::gorder::core::{gord_fill, gord_probe_ok, gorder_head};
+use crate::seg::gorder::core::{gord_fill, gord_probe_ok};
 use crate::seg::gorder::sub::gord_leaf;
 use crate::seg::segment::Segment;
 use crate::seg::{SiftCGOrdBufC, seg_corrupt};
@@ -40,6 +40,7 @@ pub(crate) fn gorder_fill(
 ) -> Result<(), SiftError> {
     gord_fill(seg, col, p, w, w != u32::MAX, buf)
 }
+#[cfg(feature = "testing")]
 pub(crate) fn gorder_chunk(
     seg: Segment<'_>,
     col: c_int,
@@ -50,7 +51,7 @@ pub(crate) fn gorder_chunk(
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no chunk {c}.")));
     };
-    gorder_head(seg, &mut g.borrow_mut(), col, c, key, addr)
+    crate::seg::gorder::core::gorder_head(seg, &mut g.borrow_mut(), col, c, key, addr)
 }
 pub(crate) fn gorder_group(seg: Segment<'_>, col: c_int) -> Result<c_int, SiftError> {
     let Some(g) = gord_leaf(seg, col)? else {

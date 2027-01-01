@@ -111,7 +111,6 @@
 4	fn	cseg_open_op
 10	fn	cseg_point_rows_try
 9	fn	cseg_point_stream_open_places_try
-6	fn	cseg_unit_fill
 3	fn	cstr_datum
 3	fn	cstr_datum
 3	fn	cstr_of
@@ -121,7 +120,6 @@
 2	fn	def_arrlen_lane
 17	fn	default
 8	fn	dict_inplace
-3	fn	dir_ndocs
 2	fn	doc_type
 2	fn	entry_key
 7	fn	explain_connection
@@ -138,8 +136,9 @@
 5	fn	gorder_count
 5	fn	gorder_ends
 16	fn	gorder_group_at
-23	fn	gorder_head
+22	fn	gorder_head
 5	fn	gorder_slot
+5	fn	gorder_str
 15	fn	gorder_tids
 17	fn	gorder_tids_groups
 10	fn	group_locate_rs
@@ -165,13 +164,14 @@
 6	fn	log_victim_key
 9	fn	make_test
 3	fn	meas_views_ref
-4	fn	memo_find_clone
 2	fn	next_row_raw
 6	fn	note_inserter
 14	fn	of
 4	fn	open
+2	fn	open_groups
 2	fn	opt_connect
 5	fn	opt_str
+4	fn	order_leaves
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
 14	fn	pend_find
@@ -196,7 +196,6 @@
 3	fn	run_head_count
 2	fn	rv_from_c
 3	fn	seg_is_keyed
-2	fn	seg_keyed
 2	fn	seg_keyed
 2	fn	seg_keyed
 3	fn	seg_keyed
@@ -241,7 +240,8 @@
 7	fn	sift_cseg_dirty
 10	fn	sift_cwbuf_append
 11	fn	sift_cwbuf_pend
-7	fn	sift_dir_read
+6	fn	sift_dir_read
+8	fn	sift_dir_read_segs
 14	fn	sift_f1_idx_open_keys
 10	fn	sift_f1_src_fetch
 10	fn	sift_f1_src_filter_key
@@ -274,10 +274,8 @@
 15	fn	sift_rs_col_maint_sql
 12	fn	sift_rs_col_read
 16	fn	sift_rs_cseg_open
-6	fn	sift_rs_dead_evict_all
 5	fn	sift_rs_f1_dirchain_memo_oldest
 6	fn	sift_rs_f1_idx_dict_match
-6	fn	sift_rs_f1_idx_filter_types
 7	fn	sift_rs_f1_idx_seg_count
 7	fn	sift_rs_f1_idx_seg_elem_count
 7	fn	sift_rs_f1_idx_seg_hist
@@ -286,13 +284,13 @@
 5	fn	sift_rs_f1_idx_unit_seg
 11	fn	sift_rs_f1_load_subxact_event
 8	fn	sift_rs_f1_maint_set_flag
+15	fn	sift_rs_f1_rdr_filter_types
 19	fn	sift_rs_f1_rdr_live
 15	fn	sift_rs_f1_rdr_unit_head
 15	fn	sift_rs_f1_source_open
 15	fn	sift_rs_f1_zone_scan_table
 10	fn	sift_rs_maint_merge_settled
 15	fn	sift_rs_maint_worker_step
-2	fn	sift_rs_unit_spare_oldest
 10	fn	sift_rs_wbuf_collect_rows
 14	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
@@ -331,10 +329,9 @@
 4	fn	try_raise_store_corrupt
 10	fn	try_read_checked_buf
 2	fn	typed_leaf
-7	fn	unit_rollup
+9	fn	unit_rollup
 6	fn	vec_class
 12	fn	vis_blocks_av_try
-12	fn	with_open_seg
 5	fn	xid_is_current
 4	fn	xlog_abort
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
@@ -363,6 +360,7 @@
 27	struct	F1TblRel
 6	struct	HearPlanC
 12	struct	KeystoreDropStats
+7	struct	LayoutView
 5	struct	OwnedMergeMeas
 8	struct	PickSimResultC
 5	struct	SegmentPartRow
@@ -514,7 +512,6 @@
 1	text	The global order of leaf % is not there.
 1	text	The global order of leaf % is not there.
 1	text	The global order of leaf % is not there.
-1	text	The global order of leaf % is not there.
 1	text	The key ranges need about % MB of temporary files, % MB are
 1	text	The key ranges need about % MB of temporary files, % MB are
 1	text	The last maintenance step failed: %
@@ -545,8 +542,6 @@
 1	text	Unit % (SB %) does not parse.
 1	text	Unit % (SB %) does not parse.
 1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
-1	text	Unit % of % (SB %, the segment's SBs start at %) is not a un
 1	text	Unit % of % (SB %, the segment's SBs start at %) is not a un
 1	text	Unit % of segment % does not parse.
 1	text	Unit % of segment % does not parse.

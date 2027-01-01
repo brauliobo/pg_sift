@@ -1,7 +1,6 @@
 pub(crate) use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA};
 pub(crate) use crate::consts::SIFT_COL_IDXPAD;
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
-use core::ffi::c_int;
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
@@ -10,7 +9,7 @@ pub(crate) use sift_f1_store::dml_leaf_consts::*;
 pub(crate) use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
 use sift_page::PageId;
 #[cfg(feature = "testing")]
-pub(crate) const SIFT_TBL_WBUF_MIN_KB: c_int = 2048;
+pub(crate) const SIFT_TBL_WBUF_MIN_KB: core::ffi::c_int = 2048;
 pub(crate) use crate::abi::bm::SIFT_COL_FORMAT_VERS;
 pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(crate) use crate::abi::consts_shared::SIFT_SEG_WBUF_OPEN;

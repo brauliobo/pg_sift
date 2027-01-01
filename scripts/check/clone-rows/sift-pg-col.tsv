@@ -28,6 +28,7 @@
 22	fn	default
 2	fn	entry_word
 2	fn	fill_col_modes
+2	fn	fmt
 14	fn	from
 2	fn	hist_fences
 11	fn	journal_make_lock_check
