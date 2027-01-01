@@ -154,7 +154,13 @@ bl_attach_hot_table(void)
 SiftStatus sift_l0_hot_table(SiftL0Table **out, SiftErrBuf *err) { SIFT_REPORT(*out = bl_attach_hot_table()); }
 
 /* How busy the writers of a partition are. */
-SiftStatus sift_l0_part_queue(Relation rel, uint64 part_id, SiftCombQueue **out, SiftErrBuf *err) { SIFT_REPORT(*out = &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]); }
+SiftStatus sift_l0_part_queue(Relation rel, uint64 part_id, pg_atomic_uint32 **streak, pg_atomic_uint32 **epochs, SiftErrBuf *err)
+{
+	SiftCombQueue *queue;
+	SIFT_REPORT(queue = &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)];
+				*streak = &queue->contend_streak;
+				*epochs = &queue->hot_epoch);
+}
 
 /* Whether a test wants the step `tag` to fail. */
 bool

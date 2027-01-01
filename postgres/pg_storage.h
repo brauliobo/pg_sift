@@ -236,7 +236,7 @@ extern uint32 sift_l0_my_shard(void);
 extern void sift_stage_note_flush(void);
 extern void sift_stage_note_sub_scan(void);
 extern SiftStatus sift_l0_hot_table(SiftL0Table **out, SiftErrBuf *err);
-extern SiftStatus sift_l0_part_queue(Relation rel, uint64 part_id, SiftCombQueue **out, SiftErrBuf *err);
+extern SiftStatus sift_l0_part_queue(Relation rel, uint64 part_id, pg_atomic_uint32 **streak, pg_atomic_uint32 **epochs, SiftErrBuf *err);
 extern bool sift_test_dsm_fails(const char *tag);
 extern SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err);
 #define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[276])

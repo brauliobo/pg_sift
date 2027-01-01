@@ -40,7 +40,7 @@ pub enum L0Gate {
 
 sift_pg_base::pg_status! {
     fn sift_l0_hot_table(out: &mut *mut c_void);
-    fn sift_l0_part_queue(rel: *mut HostRel, part_id: u64, out: &mut *mut PartQueue);
+    fn sift_l0_part_queue(rel: *mut HostRel, part_id: u64, streak: &mut *mut AtomicU32, epochs: &mut *mut AtomicU32);
     #[cfg(feature = "testing")]
     fn sift_test_shard_wait(rel: *mut HostRel, part_id: u64, shard: u32, second: bool);
     #[cfg(feature = "testing")]
@@ -247,21 +247,17 @@ pub fn my_shard() -> u32 {
     sift_l0_my_shard()
 }
 
-/// How busy the writers of a partition are; the end of the fields of `SiftCombQueue` that say it.
-#[repr(C)]
-#[derive(Debug)]
-pub struct PartQueue {
-    lock_and_waiters: [u32; 5],
-    streak: AtomicU32,
-    hot_epochs: AtomicU32,
+struct PartQueue {
+    streak: &'static AtomicU32,
+    hot_epochs: &'static AtomicU32,
 }
 
 impl PartQueue {
-    fn of(rel: &HostRel, part_id: u64) -> Result<&'static Self, SiftError> {
-        let mut queue = ptr::null_mut();
-        call_host(|err| unsafe { sift_l0_part_queue(rel.as_ptr(), part_id, &mut queue, err) })?;
-        // SAFETY: the queues are in shared memory for as long as the server runs.
-        Ok(unsafe { &*queue })
+    fn of(rel: &HostRel, part_id: u64) -> Result<Self, SiftError> {
+        let (mut streak, mut epochs) = (ptr::null_mut(), ptr::null_mut());
+        call_host(|err| unsafe { sift_l0_part_queue(rel.as_ptr(), part_id, &mut streak, &mut epochs, err) })?;
+        // SAFETY: the queue counters stay in shared memory for the lifetime of the server.
+        Ok(unsafe { Self { streak: &*streak, hot_epochs: &*epochs } })
     }
     fn is_streak(&self) -> bool {
         self.streak.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK
