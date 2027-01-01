@@ -1,4 +1,3 @@
-use crate::common::host_out;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_index_err, invariant_err};
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
@@ -6,11 +5,11 @@ use crate::store::freelist::{
     BUFFER_LOCK_SHARE, add_space_written, is_space_exclusive, read_chain_rs, set_space_limit, sift_f1c_rel_nblocks_try,
 };
 pub(crate) use crate::store::shims::{
-    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_new_gen_try, sift_f1s_read_checked_page_try,
-    sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try, sift_f1s_wt_release_try,
-    sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
+    sift_f1s_check_interrupts_try, sift_f1s_read_checked_page_try, sift_f1s_test_shrink_gate_try,
+    sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try, sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
+    sift_f1s_wt_reserve_try,
 };
-use crate::store::store::rel_name;
+use crate::store::store::{rel_name, try_store_new_gen};
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -57,7 +56,7 @@ pub(crate) fn relocation_leaves_spare(free: &[CSiftFreeExtent], n: usize, given_
     let spare: u64 = u64::from(given_back) + free.iter().map(|e| u64::from(e.nblocks)).sum::<u64>();
     spare >= n.div_ceil(SIFT_FREELIST_CAP) as u64
 }
-pub(crate) fn load_free_extents(rel: *mut HostRel) -> Result<Vec<CSiftFreeExtent>, SiftError> {
+pub(crate) fn load_free_extents(rel: &HostRel) -> Result<Vec<CSiftFreeExtent>, SiftError> {
     crate::store::freelist_ops::with_locked_meta(rel, BUFFER_LOCK_SHARE, |metabuf, _, _| {
         Ok(read_chain_rs(rel, metabuf, 0)?.ext)
     })
@@ -69,7 +68,7 @@ struct RelocPlan {
     map: RelocMap,
 }
 fn relocation_plan(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftSegEntry,
     old: &[CSiftExtent],
     blocks: u64,
@@ -133,7 +132,7 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
 /// Gives the copy of block `blk` its new generation and block references.
 #[allow(clippy::too_many_arguments)]
 fn relocate_page(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftSegEntry,
     blk: u32,
     ptype: u16,
@@ -166,7 +165,7 @@ fn relocate_page(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
-    rel: *mut HostRel,
+    rel: &HostRel,
     wt: *mut c_void,
     entry_ptr: *const CSiftSegEntry,
     old_ptr: *const CSiftExtent,
@@ -188,7 +187,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             *written_out = 0;
             return Ok(());
         };
-        let generation = host_out(0u64, |output, err| sift_f1s_new_gen_try(rel, output, err))?;
+        let generation = try_store_new_gen(rel)?;
         set_space_limit(limit);
         let reserve_res: Result<(), SiftError> = (|| {
             for i in 0..plan.source.len() {
@@ -207,7 +206,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             for j in 0..plan.source[i].nblocks {
                 let blk = plan.source[i].start + j;
                 let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
-                sift_f1s_read_checked_page_try(rel, blk, ptype, entry.generation, page.as_mut_ptr())?;
+                sift_f1s_read_checked_page_try(rel, blk, ptype, entry.generation, &mut page)?;
                 relocate_page(rel, entry, blk, ptype, generation, data_ext, &plan.map, &mut page)?;
                 { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
                 host_result!(sift_f1s_check_interrupts_try())?;
@@ -235,20 +234,12 @@ pub(crate) struct ShiftPiece {
     pub ext: i32,
 }
 pub(crate) fn load_shift_pieces(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftSegEntry,
     min_end_excl: u32,
     hdrcopy: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(u32, Vec<CSiftExtent>, Vec<ShiftPiece>), SiftError> {
-    unsafe {
-        sift_f1s_read_checked_page_try(
-            rel,
-            entry.header_blk,
-            SiftPageType::SegHeader as u16,
-            entry.generation,
-            hdrcopy.as_mut_ptr(),
-        )
-    }?;
+    sift_f1s_read_checked_page_try(rel, entry.header_blk, SiftPageType::SegHeader as u16, entry.generation, hdrcopy)?;
     let (info, ext_pairs) = sift_maint::tomb::seghdr_read_info(hdrcopy, SIFT_MAX_EXTENTS);
     let nextents = info.nextents;
     let live_first = info.live_first;
@@ -323,7 +314,7 @@ where
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn shift_finish(
-    rel: *mut HostRel,
+    rel: &HostRel,
     wt: *mut c_void,
     entry: &CSiftSegEntry,
     orig_extents: &[CSiftExtent],
@@ -340,7 +331,7 @@ pub(crate) fn shift_finish(
         for p in parts.iter() {
             let ptype = if p.ext < 0 { SiftPageType::Live as u16 } else { SiftPageType::Data as u16 };
             for j in 0..p.src.nblocks {
-                sift_f1s_read_checked_page_try(rel, p.src.start + j, ptype, entry.generation, copy.as_mut_ptr())?;
+                sift_f1s_read_checked_page_try(rel, p.src.start + j, ptype, entry.generation, &mut copy)?;
                 { sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr()) }?;
                 host_result!(sift_f1s_check_interrupts_try())?;
             }
@@ -399,7 +390,7 @@ pub(crate) fn shift_finish(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_store_shift(
-    rel: *mut HostRel,
+    rel: &HostRel,
     wt: *mut c_void,
     entry_ptr: *const CSiftSegEntry,
     budget: u64,

@@ -17,7 +17,7 @@ use sift_page::page::{page_init, page_set_used};
 use std::collections::HashMap;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
-fn no_free_below_err(index: *mut HostRel, below: u32) -> SiftError {
+fn no_free_below_err(index: &HostRel, below: u32) -> SiftError {
     sift_f1c_err_no_free_below_try(index, below)
         .err()
         .unwrap_or_else(|| SiftError::invariant("no free page below threshold"))
@@ -27,8 +27,8 @@ struct GenPos {
     generation: u64,
     pos: usize,
 }
-struct ChainOut {
-    index: *mut HostRel,
+struct ChainOut<'a> {
+    index: &'a HostRel,
     metabuf: i32,
     version: u64,
     below: u32,
@@ -38,8 +38,8 @@ struct ChainOut {
     pending_imgs: Box<[[u8; SIFT_BLCKSZ]; MAX_GENERIC_XLOG_PAGES]>,
     npending: usize,
 }
-impl ChainOut {
-    fn new(index: *mut HostRel, metabuf: i32, version: u64, below: u32) -> Self {
+impl<'a> ChainOut<'a> {
+    fn new(index: &'a HostRel, metabuf: i32, version: u64, below: u32) -> Self {
         Self {
             index,
             metabuf,
@@ -56,16 +56,9 @@ impl ChainOut {
         if self.npending == 0 {
             return Ok(());
         }
-        let n = self.npending as i32;
+        let n = self.npending;
         self.npending = 0;
-        unsafe {
-            sift_f1c_write_new_pages_try(
-                self.index,
-                self.pending_blks.as_ptr(),
-                self.pending_imgs.as_ptr().cast::<u8>(),
-                n,
-            )
-        }
+        sift_f1c_write_new_pages_try(self.index, &self.pending_blks[..n], &mut self.pending_imgs[..n])
     }
     fn alloc_page(&mut self, ptype: SiftPageType) -> Result<(u32, usize), SiftError> {
         if self.npending == MAX_GENERIC_XLOG_PAGES {
@@ -390,7 +383,7 @@ fn chain_pages_needed(
     pages + (npages - nkept) as u64 + 1
 }
 fn put_top(
-    o: &mut ChainOut,
+    o: &mut ChainOut<'_>,
     n: usize,
     old_leaves: &[ChainRef],
     old_inner: &[DirInner],
@@ -457,7 +450,7 @@ fn put_top(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_dirchain_write(
-    index: *mut HostRel,
+    index: &HostRel,
     metabuf: i32,
     version: u64,
     old: *const CSiftDirChain,

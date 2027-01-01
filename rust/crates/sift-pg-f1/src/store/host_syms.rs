@@ -43,6 +43,8 @@ pub unsafe fn sift_cseg_ver_range(seg: *const c_void, lo: *mut u32, hi: *mut u32
     };
 }
 #[inline]
-pub(crate) unsafe fn sift_horizon_removable(rel: *mut sift_abi::HostRel, xid: u64) -> bool {
-    unsafe { crate::host::sift_horizon_removable(rel, sift_pg_core::sys::common::CFullTransactionId { value: xid }) }
+pub(crate) fn sift_horizon_removable(rel: &sift_abi::HostRel, xid: u64) -> bool {
+    unsafe {
+        crate::host::sift_horizon_removable(rel.as_ptr(), sift_pg_core::sys::common::CFullTransactionId { value: xid })
+    }
 }

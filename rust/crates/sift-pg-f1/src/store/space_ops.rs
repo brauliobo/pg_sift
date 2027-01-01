@@ -1,6 +1,6 @@
 use crate::consts::SIFT_BLCKSZ;
 use crate::pg::externs::sift_xid_unassignable;
-use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_above, sift_store_shrink_layout_free};
+use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_above};
 use crate::store::space::{
     CUT_BUSY, CUT_BUSY_MS, CUT_FALLBACK, CUT_NOWAIT, SHRINK_SHARE, SIFT_SHRINK_OPEN, SKIP_FALLBACK, SPACE_COPIED,
     SPACE_QUANTUM, SPACE_RESUME, SPACE_ROUNDS, cut_locked, cut_skipped, free_stats, lock_for_cut, note_shrink,
@@ -10,8 +10,7 @@ use crate::store::space::{
     sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs, worth,
 };
 use core::cell::Cell;
-use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
@@ -19,7 +18,7 @@ pub extern "C" fn sift_maint_standby_streams() -> bool {
     sift_f1s_standby_streams()
 }
 pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut HostRel) -> bool {
-    sift_f1s_rel_file_is_new(rel)
+    sift_f1s_rel_file_is_new(unsafe { &*rel })
 }
 pub fn sift_maint_cut_nowait(on: bool) {
     CUT_NOWAIT.with(|c| c.set(on));
@@ -36,27 +35,18 @@ pub extern "C" fn sift_maint_online_fallback(on: bool) {
 pub fn sift_maint_space_worth(blocks: i64, nblocks: u32) -> bool {
     worth(blocks, nblocks)
 }
-pub(crate) unsafe fn sift_rs_f1_orphan_sweep(
-    index: *mut HostRel,
-    freed_out: *mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *freed_out = sift_f1s_orphan_sweep_try(index)?;
-            Ok(())
-        })
-    }
+pub(crate) fn sift_rs_f1_orphan_sweep(index: &HostRel) -> Result<i64, SiftError> {
+    sift_f1s_orphan_sweep_try(index)
 }
 pub(crate) fn sift_rs_f1_report_fallback(
-    index: *mut HostRel,
+    index: &HostRel,
     elevel: i32,
     moved: u64,
     freed: u32,
 ) -> Result<(), SiftError> {
     cut_skipped(
         index,
-        c"index".as_ptr(),
+        c"index",
         elevel,
         SKIP_FALLBACK,
         (moved / (SIFT_BLCKSZ as u64)) as i64,
@@ -65,179 +55,134 @@ pub(crate) fn sift_rs_f1_report_fallback(
     );
     note_shrink(index, SIFT_SHRINK_OPEN, freed > 0)
 }
-pub unsafe fn sift_rs_f1_maint_truncate(index: *mut HostRel, elevel: i32) -> Result<(), SiftError> {
-    unsafe {
-        if sift_xid_unassignable() {
-            return Ok(());
-        }
-        if online_cut_wanted(index) {
-            let _ = online_cut(index, elevel)?;
-            return Ok(());
-        }
-        let mut tail = 0u32;
-        sift_f1s_store_tail_blocks_try(index, &mut tail)?;
-        let nb = rel_nblocks(index)?;
-        if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
-            return Ok(());
-        }
-        let held = lock_for_cut(index, c"index".as_ptr(), elevel)?;
-        if held == 0 {
-            return Ok(());
-        }
-        let mut freed = 0u32;
-        let result = sift_f1s_store_truncate_try(index, &mut freed);
-        sift_f1s_unlock_rel(index, held);
-        result?;
-        if freed > 0 {
-            sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false);
-        }
-        Ok(())
+pub fn sift_rs_f1_maint_truncate(rel: &HostRel, elevel: i32) -> Result<(), SiftError> {
+    if unsafe { sift_xid_unassignable() } {
+        return Ok(());
     }
-}
-pub(crate) unsafe fn sift_rs_f1_shrink_target(
-    rel: *mut HostRel,
-    movable_out: *mut i64,
-    keep_out: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let dir = crate::store::space::dir_read_snap(rel)?;
-        let (hwm, mut l) = (dir.hwm, ptr::null_mut());
-        sift_rs_f1_shrink_layout(rel, dir.snap.cast(), &mut l)?;
-        drop(dir);
-        let keep = shrink_fit(l, hwm);
-        let mov = {
-            let m = sift_store_shrink_above(&*l, keep);
-            sift_store_shrink_layout_free(l);
-            m
-        };
-        *movable_out = mov;
-        *keep_out = keep;
-        Ok(())
+    if online_cut_wanted(rel) {
+        let _ = online_cut(rel, elevel)?;
+        return Ok(());
     }
-}
-pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(rel: *mut HostRel, above_out: *mut bool) -> Result<(), SiftError> {
-    unsafe {
-        let dir = crate::store::space::dir_read_snap(rel)?;
-        let hwm = dir.hwm;
-        let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
-        let segs_vec = dir.segs.clone();
-        drop(dir);
-        let keep = keep_res?;
-        let (mut above, mut wbuf_blocks) = (false, 0u64);
-        if keep < hwm {
-            for s in &segs_vec {
-                if s.kind == SiftSegKind::Immutable as u8 {
-                    continue;
-                }
-                let (ext, raw, _) = seg_extents(rel, s)?;
-                crate::common::pg_free(raw);
-                for e in &ext {
-                    above |= e.start + e.nblocks > keep;
-                    wbuf_blocks += u64::from(e.nblocks);
-                }
-            }
-        }
-        if above && !online_cut_wanted(rel) {
-            let fs = free_stats(rel)?;
-            above = worth(fs.reusable, hwm) && fs.reusable >= wbuf_blocks as i64;
-        }
-        *above_out = above;
-        Ok(())
+    let tail = sift_f1s_store_tail_blocks_try(rel)?;
+    let nb = rel_nblocks(rel)?;
+    if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
+        return Ok(());
     }
-}
-pub(crate) unsafe fn sift_rs_f1_maint_shrink(
-    rel: *mut HostRel,
-    elevel: i32,
-    total_out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        if !online_cut_wanted(rel) {
-            *total_out = 0;
-            return Ok(());
-        }
-        let nb = rel_nblocks(rel)?;
-        let cap = sift_vacuum_rewrite_cap();
-        let mut budget = (u64::from(nb) * (SIFT_BLCKSZ as u64) / SHRINK_SHARE).min(cap);
-        let mut total = 0u64;
-        while budget > 0 {
-            let dir = crate::store::space::dir_read_snap(rel)?;
-            if dir.backoff {
-                break;
-            }
-            let hwm = dir.hwm;
-            let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
-            let (segs_vec, chain_vec) = (dir.segs.clone(), dir.chain.clone());
-            drop(dir);
-            let keep = keep_res?;
-            if keep >= hwm {
-                break;
-            }
-            let mut cands: Vec<(u64, u32)> = Vec::new();
-            for s in &segs_vec {
-                if s.kind != SiftSegKind::Immutable as u8 {
-                    continue;
-                }
-                let (ext, raw, _) = seg_extents(rel, s)?;
-                crate::common::pg_free(raw);
-                let end = ext.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
-                if end > keep {
-                    cands.push((s.generation, end));
-                }
-            }
-            sift_host::sort::sort_unstable_by_key(&mut cands[..], |b| core::cmp::Reverse(b.1));
-            let mut moved = 0u64;
-            for (g, _) in cands {
-                let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {
-                    break;
-                };
-                let (done, written) = sift_f1s_run_shrink_step_try(rel, e, keep, budget)?;
-                if !done {
-                    break;
-                }
-                moved = written;
-                if moved > 0 {
-                    break;
-                }
-            }
-            if moved == 0 {
-                moved = shrink_chain(rel, &chain_vec, keep)?;
-            }
-            if moved == 0 {
-                break;
-            }
-            budget = budget.saturating_sub(moved);
-            total += moved;
-            sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
-        }
-        if total > 0 {
-            sift_cut_say_relocated(rel, elevel, total);
-        }
-        *total_out = total;
-        Ok(())
+    let held = lock_for_cut(rel, c"index", elevel)?;
+    if held == 0 {
+        return Ok(());
     }
-}
-pub unsafe fn sift_rs_f1_space_budget(
-    rel: *mut HostRel,
-    elevel: i32,
-    budget: u64,
-    freed_out: *mut u32,
-) -> Result<(), SiftError> {
-    let freed = space_budget_rs(rel, elevel, budget)?;
-    unsafe { *freed_out = freed };
+    let mut freed = 0u32;
+    let result = sift_f1s_store_truncate_try(rel).map(|n| freed = n);
+    sift_f1s_unlock_rel(rel, held);
+    result?;
+    if freed > 0 {
+        sift_cut_say_truncated(rel, c"index", elevel, freed, false);
+    }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_cut_released(
-    rel: *mut HostRel,
-    elevel: i32,
-    freed_out: *mut u32,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_shrink_target(rel: &HostRel) -> Result<(i64, u32), SiftError> {
+    let dir = crate::store::space::dir_read_snap(rel)?;
+    let (hwm, segs, chain) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
+    drop(dir);
+    let l = sift_rs_f1_shrink_layout(rel, &segs, &chain)?;
+    let keep = shrink_fit(&l, hwm);
+    let mov = sift_store_shrink_above(&l, keep);
+    Ok((mov, keep))
+}
+pub(crate) fn sift_rs_f1_buffer_above_shrink(rel: &HostRel) -> Result<bool, SiftError> {
+    let dir = crate::store::space::dir_read_snap(rel)?;
+    let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
+    drop(dir);
+    let keep = shrink_keep(rel, &segs_vec, &chain_vec, hwm)?;
+    let (mut above, mut wbuf_blocks) = (false, 0u64);
+    if keep < hwm {
+        for s in &segs_vec {
+            if s.kind == SiftSegKind::Immutable as u8 {
+                continue;
+            }
+            let ext = seg_extents(rel, s)?;
+            for e in &ext {
+                above |= e.start + e.nblocks > keep;
+                wbuf_blocks += u64::from(e.nblocks);
+            }
+        }
+    }
+    if above && !online_cut_wanted(rel) {
+        let fs = free_stats(rel)?;
+        above = worth(fs.reusable, hwm) && fs.reusable >= wbuf_blocks as i64;
+    }
+    Ok(above)
+}
+pub(crate) fn sift_rs_f1_maint_shrink(rel: &HostRel, elevel: i32) -> Result<u64, SiftError> {
+    if !online_cut_wanted(rel) {
+        return Ok(0);
+    }
+    let nb = rel_nblocks(rel)?;
+    let cap = sift_vacuum_rewrite_cap();
+    let mut budget = (u64::from(nb) * (SIFT_BLCKSZ as u64) / SHRINK_SHARE).min(cap);
+    let mut total = 0u64;
+    while budget > 0 {
+        let dir = crate::store::space::dir_read_snap(rel)?;
+        if dir.backoff {
+            break;
+        }
+        let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
+        drop(dir);
+        let keep = shrink_keep(rel, &segs_vec, &chain_vec, hwm)?;
+        if keep >= hwm {
+            break;
+        }
+        let mut cands: Vec<(u64, u32)> = Vec::new();
+        for s in &segs_vec {
+            if s.kind != SiftSegKind::Immutable as u8 {
+                continue;
+            }
+            let ext = seg_extents(rel, s)?;
+            let end = ext.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
+            if end > keep {
+                cands.push((s.generation, end));
+            }
+        }
+        sift_host::sort::sort_unstable_by_key(&mut cands[..], |b| core::cmp::Reverse(b.1));
+        let mut moved = 0u64;
+        for (g, _) in cands {
+            let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {
+                break;
+            };
+            let (done, written) = sift_f1s_run_shrink_step_try(rel, e, keep, budget)?;
+            if !done {
+                break;
+            }
+            moved = written;
+            if moved > 0 {
+                break;
+            }
+        }
+        if moved == 0 {
+            moved = shrink_chain(rel, &chain_vec, keep)?;
+        }
+        if moved == 0 {
+            break;
+        }
+        budget = budget.saturating_sub(moved);
+        total += moved;
+        sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
+    }
+    if total > 0 {
+        sift_cut_say_relocated(rel, elevel, total);
+    }
+    Ok(total)
+}
+pub fn sift_rs_f1_space_budget(rel: &HostRel, elevel: i32, budget: u64) -> Result<u32, SiftError> {
+    space_budget_rs(rel, elevel, budget)
+}
+pub(crate) fn sift_rs_f1_cut_released(rel: &HostRel, elevel: i32) -> Result<u32, SiftError> {
     SPACE_COPIED.with(|c| c.set(0));
     CUT_BUSY.with(|c| c.set(false));
-    let freed = if online_cut_wanted(rel) { online_cut(rel, elevel)? } else { cut_locked(rel, elevel, 0)? };
-    unsafe { *freed_out = freed };
-    Ok(())
+    if online_cut_wanted(rel) { online_cut(rel, elevel) } else { cut_locked(rel, elevel, 0) }
 }
-pub(crate) fn sift_rs_f1_space_rounds(rel: *mut HostRel, elevel: i32, mut budget: u64) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_space_rounds(rel: &HostRel, elevel: i32, mut budget: u64) -> Result<(), SiftError> {
     let nb0 = rel_nblocks(rel)?;
     budget = budget.min(u64::from(nb0) * (SIFT_BLCKSZ as u64));
     let quantum = SPACE_QUANTUM.max(budget / (SPACE_ROUNDS as u64));

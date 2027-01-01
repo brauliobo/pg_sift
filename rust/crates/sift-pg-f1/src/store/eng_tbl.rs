@@ -8,126 +8,121 @@ use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColum
 use core::ffi::c_void;
 use sift_abi::handles::{SiftCardStatsView, SiftKeyRange, SiftTblRel, SiftTidBridge};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
-pub(crate) fn tbl_seg_load_rs(rel: *mut sift_abi::HostRel, seg: &mut CSiftTblSeg) -> Result<(), sift_host::SiftError> {
+pub(crate) fn tbl_seg_load_rs(rel: &sift_abi::HostRel, seg: &mut CSiftTblSeg) -> Result<(), sift_host::SiftError> {
     seg.npages = 0;
-    unsafe { pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: 0).try_call() }
+    unsafe { pg_leaf!(StoreCatalog; n0: 9, p0: rel.as_ptr(), p1: ptr::from_mut(seg), n2: 0).try_call() }
 }
-pub unsafe extern "C" fn sift_tbl_load_vblock_in(
-    rel: *mut sift_abi::HostRel,
-    segs: *mut CSiftTblSeg,
-    nsegs: c_int,
+#[pg_entry(abi = "C", relation = rel, slice(segs, nsegs))]
+pub fn sift_tbl_load_vblock_in(
+    rel: &sift_abi::HostRel,
+    segs: &mut [CSiftTblSeg],
     vblock: u32,
-    copy: *mut u8,
-    gen_out: *mut u64,
-    held: *mut bool,
-) -> bool {
-    unsafe {
-        *held = false;
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |found| {
-            for i in 0..nsegs.max(0) as usize {
-                let seg = &mut *segs.add(i);
-                let vbase = seg.vbase as u32;
-                if vblock < vbase || vblock >= vbase + seg.vcap {
-                    continue;
-                }
-                *held = true;
-                let blk =
-                    pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: vblock - vbase).try_run()?.n2;
-                if blk == INVALID_BLOCK_NUMBER {
-                    return Ok(());
-                }
-                let (buf, p) = crate::store::host::try_read_checked_buf(
-                    rel,
-                    blk,
-                    PG_BUF_SHARE,
-                    SIFT_PT_WBUFDATA as u32,
-                    seg.gen_id,
-                )?;
-                sift_pg_base::guard::copy_opt(p, copy, SIFT_BLCKSZ);
-                *gen_out = seg.gen_id;
-                *found = true;
-                UnlockReleaseBuffer(buf);
-                return Ok(());
-            }
-            Ok(())
-        })
+    copy: &mut core::mem::MaybeUninit<[u8; SIFT_BLCKSZ]>,
+    gen_out: &mut u64,
+    held: &mut bool,
+) -> Result<bool, sift_host::SiftError> {
+    *held = false;
+    for seg in segs {
+        let vbase = seg.vbase as u32;
+        if vblock < vbase || vblock >= vbase + seg.vcap {
+            continue;
+        }
+        *held = true;
+        let blk = unsafe {
+            pg_leaf!(StoreCatalog; n0: 9, p0: rel.as_ptr(), p1: ptr::from_mut(seg), n2: vblock - vbase).try_run()?.n2
+        };
+        if blk == INVALID_BLOCK_NUMBER {
+            return Ok(false);
+        }
+        let (buf, p) =
+            crate::store::host::try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, seg.gen_id)?;
+        unsafe {
+            copy.write(*p.cast::<[u8; SIFT_BLCKSZ]>());
+            UnlockReleaseBuffer(buf);
+        }
+        *gen_out = seg.gen_id;
+        return Ok(true);
     }
+    Ok(false)
 }
-pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_rel: *mut SiftTblRel) {
+#[pg_entry(abi = "C", relation = rel)]
+pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) -> Result<(), sift_host::SiftError> {
     if unsafe { RecoveryInProgress() } || rel_info(rel).is_temp {
-        return;
+        return Ok(());
     }
     let mut qa = pg_leaf!(InspectRuntime; n0: 12);
     unsafe { qa.read() };
     if !qa.b0 {
-        return;
+        return Ok(());
     }
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            let dir_p = crate::store::host::tbl_refresh_dir_op(rel, st_rel.cast(), false)?;
-            let snap = sift_dir_copy(dir_p.cast());
-            let segcx =
-                match pg_leaf!(StoreColumn; n0: 10, p0: current_mcxt(), p1: c"sift_table net pass".as_ptr().cast_mut())
-                    .try_run()
-                {
-                    Ok(ma) => ma.p2,
-                    Err(e) => {
-                        sift_dir_free(snap);
-                        return Err(e);
-                    }
-                };
-            let mut wrote = false;
-            let mut res: Result<(), sift_host::SiftError> = Ok(());
-            for e in (*snap).segs_slice() {
-                if e.kind != SiftSegKind::Immutable as u8 || (e.flags & SIFT_SEG_DIRTY) == 0 {
-                    continue;
+        let st_rel = ptr::from_mut(st_rel);
+        let dir_p = crate::store::host::tbl_refresh_dir_op(rel, st_rel.cast(), false)?;
+        let snap = sift_dir_copy(dir_p.cast());
+        let segcx =
+            match pg_leaf!(StoreColumn; n0: 10, p0: current_mcxt(), p1: c"sift_table net pass".as_ptr().cast_mut())
+                .try_run()
+            {
+                Ok(ma) => ma.p2,
+                Err(e) => {
+                    sift_dir_free(snap);
+                    return Err(e);
                 }
-                let old = switch_mcxt(segcx.cast());
-                let step = (|| -> Result<(), sift_host::SiftError> {
-                    let seg = pg_leaf!(StoreCatalog; n0: 4, p0: rel, p1: ptr::from_ref(e).cast_mut(), p3: segcx)
-                        .try_run()?
-                        .p2;
-                    let inner = (|| -> Result<(), sift_host::SiftError> {
-                        let na = pg_leaf!(StoreColumn; n0: 12, p0: seg).try_run()?;
-                        if !na.p2.is_null() {
-                            let start = GetCurrentTimestamp();
-                            let wt = pg_leaf!(StoreLock; n0: 11, p0: rel, n1: SIFT_WRITE_SHARED as u32).try_run()?.p1;
-                            let nw = pg_leaf!(StoreColumn; n0: 13, p0: seg, p1: wt, p2: ptr::from_ref(e).cast_mut(), p3: na.p2)
+            };
+        let mut wrote = false;
+        let mut res: Result<(), sift_host::SiftError> = Ok(());
+        for e in (*snap).segs_slice() {
+            if e.kind != SiftSegKind::Immutable as u8 || (e.flags & SIFT_SEG_DIRTY) == 0 {
+                continue;
+            }
+            let old = switch_mcxt(segcx.cast());
+            let step = (|| -> Result<(), sift_host::SiftError> {
+                let seg = pg_leaf!(StoreCatalog; n0: 4, p0: rel.as_ptr(), p1: ptr::from_ref(e).cast_mut(), p3: segcx)
+                    .try_run()?
+                    .p2;
+                let inner = (|| -> Result<(), sift_host::SiftError> {
+                    let na = pg_leaf!(StoreColumn; n0: 12, p0: seg).try_run()?;
+                    if !na.p2.is_null() {
+                        let start = GetCurrentTimestamp();
+                        let wt =
+                            pg_leaf!(StoreLock; n0: 11, p0: rel.as_ptr(), n1: SIFT_WRITE_SHARED as u32).try_run()?.p1;
+                        let nw =
+                            pg_leaf!(StoreColumn; n0: 13, p0: seg, p1: wt, p2: ptr::from_ref(e).cast_mut(), p3: na.p2)
                                 .try_run()?;
-                            if nw.u0 == 0 {
-                                sift_wt_abort(wt.cast());
-                            } else {
-                                sift_log_maint(
-                                    rel,
-                                    c"wrote the net pre-aggregates of".as_ptr(),
-                                    start,
-                                    e.ndocs as i64,
-                                    (nw.u0 * SIFT_BLCKSZ as u64) as i64,
-                                );
-                                wrote = true;
-                            }
+                        if nw.u0 == 0 {
+                            sift_wt_abort(wt.cast());
+                        } else {
+                            sift_log_maint(
+                                rel.as_ptr(),
+                                c"wrote the net pre-aggregates of".as_ptr(),
+                                start,
+                                e.ndocs as i64,
+                                (nw.u0 * SIFT_BLCKSZ as u64) as i64,
+                            );
+                            wrote = true;
                         }
-                        Ok(())
-                    })();
-                    sift_cseg_close(seg.cast());
-                    inner
+                    }
+                    Ok(())
                 })();
-                switch_mcxt(old);
-                MemoryContextReset(segcx.cast());
-                if step.is_err() {
-                    res = step;
-                    break;
-                }
+                sift_cseg_close(seg.cast());
+                inner
+            })();
+            switch_mcxt(old);
+            MemoryContextReset(segcx.cast());
+            if step.is_err() {
+                res = step;
+                break;
             }
-            MemoryContextDelete(segcx.cast());
-            if res.is_ok() && wrote {
-                res = pg_leaf!(StoreCatalog; n0: 7, p0: rel, p1: st_rel).try_call();
-            }
-            sift_dir_free(snap);
-            res
-        });
+        }
+        MemoryContextDelete(segcx.cast());
+        if res.is_ok() && wrote {
+            res = pg_leaf!(StoreCatalog; n0: 7, p0: rel.as_ptr(), p1: st_rel).try_call();
+        }
+        sift_dir_free(snap);
+        res
     }
 }
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
@@ -147,17 +142,18 @@ pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> 
         if !qa.b0 {
             return -1;
         }
-        let (keys, _) = crate::store::host::col_rel_key_info(index);
+        let (keys, _) = crate::store::host::col_rel_key_info(&*index);
         *(keys.cast::<c_int>())
     }
 }
-fn with_open_card_idx<T>(relid: u32, init: T, f: impl FnOnce(*mut c_void) -> Result<T, sift_host::SiftError>) -> T {
+fn with_open_card_idx<T>(
+    relid: u32,
+    init: T,
+    f: impl FnOnce(&sift_abi::HostRel) -> Result<T, sift_host::SiftError>,
+) -> T {
     unsafe {
         pg_global::result_out(init, |out| {
-            let idx = crate::store::host::open_idx_op(relid, true, STORE_ACCESS_SHARE_LOCK)?;
-            let res = f(idx);
-            crate::store::host::close_idx_op(idx.cast(), STORE_ACCESS_SHARE_LOCK);
-            *out = res?;
+            *out = crate::store::host::with_index(relid, true, STORE_ACCESS_SHARE_LOCK, f)?;
             Ok(())
         })
     }
@@ -165,7 +161,7 @@ fn with_open_card_idx<T>(relid: u32, init: T, f: impl FnOnce(*mut c_void) -> Res
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
     with_open_card_idx(relid, -1, |idx| {
-        Ok(unsafe { pg_leaf!(StoreCatalog; n0: 17, p0: idx, i0: i64::from(col)).try_run()? }.i1 as i32)
+        Ok(unsafe { pg_leaf!(StoreCatalog; n0: 17, p0: idx.as_ptr(), i0: i64::from(col)).try_run()? }.i1 as i32)
     })
 }
 #[unsafe(no_mangle)]
@@ -175,7 +171,7 @@ pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const
     }
     with_open_card_idx(relid, ptr::null(), |idx| {
         let mut st_buf = vec![0u8; 13888];
-        let sa = unsafe { pg_leaf!(StoreCatalog; n0: 18, p0: idx, p2: st_buf.as_mut_ptr()).try_run()? };
+        let sa = unsafe { pg_leaf!(StoreCatalog; n0: 18, p0: idx.as_ptr(), p2: st_buf.as_mut_ptr()).try_run()? };
         Ok(unsafe { sift_rs_f1_card_view(sa.p1.cast(), st_buf.as_ptr().cast(), sa.p3.cast()).cast() })
     })
 }
@@ -205,10 +201,9 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
         sift_stat_add(SIFT_STAT_ROWS_DIRTY, dirty_rows);
         pg_global::result(|| {
             if sift_reads_pending(indexoid) {
-                let idx = crate::store::host::open_idx_op(indexoid, false, STORE_ACCESS_SHARE_LOCK)?;
-                let res = pg_leaf!(StoreCatalog; n0: 14, p0: idx).try_call();
-                crate::store::host::close_idx_op(idx.cast(), STORE_ACCESS_SHARE_LOCK);
-                res?;
+                crate::store::host::with_index(indexoid, false, STORE_ACCESS_SHARE_LOCK, |idx| {
+                    pg_leaf!(StoreCatalog; n0: 14, p0: idx.as_ptr()).try_call()
+                })?;
             }
             let mut qa = InspectLimits::default();
             qa.read();
@@ -219,16 +214,14 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
             if !sift_rs_f1_maint_tick_due(indexoid, GetCurrentTimestamp(), qa.i1) {
                 return Ok(());
             }
-            let idx = crate::store::host::open_idx_op(indexoid, false, STORE_ACCESS_SHARE_LOCK)?;
-            let step = (|| -> Result<bool, sift_host::SiftError> {
-                let mut ask = pg_leaf!(StoreCatalog; n0: 15, p0: idx).try_run()?.b0;
+            let step = crate::store::host::with_index(indexoid, false, STORE_ACCESS_SHARE_LOCK, |idx| {
+                let mut ask = pg_leaf!(StoreCatalog; n0: 15, p0: idx.as_ptr()).try_run()?.b0;
                 if !ask && marked {
-                    ask = pg_leaf!(StoreCatalog; n0: 16, p0: idx).try_run()?.b0;
+                    ask = pg_leaf!(StoreCatalog; n0: 16, p0: idx.as_ptr()).try_run()?.b0;
                 }
                 Ok(ask)
-            })();
-            crate::store::host::close_idx_op(idx.cast(), STORE_ACCESS_SHARE_LOCK);
-            if step? {
+            })?;
+            if step {
                 sift_stat_add(STORE_MAINTENANCE_REQUESTS, 1);
             }
             Ok(())
@@ -286,7 +279,7 @@ pub unsafe extern "C" fn sift_col_key_range_by(
     arg: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    let (keys, nkeys) = crate::store::host::col_rel_key_info(index);
+    let (keys, nkeys) = crate::store::host::col_rel_key_info(unsafe { &*index });
     unsafe { sift_rs_f1_key_range_build(keys.cast(), nkeys, Some(leaf_keys), arg, out.cast()) }
 }
 pub unsafe extern "C" fn sift_col_key_range(
@@ -298,10 +291,9 @@ pub unsafe extern "C" fn sift_col_key_range(
     let pk = PredKeys { index, preds, npreds };
     unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out.cast()) }
 }
-pub unsafe fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const SiftTidBridge) {
-    let s = unsafe { &mut *s_ptr };
-    s.bridge = bridge.cast();
-    if !bridge.is_null() && s.r#in.is_table {
+pub unsafe fn sift_f1_src_bridge_begin(s: &mut SiftF1SrcC, bridge: Option<&SiftTidBridge>) {
+    s.bridge = bridge.map_or(ptr::null(), ptr::from_ref).cast();
+    if bridge.is_some() && s.r#in.is_table {
         unsafe {
             pg_global::call(|eb| {
                 let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap);
@@ -316,11 +308,11 @@ pub unsafe fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const Si
         s.hot = ptr::null_mut();
     }
 }
-pub unsafe fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool {
+pub unsafe fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC) -> bool {
     let mut ok = true;
     unsafe {
         pg_global::call(|eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 16, p0: s_ptr);
+            let mut a = pg_leaf!(StoreColumn; n0: 16, p0: ptr::from_mut(s));
             let st = a.call(eb);
             if st.is_ok() {
                 ok = a.b0;
@@ -328,7 +320,7 @@ pub unsafe fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool {
             st
         });
         if !ok {
-            (*s_ptr).units_search += 1;
+            s.units_search += 1;
         }
     }
     ok
@@ -345,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_f1_pg_cb(
 ) -> i64 {
     unsafe {
         if id < 4 {
-            space_step_cb_dispatch(id, p0.cast(), p1, p2);
+            space_step_cb_dispatch(id, &*p0.cast(), p1, p2);
             0
         } else {
             insp_cb_dispatch(id, p0, p1, p2, b0)

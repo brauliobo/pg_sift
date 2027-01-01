@@ -56,7 +56,7 @@ unsafe extern "C" {
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_check_dir_result(
-    index: *mut HostRel,
+    index: &HostRel,
     before_magic: u32,
     before_hwm: u32,
     before_fl_head: u32,

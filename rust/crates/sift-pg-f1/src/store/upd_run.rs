@@ -17,17 +17,17 @@ fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
     (u32_at(0), u32_at(SIFT_META_OFF_FL_HEAD), u32_at(SIFT_META_OFF_HWM), u64_at(SIFT_META_OFF_NEXT_GEN))
 }
 pub(crate) fn try_store_update(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     chg: &CSiftDirChange,
     edit: Option<DirMutator<'_>>,
     publish: bool,
-    published: *mut c_void,
+    published: Option<&sift_abi::HostWriteTarget>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (pin, pin_p) = try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
-        let peek_chained = dir_is_chained(dir_ptr(pin_p));
+        let peek_chained = dir_is_chained(&(&*pin_p.cast::<sift_abi::bytes::PageBytes>())[SIFT_PAGE_DATA_OFFSET..]);
         sift_pg_sys::pg::ReleaseBuffer(pin);
         let sp_excl = SPACE_EXCLUSIVE.load(Ordering::Relaxed);
         let pending = publish && !chg.immediate && !sp_excl && (chg.nrelease > 0 || peek_chained);
@@ -54,12 +54,14 @@ pub(crate) fn try_store_update(
         let db = db_guard.buf;
         #[cfg(feature = "testing")]
         pg_leaf!(StoreGate; n0: 5, b0: false).try_call()?;
-        let db_chained = publish && dir_is_chained(dir_ptr(buf_page_info(db).page));
+        let db_chained = publish
+            && dir_is_chained(
+                &(&*buf_page_info(db).page.cast::<sift_abi::bytes::PageBytes>())[SIFT_PAGE_DATA_OFFSET..],
+            );
         if (pending || (db_chained && !chg.immediate && !sp_excl)) && safexid == 0 {
             safexid = crate::store::host::ReadNextFullTransactionId();
         }
-        let mut plan =
-            CFreePlan { ext: ptr::null_mut(), n: 0, flbuf: INVALID_BUFFER, newhead: INVALID_BLOCK_NUMBER, _pad: 0 };
+        let mut plan = CFreePlan::default();
         if !publish && chg.nrelease > 0 {
             sift_rs_f1_prepare_free(
                 index,
@@ -104,7 +106,7 @@ pub(crate) fn try_store_update(
         };
         if publish {
             let dpage = dir_ptr(dp);
-            let echained = dir_is_chained(dpage);
+            let echained = dir_is_chained(&(&*dp.cast::<sift_abi::bytes::PageBytes>())[SIFT_PAGE_DATA_OFFSET..]);
             let d_ver = ptr::read_unaligned(dpage.cast::<u32>());
             let (enold, oldp) = if echained {
                 let root = ptr::read_unaligned(dpage.add(8).cast::<u32>());
@@ -363,7 +365,8 @@ pub(crate) fn try_store_update(
                 ptr::write_unaligned(mp_minor, cur_m.max(m));
             }
         }
-        apply_free(meta_ptr(mp).cast(), fp.cast(), &plan);
+        let fp_page = if fp.is_null() { None } else { Some(page_mut(fp)) };
+        apply_free(page_mut(mp), fp_page, &plan);
         let hold_inval = publish && sp_excl && chg.nrelease > 0;
         if hold_inval {
             let mut ha = pg_leaf!(InspectRuntime; n0: 0);
@@ -382,8 +385,8 @@ pub(crate) fn try_store_update(
         }
         #[cfg(feature = "testing")]
         let _ = pg_leaf!(StoreGate; n0: 5, b0: true).try_call();
-        if !published.is_null() {
-            let wt = published.cast::<crate::store::types::CSiftF1WriteTarget>();
+        if let Some(target) = published {
+            let wt = target.as_ptr().cast::<crate::store::types::CSiftF1WriteTarget>();
             ptr::write_unaligned(&raw mut (*wt).nspare, 0);
             ptr::write_unaligned(&raw mut (*wt).ntaken, 0);
         }
@@ -400,10 +403,6 @@ pub(crate) fn try_store_update(
         Ok(())
     }
 }
-pub(crate) fn try_dir_update(index: *mut sift_abi::HostRel, chg: &CSiftDirChange) -> Result<(), SiftError> {
-    try_store_update(index, chg, None, true, ptr::null_mut())
+pub unsafe fn try_dir_update(index: &sift_abi::HostRel, chg: &CSiftDirChange) -> Result<(), SiftError> {
+    try_store_update(index, chg, None, true, None)
 }
-pub fn dir_update_rs(index: *mut sift_abi::HostRel, chg: &CSiftDirChange, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || try_dir_update(index, chg)) }
-}
-/* ---- Freelist walk, stats, below, profile (`f1_pg.c` section 4) ---- */

@@ -7,19 +7,13 @@ use crate::store::space_relocation::{
     SIFT_JOB_PROMOTE, SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS,
     ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES, ST_UTIL_PCT, STATUS_GRANULES_COLUMN,
     STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow,
-    cut_say_relocated_rs, cut_say_truncated_rs,
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockRelationOid;
-pub(crate) unsafe fn insp_fill_f1_rs(
-    row_p: *mut StoreStatusRow,
-    r: *const InspectRelation,
-    sp_p: *const CApiSpace,
-) -> Result<(), SiftError> {
+pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp: &CApiSpace) -> Result<(), SiftError> {
     unsafe {
-        let (row, sp) = (&mut *row_p, &*sp_p);
-        let (rel, am) = ((*r).rel, (*r).am);
+        let (rel, am) = (r.rel, r.am);
         let table = am == SIFT_API_TABLE;
         let (mut sum, mut granules) = (CF1DirSummary::default(), 0i64);
         let last_maint;
@@ -37,7 +31,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
                 da.read();
                 da.p1.cast::<CSiftDirSnapshot>()
             } else {
-                try_dir_read(rel, true, ptr::null())?
+                try_dir_read(&*rel, true, ptr::null())?
             };
             let d = &*dir;
             sift_rs_f1_inspect_dir_summary(d.segs_ptr(), d.nsegs, d.meta_u32(20), table, &mut sum);
@@ -60,7 +54,8 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         );
         status_put(row, ST_DATA_BYTES, sp.bytes as u64);
         status_put(row, ST_META_BYTES, meta_b as u64);
-        pg_leaf!(StoreColumn; n0: 2, p0: row_p, i0: ST_UTIL_PCT as i64, i1: used_b, i2: size).try_call()?;
+        pg_leaf!(StoreColumn; n0: 2, p0: ptr::from_mut(row), i0: ST_UTIL_PCT as i64, i1: used_b, i2: size)
+            .try_call()?;
         status_put(row, ST_L0_SLABS, sum.l0_open as u64);
         status_put(row, ST_L0_PARTS, sum.l0_sealed as u64);
         status_put(row, ST_L1_PARTS, sum.l1_parts as u64);
@@ -78,20 +73,19 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn insp_maint_dir_rs(
-    r: *const InspectRelation,
-    res_p: *mut StoreMaintenanceResult,
+pub(crate) fn insp_maint_dir_rs(
+    r: &InspectRelation,
+    res: &mut StoreMaintenanceResult,
     _force: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (rel, am) = ((*r).rel, (*r).am);
+        let (rel, am) = (r.rel, r.am);
         let ops = sift_mops_of(rel);
-        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops.cast_mut(), n2: rel_info(rel).oid).try_run()?.p2;
+        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops.cast_mut(), n2: rel_info(&*rel).oid).try_run()?.p2;
         let run = (|| -> Result<(), SiftError> {
             let start = GetCurrentTimestamp();
             let mut job = SIFT_JOB_PROMOTE;
-            let res = &mut *res_p;
-            res.blocks_before = i64::from(try_rel_nblocks(index.cast())?);
+            res.blocks_before = i64::from(try_rel_nblocks(&*index.cast())?);
             let locked = pg_leaf!(StoreColumn; n0: 4, p1: index, b0: false).try_run()?.b0;
             if !locked {
                 res.busy = true;
@@ -138,21 +132,21 @@ pub(crate) unsafe fn insp_maint_dir_rs(
                 res.dead_rows = (before.dead_rows - after.dead_rows).max(0);
                 pg_leaf!(StoreColumn; n0: 8, p1: index, n2: job as u32, i0: start).try_call()?;
             }
-            res.blocks_after = i64::from(try_rel_nblocks(index.cast())?);
+            res.blocks_after = i64::from(try_rel_nblocks(&*index.cast())?);
             Ok(())
         })();
-        crate::store::host::close_idx_op(index.cast(), PG_ROW_EXCLUSIVE_LOCK);
-        run
+        let close = crate::store::host::close_idx_op(index, PG_ROW_EXCLUSIVE_LOCK);
+        run.and(close)
     }
 }
-pub(crate) unsafe fn insp_maint_tbl_rs(
-    r: *const InspectRelation,
-    res_p: *mut StoreMaintenanceResult,
+pub(crate) fn insp_maint_tbl_rs(
+    r: &InspectRelation,
+    res: &mut StoreMaintenanceResult,
     _force: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rel = (*r).rel;
-        let relid = rel_info(rel).oid;
+        let rel = r.rel;
+        let relid = rel_info(&*rel).oid;
         pg_leaf!(StoreColumn; p1: rel, n3: 0, n2: 0, n1: 0, n0: 9).try_call()?;
         let la = pg_leaf!(StoreLock; i0: PG_SHARE_UPDATE_EXCLUSIVE_LOCK, n3: 0, n2: 0, n1: relid, n0: 3).try_run()?;
         let mut t = CSiftTblMaintain::default();
@@ -164,7 +158,6 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
         } else {
             t.busy = true;
         }
-        let res = &mut *res_p;
         res.busy = t.busy;
         res.dead_rows = t.dead_rows;
         res.promoted = t.promoted;
@@ -174,7 +167,7 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn insp_prog_rs(idx: *mut sift_abi::HostRel, promote: bool) -> Result<i64, SiftError> {
+pub(crate) fn insp_prog_rs(idx: &sift_abi::HostRel, promote: bool) -> Result<i64, SiftError> {
     let s = try_dir_read(idx, true, ptr::null())?;
     let total = unsafe {
         let v = sift_rs_f1_inspect_progress_total(
@@ -187,13 +180,13 @@ pub(crate) unsafe fn insp_prog_rs(idx: *mut sift_abi::HostRel, promote: bool) ->
     };
     Ok(total)
 }
-pub(crate) fn insp_q_mark_rs(rel: *mut sift_abi::HostRel, already: bool) -> Result<(), SiftError> {
+pub(crate) fn insp_q_mark_rs(rel: &sift_abi::HostRel, already: bool) -> Result<(), SiftError> {
     if already {
         return Ok(());
     }
     update_dir(rel, 0, |dir| dir.meta.flags |= SIFT_META_QUARANTINED)
 }
-pub(crate) unsafe fn insp_long_words_rs(rel: *mut sift_abi::HostRel) -> Result<i64, SiftError> {
+pub(crate) fn insp_long_words_rs(rel: &sift_abi::HostRel) -> Result<i64, SiftError> {
     let s = try_dir_read(rel, true, ptr::null())?;
     let v = unsafe {
         let v = i64::from(((*s).meta_u32(20) & SIFT_META_LONG_WORDS) != 0);
@@ -201,16 +194,4 @@ pub(crate) unsafe fn insp_long_words_rs(rel: *mut sift_abi::HostRel) -> Result<i
         v
     };
     Ok(v)
-}
-pub fn sift_cut_say_truncated(
-    rel: *mut sift_abi::HostRel,
-    what: *const c_char,
-    elevel: c_int,
-    freed: u32,
-    online: bool,
-) {
-    cut_say_truncated_rs(rel, what, elevel, freed, online);
-}
-pub fn sift_cut_say_relocated(rel: *mut sift_abi::HostRel, elevel: c_int, bytes: u64) {
-    cut_say_relocated_rs(rel, elevel, bytes);
 }

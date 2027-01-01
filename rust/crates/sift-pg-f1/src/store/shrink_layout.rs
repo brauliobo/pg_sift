@@ -1,30 +1,28 @@
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
-use crate::guard::opt_slice;
 use crate::store::relocate::{
     RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents, load_shift_pieces,
-    pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish, sift_f1s_dir_snap_chain_segs,
-    sift_f1s_test_shrink_gate_try, sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
+    pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish, sift_f1s_test_shrink_gate_try,
+    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
 };
 use crate::store::shims::sift_f1s_imm_extents_rs;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
+use sift_host::SiftError;
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
-    rel: *mut HostRel,
+    rel: &HostRel,
     wt: *mut c_void,
-    entry_ptr: &CSiftSegEntry,
+    entry: &CSiftSegEntry,
     keep: u32,
     budget: u64,
-    entry_new_out: *mut CSiftSegEntry,
-    release_out: *mut *mut CSiftExtent,
-    nrelease_out: *mut i32,
-    written_out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
+    entry_new_out: &mut CSiftSegEntry,
+    release_out: &mut *mut CSiftExtent,
+    nrelease_out: &mut i32,
+) -> Result<u64, SiftError> {
     unsafe {
-        let entry = entry_ptr;
         let mut hdrcopy = [0u8; SIFT_BLCKSZ];
         let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, keep, &mut hdrcopy)?;
         let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
@@ -46,10 +44,9 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
             if newhdr != INVALID_BLOCK_NUMBER {
                 sift_f1s_wt_release_try(wt, newhdr, 1)?;
             }
-            *written_out = 0;
-            return Ok(());
+            return Ok(0);
         }
-        let bytes = shift_finish(
+        shift_finish(
             rel,
             wt,
             entry,
@@ -60,53 +57,35 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
             entry_new_out,
             release_out,
             nrelease_out,
-        )?;
-        *written_out = bytes;
-        Ok(())
+        )
     }
 }
-pub(crate) unsafe fn sift_rs_f1_shrink_layout(
-    rel: *mut HostRel,
-    snap: *const sift_abi::HostSnap,
-    out: &mut *mut RsShrinkLayout,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
-        let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
-        sift_f1s_dir_snap_chain_segs(snap.cast(), &mut segs_ptr, &mut nsegs, &mut chain_ptr, &mut nchain);
-        let segs_slice = opt_slice(segs_ptr, nsegs.max(0) as usize);
-        let mut segs = Vec::new();
-        for s in segs_slice {
-            if s.kind != SiftSegKind::Immutable as u8 {
-                continue;
-            }
-            let (ext_p, n) = sift_f1s_imm_extents_rs(rel, s)?;
-            let ext_vec = if n > 0 && !ext_p.is_null() {
-                let v = crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec();
-                crate::common::pg_free(ext_p);
-                v
-            } else {
-                Vec::new()
-            };
-            let ndata = ext_vec.len() - if ext_vec.last().is_some_and(|e| e.start == s.header_blk) { 1 } else { 2 };
-            let end = ext_vec.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
-            segs.push(ShrinkSeg { ext: ext_vec, ndata, end });
+pub(crate) fn sift_rs_f1_shrink_layout(
+    rel: &HostRel,
+    segs_slice: &[CSiftSegEntry],
+    chain: &[u32],
+) -> Result<RsShrinkLayout, SiftError> {
+    let mut segs = Vec::new();
+    for s in segs_slice {
+        if s.kind != SiftSegKind::Immutable as u8 {
+            continue;
         }
-        sift_host::sort::sort_unstable_by_key(&mut segs[..], |b| core::cmp::Reverse(b.end));
-        let chain = if nchain > 0 && !chain_ptr.is_null() {
-            crate::guard::opt_slice(chain_ptr, nchain.max(0) as usize).to_vec()
+        let (ext_p, n) = unsafe { sift_f1s_imm_extents_rs(rel, s)? };
+        let ext_vec = if n > 0 && !ext_p.is_null() {
+            let v = unsafe { crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec() };
+            unsafe { crate::common::pg_free(ext_p) };
+            v
         } else {
             Vec::new()
         };
-        let all_free = load_free_extents(rel)?;
-        let free: Vec<CSiftFreeExtent> = all_free.into_iter().filter(|e| e.safexid == 0).collect();
-        let boxed = Box::into_raw(Box::new(RsShrinkLayout { segs, chain, free }));
-        *out = boxed;
-        Ok(())
+        let ndata = ext_vec.len() - if ext_vec.last().is_some_and(|e| e.start == s.header_blk) { 1 } else { 2 };
+        let end = ext_vec.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
+        segs.push(ShrinkSeg { ext: ext_vec, ndata, end });
     }
-}
-pub(crate) unsafe fn sift_store_shrink_layout_free(l: *mut RsShrinkLayout) {
-    unsafe { sift_pg_base::guard::drop_raw_box(l) };
+    sift_host::sort::sort_unstable_by_key(&mut segs[..], |b| core::cmp::Reverse(b.end));
+    let all_free = load_free_extents(rel)?;
+    let free: Vec<CSiftFreeExtent> = all_free.into_iter().filter(|e| e.safexid == 0).collect();
+    Ok(RsShrinkLayout { segs, chain: chain.to_vec(), free })
 }
 pub(crate) fn sift_store_shrink_above(lay: &RsShrinkLayout, keep: u32) -> i64 {
     let mut blocks: i64 = lay.chain.iter().filter(|&&b| b >= keep).count() as i64;

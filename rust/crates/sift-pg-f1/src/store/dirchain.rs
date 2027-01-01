@@ -75,7 +75,7 @@ pub struct CSiftDirEntries {
     pub _pad1: [u8; 3],
 }
 fn check_chain_page(
-    index: *mut HostRel,
+    index: &HostRel,
     blk: u32,
     page: &[u8; SIFT_BLCKSZ],
     ptype: SiftPageType,
@@ -102,8 +102,8 @@ fn check_chain_page(
         ),
     ))
 }
-struct DirChainPages(*mut HostRel);
-impl ChainPages for DirChainPages {
+struct DirChainPages<'a>(&'a HostRel);
+impl ChainPages for DirChainPages<'_> {
     fn page(
         &mut self,
         blk: u32,
@@ -123,10 +123,10 @@ impl ChainPages for DirChainPages {
         chain_corrupt(self.0, detail)
     }
 }
-fn chain_corrupt(index: *mut HostRel, detail: String) -> SiftError {
+fn chain_corrupt(index: &HostRel, detail: String) -> SiftError {
     corrupt_index_err(format!("sift index \"{}\" is corrupted", rel_name(index)), detail)
 }
-fn chain_read_rs(index: *mut HostRel, root: u32, version: u64, keys: Option<KeySpan<'_>>) -> Result<Chain, SiftError> {
+fn chain_read_rs(index: &HostRel, root: u32, version: u64, keys: Option<KeySpan<'_>>) -> Result<Chain, SiftError> {
     read_chain(&mut DirChainPages(index), root, version, root_cap(), keys)
 }
 #[allow(clippy::too_many_arguments)]
@@ -180,10 +180,10 @@ pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
     }
 }
 pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
-    index: *mut HostRel,
+    index: &HostRel,
     root: u32,
     version: u64,
-    out: *mut CSiftDirEntries,
+    out: &mut CSiftDirEntries,
 ) -> Result<(), SiftError> {
     unsafe {
         if let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
     }
 }
 pub(crate) fn sift_rs_f1_dirchain_load(
-    index: *mut HostRel,
+    index: &HostRel,
     root: u32,
     version: u64,
     segs_out: &mut *mut CSiftSegEntry,
@@ -247,8 +247,8 @@ pub(crate) fn sift_rs_f1_dirchain_load(
     Ok(())
 }
 #[derive(Debug)]
-pub struct SiftRsF1DirchainReadArgs {
-    pub index: *mut HostRel,
+pub struct SiftRsF1DirchainReadArgs<'a> {
+    pub index: &'a HostRel,
     pub root: u32,
     pub version: u64,
     pub room: i32,
@@ -258,7 +258,9 @@ pub struct SiftRsF1DirchainReadArgs {
     pub n_out: *mut i32,
 }
 pub unsafe fn sift_rs_f1_dirchain_read(
-    SiftRsF1DirchainReadArgs { index, root, version, room, keys, segs_out, chain_out, n_out }: SiftRsF1DirchainReadArgs,
+    SiftRsF1DirchainReadArgs { index, root, version, room, keys, segs_out, chain_out, n_out }: SiftRsF1DirchainReadArgs<
+        '_,
+    >,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let span = |refs: &[ChainRef]| {

@@ -31,7 +31,7 @@ struct DirChainMemoCache {
 sift_pg_base::pg_backend_local! {
     static CHAIN_MEMO: RefCell<DirChainMemoCache> = RefCell::new(DirChainMemoCache::default());
 }
-pub fn rel_locator(index: *mut sift_abi::HostRel) -> CRelFileLocator {
+pub(crate) fn rel_locator_ref(index: &sift_abi::HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     sift_f1c_rel_locator(index, &mut loc);
     loc
@@ -59,8 +59,8 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
         false
     })
 }
-pub fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
-    let loc = rel_locator(index);
+pub fn sift_dirchain_memo_drop(index: &sift_abi::HostRel) {
+    let loc = rel_locator_ref(index);
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
         if c.map.remove(&loc).is_some()
@@ -70,9 +70,10 @@ pub fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
         }
     });
 }
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn memo_keep(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     root: u32,
     version: u64,
     segs: Vec<CSiftSegEntry>,
@@ -81,7 +82,7 @@ pub(crate) fn memo_keep(
     leaf: Vec<ChainRef>,
     blocks: Vec<u32>,
 ) -> bool {
-    let loc = rel_locator(index);
+    let loc = rel_locator_ref(index);
     sift_dirchain_memo_drop(index);
     let bytes = memo_bytes(segs.len(), leaf.len(), inner.len(), blocks.len());
     if !sift_cache_room(bytes) {
@@ -102,12 +103,12 @@ pub(crate) fn memo_keep(
     true
 }
 fn memo_lookup<T>(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     root: u32,
     version: u64,
     project: impl FnOnce(&DirMemoEntry) -> T,
 ) -> Option<T> {
-    let loc = rel_locator(index);
+    let loc = rel_locator_ref(index);
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
         let res = {
@@ -126,7 +127,7 @@ fn memo_lookup<T>(
     })
 }
 pub(crate) fn memo_find_ptrs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     root: u32,
     version: u64,
 ) -> Option<(*const CSiftSegEntry, i32, *const u32, i32)> {
@@ -135,7 +136,7 @@ pub(crate) fn memo_find_ptrs(
     })
 }
 pub(crate) fn memo_find_clone(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     root: u32,
     version: u64,
 ) -> Option<(Vec<CSiftSegEntry>, u32, Vec<DirInner>, Vec<ChainRef>, Vec<u32>)> {

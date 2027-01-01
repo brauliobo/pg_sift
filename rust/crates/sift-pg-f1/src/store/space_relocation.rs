@@ -60,7 +60,7 @@ pub(crate) use crate::consts::{SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF};
 pub(crate) use crate::consts::{SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
 use crate::store::host::{InspectLimits, StoreLock};
 pub(crate) use crate::store::inspect_ops::{f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch};
-pub use crate::store::space_steps::f1s_run_move_step_rs;
+pub(crate) use crate::store::space_steps::f1s_run_move_step_rs;
 pub(crate) use crate::store::space_steps::{
     f1s_run_chain_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     space_step_cb_dispatch,
@@ -200,41 +200,35 @@ pub(crate) fn fmt_bytes_str(bytes: u64) -> String {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
-pub(crate) unsafe fn f1s_read_checked_page_rs(
-    rel: *mut sift_abi::HostRel,
+pub(crate) fn f1s_read_checked_page_rs(
+    rel: &sift_abi::HostRel,
     blk: u32,
     ptype: u16,
     generation: u64,
-    page_out: *mut u8,
+    page_out: &mut sift_abi::bytes::PageBytes,
 ) -> Result<(), SiftError> {
     unsafe {
         let (b, p) = crate::store::host::try_read_buf(rel, blk, 1, PG_BUF_SHARE)?;
         let res = crate::store::host::try_check_page(rel, b, ptype, generation);
         if res.is_ok() {
-            sift_pg_base::guard::copy_opt(p, page_out, SIFT_BLCKSZ);
+            page_out.copy_from_slice(&*p.cast::<sift_abi::bytes::PageBytes>());
         }
         UnlockReleaseBuffer(b);
         res
     }
 }
-pub(crate) fn cut_lock_mode(rel: *mut sift_abi::HostRel) -> i64 {
+pub(crate) fn cut_lock_mode(rel: &sift_abi::HostRel) -> i64 {
     let ri = rel_info(rel);
     if ri.is_index && ri.indisready_false { STORE_EXCLUSIVE_LOCK } else { PG_ACCESS_EXCLUSIVE_LOCK }
 }
-pub(crate) fn f1s_online_fallback_possible(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) fn f1s_online_fallback_possible(rel: &sift_abi::HostRel) -> bool {
     let ri = rel_info(rel);
     ri.is_index && cut_lock_mode(rel) == PG_ACCESS_EXCLUSIVE_LOCK && !ri.file_is_new && !unsafe { RecoveryInProgress() }
 }
-pub(crate) fn cut_say_truncated_rs(
-    rel: *mut sift_abi::HostRel,
-    what: *const c_char,
-    elevel: i32,
-    freed: u32,
-    online: bool,
-) {
+pub(crate) fn cut_say_truncated_rs(rel: &sift_abi::HostRel, what: &CStr, elevel: i32, freed: u32, online: bool) {
     let nblks = try_rel_nblocks(rel).unwrap_or(0);
     let rname = rel_name_string(rel);
-    let ws = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
+    let ws = what.to_string_lossy();
     let sz = fmt_bytes_str(u64::from(freed) * SIFT_BLCKSZ as u64);
     let msg = format!(
         "{ws} \"{rname}\": truncated {} to {nblks} pages (reclaimed {sz}{})",
@@ -243,15 +237,15 @@ pub(crate) fn cut_say_truncated_rs(
     );
     let _ = try_raise_ereport(i64::from(elevel), 0, &msg, None, None);
 }
-pub(crate) fn cut_say_relocated_rs(rel: *mut sift_abi::HostRel, elevel: i32, bytes: u64) {
+pub(crate) fn cut_say_relocated_rs(rel: &sift_abi::HostRel, elevel: i32, bytes: u64) {
     let rname = rel_name_string(rel);
     let sz = fmt_bytes_str(bytes);
     let msg = format!("index \"{rname}\": relocated {sz} from the end of the file into lower free extents");
     let _ = try_raise_ereport(i64::from(elevel), 0, &msg, None, None);
 }
 pub(crate) fn cut_say_skipped_rs(
-    rel: *mut sift_abi::HostRel,
-    what: *const c_char,
+    rel: &sift_abi::HostRel,
+    what: &CStr,
     elevel: i32,
     why: i32,
     blocks: i64,
@@ -259,7 +253,7 @@ pub(crate) fn cut_say_skipped_rs(
     more: i64,
 ) -> u16 {
     let rname = rel_name_string(rel);
-    let ws = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
+    let ws = what.to_string_lossy();
     let fmt_blk = |b: i64| fmt_bytes_str(b.max(0) as u64 * SIFT_BLCKSZ as u64);
     let (code, detail) = match why {
         SKIP_STANDBY => (
@@ -306,7 +300,7 @@ pub(crate) unsafe extern "C" fn stamp_shrink_cb(m: *mut c_void, arg: *mut c_void
         true
     }
 }
-pub(crate) fn f1s_note_shrink_rs(rel: *mut sift_abi::HostRel, why: u16, shrunk: bool) -> Result<(), SiftError> {
+pub(crate) fn f1s_note_shrink_rs(rel: &sift_abi::HostRel, why: u16, shrunk: bool) -> Result<(), SiftError> {
     unsafe {
         if !rel_info(rel).is_index || RecoveryInProgress() {
             return Ok(());
@@ -322,8 +316,9 @@ pub(crate) fn f1s_note_shrink_rs(rel: *mut sift_abi::HostRel, why: u16, shrunk: 
         try_meta_update(rel, stamp_shrink_cb, ptr::from_mut(&mut n).cast())
     }
 }
-pub(crate) fn cut_lock_try_rs(rel: *mut sift_abi::HostRel, mode: i64, nowait: bool) -> Result<(bool, i32), SiftError> {
+pub(crate) fn cut_lock_try_rs(rel: &sift_abi::HostRel, mode: i64, nowait: bool) -> Result<(bool, i32), SiftError> {
     unsafe {
+        let rel_ptr = rel.as_ptr();
         let mut qa = InspectLimits::default();
         qa.read();
         let (is_bgw, lt) = (qa.b2, LockTimeout);
@@ -336,7 +331,7 @@ pub(crate) fn cut_lock_try_rs(rel: *mut sift_abi::HostRel, mode: i64, nowait: bo
         };
         let mut waited = 0i32;
         loop {
-            if pg_leaf!(StoreLock; n0: 2, p0: rel, i0: mode).try_run()?.b1 {
+            if pg_leaf!(StoreLock; n0: 2, p0: rel_ptr, i0: mode).try_run()?.b1 {
                 return Ok((true, waited));
             }
             if waited >= wait_ms {
@@ -351,10 +346,7 @@ pub(crate) fn cut_lock_try_rs(rel: *mut sift_abi::HostRel, mode: i64, nowait: bo
         }
     }
 }
-pub(crate) unsafe fn f1s_lock_for_cut_rs(
-    rel: *mut sift_abi::HostRel,
-    nowait: bool,
-) -> Result<(i32, i32, bool), SiftError> {
+pub(crate) fn f1s_lock_for_cut_rs(rel: &sift_abi::HostRel, nowait: bool) -> Result<(i32, i32, bool), SiftError> {
     unsafe {
         let m = cut_lock_mode(rel);
         if m == PG_ACCESS_EXCLUSIVE_LOCK
@@ -367,11 +359,7 @@ pub(crate) unsafe fn f1s_lock_for_cut_rs(
         Ok((if got { m as i32 } else { STORE_NO_LOCK as i32 }, waited, false))
     }
 }
-pub(crate) unsafe fn f1s_cut_lock_rs(
-    rel: *mut sift_abi::HostRel,
-    mode: i32,
-    nowait: bool,
-) -> Result<(bool, i32), SiftError> {
+pub(crate) fn f1s_cut_lock_rs(rel: &sift_abi::HostRel, mode: i32, nowait: bool) -> Result<(bool, i32), SiftError> {
     cut_lock_try_rs(rel, i64::from(mode), nowait)
 }
 /* ---- Space step callbacks (invoked by `run_step` via `sift_rs_f1_pg_cb`) ---- */

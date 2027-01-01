@@ -1,6 +1,5 @@
 use crate::store::dir_edit::update_dir;
 use crate::store::directory_exports::sift_dir_free;
-use crate::store::fl::try_freelist_walk;
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
     CSiftDirChange, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS, SIFT_FREELIST_CAP, SIFT_META_OFF_ANALYZER_HASH,
@@ -13,91 +12,55 @@ use sift_abi::range::SiftRange;
 use sift_col_am::range::range_span;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
-pub(crate) unsafe fn f1c_init_new_pages_rs(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn f1c_init_new_pages_rs(
+    index: &sift_abi::HostRel,
     first: u32,
-    n: u32,
     ptype: u16,
     generation: u64,
-    bufs: *mut i32,
+    bufs: &mut [i32],
 ) -> Result<(), SiftError> {
     let mut tmpl = [0u8; SIFT_BLCKSZ];
     page_init(&mut tmpl, ptype, generation, 0);
-    let mut srcs = [tmpl.as_mut_ptr(); MAX_LOCKED_ALLOCATION_BLOCKS as usize];
-    let cnt = n as usize;
-    for i in 0..cnt {
-        let (b, _p) = try_read_buf(index, first + i as u32, 2, 0)?;
-        unsafe { *bufs.add(i) = b };
-        srcs[i] = tmpl.as_mut_ptr();
+    let srcs = [tmpl.as_mut_ptr(); MAX_LOCKED_ALLOCATION_BLOCKS as usize];
+    for (i, buf) in bufs.iter_mut().enumerate() {
+        *buf = try_read_buf(index, first + i as u32, 2, 0)?.0;
     }
-    let bufs_sl = unsafe { crate::guard::opt_slice(bufs, cnt) };
-    try_log_pages(index, bufs_sl, &srcs[..cnt])
+    try_log_pages(index, bufs, &srcs[..bufs.len()])
 }
-pub(crate) unsafe fn f1c_write_fl_chain_rs(
-    index: *mut sift_abi::HostRel,
-    blks: *const u32,
-    k: i32,
-    ext: *const CSiftFreeExtent,
-    n: i32,
+pub(crate) fn f1c_write_fl_chain_rs(
+    index: &sift_abi::HostRel,
+    blks: &[u32],
+    ext: &[CSiftFreeExtent],
     tail: u32,
 ) -> Result<(), SiftError> {
-    let mut imgs = vec![0u8; MAX_GENERIC_XLOG_PAGES * SIFT_BLCKSZ];
-    let mut bufs = [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES];
-    let mut pages = [ptr::null_mut::<u8>(); MAX_GENERIC_XLOG_PAGES];
-    let ku = k.max(0) as usize;
-    let nu = n.max(0) as usize;
+    let mut imgs = vec![[0u8; SIFT_BLCKSZ]; MAX_GENERIC_XLOG_PAGES];
+    let ku = blks.len();
+    let nu = ext.len();
     for base in (0..ku).step_by(MAX_GENERIC_XLOG_PAGES) {
         let batch = (ku - base).min(MAX_GENERIC_XLOG_PAGES);
         for j in 0..batch {
             let i = base + j;
-            let page = unsafe { imgs.as_mut_ptr().add(j * SIFT_BLCKSZ) };
+            let page_arr = &mut imgs[j];
             let first = nu.min(i * SIFT_FREELIST_CAP);
             let cnt = (nu - first).min(SIFT_FREELIST_CAP);
-            page_init(unsafe { page_mut(page) }, SIFT_PT_FREELIST as u16, 0, 0);
-            unsafe {
-                let fl = page.add(SIFT_PAGE_DATA_OFFSET);
-                let nxt = if i + 1 < ku { *blks.add(i + 1) } else { tail };
-                ptr::write_unaligned(fl.cast::<u32>(), nxt);
-                ptr::write_unaligned(fl.add(4).cast::<u32>(), cnt as u32);
-                if cnt > 0 {
-                    sift_pg_base::guard::copy_opt(ext.add(first), fl.add(8).cast::<CSiftFreeExtent>(), cnt);
-                }
+            page_init(page_arr, SIFT_PT_FREELIST as u16, 0, 0);
+            let nxt = if i + 1 < ku { blks[i + 1] } else { tail };
+            put_u32_at(page_arr, SIFT_PAGE_DATA_OFFSET, nxt);
+            put_u32_at(page_arr, SIFT_PAGE_DATA_OFFSET + 4, cnt as u32);
+            for (k, e) in ext[first..first + cnt].iter().enumerate() {
+                let off = SIFT_PAGE_DATA_OFFSET + 8 + k * size_of::<CSiftFreeExtent>();
+                put_u32_at(page_arr, off, e.start);
+                put_u32_at(page_arr, off + 4, e.nblocks);
+                put_u64_at(page_arr, off + 8, e.safexid);
             }
-            page_set_used(unsafe { page_mut(page) }, fl_used(cnt) as usize);
-            let blk_i = unsafe { *blks.add(i) };
-            let (b, _) = match try_read_buf(index, blk_i, 2, 0) {
-                Ok(v) => v,
-                Err(e) => {
-                    for &ob in &bufs[..j] {
-                        unsafe { UnlockReleaseBuffer(ob) };
-                    }
-                    return Err(e);
-                }
-            };
-            bufs[j] = b;
-            pages[j] = page;
+            page_set_used(page_arr, fl_used(cnt) as usize);
         }
-        let res = try_log_pages(index, &bufs[..batch], &pages[..batch]);
-        for &b in &bufs[..batch] {
-            unsafe { UnlockReleaseBuffer(b) };
-        }
-        res?;
+        f1c_write_new_pages_rs(index, &blks[base..base + batch], &mut imgs[..batch])?;
     }
     Ok(())
 }
-pub(crate) fn f1c_fl_walk_rs(
-    index: *mut sift_abi::HostRel,
-    metabuf: i32,
-    cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
-    ctx: *mut c_void,
-) -> Result<(), SiftError> {
-    try_freelist_walk(index, metabuf, |blk, exts| {
-        let v = CFreePageView { blk, n: exts.len() as u32, ext: exts.as_ptr() };
-        Ok(cb(&v, ctx))
-    })
-}
 pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     metabuf: i32,
     new_head: u32,
     set_hwm: bool,
@@ -110,40 +73,29 @@ pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
         }
     })
 }
-pub(crate) unsafe fn f1c_live_rewrite_page_rs(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn f1c_live_rewrite_page_rs(
+    index: &sift_abi::HostRel,
     blk: u32,
     generation: u64,
     nbytes: u32,
-    head_slice: *const u8,
-    head_len: usize,
+    head: &[u8],
 ) -> Result<bool, SiftError> {
     let (buf, page) = try_read_buf(index, blk, 0, PG_BUF_EXCL)?;
     let _guard = LockedBuf::new(buf, page);
     let nb = nbytes as usize;
     let mut image = [0u8; SIFT_PAGE_PAYLOAD];
-    unsafe {
-        sift_pg_base::guard::copy_opt(page.add(SIFT_PAGE_DATA_OFFSET), image.as_mut_ptr(), nb);
-        if head_len > 0 && !head_slice.is_null() {
-            sift_pg_base::guard::copy_opt(head_slice, image.as_mut_ptr(), head_len);
-        }
-    }
+    let current = unsafe { &*page.cast::<[u8; SIFT_BLCKSZ]>() };
+    image[..nb].copy_from_slice(&current[SIFT_PAGE_DATA_OFFSET..][..nb]);
+    image[..head.len()].copy_from_slice(head);
     let info = buf_page_info(buf);
-    let ok = unsafe {
-        let op = page.add(SIFT_BLCKSZ - 16);
-        let ptype = ptr::read_unaligned(op.cast::<u16>());
-        let flags = ptr::read_unaligned(op.add(2).cast::<u16>());
-        let part_id = ptr::read_unaligned(op.add(4).cast::<u32>());
-        let pgen = ptr::read_unaligned(op.add(8).cast::<u64>());
-        let cur = crate::guard::opt_slice(page.add(SIFT_PAGE_DATA_OFFSET), nb);
-        info.layout_ok
-            && info.used == nbytes
-            && u32::from(ptype) == SIFT_PT_LIVE
-            && flags == 0
-            && part_id == 0
-            && pgen == generation
-            && cur == &image[..nb]
-    };
+    let opaque = sift_page::page::SiftPageOpaque::decode(current);
+    let ok = info.layout_ok
+        && info.used == nbytes
+        && u32::from(opaque.page_type) == SIFT_PT_LIVE
+        && opaque.flags == 0
+        && opaque.part_id == 0
+        && opaque.generation == generation
+        && current[SIFT_PAGE_DATA_OFFSET..][..nb] == image[..nb];
     if ok {
         return Ok(false);
     }
@@ -155,7 +107,7 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     Ok(true)
 }
 pub(crate) unsafe fn f1c_ref_span_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     refs: &[ChainRef],
     n: u32,
     keys: *const c_void,
@@ -171,17 +123,18 @@ pub(crate) unsafe fn f1c_ref_span_rs(
     let keys = unsafe { keys.cast::<SiftRange>().as_ref() };
     Ok(keys.map_or((0, 0), |keys| range_span(n, keys, shared, |i| bounds[i as usize])))
 }
-pub(crate) unsafe fn f1c_write_new_pages_rs(
-    index: *mut sift_abi::HostRel,
-    blks: *const u32,
-    images: *const u8,
-    n: i32,
+pub(crate) fn f1c_write_new_pages_rs(
+    index: &sift_abi::HostRel,
+    blks: &[u32],
+    images: &mut [[u8; SIFT_BLCKSZ]],
 ) -> Result<(), SiftError> {
     let mut bufs = [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES];
     let mut pages = [ptr::null_mut::<u8>(); MAX_GENERIC_XLOG_PAGES];
-    let cnt = n.max(0) as usize;
+    let cnt = blks.len();
+    assert_eq!(cnt, images.len());
+    assert!(cnt <= MAX_GENERIC_XLOG_PAGES);
     for i in 0..cnt {
-        let (b, _) = match try_read_buf(index, unsafe { *blks.add(i) }, 2, 0) {
+        let (b, _) = match try_read_buf(index, blks[i], 2, 0) {
             Ok(v) => v,
             Err(e) => {
                 for &ob in &bufs[..i] {
@@ -191,7 +144,7 @@ pub(crate) unsafe fn f1c_write_new_pages_rs(
             }
         };
         bufs[i] = b;
-        pages[i] = unsafe { images.add(i * SIFT_BLCKSZ).cast_mut() };
+        pages[i] = images[i].as_mut_ptr();
     }
     let res = try_log_pages(index, &bufs[..cnt], &pages[..cnt]);
     for &b in &bufs[..cnt] {
@@ -199,7 +152,7 @@ pub(crate) unsafe fn f1c_write_new_pages_rs(
     }
     res
 }
-pub(crate) fn f1c_err_no_free_below_rs(index: *mut sift_abi::HostRel, below: u32) -> Result<(), SiftError> {
+pub(crate) fn f1c_err_no_free_below_rs(index: &sift_abi::HostRel, below: u32) -> Result<(), SiftError> {
     let rname = rel_name_string(index);
     let msg = format!("sift index \"{rname}\" has no free block below block {below} for its directory");
     try_raise_ereport(
@@ -210,13 +163,13 @@ pub(crate) fn f1c_err_no_free_below_rs(index: *mut sift_abi::HostRel, below: u32
         Some("The pages of the directory move once the blocks released by earlier steps are reusable."),
     )
 }
-pub(crate) fn f1c_err_live_corrupt_rs(index: *mut sift_abi::HostRel, detail: &str) -> Result<(), SiftError> {
+pub(crate) fn f1c_err_live_corrupt_rs(index: &sift_abi::HostRel, detail: &str) -> Result<(), SiftError> {
     let rname = rel_name_string(index);
     let msg = format!("sift index \"{rname}\" is corrupted");
     let hint = "A sift_col index that a VACUUM of pg_sift 4.2.1 to 4.3.5 damaged is restored in place by sift.col_repair; REINDEX rebuilds any index.";
     try_raise_damage_index(index, &msg, Some(detail), Some(hint))
 }
-pub(crate) fn f1c_err_format_newer_rs(index: *mut sift_abi::HostRel, major: u16, minor: u16) -> Result<(), SiftError> {
+pub(crate) fn f1c_err_format_newer_rs(index: &sift_abi::HostRel, major: u16, minor: u16) -> Result<(), SiftError> {
     let rname = rel_name_string(index);
     let msg = format!(
         "sift index \"{rname}\" uses on-disk format {major}.{minor}, newer than this pg_sift supports (up to {SIFT_FORMAT_MAJOR}.{SIFT_FORMAT_MINOR})"
@@ -224,12 +177,13 @@ pub(crate) fn f1c_err_format_newer_rs(index: *mut sift_abi::HostRel, major: u16,
     let hint = "Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.";
     try_raise_ereport(PG_ELEVEL_ERROR, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, &msg, None, Some(hint))
 }
-pub(crate) unsafe fn f1c_dir_has_page_rs(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn f1c_dir_has_page_rs(
+    index: &sift_abi::HostRel,
     generation: u64,
     ptype: u16,
     blk: u32,
 ) -> Result<bool, SiftError> {
+    let rel = index.as_ptr();
     let snap = dir_read_segs_rs(index)?;
     let mut found = false;
     let segs = unsafe { (*snap).segs_slice() };
@@ -244,7 +198,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
         {
             found = true;
         } else {
-            let (_used, hdr_ptr) = match seg_read_header_used_rs(index, s) {
+            let (_used, hdr_ptr) = match seg_read_header_used_rs(rel, s) {
                 Ok(v) => v,
                 Err(e) => {
                     unsafe { sift_dir_free(snap) };
@@ -278,15 +232,16 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
     unsafe { sift_dir_free(snap) };
     Ok(found)
 }
-pub(crate) fn dir_read_segs_rs(index: *mut sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
+pub(crate) fn dir_read_segs_rs(index: &sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
     let b = LockedBuf::new(try_lock_dir_alone(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-    let d = unsafe { dir_ptr(buf_page_info(b.buf).page) };
-    if unsafe { dir_is_chained(d) } {
+    let d_page = unsafe { &*buf_page_info(b.buf).page.cast::<sift_abi::bytes::PageBytes>() };
+    let d_slice = &d_page[SIFT_PAGE_DATA_OFFSET..];
+    if dir_is_chained(d_slice) {
         drop(b);
         return try_dir_read(index, false, ptr::null());
     }
-    let ver = unsafe { ptr::read_unaligned(d.cast::<u32>()) };
-    let nsegs = i32::from(unsafe { ptr::read_unaligned(d.add(4).cast::<u16>()) });
+    let ver = sift_abi::bytes::u32_at(d_slice, 0);
+    let nsegs = i32::from(sift_abi::bytes::u16_at(d_slice, 4));
     let sz = size_of::<CSiftDirSnapshot>() + nsegs as usize * size_of::<CSiftSegEntry>();
     let raw = unsafe { crate::common::pg_alloc_aligned(ptr::null_mut(), sz, 8, true)? };
     unsafe {
@@ -294,12 +249,17 @@ pub(crate) fn dir_read_segs_rs(index: *mut sift_abi::HostRel) -> Result<*mut CSi
         s.version = ver;
         s.nsegs = nsegs;
         if nsegs > 0 {
-            sift_pg_base::guard::copy_opt(d.add(8).cast::<CSiftSegEntry>(), s.segs_mut_ptr(), nsegs.max(0) as usize);
+            sift_pg_base::guard::copy_opt(
+                d_slice.as_ptr().add(8).cast::<CSiftSegEntry>(),
+                s.segs_mut_ptr(),
+                nsegs.max(0) as usize,
+            );
         }
         Ok(s)
     }
 }
-pub(crate) unsafe fn f1c_meta_peek_rs(index: *mut sift_abi::HostRel) -> Result<(u32, u32, bool), SiftError> {
+
+pub(crate) fn f1c_meta_peek_rs(index: &sift_abi::HostRel) -> Result<(u32, u32, bool), SiftError> {
     let nblks = if !rel_info(index).is_partitioned_index { try_rel_nblocks(index)? } else { 0 };
     if nblks <= SIFT_DIRECTORY_BLKNO {
         return Ok((0, 0, false));
@@ -338,19 +298,19 @@ pub(crate) unsafe extern "C" fn stamp_f21_cb(m: *mut c_void, arg: *mut c_void) -
         true
     }
 }
-pub(crate) unsafe fn f1c_meta_upgrade_bm25_f21_rs(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn f1c_meta_upgrade_bm25_f21_rs(
+    index: &sift_abi::HostRel,
     flag: u32,
     minor: u16,
 ) -> Result<bool, SiftError> {
     let mut a = F21Arg { flag, minor, changed: false };
-    try_meta_update(index, stamp_f21_cb, ptr::from_mut(&mut a).cast())?;
+    unsafe { try_meta_update(index, stamp_f21_cb, ptr::from_mut(&mut a).cast()) }?;
     Ok(a.changed)
 }
-pub(crate) fn f1c_rekey_layout_rs(index: *mut sift_abi::HostRel, hash: u32) -> Result<(), SiftError> {
+pub(crate) fn f1c_rekey_layout_rs(index: &sift_abi::HostRel, hash: u32) -> Result<(), SiftError> {
     update_dir(index, 0, |dir| dir.meta.analyzer_hash = hash)
 }
-pub(crate) unsafe fn f1c_new_gen_rs(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
+pub(crate) fn f1c_new_gen_rs(index: &sift_abi::HostRel) -> Result<u64, SiftError> {
     let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
     let mut generation = 0u64;
     try_xlog_edit_one(index, mb.buf, 0, |mp| {
@@ -363,7 +323,7 @@ pub(crate) unsafe fn f1c_new_gen_rs(index: *mut sift_abi::HostRel) -> Result<u64
 pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |b| {
-            *b = try_lock_meta(index, mode)?;
+            *b = try_lock_meta(&*index, mode)?;
             Ok(())
         })
     }
@@ -371,7 +331,7 @@ pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -
 pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
     unsafe {
         pg_result_out(index, 0u32, |v| {
-            let b = LockedBuf::new(try_lock_dir_alone(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
+            let b = LockedBuf::new(try_lock_dir_alone(&*index, PG_BUF_SHARE as i32)?, ptr::null_mut());
             *v = ptr::read_unaligned(dir_ptr(buf_page_info(b.buf).page).cast::<u32>());
             Ok(())
         })
@@ -381,7 +341,7 @@ pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
 pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = try_dir_read(index, true, ptr::null())?;
+            *s = try_dir_read(&*index, true, ptr::null())?;
             Ok(())
         })
     }
@@ -393,7 +353,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 ) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = try_dir_read(index, true, keys.cast())?;
+            *s = try_dir_read(&*index, true, keys.cast())?;
             Ok(())
         })
     }
@@ -402,7 +362,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 pub unsafe extern "C" fn sift_dir_read_segs(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = dir_read_segs_rs(index)?;
+            *s = dir_read_segs_rs(&*index)?;
             Ok(())
         })
     }
@@ -413,7 +373,11 @@ pub unsafe extern "C" fn store_update(
     publish: bool,
     published: *mut c_void,
 ) {
-    unsafe { pg_result(index, || try_store_update(index, &*chg, None, publish, published)) };
+    unsafe {
+        pg_result(index, || {
+            try_store_update(&*index, &*chg, None, publish, published.cast::<sift_abi::HostWriteTarget>().as_ref())
+        })
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_update(index: *mut sift_abi::HostRel, chg: *const CSiftDirChange) {

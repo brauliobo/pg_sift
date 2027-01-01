@@ -21,7 +21,7 @@ fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found:
     let rel = pages.rel().as_raw();
     if id.generation != 0 && sift_f1c_recovery_in_progress() {
         // SAFETY: the source keeps its relation open.
-        match unsafe { sift_f1c_dir_has_page_try(rel, id.generation, id.kind, at.block.as_u32()) } {
+        match sift_f1c_dir_has_page_try(unsafe { &*rel }, id.generation, id.kind, at.block.as_u32()) {
             Ok(true) => {}
             Ok(false) => {
                 let msg = "sift segment recycled during scan, retry".to_owned();
@@ -31,7 +31,7 @@ fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found:
         }
     }
     match found.kind() {
-        SiftErrorKind::CorruptIndex { .. } => page_corrupt(rel, id.kind, found.damage_text().into_owned()),
+        SiftErrorKind::CorruptIndex { .. } => page_corrupt(unsafe { &*rel }, id.kind, found.damage_text().into_owned()),
         _ => found,
     }
 }

@@ -1,9 +1,6 @@
 use crate::abi::consts::SIFT_META_FAILURES_MASK;
 use crate::consts::{SIFT_BLCKSZ, SIFT_TBL_SEG_TOMB};
-use crate::store::shims::sift_f1i_verify_run_try;
 use crate::store::types::CSiftSegEntry;
-use core::ffi::c_void;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -69,35 +66,4 @@ pub fn sift_rs_f1_inspect_status_bytes(
     *size_out = size;
     *meta_out = meta;
     *used_out = used;
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_verify_run(
-    ck: *mut c_void,
-    index: *mut HostRel,
-    heapallindexed: bool,
-    ops: *const c_void,
-    ctx: *mut c_void,
-    snap_p: *mut *mut c_void,
-    seg_p: *mut *const CSiftSegEntry,
-    cxt_out: *mut *mut c_void,
-    snap_out: *mut *mut sift_abi::HostSnap,
-    errctx: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_f1i_verify_run_try(
-                ck,
-                index,
-                heapallindexed,
-                ops.cast(),
-                ctx,
-                snap_p,
-                seg_p,
-                cxt_out,
-                snap_out,
-                errctx,
-            )
-        })
-    }
 }

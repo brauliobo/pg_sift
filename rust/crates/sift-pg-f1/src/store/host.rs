@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::handles::{SiftPageEdit, SiftSegEntry};
+use sift_abi::handles::SiftPageEdit;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -74,8 +74,8 @@ pub unsafe fn sift_stat_add(id: u32, delta: i64) {
     let mut a = pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta);
     unsafe { a.read() };
 }
-pub unsafe fn sift_tbl_seg_unfrozen(e: *const SiftSegEntry) -> bool {
-    let mut a = pg_leaf!(InspectRuntime; n0: 27, p0: e.cast_mut());
+pub fn sift_tbl_seg_unfrozen(e: &crate::store::types::CSiftSegEntry) -> bool {
+    let mut a = pg_leaf!(InspectRuntime; n0: 27, p0: ptr::from_ref(e).cast_mut());
     unsafe { a.read() };
     a.b0
 }
@@ -86,22 +86,22 @@ pub fn check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = StoreInterrupts::default();
     unsafe { a.call(err) }
 }
-pub fn rel_nblocks(rel: *mut HostRel, n_out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = pg_leaf!(StoreBlocks; p0: rel);
+pub fn rel_nblocks(rel: &HostRel, n_out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
+    let mut a = pg_leaf!(StoreBlocks; p0: rel.as_ptr());
     let st = unsafe { a.call(err) };
     if st.is_ok() {
         *n_out = a.n0;
     }
     st
 }
-pub(crate) fn try_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreBlocks; p0: rel).try_run()? }.n0)
+pub(crate) fn try_rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
+    Ok(unsafe { pg_leaf!(StoreBlocks; p0: rel.as_ptr()).try_run()? }.n0)
 }
 pub(crate) fn try_check_interrupts() -> Result<(), SiftError> {
     unsafe { StoreInterrupts::default().try_call() }
 }
-pub fn rel_info(rel: *mut HostRel) -> StoreRelationInfo {
-    let mut a = pg_leaf!(InspectRelation; p0: rel);
+pub fn rel_info(rel: &HostRel) -> StoreRelationInfo {
+    let mut a = pg_leaf!(InspectRelation; p0: rel.as_ptr());
     unsafe { a.read() };
     StoreRelationInfo {
         oid: a.n0,
@@ -117,18 +117,18 @@ pub fn rel_info(rel: *mut HostRel) -> StoreRelationInfo {
         indisready_false: (a.i1 & 2) != 0,
     }
 }
-pub fn rel_name_string(rel: *mut HostRel) -> String {
+pub fn rel_name_string(rel: &HostRel) -> String {
     let mut buf = [0u8; 128];
-    let mut a = pg_leaf!(InspectRelation; p0: rel, p1: buf.as_mut_ptr(), u0: buf.len() as u64);
-    unsafe { a.read() };
+    rel_name_into_slice(rel, &mut buf);
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
-pub fn rel_name_into(rel: *mut HostRel, buf: *mut u8, cap: usize) {
-    let mut a = pg_leaf!(InspectRelation; p0: rel, p1: buf, u0: cap as u64);
+
+pub(crate) fn rel_name_into_slice(rel: &HostRel, buf: &mut [u8]) {
+    let mut a = pg_leaf!(InspectRelation; p0: rel.as_ptr(), p1: buf.as_mut_ptr(), u0: buf.len() as u64);
     unsafe { a.read() };
 }
-pub fn rel_locator(rel: *mut HostRel) -> CRelFileLocator {
+pub fn rel_locator(rel: &HostRel) -> CRelFileLocator {
     let r = rel_info(rel);
     CRelFileLocator { spc_oid: r.spc_oid, db_oid: r.db_oid, rel_number: r.rel_file }
 }
@@ -145,79 +145,32 @@ pub fn buf_page_info(buf: i32) -> BufPageInfo {
     unsafe { a.read() };
     BufPageInfo { page: a.p0.cast(), blk: a.n0, used: a.n1, layout_ok: a.b0, is_new: a.b1 }
 }
-#[derive(Debug)]
-pub struct ReadBufOpArgs<'a0, 'a1, 'a2> {
-    pub rel: *mut HostRel,
-    pub blk: u32,
-    pub read_kind: i64,
-    pub old_buf: i32,
-    pub lock_mode: u32,
-    pub buf_out: &'a0 mut i32,
-    pub page_out: &'a1 mut *mut u8,
-    pub cond_ok: &'a2 mut bool,
-    pub err: *mut SiftErrBuf,
-}
-pub fn read_buf_op(
-    ReadBufOpArgs { rel, blk, read_kind, old_buf, lock_mode, buf_out, page_out, cond_ok, err }: ReadBufOpArgs<
-        '_,
-        '_,
-        '_,
-    >,
-) -> SiftStatus {
-    let mut a = pg_leaf!(StoreBuffer; p0: rel, n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode);
-    let st = unsafe { a.call(err) };
-    if st.is_ok() {
-        *buf_out = a.i0 as i32;
-        *page_out = a.p1.cast();
-        *cond_ok = a.b0;
-    }
-    st
-}
 pub(crate) fn try_read_buf_full(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     blk: u32,
     read_kind: i64,
     old_buf: i32,
     lock_mode: u32,
 ) -> Result<(i32, *mut u8, bool), SiftError> {
     let a = unsafe {
-        pg_leaf!(StoreBuffer; p0: rel, n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode).try_run()?
+        pg_leaf!(StoreBuffer; p0: rel.map_or(ptr::null_mut(), HostRel::as_ptr), n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode).try_run()?
     };
     Ok((a.i0 as i32, a.p1.cast(), a.b0))
 }
-pub(crate) fn try_read_buf(
-    rel: *mut HostRel,
-    blk: u32,
-    read_kind: i64,
-    lock_mode: u32,
-) -> Result<(i32, *mut u8), SiftError> {
-    let (b, p, _) = try_read_buf_full(rel, blk, read_kind, INVALID_BUFFER, lock_mode)?;
+pub fn try_read_buf(rel: &HostRel, blk: u32, read_kind: i64, lock_mode: u32) -> Result<(i32, *mut u8), SiftError> {
+    let (b, p, _) = try_read_buf_full(Some(rel), blk, read_kind, INVALID_BUFFER, lock_mode)?;
     Ok((b, p))
 }
-pub(crate) fn try_lock_buf(buf: i32, lock_mode: u32) -> Result<bool, SiftError> {
-    let (_, _, cond_ok) = try_read_buf_full(ptr::null_mut(), INVALID_BLOCK_NUMBER, 0, buf, lock_mode)?;
+pub unsafe fn try_lock_buf(buf: i32, lock_mode: u32) -> Result<bool, SiftError> {
+    let (_, _, cond_ok) = try_read_buf_full(None, INVALID_BLOCK_NUMBER, 0, buf, lock_mode)?;
     Ok(cond_ok)
-}
-pub fn lock_buf_op(buf: i32, lock_mode: u32, cond_ok: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
-    let (mut b, mut pg) = (buf, ptr::null_mut());
-    read_buf_op(ReadBufOpArgs {
-        rel: ptr::null_mut(),
-        blk: INVALID_BLOCK_NUMBER,
-        read_kind: 0,
-        old_buf: buf,
-        lock_mode,
-        buf_out: &mut b,
-        page_out: &mut pg,
-        cond_ok,
-        err,
-    })
 }
 pub use sift_page::page::{page_init, page_set_used};
 pub unsafe fn page_mut<'a>(page: *mut u8) -> &'a mut [u8; crate::consts::SIFT_BLCKSZ] {
     unsafe { &mut *page.cast() }
 }
-pub fn xlog_start(rel: *mut HostRel, xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(xs), n0: 0);
+pub fn xlog_start(rel: &HostRel, xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
+    let mut a = pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(xs), n0: 0);
     unsafe { a.call(err) }
 }
 pub fn xlog_register(
@@ -242,12 +195,12 @@ pub fn xlog_abort(xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 3);
     unsafe { a.call(err) }
 }
-pub fn lock_page(rel: *mut HostRel, blk: u32, excl: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = pg_leaf!(StoreLock; p0: rel, n0: 0, n1: blk, b0: excl);
+pub fn lock_page(rel: &HostRel, blk: u32, excl: bool, err: *mut SiftErrBuf) -> SiftStatus {
+    let mut a = pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 0, n1: blk, b0: excl);
     unsafe { a.call(err) }
 }
-pub fn unlock_page(rel: *mut HostRel, blk: u32, excl: bool) {
-    unsafe { UnlockPage(rel, blk, if excl { 7 } else { 5 }) };
+pub fn unlock_page(rel: &HostRel, blk: u32, excl: bool) {
+    unsafe { UnlockPage(rel.as_ptr(), blk, if excl { 7 } else { 5 }) };
 }
 pub fn current_mcxt() -> *mut sift_abi::HostMemCtx {
     let mut a = pg_leaf!(InspectRuntime; n0: 3);
@@ -271,7 +224,7 @@ pub(crate) fn cstr_tmp(s: &str) -> CString {
     CString::new(s.as_bytes().iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).unwrap_or_default()
 }
 pub fn raise_damage_index(
-    rel: *mut HostRel,
+    rel: &HostRel,
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
@@ -280,7 +233,7 @@ pub fn raise_damage_index(
     let cm = cstr_tmp(msg);
     let cd = detail.map(cstr_tmp);
     let ch = hint.map(cstr_tmp);
-    let mut a = pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), p2: optional_cstr(cd.as_deref()), p3: optional_cstr(ch.as_deref()), n0: 1);
+    let mut a = pg_leaf!(StoreReport; p0: rel.as_ptr(), p1: cm.as_ptr().cast_mut(), p2: optional_cstr(cd.as_deref()), p3: optional_cstr(ch.as_deref()), n0: 1);
     unsafe { a.call(err) }
 }
 fn optional_cstr(value: Option<&CStr>) -> *mut c_void {
@@ -301,7 +254,7 @@ pub fn raise_ereport(
     unsafe { a.call(err) }
 }
 pub fn check_page_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     buf: i32,
     ptype: impl Into<u32>,
     generation: u64,
@@ -335,7 +288,7 @@ pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIF
     let info = buf_page_info(buf);
     if !info.page.is_null() {
         // SAFETY: a page of a pinned buffer spans SIFT_BLCKSZ bytes and never overlaps `dst`.
-        unsafe { sift_pg_base::guard::copy_opt(info.page, dst.as_mut_ptr(), dst.len()) };
+        dst.copy_from_slice(unsafe { &*info.page.cast::<PageBytes>() });
     }
 }
 pub(crate) fn sift_f1c_dirchain_cache_register() {
@@ -351,16 +304,25 @@ pub(crate) fn sift_f1c_limit_max_segments(def: i64) -> i64 {
     unsafe { a.read() };
     a.i0
 }
-pub(crate) fn open_idx_op(relid: u32, must_exist: bool, lock: i64) -> Result<*mut c_void, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreCatalog; n0: 12, n2: relid, b0: must_exist, i0: lock).try_run()? }.p1)
+pub(crate) fn with_index<T>(
+    relid: u32,
+    must_exist: bool,
+    lock: i64,
+    f: impl FnOnce(&HostRel) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let idx = unsafe { pg_leaf!(StoreCatalog; n0: 12, n2: relid, b0: must_exist, i0: lock).try_run()? }.p1;
+    let result = f(unsafe { &*idx.cast() });
+    let close = unsafe { close_idx_op(idx, lock) };
+    result.and_then(|value| close.map(|()| value))
 }
-pub(crate) fn close_idx_op(idx: *mut HostRel, lock: i64) {
-    let _ = unsafe { pg_leaf!(StoreCatalog; n0: 13, p0: idx, i0: lock).try_call() };
+pub(crate) unsafe fn close_idx_op(idx: *mut c_void, lock: i64) -> Result<(), SiftError> {
+    unsafe { pg_leaf!(StoreCatalog; n0: 13, p0: idx, i0: lock).try_call() }
 }
-pub(crate) fn col_rel_key_info(index: *mut HostRel) -> (*mut c_void, c_int) {
+pub(crate) fn col_rel_key_info(index: &HostRel) -> (*mut c_void, c_int) {
     unsafe {
-        let r = sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
-            *out = pg_leaf!(StoreCatalog; n0: 19, p0: index).try_run()?.p1;
+        let rel = index.as_ptr();
+        let r = sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            *out = pg_leaf!(StoreCatalog; n0: 19, p0: rel).try_run()?.p1;
             Ok(())
         });
         let mut ca = pg_leaf!(InspectRuntime; n0: 18, p0: r);
@@ -369,27 +331,23 @@ pub(crate) fn col_rel_key_info(index: *mut HostRel) -> (*mut c_void, c_int) {
     }
 }
 pub(crate) fn cseg_open_op(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreCatalog; n0: 4, p0: rel, p1: entry.cast_mut(), p3: mcxt).try_run()? }.p2)
+    Ok(unsafe { pg_leaf!(StoreCatalog; n0: 4, p0: rel.as_ptr(), p1: entry.cast_mut(), p3: mcxt).try_run()? }.p2)
 }
-pub(crate) fn tbl_refresh_dir_op(
-    rel: *mut HostRel,
-    st_rel: *mut c_void,
-    full: bool,
-) -> Result<*const c_void, SiftError> {
+pub(crate) fn tbl_refresh_dir_op(rel: &HostRel, st_rel: *mut c_void, full: bool) -> Result<*const c_void, SiftError> {
     unsafe {
-        pg_leaf!(StoreCatalog; n0: if full { 8 } else { 7 }, p0: rel, p1: st_rel).try_call()?;
+        pg_leaf!(StoreCatalog; n0: if full { 8 } else { 7 }, p0: rel.as_ptr(), p1: st_rel).try_call()?;
         let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: st_rel);
         da.read();
         Ok(da.p1)
     }
 }
-pub(crate) fn try_xlog_start(rel: *mut HostRel) -> Result<CSiftXlog, SiftError> {
+pub(crate) fn try_xlog_start(rel: &HostRel) -> Result<CSiftXlog, SiftError> {
     let mut xs = CSiftXlog::default();
-    unsafe { pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(&mut xs), n0: 0).try_call()? };
+    unsafe { pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut xs), n0: 0).try_call()? };
     Ok(xs)
 }
 pub(crate) fn try_xlog_register(xs: &mut CSiftXlog, buf: i32, flags: i64) -> Result<*mut u8, SiftError> {
@@ -402,29 +360,24 @@ pub(crate) fn try_xlog_finish(xs: &mut CSiftXlog) -> Result<(), SiftError> {
 pub(crate) fn try_xlog_abort(xs: &mut CSiftXlog) -> Result<(), SiftError> {
     unsafe { pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 3).try_call() }
 }
-pub(crate) fn try_log_pages(rel: *mut HostRel, bufs: &[i32], pages: &[*mut u8]) -> Result<(), SiftError> {
+pub(crate) fn try_log_pages(rel: &HostRel, bufs: &[i32], pages: &[*mut u8]) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(StoreWal; p0: rel, p1: bufs.as_ptr().cast_mut(), p2: pages.as_ptr().cast_mut(), i0: i64::from(bufs.len() as i32), n0: 4)
+        pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: bufs.as_ptr().cast_mut(), p2: pages.as_ptr().cast_mut(), i0: i64::from(bufs.len() as i32), n0: 4)
             .try_call()
     }
 }
-pub(crate) fn try_lock_page(rel: *mut HostRel, blk: u32, excl: bool) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreLock; p0: rel, n0: 0, n1: blk, b0: excl).try_call() }
+pub(crate) fn try_lock_page(rel: &HostRel, blk: u32, excl: bool) -> Result<(), SiftError> {
+    unsafe { pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 0, n1: blk, b0: excl).try_call() }
 }
-pub(crate) fn try_cond_lock_page(rel: *mut HostRel, blk: u32, excl: bool) -> Result<bool, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreLock; p0: rel, n0: 1, n1: blk, b0: excl).try_run()? }.b1)
+pub(crate) fn try_cond_lock_page(rel: &HostRel, blk: u32, excl: bool) -> Result<bool, SiftError> {
+    Ok(unsafe { pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 1, n1: blk, b0: excl).try_run()? }.b1)
 }
-pub(crate) fn try_check_page(
-    rel: *mut HostRel,
-    buf: i32,
-    ptype: impl Into<u32>,
-    generation: u64,
-) -> Result<(), SiftError> {
-    unsafe { crate::store::store::sift_rs_f1_store_check_page(rel, buf, ptype.into() as u16, generation) }
+pub(crate) fn try_check_page(rel: &HostRel, buf: i32, ptype: impl Into<u32>, generation: u64) -> Result<(), SiftError> {
+    crate::store::store::sift_rs_f1_store_check_page(rel, buf, ptype.into() as u16, generation)
 }
 fn try_raise_damage_op(
     n0: u32,
-    rel: *mut HostRel,
+    rel: &HostRel,
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
@@ -433,28 +386,28 @@ fn try_raise_damage_op(
     let cd = detail.map(cstr_tmp);
     let ch = hint.map(cstr_tmp);
     unsafe {
-        pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), p2: optional_cstr(cd.as_deref()), p3: optional_cstr(ch.as_deref()), n0)
+        pg_leaf!(StoreReport; p0: rel.as_ptr(), p1: cm.as_ptr().cast_mut(), p2: optional_cstr(cd.as_deref()), p3: optional_cstr(ch.as_deref()), n0)
             .try_call()
     }
 }
-pub(crate) fn try_raise_damage_data(rel: *mut HostRel, msg: &str, detail: Option<&str>) -> Result<(), SiftError> {
+pub(crate) fn try_raise_damage_data(rel: &HostRel, msg: &str, detail: Option<&str>) -> Result<(), SiftError> {
     try_raise_damage_op(0, rel, msg, detail, None)
 }
 pub(crate) fn try_raise_damage_index(
-    rel: *mut HostRel,
+    rel: &HostRel,
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
 ) -> Result<(), SiftError> {
     try_raise_damage_op(1, rel, msg, detail, hint)
 }
-pub(crate) fn try_raise_seg_corrupt(rel: *mut HostRel, generation: u64, msg: &str) -> Result<(), SiftError> {
+pub(crate) fn try_raise_seg_corrupt(rel: &HostRel, generation: u64, msg: &str) -> Result<(), SiftError> {
     let cm = cstr_tmp(msg);
-    unsafe { pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), u0: generation, n0: 2).try_call() }
+    unsafe { pg_leaf!(StoreReport; p0: rel.as_ptr(), p1: cm.as_ptr().cast_mut(), u0: generation, n0: 2).try_call() }
 }
-pub(crate) fn try_raise_store_corrupt(rel: *mut HostRel, msg: &str) -> Result<(), SiftError> {
+pub(crate) fn try_raise_store_corrupt(rel: &HostRel, msg: &str) -> Result<(), SiftError> {
     let cm = cstr_tmp(msg);
-    unsafe { pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), n0: 3).try_call() }
+    unsafe { pg_leaf!(StoreReport; p0: rel.as_ptr(), p1: cm.as_ptr().cast_mut(), n0: 3).try_call() }
 }
 pub(crate) fn try_raise_ereport(
     elevel: i64,
@@ -471,28 +424,29 @@ pub(crate) fn try_raise_ereport(
             .try_call()
     }
 }
-pub(crate) fn try_quote_ident(rel: *mut HostRel, qualified: bool) -> Result<String, SiftError> {
-    let a = unsafe { pg_leaf!(StoreReport; p0: rel, n0: if qualified { 6 } else { 5 }).try_run()? };
+pub(crate) fn try_quote_ident(rel: &HostRel, qualified: bool) -> Result<String, SiftError> {
+    let a = unsafe { pg_leaf!(StoreReport; p0: rel.as_ptr(), n0: if qualified { 6 } else { 5 }).try_run()? };
     if a.p1.is_null() {
         return Ok(String::new());
     }
     Ok(unsafe { CStr::from_ptr(a.p1.cast()) }.to_string_lossy().into_owned())
 }
 pub(crate) fn try_read_checked_meta_or_dir(
-    index: *mut HostRel,
+    index: &HostRel,
     blk: u32,
     ptype: u32,
     mode: i32,
 ) -> Result<(i32, *mut u8), SiftError> {
-    let (b, p) = try_read_buf(index, blk, 1, mode as u32)?;
-    if let Err(e) = try_check_page(index, b, ptype, 0) {
+    let rel = index;
+    let (b, p) = try_read_buf(rel, blk, 1, mode as u32)?;
+    if let Err(e) = try_check_page(rel, b, ptype, 0) {
         unsafe { UnlockReleaseBuffer(b) };
         return Err(e);
     }
     Ok((b, p))
 }
 pub(crate) fn try_read_checked_buf(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     mode: u32,
     ptype: u32,
@@ -506,7 +460,7 @@ pub(crate) fn try_read_checked_buf(
     Ok((b, p))
 }
 pub(crate) fn try_xlog_edit_one(
-    rel: *mut HostRel,
+    rel: &HostRel,
     buf: i32,
     flags: i64,
     f: impl FnOnce(&mut PageBytes),
@@ -518,7 +472,7 @@ pub(crate) fn try_xlog_edit_one(
     try_xlog_finish(&mut xs)
 }
 pub(crate) fn try_xlog_edit_two(
-    rel: *mut HostRel,
+    rel: &HostRel,
     b0: i32,
     b1: i32,
     f: impl FnOnce(&mut PageBytes, Option<&mut PageBytes>),
@@ -530,7 +484,7 @@ pub(crate) fn try_xlog_edit_two(
     unsafe { f(&mut *p0.cast(), p1.cast::<PageBytes>().as_mut()) };
     try_xlog_finish(&mut xs)
 }
-pub(crate) fn try_check_page_loop_bound(rel: *mut HostRel, vis: u32, buf: i32, msg: &str) -> Result<(), SiftError> {
+pub(crate) fn try_check_page_loop_bound(rel: &HostRel, vis: u32, buf: i32, msg: &str) -> Result<(), SiftError> {
     if vis > 4096 {
         let nblks = try_rel_nblocks(rel).inspect_err(|_| unsafe { UnlockReleaseBuffer(buf) })?;
         if vis > nblks {
@@ -541,14 +495,14 @@ pub(crate) fn try_check_page_loop_bound(rel: *mut HostRel, vis: u32, buf: i32, m
     Ok(())
 }
 pub(crate) fn try_edit_page_bytes(
-    rel: *mut HostRel,
+    rel: &HostRel,
     buf: i32,
     off: usize,
     src: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(StoreWal; p0: rel, p1: src.cast_mut(), i0: i64::from(buf), u0: off as u64, u1: len as u64, n0: 9)
+        pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: src.cast_mut(), i0: i64::from(buf), u0: off as u64, u1: len as u64, n0: 9)
             .try_call()
     }
 }

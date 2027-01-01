@@ -1,7 +1,7 @@
 use crate::store::ops::CSiftDirChange;
 use crate::store::types::{CSiftExtent, CSiftF1MetaPage, CSiftSegEntry};
 use crate::store::upd_run::try_store_update;
-use core::ptr;
+
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
 /// The meta page and the working copy of the directory while an update of both is open.
@@ -53,7 +53,7 @@ impl<'a> DirEdit<'a> {
 }
 /// Changes the directory of `rel` in one logged step; `nadd` bounds the entries that `edit` adds.
 pub(crate) fn update_dir(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     nadd: usize,
     edit: impl FnMut(&mut DirEdit<'_>),
 ) -> Result<(), SiftError> {
@@ -61,7 +61,7 @@ pub(crate) fn update_dir(
 }
 /// Like [`update_dir`], and frees the blocks of `release` with the same record.
 pub(crate) fn update_dir_release(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     nadd: usize,
     release: &[CSiftExtent],
     mut edit: impl FnMut(&mut DirEdit<'_>),
@@ -72,5 +72,5 @@ pub(crate) fn update_dir_release(
         nadd: nadd as i32,
         ..CSiftDirChange::default()
     };
-    try_store_update(rel, &chg, Some(&mut edit), true, ptr::null_mut())
+    try_store_update(rel, &chg, Some(&mut edit), true, None)
 }
