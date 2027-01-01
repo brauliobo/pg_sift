@@ -94,12 +94,12 @@ fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Resu
                 set::when_results(required_node(&nw)?, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
                 args = (lappend(planner_list(&args.cast()), nw as usize as u64)?).as_ptr().cast();
             }
-            set::case_args(required_node(&cx)?, args.cast());
+            set::case_args(required_node(&cx)?, crate::pg::planner_list(&args.cast()));
             cx
         }
         3 => {
             let copy = make(13)?;
-            set::coalesce_args(required_node(&copy)?, node_ptr(b));
+            set::coalesce_args(required_node(&copy)?, crate::pg::planner_list(&node_ptr(b)));
             copy
         }
         5 => {
@@ -118,16 +118,18 @@ fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Resu
             let jb = nodes::json_defaults(typed(a));
             let oe = if jb[0] != 0 {
                 let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
-                set::behavior_expr(unsafe { sift_pg_base::pg::planner::live(n)? }, in_u64[3]);
-                n
+                let behavior = unsafe { sift_pg_base::pg::planner::live(n)? };
+                set::behavior_expr(behavior, in_u64[3]);
+                Some(behavior)
             } else {
-                ptr::null_mut()
+                None
             };
             set::json_defaults(required_node(&je)?, in_u64[2], oe);
             if jb[2] != 0 {
                 let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
-                set::behavior_expr(unsafe { sift_pg_base::pg::planner::live(n)? }, in_u64[4]);
-                set::json_error(required_node(&je)?, n);
+                let behavior = unsafe { sift_pg_base::pg::planner::live(n)? };
+                set::behavior_expr(behavior, in_u64[4]);
+                set::json_error(required_node(&je)?, behavior);
             }
             je
         }

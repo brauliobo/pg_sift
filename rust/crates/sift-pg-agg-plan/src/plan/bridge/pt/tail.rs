@@ -89,7 +89,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             let ce = pg::make_or_copy(13, ptr::null_mut())?;
             let node = required_node(&ce)?;
             set::coalesce_type(node, u64::from(INT8OID), 0);
-            set::coalesce_args(node, (list_make2(a, make_int8_const(0)?)?).as_ptr());
+            set::coalesce_args(node, crate::pg::planner_list(&(list_make2(a, make_int8_const(0)?)?).as_ptr()));
             u64_p(ce)
         })
     }
@@ -111,7 +111,11 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let sl = u64_p(pg::make_or_copy(19, ptr::null_mut())?);
             set::sublink_type(sl, a);
-            set::sublink_body(sl, crate::pg::node_ptr(c), b);
+            set::sublink_body(
+                crate::pg::required_node(&crate::pg::node_ptr(sl))?,
+                crate::pg::planner_node(&crate::pg::node_ptr(c)),
+                crate::pg::planner_node(&crate::pg::node_ptr(b)),
+            );
             set::sublink_location(sl, (-1i64) as u64);
             sl
         })
@@ -398,14 +402,22 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(if (b >> 32) == 1 {
             set::sublink_type(a, if (b & 0xFF) == 2 { 2 } else { 0 });
             let sub = read::sublink_select(planner_node(&crate::pg::node_ptr(a)));
-            set::sublink_body(a, sub.cast(), c);
+            set::sublink_body(
+                crate::pg::required_node(&crate::pg::node_ptr(a))?,
+                crate::pg::planner_node(&sub.cast()),
+                crate::pg::planner_node(&crate::pg::node_ptr(c)),
+            );
         } else if b <= 5 {
             if b == 0 || b == 2 {
                 set::sublink_type(a, b);
             }
             set::sublink_location(a, c);
         } else {
-            set::sublink_body(a, crate::pg::node_ptr(b), c);
+            set::sublink_body(
+                crate::pg::required_node(&crate::pg::node_ptr(a))?,
+                crate::pg::planner_node(&crate::pg::node_ptr(b)),
+                crate::pg::planner_node(&crate::pg::node_ptr(c)),
+            );
         })
     }
     fn set_tle_expr(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
@@ -793,7 +805,12 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::join_args(required_node(&crate::pg::node_ptr(a).cast())?, b, c))
     }
     fn set_op_args(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::operator_args(a, crate::pg::node_ptr(b), 0))
+        Ok(set::operator_args(
+            crate::pg::planner_operator(&crate::pg::node_ptr(a))
+                .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
+            crate::pg::planner_list(&crate::pg::node_ptr(b)),
+            0,
+        ))
     }
     fn set_phv_clear_nulling(&self, a: u64) -> Result<(), Self::Error> {
         Ok(set::placeholder(required_node(&crate::pg::node_ptr(a).cast())?, 0, 0))

@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::cols::{self, ColumnKind, column_plan};
 use crate::pg::{NodeOpt, borrow_node, opt_abi};
-use crate::plan::abi::rewrite::CAggPlan;
+use crate::plan::abi::rewrite::{CAggPlan, CSiftAggLeaves};
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, zero_col};
 use crate::plan::cte::leaf::{NK_VAR, PL_MAX_TUPLE_ATTR, arr_get, arr_set, node_tags, p_bms_add};
 use crate::plan::host::client::read;
@@ -166,7 +166,7 @@ pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
     let ops = checks::store_ops(u64::from(relid), 1)?;
     let plan = p.cast::<CAggPlan>();
     unsafe { (*plan).ops = ops.cast() };
-    let is_tab = !ops.is_null() && run::load_schema(p, u64::from(relid), 1)? != 0;
+    let is_tab = !ops.is_null() && run::load_schema(unsafe { &mut *plan }, u64::from(relid), 1)? != 0;
     let ap = unsafe { &mut *plan };
     ap.is_table = is_tab;
     let tab_att = ap.tab_att;
@@ -214,19 +214,18 @@ pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
     } else if is_tab && !ap.sch.leaves.is_null() {
         let sch = &ap.sch;
         let natts = sch.natts as usize;
-        if (expressions::json_features(p)? & 32) != 0 {
+        if (expressions::json_features(ap)? & 32) != 0 {
             let js = expressions::alloc_zero((natts + 1) as u64)?;
             for a in 1..=natts {
                 let ty = pg::attribute_type(u64::from(relid), a as i64)? as u32;
                 arr_set(js, 1, a as u64, u64::from(ty == JSONBOID))?;
             }
-            run::set_plan_leaves(
-                p,
-                sch.leaves.cast_mut().cast(),
-                sch.att_first.cast_mut().cast(),
-                sch.att_nleaves.cast_mut().cast(),
-                js,
-            );
+            ap.leaves = CSiftAggLeaves {
+                schema: sch.leaves.cast(),
+                first: sch.att_first,
+                nleaves: sch.att_nleaves,
+                json: js.cast(),
+            };
         }
     }
     host_pg::cte_test_inval(relid, ptr::null_mut())?;
@@ -238,13 +237,20 @@ pub fn plan_index_rs(p: *mut PgNode, irel: *mut PgNode) -> Result<(), SiftError>
     unsafe { (*plan).colrel = colrel.cast() };
     let colrel = unsafe { colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref() };
     if let Some(cr) = colrel {
-        run::set_plan_leaves(p, cr.schema.cast(), cr.first.cast(), cr.nleaves.cast(), cr.json.cast());
+        unsafe {
+            (*plan).leaves = CSiftAggLeaves {
+                schema: cr.schema.cast(),
+                first: cr.first.cast(),
+                nleaves: cr.nleaves.cast(),
+                json: cr.json.cast(),
+            }
+        };
     }
-    let irid = expressions::relation_oid(irel)?;
+    let irid = crate::plan::host::inspect::relation_info(irel).oid;
     let ops =
         if colrel.is_some_and(|cr| cr.stale) { ptr::null_mut::<PgNode>() } else { checks::store_ops(irid, 0)?.cast() };
     unsafe { (*plan).ops = ops.cast() };
-    if !ops.is_null() && run::load_schema(p, irid, 0)? == 0 {
+    if !ops.is_null() && run::load_schema(unsafe { &mut *plan }, irid, 0)? == 0 {
         unsafe { (*plan).ops = ptr::null() };
     }
     host_pg::cte_test_inval(0, irel)?;
@@ -255,7 +261,7 @@ pub(crate) fn read_numeric_path_rs(
     expr: Option<PgRef<'_, Node>>,
     co: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    if !ap.numeric_paths || expressions::json_features(ptr::from_mut(ap).cast())? & 8 == 0 {
+    if !ap.numeric_paths || expressions::json_features(ap)? & 8 == 0 {
         return Ok(false);
     }
     let Some(expr) = expr else { return Ok(false) };

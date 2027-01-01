@@ -218,7 +218,7 @@ pub fn instrumentation_totals(ps: PgRef<'_, Node>) -> Result<Option<[f64; 4]>, S
         return Ok(None);
     }
     // SAFETY: `instrument` is the live instrumentation of `ps`.
-    unsafe { pg_try_call(|| InstrEndLoop(instrument.cast())) }?;
+    crate::plan::host::invoke::caught!(InstrEndLoop, instrument.cast())?;
     let fields = [
         FD_INSTRUMENTATION_NTUPLES,
         FD_INSTRUMENTATION_NFILTERED1,

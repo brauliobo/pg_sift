@@ -295,7 +295,7 @@ fn make_zero_or_one(is_zero: u64, loc: i32) -> Result<u64, SiftError> {
     set::when_results(required_node(&w)?, is_zero, make_int8_const(0)?);
     let node = required_node(&ce)?;
     set::case_type(node, u64::from(INT8OID), (loc as u32 as u64) << 32);
-    set::case_args(node, list_make1(w)?);
+    set::case_args(node, crate::pg::planner_list(&list_make1(w)?));
     set::case_results(node, 0, make_int8_const(1)?);
     Ok(ce as usize as u64)
 }
@@ -350,7 +350,11 @@ fn pg_hooks_ext(
             set::can_set_tag(parents, can_set_tag);
             let esl = (crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?) as usize as u64;
             set::sublink_type(esl, 0);
-            set::sublink_body(esl, parents.as_ptr().cast(), 0);
+            set::sublink_body(
+                crate::pg::required_node(&crate::pg::node_ptr(esl))?,
+                crate::pg::planner_node(&parents.as_ptr().cast()),
+                None,
+            );
             set::sublink_location(esl, (-1i64) as u64);
             let cd = crate::plan::host::pg::make_or_copy(20, ptr::null_mut())?;
             let mut args = PgListRef::NIL;
@@ -391,7 +395,11 @@ fn pg_hooks_ext(
                 )? as u32;
                 let xsl = (crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?) as usize as u64;
                 set::sublink_type(xsl, 3);
-                set::sublink_body(xsl, keys.as_ptr().cast(), 0);
+                set::sublink_body(
+                    crate::pg::required_node(&crate::pg::node_ptr(xsl))?,
+                    crate::pg::planner_node(&keys.as_ptr().cast()),
+                    None,
+                );
                 set::sublink_location(xsl, (-1i64) as u64);
                 let ne = make_opclause(minus, INT8OID, crate::pg::p2u(cnt_entry.expr().as_ptr()), xsl, 0)?;
                 set::operator_function(ne, catalog::operator_info(u64::from(minus))?[0]);
@@ -403,7 +411,7 @@ fn pg_hooks_ext(
                     parent.query_id() as u64,
                     u64::from(parent.stmt_location() as u32) | ((parent.stmt_len() as u64) << 32),
                 );
-                set::replace_query(parent, keys.as_ptr().cast());
+                set::replace_query(parent, crate::pg::required_node(&keys.as_ptr().cast())?);
             }
             out[0] = 1;
         }

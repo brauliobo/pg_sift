@@ -6,7 +6,7 @@ use super::*;
 use sift_pg_sys::pg as pg_type;
 
 use crate::plan::host::operations::ApCtePredicate;
-use crate::plan::host::{fields, snapshot};
+use crate::plan::host::snapshot;
 use crate::plan::pb::refuse;
 use crate::plan::tail::rows_out;
 
@@ -61,10 +61,6 @@ pub(crate) fn index_relation(node: *mut sift_abi::PgNode) -> Result<*mut sift_ab
     let ap = ApCtePredicate { node: node.cast(), ..Default::default() };
     predicate(ap, operations::index_relation).map(crate::pg::node_ptr)
 }
-pub(crate) fn relation_oid(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let relation_info = inspect::relation_info(node);
-    Ok(relation_info.oid)
-}
 pub(crate) fn shallow_query(query: NodeOpt<'_>) -> Result<PgRef<'_, sift_abi::PgNode>, SiftError> {
     if crate::plan::bridge::pg_ast::node_kind(query) != crate::plan::cte::leaf::NK_QUERY {
         return Err(SiftError::invalid("expected query to copy"));
@@ -96,12 +92,12 @@ fn predicate(mut ap: ApCtePredicate, run: fn(&mut ApCtePredicate) -> Result<(), 
     run(&mut ap)?;
     Ok(ap.predicate)
 }
-pub(crate) fn runs_agg(node: *mut sift_abi::PgNode, other: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ap = ApCtePredicate { node: node.cast(), context: other.cast(), ..Default::default() };
+pub(crate) fn runs_agg(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let ap = ApCtePredicate { node: node.as_ptr().cast(), context: other.as_ptr().cast(), ..Default::default() };
     predicate(ap, operations::runs_agg)
 }
-pub(crate) fn json_features(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ops = ap_host::fd_ptr(node, fields::FD_AGGPLAN_OPS);
+pub(crate) fn json_features(node: &crate::plan::abi::rewrite::CAggPlan) -> Result<u64, SiftError> {
+    let ops = node.ops.cast_mut().cast();
     let features = inspect::features(ops);
     let j = features.json;
     Ok(((j >> 5) & 1)
@@ -111,8 +107,8 @@ pub(crate) fn json_features(node: *mut sift_abi::PgNode) -> Result<u64, SiftErro
         | (((j >> 8) & 1) << 4)
         | (((j >> 9) & 1) << 5))
 }
-pub(crate) fn column_scale(node: *mut sift_abi::PgNode, other: u64) -> Result<u64, SiftError> {
-    let ap = ApCtePredicate { node: node.cast(), attribute: other as i64, ..Default::default() };
+pub(crate) fn column_scale(node: NodeOpt<'_>, other: u64) -> Result<u64, SiftError> {
+    let ap = ApCtePredicate { node: node.as_ptr().cast(), attribute: other as i64, ..Default::default() };
     predicate(ap, operations::column_scale)
 }
 

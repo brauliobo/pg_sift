@@ -82,7 +82,7 @@ fn update_setop_cols(n: NodeOpt<'_>, cols: PgListRef<'_, sys::Node>) -> Result<(
         ctm = lappend_int(ctm, etm)?;
         cc = lappend_oid(cc, ec)?;
     }
-    set::set_types(op, ct, ctm.as_ptr().cast());
+    set::set_types(op, ct, ctm);
     set::set_collations(op, cc);
     update_setop_cols(opt_abi(op.larg()), cols)?;
     update_setop_cols(opt_abi(op.rarg()), cols)
@@ -163,7 +163,7 @@ pub(crate) fn shared_reduce_build_impl(
                 if entry.rtekind() == RTEKind::RTE_FUNCTION {
                     for rtf in entry.functions().of::<sys::RangeTblFunction>() {
                         let nf = flatten_join_vars(opt_abi(rtf.funcexpr()), orig_rt)?;
-                        set::range_function(rtf, nf.as_ptr());
+                        set::range_function(rtf, nf);
                     }
                 }
             }
@@ -379,7 +379,7 @@ pub(crate) fn shared_reduce_build_impl(
         6 => {
             let scte = crate::plan::host::pg::make_or_copy(6, ptr::null_mut())?;
             let node = required_node(&scte)?;
-            set::cte_identity(node, (pstrdup_bytes(b"_sift_sr\0")?).as_ptr(), (-1i64) as u64);
+            set::cte_identity(node, pstrdup_bytes(b"_sift_sr\0")?, (-1i64) as u64);
             set::materialization(node, 1);
             set::cte_query(required_node(&scte)?, c);
             set::cte_refs(required_node(&scte)?, in_u64.len() as u64);

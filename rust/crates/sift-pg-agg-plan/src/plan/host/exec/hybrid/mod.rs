@@ -135,7 +135,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             } else {
                 let cur = hp.rs_owned.get();
                 if !cur.is_null() {
-                    unsafe { pg_try_call(|| sift_rs_owned_drop(cur.cast())) }?;
+                    crate::plan::host::invoke::caught!(sift_rs_owned_drop, cur.cast())?;
                 }
                 hp.rs_owned.set(ptr::null_mut());
                 hp.rs.set(ptr::null_mut());
@@ -350,7 +350,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 })
             }?;
             let cl_cp = pg::make_or_copy(0, a.context.cast())?;
-            let est = unsafe { pg_try_call(|| estimate_expression_value(r.cast(), cl_cp.cast()).cast()) }?;
+            let est = crate::plan::host::invoke::caught!(estimate_expression_value, r.cast(), cl_cp.cast())
+                .map(|p| p.cast())?;
             let sel = pg::clauselist_selectivity(r.cast(), est, 1, 0, ptr::null_mut())?;
             drop(_mcxt);
             pg::delete_context(cx.cast())?;

@@ -135,7 +135,7 @@ pub fn make_case_when_node(cond: u64, then_e: u64, else_e: u64, typ: u32, coll: 
     set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
     set::case_type(crate::pg::required_node(&ce)?, u64::from(typ), u64::from(coll) | (((-1i32) as u32 as u64) << 32));
     let node = crate::pg::required_node(&ce)?;
-    set::case_args(node, list_make1(w)?);
+    set::case_args(node, crate::pg::planner_list(&list_make1(w)?));
     set::case_results(node, 0, else_e);
     Ok(ce as usize as u64)
 }
@@ -170,8 +170,8 @@ pub fn make_named_binop(
 pub fn make_saop_node(opno: u32, coll: u32, lhs: u64, rhs: u64) -> Result<u64, SiftError> {
     let saop = pg::make_or_copy(18, core::ptr::null_mut())?;
     let opf = crate::plan::host::rewrite::catalog::operator_info(u64::from(opno))?[0] as u32;
-    set::array_operator(unsafe { PgRef::from_raw(saop) }, u64::from(opno), u64::from(opf) | (u64::from(coll) << 32));
-    set::array_args(crate::pg::required_node(&saop)?, (list_make2(lhs, rhs)?).as_ptr());
+    set::array_operator(crate::pg::required_node(&saop)?, u64::from(opno), u64::from(opf) | (u64::from(coll) << 32));
+    set::array_args(crate::pg::required_node(&saop)?, crate::pg::planner_list(&(list_make2(lhs, rhs)?).as_ptr()));
     Ok(saop as usize as u64)
 }
 pub fn vec_to_list<'pg>(v: &[u64]) -> Result<NodeOpt<'pg>, SiftError> {

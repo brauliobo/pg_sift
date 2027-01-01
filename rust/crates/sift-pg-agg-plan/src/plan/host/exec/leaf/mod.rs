@@ -16,29 +16,17 @@ use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::ActiveSnapshotSet;
 use sift_pg_sys::pg::check_enable_rls;
 pub(crate) mod lazy;
-use super::p2u;
-use crate::plan::host::fields::*;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-#[repr(C, align(16))]
-#[derive(Debug)]
-pub struct ApStrView2 {
-    len: u32,
-    prefix: [u8; 4],
-    u: u64,
-}
-#[inline]
-pub fn strview_bytes(sv: &ApStrView2) -> *const PgNode {
-    if sv.len <= 12 { sv.prefix.as_ptr().cast() } else { crate::pg::u64_const::<PgNode>(sv.u) }
-}
 use crate::hooks::sift_agg_exec_detach_bypassed;
 use crate::plan::host::externs::{
     CreateStandaloneExprContext, ExecInitQual, ScanKeyInit, index_getnext_slot, index_rescan,
 };
+use crate::plan::host::fields::*;
 use crate::plan::node::datum::sift_agg_result_put;
 use crate::plan::node::direct;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
     ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
@@ -66,12 +54,11 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
     let ga = a.context;
     match sub {
         1 if a.kind == 0 => {
-            let cx = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_CX);
-            let bv = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TBYVAL);
-            let tl = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TLEN);
+            let cx = unsafe { (*ga.cast::<sift_pg_agg_exec::generic::eval::CAggGenAggHead>()).cx.cast::<PgNode>() };
+            let f = super::aggregate::functions(a);
             let ptm = crate::pg::required_node::<pg_type::ExprContext>(&cx)?.ecxt_per_tuple_memory();
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
-            let cp = pg::copy_datum(a.final_fn, bv as i64, tl as i64)?;
+            let cp = pg::copy_datum(a.final_fn, i64::from(f.tbyval), i64::from(f.tlen))?;
             a.action = cp;
             Ok(true)
         }

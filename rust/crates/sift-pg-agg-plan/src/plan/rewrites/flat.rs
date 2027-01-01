@@ -193,7 +193,7 @@ fn coalesce_const(e: u64, def: Option<PgRef<'_, sys::Node>>) -> Result<u64, Sift
     let k = nodes::constant(def.and_then(PgRef::cast));
     let node = required_node(&ce)?;
     set::coalesce_type(node, k[0], k[2] & 0xFFFF_FFFF);
-    set::coalesce_args(node, (list_make2(e, copy_object(opt_abi(def))?)?).as_ptr());
+    set::coalesce_args(node, crate::pg::planner_list(&(list_make2(e, copy_object(opt_abi(def))?)?).as_ptr()));
     Ok(ce as usize as u64)
 }
 

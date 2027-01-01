@@ -2,13 +2,70 @@ use crate::pg::NodeOpt;
 use crate::plan::fields::{child, set_fields};
 
 use super::*;
-use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
-use crate::plan::host::{inlines, inspect, pg};
-use core::ffi::c_void;
+use crate::plan::host::client::{fd_get, fd_set};
+use crate::plan::host::{inlines, inspect, invoke, pg};
+use crate::plan::scope::scan_shell::CStarRead;
+use crate::plan::star::lazy::{CLazyShared, SiftRsLazySpecPrefix};
+use crate::plan::star::lazy_probe::CLazyMemoEntry;
 use sift_abi::PgNode;
+use sift_cost::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
+use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
+#[repr(C)]
+struct FirstRow {
+    ps: *mut pg_type::PlanState,
+    heap: pg_type::Relation,
+    qual: *mut pg_type::ExprState,
+}
+#[repr(C)]
+pub(crate) struct LazyScan {
+    cx: pg_type::MemoryContext,
+    dim_cx: pg_type::MemoryContext,
+    probe_cx: pg_type::MemoryContext,
+    heap: pg_type::Relation,
+    index: pg_type::Relation,
+    close_index: bool,
+    limit_ps: *mut pg_type::PlanState,
+    iss_ps: *mut pg_type::PlanState,
+    snapshot: pg_type::Snapshot,
+    spec: SiftRsLazySpecPrefix,
+    iscan: pg_type::IndexScanDesc,
+    range_iscan: pg_type::IndexScanDesc,
+    can_range: bool,
+    range_ge_proc: u32,
+    range_le_proc: u32,
+    slot: *mut pg_type::TupleTableSlot,
+    best_slot: *mut pg_type::TupleTableSlot,
+    econtext: *mut pg_type::ExprContext,
+    qual: *mut pg_type::ExprState,
+    rd: CStarRead,
+    npay: i32,
+    const_skey: [pg_type::ScanKeyData; STAR_MAX_KEYS],
+    idx_col: [i16; STAR_MAX_KEYS],
+    col_to_key: [u8; STAR_MAX_KEYS],
+    key_eq_proc: [u32; STAR_MAX_KEYS],
+    pay_attnum: [i16; STAR_MAX_PAY],
+    tb_ssup: [pg_type::SortSupportData; STAR_MAX_KEYS],
+    memo: *mut CLazyMemoEntry,
+    memo_cap: u32,
+    memo_used: u32,
+    memo_arena: *mut i8,
+    memo_arena_used: u64,
+    memo_arena_cap: u64,
+    orig_budget: u64,
+    shared: *mut CLazyShared,
+    shared_hit: bool,
+    shared_pay_map: [i8; STAR_MAX_PAY],
+    shared_pay_mask: u32,
+}
+const _: () = {
+    assert!(size_of::<LazyScan>() == 2064);
+    assert!(core::mem::offset_of!(LazyScan, rd) == 344);
+    assert!(core::mem::offset_of!(LazyScan, tb_ssup) == 1472);
+    assert!(core::mem::offset_of!(LazyScan, memo) == 1984);
+};
 pub(crate) fn sort_support(
     lz: NodeOpt<'_>,
     index: u64,
@@ -17,132 +74,103 @@ pub(crate) fn sort_support(
     nulls_first: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ssz = struct_size(SZ_SORTSUPPORTDATA) as usize;
-        let ssup =
-            (fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_TB_SSUP).cast::<u8>().add(index as usize * ssz)).cast::<c_void>();
-        sift_pg_base::guard::opt_slice_mut(ssup.cast::<u8>(), ssz).fill(0);
-        let cx = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_CX);
-        fd_set_ptr(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_CXT, cx);
-        fd_set(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_COLLATION, collation);
-        fd_set(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_NULLS_FIRST, u64::from(nulls_first != 0));
+        let lz = &mut *lz.as_ptr().cast::<LazyScan>();
+        let ssup = &mut lz.tb_ssup[index as usize];
+        *ssup = pg_type::SortSupportData {
+            ssup_cxt: lz.cx,
+            ssup_collation: collation as u32,
+            ssup_nulls_first: nulls_first != 0,
+            ssup_reverse: false,
+            ssup_attno: 0,
+            ssup_extra: ptr::null_mut(),
+            comparator: None,
+            abbreviate: false,
+            abbrev_converter: None,
+            abbrev_abort: None,
+            abbrev_full_comparator: None,
+        };
         pg_try_call(|| {
-            PrepareSortSupportFromOrderingOp((operator) as u32, ssup.cast());
+            PrepareSortSupportFromOrderingOp((operator) as u32, ptr::from_mut(ssup).cast());
         })?;
         Ok(())
     }
 }
 pub(crate) unsafe fn initialize(lz: NodeOpt<'_>, state: NodeOpt<'_>, detach: u64) -> Result<*mut PgNode, SiftError> {
-    let hp = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_HEAP);
-    let ntb = fd_get(lz.as_ptr(), FD_SIFTSTARLAZY_SPEC_NTB);
-    let ql = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_QUAL);
-    let sl = pg::table_slot(hp.cast())?;
-    let bsl = if (ntb as i64) > 0 { pg::table_slot(hp.cast())? } else { core::ptr::null_mut() };
-    fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_SLOT, sl);
-    fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_BEST_SLOT, bsl);
-    fd_set(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_CAP, 64);
-    fd_set(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_ARENA_CAP, 1024);
-    if !ql.is_null() {
+    let lz = unsafe { &mut *lz.as_ptr().cast::<LazyScan>() };
+    lz.slot = pg::table_slot(lz.heap.cast())?.cast();
+    lz.best_slot = if lz.spec.ntb > 0 { pg::table_slot(lz.heap.cast())?.cast() } else { ptr::null_mut() };
+    lz.memo_cap = 64;
+    lz.memo_arena_cap = 1024;
+    if !lz.qual.is_null() {
         let ec = pg::standalone_context()?;
         let es = child!(&state.as_ptr(), PlanState, state).as_ptr();
         let pli = crate::pg::required_node::<pg_type::EState>(&es)?.es_param_list_info();
-        set_fields!(ec, ExprContext, ecxt_scantuple = sl.cast(), ecxt_param_list_info = pli as _);
-        fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_ECONTEXT, ec);
+        set_fields!(ec, ExprContext, ecxt_scantuple = lz.slot, ecxt_param_list_info = pli as _);
+        lz.econtext = ec.cast();
     }
-    let memo = pg::alloc_zero(64 * struct_size(SZ_LAZYMEMOENTRY))?;
-    let arena = pg::alloc(1024)?;
-    fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO, memo);
-    fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_ARENA, arena);
+    lz.memo = pg::alloc_zero(u64::from(lz.memo_cap) * size_of::<CLazyMemoEntry>() as u64)?.cast();
+    lz.memo_arena = pg::alloc(lz.memo_arena_cap)?.cast();
     if detach != 0 {
         sift_agg_exec_detach_bypassed(unsafe { PgRef::from_raw(state.as_ptr().cast()) })?;
     }
-    Ok(fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_RD_SHAPE))
+    Ok(ptr::addr_of_mut!(lz.rd.shape).cast())
 }
 pub(crate) fn close(lz: *mut PgNode) -> Result<(), SiftError> {
-    let isc = fd_ptr(lz, FD_SIFTSTARLAZY_ISCAN);
-    let risc = fd_ptr(lz, FD_SIFTSTARLAZY_RANGE_ISCAN);
-    let sl = fd_ptr(lz, FD_SIFTSTARLAZY_SLOT);
-    let bsl = fd_ptr(lz, FD_SIFTSTARLAZY_BEST_SLOT);
-    let ec = fd_ptr(lz, FD_SIFTSTARLAZY_ECONTEXT);
-    let ci = fd_get(lz, FD_SIFTSTARLAZY_CLOSE_INDEX);
-    let ix = fd_ptr(lz, FD_SIFTSTARLAZY_INDEX);
-    let cx = fd_ptr(lz, FD_SIFTSTARLAZY_CX);
+    let lz = unsafe { &*lz.cast::<LazyScan>() };
+    let cx = lz.cx;
     unsafe {
         pg_try_call(|| {
-            if !isc.is_null() {
-                index_endscan(isc.cast());
+            for scan in [lz.iscan, lz.range_iscan] {
+                if !scan.is_null() {
+                    index_endscan(scan.cast());
+                }
             }
-            if !risc.is_null() {
-                index_endscan(risc.cast());
+            for slot in [lz.slot, lz.best_slot] {
+                if !slot.is_null() {
+                    ExecDropSingleTupleTableSlot(slot.cast());
+                }
             }
-            if !sl.is_null() {
-                ExecDropSingleTupleTableSlot(sl.cast());
+            if !lz.econtext.is_null() {
+                FreeExprContext(lz.econtext.cast(), true);
             }
-            if !bsl.is_null() {
-                ExecDropSingleTupleTableSlot(bsl.cast());
+            if lz.close_index && !lz.index.is_null() {
+                index_close(lz.index.cast(), 1);
             }
-            if !ec.is_null() {
-                FreeExprContext(ec.cast(), true);
-            }
-            if ci != 0 && !ix.is_null() {
-                index_close(ix.cast(), 1);
-            }
-        })
-    }?;
-    unsafe {
-        pg_try_call(|| {
-            MemoryContextDelete(cx.cast());
-        })
-    }?;
-    Ok(())
+        })?;
+        pg_try_call(|| MemoryContextDelete(cx.cast()))
+    }
 }
 pub(crate) fn rescan(lz: NodeOpt<'_>, keys: NodeOpt<'_>, count: u64, range: i64) -> Result<(), SiftError> {
-    let cx = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_CX);
-    let hp = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_HEAP);
-    let ix = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_INDEX);
-    let snap = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_SNAPSHOT);
-    let iss = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_ISS_PS);
-    let lim = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_LIMIT_PS);
-    let bsl = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_BEST_SLOT);
-    let fd_sp = if range != 0 { FD_SIFTSTARLAZY_RANGE_ISCAN } else { FD_SIFTSTARLAZY_ISCAN };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let mut sc = crate::pg::node_ptr(fd_get(lz.as_ptr(), fd_sp));
+    let lz = unsafe { &mut *lz.as_ptr().cast::<LazyScan>() };
+    let mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(lz.cx.cast()) };
+    let sc = if range != 0 { &mut lz.range_iscan } else { &mut lz.iscan };
     if sc.is_null() {
-        sc = inlines::sift_index_beginscan(hp, ix, snap.cast(), count as i64)?;
-        fd_set(lz.as_ptr(), fd_sp, (sc) as usize as u64);
-        inlines::sift_index_scan_set_instrument(sc, iss)?;
+        *sc = inlines::sift_index_beginscan(lz.heap.cast(), lz.index.cast(), lz.snapshot.cast(), count as i64)?.cast();
+        unsafe { inlines::sift_ap_index_scan_set_instrument(sc.cast(), lz.iss_ps.cast()) };
     }
-    unsafe {
-        pg_try_call(|| {
-            index_rescan(sc.cast(), keys.as_ptr().cast(), (count) as i32, core::ptr::null_mut(), (0) as i32);
-        })
-    }?;
-    drop(_mcxt);
-    for ps in [iss, lim] {
+    invoke::caught!(index_rescan, sc.cast(), keys.as_ptr().cast(), count as i32, ptr::null_mut(), 0)?;
+    drop(mcxt);
+    for ps in [lz.iss_ps, lz.limit_ps] {
         if !ps.is_null() {
-            let ins = crate::pg::required_node::<pg_type::PlanState>(&ps)?.instrument().cast::<sift_abi::PgNode>();
+            let ins = crate::pg::required_node::<pg_type::PlanState>(&ps.cast())?.instrument().cast::<PgNode>();
             if !ins.is_null() {
                 let nl = f64::from_bits(fd_get(ins, FD_INSTRUMENTATION_NLOOPS)) + 1.0;
                 fd_set(ins, FD_INSTRUMENTATION_NLOOPS, nl.to_bits());
             }
         }
     }
-    if !bsl.is_null() {
-        pg::clear_tuple(bsl)?;
+    if !lz.best_slot.is_null() {
+        pg::clear_tuple(lz.best_slot.cast())?;
     }
     Ok(())
 }
 pub(crate) fn next_slot(lz: NodeOpt<'_>, range: u64, direction: u64) -> Result<u64, SiftError> {
-    let cx = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_CX);
-    let isc = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_ISCAN);
-    let risc = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_RANGE_ISCAN);
-    let sl = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_SLOT);
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let ok = unsafe {
-        pg_try_call(|| {
-            u64::from(index_getnext_slot((if range != 0 { risc } else { isc }).cast(), (direction) as i32, sl.cast()))
-        })
-    }?;
-    Ok(ok)
+    unsafe {
+        let lz = &*lz.as_ptr().cast::<LazyScan>();
+        let scan = if range != 0 { lz.range_iscan } else { lz.iscan };
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lz.cx.cast());
+        pg_try_call(|| u64::from(index_getnext_slot(scan.cast(), direction as i32, lz.slot.cast())))
+    }
 }
 pub(crate) fn scan_key(
     key: NodeOpt<'_>,
@@ -157,28 +185,14 @@ pub(crate) fn scan_key(
     let d = match ty {
         21 | 23 => sift_abi::datum::from_int(ty, value as i64) as u64,
         25 | 1043 | 1042 => {
-            let sv = unsafe { &*text.as_ptr().cast::<ApStrView2>() };
-            (unsafe {
-                pg_try_call(|| {
-                    (cstring_to_text_with_len((strview_bytes(sv).cast_mut()).cast(), (u64::from(sv.len)) as i32))
-                        .cast::<PgNode>()
-                })
-            }?) as usize as u64
+            let sv = unsafe { &*text.as_ptr().cast::<sift_abi::agg::SiftStrView>() };
+            let bytes = if sv.len <= 12 { sv.prefix.as_ptr() } else { crate::pg::u64_const::<u8>(sv.u) };
+            invoke::caught!(cstring_to_text_with_len, bytes.cast_mut().cast(), sv.len as i32)? as usize as u64
         }
         _ => value,
     };
-    unsafe {
-        pg_try_call(|| {
-            ScanKeyInit(
-                key.as_ptr().cast(),
-                (attribute) as i16,
-                (strategy & 0xFFFF) as u16,
-                (strategy >> 16) as u32,
-                d,
-            );
-        })
-    }?;
-    fd_set(key.as_ptr(), FD_SCANKEYDATA_SK_COLLATION, collation as u64);
+    invoke::caught!(ScanKeyInit, key.as_ptr().cast(), attribute as i16, strategy as u16, (strategy >> 16) as u32, d)?;
+    unsafe { (*key.as_ptr().cast::<pg_type::ScanKeyData>()).sk_collation = collation as u32 };
     Ok(())
 }
 pub(crate) fn write_payload(
@@ -190,10 +204,10 @@ pub(crate) fn write_payload(
 ) -> Result<(), SiftError> {
     let sa = pg::slot_attr(slot.as_ptr(), attribute as i64)?;
     let k = index as usize;
-    let c = p2u(fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_RD_PAY)) + (k as u64) * struct_size(SZ_STARCELL);
     unsafe {
+        let lz = &*lz.as_ptr().cast::<LazyScan>();
         crate::plan::scope::scan_shell::put_cell_impl(
-            &*crate::pg::node_ptr(c).cast(),
+            &lz.rd.pay[k],
             sa.value as usize,
             sa.is_null != 0,
             false,
@@ -204,52 +218,75 @@ pub(crate) fn write_payload(
     }
 }
 pub(crate) fn copy_tid(slot: *mut PgNode, dest: *mut PgNode) -> Result<(), SiftError> {
-    let src = fd_addr(slot, FD_TUPLETABLESLOT_TTS_TID);
-    unsafe { sift_pg_base::guard::copy_opt(src.cast::<u8>(), dest.cast::<u8>(), 6) };
-    Ok(())
-}
-pub(crate) fn save_tid(lz: NodeOpt<'_>) -> Result<(), SiftError> {
-    let sl = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_SLOT);
-    let bsl = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_BEST_SLOT);
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            fd_addr(sl, FD_TUPLETABLESLOT_TTS_TID).cast::<u8>(),
-            fd_addr(bsl, FD_TUPLETABLESLOT_TTS_TID).cast::<u8>(),
-            6,
-        )
+        dest.cast::<pg_type::ItemPointerData>().write_unaligned((*slot.cast::<pg_type::TupleTableSlot>()).tts_tid)
     };
     Ok(())
 }
+pub(crate) fn save_tid(lz: NodeOpt<'_>) -> Result<(), SiftError> {
+    unsafe {
+        let lz = &*lz.as_ptr().cast::<LazyScan>();
+        (*lz.best_slot).tts_tid = (*lz.slot).tts_tid;
+    }
+    Ok(())
+}
 pub(crate) fn cell_flags(lz: NodeOpt<'_>, index: u64) -> Result<u64, SiftError> {
-    let ssz = struct_size(SZ_STARCELL);
-    let kc = fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_RD_KEY).wrapping_byte_add((index * ssz) as usize);
-    let pc = fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_RD_PAY).wrapping_byte_add((index * ssz) as usize);
-    let kcls = fd_get(kc, FD_STARCELL_CLS);
-    let knat = fd_get(kc, FD_STARCELL_NATIVE);
-    let pcls = fd_get(pc, FD_STARCELL_CLS);
-    Ok((kcls & 0xFFFF_FFFF) | (knat << 8) | ((pcls & 0xFFFF_FFFF) << 16))
+    let rd = unsafe { &(*lz.as_ptr().cast::<LazyScan>()).rd };
+    Ok(packed_flags(rd, index as usize))
+}
+fn packed_flags(rd: &CStarRead, index: usize) -> u64 {
+    let key = rd.key.get(index).map_or(0, |k| u64::from(k.cls) | (u64::from(k.native) << 8));
+    key | (u64::from(rd.pay[index].cls) << 16)
+}
+#[test]
+fn payload_columns_can_outnumber_keys() {
+    use crate::plan::scope::scan_shell::CStarCell;
+    let cell = CStarCell { cls: 0, typid: 0, native: false, _pad0: 0, typlen: 0 };
+    let mut rd = CStarRead {
+        shape: sift_pg_base::zero::FromZeros::new_zeroed(),
+        key: [cell; STAR_MAX_KEYS],
+        pay: [cell; STAR_MAX_PAY],
+        range_tc: ptr::null_mut(),
+    };
+    for (i, key) in rd.key.iter_mut().enumerate() {
+        key.cls = i as u32 + 1;
+        key.native = true;
+    }
+    for i in 0..STAR_MAX_PAY {
+        rd.pay[i].cls = i as u32 + 1;
+        let key = if i < STAR_MAX_KEYS { 256 + i + 1 } else { 0 };
+        assert_eq!(packed_flags(&rd, i), (((i + 1) << 16) | key) as u64);
+    }
 }
 pub(crate) fn allocate(context: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::context_zero(context.as_ptr(), struct_size(SZ_SIFTSTARLAZY))
+    pg::context_zero(context.as_ptr(), size_of::<LazyScan>() as u64)
 }
 pub(crate) fn first_row(first: NodeOpt<'_>, quals: NodeOpt<'_>) -> Result<[*mut PgNode; 4], SiftError> {
-    let ps = fd_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_PS);
-    let hp = fd_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_HEAP);
-    let ql = fd_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_QUAL);
+    let first = unsafe { &mut *first.as_ptr().cast::<FirstRow>() };
+    let ps = first.ps.cast::<PgNode>();
+    let hp = first.heap.cast::<PgNode>();
     let es = child!(&ps, PlanState, state).as_ptr();
-    let estate = es;
-    let estate = crate::pg::required_node::<pg_type::EState>(&estate)?;
+    let estate = crate::pg::required_node::<pg_type::EState>(&es)?;
     let qcx = estate.es_query_cxt();
     let snap = estate.es_snapshot();
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast()) };
-    if ql.is_null() {
-        let nq = unsafe { pg_try_call(|| (ExecInitQual(quals.as_ptr().cast(), ps.cast())).cast::<PgNode>()) }?;
-        fd_set_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_QUAL, nq);
+    if first.qual.is_null() {
+        first.qual = invoke::caught!(ExecInitQual, quals.as_ptr().cast(), ps.cast())?.cast();
     }
     let ec = pg::expr_context(es.cast())?;
     let s1 = pg::table_slot(hp.cast())?;
     let s2a = pg::single_slot(inspect::relation_desc(hp), 0)?;
-    let sc = inlines::sift_table_beginscan(hp, snap.cast(), 0, None)?;
+    let mut scan = ptr::null_mut();
+    unsafe {
+        sift_pg_base::host_result!(inlines::sift_ap_table_beginscan(
+            hp.cast(),
+            snap.cast(),
+            0,
+            ptr::null_mut(),
+            &raw mut scan
+        ))
+    }?;
+    let sc = scan.cast();
     Ok([ec, s1, s2a, sc])
 }
 pub(crate) fn bind_pipe(
@@ -260,13 +297,16 @@ pub(crate) fn bind_pipe(
     parts: u64,
     part: u64,
 ) -> Result<(), SiftError> {
-    arr_rw(fd_addr(pipe.as_ptr(), FD_SIFTAGGPIPE_DIM), 8, index, true, (dimension.as_ptr()) as usize as u64);
-    arr_rw(fd_addr(pipe.as_ptr(), FD_SIFTAGGPIPE_FOUND), 8, index, true, (found.as_ptr()) as usize as u64);
-    arr_rw(fd_addr(pipe.as_ptr(), FD_SIFTAGGPIPE_NPARTS), 4, index, true, parts);
-    arr_rw(fd_addr(pipe.as_ptr(), FD_SIFTAGGPIPE_PART), 4, index, true, part);
+    let pipe = unsafe { &mut *pipe.as_ptr().cast::<CSiftAggPipe>() };
+    let i = index as usize;
+    pipe.dim[i] = dimension.as_ptr().cast();
+    pipe.found[i] = found.as_ptr().cast();
+    pipe.nparts[i] = parts as u32;
+    pipe.part[i] = part as u32;
     Ok(())
 }
 pub(crate) fn strategy(relation: NodeOpt<'_>, operator: u64, index: u64) -> Result<u64, SiftError> {
-    let opf = arr_rw(field_pointer(relation.as_ptr(), FD_RELATIONDATA_RD_OPFAMILY), 4, index, false, 0);
+    let rel = relation.as_ptr().cast::<pg_type::RelationData>();
+    let opf = unsafe { u64::from(*(*rel).rd_opfamily.add(index as usize)) };
     pg::operator_strategy(operator, opf)
 }

@@ -181,7 +181,7 @@ pub fn copy_null_test<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>,
 }
 pub fn set_param_paramkind_fields(b: u64, value0: u64, value1: u64) -> Result<[*mut PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
-    out[0] = inlines::extern_param(1, b, value0, value1)?;
+    out[0] = inlines::extern_param(1, b, value0, value1)?.as_ptr();
     Ok(out)
 }
 pub fn text_coercion(a: u64) -> Result<u64, SiftError> {

@@ -175,7 +175,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         let p = c.as_ptr();
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
-            return (cte::is_true(p), false, None);
+            return (cte::is_true(crate::pg::planner_node(&p)), false, None);
         }
         let node_ref = planner_node::<sys::NullTest>(&p);
         if k == NK_NULLTEST

@@ -84,10 +84,15 @@ pub(crate) fn key_sublink_impl(
     } else {
         list_make2(copy_object(key)?, u64_p(p))?
     };
-    set::operator_args(u64_p((op).as_ptr()), (new_args).as_ptr(), 0);
+    set::operator_args(
+        crate::pg::planner_operator(&op.as_ptr())
+            .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
+        crate::pg::planner_list(&new_args.as_ptr()),
+        0,
+    );
     let sl_u = u64_p(sl);
     set::sublink_type(sl_u, 2);
-    set::sublink_body(sl_u, k.as_ptr(), u64_p((op).as_ptr()));
+    set::sublink_body(required_node(&sl)?, crate::pg::planner_node(&k.as_ptr()), crate::pg::tagged(op));
     set::operator_name(required_node(&sl)?, list_make1(node_ptr(make_string_node(b"=")?))?);
     set::sublink_location(sl_u, (-1i64) as u64);
     Ok(sl_u)
@@ -108,7 +113,11 @@ fn make_key_array_saop(
     }
     let arr = u64_p(crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?);
     set::sublink_type(arr, 4);
-    set::sublink_body(arr, make_key_subquery(drte, perminfos, d, dv, dconds)?.as_ptr(), 0);
+    set::sublink_body(
+        crate::pg::required_node(&crate::pg::node_ptr(arr))?,
+        crate::pg::planner_node(&make_key_subquery(drte, perminfos, d, dv, dconds)?.as_ptr()),
+        None,
+    );
     set::sublink_location(arr, (-1i64) as u64);
     crate::plan::bridge::pg::make_saop_node(opno, inputcollid, copy_object(key)?, arr)
 }

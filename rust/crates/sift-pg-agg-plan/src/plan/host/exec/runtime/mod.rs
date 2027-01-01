@@ -34,7 +34,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         // SAFETY: host request carries live `CSiftAggSpec` and `CSiftAggDerive` pointers.
         0 => a.u64s[0] = u64::from(unsafe { crate::plan::expr::compile::pgexpr_vec_type(&*p0.cast(), &*p1.cast()) }?),
         1 => {
-            unsafe { pg_try_call(|| sift_agg_pgexpr_item(p0.cast(), p1.cast(), p2.cast())) }?;
+            crate::plan::host::invoke::caught!(sift_agg_pgexpr_item, p0.cast(), p1.cast(), p2.cast())?;
         }
         2 => {
             a.arg0 = unsafe {
@@ -46,13 +46,14 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         3 => {
             let n = a.i32s[1];
             a.arg0 =
-                unsafe { pg_try_call(|| sift_agg_pgexpr_open(p0.cast(), p1.cast(), p2.cast(), n, p3.cast()).cast()) }?;
+                crate::plan::host::invoke::caught!(sift_agg_pgexpr_open, p0.cast(), p1.cast(), p2.cast(), n, p3.cast())
+                    .map(|p| p.cast())?;
         }
         4 => {
-            unsafe { pg_try_call(|| sift_agg_pgexpr_eval(p0.cast(), p1.cast(), p2.cast())) }?;
+            crate::plan::host::invoke::caught!(sift_agg_pgexpr_eval, p0.cast(), p1.cast(), p2.cast())?;
         }
         5 => {
-            unsafe { pg_try_call(|| sift_agg_pgexpr_derive(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;
+            crate::plan::host::invoke::caught!(sift_agg_pgexpr_derive, p0.cast(), p1.cast(), p2.cast(), p3.cast())?;
         }
         6 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p0.cast(), p1.cast())?),
         7 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(p0.cast())?),

@@ -246,7 +246,10 @@ pub fn plan_bridge_dispatch(
                     ),
                     0,
                 );
-                set::coalesce_args(crate::pg::required_node(&co)?, (list_make2(a, in_u64[0])?).as_ptr());
+                set::coalesce_args(
+                    crate::pg::required_node(&co)?,
+                    crate::pg::planner_list(&(list_make2(a, in_u64[0])?).as_ptr()),
+                );
                 out[0] = u64_p(co);
             }
             3 => {
@@ -289,7 +292,7 @@ pub fn plan_bridge_dispatch(
                     )?);
                     i += 2;
                 }
-                set::case_args(crate::pg::required_node(&cx)?, args.cast());
+                set::case_args(crate::pg::required_node(&cx)?, crate::pg::planner_list(&args.cast()));
                 out[0] = u64_p(cx);
             }
             6 => out[0] = make_null_test(a, c == 0, -1)?,

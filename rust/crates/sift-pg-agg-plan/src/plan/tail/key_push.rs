@@ -245,7 +245,7 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
             let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
             let node = required_node(&ce)?;
             set::coalesce_type(node, u64::from(INT8OID), 0);
-            set::coalesce_args(node, (list_make2(cnt, make_int8_const(0)?)?).as_ptr());
+            set::coalesce_args(node, crate::pg::planner_list(&(list_make2(cnt, make_int8_const(0)?)?).as_ptr()));
             return Ok((unsafe { borrow_node(ce) }, true));
         }
         set::var_nulling(mark, (bms_make_singleton(jrti)?).as_ptr());

@@ -135,7 +135,7 @@ pub(crate) fn step_runs(
         let active = selection.iter_active().filter(|&r| vector.is_valid(r) && !matches!(data[r], i64::MIN | i64::MAX));
         let (lo, hi) = active.clone().fold((i64::MAX, i64::MIN), |(lo, hi), r| (lo.min(data[r]), hi.max(data[r])));
         if lo <= hi {
-            unsafe { pg_try_call(|| zone_cover(zone.cast(), lo, hi)) }?;
+            crate::plan::host::invoke::caught!(zone_cover, zone.cast(), lo, hi)?;
         }
         let mut offsets = vec![0; selection.n_raw()];
         for r in active {

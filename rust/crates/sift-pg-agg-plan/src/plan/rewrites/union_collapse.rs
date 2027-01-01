@@ -68,7 +68,12 @@ pub fn with_shift<'pg>(
 ) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let cast = node_ptr(copy_object(opt_abi(Some(wrapper)))?);
     let op = list_first(planner_list(&(read::func_args(planner_node(&cast))).cast())).as_ptr().cast::<c_void>();
-    set::operator_args(op as usize as u64, list_make2(base.as_ptr() as usize as u64, shift)?.as_ptr(), 0);
+    set::operator_args(
+        crate::pg::planner_operator(&crate::pg::node_ptr(op as usize as u64))
+            .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
+        crate::pg::planner_list(&list_make2(base.as_ptr() as usize as u64, shift)?.as_ptr()),
+        0,
+    );
     Ok(unsafe { borrow_node(cast) })
 }
 pub fn column_type_matches(e: PgRef<'_, sys::Node>, setop: PgRef<'_, sys::Node>, col: i32) -> Result<bool, SiftError> {

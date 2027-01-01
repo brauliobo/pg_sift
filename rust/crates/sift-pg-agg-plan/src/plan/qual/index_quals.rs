@@ -700,7 +700,12 @@ pub fn ql_ext_dispatch(
             };
             let iv = crate::pg::node_ptr(idx_var_rs(crate::pg::planner_node(&b_p), in_u64[2] as i32 - 1)?);
             crate::plan::host::client::list_replace(args, 0, iv);
-            set::operator_args(q, args.cast(), in_u64[1]);
+            set::operator_args(
+                crate::pg::planner_operator(&crate::pg::node_ptr(q))
+                    .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
+                crate::pg::planner_list(&args.cast()),
+                in_u64[1],
+            );
             set::operator_function(q, catalog::operator_info(in_u64[1])?[0]);
             let a1 = list_nth(crate::pg::planner_list(&args.cast()), 1).as_ptr().cast::<sift_abi::PgList>();
             if tag_of(crate::pg::planner_node(&a1.cast())) == TAG_CONST
@@ -726,7 +731,12 @@ pub fn ql_ext_dispatch(
                             st2 as i64,
                         )? as u32;
                         if op2 != 0 {
-                            set::operator_args(q, args.cast(), u64::from(op2));
+                            set::operator_args(
+                                crate::pg::planner_operator(&crate::pg::node_ptr(q))
+                                    .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
+                                crate::pg::planner_list(&args.cast()),
+                                u64::from(op2),
+                            );
                             set::operator_function(q, catalog::operator_info(u64::from(op2))?[0]);
                             let nc = if ct == DATEOID {
                                 make_const(DATEOID, -1, 0, 4, v as i32 as i64 as u64, false, true)?

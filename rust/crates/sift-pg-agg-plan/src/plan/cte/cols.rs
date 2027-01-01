@@ -180,7 +180,7 @@ fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, Si
     let inputs = ap.inputs();
     let relid = inputs.base.map_or(0, |r| r.relid());
     let is_tab = ap.is_table;
-    let jflags = expressions::json_features(p.as_ptr())?;
+    let jflags = expressions::json_features(ap)?;
     walk_expr(node.as_ptr(), false, &mut |n| {
         if mode == 0 {
             let (doc, path) = shape::doc_chain(unsafe { borrow_node(n) })?;
@@ -195,8 +195,11 @@ fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, Si
             let col = vatt - PL_IXPR_VATT;
             let ncols = inputs.source_index.map_or(0, |idx| idx.ncolumns());
             let da = if !is_tab && col > 0 && col <= ncols { col } else { host_att(p.as_ptr(), vatt as i16) };
-            let decl =
-                !path.is_null() && run::path_declared(p.as_ptr(), store_att(p.as_ptr(), da) as i64 as u64, path)? != 0;
+            let decl = if let Some(path) = unsafe { PgRef::from_raw(path) } {
+                run::path_declared(ap, store_att(p.as_ptr(), da) as i64 as u64, path)? != 0
+            } else {
+                false
+            };
             return Ok(if !decl { WalkCtrl::Stop } else { WalkCtrl::Skip });
         }
         if node_tags(n).1 == NK_FUNC {
@@ -214,7 +217,7 @@ fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, Si
 
 pub fn plan_unnest_keys_rs(p: *mut PgNode) -> Result<bool, SiftError> {
     let Some(ap) = column_plan(&p) else { return Ok(false) };
-    Ok(ap.seed().is_some_and(|x| x.unnest) && (expressions::json_features(p)? & 1) != 0)
+    Ok(ap.seed().is_some_and(|x| x.unnest) && (expressions::json_features(ap)? & 1) != 0)
 }
 
 pub fn load_generated_cols_rs<'pg>(p: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -392,7 +395,7 @@ pub(super) fn column(
                 if !holds(p, att, agg_class(ty))? {
                     return Ok(false);
                 }
-                (ty, if ty == NUMERICOID { expressions::column_scale(p, att as u64)? as i32 } else { 0 })
+                (ty, if ty == NUMERICOID { expressions::column_scale(plan, att as u64)? as i32 } else { 0 })
             }
         }
     };
@@ -467,7 +470,8 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
     let is_len_call = expr.is_some()
         && node_tags(expr.as_ptr()).1 == super::leaf::NK_FUNC
         && read::func_id(crate::pg::tagged(expr).and_then(|node| node.cast())) as u32 == consts::F_JSONB_ARRAY_LENGTH;
-    let jfl = expressions::json_features(p)?;
+    let ap = column_plan(&p).ok_or_else(|| SiftError::invariant("missing column plan"))?;
+    let jfl = expressions::json_features(ap)?;
     let mut path = ptr::null_mut::<PgNode>();
     let mut len = false;
     if is_len_call && (jfl & 4) != 0 {
@@ -484,7 +488,6 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
             }
         }
     }
-    let ap = column_plan(&p).ok_or_else(|| SiftError::invariant("missing column plan"))?;
     let matched = len
         || ((ap.members || (jfl & 2) != 0)
             && if let Some(mm_path) = shape::json_map_member(plan, expr, false, dst)? {

@@ -46,6 +46,19 @@ pub(crate) struct ApPlannerSettings {
 unsafe extern "C" {
     fn sift_ap_planner_settings(out: *mut ApPlannerSettings);
     static sift_ap_plan_gen: u64;
+    fn sift_ap_expression_limits(out: *mut ApExpressionLimits);
+    fn sift_ap_plan_limits(out: *mut ApPlanLimits);
+    fn sift_ap_planner_constants(out: *mut ApPlannerConstants);
+    fn sift_ap_plan_methods(out: *mut ApPlanMethods);
+    fn sift_ap_path_settings(out: *mut ApPathSettings);
+    fn sift_ap_store_settings(out: *mut ApStoreSettings);
+    fn sift_ap_semi_planning() -> bool;
+    fn sift_ap_scan_settings(out: *mut ApScanSettings);
+    pub(crate) fn sift_ap_set_without_agg(value: bool);
+    pub(crate) fn sift_ap_set_explain_refusals(value: bool);
+    pub(crate) fn sift_ap_set_hashjoin(value: bool);
+    pub(crate) fn sift_ap_count_specs();
+    pub(crate) fn sift_ap_count_legs();
 }
 sift_pg_base::pg_backend_local! {
     static PLAN_SETTINGS_CACHE: Cell<Option<(u64, ApPlannerSettings)>> = const { Cell::new(None) };
@@ -104,24 +117,15 @@ pub(crate) fn planner_settings() -> ApPlannerSettings {
     settings.current_context = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext }.cast();
     settings
 }
-unsafe extern "C" {
-    fn sift_ap_expression_limits(out: *mut ApExpressionLimits);
-}
 pub(crate) fn expression_limits() -> ApExpressionLimits {
     let mut out = ApExpressionLimits::default();
     unsafe { sift_ap_expression_limits(&raw mut out) };
     out
 }
-unsafe extern "C" {
-    fn sift_ap_plan_limits(out: *mut ApPlanLimits);
-}
 pub(crate) fn plan_limits() -> ApPlanLimits {
     let mut out = ApPlanLimits::default();
     unsafe { sift_ap_plan_limits(&raw mut out) };
     out
-}
-unsafe extern "C" {
-    fn sift_ap_planner_constants(out: *mut ApPlannerConstants);
 }
 #[inline]
 pub(crate) fn planner_constants() -> ApPlannerConstants {
@@ -139,9 +143,6 @@ pub(crate) struct ApPlanMethods {
     pub(crate) scan: *mut c_void,
     pub(crate) ordered: *mut c_void,
     pub(crate) push: *mut c_void,
-}
-unsafe extern "C" {
-    fn sift_ap_plan_methods(out: *mut ApPlanMethods);
 }
 #[inline]
 pub(crate) fn plan_methods() -> ApPlanMethods {
@@ -168,9 +169,6 @@ pub(crate) struct ApPathSettings {
     pub(crate) parallel_cost: f64,
     pub(crate) granule_rows: f64,
 }
-unsafe extern "C" {
-    fn sift_ap_path_settings(out: *mut ApPathSettings);
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApStoreSettings {
@@ -182,10 +180,6 @@ pub(crate) struct ApStoreSettings {
     pub(crate) format_version: u64,
     pub(crate) semi_planning: u64,
     pub(crate) array_size: u64,
-}
-unsafe extern "C" {
-    fn sift_ap_store_settings(out: *mut ApStoreSettings);
-    fn sift_ap_semi_planning() -> bool;
 }
 #[inline]
 pub(crate) fn store_settings() -> ApStoreSettings {
@@ -212,24 +206,6 @@ pub(crate) struct ApScanSettings {
     pub(crate) flags: u64,
     pub(crate) buffers: i64,
     pub(crate) hash_multiplier: f64,
-}
-unsafe extern "C" {
-    fn sift_ap_scan_settings(out: *mut ApScanSettings);
-}
-unsafe extern "C" {
-    pub(crate) fn sift_ap_set_without_agg(value: bool);
-}
-unsafe extern "C" {
-    pub(crate) fn sift_ap_set_explain_refusals(value: bool);
-}
-unsafe extern "C" {
-    pub(crate) fn sift_ap_set_hashjoin(value: bool);
-}
-unsafe extern "C" {
-    pub(crate) fn sift_ap_count_specs();
-}
-unsafe extern "C" {
-    pub(crate) fn sift_ap_count_legs();
 }
 pub(crate) fn path_settings() -> ApPathSettings {
     cached_plan_setting(

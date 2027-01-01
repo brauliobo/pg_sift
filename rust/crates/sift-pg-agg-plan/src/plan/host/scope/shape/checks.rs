@@ -136,7 +136,7 @@ pub(crate) fn type_support(node: u64) -> Result<u64, SiftError> {
         | (u64::from(genkey_supported(node as u32)?) << 3))
 }
 pub(crate) fn external_param<'pg>(node: u64, other: u64, third: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(extern_param(1, node, other, third)?) })
+    extern_param(1, node, other, third)
 }
 pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut PgNode, SiftError> {
     Ok(store_ops_for_oid(node as u32, other != 0)?.cast_mut().cast::<PgNode>())

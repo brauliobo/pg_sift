@@ -137,7 +137,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         let add = int8_op(b"+\0", sum as usize as u64, mul, INT8OID)?;
         let node = required_node(&cx)?;
         set::case_type(node, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
-        set::case_args(node, list_make1(w)?);
+        set::case_args(node, crate::pg::planner_list(&list_make1(w)?));
         set::case_results(node, 0, add);
         Ok(unsafe { borrow_node(cx) })
     }

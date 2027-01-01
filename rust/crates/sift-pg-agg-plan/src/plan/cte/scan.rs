@@ -123,7 +123,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         state.with_queries = p_lappend(state.with_queries, q.as_ptr())?;
         for cte in required::<sys::Query>(q)?.cte_list().of::<sys::CommonTableExpr>() {
             let name = cte.ctename().ok_or_else(|| SiftError::invariant("missing CTE name"))?;
-            run::register_cte_name(memo, q, name.as_ptr().cast(), cte.as_ptr().cast())?;
+            run::register_cte_name(memo, q, name, cte)?;
         }
         Ok(())
     }
@@ -158,7 +158,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         owner: NodeOpt<'pg>,
         name: &str,
     ) -> Option<(NodeOpt<'pg>, bool, NodeOpt<'pg>)> {
-        let found = with_cstr(name, |s| run::lookup_cte_name(memo, owner, s.as_ptr().cast())).ok()??;
+        let found = with_cstr(name, |s| run::lookup_cte_name(memo, owner, s)).ok()??;
         Some((unsafe { borrow_node(found.cte) }, found.recursive, unsafe { borrow_node(found.read) }))
     }
     fn add_cte_copies(
@@ -167,14 +167,14 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         target_read: NodeOpt<'pg>,
         copies: i32,
     ) -> Result<(), SiftError> {
-        run::add_cte_copies(body_read, target_read.as_ptr(), copies.into())?;
+        run::add_cte_copies(body_read, target_read, copies.into())?;
         Ok(())
     }
     fn add_body_copies(&mut self, body_read: NodeOpt<'pg>, src_read: NodeOpt<'pg>) -> Result<(), SiftError> {
         let Some(src) = (unsafe { src_read.as_ptr().cast::<super::fields::CteRead>().as_ref() }) else { return Ok(()) };
         for &entry in p_list_slice(src.body_copies) {
             let item = unsafe { &*entry.cast::<run::CteCopies>() };
-            run::add_cte_copies(body_read, item.read.cast(), i64::from(item.copies))?;
+            run::add_cte_copies(body_read, unsafe { borrow_node(item.read) }, i64::from(item.copies))?;
         }
         Ok(())
     }

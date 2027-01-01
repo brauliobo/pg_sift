@@ -294,7 +294,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         let p = clause.as_ptr();
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
-            let is_true = cte::is_true(p);
+            let is_true = cte::is_true(crate::pg::planner_node(&p));
             return (is_true, false, None);
         }
         if let Some(test) = typed::<sys::NullTest>(clause)

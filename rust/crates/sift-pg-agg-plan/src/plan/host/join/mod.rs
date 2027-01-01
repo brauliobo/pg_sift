@@ -233,7 +233,7 @@ fn explain_state<T>(state: Option<PgRef<'_, T>>) -> *mut sift_abi::PgExplainStat
 pub fn explain_bool<T>(state: Option<PgRef<'_, T>>, label: &core::ffi::CStr, value: bool) -> Result<(), SiftError> {
     let state = explain_state(state);
     // SAFETY: a borrowed state belongs to the running EXPLAIN.
-    unsafe { pg_try_call(|| ExplainPropertyBool(label.as_ptr(), value, state)) }
+    crate::plan::host::invoke::caught!(ExplainPropertyBool, label.as_ptr(), value, state)
 }
 pub fn explain_integer<T>(
     state: Option<PgRef<'_, T>>,
@@ -243,7 +243,7 @@ pub fn explain_integer<T>(
 ) -> Result<(), SiftError> {
     let (state, unit) = (explain_state(state), unit.map_or(ptr::null(), core::ffi::CStr::as_ptr));
     // SAFETY: as in `explain_bool`.
-    unsafe { pg_try_call(|| ExplainPropertyInteger(label.as_ptr(), unit, value, state)) }
+    crate::plan::host::invoke::caught!(ExplainPropertyInteger, label.as_ptr(), unit, value, state)
 }
 pub fn explain_unsigned<T>(
     state: Option<PgRef<'_, T>>,
@@ -253,7 +253,7 @@ pub fn explain_unsigned<T>(
 ) -> Result<(), SiftError> {
     let state = explain_state(state);
     // SAFETY: as in `explain_bool`.
-    unsafe { pg_try_call(|| ExplainPropertyUInteger(label.as_ptr(), unit.as_ptr(), value, state)) }
+    crate::plan::host::invoke::caught!(ExplainPropertyUInteger, label.as_ptr(), unit.as_ptr(), value, state)
 }
 pub fn update_expression(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[u64; 4], SiftError> {
     let out = [0u64; 4];

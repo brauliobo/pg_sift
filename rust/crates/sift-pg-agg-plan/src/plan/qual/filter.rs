@@ -160,7 +160,12 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         };
         let iv = crate::pg::node_ptr(idx_var_rs(crate::pg::planner_node(&v.cast()), col.attno - 1)?);
         crate::plan::host::client::list_replace(args, 0, iv);
-        set::operator_args(q, args.cast(), u64::from(eff_op));
+        set::operator_args(
+            crate::pg::planner_operator(&crate::pg::node_ptr(q))
+                .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
+            crate::pg::planner_list(&args.cast()),
+            u64::from(eff_op),
+        );
         set::operator_function(q, catalog::operator_info(u64::from(eff_op))?[0]);
         iqs = crate::pg::node_raw(lappend(
             unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((iqs.cast::<sift_abi::PgList>()).cast()) },

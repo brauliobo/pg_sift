@@ -4,12 +4,10 @@ use crate::plan::host::client as ap_host;
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{inspect, operations, pg};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 
 pub(crate) mod expressions;
-pub fn is_true(node: *mut PgNode) -> bool {
-    let constant = crate::pg::planner_node(&node);
+pub fn is_true(constant: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Const>>) -> bool {
     use ap_host::read;
     read::const_isnull(constant) == 0
         && read::const_type(constant) as u32 == sift_abi::pg::BOOLOID

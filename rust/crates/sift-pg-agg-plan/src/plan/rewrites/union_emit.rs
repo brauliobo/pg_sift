@@ -211,7 +211,9 @@ pub fn emit_collapsed_body_impl<'pg>(
                         set::coalesce_type(sift_pg_base::pg::planner::live(ce)?, u64::from(key.range_type), 0);
                         set::coalesce_args(
                             sift_pg_base::pg::planner::live(ce)?,
-                            (list_make2(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?, empty_c)?).as_ptr(),
+                            crate::pg::planner_list(
+                                &(list_make2(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?, empty_c)?).as_ptr(),
+                            ),
                         );
                         col_buf[i] = borrow_node(ce);
                     }
@@ -362,7 +364,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                         set::when_location(required_node(&w)?, (-1i64) as u64);
                         cargs = (lappend(PgListRef::from_raw(cargs.cast()), w as usize as u64)?).as_ptr().cast();
                     }
-                    set::case_args(sift_pg_base::pg::planner::live(ce)?, cargs.cast());
+                    set::case_args(sift_pg_base::pg::planner::live(ce)?, crate::pg::planner_list(&cargs.cast()));
                     ce.cast()
                 }
             };

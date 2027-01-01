@@ -269,7 +269,7 @@ fn up_ext_dispatch(
                 ctm = lappend_int(ctm, etm)?;
                 cc = lappend_oid(cc, ec)?;
             }
-            set::set_types(required_node(&ap)?, ct, ctm.as_ptr().cast());
+            set::set_types(required_node(&ap)?, ct, ctm);
             set::set_collations(required_node(&ap)?, cc);
         }
         117 => {

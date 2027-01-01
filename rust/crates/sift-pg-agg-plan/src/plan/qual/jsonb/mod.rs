@@ -73,7 +73,7 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
     }
 }
 #[inline]
-fn col_input_attno(c: &CSiftAggCol) -> i32 {
+pub(crate) fn col_input_attno(c: &CSiftAggCol) -> i32 {
     if c.jmember > 0 {
         return SIFT_AGG_JMEMBER_VATT + 2 * (c.jmember - 1) + i32::from(c.jsonb_cast);
     }

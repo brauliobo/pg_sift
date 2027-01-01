@@ -497,7 +497,7 @@ fn adaptive_ext(
                 }
             }
         }
-        4 => out[0] = expressions::runs_agg(ac.as_ptr(), a.as_ptr())?,
+        4 => out[0] = expressions::runs_agg(ac, a)?,
         5 => {
             let context = host_pg::cte_plan_context(ac)?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };

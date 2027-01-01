@@ -3,10 +3,9 @@ use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, planner_node};
 use crate::plan::fields::{child, set_fields};
 
 use crate::hooks;
+use crate::plan::abi::rewrite::{self, CAggPlan};
 use crate::plan::bridge::support;
-use crate::plan::host::client::{
-    fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, list_length, read, struct_size,
-};
+use crate::plan::host::client::{fd_get, list_length, read, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::scope::route_cache;
@@ -14,12 +13,72 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_agg_exec::shared::exec::CSiftAggBudget;
+use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{ast, externs, pg_try_call};
 use sift_pg_base::{guard, host_result};
 use sift_pg_sys::pg as pg_type;
 unsafe extern "C" {
     static sift_ap_hyb_index_text: sift_pg_agg_exec::abi::spec::HybridIndexTextFn;
+    fn sift_ap_pgstat_count_index_scan(rel: *mut c_void, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    fn sift_ap_index_beginscan(
+        hp: *mut c_void,
+        ix: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
+        nkeys: c_int,
+        out: *mut *mut c_void,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    pub(super) fn sift_ap_table_beginscan(
+        hp: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
+        nkeys: c_int,
+        keys: *mut c_void,
+        out: *mut *mut c_void,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    pub(super) fn sift_ap_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> ();
+    fn sift_ap_rel_unique_bound(
+        root: *mut sift_abi::HostPlannerInfo,
+        rel: *mut sift_abi::HostRelOptInfo,
+        out: *mut bool,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    fn sift_ap_btree_strategies(
+        opno: u32,
+        out: *mut *mut PgList,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    fn sift_ap_numeric_int8(
+        num: *mut c_void,
+        failed: *mut bool,
+        out: *mut i64,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    fn sift_ap_att_notnull_validated(
+        relid: u32,
+        att: i16,
+        out: *mut bool,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    fn sift_ap_pg_catalog_opname(
+        opno: u32,
+        opfuncid: u32,
+        out: *mut *mut c_void,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    fn sift_ap_budget_check(
+        bytes: u64,
+        limit_kb: c_int,
+        what: *const c_char,
+        setting: *const c_char,
+        hint: *const c_char,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    fn sift_ap_stat_add(stat: c_int, n: i64) -> ();
+    fn sift_ap_merge_outer_presorted(m: *const c_void) -> u64;
 }
 macro_rules! pack {
     ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
@@ -55,9 +114,6 @@ macro_rules! host_op {
 }
 pub(crate) use host_op;
 pub fn pgstat_count_index_scan(rel: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_pgstat_count_index_scan(rel: *mut c_void, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    }
     unsafe { host_result!(sift_ap_pgstat_count_index_scan(rel.cast())) }?;
     Ok(())
 }
@@ -67,114 +123,31 @@ pub fn sift_index_beginscan(
     snap: *mut sift_abi::HostSnap,
     nkeys: i64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_index_beginscan(
-            hp: *mut c_void,
-            ix: *mut c_void,
-            snap: *mut sift_abi::HostSnap,
-            nkeys: c_int,
-            out: *mut *mut c_void,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     let mut out = Default::default();
     unsafe {
         sift_pg_base::host_result!(sift_ap_index_beginscan(hp.cast(), ix.cast(), snap, nkeys as _, &raw mut out))
     }?;
     Ok(out.cast())
 }
-pub fn sift_table_beginscan(
-    hp: *mut sift_abi::PgNode,
-    snap: *mut sift_abi::HostSnap,
-    nkeys: i64,
-    keys: NodeOpt<'_>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_table_beginscan(
-            hp: *mut c_void,
-            snap: *mut sift_abi::HostSnap,
-            nkeys: c_int,
-            keys: *mut c_void,
-            out: *mut *mut c_void,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
-    let mut out = Default::default();
-    unsafe {
-        sift_pg_base::host_result!(sift_ap_table_beginscan(
-            hp.cast(),
-            snap,
-            nkeys as _,
-            keys.as_ptr().cast(),
-            &raw mut out
-        ))
-    }?;
-    Ok(out.cast())
-}
-pub fn sift_index_scan_set_instrument(sc: *mut sift_abi::PgNode, ps: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> ();
-    }
-    Ok(unsafe { sift_ap_index_scan_set_instrument(sc.cast(), ps.cast()) })
-}
 pub fn sift_rel_unique_bound(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_rel_unique_bound(
-            root: *mut sift_abi::HostPlannerInfo,
-            rel: *mut sift_abi::HostRelOptInfo,
-            out: *mut bool,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     let mut out = Default::default();
     unsafe { host_result!(sift_ap_rel_unique_bound(root.as_ptr(), rel.as_ptr(), &raw mut out)) }?;
     Ok(out)
 }
 pub fn sift_op_strategies(opno: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_btree_strategies(
-            opno: u32,
-            out: *mut *mut PgList,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     let mut out = Default::default();
     unsafe { host_result!(sift_ap_btree_strategies(opno as _, &raw mut out)) }?;
     Ok(out.cast())
 }
 pub fn sift_numeric_int8(num: *mut sift_abi::PgNode) -> Result<(i64, bool), SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_numeric_int8(
-            num: *mut c_void,
-            failed: *mut bool,
-            out: *mut i64,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     let (mut failed, mut out) = (false, Default::default());
     unsafe { host_result!(sift_ap_numeric_int8(num.cast(), &raw mut failed, &raw mut out)) }?;
     Ok((out, failed))
 }
 pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_att_notnull_validated(
-            relid: u32,
-            att: i16,
-            out: *mut bool,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     guard::host_out(false, |out, err| unsafe { sift_ap_att_notnull_validated(relid as _, att as _, out, err) })
 }
 pub fn sift_pg_catalog_opname(opno: u64, opfuncid: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_pg_catalog_opname(
-            opno: u32,
-            opfuncid: u32,
-            out: *mut *mut c_void,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     guard::host_out(ptr::null_mut::<c_void>(), |out, err| unsafe {
         sift_ap_pg_catalog_opname(opno as _, opfuncid as _, out, err)
     })
@@ -187,30 +160,11 @@ pub fn sift_budget_check(
     setting: *const c_char,
     hint: *const c_char,
 ) -> Result<(), SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_budget_check(
-            bytes: u64,
-            limit_kb: c_int,
-            what: *const c_char,
-            setting: *const c_char,
-            hint: *const c_char,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
     unsafe { sift_pg_base::host_result!(sift_ap_budget_check(bytes, limit_kb as _, what, setting, hint)) }?;
     Ok(())
 }
 pub fn sift_stat_add(stat: u64, n: i64) -> Result<(), SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_stat_add(stat: c_int, n: i64) -> ();
-    }
     Ok(unsafe { sift_ap_stat_add(stat as _, n) })
-}
-pub fn sift_merge_outer_presorted(m: *const sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_merge_outer_presorted(m: *const c_void) -> u64;
-    }
-    Ok(unsafe { sift_ap_merge_outer_presorted(m.cast()) })
 }
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
 pub fn reset_expr_context(ec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
@@ -228,11 +182,7 @@ pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
     Ok(pg::deterministic(coll as u32)? != 0)
 }
 pub fn agg_refused_at(p: NodeOpt<'_>, why: u64, e: NodeOpt<'_>) -> bool {
-    if fd_get(p.as_ptr(), FD_AGGPLAN_WHY) == 0 {
-        fd_set(p.as_ptr(), FD_AGGPLAN_WHY, why);
-        fd_set_ptr(p.as_ptr(), FD_AGGPLAN_WHY_AT, e.as_ptr());
-    }
-    false
+    p.is_some_and(|p| rewrite::agg_refused_at(unsafe { &mut *p.as_ptr().cast::<CAggPlan>() }, why as u32, e))
 }
 pub fn sift_agg_class(typid: u64) -> u64 {
     match typid {
@@ -249,64 +199,21 @@ pub fn sift_agg_arg_val_type(typid: u64) -> bool {
     (c == 1 || c == 2) && typid != 1700
 }
 pub fn sift_agg_col_input_attno(c: *const sift_abi::PgNode) -> i64 {
-    let attno = fd_get(c, FD_SIFTAGGCOL_ATTNO);
-    let typid = fd_get(c, FD_SIFTAGGCOL_TYPID);
-    let jleaf = fd_get(c, FD_SIFTAGGCOL_JLEAF);
-    let jmember = fd_get(c, FD_SIFTAGGCOL_JMEMBER);
-    let jtype = fd_get(c, FD_SIFTAGGCOL_JTYPE);
-    let jcast = fd_get(c, FD_SIFTAGGCOL_JSONB_CAST);
-    let jint = fd_get(c, FD_SIFTAGGCOL_JINT);
-    let jm = jmember as i64;
-    if jm > 0 {
-        return (3 << 13) + 7 * 1024 + 2 * (jm - 1) + i64::from(jcast != 0);
-    }
-    let jl = jleaf as i64;
-    if jl == 0 {
-        return attno as i64;
-    }
-    let base: i64 = if jtype != 0 {
-        if typid == 16 { (3 << 13) + 4 * 1024 } else { 3 << 13 }
-    } else if jint != 0 {
-        (3 << 13) + 6 * 1024
-    } else if typid == 701 || typid == 700 {
-        (3 << 13) + 2 * 1024
-    } else if typid == 16 {
-        (3 << 13) + 3 * 1024
-    } else if typid == 20 {
-        (3 << 13) + 5 * 1024
-    } else {
-        (3 << 13) + 1024
-    };
-    base + jl - 1
+    i64::from(crate::plan::qual::jsonb::col_input_attno(unsafe { &*c.cast() }))
 }
 pub fn sift_agg_col_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
-    const FDS1: [u16; 8] = [
-        FD_SIFTAGGCOL_ATTNO,
-        FD_SIFTAGGCOL_TYPID,
-        FD_SIFTAGGCOL_JLEAF,
-        FD_SIFTAGGCOL_JMEMBER,
-        FD_SIFTAGGCOL_JTYPE,
-        FD_SIFTAGGCOL_JSONB_CAST,
-        FD_SIFTAGGCOL_JINT,
-        FD_SIFTAGGCOL_SRC,
-    ];
-    const FDS2: [u16; 3] = [FD_SIFTAGGCOL_DIM, FD_SIFTAGGCOL_SLOT, FD_SIFTAGGCOL_DERIVE];
-    fd_batch(a.as_ptr(), FDS1) == fd_batch(b.as_ptr(), FDS1) && fd_batch(a.as_ptr(), FDS2) == fd_batch(b.as_ptr(), FDS2)
+    unsafe { sift_pg_agg_exec::abi::spec::agg_col_same(&*a.as_ptr().cast(), &*b.as_ptr().cast()) }
 }
 pub fn sift_agg_ext_piped(x: *const sift_abi::PgNode) -> bool {
-    if x.is_null() {
-        return false;
-    }
-    let nd = fd_get(x, FD_SIFTAGGEXT_NDIMS);
-    let slo = fd_get(x, FD_SIFTAGGEXT_SERIES_LO);
-    (nd as i64) > 0 || (slo as i64) > 0
+    rewrite::agg_ext_piped(invoke::live!(x.cast::<sift_pg_agg_abi::agg::CSiftAggExt>()))
 }
 pub fn sift_agg_spec_free(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if spec.is_null() {
         return Ok(());
     }
-    let ext = fd_ptr(spec, FD_SIFTAGGSPEC_EXT);
-    let route = fd_ptr(spec, FD_SIFTAGGSPEC_ROUTE);
+    let s = unsafe { &*spec.cast::<CSiftAggSpec>() };
+    let ext = s.ext.cast::<sift_abi::PgNode>();
+    let route = s.route;
     if !ext.is_null() {
         let _ = pg::free(ext)?;
     }
@@ -321,26 +228,9 @@ pub fn sift_agg_spec_free(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> 
     Ok(())
 }
 pub fn sift_agg_spec_reads_score(s: *const sift_abi::PgNode) -> bool {
-    let nk = fd_get(s, FD_SIFTAGGSPEC_NKEYS);
-    let na = fd_get(s, FD_SIFTAGGSPEC_NAGGS);
-    let kbase = fd_get(s, FD_SIFTAGGSPEC_KEY);
-    let ksz = struct_size(SZ_SIFTAGGCOL);
-    for i in 0..(nk as i64).max(0) as u64 {
-        if (fd_get(u2p(kbase + i * ksz), FD_SIFTAGGCOL_ATTNO) as i64) == -1 {
-            return true;
-        }
-    }
-    let abase = fd_get(s, FD_SIFTAGGSPEC_AGG);
-    let asz = struct_size(SZ_SIFTAGGCALL);
-    for j in 0..(na as i64).max(0) as u64 {
-        let ag = u2p(abase + j * asz);
-        let kd = fd_get(ag, FD_SIFTAGGCALL_KIND);
-        let att = fd_get(ag, FD_SIFTAGGCALL_ARG_ATTNO);
-        if kd != 0 && kd != 7 && (att as i64) == -1 {
-            return true;
-        }
-    }
-    false
+    let Some(spec) = invoke::live!(s.cast::<CSiftAggSpec>()) else { return false };
+    spec.keys.iter().any(|key| key.attno == -1)
+        || spec.calls.iter().any(|call| !matches!(call.kind, 0 | 7) && call.arg.attno == -1)
 }
 pub fn sift_agg_arg_list(
     expr: NodeOpt<'_>,
@@ -364,16 +254,7 @@ pub fn sift_agg_tlist_add(
     Ok(node)
 }
 pub fn sift_agg_budget_room(b: NodeOpt<'_>, self_bytes: u64) -> u64 {
-    if b.is_none() {
-        return u64::MAX;
-    }
-    let total = fd_get(b.as_ptr(), FD_SIFTAGGBUDGET_TOTAL);
-    let reserved = fd_get(b.as_ptr(), FD_SIFTAGGBUDGET_RESERVED);
-    if total == u64::MAX {
-        return u64::MAX;
-    }
-    let other = reserved.saturating_sub(self_bytes);
-    total.saturating_sub(other)
+    invoke::live!(b.as_ptr().cast::<CSiftAggBudget>()).map_or(u64::MAX, |b| b.room(self_bytes))
 }
 pub fn sift_agg_budget_update(b: *mut sift_abi::PgNode, comp: c_int, tracked: *mut u64, new_bytes: u64) {
     unsafe {
@@ -401,23 +282,23 @@ pub fn sift_agg_join_keeps_side(jt: u64, outer: bool) -> bool {
     }
 }
 pub fn sift_agg_join_hash_outer_first(h: *const sift_abi::PgNode) -> bool {
-    let jt = fd_get(h, FD_HASHPATH_JPATH_JOINTYPE);
-    let par = fd_get(h, FD_HASHPATH_JPATH_PATH_PARALLEL_AWARE);
-    let op = fd_ptr(h, FD_HASHPATH_JPATH_OUTERJOINPATH);
-    let ip = fd_ptr(h, FD_HASHPATH_JPATH_INNERJOINPATH);
-    if sift_agg_join_keeps_side(jt, false) || par != 0 {
+    let Some(path) = invoke::live!(h.cast::<pg_type::HashPath>()) else { return false };
+    let join = &path.jpath;
+    let jt = u64::from(join.jointype.0);
+    if sift_agg_join_keeps_side(jt, false) || join.path.parallel_aware {
         return false;
     }
     if sift_agg_join_keeps_side(jt, true) {
         return true;
     }
-    f64::from_bits(read::path_startup(planner_node(&op))) < f64::from_bits(read::path_total(planner_node(&ip)))
+    f64::from_bits(read::path_startup(planner_node(&join.outerjoinpath.cast())))
+        < f64::from_bits(read::path_total(planner_node(&join.innerjoinpath.cast())))
 }
 pub fn sift_agg_join_merge_sorts_outer(m: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if child!(&m.cast_mut(), MergePath, outersortkeys).is_none() {
         return Ok(false);
     }
-    Ok(sift_merge_outer_presorted(m)? == 0)
+    Ok(unsafe { sift_ap_merge_outer_presorted(m.cast()) } == 0)
 }
 pub fn sift_agg_join_rels_of(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
     let par = read::path_parent(planner_node(&p.cast_mut()));
@@ -527,21 +408,18 @@ pub fn sift_rank_verify_doc(
     }
 }
 pub fn sift_star_dense_shape(sh: NodeOpt<'_>) -> bool {
-    let sp = fd_get(sh.as_ptr(), FD_SIFTSTARSHAPE_SPARSE);
-    let md = fd_get(sh.as_ptr(), FD_SIFTSTARSHAPE_MODE);
-    let nk = fd_get(sh.as_ptr(), FD_SIFTSTARSHAPE_NKEYS);
-    let ns = fd_get(sh.as_ptr(), FD_SIFTSTARSHAPE_NULL_SAFE);
-    let d1 = fd_get(sh.as_ptr(), FD_SIFTSTARSHAPE_DATE_TO_TS_MASK);
-    let d2 = fd_get(sh.as_ptr(), FD_SIFTSTARSHAPE_DIM_DATE_TO_TS_MASK);
-    let period = matches!(md, 5 | 8 | 9 | 10 | 12);
-    let preserves = matches!(md, 6 | 7 | 10 | 11);
-    let kcls0 = unsafe { core::ptr::read_unaligned(fd_addr(sh.as_ptr(), FD_SIFTSTARSHAPE_KCLS).cast::<u32>()) };
-    sp == 0 && !period && !preserves && nk == 1 && kcls0 == 0 && ns == 0 && d1 == 0 && d2 == 0
+    let Some(sh) = invoke::live!(sh.as_ptr().cast::<CSiftStarShape>()) else { return false };
+    !sh.sparse
+        && !matches!(sh.mode, 5..=12)
+        && sh.nkeys == 1
+        && sh.kcls[0] == 0
+        && sh.null_safe == 0
+        && sh.date_to_ts_mask == 0
+        && sh.dim_date_to_ts_mask == 0
 }
 pub fn sift_star_dim_peak_extra(d: NodeOpt<'_>) -> u64 {
-    let b = fd_get(d.as_ptr(), FD_SIFTSTARDIM_BYTES);
-    let pb = fd_get(d.as_ptr(), FD_SIFTSTARDIM_PEAK_BYTES);
-    pb.saturating_sub(b)
+    let Some(d) = invoke::live!(d.as_ptr().cast::<CSiftStarDim>()) else { return 0 };
+    d.peak_bytes.saturating_sub(d.bytes)
 }
 pub fn sift_strip_relabel_const(n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     // SAFETY: `n` is null or a live PG `Expr`.
@@ -592,7 +470,7 @@ pub(crate) fn scalar_array(
     );
     Ok(expr)
 }
-pub(crate) fn extern_param(id: u64, typ: u64, typmod: u64, coll: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn extern_param<'pg>(id: u64, typ: u64, typmod: u64, coll: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let node = pg::make_or_copy(8, ptr::null_mut())?;
     set_fields!(
         node,
@@ -604,7 +482,7 @@ pub(crate) fn extern_param(id: u64, typ: u64, typmod: u64, coll: u64) -> Result<
         paramcollid = coll as _,
         location = -1
     );
-    Ok(node)
+    Ok(unsafe { PgRef::from_raw(node) })
 }
 use crate::plan::host::join::u2p;
 pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {

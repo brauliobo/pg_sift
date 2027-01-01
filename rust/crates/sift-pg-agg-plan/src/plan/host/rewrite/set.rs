@@ -20,10 +20,8 @@ pub(crate) fn from_list(node: PgRef<'_, sys::Query>, value: *mut sift_abi::PgNod
         write_fields!(tree, fromlist = value.cast());
     }
 }
-pub(crate) fn replace_query(node: PgRef<'_, sys::Query>, value: *mut sift_abi::PgNode) {
-    let node = node.as_ptr().cast::<sift_abi::PgNode>();
-    let qsz = sift_pg_sys::pg_layout().size_query;
-    unsafe { sift_pg_base::guard::copy_opt(value.cast::<u8>(), node.cast::<u8>(), qsz) };
+pub(crate) fn replace_query(node: PgRef<'_, sys::Query>, value: PgRef<'_, sys::Query>) {
+    unsafe { core::ptr::copy(value.as_ptr(), node.as_ptr(), 1) }
 }
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Node, RTEKind, RangeTblEntry};
@@ -88,16 +86,16 @@ pub(crate) fn placeholder(node: PgRef<'_, sys::PlaceHolderVar>, nulling_rels: u6
         write_fields!(node, phexpr = crate::pg::node_ptr(value).cast());
     }
 }
-pub(crate) fn operator_args(node: u64, value: *mut sift_abi::PgNode, extra: u64) {
-    field(crate::pg::node_ptr(node), FD_OPEXPR_ARGS, u64_p(value));
-    if extra != 0 {
-        field(crate::pg::node_ptr(node), FD_OPEXPR_OPNO, extra);
+pub(crate) fn operator_args(node: PgRef<'_, sys::OpExpr>, args: Nodes<'_>, op: u64) {
+    write_fields!(node, args = args.as_ptr());
+    if op != 0 {
+        write_fields!(node, opno = op as _);
     }
 }
-pub(crate) fn json_defaults(node: PgRef<'_, sys::JsonExpr>, value: u64, extra: *mut sift_abi::PgNode) {
+pub(crate) fn json_defaults(node: PgRef<'_, sys::JsonExpr>, value: u64, extra: Option<PgRef<'_, sys::JsonBehavior>>) {
     write_fields!(node, passing_values = crate::pg::node_ptr(value).cast());
-    if !extra.is_null() {
-        write_fields!(node, on_empty = extra.cast());
+    if let Some(extra) = extra {
+        write_fields!(node, on_empty = extra.as_ptr().cast());
     }
 }
 pub(crate) fn param(node: PgRef<'_, sys::Param>, value: u64, extra: u64) {
@@ -110,17 +108,15 @@ pub(crate) fn param(node: PgRef<'_, sys::Param>, value: u64, extra: u64) {
     );
     write_fields!(node, location = -1);
 }
-pub(crate) fn array_operator(node: NodeOpt<'_>, value: u64, extra: u64) {
-    fields(
-        node.as_ptr(),
-        [
-            (FD_SCALARARRAYOPEXPR_OPNO, value),
-            (FD_SCALARARRAYOPEXPR_OPFUNCID, extra & 0xFFFF_FFFF),
-            (FD_SCALARARRAYOPEXPR_INPUTCOLLID, extra >> 32),
-            (FD_SCALARARRAYOPEXPR_USEOR, 1),
-        ],
-    );
-    field(node.as_ptr(), FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
+pub(crate) fn array_operator(node: PgRef<'_, sys::ScalarArrayOpExpr>, value: u64, extra: u64) {
+    write_fields!(
+        node,
+        opno = value as _,
+        opfuncid = extra as _,
+        inputcollid = (extra >> 32) as _,
+        useOr = true,
+        location = -1
+    )
 }
 pub(crate) fn clear_paths(node: PgRef<'_, sys::RelOptInfo>) {
     write_fields!(
@@ -261,11 +257,15 @@ pub(crate) fn permission_index(entry: Entry<'_>, index: u32) {
 pub(crate) fn clear_functions(entry: Entry<'_>) {
     write_fields!(entry, functions = core::ptr::null_mut())
 }
-pub(crate) fn sublink_body(node: u64, value: *mut sift_abi::PgNode, extra: u64) {
-    fields(crate::pg::node_ptr(node), [(FD_SUBLINK_SUBSELECT, value as usize as u64), (FD_SUBLINK_TESTEXPR, extra)])
+pub(crate) fn sublink_body(
+    node: PgRef<'_, sys::SubLink>,
+    query: Option<PgRef<'_, sys::Query>>,
+    test: Option<PgRef<'_, sys::Node>>,
+) {
+    write_fields!(node, subselect = query.as_ptr().cast(), testexpr = test.as_ptr().cast())
 }
-pub(crate) fn cte_identity(node: PgRef<'_, sys::CommonTableExpr>, value: *mut sift_abi::PgNode, extra: u64) {
-    write_fields!(node, ctename = value.cast(), location = extra as _)
+pub(crate) fn cte_identity(node: PgRef<'_, sys::CommonTableExpr>, value: NodeOpt<'_>, extra: u64) {
+    write_fields!(node, ctename = value.as_ptr().cast(), location = extra as _)
 }
 pub(crate) fn agg_args(node: PgRef<'_, sys::Aggref>, value: *mut sift_abi::PgNode) {
     write_fields!(node, args = value.cast())
@@ -320,20 +320,20 @@ pub(crate) fn when_results(node: PgRef<'_, sys::CaseWhen>, value: u64, extra: u6
     write_fields!(node, expr = crate::pg::node_ptr(value).cast(), result = crate::pg::node_ptr(extra).cast())
 }
 pub(crate) use ops::set_distinct_tag as distinct_tag;
-pub(crate) fn array_args(node: PgRef<'_, sys::ScalarArrayOpExpr>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, args = value.cast())
+pub(crate) fn array_args(node: PgRef<'_, sys::ScalarArrayOpExpr>, args: Nodes<'_>) {
+    write_fields!(node, args = args.as_ptr())
 }
-pub(crate) fn set_types(node: PgRef<'_, sys::SetOperationStmt>, value: u64, extra: *mut sift_abi::PgNode) {
-    write_fields!(node, colTypes = crate::pg::node_ptr(value).cast(), colTypmods = extra.cast())
+pub(crate) fn set_types(node: PgRef<'_, sys::SetOperationStmt>, value: u64, extra: PgIntList<'_>) {
+    write_fields!(node, colTypes = crate::pg::node_ptr(value).cast(), colTypmods = extra.as_ptr())
 }
-pub(crate) fn range_function(node: PgRef<'_, sys::RangeTblFunction>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, funcexpr = value.cast())
+pub(crate) fn range_function(node: PgRef<'_, sys::RangeTblFunction>, value: NodeOpt<'_>) {
+    write_fields!(node, funcexpr = value.as_ptr().cast())
 }
 pub(crate) fn sort_operators(node: PgRef<'_, sys::SortGroupClause>, value: u64, extra: u64) {
     write_fields!(node, tleSortGroupRef = value as _, eqop = extra as _, sortop = (extra >> 32) as _)
 }
-pub(crate) fn coalesce_args(node: PgRef<'_, sys::CoalesceExpr>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, args = value.cast())
+pub(crate) fn coalesce_args(node: PgRef<'_, sys::CoalesceExpr>, args: Nodes<'_>) {
+    write_fields!(node, args = args.as_ptr())
 }
 pub(crate) fn row_args(node: PgRef<'_, sys::RowCompareExpr>, value: u64, extra: u64) {
     write_fields!(node, largs = crate::pg::node_ptr(value).cast(), rargs = crate::pg::node_ptr(extra).cast())
@@ -345,14 +345,14 @@ pub(crate) fn json_input(node: PgRef<'_, sys::JsonExpr>, value: u64, extra: u64)
         path_spec = crate::pg::node_ptr(extra).cast()
     )
 }
-pub(crate) fn json_error(node: PgRef<'_, sys::JsonExpr>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, on_error = value.cast())
+pub(crate) fn json_error(node: PgRef<'_, sys::JsonExpr>, value: PgRef<'_, sys::JsonBehavior>) {
+    write_fields!(node, on_error = value.as_ptr().cast())
 }
 pub(crate) fn case_type(node: PgRef<'_, sys::CaseExpr>, value: u64, extra: u64) {
     write_fields!(node, casetype = value as _, casecollid = extra as _, location = (extra >> 32) as _)
 }
-pub(crate) fn case_args(node: PgRef<'_, sys::CaseExpr>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, args = value.cast())
+pub(crate) fn case_args(node: PgRef<'_, sys::CaseExpr>, args: Nodes<'_>) {
+    write_fields!(node, args = args.as_ptr())
 }
 pub(crate) fn null_test(node: PgRef<'_, sys::NullTest>, value: u64, extra: u64) {
     write_fields!(node, nulltesttype = sys::NullTestType(u64::from(value != 0) as _), location = extra as _)
