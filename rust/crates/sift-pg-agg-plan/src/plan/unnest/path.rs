@@ -291,7 +291,7 @@ fn member_contains(
 }
 pub fn unnest_path_members_inner(
     clause: *const sift_abi::PgNode,
-    rest: *mut *mut sift_abi::PgNode,
+    rest: &mut *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let Some((pat_root, doc, opno)) = object_pattern(clause.cast())? else {
         return Ok(ptr::null_mut());
@@ -356,18 +356,16 @@ pub fn unnest_path_members_inner(
     pe.i32s[1] = WJB_END_OBJECT;
     pe.arg0 = st_buf.as_mut_ptr().cast();
     let oe = pe.execute()?;
-    unsafe {
-        *rest = if tests.is_null() || oe.i32s[0] == 0 {
-            ptr::null_mut()
-        } else {
-            let mut vr = requests::JsonValue::default();
-            vr.i32s[0] = 4;
-            vr.arg0 = oe.arg0;
-            let jb_d = vr.execute()?.u64s[0];
-            let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
-            make_opclause(opno, BOOLOID, false, pg_copy(doc)?, rhs, 0, 0, true)?
-        };
-    }
+    *rest = if tests.is_null() || oe.i32s[0] == 0 {
+        ptr::null_mut()
+    } else {
+        let mut vr = requests::JsonValue::default();
+        vr.i32s[0] = 4;
+        vr.arg0 = oe.arg0;
+        let jb_d = vr.execute()?.u64s[0];
+        let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
+        make_opclause(opno, BOOLOID, false, pg_copy(doc)?, rhs, 0, 0, true)?
+    };
     Ok(tests)
 }
 pub fn exists_call(fid: u32) -> bool {
