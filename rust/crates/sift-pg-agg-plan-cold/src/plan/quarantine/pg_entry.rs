@@ -97,7 +97,7 @@ unsafe extern "C" fn init_quar_table(at: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the registry passes the new segment, which `quar_table` asked for with this size.
     unsafe {
         sift_pg_base::zero::zero_slice(at.cast::<QuarShm>(), 1);
-        QuarShm::init(at.cast(), core_tranche_new(&QUAR_TABLE));
+        QuarShm::init(&mut *at.cast(), core_tranche_new(&QUAR_TABLE));
     }
 }
 pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {

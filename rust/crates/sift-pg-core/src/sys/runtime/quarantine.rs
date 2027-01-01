@@ -43,12 +43,12 @@ pub struct QuarShm {
 impl QuarShm {
     /// # Safety
     /// `at` must point to zeroed memory for this type that no other process uses yet.
-    pub unsafe fn init(at: *mut Self, tranche: c_int) {
+    pub unsafe fn init(at: &mut Self, tranche: c_int) {
         // SAFETY: the caller passes memory of its own, and zero bytes are an empty table.
         unsafe {
-            (*at).counters.generation.store(1, Ordering::Relaxed);
-            (*at).tranche = tranche;
-            ShmLock::init(&raw mut (*at).table, tranche, |_| ());
+            at.counters.generation.store(1, Ordering::Relaxed);
+            at.tranche = tranche;
+            ShmLock::init(&raw mut at.table, tranche, |_| ());
         }
     }
 

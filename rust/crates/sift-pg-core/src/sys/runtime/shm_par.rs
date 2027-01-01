@@ -17,26 +17,6 @@ pub struct CShmArena {
     pub used: usize,
     pub high_water: usize,
 }
-#[inline]
-pub(crate) unsafe fn arena_alloc_raw(arena: &mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    let pad = (arena.base as usize).wrapping_add(arena.used).wrapping_neg() & (align - 1);
-    let need = match pad.checked_add(n) {
-        Some(v) if v <= arena.cap.saturating_sub(arena.used) => v,
-        _ => return ptr::null_mut(),
-    };
-    let off = arena.used + pad;
-    arena.used += need;
-    arena.high_water = arena.high_water.max(arena.used);
-    unsafe { arena.base.add(off) }
-}
-#[inline]
-pub(crate) unsafe fn arena_alloc0_raw(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    let p = unsafe { arena_alloc_raw(&mut *a, n, align) };
-    if !p.is_null() && n > 0 {
-        unsafe { sift_pg_base::guard::opt_slice_mut(p, n).fill(0) };
-    }
-    p
-}
 impl CShmArena {
     /// # Safety
     /// `base` points to `cap` writable bytes that live as long as the arena is used.
@@ -48,7 +28,21 @@ impl CShmArena {
     /// # Safety
     /// The arena bounds describe live, exclusively writable storage and alignment is a power of two.
     pub unsafe fn alloc(&mut self, n: usize, align: usize, zero: bool) -> *mut c_void {
-        unsafe { if zero { arena_alloc0_raw(self, n, align) } else { arena_alloc_raw(self, n, align) }.cast() }
+        let pad = (self.base as usize).wrapping_add(self.used).wrapping_neg() & (align - 1);
+        let need = match pad.checked_add(n) {
+            Some(v) if v <= self.cap.saturating_sub(self.used) => v,
+            _ => return ptr::null_mut(),
+        };
+        let off = self.used + pad;
+        self.used += need;
+        self.high_water = self.high_water.max(self.used);
+        unsafe {
+            let p = self.base.add(off);
+            if zero {
+                p.write_bytes(0, n);
+            }
+            p.cast()
+        }
     }
     /// `n` zero values.
     ///

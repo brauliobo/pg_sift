@@ -40,7 +40,7 @@ fn shared_table() -> Box<QuarShm> {
     // SAFETY: zeroed memory that only this test uses.
     unsafe {
         let at = std::alloc::alloc_zeroed(std::alloc::Layout::new::<QuarShm>()).cast();
-        QuarShm::init(at, 7);
+        QuarShm::init(&mut *at, 7);
         Box::from_raw(at)
     }
 }

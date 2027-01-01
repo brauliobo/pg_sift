@@ -2,8 +2,8 @@ use crate::c::{sift_host_alloc, sift_host_free};
 use crate::codec_policy::SiftCcPolicy;
 use crate::runtime::arena::{
     CSiftScope, SIFT_ARENA_ALIGN, SIFT_ERR_CORRUPT, SIFT_ERR_INVALID_PARAM, SIFT_ERR_LIMIT, SIFT_ERR_RANGE,
-    SIFT_ERR_UNSUPPORTED, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_alloc,
-    sift_util_current_mcxt, sift_util_mcxt_register_cb, sift_util_raise, sift_util_scope_get, sift_util_scope_longjmp,
+    SIFT_ERR_UNSUPPORTED, copy_cbytes, fill_arena_full, sift_alloc, sift_util_current_mcxt, sift_util_mcxt_register_cb,
+    sift_util_raise, sift_util_scope_get, sift_util_scope_longjmp,
 };
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -203,9 +203,9 @@ unsafe fn append_in_scope(scope: &CSiftScope, out: &mut CStringInfoData, bytes: 
     unsafe {
         if len + bytes.len() >= room {
             let cap = (2 * room).max(len + bytes.len() + 1);
-            let grown = arena_bump(scope.arena, cap, SIFT_ARENA_ALIGN);
+            let grown = (*scope.arena).alloc(cap, SIFT_ARENA_ALIGN, false).cast::<u8>();
             if grown.is_null() {
-                fill_arena_full(scope.err, &*scope.arena, cap);
+                fill_arena_full(&mut *scope.err, &*scope.arena, cap);
                 return false;
             }
             sift_pg_base::guard::copy_opt(out.data.cast::<u8>(), grown, len + 1);
@@ -268,9 +268,9 @@ unsafe fn cc_open_common(
             (raw.cast::<CSiftCc>(), ptr::null_mut())
         } else {
             let scope = &*sc;
-            let raw = arena_bump_zero(scope.arena, core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN);
+            let raw = (*scope.arena).alloc(core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN, true).cast::<u8>();
             if raw.is_null() {
-                fill_arena_full(scope.err, &*scope.arena, core::mem::size_of::<CSiftCc>());
+                fill_arena_full(&mut *scope.err, &*scope.arena, core::mem::size_of::<CSiftCc>());
                 sift_util_scope_longjmp(sc);
             }
             let cc = raw.cast::<CSiftCc>();

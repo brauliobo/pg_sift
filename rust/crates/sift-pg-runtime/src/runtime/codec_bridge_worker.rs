@@ -1,4 +1,4 @@
-use crate::runtime::arena::{SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, fill_arena_full, sift_util_raise};
+use crate::runtime::arena::{SIFT_ARENA_ALIGN, fill_arena_full, sift_util_raise};
 use crate::runtime::codec::{CSiftCc, in_worker, in_worker_arena, strs_room, with_decoder};
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::c_char;
@@ -25,9 +25,9 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
 ) -> bool {
     unsafe {
         sift_pg_base::zero::zero_slice(err, 1);
-        let raw = arena_bump_zero(a, core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN);
+        let raw = (*a).alloc(core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN, true).cast::<u8>();
         if raw.is_null() {
-            fill_arena_full(err, &*a, core::mem::size_of::<CSiftCc>());
+            fill_arena_full(&mut *err, &*a, core::mem::size_of::<CSiftCc>());
             return false;
         }
         let c = raw.cast::<CSiftCc>();
@@ -194,14 +194,14 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
             return false;
         }
         let (obytes, bcap) = strs_room(total, n, min_n, min_bytes);
-        let op = arena_bump(a, obytes, SIFT_ARENA_ALIGN);
+        let op = (*a).alloc(obytes, SIFT_ARENA_ALIGN, false).cast::<u8>();
         if op.is_null() {
-            fill_arena_full(err, &*a, obytes);
+            fill_arena_full(&mut *err, &*a, obytes);
             return false;
         }
-        let bp = arena_bump(a, bcap, SIFT_ARENA_ALIGN);
+        let bp = (*a).alloc(bcap, SIFT_ARENA_ALIGN, false).cast::<u8>();
         if bp.is_null() {
-            fill_arena_full(err, &*a, bcap);
+            fill_arena_full(&mut *err, &*a, bcap);
             return false;
         }
         let o = op.cast::<u32>();

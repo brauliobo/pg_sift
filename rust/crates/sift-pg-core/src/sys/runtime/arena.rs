@@ -1,6 +1,6 @@
 pub use crate::abi::consts::{SIFT_ARENA_ALIGN, SIFT_ERR_ARENA_FULL};
 use crate::c::{sift_host_alloc, sift_host_free};
-use crate::sys::runtime::shm_par::{CShmArena, CShmErr, arena_alloc_raw, arena_alloc0_raw};
+use crate::sys::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::{CStr, c_void};
 use core::fmt::Write as _;
 use core::ptr;
@@ -95,36 +95,25 @@ pub fn copy_cbytes(dst: &mut [u8], src: &[u8]) -> u32 {
     end as u32
 }
 #[inline]
-pub unsafe fn arena_bump(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    unsafe { arena_alloc_raw(&mut *a, n, align) }
+pub fn fill_arena_full(e: &mut CShmErr, arena: &CShmArena, n: usize) {
+    let rem = arena.cap.saturating_sub(arena.used);
+    *e = sift_pg_base::zero::FromZeros::new_zeroed();
+    e.code = SIFT_ERR_ARENA_FULL;
+    e.arg0 = n.min(u32::MAX as usize) as u32;
+    e.arg1 = rem.min(u32::MAX as usize) as u32;
+    e.hint = ptr::null();
+    let mut fmt = StackFmt::<96>::new();
+    let _ = write!(fmt, "sift: the scratch arena of {} bytes is full", arena.cap);
+    fmt.copy_into(&mut e.msg);
 }
 #[inline]
-pub unsafe fn arena_bump_zero(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    unsafe { arena_alloc0_raw(a, n, align) }
-}
-#[inline]
-pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
+unsafe fn scoped_alloc_impl(scope: &mut CSiftScope, n: usize, align: usize, zero: bool) -> *mut u8 {
     unsafe {
-        let rem = arena.cap.saturating_sub(arena.used);
-        let e = &mut *err;
-        *e = sift_pg_base::zero::FromZeros::new_zeroed();
-        e.code = SIFT_ERR_ARENA_FULL;
-        e.arg0 = n.min(u32::MAX as usize) as u32;
-        e.arg1 = rem.min(u32::MAX as usize) as u32;
-        e.hint = ptr::null();
-        let mut fmt = StackFmt::<96>::new();
-        let _ = write!(fmt, "sift: the scratch arena of {} bytes is full", arena.cap);
-        fmt.copy_into(&mut e.msg);
-    }
-}
-#[inline]
-unsafe fn scoped_alloc_impl(sc: *mut CSiftScope, n: usize, align: usize, zero: bool) -> *mut u8 {
-    unsafe {
-        let scope = &*sc;
-        let p = if zero { arena_bump_zero(scope.arena, n, align) } else { arena_bump(scope.arena, n, align) };
+        let arena = &mut *scope.arena;
+        let p = arena.alloc(n, align, zero);
         if p.is_null() {
-            fill_arena_full(scope.err, &*scope.arena, n);
-            sift_util_scope_longjmp(sc);
+            fill_arena_full(&mut *scope.err, arena, n);
+            sift_util_scope_longjmp(scope);
         }
         p.cast()
     }
@@ -167,19 +156,27 @@ pub unsafe extern "C" fn sift_arena_create(cx: *mut sift_abi::HostMemCtx, cap: u
 pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
-        if sc.is_null() { host_alloc_or_raise(n, align, false) } else { scoped_alloc_impl(sc, n, align, false) }
+        if sc.is_null() { host_alloc_or_raise(n, align, false) } else { scoped_alloc_impl(&mut *sc, n, align, false) }
     }
 }
 pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
-        if sc.is_null() { host_alloc_or_raise(n, 0, false) } else { scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, false) }
+        if sc.is_null() {
+            host_alloc_or_raise(n, 0, false)
+        } else {
+            scoped_alloc_impl(&mut *sc, n, SIFT_ARENA_ALIGN, false)
+        }
     }
 }
 pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
-        if sc.is_null() { host_alloc_or_raise(n, 0, true) } else { scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, true) }
+        if sc.is_null() {
+            host_alloc_or_raise(n, 0, true)
+        } else {
+            scoped_alloc_impl(&mut *sc, n, SIFT_ARENA_ALIGN, true)
+        }
     }
 }
 pub unsafe extern "C" fn sift_free(p: *mut c_void) {
