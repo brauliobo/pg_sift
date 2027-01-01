@@ -12,6 +12,7 @@ from rust_ffi_safety_ub import (
     UNSAFE_BASELINE_REL,
     check_unsafe_baseline,
     count_unsafe_in_prod,
+    check_dropped_pg_errors,
     scan_dropped_pg_errors,
     scan_guards,
     scan_shared_cells,
@@ -94,7 +95,6 @@ RATCHET_CEILINGS = {
     "option_raw_ptr_some_null": 0,
     "host_out_ptr_autoderef_cast": 0,
     "cstring_as_ptr_dangling": 0,
-    "dropped_pg_error": 127,
     "old_guard": 12817,
     "guard_owned_local": 0,
     "shared_cell": 0,
@@ -765,6 +765,7 @@ def scan_rust_safety(root, use_cache=True):
 
     gates = {
         "offset_helper": [],
+        "dropped_pg_error": [],
         "transmute": [],
         "raw_read_write_at": [],
         "static_mut_ret": [],
@@ -825,6 +826,10 @@ def scan_rust_safety(root, use_cache=True):
         "host_out_ptr_autoderef_cast": [],
         "cstring_as_ptr_dangling": [],
         "dropped_pg_error": [],
+        "pg_aliases": [],
+        "pg_readers": [],
+        "pg_signatures": [],
+        "pg_candidates": [],
         "old_guard": [],
         "guard_owned_local": [],
         "shared_cell": [],
@@ -900,6 +905,8 @@ def scan_rust_safety(root, use_cache=True):
             imported_c_syms[sym].add(rel)
         if forbid_unsafe:
             forbid_crates.add(crate)
+
+    check_dropped_pg_errors(root, audit, gates)
 
     # (e2) C functions imported by FFI crates whose C definition throws without SIFT_HOST_TRY / PG_TRY
     if pg_dir.is_dir() and imported_c_syms:

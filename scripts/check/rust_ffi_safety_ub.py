@@ -30,13 +30,6 @@ FORBID_UNSAFE_RE = re.compile(r"#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 TRY_STATUS_RE = re.compile(r"\btry_status!\s*\(")
 PG_OP_DISPATCH_RE = re.compile(r"\b(?:pg_op|plan_op|cd_op|lock_op)\s*\(\s*\d+")
 STATUS_OF_CALL_RE = re.compile(r"\bstatus_of\s*\(")
-CAUGHT_CALL_RE = re.compile(
-    r"(let\s+_\s*=\s*(?:unsafe\s*\{\s*)?)?(?:\w+::)*"
-    r"\b(?:pg_try|pg_try_call|try_pg|c_try|host_try|host_out|call_eb|call_host|call_host_ptr|call_host_init|host_result!|guard|guard_with)\s*\("
-)
-DROPPED_RESULT_RE = re.compile(
-    r"\s*(?:\}\s*)?\.\s*(?:is_ok|is_err|is_ok_and|ok|unwrap_or|unwrap_or_else|unwrap_or_default)\s*\("
-)
 OLD_GUARD_RS_RE = re.compile(
     r"\b(?:pg_try|pg_try_call|try_pg|pg_try_eb|pg_try_eb_or|pg_try_in_mcxt_or|pg_try_out|c_try|host_try|host_out|try_in_frame"
     r"|call_eb|call_host|call_host_ptr|call_host_init|run_ffi|run_host_try|pg_result|pg_result_out|pg_rs_call|pg_rs_call_out"
@@ -156,21 +149,149 @@ def scan_frozen_handles(prod, rel, crate, line_of, audit):
             audit["frozen_handle"].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": FROZEN_HANDLE_DETAIL})
 
 
+PG_BASELINE = "scripts/check/rust-dropped-pg-error.baseline"
+PG_RETURN = re.compile(
+    r"\s*->\s*(?:\w+::)*(?:Result\s*<[^;{}]*,\s*(?:\w+::)*(?:SiftError|PgError)\s*,?\s*>\s*(?=where\b|[{;])|CtResult\s*<)"
+)
+DROP_PREFIX = re.compile(r"\blet\s+(?:_|Ok\s*\([^;=]*?\))\s*=\s*|\bmatches!\s*\(\s*")
+DROP_SUFFIX = re.compile(r"\.\s*(ok|is_ok|is_err|is_ok_and|unwrap_or(?:_else|_default)?)\s*\(")
+CAUGHT = set("pg_try pg_try_call try_pg c_try host_try host_out call_eb call_host call_host_ptr call_host_init host_result! guard guard_with".split())
+CALL_NAME = re.compile(r"(?:(\.)|([A-Z]\w*)::)?\b(\w+!?)(?:::<[^;(){}]*>)?\s*$")
+IMPL = re.compile(r"\b(?:impl|trait)\s*(?:<[^;{}]*?>\s*)?(?:\w+::)*([A-Z]\w*)[^;{}]*\{")
+PG_DROP_DETAIL = "pass the PostgreSQL error on with `?`; return Ok(None) from the callee for a legitimate absence"
+
+
 def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
-    """(at) Record caught PostgreSQL errors that never reach the caller."""
-    for m in CAUGHT_CALL_RE.finditer(prod):
-        if prod[max(0, m.start() - 8):m.start()].rstrip().endswith("fn"):
+    """Cache declarations and uses independently so signature changes also affect unchanged callers."""
+    pairs, stack = {}, []
+    for m in re.finditer(r"[(){}]", prod):
+        if m[0] in "({":
+            stack.append(m.start())
+        elif stack:
+            left = stack.pop()
+            pairs[left] = m.start()
+            pairs[m.start()] = left
+
+    owners = [(m.start(), pairs[m.end()-1], m[1]) for m in IMPL.finditer(prod) if m.end()-1 in pairs]
+    signatures = [[], []]
+    for m in FN_HEADER_UB_RE.finditer(prod):
+        lp = m.end() - 1
+        if prod[lp] == "<":
+            lp = prod.find("(", _find_balanced(prod, lp, "<", ">") + 1)
+        if lp not in pairs:
             continue
-        end = _find_balanced(prod, m.end() - 1, "(", ")")
-        if end < 0:
+        rp = pairs[lp]
+        owner = next((ty for a, b, ty in owners if a < lp < b), "")
+        method = re.match(r"\s*(?:&(?:'\w+)?\s*)?(?:mut\s+)?self\b", prod[lp+1:rp])
+        name = ("." if method else "") + m[1]
+        signatures[bool(PG_RETURN.match(prod, rp+1))].append((name, owner))
+    audit["pg_signatures"].append((rel, crate, *signatures))
+    audit["pg_aliases"].extend(re.findall(r"\b([A-Z]\w+) as ([A-Z]\w+)\b", prod))
+    audit["pg_readers"].extend(re.findall(r"\bfn (\w+)\b[^;{}]*?\)\s*->\s*Option<(?:\w+::)*([A-Z]\w+)", prod))
+    if not DROP_PREFIX.search(prod) and not DROP_SUFFIX.search(prod):
+        return
+    receivers = dict(re.findall(
+        r"\b(\w+)\s*:\s*(?:&(?:'\w+)?\s*)?(?:mut\s+)?(?:impl\s+)?(?:\w+::)*([A-Z]\w*)\b", prod))
+    receivers.update(re.findall(
+        r"let (?:mut )?(\w+) = (?:&\*\w+\.cast::<)?(?:\w+::)*([A-Z]\w*)(?:::|>| \{)", prod))
+    readers = dict(re.findall(r"let Some\((\w+)\) = (?:\w+::)*(\w+)\(", prod))
+
+    bindings = {}
+    for binding in re.finditer(r"\blet (\w+) = (?:unsafe\s*\{\s*)?(?:\w+::)*\w+\(", prod):
+        close = pairs.get(binding.end() - 1)
+        if close and re.match(r"\s*}?\s*;", prod[close+1:]):
+            bindings.setdefault(binding[1], []).append((binding.start(), close))
+
+    def call(end, status=False):
+        prefix = prod[:end].rstrip().removesuffix("else").rstrip()
+        if prefix.endswith("}"):
+            prefix = prefix[:-1].rstrip()
+        var = re.search(r"\b(\w+)$", prefix)
+        if var:
+            for start, close in reversed(bindings.get(var[1], [])):
+                if close < var.start() and not re.search(rf"\b(?:fn |let {var[1]}\b)", prod[close:var.start()]):
+                    prefix = prod[:close+1]
+                    break
+        if not prefix.endswith(")") or len(prefix)-1 not in pairs:
+            return
+        lp = pairs[len(prefix)-1]
+        m = CALL_NAME.search(prod, max(0, lp-180), lp)
+        if not m or status and m[3] not in CAUGHT:
+            return
+        owner = m[2] or ""
+        if m[1]:
+            receiver = re.search(r"(\w+)\s*$", prod[max(0, m.start()-100):m.start()])
+            if receiver:
+                var = receiver[1]
+                owner = "Self" if var == "self" else receivers.get(var, "")
+                if var in readers:
+                    owner = "@" + readers[var]
+        if owner == "Self":
+            owner = next((ty for a, b, ty in owners if a < lp < b), "")
+        if prod[m.start()-1:m.start()] == "$":
+            return
+        name = (m[1] or "") + m[3]
+        audit["pg_candidates"].append((rel, crate, line_of(m.start(3)), name, owner))
+
+    for m in DROP_SUFFIX.finditer(prod):
+        call(m.start(), m[1].startswith("is_"))
+    for m in DROP_PREFIX.finditer(prod):
+        pos = m.end()
+        while pos < len(prod) and prod[pos] not in ";,{}?&|":
+            if prod[pos] == "(" and pos in pairs:
+                pos = pairs[pos]
+            pos += 1
+        if prod.startswith("unsafe", m.end()) and pos in pairs and prod[pos] == "{":
+            pos = pairs[pos] + 1
+            pos += len(prod[pos:]) - len(prod[pos:].lstrip())
+        if m[0].startswith("matches") and not re.match(r",\s*Ok\s*\(", prod[pos:]):
             continue
-        tail = prod[end + 1:end + 80]
-        discarded = m.group(1) and not re.match(r"\s*(?:\}\s*)?\?", tail)
-        if discarded or DROPPED_RESULT_RE.match(tail):
-            audit["dropped_pg_error"].append({
-                "file": rel, "crate": crate, "line": line_of(m.start()),
-                "detail": "caught PostgreSQL error is dropped: return Result and use `?` up to the boundary that reports it",
-            })
+        if pos < len(prod) and prod[pos] != "?":
+            call(pos)
+
+
+def check_dropped_pg_errors(root, audit, gates):
+    """Match visible types and require agreement among declarations at the nearest scope."""
+    candidates = sorted(audit.pop("pg_candidates"))
+    wanted = {name for _, _, _, name, _ in candidates}
+    aliases = {alias: original for original, alias in audit.pop("pg_aliases")}
+    readers = dict(audit.pop("pg_readers"))
+    scopes = {}
+    for rel, crate, other, pg in audit.pop("pg_signatures"):
+        for scope in (rel, crate, None):
+            index = scopes.setdefault(scope, {})
+            for result, names in enumerate((other, pg)):
+                for name, owner in names:
+                    if name in wanted:
+                        index.setdefault(name, set()).add((owner, result))
+    path = root / PG_BASELINE
+    limits = read_rows(path) if path.is_file() else {}
+    counts = {}
+    for rel, crate, line, name, owner in candidates:
+        if owner.startswith("@"):
+            owner = readers.get(owner[1:], "")
+        for scope in (rel, crate, None):
+            matches = set()
+            for ty, pg in scopes[scope].get(name, ()):
+                if name in (".try_call", ".try_run") and not ty:
+                    visible = True
+                elif owner:
+                    visible = ty == owner or ty == aliases.get(owner)
+                elif name.startswith("."):
+                    visible = name == ".call" and not ty and scope is not None
+                else:
+                    visible = not ty
+                if visible:
+                    matches.add(pg)
+            if not matches and name != "host_result!":
+                continue
+            if matches == {1} or name == "host_result!":
+                item = {"file": rel, "crate": crate, "line": line, "detail": f"{name}: {PG_DROP_DETAIL}"}
+                audit["dropped_pg_error"].append(item)
+                counts[crate] = counts.get(crate, 0) + 1
+                if counts[crate] > limits.get(crate, (0,))[0]:
+                    gates["dropped_pg_error"].append(item)
+            break
 
 
 def scan_guards(prod, rel, crate, line_of, audit):

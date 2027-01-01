@@ -60,6 +60,7 @@ def print_audit(gates, audit, elapsed):
     labels = [
         ("transmute", "(a) transmute / transmute_copy"),
         ("raw_read_write_at", "(b) raw pointer read_at / write_at"),
+        ("dropped_pg_error", "(at) dropped PostgreSQL errors over crate baseline"),
         ("offset_helper", "(b2) raw offset helpers"),
         ("static_mut_ret", "(c) &'static mut returned by fn (FFI crates)"),
         ("rust_static_mut", "(d) Rust-owned static mut"),
@@ -157,7 +158,7 @@ def print_audit(gates, audit, elapsed):
     ]
     for key, label in ms_labels:
         items = audit[key]
-        ceiling = RATCHET_CEILINGS[key]
+        ceiling = RATCHET_CEILINGS.get(key, "per crate")
         print(f"  {label}: {len(items)}/{ceiling}")
         by_crate = Counter(x["crate"] for x in items).most_common()
         if by_crate:
@@ -637,6 +638,10 @@ def _run_selftest_cases(root):
         _, audit = scan_rust_safety(root)
         assert not audit["dropped_pg_error"], f"false positive in dropped_pg_error: {audit['dropped_pg_error']}"
         (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "fn pg_try(f: F) -> Result<(), SiftError> { todo!() }\n"
+            "fn call_host(f: F) -> Result<(), SiftError> { todo!() }\n"
+            "fn host_out(n: u32, f: F) -> Result<u32, SiftError> { todo!() }\n"
+            "fn call_eb(f: F) -> Result<bool, PgError> { todo!() }\n"
             "fn bad(r: &mut Req) -> bool {\n"
             "    let _ = pg_try(|eb| r.call(eb));\n"
             "    let _ = crate::guard::call_host(|eb| {\n        r.close(eb)\n    });\n"
@@ -649,6 +654,48 @@ def _run_selftest_cases(root):
         _, audit = scan_rust_safety(root)
         assert len(audit["dropped_pg_error"]) == 5, f"expected 5 dropped_pg_error, got {audit['dropped_pg_error']}"
         assert len(audit["old_guard"]) == 5, f"expected 5 old_guard, got {audit['old_guard']}"
+        lib = root / "rust/crates/sift-core/src/lib.rs"
+        helper = lib.with_name("helper.rs")
+        helper.write_text("fn metadata() -> Result<Option<u32>, sift_host::SiftError> { todo!() }")
+        lib.write_text("""fn other() -> Result<u32, ParseError> { todo!() }
+fn example() {
+    if let Ok(Some(x)) = metadata() {}
+    let Ok(x) = unsafe { metadata() } else { return };
+    metadata().ok();
+    metadata().unwrap_or(None);
+    metadata().unwrap_or_else(|_| None);
+    metadata().unwrap_or_default();
+    matches!(metadata(), Ok(Some(_)));
+    let _ = metadata();
+    let _ = metadata()?;
+    let _ = other();
+    if let Ok(x) = other() {}
+    match metadata() { Ok(v) => v, Err(e) => return Err(e) };
+    metadata()?.unwrap_or_default();
+    let _ = metadata().map_err(convert)?;
+    let _ = metadata().inspect_err(report)?;
+    // metadata().ok();
+    let saved = metadata();
+    if let Ok(value) = saved {}
+    let _ = File::open(path);
+    let _ = v.iter().next().unwrap_or(0);
+    let Ok(value) = unrelated() else { return };
+    fn unrelated() -> Result<Result<u8, SiftError>, Other> { todo!() }
+    fn open() -> Result<File, SiftError> { todo!() }
+}
+""")
+        gates, audit = scan_rust_safety(root)
+        assert [v["line"] for v in audit["dropped_pg_error"]] == [*range(3, 11), 19], audit["dropped_pg_error"]
+        baseline = root / "scripts/check/rust-dropped-pg-error.baseline"
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        baseline.write_text("sift-core\t9\n")
+        assert not scan_rust_safety(root)[0]["dropped_pg_error"]
+        baseline.write_text("sift-core\t8\n")
+        assert "?" in scan_rust_safety(root)[0]["dropped_pg_error"][0]["detail"]
+        helper.write_text("fn metadata() -> Result<Option<u32>, ParseError> { todo!() }")
+        assert not scan_rust_safety(root)[1]["dropped_pg_error"]
+        helper.unlink()
+        baseline.unlink()
         (root / "rust/crates/sift-core/src/lib.rs").write_text(
             "fn guard(f: impl FnOnce()) { f() }\n"
             "fn good(v: &[u8]) {\n"
@@ -777,7 +824,7 @@ def main():
             "transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot",
             "c_void_ratchet", "opt_slice_ratchet", "unsafe_ratchet", "forbid_unsafe_floor",
         )]
-        + [f"c_void_total={audit['c_void_total']}", f"unsafe={audit['unsafe_blocks_total']}/{audit['unsafe_fns_total']}", f"forbid={len(audit['forbid_unsafe_crates'])}", f"e2_checked={audit['c_hooks_checked']}"]
+        + [f"at_dropped={len(audit['dropped_pg_error'])}", f"c_void_total={audit['c_void_total']}", f"unsafe={audit['unsafe_blocks_total']}/{audit['unsafe_fns_total']}", f"forbid={len(audit['forbid_unsafe_crates'])}", f"e2_checked={audit['c_hooks_checked']}"]
         + [f"{lbl}={len(audit[k])}/{RATCHET_CEILINGS[k]}" for k, lbl in (
             ("from_raw_parts_unguarded", "e1_raw_parts"), ("c_hooks_direct_err", "e2_direct"),
             ("c_hooks_pg_throw", "e2_throw"), ("unguarded_exports_panic_ops", "e3_panic"),
@@ -798,7 +845,7 @@ def main():
             ("while_idx_loop", "al_while_idx"), ("req_macro", "am_req"), ("res_sift_status", "an_res_st"),
             ("c_raw_mul_alloc", "ao_c_mul"), ("c_banned_unsafe_api", "ap_c_api"),
             ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
-            ("cstring_as_ptr_dangling", "as_cstr_ptr"), ("dropped_pg_error", "at_dropped"),
+            ("cstring_as_ptr_dangling", "as_cstr_ptr"),
             ("old_guard", "au_old_guard"), ("guard_owned_local", "av_guard_local"),
             ("shared_cell", "aw_shared_cell"), ("frozen_handle", "ax_frozen_handle"), ("raw_record_bytes", "ay_raw_bytes"),
         )]
