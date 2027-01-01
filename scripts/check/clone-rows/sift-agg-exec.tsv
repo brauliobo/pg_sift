@@ -114,6 +114,7 @@
 12	fn	eval_i64_cmp_mask
 11	fn	extract_active_u16
 8	fn	f64_order_i64
+11	fn	for_each_active_row
 1	fn	hull
 8	fn	insert_slot
 3	fn	is_full_partition_agg

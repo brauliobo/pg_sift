@@ -77,8 +77,6 @@
 4	fn	clear
 5	fn	first
 6	fn	from_bytes
-7	fn	fromless_row
-3	fn	is_const_true_or_null
 10	fn	is_fromless_row
 3	fn	is_valid
 9	fn	lat_inner_subquery_ok
@@ -88,6 +86,10 @@
 4	fn	output_of
 4	fn	popcount_prefix
 6	fn	retain_rows
+13	fn	run_drop_level
+9	fn	run_from_contains_rti
+10	fn	run_grouped_setop
+4	fn	run_place_dimension_unnests
 6	fn	scale
 9	fn	simple_values_query_ok
 4	fn	tail_word_mask

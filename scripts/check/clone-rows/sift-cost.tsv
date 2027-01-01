@@ -72,7 +72,6 @@
 11	fn	record_special
 4	fn	run_all_sublink_rewrite
 8	fn	run_having_filter_push
-4	fn	run_mark_join_unnest
 10	fn	single_role
 3	fn	total_count_u64
 16	struct	CardEst

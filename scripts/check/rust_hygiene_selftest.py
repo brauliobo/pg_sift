@@ -84,6 +84,13 @@ def _run(mod):
              "fn check(p: *const u8) { unsafe { other(); p.is_null(); p.addr(); }; }")
         ok, err = run()
         assert ok, err
+        made = ('macro_rules! reads {\n    ($($name:ident => $eval:ident;)*) => {$(\n'
+                '        pub unsafe extern "C" fn $name(q: f64) -> f64 { $eval(q) }\n    )*};\n}\n'
+                'reads! {\n    sift_tdigest_quantile => eval_quantile;\n    sift_tdigest_disc => eval_disc;\n}\n')
+        found = mod.Source(b, made).macro_functions
+        assert found == {"sift_tdigest_quantile", "sift_tdigest_disc"}, found
+        found = mod.Source(b, made.replace('extern "C" ', "")).macro_functions
+        assert not found, found
         callback = "pub static sift_vtbl_demo: FnTable<1> = FnTable([demo as *const ::core::ffi::c_void]);\n"
         w(b, 'mod inner { pub(crate) unsafe extern "C" fn helper() {} }\n'
              'use inner::helper; fn call() { unsafe { helper() } }')
@@ -116,7 +123,11 @@ def _run(mod):
         assert not ok and "reconcile demo" in err and "remove unused callback demo" in err, err
         assert "requires an extern C function" in err, err
         w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[0])\n")
-        for entry in ('extern "C" fn demo() {}\n', "#[pg_entry]\npub fn demo() -> Result<(), E> { Ok(()) }\n"):
+        by_macro = 'macro_rules! made { ($($name:ident;)*) => {$( extern "C" fn $name() {} )*}; }\nmade! { demo; }\n'
+        w(b, by_macro.replace('extern "C" ', "") + callback)
+        ok, err = run()
+        assert not ok and "requires an extern C function" in err, err
+        for entry in ('extern "C" fn demo() {}\n', "#[pg_entry]\npub fn demo() -> Result<(), E> { Ok(()) }\n", by_macro):
             w(b, entry + callback)
             ok, err = run()
             assert ok, err

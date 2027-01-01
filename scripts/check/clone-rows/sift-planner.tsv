@@ -1,6 +1,5 @@
 14	block	pullable_sub
 16	block	rewrite_level
-1	const	AGG_REFUSE_WHERE
 1	const	BTEQUAL_STRAT
 1	const	BTEQUAL_STRAT
 1	const	BTGREATER_STRAT
@@ -30,7 +29,6 @@
 1	const	FN_INT8_INT2
 1	const	FN_INT8_INT4
 1	const	FN_INT8_NUMERIC
-1	const	FN_JSONB_ARRAY_LENGTH
 1	const	FN_SUM_INT2
 1	const	FN_SUM_INT4
 1	const	FN_SUM_INT8
@@ -157,7 +155,6 @@
 1	const	TOURN_MAX_KEYS
 5	fn	admit
 8	fn	arith_div
-11	fn	arm_eq_var
 20	fn	bagg_fill_count_filt
 5	fn	block_slice_mut
 11	fn	calendar_date_to_ts
@@ -177,8 +174,7 @@
 5	fn	push_i64
 4	fn	rank_lsd_radix_sort_64
 10	fn	run_distinct_key_of_row
-14	fn	run_plan_doc_column
-3	fn	run_union_partials
+4	fn	run_union_partials
 10	fn	sort_dedup
 5	struct	CSiftAsofHit
 5	struct	SiftDuPair

@@ -44,10 +44,11 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint_file_cache import apply_nice, map_files  # noqa: E402
+from rust_hygiene_macros import macro_c_functions  # noqa: E402
 from rust_ratchet import over  # noqa: E402
 
 _HERE = Path(__file__).resolve().parent
-TOOL_FILES = (_HERE / "rust-hygiene.py", _HERE / "rust_ratchet.py")
+TOOL_FILES = tuple(_HERE / name for name in ("rust-hygiene.py", "rust_hygiene_macros.py", "rust_ratchet.py"))
 C_SYM_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 C_SYM_WORD_RE = re.compile(r"\b[A-Za-z_]\w*\b")
 
@@ -219,6 +220,7 @@ class Source:
         self.inline_40_count = 0
         self.norm = "".join(norm)
         self._scan_abi_and_ffi(tok_attrs, is_abi, is_ffi)
+        self.macro_functions = set(macro_c_functions(text))
         self._funcs = []
         for name, start, end, fn_tok in self._functions_with_tok():
             self._funcs.append((name, start, end))
@@ -283,7 +285,7 @@ class Source:
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
             self.c_functions, self.pg_entries, self.loader_calls,
-            self.private_c_functions, self.unverified_exports,
+            self.private_c_functions, self.unverified_exports, self.macro_functions,
             self.value_uses, self.aliases, self.retired_dispatchers,
             self.thread_local_count, self.pg_panic_count, self.inline_40_count,
             self._funcs, self._nested_funcs,
@@ -303,7 +305,7 @@ class Source:
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
             self.c_functions, self.pg_entries, self.loader_calls,
-            self.private_c_functions, self.unverified_exports,
+            self.private_c_functions, self.unverified_exports, self.macro_functions,
             self.value_uses, self.aliases, self.retired_dispatchers,
             self.thread_local_count, self.pg_panic_count, self.inline_40_count,
             self._funcs, self._nested_funcs,
@@ -872,7 +874,7 @@ def check_hygiene(tree, paths, sources, update):
     callbacks = {key: fn for src in sources for key, fn in src.callbacks.items()}
     def crate_family(name):
         return name.removesuffix("-maint").removesuffix("-cold")
-    c_functions = {(crate_family(src.path.split("/")[2]), fn) for src in sources for fn in {*src.c_functions, *src.pg_entries}}
+    c_functions = {(crate_family(src.path.split("/")[2]), fn) for src in sources for fn in {*src.c_functions, *src.pg_entries, *src.macro_functions}}
     for src in sources:
         for (table, slot), function in src.callbacks.items():
             if (crate_family(src.path.split("/")[2]), function) not in c_functions:

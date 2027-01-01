@@ -163,7 +163,6 @@ sift_ap_planner_settings
 sift_ap_scan_settings
 sift_ap_store_settings
 sift_apc_bsort_tuple_free
-sift_apc_rank_slot_drop
 sift_ast_has_sortref
 sift_blk_share_now
 sift_bm25_maint_init
@@ -501,7 +500,6 @@ sift_f2v_tail_tier
 sift_f2v_vm_bounds
 sift_f2v_vm_read_page
 sift_fast_budget_join
-sift_fast_clear
 sift_fast_grant
 sift_ffi_frame_run
 sift_flip7_types_classify_extra

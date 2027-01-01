@@ -108,12 +108,9 @@
 5	struct	DimAggCheck
 9	struct	SiftRsPartLeafPrice
 8	struct	SpecialJoinDesc
-1	text	a condition of the table of keys is volatile, reads a sub-se
 1	text	a name is expected here
 1	text	a name is expected here
 1	text	a quoted name is not closed or is empty
-1	text	a scan reads one scope relation: another join to a scope rel
-1	text	a sub-select reads the scope relation and is no select of it
 1	text	a window of the facts is read from the ring of their time le
 1	text	expected a number from 1 to 1000000 in max_multiplicity(..),
 1	text	has a nondeterministic collation, whose equal values may dif
@@ -124,10 +121,3 @@
 1	text	scope qual in the ON clause of a join that keeps the scanned
 1	text	scope qual under an outer join that can null it
 1	text	the scope key is not bound by an equality or an IN list of c
-1	text	the scope relation is a table inside a join in the sub-selec
-1	text	the table of keys is a materialized view or a foreign table
-1	text	the table of keys is a sub-select, a function or a CTE
-1	text	the table of keys is joined to another table
-1	text	the table of keys is read through a view
-1	text	the table of keys is sampled, or an inheritance parent whose
-1	text	the table of keys may hold a key more than once, and the joi
