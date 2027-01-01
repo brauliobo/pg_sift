@@ -10,8 +10,8 @@ use crate::plan::consts::{
 use core::ffi::c_int;
 use sift_abi::agg::SVEC_DICT32;
 use sift_agg_vexpr::ext::{
-    SubstrPlan, cmp_bytes_with_op, concat_strict_valid, copy_valid_masked, drop_dead_valid, like_ascii_ic,
-    mask_before_fail, plan_substr, substr_ascii_slice, tail_mask_u16, valid_word, words_for_rows,
+    SubstrPlan, cmp_bytes_with_op, concat_strict_valid, copy_valid_masked, drop_dead_valid, fail_live_word,
+    like_ascii_ic, mask_before_fail, plan_substr, substr_ascii_slice, tail_mask_u16, valid_word, words_for_rows,
 };
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::make_strview;
@@ -140,19 +140,30 @@ pub unsafe fn sift_rs_vx_before_fail(out: *mut u64, m: *const u64, fail: &CVexpr
     mask_before_fail(dst, src, fail.row);
     out.cast_const()
 }
-pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: &CVexprFail, n: u16) {
+pub unsafe fn sift_rs_vx_drop_dead(
+    d: *mut CSiftVec,
+    buf: *mut u64,
+    f: &CVexprFail,
+    n: u16,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (fail, dst) = (f, &mut *d);
         if fail.row == i32::MAX {
-            return;
+            return Ok(());
         }
+        let next = CSiftVec::from_parts(CSiftVecParts { valid: buf, all_valid: false, ..dst.parts() })?;
         let nw = words_for_rows(n);
-        let (sv, out) = (vec_valid_opt(dst, nw), opt_slice_mut(buf, nw));
-        drop_dead_valid(sv, out, fail.row, n);
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { valid: buf, all_valid: false, ..dst.parts() }) {
-            *dst = v;
+        if !dst.all_valid && dst.valid_mut_ptr() == buf {
+            let tail = tail_mask_u16(n);
+            for (w, word) in opt_slice_mut(buf, nw).iter_mut().enumerate() {
+                *word &= valid_word(None, w, nw, tail) & fail_live_word(fail.row, w);
+            }
+        } else {
+            drop_dead_valid(vec_valid_opt(dst, nw), opt_slice_mut(buf, nw), fail.row, n);
         }
+        *dst = next;
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_vx_cmp_str_byte(
     av_v: &CSiftVec,

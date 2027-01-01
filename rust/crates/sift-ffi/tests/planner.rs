@@ -1,7 +1,14 @@
 #![cfg(feature = "host-pg")]
 
+use core::ptr;
 use sift_cost::{card_real_pred_bound, key_top_excess, lookup_keys_guess};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
+use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
+use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts, SVEC_I64};
+use sift_pg_agg_plan::plan::expr::{compile, numeric, vector};
+use sift_pg_base::zero::FromZeros;
+mod common;
 use sift_plan_ir::PgColStatIr;
 
 use sift_pg_agg_plan::plan::abi::ir::SiftRsPgCostParams;
@@ -104,18 +111,13 @@ fn cost_and_cardinality_ffi_parity() {
     assert!(g > 1.0);
     let atts = [1i16, 1i16, 2i16];
     let per_dim = [2.0, 5.0, 3.0];
-    // SAFETY: both arrays have 3 elements.
-    let comb = unsafe {
-        sift_rs_f6_lookups_guess(opt_slice(atts.as_ptr(), 3), opt_slice(per_dim.as_ptr(), 3), 3, 1000.0, 10.0)
-    };
+    let comb = sift_rs_f6_lookups_guess(&atts, &per_dim, 3, 1000.0, 10.0);
     assert!((comb - 15.0).abs() < 1e-9);
 
     assert!(sift_rs_f6_clause_share(0.1, 1.0, 8192.0) < 0.11);
     let mins = [1u64 << 16, 10u64 << 16];
     let maxs = [5u64 << 16, 20u64 << 16];
-    // SAFETY: both slices have 2 elements.
-    let ts =
-        unsafe { sift_rs_f6_tid_share(opt_slice(mins.as_ptr(), 2), opt_slice(maxs.as_ptr(), 2), 2, 2 << 16, 4 << 16) };
+    let ts = sift_rs_f6_tid_share(&mins, &maxs, 2, 2 << 16, 4 << 16);
     assert!((ts - 0.5).abs() < 1e-9);
     assert!(sift_rs_f6_block_share(100.0, 0, 10 << 16, false, 8192.0) > 0.0);
     assert!((sift_rs_f6_in_test_ops(16.0, true, 0, 1000, 0.1, 10.0) - 1.0).abs() < 1e-9);
@@ -130,16 +132,7 @@ fn cost_and_cardinality_ffi_parity() {
     assert!((sift_rs_f6_card_modulo_groups(100.0, 1000.0, true, 0, 4) - 4.0).abs() < 1e-9);
     let d_est = [100.0, 200.0];
     let pg_est = [110.0, 190.0];
-    // SAFETY: both arrays have 2 elements.
-    assert!(unsafe {
-        sift_rs_f6_card_mstats_pg_fresh(
-            10_000.0,
-            10_000,
-            opt_slice(d_est.as_ptr(), 2),
-            opt_slice(pg_est.as_ptr(), 2),
-            2,
-        )
-    });
+    assert!(sift_rs_f6_card_mstats_pg_fresh(10_000.0, 10_000, &d_est, &pg_est, 2));
 }
 
 #[test]
@@ -171,4 +164,75 @@ fn cte_gsets_scope_star_unnest_ffi_parity() {
     // SAFETY: static C string returned by Rust.
     let sr = sift_rs_f6_scope_shape_reason(6);
     assert_eq!(sr.to_str().unwrap_or(""), "the table of keys is joined to another table");
+}
+
+fn misaligned_output(storage: &mut [u64; 5]) -> CSiftVxOut {
+    CSiftVxOut {
+        vec: CSiftVec::empty_typed(SVEC_I64),
+        data: storage.as_mut_ptr().cast::<u8>().wrapping_add(1),
+        valid: [0; sift_vec::VEC_WORDS],
+        nan: [0; sift_vec::VEC_WORDS],
+    }
+}
+
+#[test]
+fn numeric_rejects_invalid_output() {
+    let mut storage = [0u64; 5];
+    let mut out = misaligned_output(&mut storage);
+    let mut sel = CSiftBatchSel::new_zeroed();
+    sel.n_raw = 1;
+    let dr = CSiftAggDerive::new_zeroed();
+    // SAFETY: no active rows or operands, so no lane of the output buffer is accessed.
+    let result = unsafe { numeric::sift_rs_vn_derive(&dr, ptr::null(), ptr::null(), 0, &sel, &mut out) };
+    assert!(result.is_err());
+    assert_eq!(out.vec.ty(), SVEC_I64);
+}
+
+#[test]
+fn eval_rejects_invalid_output() {
+    let mut storage = [0u64; 5];
+    let mut out = misaligned_output(&mut storage);
+    let mut sel = CSiftBatchSel::new_zeroed();
+    sel.n_raw = 1;
+    // SAFETY: the zeroed C expression has no native result, pointers or active arguments.
+    let expr: CSiftAggPgExpr = unsafe { common::zeroed() };
+    assert!(compile::pgexpr_derive_end(&expr, &sel, true, &mut out).is_err());
+    assert_eq!(out.vec.ty(), SVEC_I64);
+}
+
+#[test]
+fn vector_rejects_invalid_bitmap() {
+    let mut lane = 42i64;
+    let mut words = [0u64; 2];
+    let buf = words.as_mut_ptr().cast::<u8>().wrapping_add(1).cast();
+    let fail = CVexprFail { row: 0, kind: 0, at: 0, host: ptr::null_mut() };
+    // SAFETY: the one-row vector borrows lane. Zero rows request no bitmap reads or writes.
+    unsafe {
+        let mut v = CSiftVec::from_parts(CSiftVecParts {
+            data: ptr::from_mut(&mut lane).cast(),
+            len: 1,
+            r#type: SVEC_I64,
+            all_valid: true,
+            dense: true,
+            ..CSiftVecParts::default()
+        })
+        .expect("valid source");
+        assert!(vector::sift_rs_vx_drop_dead(&mut v, buf, &fail, 0).is_err());
+        assert!(v.all_valid);
+        let valid = words.as_mut_ptr();
+        vector::sift_rs_vx_drop_dead(&mut v, valid, &CVexprFail { row: 1, ..fail }, 1).expect("live row");
+        assert_eq!(words[0], 1);
+        vector::sift_rs_vx_drop_dead(&mut v, valid, &fail, 1).expect("in-place mask");
+        assert_eq!(words[0], 0);
+        assert_eq!(lane, 42);
+    }
+}
+
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
+// A non-native expression never consults the PostgreSQL type catalog.
+#[unsafe(no_mangle)]
+extern "C" fn sift_ast_base_type(_id: u32, _out: *mut u64, _err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+    std::process::abort()
 }

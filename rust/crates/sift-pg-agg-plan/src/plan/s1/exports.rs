@@ -8,7 +8,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
 use sift_pg_agg_abi::crt_expr_eval::MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 pub fn clause_make(
     cx: *mut sift_abi::PgNode,
@@ -264,14 +263,14 @@ pub unsafe fn sift_vn_derive(
 ) {
     unsafe {
         s1_pg_call((), || {
-            host_result!(crate::plan::expr::numeric::sift_rs_vn_derive(
+            crate::plan::expr::numeric::sift_rs_vn_derive(
                 d.cast(),
                 cond.cast(),
                 prefix.cast(),
                 nprefix,
                 bs.cast(),
-                o.cast()
-            ))
+                o.cast(),
+            )
         });
     }
 }

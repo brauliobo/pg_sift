@@ -509,8 +509,7 @@ pub fn pgexpr_derive_end(
     all_valid: bool,
     out: &mut CSiftVxOut,
 ) -> Result<(), SiftError> {
-    publish_result(x, derived_vector_type(x)?, bs, all_valid, out);
-    Ok(())
+    publish_result(x, derived_vector_type(x)?, bs, all_valid, out)
 }
 pub fn pgexpr_derive_begin(x: &mut CSiftAggPgExpr, out: &mut CSiftVxOut) -> Result<(), SiftError> {
     let _ = crate::plan::host::pg::ast_check_stack()?;

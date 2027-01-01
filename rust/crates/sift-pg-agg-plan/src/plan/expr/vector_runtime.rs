@@ -120,8 +120,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                     }
                 }
             }
-            sift_rs_vx_drop_dead(d, buf, &*f, n);
-            SiftStatus::Ok
+            crate::guard::result_to_status(eb, sift_rs_vx_drop_dead(d, buf, &*f, n))
         });
     }
 }
@@ -315,31 +314,6 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
         });
     }
 }
-#[inline]
-unsafe fn ext_own_reg(
-    regs: *mut CSiftVec,
-    own: *mut bool,
-    valid: *mut [u64; VEC_WORDS],
-    bufs: *mut u8,
-    rb: usize,
-    reg: usize,
-    n: u16,
-) -> *mut CSiftVec {
-    unsafe {
-        let d = regs.add(reg);
-        *d = CSiftVec::from_parts(CSiftVecParts {
-            data: bufs.add(reg * rb).cast(),
-            valid: (*valid.add(reg)).as_mut_ptr(),
-            len: n,
-            r#type: SVEC_STRVIEW,
-            dense: true,
-            ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
-        *own.add(reg) = true;
-        d
-    }
-}
 unsafe fn like_pg_fb_row(
     bcx: *mut HostMemCtx,
     pat: &CSiftVexprPat,
@@ -505,11 +479,26 @@ pub unsafe extern "C" fn vx_ext_op_run(
             let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, &*f, nw as c_int);
             let op_r = &*op;
             let a = *regs.add(op_r.a as usize);
-            let st = if op_r.op == VEXPR_STR_MATCH {
-                run_str_match(bcx, &a, op_r, active, n, m_v, m_k, f, eb)
-            } else if op_r.op == VEXPR_STR_CONCAT {
-                let b = *regs.add(op_r.b as usize);
-                let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
+            if op_r.op == VEXPR_STR_MATCH {
+                return run_str_match(bcx, &a, op_r, active, n, m_v, m_k, f, eb);
+            }
+            let rhs = (op_r.op == VEXPR_STR_CONCAT).then(|| *regs.add(op_r.b as usize));
+            let dst = op_r.dst as usize;
+            let d = regs.add(dst);
+            let bitmap = (*valid.add(dst)).as_mut_ptr();
+            *d = match CSiftVec::from_parts(CSiftVecParts {
+                data: bufs.add(dst * rb),
+                valid: bitmap,
+                len: n,
+                dense: true,
+                r#type: SVEC_STRVIEW,
+                ..CSiftVecParts::default()
+            }) {
+                Ok(v) => v,
+                Err(e) => return write_error(eb, &e),
+            };
+            *own.add(dst) = true;
+            let st = if let Some(b) = rhs {
                 let strict = (op_r.flags & VEXPR_FLAG_STRICT) != 0;
                 let rows = opt_slice(active, nw);
                 match strings::concat(bcx, &mut *d, [&a, &b], strict, rows, n, &mut (*f).at) {
@@ -517,7 +506,6 @@ pub unsafe extern "C" fn vx_ext_op_run(
                     Err(e) => write_error(eb, &e),
                 }
             } else if op_r.op == VEXPR_JSONB_TEXT {
-                let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 let b = *regs.add(op_r.b as usize);
                 let docs_ptr =
                     if a.data_mut_ptr() == (*d).data_mut_ptr() && size_of::<CSiftStrView>() > size_of::<usize>() {
@@ -584,7 +572,6 @@ pub unsafe extern "C" fn vx_ext_op_run(
                 }
                 ret
             } else {
-                let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 if op_r.op == VEXPR_STR_UNARY {
                     let mut cc = op_r.collid == 0;
                     let mut aok = cc;
@@ -632,10 +619,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
             if st != SiftStatus::Ok {
                 return st;
             }
-            if op_r.op != VEXPR_STR_MATCH {
-                sift_rs_vx_drop_dead(regs.add(op_r.dst as usize), (*valid.add(op_r.dst as usize)).as_mut_ptr(), &*f, n);
-            }
-            SiftStatus::Ok
+            crate::guard::result_to_status(eb, sift_rs_vx_drop_dead(d, bitmap, &*f, n))
         });
     }
 }

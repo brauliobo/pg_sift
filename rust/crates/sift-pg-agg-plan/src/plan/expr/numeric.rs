@@ -1,17 +1,16 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::common::set_err;
 use crate::plan::consts::SVD_NUM_EXPR;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::SVEC_NUM256;
 use sift_abi::agg::{SVEC_NUM64, SVEC_NUM128};
 use sift_abi::ffi::CSiftI128;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::num_affine::{
     AFFINE_MAX_FACTORS, AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix,
     combine_derive_validity, decode_i256_mag, eval_affine_64, eval_affine_128, eval_affine_256, i128_to_mag,
     limbs_to_i128, parse_scaled_numeric, pow10_i64_exact,
 };
+use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -76,8 +75,7 @@ pub unsafe fn sift_rs_vn_derive(
     nprefix: c_int,
     bs: *const CSiftBatchSel,
     o: *mut CSiftVxOut,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let (dr, bsel, out) = (&*d, &*bs, &mut *o);
         let n = (bsel.n_raw as usize).min(VEC_LEN);
@@ -89,13 +87,12 @@ pub unsafe fn sift_rs_vn_derive(
                 data: out.data,
                 valid: out.valid.as_mut_ptr(),
                 len: n as u16,
+                dense: true,
                 r#type: SVEC_NUM64,
                 scale,
-                dense: true,
-                ..Default::default()
-            })
-            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_NUM64));
-            return SiftStatus::Ok;
+                ..CSiftVecParts::default()
+            })?;
+            return Ok(());
         }
         let nf = (dr.ncond - nprefix).clamp(0, AFFINE_MAX_FACTORS as i32) as usize;
         let cond_ptrs = opt_slice(cond, dr.ncond.max(0) as usize);
@@ -129,19 +126,14 @@ pub unsafe fn sift_rs_vn_derive(
         out.vec = CSiftVec::from_parts(CSiftVecParts {
             data: out.data,
             valid: if all_valid { ptr::null_mut() } else { out.valid.as_mut_ptr() },
-            sel: ptr::null_mut(),
             len: n as u16,
             all_valid,
             dense: true,
             r#type: SVEC_NUM64,
             scale,
-            dict: ptr::null(),
             nan: if has_nan { out.nan.as_ptr() } else { ptr::null() },
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_NUM64));
+            ..CSiftVecParts::default()
+        })?;
         #[inline]
         unsafe fn pre_slice<'a, T>(pre: Option<&CSiftVec>, n: usize, keep: impl FnOnce(u32) -> bool) -> &'a [T] {
             pre.filter(|p| keep(p.ty())).map_or(&[], |p| {
@@ -161,12 +153,10 @@ pub unsafe fn sift_rs_vn_derive(
             });
             let out64 = out_slice::<i64>(out, n);
             if eval_affine_64(&facs[..nf], pre64, n, out64) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { r#type: SVEC_NUM128, ..out.vec.parts() }) {
-            out.vec = v;
-        }
+        out.vec = CSiftVec::from_parts(CSiftVecParts { r#type: SVEC_NUM128, ..out.vec.parts() })?;
         if pre_ref.is_none_or(|p| p.ty() != SVEC_NUM256) {
             let pre64 = pre_slice::<i64>(pre_ref, n, |t| t != SVEC_NUM128);
             let pre128 = pre_slice::<CSiftI128>(pre_ref, n, |t| t == SVEC_NUM128);
@@ -182,7 +172,7 @@ pub unsafe fn sift_rs_vn_derive(
                 |r, lo, hi| out128[r] = CSiftI128 { lo, hi },
             );
             if ok {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let pre64 = pre_slice::<i64>(pre_ref, n, |t| t != SVEC_NUM128 && t != SVEC_NUM256);
@@ -206,16 +196,10 @@ pub unsafe fn sift_rs_vn_derive(
             |r, l| out256[r] = CSiftI256 { l },
         );
         if !ok256 {
-            return set_err(
-                err,
-                SiftStatus::ErrRange,
-                "a numeric expression is out of the range the aggregate scan computes",
-                Some("Run the statement with sift.enable_agg = off."),
-            );
+            return Err(SiftError::range("a numeric expression is out of the range the aggregate scan computes")
+                .with_hint("Run the statement with sift.enable_agg = off."));
         }
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { r#type: SVEC_NUM256, ..out.vec.parts() }) {
-            out.vec = v;
-        }
-        SiftStatus::Ok
+        out.vec = CSiftVec::from_parts(CSiftVecParts { r#type: SVEC_NUM256, ..out.vec.parts() })?;
+        Ok(())
     }
 }

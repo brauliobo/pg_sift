@@ -292,7 +292,7 @@ impl ExprEvalHost for Evaluation<'_> {
     }
     fn derive_end(&mut self, all_valid: bool) -> Result<(), SiftError> {
         if let (Some(sel), Some(out)) = (self.sel, self.out.as_deref_mut()) {
-            publish_result(self.x, self.res_vec_type, sel, all_valid, out);
+            publish_result(self.x, self.res_vec_type, sel, all_valid, out)?;
         }
         Ok(())
     }
@@ -448,7 +448,7 @@ pub(super) fn publish_result(
     sel: &CSiftBatchSel,
     all_valid: bool,
     out: &mut CSiftVxOut,
-) {
+) -> Result<(), SiftError> {
     let native = x.res_native;
     let r#type = if native { res_vec_type } else { SVEC_DATUM };
     // SAFETY: `out.data` and `out.valid` are initialized for `sel.n_raw` lanes by the caller.
@@ -467,9 +467,9 @@ pub(super) fn publish_result(
             typid: if native { 0 } else { x.restype },
             typlen: x.res_typlen,
             typbyval: x.res_typbyval,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(r#type))
+        })?
     };
+    Ok(())
 }
 /// Leaves the value of row `r` in `x`.
 /// # Safety
