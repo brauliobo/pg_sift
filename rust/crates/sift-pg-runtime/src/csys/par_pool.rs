@@ -271,50 +271,48 @@ fn worker_main(slot_idx: usize) {
     }
 }
 fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
-    unsafe {
-        let target = (helpers.max(0) as usize).min(SIFT_PAR_MAX_THREADS - 1);
-        let mut n = guard.workers[..target].iter().take_while(|w| w.spawned && !w.retiring).count();
-        if n == target || guard.workers[n].retiring {
-            return n as i32;
-        }
-        #[cfg(feature = "testing")]
-        let before = guard.live;
-        let mut saved_mask = [0u8; 256];
-        let masked = sift_par_host_sigmask_push(saved_mask.as_mut_ptr(), saved_mask.len());
-        if masked {
-            for idx in n..target {
-                if guard.workers[idx].retiring {
-                    break;
-                }
-                if guard.workers[idx].spawned {
-                    n = idx + 1;
-                    continue;
-                }
-                if !live_thread_reserve() {
-                    break;
-                }
-                guard.workers[idx].counted_live = true;
-                let res = std::thread::Builder::new().stack_size(POOL_STACK_BYTES).spawn(move || worker_main(idx));
-                if res.is_err() {
-                    guard.workers[idx].counted_live = false;
-                    live_thread_release();
-                    break;
-                }
-                guard.workers[idx].spawned = true;
-                guard.live += 1;
-                n = idx + 1;
-            }
-            sift_par_host_sigmask_pop(saved_mask.as_ptr());
-        }
-        #[cfg(feature = "testing")]
-        if guard.live > before {
-            sift_pg_f2_scope::scope::store::pg_leaf::debug1_str(&format!(
-                "sift test: spawned {} pthread helpers",
-                guard.live - before
-            ));
-        }
-        n as i32
+    let target = (helpers.max(0) as usize).min(SIFT_PAR_MAX_THREADS - 1);
+    let mut n = guard.workers[..target].iter().take_while(|w| w.spawned && !w.retiring).count();
+    if n == target || guard.workers[n].retiring {
+        return n as i32;
     }
+    #[cfg(feature = "testing")]
+    let before = guard.live;
+    let mut saved_mask = [0u8; 256];
+    let masked = sift_par_host_sigmask_push(&mut saved_mask);
+    if masked {
+        for idx in n..target {
+            if guard.workers[idx].retiring {
+                break;
+            }
+            if guard.workers[idx].spawned {
+                n = idx + 1;
+                continue;
+            }
+            if !live_thread_reserve() {
+                break;
+            }
+            guard.workers[idx].counted_live = true;
+            let res = std::thread::Builder::new().stack_size(POOL_STACK_BYTES).spawn(move || worker_main(idx));
+            if res.is_err() {
+                guard.workers[idx].counted_live = false;
+                live_thread_release();
+                break;
+            }
+            guard.workers[idx].spawned = true;
+            guard.live += 1;
+            n = idx + 1;
+        }
+        sift_par_host_sigmask_pop(&saved_mask);
+    }
+    #[cfg(feature = "testing")]
+    if guard.live > before {
+        sift_pg_f2_scope::scope::store::pg_leaf::debug1_str(&format!(
+            "sift test: spawned {} pthread helpers",
+            guard.live - before
+        ));
+    }
+    n as i32
 }
 /// Waits until the helpers have ended the job. A cancel makes them stop early when `cancellable` is set.
 fn finish(cancellable: bool) {

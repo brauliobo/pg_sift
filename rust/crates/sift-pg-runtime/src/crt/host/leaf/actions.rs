@@ -3,14 +3,47 @@ use crate::bm25::analyze::RsAnalyzer;
 use crate::bm25::entry::misc_api::index_analyzer_config;
 use crate::crt::host::leaf::op;
 use crate::crt::host::pg;
+use crate::crt::host::pg_err;
 use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, NO_LOCK, relation_close};
-use crate::crt::host::{ERRCODE_TRIGGER_VIOLATED, pg_err};
 use crate::crt::host::{shm, sql_inspect};
-use crate::root::filter;
-use core::ffi::{CStr, c_void};
-use core::ptr;
+use core::ffi::CStr;
 use sift_host::SiftError;
 use sift_pg_base::pg::SqlCall;
+use sift_pg_base::pg::rel::OpenRel;
+use sift_pg_base::pg::types::LockMode;
+/// Which of PostgreSQL's two tries opens a relation.
+#[derive(Clone, Copy)]
+pub(crate) enum TryOpen {
+    Relation,
+    Index,
+}
+/// Opens a relation. With `busy` it does not wait for the lock, and says there that another session holds it.
+pub(crate) fn inspect_try_open(
+    open: TryOpen,
+    relid: u32,
+    lock: LockMode,
+    mut busy: Option<&mut bool>,
+) -> Result<Option<OpenRel>, SiftError> {
+    let (oid, mode) = (u64::from(relid), i64::from(lock.as_raw()));
+    // SAFETY: the calls take any object id, and the relation they give is owned with `lock`.
+    unsafe {
+        if let Some(busy) = busy.as_deref_mut() {
+            *busy = pg::sift_crt_pg_try_lock_oid(oid, mode)? == 0;
+            if *busy {
+                return Ok(None);
+            }
+        }
+        let held = if busy.is_none() { mode } else { i64::from(NO_LOCK) };
+        let rel = match open {
+            TryOpen::Relation => pg::sift_crt_pg_try_relation(oid, held)?,
+            TryOpen::Index => pg::sift_crt_pg_try_index(oid, held)?,
+        };
+        if busy.is_some() && rel.is_null() {
+            pg::sift_crt_pg_unlock_oid(oid, mode)?;
+        }
+        Ok(OpenRel::from_raw(rel, lock))
+    }
+}
 pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
         let heap = crate::crt::host::sql_inspect::heap_of_rel(a_u0 as u32);
@@ -21,80 +54,17 @@ pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftEr
         Ok(())
     }
 }
-pub(crate) unsafe fn inspect_open_target(a_u0: u64, a_u1: u64, a_i0: i64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    unsafe {
-        let (relid, any_of, lock) = (a_u0 as u32, a_u1 as u32, a_i0 as i32);
-        let verified = pg::sift_crt_pg_must_exist(u64::from(relid))?;
-        inspect_acl_mask(u64::from(verified), u64::from(any_of))?;
-        let rel = pg::sift_crt_pg_open_relation(u64::from(verified), i64::from(lock))?;
-        if let Err(e) = inspect_acl_mask(u64::from(verified), u64::from(any_of)) {
-            relation_close(rel.cast(), lock);
-            return Err(e);
-        }
-        Ok(rel)
-    }
-}
-pub(crate) unsafe fn inspect_try_open(
-    open: unsafe fn(u64, i64) -> Result<*mut sift_abi::HostRel, SiftError>,
-    a_p0: *mut c_void,
-    a_u0: u64,
-    a_i0: i64,
-) -> Result<*mut sift_abi::HostRel, SiftError> {
-    unsafe {
-        let (relid, lock, busy) = (a_u0 as u32, a_i0 as i32, a_p0.cast::<bool>());
-        if !busy.is_null() {
-            *busy = false;
-            let got = pg::sift_crt_pg_try_lock_oid(u64::from(relid), i64::from(lock))?;
-            if got == 0 {
-                *busy = true;
-                return Ok(ptr::null_mut());
-            }
-        }
-        let mode = if busy.is_null() { lock } else { NO_LOCK };
-        let rel = open(u64::from(relid), i64::from(mode))?;
-        if !busy.is_null() && rel.is_null() {
-            pg::sift_crt_pg_unlock_oid(a_u0, a_i0)?;
-        }
-        Ok(rel)
-    }
-}
-pub(crate) unsafe fn inspect_expect_lookup(a_u0: u64) -> Result<(*mut u8, *mut u8, u64, u64, u64), SiftError> {
-    unsafe {
-        let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
-        let (mut u0, mut u1) = (a_u0, 0u64);
-        let ret = pg::sift_crt_pg_inspect_target(u0, &mut p0, &mut p1, &mut u0, &mut u1)?;
-        Ok((p0.cast(), p1.cast(), ret, u0, u1))
-    }
-}
-pub(crate) unsafe fn inspect_cat_trig_chk(a_p0: *mut u8, a_p1: *mut u8, a_p2: *mut u8) -> Result<(), SiftError> {
-    unsafe {
-        let fn_name = crate::crt::cstr_or_empty(a_p1.cast());
-        let catalog = crate::crt::cstr_or_empty(a_p2.cast());
-        let code = pg::sift_crt_pg_check_trigger(a_p0.cast(), a_p2.cast())?;
-        match code {
-            1 => Err(pg_err(
-                ERRCODE_TRIGGER_VIOLATED,
-                &std::format!("{fn_name} is a BEFORE ROW trigger function"),
-                None,
-                None,
-            )),
-            2 => Err(pg_err(ERRCODE_TRIGGER_VIOLATED, &std::format!("{fn_name}: only valid on {catalog}"), None, None)),
-            _ => Ok(()),
-        }
-    }
-}
 pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
     // SAFETY: the server checks the number, and the index stays open until its options are read.
     unsafe {
         let verified = pg::sift_crt_pg_must_exist(u64::from(index))?;
-        let idx = op::open_index_lock(verified, ACCESS_SHARE_LOCK)?;
+        let idx = op::open_index_lock(verified, LockMode::ACCESS_SHARE)?;
         let mut info_buf = [0u8; 80];
-        pg::sift_crt_pg_relation_info(idx.cast_const().cast(), info_buf.as_mut_ptr().cast());
+        pg::sift_crt_pg_relation_info(idx.as_ptr().cast(), info_buf.as_mut_ptr().cast());
         let relam = u32::from_ne_bytes([info_buf[12], info_buf[13], info_buf[14], info_buf[15]]);
         let sift_am = (*crate::crt::host::pg_syms::sift_catalog()).am;
         if relam != sift_am {
             let rname = CStr::from_ptr(info_buf.as_ptr().add(16).cast()).to_string_lossy().into_owned();
-            crate::crt::host::pg_syms::index_close(idx.cast(), ACCESS_SHARE_LOCK);
             return Err(pg_err(
                 crate::crt::host::ERRCODE_WRONG_OBJECT_TYPE,
                 &format!("\"{rname}\" is not a sift index"),
@@ -102,9 +72,7 @@ pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, S
                 None,
             ));
         }
-        let res = index_analyzer_config(idx.cast());
-        crate::crt::host::pg_syms::index_close(idx.cast(), ACCESS_SHARE_LOCK);
-        res
+        index_analyzer_config(idx.as_ptr().cast())
     }
 }
 pub(crate) fn tokenize_exec(call: &SqlCall<'_>) -> Result<(), SiftError> {
@@ -150,34 +118,6 @@ fn tokenize_index(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
         }
     }
     index_analyzer_options(index)
-}
-pub(crate) unsafe fn filter_build(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {
-    unsafe {
-        let (f, tbm, maxbytes) = (a_p0, a_p1, a_u0);
-        let it = pg::sift_crt_pg_tbm_begin(tbm.cast())?;
-        let (mut blk, mut lossy, mut offs, mut noffs) = (0u32, false, [0u16; 291], 0i32);
-        loop {
-            let res = pg::sift_crt_pg_tbm_next(
-                it.cast(),
-                (&raw mut blk).cast(),
-                (&raw mut lossy).cast(),
-                offs.as_mut_ptr().cast(),
-                (&raw mut noffs).cast(),
-            );
-            match res {
-                Ok(0) => {
-                    let _ = pg::sift_crt_pg_tbm_end(it.cast());
-                    return Ok(());
-                }
-                Err(e) => {
-                    let _ = pg::sift_crt_pg_tbm_end(it.cast());
-                    return Err(e);
-                }
-                Ok(_) => {}
-            }
-            filter::sift_rs_filter_add_tbm_page(f.cast(), blk, lossy, offs.as_ptr(), noffs, maxbytes);
-        }
-    }
 }
 
 pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64) -> Result<(), SiftError> {

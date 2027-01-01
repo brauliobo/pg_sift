@@ -48,7 +48,7 @@ fn inspectable_relation(relid: u32) -> Result<u32, SiftError> {
 pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError> {
     // SAFETY: the relation is opened here, and closed again on every error.
     unsafe {
-        crate::crt::host::sql_inspect::inspect_expect_inner(relid, ptr::null(), ptr::null())?;
+        crate::crt::host::sql_inspect::inspect_expect_inner(relid, None, None)?;
         let verified = inspectable_relation(relid)?;
         let heap = IndexGetRelation(verified, true);
         if heap != 0 {

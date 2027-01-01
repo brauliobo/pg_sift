@@ -106,22 +106,6 @@ pub(crate) unsafe fn crt_put_srf_row(
 ) -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_put_values(rsi.cast(), crate::ffi_ptr(vals.as_ptr()), crate::ffi_ptr(nulls.as_ptr())) }
 }
-pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(p0: *mut u8, p1: *const c_char, p2: *const c_char) {
-    unsafe {
-        pg_global::result(|| {
-            crate::crt::host::leaf::actions::inspect_cat_trig_chk(p0.cast(), crate::ffi_ptr(p1), crate::ffi_ptr(p2))
-        });
-    }
-}
-pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
-    p0: *mut sift_abi::PgExplainState,
-    p1: *const c_char,
-    p2: *const c_char,
-) {
-    unsafe {
-        pg_global::result(|| pg::sift_crt_pg_explain_text(p0, p1, p2));
-    }
-}
 #[unsafe(no_mangle)]
 pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<103> = sift_pg_base::FnTable([
     cache_prog::sift_cache_discard_all as *const (),

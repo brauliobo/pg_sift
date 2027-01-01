@@ -34,6 +34,7 @@ use sift_abi::handles::SiftParBarrier;
 use sift_abi::{HostParallelLeader, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::types::LockMode;
 use sift_pg_base::pg::xact;
 use sift_pg_sys::pg::{ConditionVariable, ConditionVariableCancelSleep, ErrorContextCallback, ParallelContext};
 const SIFT_PAR_KEY_SHARED: u64 = 1;
@@ -263,7 +264,9 @@ unsafe fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead)
                 w.index = w.heap;
                 w.indexlock = 0;
             } else {
-                w.index = crate::crt::host::leaf::op::open_index_lock(common.indexrelid, w.indexlock)?.cast();
+                let index =
+                    crate::crt::host::leaf::op::open_index_lock(common.indexrelid, LockMode::from_raw(w.indexlock))?;
+                w.index = index.into_raw().cast();
                 w.info = pg::sift_crt_pg_build_info(w.index.cast(), u64::from(common.isconcurrent))?.cast();
             }
         }

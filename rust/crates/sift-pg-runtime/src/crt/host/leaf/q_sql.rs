@@ -1,27 +1,18 @@
-use crate::abi::consts::{SIG_BLOCK, SIG_SETMASK};
 use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
-use crate::crt::host::leaf::queries::type_align;
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{
-    on_proc_exit, pgWalUsage, pthread_atfork, pthread_sigmask, relation_close, sift_dsm_try, sigdelset, sigfillset,
-};
+use crate::crt::host::pg_syms::{on_proc_exit, pgWalUsage, pthread_atfork, relation_close};
 use crate::crt::host::shm_budget;
-use crate::csys::{par_pool, sql_api};
+use crate::csys::sql_api;
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
-use core::{mem, ptr};
+use core::ffi::c_int;
+use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
-use sift_pg_col::host::types;
 use sift_pg_sys::pg::{InterruptHoldoffCount, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending};
 sift_pg_base::pg_backend_local! {
-    static PAR_LEASE: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
-    static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
-/// The new table is zeroed, and that is how the counters start.
-extern "C" fn par_lease_init(_table: *mut c_void, _arg: *mut c_void) {}
 pub(crate) fn sql_rel_am(rel: &HostRel) -> u32 {
     let mut raw = [0u32; 20];
     // SAFETY: the relation is open, and the record is writable.
@@ -77,27 +68,6 @@ pub(crate) fn sql_api_close(r: &mut sql_api::CApiRel, lock: c_int) {
         r.rel = ptr::null_mut();
     }
 }
-pub(crate) fn par_lease_get() -> *mut u8 {
-    unsafe {
-        if !PAR_LEASE_TRIED.with(Cell::get) {
-            PAR_LEASE_TRIED.with(|c| c.set(true));
-            let raw = sift_dsm_try(
-                c"sift_par_helpers_2".as_ptr(),
-                mem::size_of::<par_pool::CParLease>() + 128,
-                par_lease_init,
-            );
-            if !raw.is_null() {
-                PAR_LEASE.with(|c| c.set(type_align(128, raw.cast())));
-            }
-        }
-        PAR_LEASE.with(Cell::get)
-    }
-}
-pub(crate) fn par_lease_clear() -> u64 {
-    PAR_LEASE.with(|c| c.set(ptr::null_mut()));
-    PAR_LEASE_TRIED.with(|c| c.set(false));
-    0
-}
 pub(crate) fn par_pool_reg_exit() -> u64 {
     unsafe {
         if !PAR_EXIT_REG.with(Cell::get) {
@@ -123,38 +93,5 @@ pub(crate) fn par_should_cancel() -> u64 {
             InterruptHoldoffCount == 0
                 && (ProcDiePending != 0 || (QueryCancelPending != 0 && QueryCancelHoldoffCount == 0)),
         )
-    }
-}
-pub(crate) unsafe fn par_sigmask_push(p0: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        if (i0 as usize) < 128 {
-            return 0;
-        }
-        let mut full = [0u8; 128];
-        if sigfillset(full.as_mut_ptr().cast()) != 0 {
-            return 0;
-        }
-        let fault_sigs: [c_int; 7] =
-            if cfg!(target_os = "macos") { [4, 5, 6, 8, 10, 11, 12] } else { [4, 5, 6, 7, 8, 11, 31] };
-        for sig in fault_sigs {
-            let _ = sigdelset(full.as_mut_ptr().cast(), sig);
-        }
-        u64::from(pthread_sigmask(SIG_BLOCK, full.as_ptr().cast(), p0.cast()) == 0)
-    }
-}
-pub(crate) unsafe fn par_sigmask_pop(p0: *const u8) -> u64 {
-    unsafe {
-        let _ = pthread_sigmask(SIG_SETMASK, p0.cast(), ptr::null_mut());
-        0
-    }
-}
-pub(crate) unsafe fn par_arena_init(p0: *mut u8, p1: *mut u8, sz: &[usize; 3]) {
-    unsafe {
-        use types::CArena;
-        let arenas = p0.cast::<CArena>();
-        let slab = p1;
-        *arenas = CArena { base: slab, cap: sz[0], used: 0, high_water: 0 };
-        *arenas.add(1) = CArena { base: slab.add(sz[0]), cap: sz[1], used: 0, high_water: 0 };
-        *arenas.add(2) = CArena { base: slab.add(sz[0] + sz[1]), cap: sz[2], used: 0, high_water: 0 };
     }
 }

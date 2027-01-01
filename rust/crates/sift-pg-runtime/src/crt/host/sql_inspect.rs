@@ -2,20 +2,27 @@ use super::leaf::actions;
 use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
 use crate::bm25::SiftAnalyzerConfig;
 use crate::crt::cstr_or_empty;
+use crate::crt::host::ERRCODE_TRIGGER_VIOLATED;
+use crate::crt::host::leaf::actions::TryOpen;
 use crate::crt::host::pg;
 use crate::crt::host::{
     ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE,
     pg_err, sift_par_host_pfree, sift_r3_host_rel_name,
 };
 use crate::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
+use crate::csys::sql_api::opt_cstr;
+use crate::root::filter;
 use crate::root::filter::sift_filter_create;
 use crate::root::span::sift_rs_span_fail_msg;
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::sift_rs_argext_aggref_dir;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::rel::OpenRel;
+use sift_pg_base::pg::types::LockMode;
 use sift_pg_sys::pg::{GetUserId, has_privs_of_role};
 pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
     // SAFETY: the check takes any object ids and returns an error of PostgreSQL.
@@ -92,21 +99,24 @@ pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
 pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = actions::inspect_open_target(u64::from(relid), u64::from(any_of), i64::from(lock))?.cast();
+            let verified = pg::sift_crt_pg_must_exist(u64::from(relid))?;
+            actions::inspect_acl_mask(u64::from(verified), u64::from(any_of))?;
+            let lock = LockMode::from_raw(lock);
+            let raw = pg::sift_crt_pg_open_relation(u64::from(verified), i64::from(lock.as_raw()))?;
+            let rel = OpenRel::<HostRel>::from_raw(raw, lock);
+            // Checked again under the lock; a refusal closes the relation.
+            actions::inspect_acl_mask(u64::from(verified), u64::from(any_of))?;
+            *out = rel.map_or(ptr::null_mut(), |rel| rel.into_raw().cast());
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_try_open_listed(relid: u32, lock: c_int, busy: *mut bool) -> *mut c_void {
+    // SAFETY: C passes no flag or a writable one, and closes the relation it gets.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = actions::inspect_try_open(
-                pg::sift_crt_pg_try_relation,
-                busy.cast(),
-                u64::from(relid),
-                i64::from(lock),
-            )?
-            .cast();
+            let rel = actions::inspect_try_open(TryOpen::Relation, relid, LockMode::from_raw(lock), busy.as_mut())?;
+            *out = rel.map_or(ptr::null_mut(), |rel| rel.into_raw().cast());
             Ok(())
         })
     }
@@ -116,10 +126,11 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
     lock: c_int,
     busy: *mut bool,
 ) -> *mut sift_abi::HostRel {
+    // SAFETY: as in `sift_try_open_listed`.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out =
-                actions::inspect_try_open(pg::sift_crt_pg_try_index, busy.cast(), u64::from(relid), i64::from(lock))?;
+            let rel = actions::inspect_try_open(TryOpen::Index, relid, LockMode::from_raw(lock), busy.as_mut())?;
+            *out = rel.map_or(ptr::null_mut(), |rel| rel.into_raw());
             Ok(())
         })
     }
@@ -180,18 +191,19 @@ pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: 
         }
     }
 }
-pub(crate) unsafe fn inspect_expect_inner(
-    relid: u32,
-    want: *const c_char,
-    use_fn: *const c_char,
-) -> Result<(), SiftError> {
+/// Refuses a relation that is not the one a function of ours wants.
+pub(crate) fn inspect_expect_inner(relid: u32, want: Option<&CStr>, use_fn: Option<&CStr>) -> Result<(), SiftError> {
+    let (mut name, mut kind, mut first, mut second) = (ptr::null_mut(), ptr::null_mut(), u64::from(relid), 0u64);
+    let (want, use_fn) = (want.map_or(ptr::null(), CStr::as_ptr), use_fn.map_or(ptr::null(), CStr::as_ptr));
+    // SAFETY: the outputs are writable, and the texts live through the check.
     unsafe {
-        let (p0, p1, ret, u0, u1) = actions::inspect_expect_lookup(u64::from(relid))?;
-        if ret == 0 {
+        let found = pg::sift_crt_pg_inspect_target(relid.into(), &mut name, &mut kind, &mut first, &mut second)?;
+        if found == 0 {
             return Ok(());
         }
         sift_pg_base::pg::pg_try(|eb| {
-            let st = sift_rs_r3_inspect_expect_check(p0.cast(), p1.cast(), u0 != 0, u1 != 0, want, use_fn, eb);
+            let (name, kind) = (name.cast(), kind.cast());
+            let st = sift_rs_r3_inspect_expect_check(name, kind, first != 0, second != 0, want, use_fn, eb);
             if st != SiftStatus::Ok {
                 eb.status = SiftStatus::ErrHostPropagate as u32;
                 eb.arg0 = ERRCODE_WRONG_OBJECT_TYPE;
@@ -202,7 +214,8 @@ pub(crate) unsafe fn inspect_expect_inner(
     }
 }
 pub unsafe extern "C" fn sift_inspect_expect(relid: u32, want: *const c_char, use_fn: *const c_char) {
-    unsafe { pg_global::result(|| inspect_expect_inner(relid, want, use_fn)) };
+    // SAFETY: C passes C strings or none.
+    unsafe { pg_global::result(|| inspect_expect_inner(relid, opt_cstr(want), opt_cstr(use_fn))) };
 }
 pub(crate) unsafe fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, SiftError> {
     let uid = unsafe { if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() } };
@@ -256,7 +269,20 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
     fn_name: *const c_char,
     catalog: *const c_char,
 ) {
-    unsafe { crate::crt::host::crt_pg_void3_inspect_cat_trig_chk(fcinfo.cast(), fn_name, catalog) };
+    // SAFETY: a trigger function passes its call, its name and its catalog.
+    unsafe {
+        pg_global::result(|| {
+            let refusal = match pg::sift_crt_pg_check_trigger(fcinfo.cast(), catalog.cast_mut().cast())? {
+                1 => format!("{} is a BEFORE ROW trigger function", crate::crt::cstr_or_empty(fn_name)),
+                2 => {
+                    let (name, catalog) = (crate::crt::cstr_or_empty(fn_name), crate::crt::cstr_or_empty(catalog));
+                    format!("{name}: only valid on {catalog}")
+                }
+                _ => return Ok(()),
+            };
+            Err(pg_err(ERRCODE_TRIGGER_VIOLATED, &refusal, None, None))
+        });
+    }
 }
 pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
     unsafe {
@@ -304,11 +330,31 @@ pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: 
         pg_global::result(|| pg::sift_crt_pg_filter_build(msg.as_mut_ptr().cast()));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_build(tbm: *mut c_void, maxbytes: usize, mcxt: *mut HostMemCtx) -> *mut c_void {
+    // SAFETY: C passes a bitmap of rows and the context of the filter.
     unsafe {
         let f = sift_filter_create(mcxt);
-        pg_global::result(|| actions::filter_build(f.cast(), tbm.cast(), maxbytes as u64));
+        pg_global::result(|| {
+            let pages = pg::sift_crt_pg_tbm_begin(tbm.cast())?;
+            let (mut blk, mut lossy, mut offs, mut noffs) = (0u32, false, [0u16; 291], 0i32);
+            let add = loop {
+                let more = pg::sift_crt_pg_tbm_next(
+                    pages.cast(),
+                    (&raw mut blk).cast(),
+                    (&raw mut lossy).cast(),
+                    offs.as_mut_ptr().cast(),
+                    (&raw mut noffs).cast(),
+                );
+                match more {
+                    Ok(0) => break Ok(()),
+                    Err(e) => break Err(e),
+                    Ok(_) => {}
+                }
+                filter::sift_rs_filter_add_tbm_page(f.cast(), blk, lossy, offs.as_ptr(), noffs, maxbytes as u64);
+            };
+            let _ = pg::sift_crt_pg_tbm_end(pages.cast());
+            add
+        });
         f.cast()
     }
 }

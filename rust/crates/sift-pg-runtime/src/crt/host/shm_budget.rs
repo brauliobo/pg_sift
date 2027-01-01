@@ -57,7 +57,7 @@ sift_pg_base::pg_backend_local! {
 #[inline]
 fn ledger(attach: bool) -> Option<&'static CAdmitLedger> {
     // SAFETY: the segment stays mapped until the backend exits, and all its fields are atomic.
-    unsafe { queries::shm_ledger_get(attach).cast::<CAdmitLedger>().as_ref() }
+    queries::shm_ledger_get(attach)
 }
 fn ledger_attached() -> Option<&'static CAdmitLedger> {
     ledger(false)

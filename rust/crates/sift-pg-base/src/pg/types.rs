@@ -65,6 +65,12 @@ impl LockMode {
     pub const EXCLUSIVE: Self = Self(7);
     pub const ACCESS_EXCLUSIVE: Self = Self(8);
 
+    /// The mode a C caller names; PostgreSQL raises for a number that is none.
+    #[inline(always)]
+    pub const fn from_raw(mode: c_int) -> Self {
+        Self(mode)
+    }
+
     #[inline(always)]
     pub const fn as_raw(self) -> c_int {
         self.0

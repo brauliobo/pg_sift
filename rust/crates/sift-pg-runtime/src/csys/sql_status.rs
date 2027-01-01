@@ -72,12 +72,8 @@ enum Seen {
 /// Opens a relation without waiting for its lock.
 fn open_listed(oid: u32) -> Result<Result<OpenRel, Seen>, SiftError> {
     let mut busy = false;
-    // SAFETY: it takes any object id, and gives away one open of the relation with its lock.
-    unsafe {
-        let open = pg::sift_crt_pg_try_relation;
-        let rel = actions::inspect_try_open(open, (&raw mut busy).cast(), u64::from(oid), 1)?;
-        Ok(OpenRel::from_raw(rel, LockMode::ACCESS_SHARE).ok_or(if busy { Seen::Locked } else { Seen::Gone }))
-    }
+    let rel = actions::inspect_try_open(actions::TryOpen::Relation, oid, LockMode::ACCESS_SHARE, Some(&mut busy))?;
+    Ok(rel.ok_or(if busy { Seen::Locked } else { Seen::Gone }))
 }
 fn size_of_rel(rel: &HostRel) -> Result<i64, SiftError> {
     // SAFETY: the relation is open.

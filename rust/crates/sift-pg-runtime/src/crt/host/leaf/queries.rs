@@ -5,41 +5,29 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::{mem, ptr};
 
-#[inline]
-pub(crate) fn type_align(align: usize, ptr: *mut u8) -> *mut u8 {
-    let a = align.max(1);
-    (((ptr as usize) + (a - 1)) & !(a - 1)) as *mut u8
-}
-
-struct ShmSlot<T> {
-    ptr: Cell<*mut T>,
-    tried: Cell<bool>,
-}
-
-impl<T> ShmSlot<T> {
-    const fn new() -> Self {
-        Self { ptr: Cell::new(ptr::null_mut()), tried: Cell::new(false) }
-    }
-    #[inline]
-    fn get(&self) -> *mut T {
-        self.ptr.get()
-    }
-    #[inline]
-    fn get_or_init(&self, init: impl FnOnce() -> *mut T) -> *mut T {
-        if !self.tried.replace(true) {
-            self.ptr.set(init());
-        }
-        self.ptr.get()
-    }
-}
-
 pub(in crate::crt::host) unsafe extern "C" fn zero_init<T, const ALIGN: usize>(ptr: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the new shared memory has room for a `T` after the first aligned address.
-    unsafe { sift_pg_base::zero::zero_slice(type_align(ALIGN, ptr.cast()).cast::<T>(), 1) };
+    let first = ptr.cast::<u8>();
+    unsafe { sift_pg_base::zero::zero_slice(first.wrapping_add(first.align_offset(ALIGN.max(1))).cast::<T>(), 1) };
 }
 
 sift_pg_base::pg_backend_local! {
-    static ADMIT_LEDGER: ShmSlot<CAdmitLedger> = const { ShmSlot::new() };
+    static ADMIT_LEDGER: Cell<Option<&'static CAdmitLedger>> = const { Cell::new(None) };
+    static ADMIT_TRIED: Cell<bool> = const { Cell::new(false) };
+}
+/// The ledger of admitted memory. Without `attach` none when this backend has not attached it yet.
+pub(crate) fn shm_ledger_get(attach: bool) -> Option<&'static CAdmitLedger> {
+    if attach && !ADMIT_TRIED.replace(true) {
+        let init = zero_init::<CAdmitLedger, 128>;
+        let bytes = mem::size_of::<CAdmitLedger>() + 128;
+        // SAFETY: the segment holds a ledger behind its alignment, and stays mapped while the backend lives.
+        let ledger = unsafe {
+            let raw = sift_dsm_try_warm(c"sift_shm_admit_1".as_ptr(), bytes, init, false).cast::<u8>();
+            (!raw.is_null()).then(|| &*raw.wrapping_add(raw.align_offset(128)).cast::<CAdmitLedger>())
+        };
+        ADMIT_LEDGER.set(ledger);
+    }
+    ADMIT_LEDGER.get()
 }
 
 pub(crate) fn relid_relam(relid: u32) -> u32 {
@@ -53,24 +41,4 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
         crate::crt::host::pg_syms::RelationClose(rel.cast());
         am
     }
-}
-
-/// The ledger of admitted memory. Without `attach` null when this backend has not attached it yet.
-pub(crate) fn shm_ledger_get(attach: bool) -> *mut u8 {
-    ADMIT_LEDGER
-        .with(|s| {
-            if !attach {
-                return s.get();
-            }
-            s.get_or_init(|| unsafe {
-                let raw = sift_dsm_try_warm(
-                    c"sift_shm_admit_1".as_ptr(),
-                    mem::size_of::<CAdmitLedger>() + 128,
-                    zero_init::<CAdmitLedger, 128>,
-                    false,
-                );
-                if raw.is_null() { ptr::null_mut() } else { type_align(128, raw.cast()).cast() }
-            })
-        })
-        .cast()
 }
