@@ -379,7 +379,7 @@ pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainIn
     let (mut raw, mut sql) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
     // SAFETY: `fcinfo` is the live call of the function.
     unsafe { host_result!(sift_ap_explain_parse(call.cast(), &mut raw, &mut sql)) }?;
-    let stmt = unsafe { (*raw.cast::<super::abi::RawStmt>()).stmt };
+    let raw = unsafe { sift_pg_base::pg::planner::live::<sys::RawStmt, _>(raw)? };
     let rows = start_result(fcinfo, |n| {
         let types: &[u32] = match n {
             6 => &[25, 16, 25, 25, 701, 701],
@@ -391,9 +391,9 @@ pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainIn
     let context = crate::plan::host::snapshot::planner_settings().current_context;
     unsafe {
         Ok(ExplainInput {
-            raw: sift_pg_base::pg::planner::live(raw)?,
+            raw,
             query: core::ffi::CStr::from_ptr(sift_pg_base::pg::planner::live::<c_char, _>(sql)?.as_ptr()),
-            stmt: sift_pg_base::pg::planner::live(stmt)?,
+            stmt: raw.stmt().ok_or_else(|| SiftError::invariant("parsed statement has no query"))?,
             rows,
             context: sift_pg_base::pg::context(context.cast()),
         })

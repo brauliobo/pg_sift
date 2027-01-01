@@ -106,13 +106,6 @@ pub(super) struct LazyIndex {
     pub key_eq_proc: [u32; SIFT_STAR_MAX_KEYS],
 }
 #[repr(C)]
-pub(super) struct RawStmt {
-    tag: sys::NodeTag,
-    pub stmt: *mut sys::Node,
-    location: i32,
-    len: i32,
-}
-#[repr(C)]
 pub(super) struct AggInfo {
     tag: sys::NodeTag,
     pub aggrefs: *mut sys::List,

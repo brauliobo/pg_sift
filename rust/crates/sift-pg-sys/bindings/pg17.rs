@@ -71,7 +71,6 @@ opaque!(
     PortalData,
     ProjectionInfo,
     PublicationDesc,
-    RawStmt,
     ReorderBuffer,
     ReorderBufferChange,
     ReorderBufferTXN,
@@ -1014,6 +1013,7 @@ impl NodeTag {
     pub const T_SortGroupClause: NodeTag = NodeTag(106);
     pub const T_WindowClause: NodeTag = NodeTag(108);
     pub const T_CommonTableExpr: NodeTag = NodeTag(115);
+    pub const T_RawStmt: NodeTag = NodeTag(134);
     pub const T_SetOperationStmt: NodeTag = NodeTag(140);
     pub const T_AlterTableStmt: NodeTag = NodeTag(144);
     pub const T_CreateTrigStmt: NodeTag = NodeTag(178);
@@ -2687,6 +2687,14 @@ pub struct CommonTableExpr {
     pub ctecoltypes: *mut List,
     pub ctecoltypmods: *mut List,
     pub ctecolcollations: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct RawStmt {
+    pub type_: NodeTag,
+    pub stmt: *mut Node,
+    pub stmt_location: ParseLoc,
+    pub stmt_len: ParseLoc,
 }
 impl SetOperation {
     pub const SETOP_UNION: SetOperation = SetOperation(1);
@@ -8640,9 +8648,9 @@ pub const VARHDRSZ: i32 = 4;
 pub const VISIBILITYMAP_ALL_FROZEN: i32 = 2;
 pub const VISIBILITYMAP_ALL_VISIBLE: i32 = 1;
 pub const VISIBILITYMAP_VALID_BITS: i32 = 3;
-pub const WAIT_EVENT_PARALLEL_FINISH: i32 = 134217768;
 pub const WAIT_EVENT_BUFFILE_READ: i32 = 167772163;
 pub const WAIT_EVENT_BUFFILE_WRITE: i32 = 167772165;
+pub const WAIT_EVENT_PARALLEL_FINISH: i32 = 134217768;
 pub const WAL_LEVEL_REPLICA: i32 = 1;
 pub const WARNING: i32 = 19;
 pub const WJB_BEGIN_ARRAY: i32 = 4;
@@ -8769,6 +8777,7 @@ layout!(TableSampleClause, 24, 8, [type_ 0, tsmhandler 4, args 8, repeatable 16]
 layout!(SortGroupClause, 20, 4, [type_ 0, tleSortGroupRef 4, eqop 8, sortop 12, nulls_first 16, hashable 17]);
 layout!(WindowClause, 88, 8, [type_ 0, name 8, refname 16, partitionClause 24, orderClause 32, frameOptions 40, startOffset 48, endOffset 56, startInRangeFunc 64, endInRangeFunc 68, inRangeColl 72, inRangeAsc 76, inRangeNullsFirst 77, winref 80, copiedOrder 84]);
 layout!(CommonTableExpr, 104, 8, [type_ 0, ctename 8, aliascolnames 16, ctematerialized 24, ctequery 32, search_clause 40, cycle_clause 48, location 56, cterecursive 60, cterefcount 64, ctecolnames 72, ctecoltypes 80, ctecoltypmods 88, ctecolcollations 96]);
+layout!(RawStmt, 24, 8, [type_ 0, stmt 8, stmt_location 16, stmt_len 20]);
 layout!(SetOperationStmt, 64, 8, [type_ 0, op 4, all 8, larg 16, rarg 24, colTypes 32, colTypmods 40, colCollations 48, groupClauses 56]);
 layout!(AlterTableStmt, 32, 8, [type_ 0, relation 8, cmds 16, objtype 24, missing_ok 28]);
 layout!(CreateTrigStmt, 88, 8, [type_ 0, replace 4, isconstraint 5, trigname 8, relation 16, funcname 24, args 32, row 40, timing 42, events 44, columns 48, whenClause 56, transitionRels 64, deferrable 72, initdeferred 73, constrrel 80]);
@@ -8991,7 +9000,7 @@ layout!(RangeType, 8, 4, [vl_len_ 0, rangetypid 4]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
 #[macro_export]
 macro_rules! node_tags { ($go:ident) => { $go! {
 Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 316;
@@ -9056,6 +9065,7 @@ TableSampleClause: 104;
 SortGroupClause: 106;
 WindowClause: 108;
 CommonTableExpr: 115;
+RawStmt: 134;
 SetOperationStmt: 140;
 AlterTableStmt: 144;
 CreateTrigStmt: 178;
@@ -9219,6 +9229,7 @@ TableSampleClause { value($crate::pg::Oid) tsmhandler = tsmhandler; list args = 
 SortGroupClause { value($crate::pg::Index) tle_sort_group_ref = tleSortGroupRef; value($crate::pg::Oid) eqop = eqop; value($crate::pg::Oid) sortop = sortop; value(bool) nulls_first = nulls_first; value(bool) hashable = hashable; }
 WindowClause { text name = name; text refname = refname; list partition_clause = partitionClause; list order_clause = orderClause; value(::core::ffi::c_int) frame_options = frameOptions; node(Node) start_offset = startOffset; node(Node) end_offset = endOffset; value($crate::pg::Oid) start_in_range_func = startInRangeFunc; value($crate::pg::Oid) end_in_range_func = endInRangeFunc; value($crate::pg::Oid) in_range_coll = inRangeColl; value(bool) in_range_asc = inRangeAsc; value(bool) in_range_nulls_first = inRangeNullsFirst; value($crate::pg::Index) winref = winref; value(bool) copied_order = copiedOrder; }
 CommonTableExpr { text ctename = ctename; list aliascolnames = aliascolnames; value($crate::pg::CTEMaterialize) ctematerialized = ctematerialized; node(Node) ctequery = ctequery; value(*mut $crate::pg::CTESearchClause) search_clause = search_clause; value(*mut $crate::pg::CTECycleClause) cycle_clause = cycle_clause; value($crate::pg::ParseLoc) location = location; value(bool) cterecursive = cterecursive; value(::core::ffi::c_int) cterefcount = cterefcount; list ctecolnames = ctecolnames; oids ctecoltypes = ctecoltypes; ints ctecoltypmods = ctecoltypmods; oids ctecolcollations = ctecolcollations; }
+RawStmt { node(Node) stmt = stmt; value($crate::pg::ParseLoc) stmt_location = stmt_location; value($crate::pg::ParseLoc) stmt_len = stmt_len; }
 SetOperationStmt { value($crate::pg::SetOperation) op = op; value(bool) all = all; node(Node) larg = larg; node(Node) rarg = rarg; oids col_types = colTypes; ints col_typmods = colTypmods; oids col_collations = colCollations; list group_clauses = groupClauses; }
 AlterTableStmt { node(RangeVar) relation = relation; list cmds = cmds; value($crate::pg::ObjectType) objtype = objtype; value(bool) missing_ok = missing_ok; }
 CreateTrigStmt { value(bool) replace = replace; value(bool) isconstraint = isconstraint; text trigname = trigname; node(RangeVar) relation = relation; list funcname = funcname; list args = args; value(bool) row = row; value($crate::pg::int16) timing = timing; value($crate::pg::int16) events = events; list columns = columns; node(Node) when_clause = whenClause; list transition_rels = transitionRels; value(bool) deferrable = deferrable; value(bool) initdeferred = initdeferred; node(RangeVar) constrrel = constrrel; }

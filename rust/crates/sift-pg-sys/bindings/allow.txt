@@ -906,6 +906,7 @@ RangeType
 RangeVar
 RangeVarCallbackOwnsRelation
 RangeVarGetRelidExtended
+RawStmt
 ReScanExprContext
 ReadBuffer
 ReadBufferExtended
