@@ -1,14 +1,14 @@
 use super::backend::query;
 pub use super::rollup_markers::scope_shape_why_rs;
-use super::{PB_TAG_AGGREF as TAG_AGGREF, backend, list_first, list_len, node_tag, pg_expr_walk};
+use super::{backend, pg_expr_walk};
 use crate::pg::NodeOpt;
 use crate::plan::consts::{F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8};
-use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_VAR};
+use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8};
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
 use crate::plan::host::pg;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
 use sift_pg_sys::pg as sys;
 
 fn scope_float_nan_walk(
@@ -22,28 +22,26 @@ fn scope_float_nan_walk(
     if *found {
         return Ok(true);
     }
-    let np = node.as_ptr().cast();
-    if node_tag(np) == TAG_AGGREF {
-        let ai = query::tail::aggref_info(np);
-        if matches!(ai.function, F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8) && list_len(ai.args) == 1 {
-            let ti = query::tail::tle_info(list_first(ai.args).cast());
-            let st = backend::sift_range::strip_operands(ti.expr.cast(), ptr::null_mut())?;
-            let arg = st.left;
-            if !arg.is_null() && node_tag(arg.cast()) == TAG_VAR {
-                let vi = query::var_info(arg.cast());
-                if vi.levelsup == 0
-                    && vi.varno > 0
-                    && vi.attno > 0
-                    && let Some(rte) = root.rte(vi.varno as u32)
-                    && rte.rtekind() == sys::RTEKind::RTE_RELATION
-                {
-                    let stats = pg::lookup_column_stats(u64::from(rte.relid()), vi.attno, vi.typid)?;
-                    if stats.found != 0 && stats.nan != 0 {
-                        *found = true;
-                        return Ok(true);
-                    }
-                }
-            }
+    if let Some(agg) = node.cast::<sys::Aggref>()
+        && matches!(u64::from(agg.aggfnoid()), F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8)
+        && agg.args().len() == 1
+        && let Some(var) = agg
+            .args()
+            .get(0)
+            .and_then(PgRef::cast::<sys::TargetEntry>)
+            .and_then(|tle| tle.expr())
+            .and_then(exprs::unrelabeled)
+            .and_then(PgRef::cast::<sys::Var>)
+        && var.varlevelsup() == 0
+        && var.varno() > 0
+        && var.varattno() > 0
+        && let Some(rte) = root.rte(var.varno() as u32)
+        && rte.rtekind() == sys::RTEKind::RTE_RELATION
+    {
+        let stats = pg::lookup_column_stats(u64::from(rte.relid()), var.varattno().into(), var.vartype().into())?;
+        if stats.found != 0 && stats.nan != 0 {
+            *found = true;
+            return Ok(true);
         }
     }
     pg_expr_walk(Some(node), &mut |child| scope_float_nan_walk(child, root, found))

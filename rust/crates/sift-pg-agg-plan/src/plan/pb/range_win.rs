@@ -13,9 +13,9 @@ use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
-    TAG_CONST, TAG_WINDOWFUNC,
+    TAG_CONST,
 };
-use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
+use crate::plan::host::client::{list_ints, list_oids};
 use crate::plan::host::exec::bridge;
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
@@ -285,17 +285,9 @@ pub(super) fn win_compat_order_rs(
             if ord.is_null() {
                 return Ok(None);
             }
-            let ex = backend::run::window_vars(target_exprs.as_ptr().cast())?;
-            let wfs = ex;
-            for e in list_ptrs(wfs) {
-                if node_tag(e) != TAG_WINDOWFUNC {
-                    continue;
-                }
-                let wfi = query::node_fields::window_function(e);
-                if wfi.reference as u32 != winref {
-                    continue;
-                }
-                let func = pg::function_info(wfi.function)?;
+            let calls = backend::run::window_vars(target_exprs)?;
+            for call in calls.of::<sys::WindowFunc>().filter(|call| call.winref() == winref) {
+                let func = pg::function_info(call.winfnoid().into())?;
                 if func.namespace as u32 != PG_CATALOG_NAMESPACE
                     || func.name.is_null()
                     || !sift_rs_win_prefix_func_ok(

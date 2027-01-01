@@ -310,7 +310,7 @@ pub unsafe fn sift_star_lazy_match_const_col(
         crate::plan::pb::join_star::star_lazy_match_const_col_rs(
             PgRef::from_raw(ix.cast()),
             c,
-            ie,
+            PgRef::from_raw(ie.as_ptr().cast()),
             sr,
             PgListRef::from_raw(sq.cast()),
             PgRef::from_raw(sk),

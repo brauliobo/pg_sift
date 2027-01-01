@@ -14,6 +14,8 @@ use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::planner;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{BoolExpr, BoolExprType, Node, NodeTag, OpExpr, RestrictInfo};
 fn pg_counted(
     root: PlanRootOpt<'_>,
@@ -268,16 +270,16 @@ pub fn card_undecided_rs(
             keep[c] = keep[c].max(1.0 - est.decided[i]);
         }
     }
-    let (vars, actual) = backend::run::clause_vars(cq.rest.as_ptr().cast())?;
-    // SAFETY: the variables are a new list of nodes.
-    for item in unsafe { PgListRef::<Node>::from_raw(vars.cast()) } {
-        let leaf = leaf_of(ix, relid, item)?;
-        if leaf >= 0 && (leaf as usize) < ncols {
-            keep[leaf as usize] = 1.0;
+    for ri in cq.rest.of::<sys::RestrictInfo>().filter(|ri| !ri.pseudoconstant()) {
+        let vars = ri.clause().map_or(Ok(PgListRef::NIL), planner::vars)?;
+        for item in vars {
+            let leaf = leaf_of(ix, relid, item)?;
+            if leaf >= 0 && (leaf as usize) < ncols {
+                keep[leaf as usize] = 1.0;
+            }
         }
+        let _ = pg_list_free(vars.as_ptr().cast());
     }
-    let _ = pg_list_free(vars.cast());
-    let _ = pg_list_free(actual.cast());
     let _ = pg_list_free(cq.rest.as_ptr().cast());
     Ok(Some(keep))
 }

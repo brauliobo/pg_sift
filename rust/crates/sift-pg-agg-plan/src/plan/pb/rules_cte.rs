@@ -241,8 +241,10 @@ pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     let target = ori.target;
     let exprs = ori.target_exprs;
     // SAFETY: the target expressions and the scan target list are lists of the planner.
-    let (exprs, scan_tlist) =
-        unsafe { (PgListRef::<Node>::from_raw(exprs.cast()), PgListRef::<Node>::from_raw(scan_tlist.cast())) };
+    let (exprs, scan_tlist, target) = unsafe {
+        let exprs = PgListRef::<Node>::from_raw(exprs.cast());
+        (exprs, PgListRef::<Node>::from_raw(scan_tlist.cast()), PgRef::from_raw(target.cast()))
+    };
     for (i, e) in exprs.iter().enumerate() {
         let Some(k) = const_of(e) else {
             continue;
@@ -391,7 +393,7 @@ pub(super) fn const_keys_output_rs<'a>(
         let Some(call) = output_grouping(gsets, te.ressortgroupref(), k, scan_tlist)? else {
             continue;
         };
-        let b = backend::run::grouped_key(call.as_ptr().cast(), k.as_ptr().cast())?;
+        let b = backend::run::grouped_key(Some(call), k.and_then(PgRef::cast))?;
         let mut out_expr = b;
         if let Some(phv) = expr.filter(|e| e.cast::<sys::PlaceHolderVar>().is_some()) {
             let phv = pg_copy_object(phv.as_ptr().cast())?;

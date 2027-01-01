@@ -289,15 +289,15 @@ fn pg_qual_rows_cost(
     }
     let relid = sys_ref(rel).map_or(0, |rel| rel.relid());
     let mut quals = PgListRef::NIL;
-    let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut cols = PgSet::EMPTY;
     let mut ops = 0.0;
     for source in pg_vquals {
         let own = pg_copy_ref(source)?;
-        cols = backend::run::remap_columns(own.as_ptr().cast(), cols, relid.into())?.cast();
+        cols = backend::run::remap_columns(own, cols, relid.into())?;
         let _ = match_walk(own, &mut ops)?;
         quals = pg_lappend_ref(quals, own)?;
     }
-    for a in crate::plan::pb::bms_members((cols).cast()) {
+    for a in cols.iter().map(|a| a as i32) {
         let ja = backend::sift_range::index_paths::json_leaf(
             core::ptr::null_mut(),
             (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,

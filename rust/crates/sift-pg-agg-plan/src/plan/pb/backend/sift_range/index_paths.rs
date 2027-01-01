@@ -341,9 +341,6 @@ pub fn free_spec(spec: *mut PgNode) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_agg_spec_free(spec)?;
     Ok(())
 }
-pub fn has_param(node: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::has_any_param_impl(node)?))
-}
 pub fn base_clauses(index: PlanIndexOpt<'_>, quals: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(crate::plan::qual::batch::bq_pg_clauses(crate::pg::opt_abi(index), quals.as_ptr().cast())?)
 }

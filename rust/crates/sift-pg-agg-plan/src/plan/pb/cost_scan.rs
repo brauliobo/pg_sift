@@ -26,6 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::planner;
 use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::PgCostParams;
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
@@ -202,10 +203,10 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
         }
     }
     if let Some(ext) = spec.ext() {
-        for elem in crate::plan::host::client::list_ptrs((ext.jexpr).cast()) {
-            let va = backend::run::expression_vars(elem.cast())?;
-            // SAFETY: the variables are a new list of nodes.
-            for var in unsafe { PgListRef::<Node>::from_raw(va.cast()) }.of::<sys::Var>() {
+        // SAFETY: the join expressions are a list of the planner.
+        for elem in unsafe { PgListRef::<Node>::from_raw(ext.jexpr.cast()) } {
+            let vars = elem.map_or(Ok(PgListRef::NIL), planner::vars)?;
+            for var in vars.of::<sys::Var>() {
                 let idx = i32::from(var.varattno());
                 if idx >= 1 && idx <= ext.nrcol {
                     let rc = ext.rcol[(idx - 1) as usize];
@@ -253,25 +254,22 @@ pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Resu
         }
     }
     if !sp.ext.is_null() {
-        let ext = unsafe { &*sp.ext };
-        for je in crate::plan::host::client::list_ptrs((ext.jexpr).cast()) {
-            let va = backend::run::expression_vars(je.cast())?;
-            let mut has_dim = false;
-            let va_iter = crate::plan::host::client::list_ptrs((va).cast());
-            let nv = va_iter.len();
-            for v in va_iter {
-                let vi = query::var_info(v.cast());
-                let idx = vi.attno as i32;
-                if idx >= 1 && idx <= ext.nrcol && ext.rcol[(idx - 1) as usize].src == SAGG_SRC_DIM {
-                    has_dim = true;
-                    break;
-                }
-            }
+        // SAFETY: the extension and its join expressions live with the spec.
+        let (ext, exprs) = unsafe {
+            let ext = &*sp.ext;
+            (ext, PgListRef::<Node>::from_raw(ext.jexpr.cast()))
+        };
+        for je in exprs {
+            let vars = je.map_or(Ok(PgListRef::NIL), planner::vars)?;
+            let has_dim = vars.of::<sys::Var>().any(|var| {
+                let idx = i32::from(var.varattno());
+                idx >= 1 && idx <= ext.nrcol && ext.rcol[(idx - 1) as usize].src == SAGG_SRC_DIM
+            });
             if has_dim {
                 continue;
             }
-            let qc = pg::qual_cost(je, root.as_ptr().cast(), 0)?;
-            per_tuple += qc.per_tuple + (nv as f64) * cpu_op;
+            let qc = pg::qual_cost(je.as_ptr().cast(), root.as_ptr().cast(), 0)?;
+            per_tuple += qc.per_tuple + (vars.len() as f64) * cpu_op;
         }
     }
     Ok(per_tuple + ops * cpu_op)

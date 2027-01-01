@@ -70,9 +70,7 @@ fn bounded_keys_rs(
             let Some(arr) = args.get(1).and_then(PgRef::cast::<sys::Const>) else {
                 return Ok(None);
             };
-            let Some(values) =
-                backend::run::constant_array(arr.as_ptr().cast(), args.get(0).map(|a| a.as_ptr().cast()))?
-            else {
+            let Some(values) = backend::run::constant_array(arr, args.get(0))? else {
                 return Ok(None);
             };
             for value in values {

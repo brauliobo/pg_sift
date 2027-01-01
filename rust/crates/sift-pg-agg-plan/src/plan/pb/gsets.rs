@@ -89,7 +89,7 @@ fn const_finite_bound(n: Option<PgRef<'_, sys::Node>>) -> Result<Option<(ArithBo
             INT2OID | INT4OID | INT8OID => ci.integer as f64,
             FLOAT4OID | FLOAT8OID => ci.float,
             NUMERICOID => {
-                let (finite, number) = backend::run::constant_double(c.as_ptr().cast())?;
+                let (finite, number) = backend::run::constant_double(c)?;
                 if !finite {
                     return Ok(None);
                 }

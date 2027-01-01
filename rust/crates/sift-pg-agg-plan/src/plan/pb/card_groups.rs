@@ -3,7 +3,7 @@ use super::core::{CardStatsExt, CardStatsView};
 use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats_rs};
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
-use super::{Expr, backend, opt_abi, pg_equal, pg_expr_mut, pg_lappend_ref, pg_list_free, pg_list_make1, sys_ref};
+use super::{Expr, opt_abi, pg_equal, pg_expr_mut, pg_lappend_ref, pg_list_free, pg_list_make1, sys_ref};
 use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{SCP_EQ, SCP_IN, SCP_RANGE, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE};
 use crate::plan::cost::model::SiftColCardStats;
@@ -15,15 +15,14 @@ use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::exprs::unrelabeled;
+use sift_pg_base::pg::planner;
 use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 const F_INT2MOD: u64 = 155;
 const F_INT4MOD: u64 = 156;
 const F_INT8MOD: u64 = 945;
 /// The variables of an expression, as a new list.
 fn variables<'a>(expr: Expr<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
-    let vars = backend::run::expression_vars(expr.as_ptr().cast())?;
-    // SAFETY: the variables are a new list of nodes in the planner context.
-    Ok(unsafe { PgListRef::from_raw(vars.cast()) })
+    expr.map_or(Ok(PgListRef::NIL), planner::vars)
 }
 fn own_quals_sel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, v_attno: i16) -> Result<f64, SiftError> {
     let restrictions = sys_ref(rel).map_or(PgListRef::NIL, |rel| rel.baserestrictinfo());

@@ -34,7 +34,7 @@ fn unit_of(f: PgRef<'_, sys::FuncExpr>, is_field: bool) -> Result<Option<StepUni
     if k.constisnull() || k.consttype() != TEXTOID {
         return Ok(None);
     }
-    let text = backend::run::constant_text(k.as_ptr().cast())?;
+    let text = backend::run::constant_text(k)?;
     let s = unsafe { sift_pg_base::guard::cstr_or_empty(text.cast::<c_char>()) };
     Ok(step_unit_lookup(is_field, s).map(|u| StepUnit { us: u.us, len: u.len, cycle: u.cycle }))
 }
@@ -45,7 +45,7 @@ fn bin_step(f: PgRef<'_, sys::FuncExpr>) -> Result<i64, SiftError> {
     else {
         return Ok(0);
     };
-    let origin = backend::run::interval_origin(s.as_ptr().cast(), o.as_ptr().cast())?;
+    let origin = backend::run::interval_origin(s, o)?;
     let Some((months, days, time, origin)) = origin else {
         return Ok(0);
     };

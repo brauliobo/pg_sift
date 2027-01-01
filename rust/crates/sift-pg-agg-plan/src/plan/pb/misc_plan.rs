@@ -282,5 +282,14 @@ pub(crate) fn export_slice_cuts(e: NodeOpt<'_>, h: NodeOpt<'_>) -> Result<*mut P
     Ok(slice_cuts_rs(e.as_ptr().cast(), h)?)
 }
 pub(crate) fn export_text_qual_of(cl: *mut PgNode, q: *mut PgNode, co: *mut PgNode, ri: u32) -> Result<u64, SiftError> {
-    Ok(u64::from(text_qual_of_rs(cl.cast_const().cast(), ri, unsafe { PgRef::from_raw(q) }, co.cast())?))
+    // SAFETY: the clause, the qual to fill and the slot for its column are live for this call.
+    let (clause, q, co) = unsafe {
+        let clause = PgRef::from_raw(cl.cast_const().cast());
+        (clause, PgRef::from_raw(q), &mut *co.cast::<*const PgNode>())
+    };
+    let (holds, column) = text_qual_of_rs(clause, ri, q)?;
+    if let Some(column) = column {
+        *co = column.as_ptr().cast_const().cast();
+    }
+    Ok(u64::from(holds))
 }

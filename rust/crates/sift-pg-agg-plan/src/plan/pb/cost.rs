@@ -130,7 +130,7 @@ fn probe_qual_mut(node: super::Expr<'_>, relid: u32) -> Result<super::Expr<'_>, 
     } {
         backend::run::copy_base_var(crate::pg::opt_abi(node))?
     } else if tag == crate::plan::consts::TAG_PARAM {
-        backend::run::parameter_value(crate::pg::opt_abi(node))?
+        backend::run::parameter_value(n.cast().expect("a Param"))?
     } else {
         return pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid));
     };

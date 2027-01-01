@@ -182,7 +182,7 @@ fn real_pred(
 ) -> Result<bool, SiftError> {
     let c = match k.consttype() {
         FLOAT8OID | FLOAT4OID => const_float(k),
-        NUMERICOID => backend::run::constant_double(k.as_ptr().cast())?.1,
+        NUMERICOID => backend::run::constant_double(k)?.1,
         _ => return Ok(false),
     };
     let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
@@ -287,8 +287,8 @@ fn in_pred(
         o.preds[idx].unknown_len = true;
         return Ok(true);
     }
-    if array.cast::<sys::Const>().is_some_and(|k| !k.constisnull())
-        && let Some(values) = backend::run::constant_array(array.as_ptr().cast(), None)?
+    if let Some(k) = array.cast::<sys::Const>().filter(|k| !k.constisnull())
+        && let Some(values) = backend::run::constant_array(k, None)?
     {
         let Some(idx) = o.add_pred(SCP_IN, leaf) else {
             return Ok(false);
@@ -326,7 +326,7 @@ fn key_pred(o: &mut CardQueryBuf<'_>, e: NodeOpt<'_>, relid: u32, ix: PlanIndexO
 }
 pub fn const_array_len_rs(e: Expr<'_>) -> Result<u32, SiftError> {
     match e.and_then(PgRef::cast::<sys::Const>).filter(|k| !k.constisnull()) {
-        Some(array) => backend::run::array_count(array.as_ptr().cast()),
+        Some(array) => backend::run::array_count(array),
         None => Ok(0),
     }
 }

@@ -4,6 +4,7 @@ use super::core::{CardStatsExt, CardStatsView};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
 use super::{Expr, RelOpt, backend, pg_lappend_ref, pg_list_free, sys_ref};
+use crate::ile::safety::has_any_param_impl;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, SELF_ITEM_POINTER_ATTNO};
 use crate::plan::cost::pricing::sift_rs_f6_key_skew;
@@ -14,6 +15,8 @@ use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::exprs;
+use sift_pg_base::pg::planner;
 use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::PgColStatIr;
 const F_SCALARLTSEL: u64 = 103;
@@ -95,10 +98,13 @@ fn clause_share(
     let c = match compared_var(clause) {
         Some(var) => var_correlation(root, Some(var), lead_att, strict_lead)?,
         None => {
-            let vars = backend::run::unique_vars(clause.as_ptr().cast())?;
-            // SAFETY: the unique variables are a new list of nodes.
-            let vars = unsafe { PgListRef::<Node>::from_raw(vars.cast()) };
-            match vars.get(0).filter(|_| vars.len() == 1) {
+            let vars = clause.map_or(Ok(PgListRef::NIL), planner::vars)?;
+            let first = vars.get(0);
+            let mut one = first.is_some();
+            for var in vars {
+                one = one && exprs::equal(first, var)?;
+            }
+            match first.filter(|_| one) {
                 Some(var) => var_correlation(root, Some(var), lead_att, strict_lead)?,
                 None => 0.0,
             }
@@ -358,10 +364,7 @@ fn clause_indexed(
     Ok(true)
 }
 fn param_zone_clause(ri: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError> {
-    let clause = ri.clause().as_ptr().cast();
-    let vars = backend::run::expression_vars(clause)?;
-    // SAFETY: the variables are a new list of nodes.
-    let vars = unsafe { PgListRef::<Node>::from_raw(vars.cast()) };
+    let vars = ri.clause().map_or(Ok(PgListRef::NIL), planner::vars)?;
     let t = match vars.get(0).filter(|_| vars.len() == 1) {
         Some(var) => pg::expression_info(var.as_ptr().cast())?.ty as u32,
         None => 0,
@@ -369,7 +372,7 @@ fn param_zone_clause(ri: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError
     if t == 0 || t == TEXTOID || t == VARCHAROID || t == BPCHAROID {
         return Ok(false);
     }
-    Ok(backend::sift_range::index_paths::has_param(clause)? != 0)
+    Ok(has_any_param_impl(ri.clause().as_ptr().cast())?)
 }
 pub fn f_prune(
     root: PlanRootOpt<'_>,

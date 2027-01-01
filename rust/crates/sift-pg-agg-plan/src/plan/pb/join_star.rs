@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::{backend, pg_copy_object, pg_equal, pg_expr_mut};
+use super::{Expr, backend, pg_copy_object, pg_expr_mut};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
@@ -20,7 +20,9 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::nodes::OperatorKind;
+use sift_pg_base::pg::planner;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
 use sift_planner::{
@@ -148,8 +150,8 @@ fn series_bound_ok(
     e: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
     let ep = e.as_ptr().cast::<PgNode>();
-    let ex = backend::run::vars_within(crate::pg::opt_abi(Some(root)), ep, fact_relids.as_ptr().cast())?;
-    if !ex {
+    let reads = e.map_or(Ok(PgSet::EMPTY), |e| planner::varnos(Some(root), e))?;
+    if !reads.is_subset(fact_relids) {
         return Ok(false);
     }
     Ok(!(pg::ast_volatile(ep)? != 0) && !(pg::ast_returns_set(ep)? != 0) && !(pg::ast_subplans(ep)? != 0))
@@ -363,7 +365,7 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
 pub(super) fn star_lazy_match_const_col_rs(
     ix: NodeOpt<'_>,
     col: i32,
-    ix_expr: NodeOpt<'_>,
+    ix_expr: Expr<'_>,
     scanrelid: u32,
     static_quals: PgListRef<'_, sys::Node>,
     skey_out: Option<PgRef<'_, sys::ScanKeyData>>,
@@ -377,15 +379,11 @@ pub(super) fn star_lazy_match_const_col_rs(
         if args.len() != 2 {
             continue;
         }
-        let (left, right) = (args.get(0).as_ptr().cast(), args.get(1).as_ptr().cast());
+        let (left, right) = (args.get(0), args.get(1));
         for (side, (a, b)) in [(left, right), (right, left)].into_iter().enumerate() {
-            let st = backend::sift_range::strip_operands(a, b)?;
-            let (Some(lhs), Some(rhs)) = (unsafe {
-                (
-                    PgRef::<sys::Node>::from_raw(st.left.cast()),
-                    PgRef::<sys::Node>::from_raw(st.right.cast()).and_then(PgRef::cast::<sys::Const>),
-                )
-            }) else {
+            let (Some(lhs), Some(rhs)) =
+                (a.and_then(exprs::unrelabeled), b.and_then(exprs::unrelabeled).and_then(PgRef::cast::<sys::Const>))
+            else {
                 continue;
             };
             if rhs.constisnull() {
@@ -399,11 +397,7 @@ pub(super) fn star_lazy_match_const_col_rs(
                     continue;
                 }
             } else {
-                let Some(ix_expr) = ix_expr else {
-                    continue;
-                };
-                let sx = backend::sift_range::strip_operands(ix_expr.as_ptr(), ptr::null_mut())?;
-                if !pg_equal(lhs.as_ptr().cast(), sx.left)? {
+                if ix_expr.is_none() || !exprs::equal(Some(lhs), ix_expr.and_then(exprs::unrelabeled))? {
                     continue;
                 }
             }

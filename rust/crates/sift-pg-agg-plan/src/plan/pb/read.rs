@@ -142,8 +142,7 @@ fn param_keyed(scan: PgRef<'_, sys::Path>) -> Result<bool, SiftError> {
         return Ok(false);
     };
     for clause in ip.indexclauses() {
-        let ids = backend::run::param_ids(query::node_fields::index_clause(clause).as_ptr().cast())?;
-        if !ids.is_null() {
+        if backend::run::has_params(query::node_fields::index_clause(clause))? {
             return Ok(true);
         }
     }

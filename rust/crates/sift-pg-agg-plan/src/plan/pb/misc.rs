@@ -1,13 +1,12 @@
+use super::Expr;
 use super::backend::query;
-use super::{
-    backend, bms_membership, list_first, list_len, list_nth, node_tag, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
-};
+use super::{backend, bms_membership, pg_equal, pg_expr_walk, pg_lappend, pg_palloc};
 use crate::hooks::sift_like_parse;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY,
     RELKIND_RELATION_WORD as RELKIND_RELATION, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
-    RTE_RELATION_WORD as RTE_RELATION, SIFT_LIKE_OTHER, TAG_CONST, TAG_OPEXPR, TAG_VAR,
+    RTE_RELATION_WORD as RTE_RELATION, SIFT_LIKE_OTHER,
 };
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
@@ -17,7 +16,9 @@ use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::exprs;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Aggref, Const, SubscriptingRef};
 use sift_plan_ir::text_qual_op_classify;
 use sift_planner::{cut_decode, cut_encode, hybrid_par_scale, hybrid_par_shape_ok};
@@ -271,59 +272,50 @@ pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
 pub unsafe fn sift_text_qual_holds(q: *const sift_abi::handles::SiftTextQual, p: *const u8, len: u32) -> bool {
     text_qual_holds_rs(q.cast(), p, len)
 }
-pub fn text_qual_of_rs(
-    clause: *const PgNode,
-    relid: u32,
-    q: NodeOpt<'_>,
-    col_out: *mut *const PgNode,
-) -> Result<bool, SiftError> {
-    if node_tag(clause.cast()) != TAG_OPEXPR {
-        return Ok(false);
-    }
-    let oi = query::tail::op_func_info(clause.cast());
-    let opno = oi.op_or_result_type;
-    let opfuncid = oi.function;
-    let inputcollid = oi.collation;
-    let args = oi.args;
-    if list_len(args.cast()) != 2 {
-        return Ok(false);
+/// Reads `column op 'text'` into `q`: whether it did, and the column the clause compares with a text.
+pub fn text_qual_of_rs<'a>(clause: Expr<'a>, relid: u32, q: NodeOpt<'_>) -> Result<(bool, Expr<'a>), SiftError> {
+    let Some(call) = clause.and_then(PgRef::cast::<sys::OpExpr>) else {
+        return Ok((false, None));
+    };
+    let (opno, opfuncid) = (u64::from(call.opno()), u64::from(call.opfuncid()));
+    let inputcollid = u64::from(call.inputcollid());
+    let args = call.args();
+    if args.len() != 2 {
+        return Ok((false, None));
     }
     let chk = backend::sift_range::text_operator(opno, opfuncid, inputcollid)?;
     let name_p = chk.name.cast::<c_char>();
     let bytes_eq = chk.bytes_equal != 0;
     if name_p.is_null() || !bytes_eq {
-        return Ok(false);
+        return Ok((false, None));
     }
     let name_s = unsafe { CStr::from_ptr(name_p) }.to_str().unwrap_or("");
     let kind = text_qual_op_classify(name_s);
     if kind == 0 {
-        return Ok(false);
+        return Ok((false, None));
     }
-    let strip = backend::sift_range::strip_operands(list_first(args.cast()), list_nth(args.cast(), 1))?;
-    let l = strip.left;
-    let r = strip.right;
-    if l.is_null() || r.is_null() || node_tag(l.cast()) != TAG_VAR || node_tag(r.cast()) != TAG_CONST {
-        return Ok(false);
+    let left = args.get(0).and_then(exprs::unrelabeled);
+    let right = args.get(1).and_then(exprs::unrelabeled);
+    let (Some(var), Some(text)) = (left.and_then(PgRef::cast::<sys::Var>), right.and_then(PgRef::cast::<sys::Const>))
+    else {
+        return Ok((false, None));
+    };
+    if text.constisnull() || text.consttype() != TEXTOID {
+        return Ok((false, None));
     }
-    let ci = query::const_info(r.cast());
-    if ci.is_null != 0 || (ci.typid as u32) != TEXTOID {
-        return Ok(false);
+    let vartype = var.vartype();
+    let bt = backend::sift_range::base_type(vartype.into())? as u32;
+    if var.varno() as u32 != relid
+        || var.varlevelsup() != 0
+        || var.varattno() <= 0
+        || (bt != TEXTOID && bt != VARCHAROID)
+    {
+        return Ok((false, left));
     }
-    let vi = query::var_info(l.cast());
-    let varno = vi.varno as u32;
-    let vartype = vi.typid as u32;
-    let varlevelsup = vi.levelsup;
-    let varattno = vi.attno as i16;
-    unsafe { *col_out = l };
-    let bt_a = backend::sift_range::base_type(vartype as u64)?;
-    let bt = bt_a as u32;
-    if varno != relid || varlevelsup != 0 || varattno <= 0 || (bt != TEXTOID && bt != VARCHAROID) {
-        return Ok(false);
-    }
-    let (lit_bytes, lit_len) = backend::run::literal_bytes(r)?;
+    let (lit_bytes, lit_len) = backend::run::literal_bytes(text)?;
     if kind == 1 || kind == 2 {
         query::node_fields::write_text_qual(q, lit_bytes.cast(), if kind == 2 { 2 } else { 0 }, 0, lit_len as u64);
-        return Ok(true);
+        return Ok((true, left));
     }
     let pat = pg_palloc((lit_len as usize).max(1), false)?.cast::<u8>();
     let mut pat_len = 0u32;
@@ -335,7 +327,7 @@ pub fn text_qual_of_rs(
             *slot = *SiftLikeNeedle::from_raw(pat, pat_len, false).as_abi();
         }
     }
-    Ok(shape != SIFT_LIKE_OTHER)
+    Ok((shape != SIFT_LIKE_OTHER, left))
 }
 fn oldest_memo_slot(ring_ptr: NodeOpt<'_>) -> Result<(*mut PgNode, usize), SiftError> {
     unsafe {
