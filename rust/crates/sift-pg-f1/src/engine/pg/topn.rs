@@ -12,7 +12,7 @@ use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{list_len, mcxt_delete, rel_meta_info};
-use crate::store_run::sift_f1_att_leaf;
+use crate::store_run::indexed_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
@@ -40,8 +40,7 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut sift_abi::PgNode) -> R
     if !int_key_type(i0.1) || btree_strategy(qi.1, i0.1)? != BT_EQUAL {
         return Ok(-1);
     }
-    let lp = unsafe { sift_f1_att_leaf(lay, i0.8) };
-    Ok(if lp.is_null() { -1 } else { unsafe { lp.offset_from((&*lay).leaf) as c_int } })
+    Ok(indexed_leaf(unsafe { &*lay }, i0.8, false).map_or(-1, |(idx, _)| idx))
 }
 unsafe fn gwalk_rows_impl(
     sh: &WalkShape<'_>,

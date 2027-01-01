@@ -131,16 +131,16 @@ pub(crate) unsafe fn bind_cube(
             (key_leaf[0], cal_key) = (leaf, Some(key));
         } else {
             for (i, k) in spec.keys.iter().enumerate() {
-                let l = sift_f1_att_leaf(lay, k.attno);
+                let Some(l) = sift_f1_att_leaf(&*lay, k.attno) else { return Ok(None) };
                 let cls = sift_agg_class(k.typid) as u32;
                 if !sift_agg_key_cubeable(a.spec.cast(), i as i32) || !leaf_plain(l) || cls == SAGG_C_BOOL {
                     return Ok(None);
                 }
-                let (text, vt) = (cls == SAGG_C_TEXT, (*l).vtype);
+                let (text, vt) = (cls == SAGG_C_TEXT, l.vtype);
                 if (text && vt != SCV_CODE) || (!text && vt != SCV_I32 && vt != SCV_I64) {
                     return Ok(None);
                 }
-                (key_leaf[i], key_text[i]) = ((*l).id, text);
+                (key_leaf[i], key_text[i]) = (l.id, text);
             }
         }
         let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -207,12 +207,12 @@ impl AggregateBinder<'_> {
     unsafe fn bind(&self, call: &CSiftAggCall) -> Result<Option<CubeAggregate>, SiftError> {
         unsafe {
             let (spec, keyed) = (self.spec, !self.spec.keys.is_empty());
-            let l = if call.kind == SAGG_COUNT_STAR { ptr::null() } else { sift_f1_att_leaf(self.lay, call.arg.attno) };
+            let l = if call.kind == SAGG_COUNT_STAR { None } else { sift_f1_att_leaf(&*self.lay, call.arg.attno) };
             let cls = sift_agg_class(call.arg.typid) as u32;
             let mut aggregate = CubeAggregate {
                 kind: call.kind as c_int,
                 slot: -1,
-                leaf: l.as_ref().map_or(-1, |l| l.id),
+                leaf: l.map_or(-1, |l| l.id),
                 is_float: cls == SAGG_C_F64,
                 is_text: false,
                 sketch: call.kind == SAGG_GEN_PG,
@@ -220,7 +220,7 @@ impl AggregateBinder<'_> {
                 filter: Vec::new(),
             };
             if aggregate.sketch {
-                let stored = !keyed && leaf_plain(l) && self.stored.hll[(*l).id as usize];
+                let stored = !keyed && l.is_some_and(|l| leaf_plain(l) && self.stored.hll[l.id as usize]);
                 return Ok(stored.then_some(aggregate));
             }
             let mut linear = CSiftAggLinear { mul: 0, add: 0, r#type: 0 };
@@ -238,7 +238,7 @@ impl AggregateBinder<'_> {
             if call.kind == SAGG_COUNT_STAR {
                 return Ok(Some(aggregate));
             }
-            let Some(lref) = l.as_ref().filter(|l| cube_leaf_measure(l, call)) else { return Ok(None) };
+            let Some(lref) = l.filter(|l| cube_leaf_measure(l, call)) else { return Ok(None) };
             if (cls == SAGG_C_F64) != (lref.vtype == SCV_F64) || (cls == SAGG_C_TEXT && lref.vtype != SCV_CODE) {
                 return Ok(None);
             }
@@ -250,7 +250,7 @@ impl AggregateBinder<'_> {
             }
             let sum = call.kind == SAGG_SUM || call.kind == SAGG_AVG;
             let extreme = call.kind == SAGG_MIN || call.kind == SAGG_MAX;
-            let refused = (aggregate.linear.is_some() && !leaf_int(l))
+            let refused = (aggregate.linear.is_some() && !leaf_int(lref))
                 || (sum && cls == SAGG_C_F64)
                 || (keyed && lref.id == self.key_leaf && call.kind != SAGG_COUNT)
                 || ((sum || extreme) && cls == SAGG_C_TEXT);

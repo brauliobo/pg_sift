@@ -76,14 +76,9 @@ fn find_entry(w: &SiftSrcWideC, k: [u64; 3]) -> Result<u32, u32> {
         }
     }
 }
-unsafe fn add_entry(
-    w: &mut SiftSrcWideC,
-    k: [u64; 3],
-    at: u32,
-    bytes: *const u8,
-    len: usize,
-) -> Result<u32, SiftError> {
+unsafe fn add_entry(w: &mut SiftSrcWideC, k: [u64; 3], at: u32, bytes: &[u8]) -> Result<u32, SiftError> {
     unsafe {
+        let len = bytes.len();
         if w.nd == w.dcap {
             let new_dcap =
                 w.dcap.checked_mul(2).ok_or_else(|| SiftError::oom("wide store directory capacity overflow", ""))?;
@@ -114,9 +109,7 @@ unsafe fn add_entry(
             w.bcap = new_bcap;
         }
         let dst = (w.bytes as *mut u8).add(w.blen);
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(bytes, dst, len);
-        }
+        sift_pg_base::guard::write_slice(dst, bytes);
         let pad = (0usize.wrapping_sub(len)) & 7;
         if pad > 0 {
             sift_pg_base::zero::zero_slice(dst.add(len), pad);
@@ -130,9 +123,6 @@ unsafe fn add_entry(
         opt_slice_mut(w.slot, w.nslot as usize)[at as usize] = w.nd;
         Ok(w.nd)
     }
-}
-unsafe fn text_numeric(txt: *const c_char, out: &mut [u8]) -> Result<u32, SiftError> {
-    unsafe { text_numeric_try(txt, out.as_mut_ptr()) }
 }
 fn numeric_entry(
     w: &mut SiftSrcWideC,
@@ -163,7 +153,7 @@ fn numeric_entry(
             if tlen == 0 {
                 return Err(corrupt_data_err("sift_col: a numeric image is damaged"));
             }
-            return text_numeric(w.txt, out);
+            return text_numeric_try(w.txt, out.as_mut_ptr());
         }
         let (hi, lo) = (opt_slice(lanes[0].i, i + 1)[i], opt_slice(lanes[1].i, i + 1)[i]);
         let v128 = wide_join(hi, lo);
@@ -173,27 +163,19 @@ fn numeric_entry(
         }
         let mut txt: [c_char; SIFT_COL_W128_TEXT] = [0; SIFT_COL_W128_TEXT];
         w128_to_decimal(hi, lo, c_int::from(def.scale), txt.as_mut_ptr());
-        text_numeric(txt.as_ptr(), out)
+        text_numeric_try(txt.as_ptr(), out.as_mut_ptr())
     }
 }
 pub(crate) unsafe fn srcwide_build_impl(
     w: &mut SiftSrcWideC,
     def: &SiftColDef,
-    lanes_ptr: *const SiftColVecC,
-    n: u32,
+    lanes: &[SiftColVecC],
 ) -> Result<(), SiftError> {
     unsafe {
         let interval = def.col_type == SIFT_COLT_INTERVAL;
         let image = def.store == SIFT_COLS_STR && def.col_type == SIFT_COLT_NUMERIC;
         let opaque = def.store == SIFT_COLS_STR && !image;
-        let nlanes = if interval {
-            3
-        } else if opaque {
-            1
-        } else {
-            2
-        };
-        let lanes = opt_slice(lanes_ptr, nlanes);
+        let n = lanes[0].n;
         if w.cxt.is_null() {
             w.cxt = sift_host_current_mcxt();
         }
@@ -207,8 +189,8 @@ pub(crate) unsafe fn srcwide_build_impl(
         let nu = n as usize;
         let lane0_codes = opt_slice(lanes[0].codes, nu);
         let lane0_i = opt_slice(lanes[0].i, nu);
-        let lane1_i = if nlanes > 1 { opt_slice(lanes[1].i, nu) } else { &[] };
-        let lane2_i = if nlanes > 2 { opt_slice(lanes[2].i, nu) } else { &[] };
+        let lane1_i = if lanes.len() > 1 { opt_slice(lanes[1].i, nu) } else { &[] };
+        let lane2_i = if lanes.len() > 2 { opt_slice(lanes[2].i, nu) } else { &[] };
         let mut scratch = vec![0u8; SIFT_NIMG_TEXT_MAX + 64];
         for i in 0..nu {
             let mut k = [0u64; 3];
@@ -243,7 +225,7 @@ pub(crate) unsafe fn srcwide_build_impl(
                         let code = lane0_codes[i] as usize;
                         let offs = opt_slice(d.off, code + 2);
                         let (o0, o1) = (offs[code] as usize, offs[code + 1] as usize);
-                        add_entry(w, k, at, (d.bytes as *const u8).add(o0), o1 - o0)?
+                        add_entry(w, k, at, opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0))?
                     } else if !nan && interval {
                         crate::leaf::pg::col_lanes_interval(
                             lane0_i[i],
@@ -251,10 +233,10 @@ pub(crate) unsafe fn srcwide_build_impl(
                             lane2_i[i],
                             scratch.as_mut_ptr().cast(),
                         )?;
-                        add_entry(w, k, at, scratch.as_ptr(), INTERVAL_BYTES)?
+                        add_entry(w, k, at, &scratch[..INTERVAL_BYTES])?
                     } else {
                         let len = numeric_entry(w, def, lanes, i, nan, &mut scratch)?;
-                        add_entry(w, k, at, scratch.as_ptr(), len as usize)?
+                        add_entry(w, k, at, &scratch[..len as usize])?
                     }
                 }
             };

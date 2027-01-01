@@ -16,7 +16,7 @@ use crate::host::{sift_agg_class, sift_scope_key_code, sift_scope_key_datum};
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
 use crate::scan::point_scope::sift_rs_scope_key_pairs;
-use crate::store_run::{sift_f1_att_leaf, sift_rs_f1_att_typid};
+use crate::store_run::{att_typid_impl, sift_f1_att_leaf};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, size_of_val};
 use core::ptr;
@@ -107,8 +107,7 @@ impl HybridSource {
             let mut columns = Vec::new();
             for &leaf in opt_slice(s.leaves, s.nleaves.max(0) as usize) {
                 let att = (*(*lay).leaf.add(leaf as usize)).attno;
-                let mut typid = 0u32;
-                sift_rs_f1_att_typid(&*lay, att, &mut typid)?;
+                let typid = att_typid_impl(&*lay, att)?;
                 let cls = sift_agg_class(typid);
                 let stored = cls as u32 != SAGG_C_NONE
                     && pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 23, p0: ops, u32s_0: hm.oid, b1: true, b2: is_table, i32s_3: att, i32s_4: cls).try_run()?.b0;
@@ -292,7 +291,7 @@ pub(crate) unsafe fn open_row_fold(
                     inputs.push(FoldInput { attno, leaf: -1, stored_scale: 0, kind, typid, wanted: None });
                     continue;
                 }
-                let Some(leaf) = sift_f1_att_leaf(lay, attno).as_ref() else {
+                let Some(leaf) = sift_f1_att_leaf(&*lay, attno) else {
                     return Err(SiftError::invariant(format!(
                         "the aggregate over the rows of relation {} reads attribute {attno}, which no leaf of its layout holds",
                         hm.oid

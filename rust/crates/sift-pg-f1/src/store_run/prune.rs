@@ -8,7 +8,7 @@ use crate::common::invariant_err;
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::reader::sift_f1_idx_colsource;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -128,10 +128,11 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC, scan: &SiftF1S
 pub(crate) unsafe fn f1_source_range_impl(
     sp: &SiftF1SrcC,
     range: &SiftF1RangeC,
-    cube: *const c_void,
+    cube: Option<&sift_abi::handles::SiftF1UnitSink>,
 ) -> Result<(), SiftError> {
     unsafe {
-        if range.view != sp.view || cube != sp.cube || sp.in_unit {
+        if range.view != sp.view || cube.map_or(core::ptr::null(), core::ptr::from_ref).cast() != sp.cube || sp.in_unit
+        {
             let indexoid = sp.r#in.indexoid;
             return Err(invariant_err(format!(
                 "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"

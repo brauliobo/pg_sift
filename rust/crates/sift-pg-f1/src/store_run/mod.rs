@@ -8,9 +8,9 @@ use crate::abi::ws::{
     SiftF1ElemSpecC, SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC,
     SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, allocset_create, att_opfamily_try,
     delta_close_try, expr_type_try, expr_var_attno, f1_close_pg_try, f1_found_leaf_try, f1_init_source_base,
-    f1_open_estate, f1_owns_rel_try, f1_rel_close_try, f1_rel_open_try, get_attname_try, get_base_type_try,
-    get_typlenbyval_try, get_typtype_try, open_reader_key_range_try, rd_elems, rd_layout_try, rd_open_try, rd_select,
-    rd_stats_try, rd_super, rel_tuples, src_open_mid_try, src_open_post_try, srcfold_bounds_try, store_ops_register,
+    f1_open_estate, f1_rel_close_try, f1_rel_open_try, get_attname_try, get_base_type_try, get_typlenbyval_try,
+    get_typtype_try, open_reader_key_range_try, rd_elems, rd_layout_try, rd_open_try, rd_select, rd_stats_try,
+    rd_super, rel_tuples, src_open_mid_try, src_open_post_try, srcfold_bounds_try, store_ops_register,
     table_relation_size_try,
 };
 use crate::common::invariant_err;
@@ -20,7 +20,7 @@ use crate::reader::f1_idx_open_keys_impl;
 use crate::store_run::elem::f1_elems_new_impl;
 use crate::store_run::prune::f1_src_prune_begin_impl;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::col::{
@@ -34,8 +34,10 @@ use sift_abi::pg::{
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::Expr;
 const SIFT_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
 use crate::abi::consts_shared::{SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JTEXT_VATT};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
@@ -76,64 +78,39 @@ const fn vec_class(vt: c_int) -> c_int {
     }) as i32
 }
 #[inline]
-fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
+fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> Option<(c_int, &SiftSrcLeafC)> {
     if att < JSON_LEAF_ATTR_BASE || vatt_is_json(att) {
-        return ptr::null();
+        return None;
     }
     let idx = att - JSON_LEAF_ATTR_BASE;
-    if idx < 0 || idx >= lay.nleaves {
-        return ptr::null();
-    }
-    unsafe { lay.leaf.add(idx as usize) }
+    let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
+    leaves.get(idx as usize).map(|l| (idx, l))
 }
-pub unsafe fn sift_f1_att_leaf(lay: *const SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
-    unsafe {
-        let lay_ref = &*lay;
-        if att >= JSON_LEAF_ATTR_BASE {
-            let found = doc_leaf(lay_ref, att);
-            if !found.is_null() && (*found).parent < 0 {
-                return found;
-            }
-            return ptr::null();
-        }
-        let mut found: *const SiftSrcLeafC = ptr::null();
-        for l in opt_slice(lay_ref.leaf, lay_ref.nleaves.max(0) as usize) {
-            if l.attno != att || l.typid == 0 || l.scope {
-                continue;
-            }
-            if !found.is_null()
-                || l.parent >= 0
-                || l.kind != SCL_SCALAR
-                || !l.path.is_null()
-                || l.arrhead
-                || l.arrlen != 0
-                || l.lossy
-                || l.astext
-            {
-                return ptr::null();
-            }
-            found = l;
-        }
-        found
+pub(crate) fn indexed_leaf(lay: &SiftSrcLayoutC, att: c_int, datum: bool) -> Option<(c_int, &SiftSrcLeafC)> {
+    if !datum && att >= JSON_LEAF_ATTR_BASE {
+        return doc_leaf(lay, att).filter(|(_, l)| l.parent < 0);
     }
+    let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
+    let mut matches = leaves
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.attno == att && l.typid != 0 && !l.scope && (!datum || (l.arrlen == 0 && !elem_list(l))));
+    let (index, l) = matches.next()?;
+    let held = if datum { !l.noimage } else { l.parent < 0 && !l.arrhead && l.arrlen == 0 };
+    (held && l.kind == SCL_SCALAR && l.path.is_null() && !l.lossy && !l.astext && matches.next().is_none())
+        .then_some((index as c_int, l))
 }
-pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut sift_pg_base::sys::pg::Expr {
-    unsafe {
-        let exprs = (*lay).attexprs;
-        if att >= 1 {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_pg_base::sys::pg::Expr>(exprs.cast())
-                .nth((att - 1) as usize)
-                .unwrap_or(ptr::null_mut())
-        } else {
-            ptr::null_mut()
-        }
-    }
+pub(crate) fn sift_f1_att_leaf(lay: &SiftSrcLayoutC, att: c_int) -> Option<&SiftSrcLeafC> {
+    indexed_leaf(lay, att, false).map(|(_, l)| l)
 }
-pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) -> i16 {
-    unsafe {
-        let e = sift_f1_att_expr(lay, att);
-        expr_var_attno(e.cast())
+pub(crate) fn sift_f1_att_expr(lay: &SiftSrcLayoutC, att: c_int) -> Option<PgRef<'_, Expr>> {
+    if att < 1 {
+        return None;
     }
+    unsafe { PgListRef::from_raw(lay.attexprs.cast()).get((att - 1) as usize) }
+}
+pub(crate) fn sift_f1_att_heap_column(lay: &SiftSrcLayoutC, att: c_int) -> i16 {
+    sift_f1_att_expr(lay, att).map_or(0, |e| unsafe { expr_var_attno(e.as_ptr().cast()) })
 }
 impl SiftF1SrcC {
     fn reader(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
@@ -154,23 +131,12 @@ pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const sift_abi::handles:
 pub fn sift_f1_store_ops_init() {
     unsafe { store_ops_register() };
 }
-fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
-    unsafe {
-        let e = sift_f1_att_expr(lay, att);
-        let l = doc_leaf(lay, att);
-        if !l.is_null() {
-            return Ok((*l).typid);
-        }
-        if e.is_null() {
-            return Ok(0);
-        }
-        Ok(expr_type_try(e.cast())?.0)
+pub(crate) fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
+    if let Some((_, leaf)) = doc_leaf(lay, att) {
+        return Ok(leaf.typid);
     }
-}
-pub fn sift_rs_f1_att_typid(lay: &SiftSrcLayoutC, att: c_int, out: &mut u32) -> Result<(), SiftError> {
-    let t = att_typid_impl(lay, att)?;
-    *out = t;
-    Ok(())
+    let Some(e) = sift_f1_att_expr(lay, att) else { return Ok(0) };
+    Ok(unsafe { expr_type_try(e.as_ptr().cast())? }.0)
 }
 #[inline]
 fn is_text_type(typid: u32) -> bool {
@@ -179,19 +145,6 @@ fn is_text_type(typid: u32) -> bool {
 #[inline]
 fn elem_list(l: &SiftSrcLeafC) -> bool {
     l.parent >= 0 || (l.kind == SCL_ARRAY && l.path.is_null())
-}
-fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
-    let mut found: *const SiftSrcLeafC = ptr::null();
-    for l in unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) } {
-        if l.attno != att || l.typid == 0 || l.scope || l.arrlen != 0 || elem_list(l) {
-            continue;
-        }
-        if !found.is_null() || l.kind != SCL_SCALAR || !l.path.is_null() || l.noimage || l.lossy || l.astext {
-            return ptr::null();
-        }
-        found = l;
-    }
-    found
 }
 fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError> {
     let base = get_base_type_try(typid)?;
@@ -230,14 +183,6 @@ fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, SiftErr
         _ => false,
     })
 }
-pub unsafe fn sift_rs_f1_owns_rel(relid: u32, is_table: bool, out: *mut bool, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = f1_owns_rel_try(relid, is_table)?;
-            Ok(())
-        })
-    }
-}
 fn with_f1_rel<T>(
     relid: u32,
     is_table: bool,
@@ -253,12 +198,7 @@ fn with_f1_rel<T>(
         Ok(val)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_schema(
-    relid: u32,
-    is_table: bool,
-    out: *mut SiftStoreSchemaC,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<SiftStoreSchemaC, SiftError> {
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let rd = reader_for(is_table);
@@ -272,7 +212,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 let l = sift_f1_att_leaf(lay, a);
                 let e = sift_f1_att_expr(lay, a);
                 let typid = att_typid_impl(lay, a)?;
-                let typmod = if !e.is_null() { expr_type_try(e.cast())?.1 } else { -1i32 };
+                let typmod = if let Some(e) = e { expr_type_try(e.as_ptr().cast())?.1 } else { -1i32 };
                 let mut sa = SiftStoreAttC {
                     attno: a as i16,
                     typid,
@@ -284,10 +224,8 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                     is_wide: false,
                 };
                 if !sa.is_jsonb {
-                    if l.is_null() || (*l).wide {
-                        sa.is_wide = !l.is_null();
-                    } else {
-                        let lr = &*l;
+                    sa.is_wide = l.is_some_and(|l| l.wide);
+                    if let Some(lr) = l.filter(|l| !l.wide) {
                         match lr.vtype {
                             SCV_I32 => {
                                 sa.vec_type = (if typid == BOOLOID { SVEC_BOOL } else { SVEC_I32 }) as i32;
@@ -387,7 +325,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
             for a in 1..=natts {
                 family_sl[a] = att_opfamily_try(atts_sl[a - 1].typid)?;
             }
-            *out = SiftStoreSchemaC {
+            Ok(SiftStoreSchemaC {
                 natts: lay.natts,
                 is_table,
                 has_jsonb,
@@ -398,19 +336,11 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 att_opfamily: family,
                 leaf_kinds: kinds,
                 leaf_hints: hints,
-            };
-            Ok(())
-        })?;
-        *ok_out = true;
-        Ok(())
+            })
+        })
     }
 }
-pub(crate) unsafe fn sift_rs_f1_stats(
-    relid: u32,
-    is_table: bool,
-    out: *mut SiftStoreStatsC,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_stats(relid: u32, is_table: bool) -> Result<SiftStoreStatsC, SiftError> {
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
@@ -419,28 +349,19 @@ pub(crate) unsafe fn sift_rs_f1_stats(
             let heap = &*r.heap;
             let reltuples = rel_tuples(heap);
             let stored_bytes = if is_table { table_relation_size_try(heap)? } else { st_src.bytes as u64 };
-            *out = SiftStoreStatsC {
+            Ok(SiftStoreStatsC {
                 live_rows: if reltuples >= 0.0 { reltuples } else { st_src.nrows },
                 stored_bytes,
                 allvis_frac: st_src.allvisible_frac.clamp(0.0, 1.0),
                 row_frac: st_src.row_frac,
                 pad_32: 0,
-            };
-            Ok(())
-        })?;
-        *ok_out = true;
-        Ok(())
+            })
+        })
     }
 }
-pub unsafe fn sift_rs_f1_leaf_holds(
-    relid: u32,
-    is_table: bool,
-    att: c_int,
-    cls: c_int,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let holds = with_f1_rel(relid, is_table, |r| {
+        with_f1_rel(relid, is_table, |r| {
             let rd = reader_for(is_table);
             let lay_ptr = rd_layout_try(rd, r.rel)?;
             let lay = &*lay_ptr;
@@ -452,12 +373,9 @@ pub unsafe fn sift_rs_f1_leaf_holds(
             if doc_ok {
                 return Ok(true);
             }
-            let l = if (cls as u32) == SAGG_C_DATUM { datum_head(lay, att) } else { sift_f1_att_leaf(lay, att) };
-            if l.is_null() {
-                return Ok(false);
-            }
+            let Some((_, l)) = indexed_leaf(lay, att, cls as u32 == SAGG_C_DATUM) else { return Ok(false) };
             let typid = att_typid_impl(lay, att)?;
-            if !leaf_serves(&*l, typid, cls)? {
+            if !leaf_serves(l, typid, cls)? {
                 return Ok(false);
             }
             if att >= JSON_LEAF_ATTR_BASE {
@@ -465,10 +383,8 @@ pub unsafe fn sift_rs_f1_leaf_holds(
             }
             let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
             rd_stats_try(rd, r.rel, &mut st_src)?;
-            Ok(!st_src.ovf[(*l).id as usize])
-        })?;
-        *out = holds;
-        Ok(())
+            Ok(!st_src.ovf[l.id as usize])
+        })
     }
 }
 pub mod batch;

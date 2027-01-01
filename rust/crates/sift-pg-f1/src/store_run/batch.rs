@@ -5,10 +5,11 @@ use crate::abi::ws::{
     SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC, SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC,
     agg_in_vec_fill, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f8_datum,
     get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try, rd_split_try, rd_tids_try,
-    rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_fetch_row_try, src_fill_docs_try,
-    src_filter_key_try, src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try,
-    src_read_types_try, src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
+    rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_fill_docs_try, src_filter_key_try,
+    src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try, src_read_types_try,
+    src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
 };
+use crate::common::bit_test as src_bit;
 use crate::common::{pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::store_run::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
@@ -22,16 +23,12 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
-unsafe fn src_bit(bits: *const u64, r: u32) -> bool {
-    unsafe { crate::common::bit_test(bits, r) }
-}
-#[inline]
-unsafe fn src_int(data: *const u8, vtype: c_int, r: u32) -> i64 {
+pub(super) unsafe fn src_int(v: &SiftSrcVecC, vtype: c_int, r: u32) -> i64 {
     unsafe {
         if vtype == SCV_I32 {
-            i64::from(ptr::read_unaligned(data.cast::<i32>().add(r as usize)))
+            i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r as usize)))
         } else {
-            ptr::read_unaligned(data.cast::<i64>().add(r as usize))
+            ptr::read_unaligned(v.data.cast::<i64>().add(r as usize))
         }
     }
 }
@@ -106,7 +103,7 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
             }
             for a in 0..nelem {
                 let el = sp.elem[a].elems as *mut SiftF1ElemsC;
-                f1_elems_unit_impl(&mut *el, rd, src, &unit, bits, McxtRef::from_raw(unit_cx))?;
+                f1_elems_unit_impl(&mut *el, sp, opt_slice(bits, nw))?;
             }
             sp.pos = 0;
             return Ok(true);
@@ -139,20 +136,20 @@ fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
     k
 }
 #[inline]
-pub(crate) fn srcdict_lookup(
-    dict: &SiftSrcDictC,
+pub(crate) fn srcdict_lookup<'a>(
+    dict: &'a SiftSrcDictC,
     code: u32,
-    buf: &mut Option<[c_char; SIFT_SRC_DICT_ENTRY]>,
-) -> Result<(*const c_char, u32), SiftError> {
+    buf: &'a mut Option<[c_char; SIFT_SRC_DICT_ENTRY]>,
+) -> Result<&'a [u8], SiftError> {
     unsafe {
         if !dict.off.is_null() {
             let offs = opt_slice(dict.off, code as usize + 2);
             let (o0, o1) = (offs[code as usize] as usize, offs[code as usize + 1] as usize);
-            return Ok((dict.bytes.add(o0), (o1 - o0) as u32));
+            return Ok(opt_slice(dict.bytes.wrapping_add(o0).cast(), o1 - o0));
         }
         let mut l = 0u32;
         let ptr_out = srcdict_get_try(dict, code, &mut l, buf.insert([0; SIFT_SRC_DICT_ENTRY]).as_mut_ptr())?;
-        Ok((ptr_out, l))
+        Ok(opt_slice(ptr_out.cast(), l as usize))
     }
 }
 unsafe fn src_vet_batch(sp: &mut SiftF1SrcC, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
@@ -185,25 +182,17 @@ unsafe fn code_datum(
     unsafe {
         let (code, dict) = (ptr::read_unaligned(v.data.cast::<u32>().add(r as usize)), &*v.dict);
         let mut buf = None;
-        let (p, len) = srcdict_lookup(dict, code, &mut buf)?;
+        let bytes = srcdict_lookup(dict, code, &mut buf)?;
         if image {
-            let l = len as usize;
-            let dst = pg_alloc(batch_cx.as_ptr(), l.max(1), 8, false)? as *mut u8;
-            if l > 0 {
-                sift_pg_base::guard::copy_opt(p as *const u8, dst, l);
-            }
+            let dst = pg_alloc(batch_cx.as_ptr(), bytes.len().max(1), 8, false)?;
+            sift_pg_base::guard::write_slice(dst.cast(), bytes);
             return Ok(dst as usize);
         }
-        let base_typid = get_base_type_try(typid)?;
-        if base_typid != NAMEOID {
-            let out = cstring_to_text_datum_try(p, len)?;
-            return Ok(out);
+        if get_base_type_try(typid)? != NAMEOID {
+            return cstring_to_text_datum_try(bytes.as_ptr().cast(), bytes.len() as u32);
         }
-        let name = pg_alloc(batch_cx.as_ptr(), NAMEDATALEN, 8, true)? as *mut u8;
-        let copy_len = (len as usize).min(NAMEDATALEN - 1);
-        if copy_len > 0 {
-            sift_pg_base::guard::copy_opt(p as *const u8, name, copy_len);
-        }
+        let name = pg_alloc(batch_cx.as_ptr(), NAMEDATALEN, 8, true)?;
+        sift_pg_base::guard::write_slice(name.cast(), &bytes[..bytes.len().min(NAMEDATALEN - 1)]);
         Ok(name as usize)
     }
 }
@@ -215,14 +204,12 @@ fn datum_of(sp: &mut SiftF1SrcC, i: usize, l: &SiftSrcLeafC, v: &SiftSrcVecC, r:
         }
         if typid == NUMERICOID {
             let is_nan = !v.ovf.is_null() && src_bit(v.ovf, r);
-            let val = if is_nan { 0 } else { src_int(v.data.cast(), l.vtype, r) };
+            let val = if is_nan { 0 } else { src_int(v, l.vtype, r) };
             let out = numeric_datum_try(l.scale, val, is_nan)?;
             return Ok(out);
         }
         match typid {
-            BOOLOID | INT2OID | INT4OID | DATEOID => {
-                Ok(sift_abi::datum::from_int(typid, src_int(v.data.cast(), l.vtype, r)))
-            }
+            BOOLOID | INT2OID | INT4OID | DATEOID => Ok(sift_abi::datum::from_int(typid, src_int(v, l.vtype, r))),
             FLOAT4OID => {
                 let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {
                     f64::NAN
@@ -241,7 +228,7 @@ fn datum_of(sp: &mut SiftF1SrcC, i: usize, l: &SiftSrcLeafC, v: &SiftSrcVecC, r:
             }
             _ => {
                 let tt = get_typtype_try(typid)?;
-                let iv = src_int(v.data.cast(), l.vtype, r);
+                let iv = src_int(v, l.vtype, r);
                 if tt == PG_ENUM_TYPE_KIND { Ok((iv as u32) as usize) } else { Ok(iv as usize) }
             }
         }
@@ -300,14 +287,14 @@ unsafe fn put_col(sp: &mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
         let dp = sp.data[i];
         match col_type as u32 {
             SVEC_BOOL => {
-                opt_slice_mut(dp.cast::<u8>(), n + 1)[n] = u8::from(valid && src_int(v.data.cast(), l.vtype, r) != 0);
+                opt_slice_mut(dp.cast::<u8>(), n + 1)[n] = u8::from(valid && src_int(&v, l.vtype, r) != 0);
             }
             SVEC_I32 => {
-                let val = if valid { src_int(v.data.cast(), l.vtype, r) as i32 } else { 0 };
+                let val = if valid { src_int(&v, l.vtype, r) as i32 } else { 0 };
                 ptr::write_unaligned(dp.cast::<i32>().add(n), val);
             }
             SVEC_I64 | SVEC_NUM64 => {
-                let val = if valid { src_int(v.data.cast(), l.vtype, r) } else { 0 };
+                let val = if valid { src_int(&v, l.vtype, r) } else { 0 };
                 ptr::write_unaligned(dp.cast::<i64>().add(n), val);
             }
             SVEC_F64 => {
@@ -326,9 +313,9 @@ unsafe fn put_col(sp: &mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                     sift_pg_base::zero::zero_slice(sv, 1);
                 } else if !v.dict.is_null() {
                     let code = ptr::read_unaligned(v.data.cast::<u32>().add(r as usize));
-                    crate::store_run::elem::f1_strview_impl(McxtRef::from_raw(sp.batch_cx), &mut *sv, &*v.dict, code)?;
+                    sv.write(crate::store_run::elem::f1_strview_impl(McxtRef::from_raw(sp.batch_cx), &*v.dict, code)?);
                 } else {
-                    let s: &[u8] = if src_int(v.data.cast(), SCV_I32, r) != 0 { b"true" } else { b"false" };
+                    let s: &[u8] = if src_int(&v, SCV_I32, r) != 0 { b"true" } else { b"false" };
                     *sv = strview_inline(s);
                 }
             }
@@ -449,7 +436,7 @@ unsafe fn batch_fill(sp: &mut SiftF1SrcC) -> Result<usize, SiftError> {
                     let mbit = 1u64 << (dst_n & 63);
                     if valid {
                         opt_slice_mut(sp.mvalid[m], SIFT_VEC_WORDS)[mw] |= mbit;
-                        if src_int(mv.data.cast(), ml.vtype, ord) != 0 {
+                        if src_int(mv, ml.vtype, ord) != 0 {
                             opt_slice_mut(sp.mbits[m], SIFT_VEC_WORDS)[mw] |= mbit;
                         }
                     }
@@ -553,20 +540,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
             }
         };
         sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_src_fetch(
-    base: *mut c_void,
-    tag: u64,
-    attnos: *const i16,
-    n: c_int,
-    values: *mut usize,
-    isnull: *mut bool,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        *out = src_fetch_row_try(base.cast(), tag, attnos, n, values, isnull)?;
-        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f1_granules(sp: &SiftF1SrcC, o: &mut SiftAggGranCountsC) -> Result<(), SiftError> {

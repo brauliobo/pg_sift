@@ -17,7 +17,7 @@ use crate::execution_kernels::topn_rows::sift_agg_rows_bound;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_reset, palloc_cur, rel_meta_info};
 use crate::scan::SIFT_GORD_PIN_MAX;
-use crate::store_run::sift_f1_att_leaf;
+use crate::store_run::indexed_leaf;
 use crate::store_run::zone::f1_key_scan_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -452,13 +452,12 @@ pub(crate) unsafe fn finish_order(
                 pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: is_table).try_run()?
             };
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-            let lp = unsafe { sift_f1_att_leaf(lay, k0.attno) };
-            if !lp.is_null() {
+            if let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, k0.attno, false) {
                 let mut h = Box::new(HeadSink {
                     sink: SiftF1UnitSinkC { offer: Some(head_offer_tramp), arg: ptr::null_mut() },
                     rows,
                     stats,
-                    leaf: unsafe { lp.offset_from((&*lay).leaf) as c_int },
+                    leaf,
                     desc: sort_desc(&spec.topk_item[0])?,
                     want: spec.topk,
                 });

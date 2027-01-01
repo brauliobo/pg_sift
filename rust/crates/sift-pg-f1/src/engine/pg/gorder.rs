@@ -13,7 +13,7 @@ use crate::leaf::pg;
 use crate::root::pg_callbacks::{list_len, list_pair, rel_meta_info};
 pub(crate) use crate::scan::SIFT_CORDER_MAX_ROWS;
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
-use crate::store_run::sift_f1_att_leaf;
+use crate::store_run::indexed_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -222,9 +222,10 @@ pub(crate) unsafe fn int_leaf(lay: *const SiftSrcLayoutC, index: &HostRel, att: 
     let im = unsafe { rel_meta_info(index)? };
     for (c, &k) in unsafe { opt_slice(im.indkey, im.natts as usize) }.iter().enumerate() {
         if k == att {
-            let lp = unsafe { sift_f1_att_leaf(lay, (c + 1) as i32) };
-            if unsafe { lp.as_ref() }.is_some_and(|lr| int_key_type(lr.typid)) {
-                return Ok(unsafe { lp.offset_from((&*lay).leaf) as i32 });
+            if let Some((idx, _)) =
+                indexed_leaf(unsafe { &*lay }, (c + 1) as i32, false).filter(|(_, l)| int_key_type(l.typid))
+            {
+                return Ok(idx);
             }
             return Ok(-1);
         }
@@ -345,11 +346,7 @@ pub(crate) unsafe fn walk_shape_init(
     let rlay =
         unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.as_ptr(), b0: false).try_run()? };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-    let lp = unsafe { sift_f1_att_leaf(lay, lead.attno) };
-    if lp.is_null() {
-        return Ok(None);
-    }
-    let leaf = unsafe { lp.offset_from((&*lay).leaf) as i32 };
+    let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, lead.attno, false) else { return Ok(None) };
     let hatt = indkey_sl[(lead.attno - 1) as usize];
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))

@@ -73,20 +73,13 @@ pub(crate) struct CalendarTest {
 #[derive(Debug)]
 pub(crate) struct CalendarKey(*mut SiftF1CalKeyC);
 #[inline]
-pub(crate) fn leaf_plain(l: *const SiftSrcLeafC) -> bool {
-    if l.is_null() {
-        return false;
-    }
-    let lr = unsafe { &*l };
+pub(crate) fn leaf_plain(lr: &SiftSrcLeafC) -> bool {
     lr.kind == SCL_SCALAR && lr.parent < 0 && lr.path.is_null() && !lr.wide && !lr.lossy && !lr.scope
 }
 #[inline]
-pub(crate) fn leaf_int(l: *const SiftSrcLeafC) -> bool {
-    if !leaf_plain(l) {
-        return false;
-    }
-    let lr = unsafe { &*l };
-    (lr.vtype == SCV_I32 || lr.vtype == SCV_I64)
+pub(crate) fn leaf_int(lr: &SiftSrcLeafC) -> bool {
+    leaf_plain(lr)
+        && (lr.vtype == SCV_I32 || lr.vtype == SCV_I64)
         && matches!(lr.typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 #[inline]
@@ -111,10 +104,10 @@ unsafe fn cal_key_open_impl(
         }
         let cells;
         let mut x: *mut c_void = ptr::null_mut();
-        let l: *const SiftSrcLeafC = if !bin.is_null() {
+        let l = if !bin.is_null() {
             let br = &*bin;
             cells = sift_f1_col::engine_logic::cal_bin_cells(br.status as c_int, br.stride_us, br.origin);
-            if d.is_null() { sift_f1_att_leaf(lay, key.attno) } else { ptr::null() }
+            if d.is_null() { sift_f1_att_leaf(&*lay, key.attno) } else { None }
         } else {
             if d.as_ref().is_none_or(|dr| dr.kind != SVD_PG_EXPR) {
                 return Ok(ptr::null_mut());
@@ -124,11 +117,11 @@ unsafe fn cal_key_open_impl(
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast_mut(), p1: d.cast_mut(), p2: ptr::from_mut(&mut it)).try_run()?
         ;
             let lp = if it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR {
-                sift_f1_att_leaf(lay, it.col[0].attno)
+                sift_f1_att_leaf(&*lay, it.col[0].attno)
             } else {
-                ptr::null()
+                None
             };
-            if lp.is_null() {
+            if lp.is_none() {
                 return Ok(ptr::null_mut());
             }
             let mut rg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.cast_mut());
@@ -143,16 +136,13 @@ unsafe fn cal_key_open_impl(
             x = rx.p4;
             lp
         };
-        if !leaf_int(l) || cells == 0 {
-            return Ok(ptr::null_mut());
-        }
+        let Some(lr) = l.filter(|l| leaf_int(l) && cells != 0) else { return Ok(ptr::null_mut()) };
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let k_res = (|| -> Result<*mut SiftF1CalKeyC, SiftError> {
             let k = (palloc_cur(size_of::<SiftF1CalKeyC>(), true)?).cast::<SiftF1CalKeyC>();
             let in_buf = (palloc_cur(SIFT_VEC_LEN * size_of::<i64>() + 64, true)?).cast::<i64>();
             {
                 let kr = &mut *k;
-                let lr = &*l;
                 kr.x = x;
                 if !bin.is_null() {
                     let _rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut(), p1: kr.bin.as_mut_ptr(), b0: true).try_run()?;

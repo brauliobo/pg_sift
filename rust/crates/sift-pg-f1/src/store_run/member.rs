@@ -92,16 +92,16 @@ pub fn sift_f1_num_match_payload(wanted: i64, payload: &[u8]) -> Result<i64, Sif
 pub unsafe fn sift_rs_f1_member_value_leaf(
     lay: &SiftSrcLayoutC,
     att: c_int,
-    path: *const sift_abi::PgList,
+    path: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
-        let plen = list_length(path.cast());
+        let plen = path.len() as c_int;
         for (g, l) in leaves.iter().enumerate() {
             if l.kind != SCL_OBJECT || l.attno != att || l.parent >= 0 || list_length(l.path.cast()) != plen - 1 {
                 continue;
             }
-            if !list_path_prefix_eq_try(path, l.path.cast())? {
+            if !list_path_prefix_eq_try(path.as_ptr().cast(), l.path.cast())? {
                 continue;
             }
             if let (Some(key), Some(value)) =
@@ -163,14 +163,10 @@ pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC, read: &[SiftSrcV
         let key_bytes = sift_pg_base::cstr::cstr_bytes(m.key);
         let mut buf = None;
         for c in 0..dict.n {
-            let (sptr, slen) = crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)?;
-            if slen as usize == key_bytes.len() {
-                let s = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
-                if s == key_bytes {
-                    m.coded = true;
-                    m.code = c;
-                    break;
-                }
+            if crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)? == key_bytes {
+                m.coded = true;
+                m.code = c;
+                break;
             }
         }
         Ok(())
@@ -250,7 +246,7 @@ pub(crate) unsafe fn f1_member_put_impl(
         };
         if m.text && m.numeric_match.is_null() {
             let code = ptr::read_unaligned(val.data.cast::<u32>().add(el));
-            f1_strview_impl(cx, &mut *data.add(n), &*val.dict, code)?;
+            data.add(n).write(f1_strview_impl(cx, &*val.dict, code)?);
         } else {
             let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el));
             if !m.numeric_match.is_null() {
@@ -272,35 +268,42 @@ pub(crate) unsafe fn f1_member_put_impl(
         Ok(())
     }
 }
-unsafe fn fetch_member_payload(
+unsafe fn fetch_member_payload<'a>(
     doc: usize,
-    path: *const sift_abi::PgList,
-    cx: McxtRef<'_>,
-) -> Result<Option<(*const c_char, u32)>, SiftError> {
+    member: &SiftF1MemberC,
+    cx: McxtRef<'a>,
+) -> Result<Option<&'a [u8]>, SiftError> {
     let (mut pay, mut plen) = (ptr::null(), 0u32);
-    let found = unsafe { member_payload_try(doc, path, cx.as_ptr(), &mut pay, &mut plen) }?;
-    Ok(found.then_some((pay, plen)))
+    let found = unsafe { member_payload_try(doc, member.path, cx.as_ptr(), &mut pay, &mut plen) }?;
+    Ok(found.then(|| unsafe { opt_slice(pay.cast(), plen as usize) }))
 }
 pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
     unsafe {
         let mr = &*s.col_mem[i];
         let cx = McxtRef::from_raw(s.batch_cx);
         let data = s.data[i].cast::<SiftStrViewC>();
-        let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? else {
+        let Some(payload) = fetch_member_payload(doc, mr, cx)? else {
             return Ok(false);
         };
         if !mr.numeric_match.is_null() {
-            let matched = if pay.is_null() {
+            let matched = if payload.is_empty() {
                 0
             } else {
-                let bytes = opt_slice(pay.cast(), crate::col::shred::exports::kept_jsonb_len(plen)?);
-                sift_f1_num_match_payload(const_val(mr.numeric_match.cast()) as i64, bytes)?
+                crate::col::shred::exports::kept_jsonb_len(payload.len() as u32)?;
+                sift_f1_num_match_payload(const_val(mr.numeric_match.cast()) as i64, payload)?
             };
             ptr::write_unaligned(data.cast::<i64>().add(n), matched);
             return Ok(true);
         }
         let mut v = SiftAggJsonValueC { text: ptr::null(), tlen: 0, value: 0 };
-        let x = agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx.as_ptr(), &mut v)?;
+        let x = agg_json_exc_read_try(
+            mr.typid,
+            mr.jsonb_cast,
+            payload.as_ptr().cast(),
+            payload.len() as u32,
+            cx.as_ptr(),
+            &mut v,
+        )?;
         if x == JSON_EXTRACT_RAISES as c_int {
             *s.raises[i].add(n >> 6) |= 1u64 << (n & 63);
             s.has_raises = true;
@@ -320,8 +323,14 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
 }
 pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
-        if let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? {
-            agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx.as_ptr())?;
+        if let Some(payload) = fetch_member_payload(doc, mr, cx)? {
+            agg_json_exc_raise_try(
+                mr.typid,
+                mr.jsonb_cast,
+                payload.as_ptr().cast(),
+                payload.len() as u32,
+                cx.as_ptr(),
+            )?;
         }
         Ok(())
     }

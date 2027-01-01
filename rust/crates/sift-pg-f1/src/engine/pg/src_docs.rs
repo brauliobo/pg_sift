@@ -113,7 +113,7 @@ unsafe fn heap_column(s: &mut SiftF1SrcC, tag: u64, att: i16) -> Result<Document
     })
 }
 pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC, tag: u64, att: c_int) -> Result<Document, SiftError> {
-    let heapatt = unsafe { sift_f1_att_heap_column(s.lay, att) };
+    let heapatt = unsafe { sift_f1_att_heap_column(&*s.lay, att) };
     if heapatt != 0 {
         return unsafe { heap_column(s, tag, heapatt) };
     }
@@ -138,7 +138,7 @@ pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC, tag: u64, att: c_int) -> Resu
     if exprs[idx].is_null() {
         let res_es = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate).try_run()? };
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast()) };
-        let expr = unsafe { sift_f1_att_expr(s.lay, att) };
+        let expr = unsafe { sift_f1_att_expr(&*s.lay, att).map_or(ptr::null_mut(), |e| e.as_ptr()) };
         let mut rpe = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: expr, p1: s.doc_estate);
         let r = unsafe { rpe.try_call() };
         drop(_old_mcxt);

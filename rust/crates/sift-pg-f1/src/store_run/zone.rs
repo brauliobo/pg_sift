@@ -4,8 +4,7 @@ use crate::abi::ws::{
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
     SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try,
     jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try,
-    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try, zone_fold_run_try,
-    zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
+    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals,
 };
 use crate::common::{host_out, invariant_err};
 use crate::core::src_zone::SiftSrcPruneC;
@@ -14,9 +13,9 @@ use crate::store_run::sift_f1_att_leaf;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftAggStarRun;
 use sift_abi::pg::TEXTOID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
@@ -53,21 +52,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
 ) {
     unsafe { zone_bind_quals(q.cast(), econtext) };
 }
-pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
-    heap: *mut HostRel,
-    indexqual: *mut sift_abi::PgList,
-    _jsonqual: *mut sift_abi::PgList,
-    cx: McxtRef<'_>,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = zone_compile_quals_try(&*heap, indexqual.cast(), cx.as_ptr())?.cast();
-            Ok(())
-        })
-    }
-}
 unsafe fn str_key(
     cx: McxtRef<'_>,
     lay: &SiftSrcLayoutC,
@@ -77,7 +61,7 @@ unsafe fn str_key(
     unsafe {
         let (sk_flags, sk_attno, sk_strategy, sk_subtype, sk_collation, sk_arg) =
             (k.sk_flags, k.sk_attno, k.sk_strategy, k.sk_subtype, k.sk_collation, k.sk_argument);
-        let Some(lr) = sift_f1_att_leaf(lay, c_int::from(sk_attno)).as_ref() else {
+        let Some(lr) = sift_f1_att_leaf(lay, c_int::from(sk_attno)) else {
             return Ok(false);
         };
         if lr.vtype != SCV_CODE
@@ -196,7 +180,7 @@ unsafe fn star_prunes(
             if attr <= 0 || push.kind != SSP_RANGE_LIST as i32 {
                 continue;
             }
-            let Some(leaf) = sift_f1_att_leaf(lay, attr).as_ref() else { continue };
+            let Some(leaf) = sift_f1_att_leaf(lay, attr) else { continue };
             if leaf.wide || !matches!(leaf.vtype, SCV_I32 | SCV_I64) {
                 continue;
             }
@@ -213,105 +197,14 @@ unsafe fn star_prunes(
         Ok(used)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut sift_abi::handles::SiftAggGroup,
-    rel: *mut HostRel,
-    quals: *const sift_abi::PgList,
-    snap: *mut sift_abi::HostSnap,
-    nskip: c_int,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    star: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        if nskip != 0 {
-            let relid = crate::col::pg_prim::sift_cpg_rel_oid(rel);
-            return Err(invariant_err(format!(
-                "Format 1 has no device parts to leave out of the scan of table {relid}"
-            )));
-        }
-        let (clauses, estate) = zone_table_quals(quals.cast());
-        zone_fold_run_try(
-            spec,
-            g,
-            &*rel,
-            true,
-            clauses,
-            estate,
-            stats,
-            star,
-            snap,
-            ptr::null(),
-            next_chunk,
-            chunk_arg,
-        )?;
-        Ok(())
+pub(crate) fn check_zone_scan(rel: &HostRel, is_table: bool, nskip: c_int, routed: bool) -> Result<(), SiftError> {
+    if nskip == 0 && !routed {
+        return Ok(());
     }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut sift_abi::handles::SiftAggGroup,
-    index: *mut HostRel,
-    keys: *const sift_pg_base::sys::pg::ScanKeyData,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-    nskip: c_int,
-    router: *const c_void,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    star: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        if nskip != 0 || !router.is_null() {
-            let relid = crate::col::pg_prim::sift_cpg_rel_oid(index);
-            return Err(invariant_err(format!(
-                "Format 1 has no device parts or scope summaries to scan index {relid} by"
-            )));
-        }
-        let scan = f1_key_scan_impl(
-            &*index,
-            opt_slice(keys.cast(), nkeys.max(0) as usize),
-            spec.cast::<CSiftAggSpec>().as_ref(),
-            star.cast::<SiftAggStarRun>().as_ref(),
-        )?;
-        let quals = zone_scankey_quals_try(&*index, keys, nkeys)?;
-        zone_fold_run_try(
-            spec,
-            g,
-            &*index,
-            false,
-            quals,
-            ptr::null_mut(),
-            stats,
-            star,
-            snap,
-            &scan,
-            next_chunk,
-            chunk_arg,
-        )?;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
-    cohort: *mut sift_abi::handles::SiftAggFuseCohort,
-    arms: *const sift_abi::handles::SiftAggScanArm,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *const sift_pg_base::sys::pg::ScanKeyData,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<(), SiftError> {
-    unsafe {
-        let scan: SiftF1ScanC = if !index.is_null() {
-            f1_key_scan_impl(&*index, opt_slice(keys.cast(), nkeys.max(0) as usize), None, None)?
-        } else {
-            FromZeros::new_zeroed()
-        };
-        zone_scan_arms_try(cohort, arms, heap.as_ref(), index.as_ref(), keys, nkeys, snap, &scan)
-    }
+    let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel.as_ptr()) };
+    Err(invariant_err(if is_table {
+        format!("Format 1 has no device parts to leave out of the scan of table {relid}")
+    } else {
+        format!("Format 1 has no device parts or scope summaries to scan index {relid} by")
+    }))
 }

@@ -55,7 +55,7 @@ pub(crate) fn heap_att_leaf_impl<'a>(
         let im = rel_meta_info(index)?;
         for (i, &k) in opt_slice(im.indkey, im.natts as usize).iter().enumerate() {
             if i32::from(k) == att {
-                return Ok(sift_f1_att_leaf(lay, (i + 1) as c_int).as_ref());
+                return Ok(sift_f1_att_leaf(lay, (i + 1) as c_int));
             }
         }
         Ok(None)
@@ -69,7 +69,7 @@ fn pred_qual_leaf<'a>(
     unsafe {
         let hm = rel_meta_info(host)?;
         if hm.indrelid == 0 {
-            if att <= hm.natts { Ok(sift_f1_att_leaf(lay, att).as_ref()) } else { Ok(None) }
+            if att <= hm.natts { Ok(sift_f1_att_leaf(lay, att)) } else { Ok(None) }
         } else {
             heap_att_leaf_impl(host, lay, att)
         }
@@ -86,7 +86,7 @@ fn pred_null_leaf<'a>(
             return Ok(None);
         }
         let jl = sift_agg_vatt_leaf(att);
-        return Ok(unsafe { sift_f1_att_leaf(lay, JSON_LEAF_ATTR_BASE + jl).as_ref() });
+        return Ok(sift_f1_att_leaf(lay, JSON_LEAF_ATTR_BASE + jl));
     }
     pred_qual_leaf(host, lay, att)
 }

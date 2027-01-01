@@ -93,9 +93,8 @@ pub unsafe fn sift_srcsel_init(a: &mut SiftSrcSelC, mcxt: McxtRef<'_>, heapoid: 
         a.heapoid = heapoid;
     }
 }
-pub unsafe fn sift_srcsel_rows_left(bits: *const u64, nrow: u32) -> bool {
-    let nw = (nrow as usize).div_ceil(64);
-    unsafe { opt_slice(bits, nw) }.iter().any(|&word| word != 0)
+pub fn sift_srcsel_rows_left(bits: &[u64]) -> bool {
+    bits.iter().any(|&word| word != 0)
 }
 fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
     unsafe {

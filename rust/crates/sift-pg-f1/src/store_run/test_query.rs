@@ -1,3 +1,4 @@
+use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
 use crate::col::pg_prim::sift_cpg_tid_datum;
 use crate::common::host_out;
@@ -19,24 +20,24 @@ use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
-use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::HostColSource;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_UUID};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::ReturnSetInfo;
 const TEST_NOVET: c_int = 2;
 const TEST_POINT_LAZY: c_int = 32;
 use crate::common::put_row;
 use crate::consts::SIFT_COLZ_JNULL;
 pub use sift_pg_col::host::types::QueryTestCbs;
-fn qt_put_tid(rsi: *mut c_void, blk: u32, off: u16, sb: i32) -> Result<(), SiftError> {
+fn qt_put_tid(rsi: PgRef<'_, ReturnSetInfo>, blk: u32, off: u16, sb: i32) -> Result<(), SiftError> {
     let td = host_out(0usize, |output, err| unsafe { sift_cpg_tid_datum(blk, off, output, err) })?;
-    put_row(rsi.cast(), [td, sb as u32 as usize], [false, false])
+    put_row(rsi.as_ptr(), [td, sb as u32 as usize], [false, false])
 }
 fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
     match s {
@@ -81,12 +82,9 @@ fn parse_value_rs(
             }
             _ => {
                 let n = tok.len();
-                let dst = (host_alloc(mcxt.as_ptr(), n + 1, 1, false)).cast::<u8>();
-                if n > 0 {
-                    sift_pg_base::guard::copy_opt(tok.as_ptr(), dst, n);
-                }
-                *dst.add(n) = 0;
-                v.v = dst as usize;
+                let dst = mcxt.alloc_zeroed_slice::<u8>(n + 1)?;
+                dst[..n].copy_from_slice(tok.as_bytes());
+                v.v = dst.as_ptr() as usize;
                 v.len = n as u32;
             }
         }
@@ -99,163 +97,106 @@ fn parse_pred_rs(
     mcxt: McxtRef<'_>,
     cbs: &QueryTestCbs,
 ) -> Result<SiftColPredC, SiftError> {
-    unsafe {
-        let Some((leaf_s, rest)) = item.split_once(':') else {
-            return Err(SiftError::invalid(format!("sift test: bad predicate \"{item}\"")));
-        };
-        let (op_s, vals_opt) = match rest.split_once(':') {
-            Some((o, vs)) => (o, Some(vs)),
-            None => (rest, None),
-        };
-        let col = leaf_s.parse::<c_int>().unwrap_or(-1);
-        let ncols = sc.ncols_raw();
-        if col < 0 || col >= ncols {
-            return Err(SiftError::invalid(format!("sift test: no leaf {col}")));
-        }
-        let op = parse_op_str(op_s)?;
-        let def = &sc.cols()[col as usize];
-        let mut vals_vec = Vec::new();
-        if let Some(vs) = vals_opt {
-            for tok in vs.split('|') {
-                vals_vec.push(parse_value_rs(def, tok, mcxt, cbs)?);
-            }
-        }
-        let (vals_ptr, nvals) = if vals_vec.is_empty() {
-            (ptr::null(), 0)
-        } else {
-            let bytes = vals_vec.len() * size_of::<SiftColValueC>();
-            let dst = host_alloc(mcxt.as_ptr(), bytes, 8, false).cast::<SiftColValueC>();
-            sift_pg_base::guard::write_slice(dst, vals_vec.as_ref());
-            (dst.cast_const(), vals_vec.len() as i32)
-        };
-        Ok(SiftColPredC { col, op, nvals, vals: vals_ptr, collid: 0, exc_pass: false })
+    let Some((leaf_s, rest)) = item.split_once(':') else {
+        return Err(SiftError::invalid(format!("sift test: bad predicate \"{item}\"")));
+    };
+    let (op_s, vals_opt) = match rest.split_once(':') {
+        Some((o, vs)) => (o, Some(vs)),
+        None => (rest, None),
+    };
+    let col = leaf_s.parse::<c_int>().unwrap_or(-1);
+    let ncols = sc.ncols_raw();
+    if col < 0 || col >= ncols {
+        return Err(SiftError::invalid(format!("sift test: no leaf {col}")));
     }
+    let op = parse_op_str(op_s)?;
+    let def = &sc.cols()[col as usize];
+    let mut vals_vec = Vec::new();
+    if let Some(vs) = vals_opt {
+        for tok in vs.split('|') {
+            vals_vec.push(parse_value_rs(def, tok, mcxt, cbs)?);
+        }
+    }
+    let (vals_ptr, nvals) = if vals_vec.is_empty() {
+        (ptr::null(), 0)
+    } else {
+        (mcxt.alloc_slice(&vals_vec)?.as_ptr(), vals_vec.len() as i32)
+    };
+    Ok(SiftColPredC { col, op, nvals, vals: vals_ptr, collid: 0, exc_pass: false })
 }
 #[derive(Debug)]
-pub struct SiftRsTestParseQueryArgs {
-    pub sc: *const SiftColSchema,
-    pub text: *const c_char,
-    pub mcxt: *mut HostMemCtx,
-    pub cbs: *const QueryTestCbs,
-    pub out_top: *mut *mut SiftColPredC,
-    pub out_ntop: *mut c_int,
-    pub out_grp: *mut *mut SiftColGroupPredC,
-    pub out_ngrp: *mut c_int,
-    pub out_gpreds: *mut *mut SiftColPredC,
+pub struct ParsedQuery<'a> {
+    pub top: &'a mut [SiftColPredC],
+    pub groups: &'a mut [SiftColGroupPredC],
+    pub predicates: &'a [SiftColPredC],
 }
-pub unsafe fn sift_rs_test_parse_query(
-    SiftRsTestParseQueryArgs {
-        sc,
-        text,
-        mcxt,
-        cbs,
-        out_top,
-        out_ntop,
-        out_grp,
-        out_ngrp,
-        out_gpreds,
-    }: SiftRsTestParseQueryArgs,
-) -> Result<(), SiftError> {
-    unsafe {
-        let cb = &*cbs;
-        let s = sift_pg_base::guard::cstr_or_empty(text);
-        let (mut all, mut grpof, mut neg) = (Vec::new(), Vec::new(), Vec::new());
-        for item in s.split(';').filter(|x| !x.is_empty()) {
-            if let Some(after_g) = item.strip_prefix('g') {
-                let Some((head, rest)) = after_g.split_once(':') else {
-                    return Err(SiftError::invalid(format!("sift test: bad group predicate \"{item}\"")));
-                };
-                let is_neg = head.contains('!');
-                let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
-                grpof.push(gnum);
-                neg.push(is_neg);
-                all.push(parse_pred_rs(&*(sc), rest, McxtRef::from_raw(mcxt), cb)?);
-            } else {
-                grpof.push(-1);
-                neg.push(false);
-                all.push(parse_pred_rs(&*(sc), item, McxtRef::from_raw(mcxt), cb)?);
-            }
-        }
-        let n = all.len().max(1);
-        let top_dst = (host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true)).cast::<SiftColPredC>();
-        let gp_dst = (host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true)).cast::<SiftColPredC>();
-        let grp_dst = (host_alloc(mcxt, n * size_of::<SiftColGroupPredC>(), 8, true)).cast::<SiftColGroupPredC>();
-        let mut ntop = 0usize;
-        for i in 0..all.len() {
-            if grpof[i] < 0 {
-                *top_dst.add(ntop) = all[i];
-                ntop += 1;
-            }
-        }
-        let (mut ngrp, mut ng) = (0usize, 0usize);
-        for i in 0..all.len() {
-            if grpof[i] < 0 {
-                continue;
-            }
-            let mut seen = false;
-            for gj in sift_pg_base::guard::opt_slice(grp_dst, ngrp) {
-                if gj.group == grpof[i] && gj.negate == neg[i] {
-                    seen = true;
-                    break;
-                }
-            }
-            if seen {
-                continue;
-            }
-            let start = ng;
-            for k in i..all.len() {
-                if grpof[k] == grpof[i] && neg[k] == neg[i] {
-                    *gp_dst.add(ng) = all[k];
-                    ng += 1;
-                }
-            }
-            *grp_dst.add(ngrp) = SiftColGroupPredC {
-                group: grpof[i],
-                npreds: (ng - start) as i32,
-                preds: gp_dst.add(start),
-                negate: neg[i],
+pub fn sift_rs_test_parse_query<'a>(
+    sc: &SiftColSchema,
+    s: &str,
+    mcxt: McxtRef<'a>,
+    cb: &QueryTestCbs,
+) -> Result<ParsedQuery<'a>, SiftError> {
+    let mut top = Vec::new();
+    let mut groups: Vec<(c_int, bool, Vec<SiftColPredC>)> = Vec::new();
+    for item in s.split(';').filter(|x| !x.is_empty()) {
+        let (id, negate, rest) = if let Some(after_g) = item.strip_prefix('g') {
+            let Some((head, rest)) = after_g.split_once(':') else {
+                return Err(SiftError::invalid(format!("sift test: bad group predicate \"{item}\"")));
             };
-            ngrp += 1;
+            (head.trim_end_matches('!').parse::<c_int>().unwrap_or(0), head.contains('!'), rest)
+        } else {
+            (-1, false, item)
+        };
+        let pred = parse_pred_rs(sc, rest, mcxt, cb)?;
+        if id < 0 {
+            top.push(pred);
+        } else if let Some((_, _, list)) = groups.iter_mut().find(|(g, neg, _)| *g == id && *neg == negate) {
+            list.push(pred);
+        } else {
+            groups.push((id, negate, vec![pred]));
         }
-        *out_top = top_dst;
-        *out_ntop = ntop as i32;
-        *out_grp = grp_dst;
-        *out_ngrp = ngrp as i32;
-        *out_gpreds = gp_dst;
-        Ok(())
     }
+    let mut flat = Vec::new();
+    let mut desc = Vec::new();
+    for (group, negate, preds) in groups {
+        desc.push(SiftColGroupPredC { group, negate, npreds: preds.len() as i32, preds: ptr::null() });
+        flat.extend(preds);
+    }
+    let predicates = mcxt.alloc_slice(&flat)?;
+    let mut remaining = &predicates[..];
+    for group in &mut desc {
+        let (preds, rest) = remaining.split_at(group.npreds as usize);
+        group.preds = preds.as_ptr();
+        remaining = rest;
+    }
+    Ok(ParsedQuery { top: mcxt.alloc_slice(&top)?, groups: mcxt.alloc_slice(&desc)?, predicates })
 }
-fn next_unit(
-    src: *mut crate::abi::src::SiftColSourceC,
-    unit: &mut SiftColUnitC,
-    cbs: &QueryTestCbs,
-) -> Result<bool, SiftError> {
+fn next_unit(src: &mut SiftColSourceC, unit: &mut SiftColUnitC, cbs: &QueryTestCbs) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!((cbs.check_holdoff)(false))?;
-        let more = host_out(false, |output, err| sift_rs_col_next(src.cast(), unit, output, err))?;
+        let more = host_out(false, |output, err| sift_rs_col_next(ptr::from_mut(src).cast(), unit, output, err))?;
         sift_pg_base::host_result!((cbs.check_holdoff)(true))?;
         Ok(more)
     }
 }
 fn select_unit(
     unit: &SiftColUnitC,
-    top: *const SiftColPredC,
-    ntop: c_int,
-    grp: *const SiftColGroupPredC,
-    ngrp: c_int,
+    top: &[SiftColPredC],
+    grp: &[SiftColGroupPredC],
     flags: c_int,
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_sel_all(unit, sel))?;
         let mut used = false;
-        let ok =
-            host_out(false, |output, err| sift_rs_col_filter_points(unit, top, ntop, sel, &mut used, output, err))?;
+        let ok = host_out(false, |output, err| {
+            sift_rs_col_filter_points(unit, top.as_ptr(), top.len() as c_int, sel, &mut used, output, err)
+        })?;
         if !ok {
             return Ok(false);
         }
-        for g in 0..(ngrp.max(0) as usize) {
-            let gok = host_out(false, |output, err| sift_rs_col_filter_group(unit, grp.add(g), sel, output, err))?;
+        for g in grp {
+            let gok = host_out(false, |output, err| sift_rs_col_filter_group(unit, g, sel, output, err))?;
             if !gok {
                 return Ok(false);
             }
@@ -266,26 +207,19 @@ fn select_unit(
         host_out(false, |output, err| sift_rs_col_vet(unit, sel, output, err))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTestColTidsArgs {
-    pub rsi: *mut c_void,
-    pub src: *mut sift_abi::HostColSource,
-    pub top: *const SiftColPredC,
-    pub ntop: c_int,
-    pub grp: *const SiftColGroupPredC,
-    pub ngrp: c_int,
-    pub flags: c_int,
-    pub sb_shift: u32,
-    pub cbs: *const QueryTestCbs,
-}
 pub unsafe fn sift_rs_test_col_tids(
-    SiftRsTestColTidsArgs { rsi, src, top, ntop, grp, ngrp, flags, sb_shift, cbs }: SiftRsTestColTidsArgs,
-) -> Result<(), sift_host::SiftError> {
+    rsi: PgRef<'_, ReturnSetInfo>,
+    src: &mut SiftColSourceC,
+    top: &[SiftColPredC],
+    grp: &[SiftColGroupPredC],
+    flags: c_int,
+    sb_shift: u32,
+    cb: &QueryTestCbs,
+) -> Result<(), SiftError> {
     unsafe {
-        let cb = &*cbs;
         let chunk = if (flags >> 8) != 0 { (flags >> 8) as u32 } else { 128 };
         let mut n = 0u32;
-        let keys = sift_col_point_tids(&*src.cast(), &mut n);
+        let keys = sift_col_point_tids(src, &mut n);
         let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
             for &k in ks {
                 let blk = (k >> 16) as u32;
@@ -301,7 +235,7 @@ pub unsafe fn sift_rs_test_col_tids(
             let mut lazy = vec![0u64; chunk as usize];
             loop {
                 let m: u32 = sift_pg_base::guard::result_out(0, |output| {
-                    sift_rs_col_point_next(&mut *src.cast(), lazy.as_mut_ptr(), chunk, output)
+                    sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output)
                 })?;
                 if m == 0 {
                     break;
@@ -310,9 +244,9 @@ pub unsafe fn sift_rs_test_col_tids(
             }
         }
         let mut unit = SiftColUnitC::default();
-        while next_unit(src.cast(), &mut unit, cb)? {
+        while next_unit(src, &mut unit, cb)? {
             let mut sel = SiftColSelC::default();
-            if !select_unit(&unit, top, ntop, grp, ngrp, flags, &mut sel)? {
+            if !select_unit(&unit, top, grp, flags, &mut sel)? {
                 continue;
             }
             let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; sel.count as usize];
@@ -325,55 +259,47 @@ pub unsafe fn sift_rs_test_col_tids(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_test_col_zones(
-    rsi: *mut c_void,
-    src: *mut sift_abi::HostColSource,
+pub unsafe fn sift_rs_test_col_zones(
+    rsi: &mut ReturnSetInfo,
+    src: &mut HostColSource,
     leaf: c_int,
-    cbs: *const QueryTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    cb: &QueryTestCbs,
+) -> Result<(), SiftError> {
     unsafe {
-        let _f = || {
-            let cb = &*cbs;
-            let mut unit = SiftColUnitC::default();
-            while next_unit(src.cast(), &mut unit, cb)? {
-                let z: SiftColZoneC =
-                    host_out(FromZeros::new_zeroed(), |output, eb| sift_rs_col_zone(&unit, leaf, output, eb))?;
-                let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(&unit, output, &mut *err))?;
-                put_row(
-                    rsi.cast(),
-                    [
-                        unit.sb as usize,
-                        usize::from(unit.in_wbuf),
-                        unit.nrows as usize,
-                        z.nvals as usize,
-                        z.nnull as usize,
-                        z.min as usize,
-                        z.max as usize,
-                        z.sum_i as usize,
-                        usize::from(exact),
-                    ],
-                    [false; 9],
-                )?;
-            }
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        let src = &mut *src.as_ptr().cast::<SiftColSourceC>();
+        let mut unit = SiftColUnitC::default();
+        while next_unit(src, &mut unit, cb)? {
+            let z: SiftColZoneC =
+                host_out(FromZeros::new_zeroed(), |output, eb| sift_rs_col_zone(&unit, leaf, output, eb))?;
+            let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(&unit, output, &mut *err))?;
+            put_row(
+                rsi,
+                [
+                    unit.sb as usize,
+                    usize::from(unit.in_wbuf),
+                    unit.nrows as usize,
+                    z.nvals as usize,
+                    z.nnull as usize,
+                    z.min as usize,
+                    z.max as usize,
+                    z.sum_i as usize,
+                    usize::from(exact),
+                ],
+                [false; 9],
+            )?;
+        }
+        Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTestColTypesArgs {
-    pub rsi: *mut c_void,
-    pub src: *mut sift_abi::HostColSource,
-    pub ncols: c_int,
-    pub leaf: c_int,
-    pub tagmask: u32,
-    pub deftag: c_int,
-    pub mixed: bool,
-    pub cbs: *const QueryTestCbs,
-}
 pub unsafe fn sift_rs_test_col_types(
-    SiftRsTestColTypesArgs { rsi, src, ncols, leaf, tagmask, deftag, mixed, cbs }: SiftRsTestColTypesArgs,
+    rsi: PgRef<'_, ReturnSetInfo>,
+    src: &mut SiftColSourceC,
+    ncols: c_int,
+    leaf: c_int,
+    tagmask: u32,
+    deftag: c_int,
+    mixed: bool,
+    cb: &QueryTestCbs,
 ) -> Result<(), SiftError> {
     unsafe {
         if leaf < 0 || leaf >= ncols || !(0..32).contains(&deftag) {
@@ -381,9 +307,8 @@ pub unsafe fn sift_rs_test_col_types(
                 "sift._test_col_types: leaf {leaf} is not a leaf of the index, or the tag {deftag} is not 0 to 31"
             )));
         }
-        let cb = &*cbs;
         let mut unit = SiftColUnitC::default();
-        while next_unit(src.cast(), &mut unit, cb)? {
+        while next_unit(src, &mut unit, cb)? {
             let mut sel = SiftColSelC::default();
             let nwords = crate::abi::ws::col_nwords(unit.nrows as usize);
             let mut ovf = vec![0u64; nwords.max(1)];
@@ -405,7 +330,7 @@ pub unsafe fn sift_rs_test_col_types(
             (sift_pg_base::host_result!(sift_rs_col_ovf_bits(&unit, leaf, ovf.as_mut_ptr(), &mut dummy)))?;
             let novf: i64 = ovf.iter().take(nwords).map(|w| i64::from(w.count_ones())).sum();
             put_row(
-                rsi.cast(),
+                rsi.as_ptr(),
                 [
                     unit.sb as usize,
                     usize::from(unit.in_wbuf),
@@ -420,49 +345,27 @@ pub unsafe fn sift_rs_test_col_types(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTestColPaggFoldArgs {
-    pub src: *mut sift_abi::HostColSource,
-    pub sc: *const SiftColSchema,
-    pub dim: c_int,
-    pub meas: c_int,
-    pub unitcx: *mut HostMemCtx,
-    pub units_out: *mut i64,
-    pub answered_out: *mut i64,
-    pub ng_out: *mut i32,
-    pub rows_out: *mut i64,
-    pub total_out: *mut i64,
-    pub cbs: *const QueryTestCbs,
-}
 pub unsafe fn sift_rs_test_col_pagg_fold(
-    SiftRsTestColPaggFoldArgs {
-        src,
-        sc,
-        dim,
-        meas,
-        unitcx,
-        units_out,
-        answered_out,
-        ng_out,
-        rows_out,
-        total_out,
-        cbs,
-    }: SiftRsTestColPaggFoldArgs,
-) -> Result<(), SiftError> {
+    src: &mut SiftColSourceC,
+    sc: &SiftColSchema,
+    dim: c_int,
+    meas: c_int,
+    unitcx: McxtRef<'_>,
+    cb: &QueryTestCbs,
+) -> Result<(i64, i64, i32, i64, i64), SiftError> {
     unsafe {
-        let cb = &*cbs;
-        let is_str = ((*sc).cols()[dim as usize]).store == SIFT_COLS_STR;
+        let is_str = sc.cols()[dim as usize].store == SIFT_COLS_STR;
         let mut grps: Vec<(u64, i64, i128)> = Vec::new();
         let (mut units, mut answered, mut rows) = (0i64, 0i64, 0i64);
         let mut total = 0i128;
         let mut unit = SiftColUnitC::default();
-        while next_unit(src.cast(), &mut unit, cb)? {
+        while next_unit(src, &mut unit, cb)? {
             units += 1;
-            host_mcxt_reset(unitcx)?;
+            host_mcxt_reset(unitcx.as_ptr())?;
             let mut d: SiftCHistDimC = FromZeros::new_zeroed();
             let mut dict: SiftColDictC = FromZeros::new_zeroed();
             let mut ok = false;
-            (sift_rs_col_unit_hist(&unit, dim, unitcx, ptr::null(), &mut d, &mut dict, &mut ok))?;
+            (sift_rs_col_unit_hist(&unit, dim, unitcx.as_ptr(), ptr::null(), &mut d, &mut dict, &mut ok))?;
             if !ok {
                 continue;
             }
@@ -498,49 +401,36 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
                 }
             }
         }
-        *units_out = units;
-        *answered_out = answered;
-        *ng_out = grps.len() as i32;
-        *rows_out = rows;
-        *total_out = total as i64;
-        Ok(())
+        Ok((units, answered, grps.len() as i32, rows, total as i64))
     }
 }
-pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
-    src: *mut sift_abi::HostColSource,
+pub unsafe fn sift_rs_test_col_zone_flags(
+    src: &mut HostColSource,
     ncols: c_int,
-    units_out: *mut i64,
-    jnull_out: *mut i64,
-    cbs: *const QueryTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    cb: &QueryTestCbs,
+) -> Result<(i64, i64), SiftError> {
     unsafe {
-        let _f = || {
-            let cb = &*cbs;
-            let (mut units, mut jnull) = (0i64, 0i64);
-            let mut unit = SiftColUnitC::default();
-            while next_unit(src.cast(), &mut unit, cb)? {
-                let (mut seg_p, mut u) = (ptr::null_mut(), 0u32);
-                if !(sift_col_unit_stored(&unit, &mut seg_p, &mut u)) {
-                    continue;
-                }
-                let seg = seg_p;
-                units += 1;
-                let mut flagged = false;
-                for col in 0..ncols {
-                    let z = leaf_zone(Segment::from_raw(seg), col, u)?;
-                    if (z.flags & SIFT_COLZ_JNULL) != 0 {
-                        flagged = true;
-                    }
-                }
-                if flagged {
-                    jnull += 1;
+        let src = &mut *src.as_ptr().cast::<SiftColSourceC>();
+        let (mut units, mut jnull) = (0i64, 0i64);
+        let mut unit = SiftColUnitC::default();
+        while next_unit(src, &mut unit, cb)? {
+            let (mut seg_p, mut u) = (ptr::null_mut(), 0u32);
+            if !(sift_col_unit_stored(&unit, &mut seg_p, &mut u)) {
+                continue;
+            }
+            let seg = seg_p;
+            units += 1;
+            let mut flagged = false;
+            for col in 0..ncols {
+                let z = leaf_zone(Segment::from_raw(seg), col, u)?;
+                if (z.flags & SIFT_COLZ_JNULL) != 0 {
+                    flagged = true;
                 }
             }
-            *units_out = units;
-            *jnull_out = jnull;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+            if flagged {
+                jnull += 1;
+            }
+        }
+        Ok((units, jnull))
     }
 }
