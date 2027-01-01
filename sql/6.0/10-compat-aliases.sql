@@ -4,10 +4,6 @@
 -- Where a column cannot be read from the unified function it is NULL, and the note says which.
 
 -- @deprecated sift.check
-CREATE OR REPLACE FUNCTION sift.verify(index regclass, heapallindexed bool DEFAULT false) RETURNS void
-	AS 'MODULE_PATHNAME', 'sift_check_raise' LANGUAGE C STRICT VOLATILE;
-
--- @deprecated sift.check
 CREATE OR REPLACE FUNCTION sift.col_verify(index regclass, heapallindexed bool DEFAULT false) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_col_verify' LANGUAGE C STRICT VOLATILE;
 
@@ -235,7 +231,6 @@ $$;
 CREATE OR REPLACE FUNCTION sift.col_value_store_compact(tbl regclass, col name) RETURNS int8
 	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $$ SELECT 0::int8 $$;
 
-COMMENT ON FUNCTION sift.verify(regclass, bool) IS 'Deprecated: sift.check. Raises the first problem of the index.';
 COMMENT ON FUNCTION sift.col_verify(regclass, bool) IS 'Deprecated: sift.check. Raises the first problem of the index.';
 COMMENT ON FUNCTION sift.table_verify(regclass) IS 'Deprecated: sift.check. Raises the first problem of the table and returns its live rows.';
 COMMENT ON FUNCTION sift.col_promote(regclass) IS 'Deprecated: sift.promote.';

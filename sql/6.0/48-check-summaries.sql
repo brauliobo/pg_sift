@@ -111,8 +111,17 @@ BEGIN
 	END LOOP;
 END $$;
 
-ALTER FUNCTION sift.check(regclass, bool, int) RENAME TO _check_storage;
-ALTER FUNCTION sift.verify(regclass, bool) RENAME TO _verify_storage;
+DO $$ BEGIN
+	IF to_regprocedure('sift.check(regclass, bool, int)') IS NOT NULL THEN
+		ALTER FUNCTION sift.check(regclass, bool, int) RENAME TO _check_storage;
+	END IF;
+	IF to_regprocedure('sift.verify(regclass, bool)') IS NOT NULL THEN
+		ALTER FUNCTION sift.verify(regclass, bool) RENAME TO _verify_storage;
+	END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION sift._verify_storage(index regclass, heapallindexed bool DEFAULT false) RETURNS void
+	AS 'MODULE_PATHNAME', 'sift_check_raise' LANGUAGE C STRICT VOLATILE;
 
 CREATE OR REPLACE FUNCTION sift.check(index regclass DEFAULT NULL, heapallindexed bool DEFAULT false, max_problems int DEFAULT 100, summaries bool DEFAULT false)
 RETURNS TABLE (index regclass, segment bigint, problem text, detail text) LANGUAGE sql VOLATILE SET search_path = pg_catalog, sift, pg_temp AS $$
@@ -140,6 +149,7 @@ RETURNS TABLE (index regclass, segment bigint, problem text, detail text) LANGUA
 	LIMIT $3
 $$;
 
+-- @deprecated sift.check
 CREATE OR REPLACE FUNCTION sift.verify(index regclass, heapallindexed bool DEFAULT false, summaries bool DEFAULT false)
 RETURNS void LANGUAGE plpgsql STRICT VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE

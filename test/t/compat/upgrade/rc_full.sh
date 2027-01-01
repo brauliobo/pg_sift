@@ -13,7 +13,7 @@
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP PostgreSQL $PG_MAJOR has no extension_control_path: the 6.0rc scripts cannot sit beside the install of the tree"; exit 0; }
 ROWS=$(knob SIFT_RC_ROWS 6000 2000)
 
-plan 28
+plan 29
 node_init rc 43 "autovacuum = off
 sift.async_maintenance = on
 sift.test_create_format1 = off"
@@ -158,8 +158,14 @@ q postgres "CREATE DATABASE rc" "CREATE DATABASE fresh" "CREATE DATABASE prior" 
 q fresh "CREATE EXTENSION pg_sift" >/dev/null || bail "fresh install failed"
 q prior "CREATE EXTENSION pg_sift VERSION '5.1'" >/dev/null || bail "5.1 install failed"
 check "5.1 has no maintenance worker blocker helper" test "$(q prior "$HELPER")" == f
+q prior "CREATE TABLE docs (body text)" "INSERT INTO docs VALUES ('quick brown fox')" \
+	"CREATE INDEX docs_idx ON docs USING sift (body)" \
+	"CREATE VIEW user_check AS SELECT * FROM sift.check('docs_idx')" \
+	"CREATE VIEW user_verify AS SELECT 1 AS ok FROM sift.verify('docs_idx')" || bail "5.1 views failed"
 out=$(q prior "ALTER EXTENSION pg_sift UPDATE TO '6.0'" 2>&1)
 check "the installed update script upgrades 5.1 to 6.0" test "$out|$(q prior "$VER")" == "|6.0"
+check "views calling the original check and verify signatures still run" test \
+	"$(q prior "SELECT count(*) FROM user_check" "SELECT ok FROM user_verify")" == $'0\n1'
 check "the helper reports disabled maintenance after the 5.1 upgrade" test "$(blocked prior)" == t
 out=$(q rc "CREATE EXTENSION pg_sift VERSION '6.0rc'" 2>&1)
 check "6.0rc installs over this tree's library" test "$out|$(q rc "$VER")" == "|6.0rc"
