@@ -1,8 +1,8 @@
 use crate::hooks::{
     sift_agg_key_expr_reset, sift_agg_par_node_summary, sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip,
     sift_agg_star_close, sift_agg_star_one_pass, sift_mem_allocset_create_export as sift_mem_allocset_create,
-    sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_distinct_count,
-    sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state,
+    sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_distinct_count, sift_rec_merge,
+    sift_rec_merge_state,
 };
 use crate::pg::NodeOpt;
 use crate::plan::fuse::scope;
@@ -160,11 +160,6 @@ pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Resu
 #[inline]
 pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
     unsafe { c_try(|| if wide { crate::hooks::sift_agg_wide_overflow() } else { float_overflow_error() }) }
-}
-
-#[inline]
-pub(crate) fn rec_flush_ht(rec: Ptr, ht: Ptr, acc: Ptr, emit: Ptr, ctx: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_rec_flush_ht(rec.cast(), &*ht.cast(), acc.cast(), emit.cast(), ctx.cast())) }
 }
 
 #[inline]

@@ -195,13 +195,17 @@ pub fn rec_flush_ht<F: FnMut(u64, &[u8]) -> Result<(), SiftError>>(
     put: F,
 ) -> Result<(), SiftError> {
     let mut sink = RecordSink { put, result: Ok(()) };
-    crate::plan::node::direct::rec_flush_ht(
-        ptr::from_ref(ht).cast_mut().cast(),
-        ptr::from_ref(shape).cast_mut().cast(),
-        ptr::from_mut(buf).cast(),
-        put_record::<F> as *mut _,
-        ptr::from_mut(&mut sink).cast(),
-    )?;
+    unsafe {
+        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
+            crate::hooks::sift_rec_flush_ht(
+                ht,
+                shape,
+                buf,
+                put_record::<F> as *const _,
+                ptr::from_mut(&mut sink).cast(),
+            )
+        })?;
+    }
     sink.result
 }
 pub fn rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, shape: &CSiftRadixShape) -> Result<(), SiftError> {
