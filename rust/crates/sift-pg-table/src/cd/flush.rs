@@ -117,5 +117,5 @@ pub unsafe fn sift_rs_col_delta_stage_event(
     sub: u32,
     parent: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { cdf_stage_event_try(&*rel, st_ptr, ev, sub, parent) }
+    unsafe { cdf_stage_event_try(rel.as_ref(), st_ptr, ev, sub, parent) }
 }

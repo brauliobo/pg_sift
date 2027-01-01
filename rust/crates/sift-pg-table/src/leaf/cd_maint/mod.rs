@@ -455,7 +455,7 @@ pub unsafe fn cdf_flush_rs(
     Ok(())
 }
 pub unsafe fn cdf_stage_event_try(
-    rel: &HostRel,
+    rel: Option<&HostRel>,
     st: *mut crate::types::CTxnStage,
     ev: c_int,
     sub: u32,
@@ -463,7 +463,12 @@ pub unsafe fn cdf_stage_event_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         match ev {
-            0 | 1 | 2 => cdf_flush_rs(rel, st, ev == 0, ev == 2),
+            0 | 1 | 2 => {
+                let Some(rel) = rel else {
+                    return Err(sift_host::SiftError::invariant("column delta flush event without relation"));
+                };
+                cdf_flush_rs(rel, st, ev == 0, ev == 2)
+            }
             3 | 4 => cdf_subxact_rs(st, sub, par, ev == 4),
             5 => cdf_finish_rs(st),
             _ => Ok(()),
