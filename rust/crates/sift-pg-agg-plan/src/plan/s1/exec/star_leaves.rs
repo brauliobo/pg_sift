@@ -86,6 +86,7 @@ pub fn table_open(
         source_enter_impl(r.cast(), a1 != 0, snap.cast())?;
         out[1] = unsafe {
             rel_open_impl(sift_pg_base::pg::planner::live(a2)?, &*a3.cast(), PgRef::from_raw(a4.cast()), false)?
+                .as_ptr()
         }
         .cast();
         r.cast()

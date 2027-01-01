@@ -179,7 +179,7 @@ fn index_exact_and_bounded(
     relid: u32,
     top: *const PgNode,
 ) -> Result<bool, SiftError> {
-    let ops = super::util::store_ops_for_oid(ix, false)?;
+    let ops = crate::hooks::store_ops_for_oid(ix, false)?.cast_mut().cast::<PgNode>();
     if (native::relation_raw(15, ir, 0)?[0] & 4) == 0
         || ops.is_null()
         || !indpred_checked_before(ir, fact_varno, arm_q, arm_quals.cast())?

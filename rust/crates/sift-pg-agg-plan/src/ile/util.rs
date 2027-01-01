@@ -53,8 +53,8 @@ pub fn live_paths(root: Root<'_>, stage: c_int, input: Rel<'_>, output: Rel<'_>,
     ile_pg_entry!((), {
         let flags = if outer {
             sift_rs_live_outer_flags(
-                native::store_bool(0, 0, 0)?,
-                native::store_bool(1, 0, 0)?,
+                native::store_bool(0)?,
+                native::store_bool(1)?,
                 stage == UPPERREL_GROUP_AGG,
             )
         } else {
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> boo
 }
 /// SAFETY: the input keeps its partition attribute map live for all keys.
 pub(crate) unsafe fn input_holds_impl(i: &SiftAggInputC, att: c_int, cls: u32) -> Result<bool, SiftError> {
-    let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
+    let ops = crate::hooks::store_ops_for_oid(i.indexoid, i.is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(false);
     }
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts
     })
 }
 pub(crate) fn rel_card_view_impl(reloid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
-    let ops = store_ops_for_oid(reloid, is_table)?;
+    let ops = crate::hooks::store_ops_for_oid(reloid, is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(ptr::null());
     }
@@ -123,33 +123,33 @@ pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> 
     ile_pg_entry!(ptr::null(), { rel_card_view_impl(reloid, is_table) })
 }
 pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftError> {
-    let ops = store_ops_for_oid(indexoid, false)?;
+    let ops = crate::hooks::store_ops_for_oid(indexoid, false)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(-1);
     }
     Ok(native::store_stats(3, ops, u64::from(indexoid), col as i64 as u64, 0, 0, 0)? as i64 as i32)
 }
 pub(crate) fn rel_row_frac_impl(relid: u32) -> Result<f64, SiftError> {
-    let ops = store_ops_for_oid(relid, true)?;
+    let ops = crate::hooks::store_ops_for_oid(relid, true)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(0.0);
     }
     native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
 }
 pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
-    let ops = store_ops_for_oid(indexoid, false)?;
+    let ops = crate::hooks::store_ops_for_oid(indexoid, false)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(0.0);
     }
     native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
 }
-pub(crate) fn rel_open_impl(
-    estate: PgRef<'_, sift_abi::PgExecutorState>,
+pub(crate) fn rel_open_impl<'a>(
+    estate: PgRef<'a, sift_abi::PgExecutorState>,
     inp: &SiftAggInputC,
     quals: Option<PgRef<'_, SiftAggVexpr>>,
     sorted: bool,
-) -> Result<*mut SiftAggSource, SiftError> {
-    Ok(native::store_stats_ptr(
+) -> Result<Option<PgRef<'a, SiftAggSource>>, SiftError> {
+    let src = native::store_stats_ptr(
         5,
         u64::from(inp.indexoid),
         u64::from(inp.is_table),
@@ -157,8 +157,8 @@ pub(crate) fn rel_open_impl(
         ptr::from_ref(inp),
         quals.map_or(ptr::null_mut(), PgRef::as_ptr),
         u64::from(sorted),
-    )?
-    .cast())
+    )?;
+    Ok(unsafe { PgRef::from_raw(src.cast()) })
 }
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -168,11 +168,11 @@ pub unsafe extern "C" fn sift_agg_rel_open(
 ) -> *mut SiftAggSource {
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: C caller provides a valid `SiftAggInputC`.
-        unsafe { rel_open_impl(planner::live(estate)?, &*inp, PgRef::from_raw(quals), sorted) }
+        unsafe { rel_open_impl(planner::live(estate)?, &*inp, PgRef::from_raw(quals), sorted).map(PgRefOpt::as_ptr) }
     })
 }
 pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    let ops = store_ops_for_oid(relid, is_table)?;
+    let ops = crate::hooks::store_ops_for_oid(relid, is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(false);
     }
@@ -183,7 +183,7 @@ pub fn rel_par_plan_impl(
     inp: &SiftAggInputC,
     out: &mut sift_pg_agg_abi::f1_abi_ws::SiftParPlanC,
 ) -> Result<(), SiftError> {
-    let ops = store_ops_for_oid(inp.indexoid, inp.is_table)?;
+    let ops = crate::hooks::store_ops_for_oid(inp.indexoid, inp.is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() || !native::store_stats_bool(6, ops, 0, 0, 0, 0, 0)? {
         return Err(SiftError::invariant(format!("relation {} has no parallel source planner", inp.indexoid)));
     }
@@ -314,14 +314,13 @@ fn session_value_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) fn packed_expr_matches(n: *mut PgNode, volatile_only: bool) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(false);
-    }
-    match node_tag(crate::pg::planner_node(&n)) {
+pub(crate) fn packed_expr_matches(n: Expr<'_>, volatile_only: bool) -> Result<bool, SiftError> {
+    let Some(node) = n else { return Ok(false) };
+    let n = node.as_ptr().cast::<PgNode>();
+    match node_tag(Some(node)) {
         TAG_LIST => {
-            for &item in crate::plan::host::client::ptr_list_slice(n.cast()) {
-                if packed_expr_matches(u64_ptr(item), volatile_only)? {
+            for item in node.list().unwrap_or_default() {
+                if packed_expr_matches(item, volatile_only)? {
                     return Ok(true);
                 }
             }
@@ -329,15 +328,16 @@ pub(crate) fn packed_expr_matches(n: *mut PgNode, volatile_only: bool) -> Result
         }
         TAG_PART_PRUNE_INFO => {
             let infos = native::partition_ptr(n, 0)?;
-            packed_expr_matches(infos, volatile_only)
+            packed_expr_matches(crate::pg::planner_node(&infos), volatile_only)
         }
         TAG_PART_REL_PRUNE_INFO => {
             let w = native::partition_raw(n, 1)?;
-            Ok(packed_expr_matches(u64_ptr(w[0]), volatile_only)? || packed_expr_matches(u64_ptr(w[1]), volatile_only)?)
+            Ok(packed_expr_matches(crate::pg::planner_node(&u64_ptr(w[0])), volatile_only)?
+                || packed_expr_matches(crate::pg::planner_node(&u64_ptr(w[1])), volatile_only)?)
         }
         TAG_PART_PRUNE_STEP_OP => {
             let exprs = native::partition_ptr(n, 2)?;
-            packed_expr_matches(exprs, volatile_only)
+            packed_expr_matches(crate::pg::planner_node(&exprs), volatile_only)
         }
         TAG_VAR
         | TAG_CONST
@@ -356,19 +356,16 @@ pub(crate) fn packed_expr_matches(n: *mut PgNode, volatile_only: bool) -> Result
             if volatile_only {
                 Ok(native_ast::volatile(n.cast())? != 0)
             } else {
-                Ok(session_value_walk(unsafe { PgRef::from_raw(n) })? || native_ast::mutable(n.cast())? != 0)
+                Ok(session_value_walk(crate::pg::opt_abi(Some(node)))? || native_ast::mutable(n.cast())? != 0)
             }
         }
     }
 }
 pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { packed_expr_matches(n, false) })
+    ile_pg_entry!(false, { packed_expr_matches(crate::pg::planner_node(&n), false) })
 }
 pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { packed_expr_matches(n, true) })
-}
-pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut PgNode, SiftError> {
-    native::store_ptr(2, u64::from(relid), u64::from(is_table))
+    ile_pg_entry!(false, { packed_expr_matches(crate::pg::planner_node(&n), true) })
 }
 pub(crate) fn order_callback<T>(
     relid: u32,
@@ -380,7 +377,7 @@ pub(crate) fn order_callback<T>(
     Ok(unsafe { order.as_ref() }.and_then(select))
 }
 pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    Ok(!store_ops_for_oid(relid, is_table)?.is_null())
+    Ok(!crate::hooks::store_ops_for_oid(relid, is_table)?.is_null())
 }
 pub(crate) fn rel_ordered_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     Ok(!crate::hooks::store_order_ops(relid, is_table)?.is_null())

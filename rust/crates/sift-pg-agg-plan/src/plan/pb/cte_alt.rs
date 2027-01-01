@@ -409,7 +409,8 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
     let order_ok = alternative_order_ok(lw, plain, &trial)?;
     let tpsi = query::tail::pstmt_info(planner_node(&trial.stmt.as_ptr().cast()));
     let bpsi = query::tail::pstmt_info(planner_node(&best.as_ptr().cast()));
-    let pd = backend::sift_range::compare_paths(tpsi.plan, bpsi.plan)?;
+    let pd =
+        backend::sift_range::compare_paths(crate::pg::planner_node(&tpsi.plan), crate::pg::planner_node(&bpsi.plan))?;
     if cte_lateral_beats(
         order_ok,
         pd.left_disabled as i32,

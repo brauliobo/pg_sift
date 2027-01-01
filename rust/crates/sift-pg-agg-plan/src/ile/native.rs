@@ -375,9 +375,8 @@ leaf!(
     state_raw -> LeafOutput = |out| out
 );
 leaf!(
-    sift_ile_store(arg0: u64, arg1: u64, arg2: u64), err;
-    store_bool -> bool = |out| out[0] != 0;
-    store_ptr -> Ptr = |out| out[0] as Ptr
+    sift_ile_store(arg0: u64), err;
+    store_bool -> bool = |out| out[0] != 0
 );
 leaf!(
     sift_ile_store_stats(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: u64), err;

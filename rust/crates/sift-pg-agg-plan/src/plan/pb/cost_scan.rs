@@ -14,9 +14,7 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
 use crate::plan::pb::read::subpath;
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::PgNode;
+
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
 use sift_cost::model::CostPair;
 use sift_cost::{
@@ -85,11 +83,11 @@ pub(super) fn bms_union<'a>(a: PgSet<'a>, b: PgSet<'a>) -> Result<PgSet<'a>, Sif
     // SAFETY: PostgreSQL returns a new set in the planner context.
     Ok(unsafe { PgSet::from_raw(union.cast()) })
 }
-fn pull_attnos_into<'a>(clauses: *mut c_void, varno: u64, cols: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
-    if clauses.is_null() {
+fn pull_attnos_into<'a>(clauses: super::Expr<'_>, varno: u64, cols: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
+    if clauses.is_none() {
         return Ok(cols);
     }
-    let attrs = pg::ast_varattnos(clauses.cast(), varno)?;
+    let attrs = pg::ast_varattnos(clauses.as_ptr().cast(), varno)?;
     if attrs.is_null() {
         return Ok(cols);
     }
@@ -111,8 +109,8 @@ pub(crate) fn spec_ncols_read_rs(sp: &CSiftAggSpec) -> Result<i32, SiftError> {
             }
         }
     }
-    cols = pull_attnos_into(sp.indexqual, INDEX_VAR, cols)?;
-    cols = pull_attnos_into(sp.filter, INDEX_VAR, cols)?;
+    cols = pull_attnos_into(planner_node(&sp.indexqual.cast()), INDEX_VAR, cols)?;
+    cols = pull_attnos_into(planner_node(&sp.filter.cast()), INDEX_VAR, cols)?;
     let n = cols.iter().count() as i32;
     let _ = pg::bms_free(cols.as_ptr().cast());
     Ok(n)
@@ -132,12 +130,12 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
     spec: AggSpecRef<'a>,
 ) -> Result<SpecColumns<'a>, SiftError> {
     let sp = spec.get();
-    let mut filter = pull_attnos_into(sp.indexqual, INDEX_VAR, PgSet::EMPTY)?;
+    let mut filter = pull_attnos_into(planner_node(&sp.indexqual.cast()), INDEX_VAR, PgSet::EMPTY)?;
     let mut filter_leaves = PgSet::EMPTY;
-    filter = pull_attnos_into(sp.filter, INDEX_VAR, filter)?;
-    let virt = pull_attnos_into(sp.vqual, SIFT_AGG_BQ_RELID, PgSet::EMPTY)?;
+    filter = pull_attnos_into(planner_node(&sp.filter.cast()), INDEX_VAR, filter)?;
+    let virt = pull_attnos_into(planner_node(&sp.vqual.cast()), SIFT_AGG_BQ_RELID, PgSet::EMPTY)?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
-        let vj = backend::sift_range::index_paths::json_leaf(spec.as_ptr() as *mut PgNode, i64::from(att))?;
+        let vj = backend::sift_range::index_paths::json_leaf(Some(spec), i64::from(att))?;
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
@@ -191,12 +189,7 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
     let mut pg_exprs = 0i32;
     for i in 0..(sp.nderive.max(0) as usize) {
         if sp.derive[i].kind == SVD_PG_EXPR {
-            let pi = backend::sift_range::index_paths::expression_cost(
-                crate::pg::opt_abi(root),
-                sp,
-                read.as_ptr().cast(),
-                i as i64,
-            )?;
+            let pi = backend::sift_range::index_paths::expression_cost(crate::pg::opt_abi(root), sp, read, i as i64)?;
             per_row += pi.cost;
             // SAFETY: the expression cost returns the columns with those it reads.
             read = unsafe { PgSet::from_raw(pi.columns.cast()) };
@@ -373,7 +366,7 @@ pub(crate) fn open_cost_rs(
         || (parse.is_some_and(|parse| parse.limit_count().is_some())
             && startup != cheapest
             && cheap_native_path(target, startup, is_table)?);
-    let sp = backend::sift_range::index_paths::open_flags(root.as_ptr().cast(), ptr::from_ref(spec).cast_mut().cast())?;
+    let sp = backend::sift_range::index_paths::open_flags(root, spec)?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
     let base_cached_ok = (sp.flags & 4) != 0;
@@ -434,18 +427,8 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
             continue;
         };
         let td = backend::sift_range::index_paths::dimension_paths(opt_abi(Some(path)))?;
-        let ncand = td.count as usize;
-        if ncand == 0 {
-            continue;
-        }
         let mut arm_extra = 0.0f64;
-        for d in 0..ncand {
-            let di = backend::sift_range::index_paths::dimension_at(td.spec.cast(), td.paths, d as i64)?;
-            if di.found == 0 {
-                continue;
-            }
-            // SAFETY: the custom path lists the live paths of its dimensions.
-            let child = unsafe { PgRef::<sys::Path>::from_raw(di.path.cast()) };
+        for (child, xd) in td.dimensions() {
             let scan = unwrapped(
                 child,
                 &[TAG_SUBQUERY_PATH, TAG_PROJ_PATH, TAG_UNIQUE_PATH, TAG_SORT_PATH, TAG_LIMIT_PATH, TAG_MATERIAL_PATH],
@@ -456,15 +439,13 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
             if parent.tuples() <= 1000.0 {
                 continue;
             }
-            let lb = backend::sift_range::index_paths::relation_flag(parent.as_ptr().cast())?;
-            let xd = unsafe { di.dimension.cast::<CSiftAggXDim>().as_ref() };
-            if lb != 0 || xd.is_some_and(|xd| dim_has_lazy_btree_rs(parent, xd)) {
+            if crate::plan::host::inspect::rel_flags(parent) & 1 != 0 || dim_has_lazy_btree_rs(parent, xd) {
                 continue;
             }
             let total = child.map_or(0.0, |child| child.total_cost());
             arm_extra += two_dim_floor_extra(f64::from(parent.pages()), parent.tuples(), total, &params);
         }
-        backend::sift_range::index_paths::free_spec(td.spec.cast())?;
+        td.release()?;
         if arm_extra > extra {
             extra = arm_extra;
         }

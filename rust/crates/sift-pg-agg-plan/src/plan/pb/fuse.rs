@@ -51,7 +51,7 @@ fn bounded_keys_rs(
             if !lead_var(a0, att) {
                 return Ok(None);
             }
-            let tp = backend::sift_range::index_paths::compatible_types(a0.as_ptr().cast(), a1.as_ptr().cast())?;
+            let tp = backend::sift_range::index_paths::compatible_types(a0, a1)?;
             if tp == 0 {
                 return Ok(None);
             }

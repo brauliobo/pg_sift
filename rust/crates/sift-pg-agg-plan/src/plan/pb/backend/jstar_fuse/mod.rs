@@ -34,33 +34,39 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
 use sift_host::SiftError;
-pub fn make_null_test(arg: *mut PgNode, ntt: u64) -> Result<*mut PgNode, SiftError> {
+pub fn make_null_test(arg: PgRef<'_, sys::Node>, ntt: u64) -> Result<PgRef<'_, sys::NullTest>, SiftError> {
     let nt = new_node(
         9,
         [
-            (FD_NULLTEST_ARG, (arg) as usize as u64),
+            (FD_NULLTEST_ARG, pg::ast_copy(arg.as_ptr().cast())? as usize as u64),
             (FD_NULLTEST_NULLTESTTYPE, ntt),
             (FD_NULLTEST_LOCATION, (-1i64) as u64),
         ],
     )?;
-    Ok(nt)
+    unsafe { sift_pg_base::pg::planner::live(nt) }
 }
-pub fn member_flags(p: *mut PgNode, c: crate::pg::NodeOpt<'_>, rs: &mut *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    *rs = ptr::null_mut();
-    if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
-        return Ok(ptr::null_mut());
+fn member_flags<'a>(
+    p: crate::pg::NodeOpt<'a>,
+    c: crate::pg::NodeOpt<'a>,
+) -> Result<(sift_pg_base::pg::borrow::PgListRef<'a, sys::Expr>, crate::pg::NodeOpt<'a>), SiftError> {
+    use sift_pg_base::pg::{borrow::PgListRef, borrow::PgRefOpt, build::PgListBuf};
+    if fd_get(p.as_ptr(), FD_AGGPLAN_TESTS) == 0 {
+        return Ok((PgListRef::NIL, None));
     }
-    let ms = unnest_path_members_inner(c, rs)?;
-    let mut fl = ptr::null_mut();
-    for i_item in crate::plan::host::client::list_ptrs(ms.cast()) {
-        let Some(q) = (unsafe { unnest_test_qual_impl(&*p.cast(), PgRef::from_raw(i_item.cast()))? }) else {
-            return Ok(ptr::null_mut());
+    let mut rest = ptr::null_mut();
+    let members = unnest_path_members_inner(c, &mut rest)?;
+    let rest = unsafe { PgRef::from_raw(rest) };
+    let mut flags = PgListBuf::new_in(unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
+    for item in unsafe { PgListRef::<PgNode>::from_raw(members.cast()) } {
+        let Some(q) = (unsafe { unnest_test_qual_impl(&*p.as_ptr().cast(), item)? }) else {
+            return Ok((PgListRef::NIL, rest));
         };
-        fl = pg::append(fl, q.as_ptr().cast())?;
+        flags.push(Some(q))?;
     }
-    Ok(fl)
+    Ok((flags.into_list(), rest))
 }
-pub fn rel_opf(rel: *mut PgNode, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
+pub fn rel_opf(rel: PgRef<'_, sift_abi::HostRel>, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
+    let rel = rel.as_ptr().cast::<PgNode>();
     if !tb {
         let mut r2 = crate::plan::host::operations::ApStarExec::default();
         host_op!(r2, star_exec, u = [2], p = [rel], i = [2])?;
@@ -90,22 +96,15 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
     let ti = pg::type_len(type_id)?;
     Ok(datum::type_native(type_id)? || ti > 0)
 }
-pub(crate) fn series_column(p: *mut PgNode, v: *mut PgNode, output: *mut PgNode) -> bool {
-    let srel = field_pointer(p, FD_AGGPLAN_SERIES_REL);
-    let ok = !srel.is_null()
-        && read::var_no(v) == read::relopt_relid(planner_node(&srel))
-        && read::var_levelsup(v) == 0
-        && read::var_attno(v) == 1;
-    if ok {
-        let col = CSiftAggCol {
-            typid: read::var_type(v) as u32,
-            src: SAGG_SRC_DIM,
-            dim: PIPE_SERIES_DIM as i32,
-            ..CSiftAggCol::default()
-        };
-        unsafe { output.cast::<CSiftAggCol>().write(col) };
-    }
-    ok
+pub(crate) fn series_column(p: &crate::plan::abi::rewrite::CAggPlan, v: PgRef<'_, sys::Var>) -> Option<CSiftAggCol> {
+    let srel = p.series_rel.cast();
+    let rel = crate::pg::planner_node::<sys::RelOptInfo>(&srel)?;
+    (v.varno() as u32 == rel.relid() && v.varlevelsup() == 0 && v.varattno() == 1).then(|| CSiftAggCol {
+        typid: v.vartype(),
+        src: SAGG_SRC_DIM,
+        dim: PIPE_SERIES_DIM as i32,
+        ..CSiftAggCol::default()
+    })
 }
 pub(crate) fn join_inputs<'a>(
     rt: PgRef<'a, sys::PlannerInfo>,

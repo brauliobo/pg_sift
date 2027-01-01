@@ -16,7 +16,7 @@ use sift_cost::{
     plan_no_costlier_plain,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg::{self as sys, JoinType, NodeTag, RTEKind};
 use sift_plan_ir::PathCost;
 type Plan<'a> = PgRef<'a, sys::Plan>;
@@ -390,7 +390,7 @@ pub fn plan_equiv_cost_rs(plain: StmtOpt<'_>, rewritten: StmtOpt<'_>) -> Result<
     Ok(cost)
 }
 pub fn plan_no_costlier_rs(a: PlanOpt<'_>, b: PlanOpt<'_>, fuzz: f64) -> Result<bool, SiftError> {
-    let pa = backend::sift_range::compare_paths(a.as_ptr().cast(), b.as_ptr().cast())?;
+    let pa = backend::sift_range::compare_paths(a, b)?;
     Ok(plan_no_costlier(
         PathCost { disabled_nodes: pa.left_disabled as i32, startup: 0.0, total: pa.left_cost },
         PathCost { disabled_nodes: pa.right_disabled as i32, startup: 0.0, total: pa.right_cost },
@@ -403,7 +403,9 @@ pub fn plan_no_costlier_plain_rs(
     fuzz: f64,
     plain_cost_out: Option<&mut f64>,
 ) -> Result<bool, SiftError> {
-    let tree = |stmt: StmtOpt<'_>| stmt.and_then(|r| r.plan_tree()).as_ptr().cast();
+    fn tree(stmt: StmtOpt<'_>) -> PlanOpt<'_> {
+        stmt.and_then(|r| r.plan_tree())
+    }
     let pa = backend::sift_range::compare_paths(tree(rewritten), tree(plain))?;
     let (da, db, ca, cb) = (pa.left_disabled as i32, pa.right_disabled as i32, pa.left_cost, pa.right_cost);
     let (has_equiv, equiv) = if da == db && db == 0 {

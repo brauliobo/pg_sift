@@ -170,8 +170,7 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
     let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?.as_ptr())? else {
         return Ok(None);
     };
-    if safety::planned_expression_raises(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&resolved))?
-    {
+    if safety::planned_expression_raises(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&resolved))? {
         return Ok(None);
     }
     // SAFETY: hoist returns an expression in the planner context.
@@ -294,8 +293,7 @@ pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, S
     if v.is_null() {
         return Ok(None);
     }
-    let mut col = zero_col();
-    if series_column(ptr::from_mut(p).cast(), v, (&raw mut col).cast()) {
+    if let Some(col) = series_column(p, crate::pg::required_node(&v)?) {
         return Ok(Some(col));
     }
     let typid = read::var_type(v) as u32;

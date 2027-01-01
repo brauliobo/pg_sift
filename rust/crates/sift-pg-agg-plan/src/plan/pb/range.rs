@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg::{self as sys, Node, NodeTag, RTEKind};
 pub fn range_join_strip_var(mut node: Expr<'_>) -> Option<PgRef<'_, sys::Var>> {
     while let Some(relabel) = node.and_then(PgRef::cast::<sys::RelabelType>) {
@@ -110,8 +110,7 @@ pub fn range_join_dim_range_consts<'a>(
     if found.is_none() {
         found = backend::sift_range::range::range_var(crate::pg::opt_abi(root), node)?;
     }
-    // SAFETY: the ranges are a new list of nodes in the planner context.
-    Ok(found.map(|list| unsafe { PgListRef::from_raw(list.cast()) }))
+    Ok(found)
 }
 pub fn range_join_rows_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     let gf = query::guc_flags();
@@ -119,11 +118,7 @@ pub fn range_join_rows_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<
         return Ok(());
     }
     for item in sys_ref(rel).map_or(PgListRef::NIL, |rel| rel.joininfo()) {
-        backend::sift_range::range::range_clause_selec(
-            crate::pg::opt_abi(root),
-            crate::pg::opt_abi(rel),
-            item.as_ptr().cast(),
-        )?;
+        backend::sift_range::range::range_clause_selec(crate::pg::opt_abi(root), crate::pg::opt_abi(rel), item)?;
     }
     Ok(())
 }
@@ -156,7 +151,7 @@ fn prune_ranges_share(
     let floor_share = 1.0 / granules.max(1.0);
     let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(ranges.len().max(1));
     for item in ranges.iter().flatten() {
-        let Some(bound) = backend::sift_range::range::range_bound(item.as_ptr().cast(), ftype.into())? else {
+        let Some(bound) = backend::sift_range::range::range_bound(item, ftype.into())? else {
             return Ok(1.0);
         };
         if let Some((lo, hi)) = bound {
@@ -187,14 +182,7 @@ fn prune_ranges_share(
             }
         }
     }
-    let merged = backend::sift_range::range::merge_clause(
-        root.as_ptr().cast(),
-        col.as_ptr().cast(),
-        raw.as_ptr() as *mut PgNode,
-        raw.len(),
-    )?;
-    // SAFETY: the merged clause is a new list of nodes in the planner context.
-    let merged = unsafe { PgListRef::<Node>::from_raw(merged.cast()) };
+    let merged = backend::sift_range::range::merge_clause(root, col, &raw)?;
     if merged.is_empty() {
         return Ok(1.0);
     }
@@ -261,14 +249,7 @@ pub fn range_join_prune_rs(
             break; // sift_star_preserves_dim
         }
         if xd.mode == 1 || xd.mode == 3 {
-            match backend::sift_range::range::range_index(
-                root.as_ptr().cast(),
-                rel.as_ptr().cast(),
-                ix.as_ptr(),
-                (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim) as *mut PgNode,
-                view_ref.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
-                granules,
-            )? {
+            match backend::sift_range::range::range_index(root, rel, ix, xd, view_ref, granules)? {
                 backend::sift_range::range::RangeIndexHit::Sample { leaf, lo, hi } => {
                     if let Some(sv) = view_ref {
                         share = share.min(sample_intervals_share(sv, leaf, &[SiftRsInterval { lo, hi }], granules)?);

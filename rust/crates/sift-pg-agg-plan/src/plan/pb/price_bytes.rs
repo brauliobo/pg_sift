@@ -299,10 +299,7 @@ fn pg_qual_rows_cost(
         quals = pg_lappend_ref(quals, own)?;
     }
     for a in cols.iter().map(|a| a as i32) {
-        let ja = backend::sift_range::index_paths::json_leaf(
-            core::ptr::null_mut(),
-            (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,
-        )?;
+        let ja = backend::sift_range::index_paths::json_leaf(None, (a + FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
         ops += ja.weight;
     }
     let sa = pg::clauselist_selectivity(
@@ -423,7 +420,7 @@ pub(super) fn agg_price_rs(
     let (vqual, indexqual) = (sp.vqual, sp.indexqual);
     // SAFETY: the spec holds its clause lists while it is priced.
     let (vquals, indexquals) = unsafe { (PgListRef::from_raw(vqual.cast()), PgListRef::from_raw(indexqual.cast())) };
-    let pg_vquals = backend::sift_range::index_paths::base_clauses(ix, opt_abi(vquals.node()))?;
+    let pg_vquals = backend::sift_range::index_paths::base_clauses(ix, vquals)?;
     let key_share = sp.key_share;
     let nparts = i64::from(sp.parts.count());
     let key_runs = sp.key_runs as i64;
@@ -495,7 +492,7 @@ pub(super) fn agg_price_rs(
     let ml = pg::bms_del_members(columns.measure_leaves.as_ptr().cast(), filter_leaves.as_ptr().cast())?;
     // SAFETY: these sets and this list stay in the planner context while the price is made.
     let (measure, measure_leaves, pg_vquals_l) =
-        unsafe { (PgSet::from_raw(md.cast()), PgSet::from_raw(ml.cast()), PgListRef::from_raw(pg_vquals.cast())) };
+        unsafe { (PgSet::from_raw(md.cast()), PgSet::from_raw(ml.cast()), pg_vquals) };
     let mut inp = fill_scan_price_inputs(
         root,
         rel,
@@ -556,8 +553,7 @@ pub(crate) fn scan_price_rs(
     vqual: Expr<'_>,
 ) -> Result<(f64, f64), SiftError> {
     let restrictions = sys_ref(rel).map_or(PgListRef::NIL, |rel| rel.baserestrictinfo());
-    let sa =
-        backend::sift_range::index_paths::read_columns(rel.as_ptr(), ix.as_ptr(), vqual.as_ptr().cast(), key as i64)?;
+    let sa = backend::sift_range::index_paths::read_columns(rel, ix, vqual, key as i64)?;
     let (filter, measure, read, pg_vquals) = (sa.filter, sa.measure, sa.combined, sa.clauses);
     let lead = lead_heap_att_rs(ix)?;
     let b = scan_bytes_init(root, rel, ix, lead)?;

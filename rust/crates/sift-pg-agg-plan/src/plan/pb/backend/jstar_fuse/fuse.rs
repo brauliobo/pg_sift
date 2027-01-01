@@ -62,7 +62,11 @@ pub(crate) fn arm_keys<'a>(
     } else {
         0
     };
-    let opf = if la > 0 { rel_opf(rl, tb, la, inspect::relation_attr(rl, la).ty)? } else { 0 };
+    let opf = if la > 0 {
+        rel_opf(unsafe { sift_pg_base::pg::planner::live(rl)? }, tb, la, inspect::relation_attr(rl, la).ty)?
+    } else {
+        0
+    };
     fd_set_ptr(ar, FD_SIFTAGGFUSEARM_SPEC, sp);
     fd_set(ar, FD_SIFTAGGFUSEARM_LEAD_ATT, la as u64);
     fd_set_ptr(ar, FD_SIFTAGGFUSEARM_QUALS, iq);
@@ -151,7 +155,7 @@ pub(crate) fn arm_quals<'a>(
         }
         *slot = sift_abi::datum::from_int(ty as u32, lo) as u64;
     }
-    let opf = rel_opf(rl, s_ix.is_null(), la, ty)?;
+    let opf = rel_opf(unsafe { sift_pg_base::pg::planner::live(rl)? }, s_ix.is_null(), la, ty)?;
     let ono = if opf != 0 { pg::family_member(opf, ty, ty, 3)? } else { 0 };
     if ono == 0 {
         return Ok(base_q);

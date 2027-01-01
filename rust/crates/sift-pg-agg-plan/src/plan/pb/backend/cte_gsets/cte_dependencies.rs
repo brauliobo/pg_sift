@@ -239,8 +239,8 @@ pub(crate) fn prepare_proof(
     wk: NodeOpt<'_>,
     mark_dimensions: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let (ow_p, cte_p, wk_p) = (ow.as_ptr(), cte.as_ptr(), wk.as_ptr());
-    if !cte_was_read(wk_p, ow_p, cte_p)?
+    let (cte_p, wk_p) = (cte.as_ptr(), wk.as_ptr());
+    if !cte_was_read(wk, ow, cte)?
         || crate::plan::host::client::contains_ptr(field_pointer(wk_p, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte_p) != 0
     {
         return Ok(false);
@@ -307,12 +307,12 @@ pub(crate) fn end_proof(owner: NodeOpt<'_>, w: NodeOpt<'_>, scope_only: bool) ->
         let _ = pg::free_list(fr.as_ptr())?;
         fd_set_ptr(w, FD_CTEWALK_FENCE_RTES, ptr::null_mut::<PgNode>());
     }
-    drop_cte_memo(w)
+    drop_cte_memo(walk)
 }
 /// Whether the walk noted a read of `cte` from `owner`.
-fn cte_was_read(walk: *mut PgNode, owner: *mut PgNode, cte: *mut PgNode) -> Result<bool, SiftError> {
-    let ctes = fd_ptr(field_pointer(walk, FD_CTEWALK_MEMO), FD_SCANMEMO_CTES);
-    let key = CteKey { owner: owner.cast_const().cast(), cte: cte.cast_const().cast() };
+fn cte_was_read(walk: NodeOpt<'_>, owner: NodeOpt<'_>, cte: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let ctes = fd_ptr(field_pointer(walk.as_ptr(), FD_CTEWALK_MEMO), FD_SCANMEMO_CTES);
+    let key = CteKey { owner: owner.as_ptr().cast(), cte: cte.as_ptr().cast() };
     let find = sys::HASHACTION::HASH_FIND;
     // SAFETY: `ctes` is the live table of the reads of the walk.
     let found = unsafe {
@@ -320,8 +320,8 @@ fn cte_was_read(walk: *mut PgNode, owner: *mut PgNode, cte: *mut PgNode) -> Resu
     }?;
     Ok(!found.is_null())
 }
-fn drop_cte_memo(walk: *mut PgNode) -> Result<(), SiftError> {
-    let memo = field_pointer(walk, FD_CTEWALK_MEMO);
+fn drop_cte_memo(walk: NodeOpt<'_>) -> Result<(), SiftError> {
+    let memo = field_pointer(walk.as_ptr(), FD_CTEWALK_MEMO);
     let ctes = fd_ptr(memo, FD_SCANMEMO_CTES);
     let names = fd_ptr(memo, FD_SCANMEMO_NAMES);
     if ctes.is_null() {

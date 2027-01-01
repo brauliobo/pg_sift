@@ -1,14 +1,18 @@
 use super::*;
 use crate::pg::NodeOpt;
 use crate::pg::planner_node;
+use crate::plan::cost::model::SiftRsInterval;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node};
 use crate::plan::host::pg;
 use crate::plan::pb::core::CardStatsView;
 use core::ffi::c_void;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
-pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option<*mut PgNode>, sift_host::SiftError> {
+pub(crate) fn range_dimension<'a>(
+    dm: NodeOpt<'a>,
+    rn: NodeOpt<'a>,
+) -> Result<Option<PgListRef<'a, sys::Node>>, sift_host::SiftError> {
     let rk = fd_get(dm.as_ptr(), FD_RELOPTINFO_RTEKIND);
     let sr = fd_ptr(dm.as_ptr(), FD_RELOPTINFO_SUBROOT);
     let bri = fd_ptr(dm.as_ptr(), FD_RELOPTINFO_BASERESTRICTINFO);
@@ -55,7 +59,7 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
                             PgRef::from_raw((&raw mut ls).cast()),
                         )
                     }? {
-                        return Ok(Some(ls));
+                        return Ok(Some(unsafe { PgListRef::from_raw(ls.cast()) }));
                     }
                 }
             }
@@ -91,7 +95,7 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
                         && read::var_attno(v) == rn_att
                         && (eq || sb)
                     {
-                        return Ok(Some(constant_list(c)?));
+                        return Ok(Some(constant_list(unsafe { sift_pg_base::pg::planner::live(c)? })?));
                     }
                 }
             } else if tg == 14 {
@@ -129,7 +133,7 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
                             let c = pg::make_const(et, -1, 0, i64::from(da.len), val, 0, u64::from(da.by_value))?;
                             ls = pg::append(ls.cast(), c)?.cast();
                         }
-                        return Ok(Some(ls));
+                        return Ok(Some(unsafe { PgListRef::from_raw(ls.cast()) }));
                     }
                 }
             }
@@ -137,7 +141,10 @@ pub(crate) fn range_dimension(dm: NodeOpt<'_>, rn: NodeOpt<'_>) -> Result<Option
     }
     Ok(None)
 }
-pub(crate) fn range_var(root: NodeOpt<'_>, variable: NodeOpt<'_>) -> Result<Option<*mut PgNode>, sift_host::SiftError> {
+pub(crate) fn range_var<'a>(
+    root: NodeOpt<'a>,
+    variable: NodeOpt<'a>,
+) -> Result<Option<PgListRef<'a, sys::Node>>, sift_host::SiftError> {
     let rn_no = fd_get(variable.as_ptr(), FD_VAR_VARNO);
     let rn_att = fd_get(variable.as_ptr(), FD_VAR_VARATTNO);
     let ecs = field_pointer(root.as_ptr(), FD_PLANNERINFO_EQ_CLASSES);
@@ -160,19 +167,26 @@ pub(crate) fn range_var(root: NodeOpt<'_>, variable: NodeOpt<'_>) -> Result<Opti
             }
         }
         if hr && !c.is_null() {
-            return Ok(Some(constant_list(c)?));
+            return Ok(Some(constant_list(unsafe { sift_pg_base::pg::planner::live(c)? })?));
         }
     }
     Ok(None)
 }
-fn constant_list(value: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if read::const_isnull(planner_node(&value)) != 0 { Ok(ptr::null_mut()) } else { pg::list1(value) }
+fn constant_list(value: PgRef<'_, sys::Const>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
+    if value.constisnull() {
+        return Ok(PgListRef::NIL);
+    }
+    Ok(sift_pg_base::pg::build::PgListBuf::list_in(
+        unsafe { sift_pg_base::pg::context(ptr::null_mut()) },
+        &[Some(value.node())],
+    )?)
 }
 pub(crate) fn range_clause_selec(
     rt: NodeOpt<'_>,
     rl: NodeOpt<'_>,
-    ri: *mut PgNode,
+    ri: crate::plan::pb::Expr<'_>,
 ) -> Result<(), sift_host::SiftError> {
+    let ri = ri.as_ptr().cast::<PgNode>();
     let cl = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE);
     let ns = fd_get(ri, FD_RESTRICTINFO_NORM_SELEC);
     if f64::from_bits(ns) >= 0.0 || node_tags(cl, false).1 != 9 {
@@ -262,8 +276,8 @@ pub(crate) fn range_clause_selec(
             }
             let vcp = pg::ast_copy(na)?;
             let bv = if sd == 0 { rd.lo } else { rd.hi };
-            let clause = range_clause(vcp, eo, cl_ty, cl_co, cl_tm as i64, bv, &ti)?;
-            cd = pg::append(cd, clause)?;
+            let clause = range_clause(crate::pg::required_node(&vcp)?, eo, cl_ty, cl_co, cl_tm as i64, bv, &ti)?;
+            cd = pg::append(cd, clause.as_ptr().cast())?;
         }
         cls = pg::append(cls, cd)?;
         let arm = if !cd.is_null() { pg::ast_make_and(cd)? } else { pg::bool_const(1, 0)? };
@@ -329,7 +343,11 @@ pub(crate) fn range_stats(stats: CardStatsView<'_>, leaf: u32, column: u32) -> (
     unsafe { sift_ap_card_zone(stats.as_ptr().cast(), leaf, column, &mut out) };
     (out[0], out[1], out[2] as i64, out[3] as i64)
 }
-pub(crate) fn range_bound(r: *mut PgNode, ft: u64) -> Result<Option<Option<(i64, i64)>>, sift_host::SiftError> {
+pub(crate) fn range_bound(
+    r: PgRef<'_, sys::Node>,
+    ft: u64,
+) -> Result<Option<Option<(i64, i64)>>, sift_host::SiftError> {
+    let r = r.as_ptr().cast::<PgNode>();
     let rty = fd_get(r, FD_CONST_CONSTTYPE);
     let rnl = fd_get(r, FD_CONST_CONSTISNULL);
     let rv = fd_get(r, FD_CONST_CONSTVALUE);
@@ -359,25 +377,23 @@ pub(crate) fn range_bound(r: *mut PgNode, ft: u64) -> Result<Option<Option<(i64,
     }
     Ok(Some((lv <= hv).then_some((lv, hv))))
 }
-pub(crate) fn merge_clause(
-    rt: *mut PgNode,
-    cl: *mut PgNode,
-    mg: *mut PgNode,
-    count: usize,
-) -> Result<*mut PgNode, sift_host::SiftError> {
+pub(crate) fn merge_clause<'a>(
+    rt: crate::pg::PlanRootOpt<'a>,
+    cl: PgRef<'a, sys::Var>,
+    intervals: &[SiftRsInterval],
+) -> Result<PgListRef<'a, sys::Node>, sift_host::SiftError> {
+    let rt = rt.as_ptr().cast();
+    let cl = cl.as_ptr().cast::<PgNode>();
     let vt = fd_get(cl, FD_VAR_VARTYPE);
     let vm = fd_get(cl, FD_VAR_VARTYPMOD);
     let vc = fd_get(cl, FD_VAR_VARCOLLID);
     let (ge, le) = (elem_op(vt as u32, 4)?, elem_op(vt as u32, 2)?);
     if ge == 0 || le == 0 {
-        return Ok(ptr::null_mut());
+        return Ok(PgListRef::NIL);
     }
     let ti = pg::type_layout(vt as u32)?;
     let mut uc = ptr::null_mut();
-    for i in 0..count {
-        let [lo, hi] = unsafe {
-            [ptr::read_unaligned(mg.cast::<i64>().add(2 * i)), ptr::read_unaligned(mg.cast::<i64>().add(2 * i + 1))]
-        };
+    for &SiftRsInterval { lo, hi } in intervals {
         let mut cd = ptr::null_mut();
         for (cond, opno, val) in [(lo > i64::MIN, ge, lo), (hi < i64::MAX, le, hi)] {
             if !cond {
@@ -385,8 +401,8 @@ pub(crate) fn merge_clause(
             }
             let d = sift_abi::datum::from_int(vt as u32, val) as u64;
             let vcp = pg::ast_copy(cl)?;
-            let clause = range_clause(vcp, opno, vt, vc, vm as i64, d, &ti)?;
-            cd = pg::append(cd, clause)?;
+            let clause = range_clause(crate::pg::required_node(&vcp)?, opno, vt, vc, vm as i64, d, &ti)?;
+            cd = pg::append(cd, clause.as_ptr().cast())?;
         }
         let arm = if cd.is_null() {
             pg::bool_const(1, 0)?
@@ -406,7 +422,7 @@ pub(crate) fn merge_clause(
             rf = pg::append(rf, sr)?;
         }
     }
-    Ok(rf)
+    Ok(unsafe { PgListRef::from_raw(rf.cast()) })
 }
 pub(crate) enum RangeIndexHit {
     None,
@@ -414,14 +430,18 @@ pub(crate) enum RangeIndexHit {
     Share(f64),
 }
 pub(crate) fn range_index(
-    rt: *mut PgNode,
-    rl: *mut PgNode,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    xd: *mut PgNode,
-    vw: *mut PgNode,
+    rt: crate::pg::PlanRootOpt<'_>,
+    rl: crate::pg::PlanRelOpt<'_>,
+    ix: crate::pg::PlanIndexOpt<'_>,
+    xd: &sift_pg_agg_abi::agg::CSiftAggXDim,
+    vw: Option<CardStatsView<'_>>,
     granules: f64,
 ) -> Result<RangeIndexHit, sift_host::SiftError> {
-    let ix = ix.cast::<PgNode>();
+    let rt = rt.as_ptr().cast::<PgNode>();
+    let rl = rl.as_ptr().cast::<PgNode>();
+    let xd = ptr::from_ref(xd).cast_mut().cast::<PgNode>();
+    let vw = vw.as_ptr().cast::<PgNode>();
+    let ix = ix.as_ptr().cast::<PgNode>();
     let la = if !ix.is_null() && granules > 1.0 {
         unsafe { sift_agg_lead_heap_att(PgRef::from_raw(ix.cast())) }? as i64
     } else {
@@ -636,15 +656,15 @@ pub(crate) fn range_index(
     }
     Ok(RangeIndexHit::None)
 }
-fn range_clause(
-    var: *mut PgNode,
+fn range_clause<'a>(
+    var: PgRef<'a, sys::Node>,
     op: u64,
     ty: u64,
     coll: u64,
     typmod: i64,
     value: u64,
     info: &pg::ApTypeLayout,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PgRef<'a, sys::Node>, SiftError> {
     let bound = pg::make_const(ty, typmod, coll, info.len, value, 0, info.byval)?;
-    pg::make_op(op, 16, 0, var, bound, 0, coll, 0)
+    unsafe { sift_pg_base::pg::planner::live(pg::make_op(op, 16, 0, var.as_ptr().cast(), bound, 0, coll, 0)?) }
 }

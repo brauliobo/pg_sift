@@ -143,16 +143,14 @@ pub(crate) fn join_passes<'a>(
     rs: &mut NodeOpt<'a>,
     ps: u32,
 ) -> Result<NodeOpt<'a>, SiftError> {
+    let (flags, rest) = member_flags(p, c)?;
     let p = p.as_ptr();
-    let mut rs_p = ptr::null_mut();
-    let fl = member_flags(p, c, &mut rs_p)?;
-    if ps == 1 || fl.is_null() {
-        return Ok(unsafe {
-            *rs = PgRef::from_raw(rs_p);
-            PgRef::from_raw(fl)
-        });
+    let fl = flags.as_ptr().cast::<PgNode>();
+    if ps == 1 || flags.is_empty() {
+        *rs = rest;
+        return Ok(unsafe { PgRef::from_raw(fl) });
     }
-    if !rs_p.is_null() {
+    if rest.is_some() {
         *rs = None;
         return Ok(None);
     }
@@ -161,14 +159,15 @@ pub(crate) fn join_passes<'a>(
     let nb = node_tags(dc, false).1 != 6
         || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
     let mut ar = ptr::null_mut();
-    for f in crate::plan::host::client::list_ptrs((fl).cast()) {
+    for flag in flags.iter().flatten() {
+        let f = flag.as_ptr().cast();
         let opno = fd_get(f, FD_OPEXPR_OPNO);
         let fargs = fd_ptr(f, FD_OPEXPR_ARGS);
         let fa0 = list_node(fargs.cast(), 0).cast();
         let bf = pg::bool_const(0, 0)?;
         let eqf = pg::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
-        let nt = make_null_test(pg::ast_copy(fa0)?, 0)?;
-        let l2 = pg::list2(eqf, nt)?;
+        let nt = make_null_test(crate::pg::required_node(&fa0)?, 0)?;
+        let l2 = pg::list2(eqf, nt.as_ptr().cast())?;
         ar = pg::append(ar, pg::bool_expr(1, l2, -1)?)?;
     }
     let out = if ps == 6 {
@@ -178,16 +177,16 @@ pub(crate) fn join_passes<'a>(
         if !nb {
             pg::list1(orc)?
         } else {
-            let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
-            let q = sift_agg_index_qual(p.cast(), nt.cast())?.cast::<PgNode>();
+            let nt = make_null_test(crate::pg::required_node(&dc)?, 1)?;
+            let q = sift_agg_index_qual(p.cast(), nt.as_ptr().cast())?.cast::<PgNode>();
             if !q.is_null() { pg::list2(orc, q)? } else { ptr::null_mut() }
         }
     } else if ps == 5 {
         let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
         fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
         let q = if nb {
-            let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
-            sift_agg_index_qual(p.cast(), nt.cast())?.cast::<PgNode>()
+            let nt = make_null_test(crate::pg::required_node(&dc)?, 0)?;
+            sift_agg_index_qual(p.cast(), nt.as_ptr().cast())?.cast::<PgNode>()
         } else {
             ptr::null_mut()
         };
@@ -208,12 +207,11 @@ pub(crate) fn join_passes<'a>(
     Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let p = p.as_ptr();
     let mut rs = ptr::null_mut();
-    let pt0 = member_flags(p, c, &mut rs)?;
-    if pt0.is_null() {
+    if member_flags(p, c)?.0.is_empty() {
         return Ok(None);
     }
+    let p = p.as_ptr();
     let pt = unnest_path_members_inner(c, &mut rs)?;
     let op0 = list_node(pt.cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
@@ -235,8 +233,9 @@ pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a
     } else {
         let nd = pg::make_or_copy(12, ptr::null_mut())?;
         let nc = pg::null_const(16, -1, 0)?;
-        let nt = make_null_test(pg::ast_copy(dc.cast())?, 0)?;
-        fd_set_ptr(nd, FD_CASEWHEN_EXPR, nt);
+        let dc = dc.cast();
+        let nt = make_null_test(crate::pg::required_node(&dc)?, 0)?;
+        fd_set_ptr(nd, FD_CASEWHEN_EXPR, nt.as_ptr());
         fd_set_ptr(nd, FD_CASEWHEN_RESULT, nc);
         fd_set(nd, FD_CASEWHEN_LOCATION, (-1i64) as u64);
         let vl = pg::make_or_copy(11, ptr::null_mut())?;

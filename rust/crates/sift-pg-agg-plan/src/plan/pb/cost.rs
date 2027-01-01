@@ -142,12 +142,7 @@ pub fn preagg_answered_rs(
     ix: PlanIndexOpt<'_>,
     spec: &CSiftAggSpec,
 ) -> Result<f64, SiftError> {
-    let ca = backend::sift_range::index_paths::can_use_index(
-        crate::pg::opt_abi(root),
-        rel,
-        ix,
-        ptr::from_ref(spec).cast_mut().cast(),
-    )?;
+    let ca = backend::sift_range::index_paths::can_use_index(crate::pg::opt_abi(root), rel, ix, spec)?;
     if ca == 0 {
         return Ok(0.0);
     }
@@ -161,7 +156,7 @@ pub fn preagg_answered_rs(
     let ans = backend::sift_range::index_paths::index_selectivity(
         ix,
         unsafe { PgRef::from_raw(ptr::from_ref(spec).cast_mut().cast()) },
-        quals.as_ptr().cast(),
+        quals,
     )?;
     Ok(ans)
 }

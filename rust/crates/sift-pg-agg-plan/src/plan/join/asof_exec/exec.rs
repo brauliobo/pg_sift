@@ -262,8 +262,8 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
             None,
             true,
         )?
-    }
-    .cast();
+        .map_or(ptr::null_mut(), |src| src.as_ptr().cast())
+    };
     feed.stream.spec = CSiftAsofSpec { dir: st.hdr[0] as u32, strict: st.hdr[1] != 0 };
     st.feed = Some(feed);
     Ok(())

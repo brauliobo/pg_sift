@@ -457,6 +457,7 @@ unsafe fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Res
         if pushed.is_null() { None } else { unsafe { PgRef::from_raw(quals_buf.as_ptr().cast()) } },
         false,
     )?
+    .as_ptr()
     .cast::<CSiftAggSource>();
     // SAFETY: `st.cx`, `inner`, `st.sip`, and `st.stats` are live for the scan lifetime.
     st.src = NonNull::new(sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {

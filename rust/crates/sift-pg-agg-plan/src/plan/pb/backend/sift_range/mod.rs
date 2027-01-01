@@ -153,10 +153,12 @@ pub struct ComparePathsResult {
     pub left_cost: f64,
     pub right_cost: f64,
 }
-pub fn compare_paths(left: *mut PgNode, right: *mut PgNode) -> Result<ComparePathsResult, SiftError> {
-    let (_ca, _cb) = (0.0f64, 0.0f64);
-    let (da, ca) = crate::plan::host::inlines::sift_plan_disabled(left);
-    let (db, cb) = crate::plan::host::inlines::sift_plan_disabled(right);
+pub fn compare_paths(
+    left: crate::plan::pb::PlanOpt<'_>,
+    right: crate::plan::pb::PlanOpt<'_>,
+) -> Result<ComparePathsResult, SiftError> {
+    let (da, ca) = crate::plan::host::inlines::sift_plan_disabled(left.as_ptr().cast());
+    let (db, cb) = crate::plan::host::inlines::sift_plan_disabled(right.as_ptr().cast());
     Ok(ComparePathsResult { left_disabled: da, right_disabled: db, left_cost: ca, right_cost: cb })
 }
 #[derive(Debug, Default)]

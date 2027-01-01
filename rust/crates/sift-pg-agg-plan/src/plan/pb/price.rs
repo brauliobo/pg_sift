@@ -341,7 +341,7 @@ pub fn lead_heap_att_rs(ix: PlanIndexOpt<'_>) -> Result<i16, SiftError> {
     if ix.is_none() {
         return Ok(0);
     }
-    let ca = backend::sift_range::index_paths::leading_attribute(ix.as_ptr())?;
+    let ca = backend::sift_range::index_paths::leading_attribute(ix)?;
     Ok(ca as i16)
 }
 fn clause_indexed(
