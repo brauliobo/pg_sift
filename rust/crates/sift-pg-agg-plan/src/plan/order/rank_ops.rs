@@ -9,6 +9,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::RANK_MAX_KEYS;
@@ -59,23 +60,16 @@ sift_pg_base::pg_status! {
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn rank_new(
-    pcxt: NodeOpt<'_>,
-    cxt: *mut sift_abi::HostMemCtx,
-    tupcxt: NodeOpt<'_>,
-    rowcxt: NodeOpt<'_>,
-    desc: *mut sift_abi::PgTupleDesc,
-    child: NodeOpt<'_>,
-    scan_slot: NodeOpt<'_>,
-    random: bool,
-    keys_init: &[CRankKeyInit],
-) -> RankState {
-    let keys = keys_init
+/// # Safety
+/// Each `ssup` is the live sort support of its key for `'cx`.
+unsafe fn rank_keys<'cx>(keys_init: &[CRankKeyInit]) -> Result<Vec<RankKeyState<'cx>>, SiftError> {
+    keys_init
         .iter()
         .map(|ki| {
             let ik = kind_from_u32(ki.init_kind);
-            RankKeyState {
+            // SAFETY: the caller upholds it.
+            let ssup = unsafe { PgRef::from_raw(ki.ssup.cast()) };
+            Ok(RankKeyState {
                 att: ki.att,
                 sortop: ki.sortop,
                 collation: ki.collation,
@@ -83,7 +77,7 @@ fn rank_new(
                 reverse: ki.reverse,
                 typlen: ki.typlen,
                 byval: ki.byval,
-                ssup: ki.ssup.cast(),
+                ssup: ssup.ok_or_else(|| SiftError::invariant("rank key without sort support"))?,
                 init_kind: ik,
                 kind: ik,
                 slot: Vec::new(),
@@ -104,54 +98,63 @@ fn rank_new(
                 has_val: false,
                 row_bytes: 0,
                 hash_bytes: 0,
-            }
+            })
         })
-        .collect();
-    RankState {
-        keys,
-        pcxt: pcxt.as_ptr(),
-        cxt,
-        tupcxt: tupcxt.as_ptr(),
-        rowcxt: rowcxt.as_ptr(),
-        desc,
-        child: child.as_ptr(),
-        scan_slot: scan_slot.as_ptr(),
-        tups: Vec::new(),
-        nrows: 0,
-        cap: 0,
-        bytes: 0,
-        key_bytes: 0,
-        perm: Vec::new(),
-        prefix_keys: 0,
-        ntie_groups: 0,
-        done: false,
-        ts: None,
-        why_code: 0,
-        random,
-        current: 0,
-        eof: false,
-        mark: 0,
-        mark_eof: false,
-        mem: 0,
+        .collect()
+}
+
+/// # Safety
+/// `inputs` and `keys` are what `sift_rank_begin_pg` filled in, and `'cx` ends with the scan.
+unsafe fn rank_new<'cx>(inputs: &RankInputs, keys: &[CRankKeyInit]) -> Result<RankState<'cx>, SiftError> {
+    // SAFETY: the contexts, descriptor, child and slot of the scan live as long as its state.
+    unsafe {
+        let child = PgRef::from_raw(inputs.child.cast());
+        Ok(RankState {
+            keys: rank_keys(keys)?,
+            parent: McxtRef::from_raw(inputs.parent),
+            cxt: McxtRef::from_raw(inputs.context),
+            tupcxt: McxtRef::from_raw(inputs.tuples),
+            rowcxt: McxtRef::from_raw(inputs.row),
+            desc: &*inputs.desc,
+            child: child.ok_or_else(|| SiftError::invariant("rank scan without a child"))?,
+            scan_slot: &*inputs.slot,
+            tups: Vec::new(),
+            nrows: 0,
+            cap: 0,
+            bytes: 0,
+            key_bytes: 0,
+            perm: Vec::new(),
+            prefix_keys: 0,
+            ntie_groups: 0,
+            done: false,
+            ts: None,
+            why_code: 0,
+            random: inputs.random,
+            current: 0,
+            eof: false,
+            mark: 0,
+            mark_eof: false,
+            mem: 0,
+        })
     }
 }
 
 unsafe extern "C" fn sift_rs_rank_drop(ptr: *mut c_void) {
     // SAFETY: `sift_rank_own` registered this callback with `Box::into_raw(Box::new(RankState))`.
-    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RankState>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RankState<'_>>()) };
 }
 
-unsafe fn rank_exec(ex: &mut RankState, forward: bool) -> Result<(), SiftError> {
+unsafe fn rank_exec(ex: &mut RankState<'_>, forward: bool) -> Result<(), SiftError> {
     // SAFETY: `ex` holds live PG handles from `sift_tgv_rank_begin`.
     unsafe {
         if !ex.done {
             rank_fill(ex)?;
         }
         if let Some(ts) = ex.ts.as_mut() {
-            let _ = ts.get_mut()?.get_slot(forward, ex.scan_slot.cast())?;
+            let _ = ts.get_mut()?.get_slot(forward, ex.scan_slot.as_ptr())?;
             return Ok(());
         }
-        sift_apc_rank_clear_slot(ex.scan_slot.cast());
+        sift_apc_rank_clear_slot(ex.scan_slot.as_ptr());
         if forward {
             if ex.current >= ex.nrows {
                 ex.eof = true;
@@ -159,7 +162,7 @@ unsafe fn rank_exec(ex: &mut RankState, forward: bool) -> Result<(), SiftError> 
             }
             let idx = ex.perm[ex.current as usize] as usize;
             ex.current += 1;
-            sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]);
+            sift_apc_rank_store_tuple(ex.scan_slot.as_ptr(), ex.tups[idx]);
             return Ok(());
         }
         if ex.current == 0 {
@@ -174,18 +177,18 @@ unsafe fn rank_exec(ex: &mut RankState, forward: bool) -> Result<(), SiftError> 
             }
         }
         let idx = ex.perm[(ex.current - 1) as usize] as usize;
-        sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]);
+        sift_apc_rank_store_tuple(ex.scan_slot.as_ptr(), ex.tups[idx]);
         Ok(())
     }
 }
 
-fn rank_end_bsort(ex: &mut RankState) {
+fn rank_end_bsort(ex: &mut RankState<'_>) {
     if let Some(ts) = ex.ts.take() {
         ts.end();
     }
 }
 
-unsafe fn rank_rescan(ex: &mut RankState, can_reuse: bool) -> Result<bool, SiftError> {
+unsafe fn rank_rescan(ex: &mut RankState<'_>, can_reuse: bool) -> Result<bool, SiftError> {
     if ex.done && ex.random && can_reuse {
         if let Some(ts) = ex.ts.as_mut() {
             ts.get_mut()?.rescan()?;
@@ -203,7 +206,7 @@ unsafe fn rank_rescan(ex: &mut RankState, can_reuse: bool) -> Result<bool, SiftE
     Ok(false)
 }
 
-fn rank_mark(ex: &mut RankState) {
+fn rank_mark(ex: &mut RankState<'_>) {
     if let Some(ts) = ex.ts.as_mut()
         && let Ok(s) = ts.get_mut()
     {
@@ -213,7 +216,7 @@ fn rank_mark(ex: &mut RankState) {
     ex.mark_eof = ex.eof;
 }
 
-fn rank_restore(ex: &mut RankState) {
+fn rank_restore(ex: &mut RankState<'_>) {
     if let Some(ts) = ex.ts.as_mut()
         && let Ok(s) = ts.get_mut()
     {
@@ -238,7 +241,7 @@ struct CRankExplainInfo {
     key_nd: [u32; RANK_MAX_KEYS],
 }
 
-fn rank_explain_info(ex: &RankState) -> CRankExplainInfo {
+fn rank_explain_info(ex: &RankState<'_>) -> CRankExplainInfo {
     let ts_ref = ex.ts.as_ref().and_then(|ts| ts.get().ok());
     let mut info = CRankExplainInfo {
         done: ex.done,
@@ -278,17 +281,10 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut PgNode, estate: *mut PgE
             let mut inputs = RankInputs::default();
             st_try!(sift_rank_begin_pg(node, estate, eflags, init.as_mut_ptr(), &mut inputs, eb));
             let nkeys = (inputs.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
-            let rs = Box::into_raw(Box::new(rank_new(
-                PgRef::from_raw(inputs.parent.cast()),
-                inputs.context,
-                PgRef::from_raw(inputs.tuples.cast()),
-                PgRef::from_raw(inputs.row.cast()),
-                inputs.desc,
-                PgRef::from_raw(inputs.child.cast()),
-                PgRef::from_raw(inputs.slot.cast()),
-                inputs.random,
-                &init[..nkeys],
-            )));
+            let rs = match rank_new(&inputs, &init[..nkeys]) {
+                Ok(state) => Box::into_raw(Box::new(state)),
+                Err(e) => return write_error(eb, &e),
+            };
             sift_rank_own(node.cast(), inputs.parent.cast(), rs.cast(), sift_rs_rank_drop, eb)
         });
     }
@@ -300,7 +296,7 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut PgNode) -> *mut HostSlot 
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let forward = sift_rank_scan(node, &mut slot);
-            let ex = &mut *sift_rank_state(node.cast()).cast::<RankState>();
+            let ex = &mut *sift_rank_state(node.cast()).cast::<RankState<'_>>();
             match rank_exec(ex, forward) {
                 Ok(()) => SiftStatus::Ok,
                 Err(e) => write_error(eb, &e),
@@ -314,7 +310,7 @@ pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan end callback; `node` holds an optional `RankState`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            if let Some(ex) = sift_rank_state(node.cast()).cast::<RankState>().as_mut() {
+            if let Some(ex) = sift_rank_state(node.cast()).cast::<RankState<'_>>().as_mut() {
                 rank_end_bsort(ex);
             }
             sift_rank_end_pg(node, eb)
@@ -328,7 +324,7 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut PgNode) {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut reuse = false;
             st_try!(sift_rank_rescan_pg(node, &mut reuse, eb));
-            let ex = &mut *sift_rank_state(node.cast()).cast::<RankState>();
+            let ex = &mut *sift_rank_state(node.cast()).cast::<RankState<'_>>();
             let rewound = match rank_rescan(ex, reuse) {
                 Ok(v) => v,
                 Err(e) => return write_error(eb, &e),
@@ -343,12 +339,12 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut PgNode) {
 
 pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan mark callback; `node` holds an initialized `RankState`.
-    rank_mark(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState>() });
+    rank_mark(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState<'_>>() });
 }
 
 pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan restore callback; `node` holds an initialized `RankState`.
-    rank_restore(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState>() });
+    rank_restore(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState<'_>>() });
 }
 
 unsafe fn rank_explain_inner(
@@ -366,7 +362,7 @@ unsafe fn rank_explain_inner(
             &mut analyze,
             &mut text_fmt
         ))?;
-        let info = rank_explain_info(&*sift_rank_state(node.as_ptr().cast()).cast::<RankState>());
+        let info = rank_explain_info(&*sift_rank_state(node.as_ptr().cast()).cast::<RankState<'_>>());
         if !analyze || !info.done {
             return Ok(());
         }

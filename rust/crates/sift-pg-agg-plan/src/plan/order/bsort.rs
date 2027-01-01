@@ -278,7 +278,9 @@ impl BlockSort {
         }
     }
 
-    pub(super) unsafe fn put_slot(&mut self, slot: *mut HostSlot) -> Result<(), SiftError> {
+    /// # Safety
+    /// `slot` holds a tuple of the descriptor that the sort was begun with.
+    pub(super) unsafe fn put_slot(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
         if self.bound == 0 {
             return Ok(());
         }
@@ -291,7 +293,7 @@ impl BlockSort {
             host_result!(sift_tgv_bsort_put_slot_extract(
                 ctx,
                 self.cx.cast(),
-                slot,
+                slot.as_ptr(),
                 &mut k0,
                 &mut flags,
                 &mut mt,
@@ -311,9 +313,9 @@ pub(super) struct OwnedBlockSort(*mut CSiftBlockSort);
 
 impl OwnedBlockSort {
     #[allow(clippy::too_many_arguments)]
-    pub(super) unsafe fn begin_tuple(
-        parent: *mut sift_abi::PgNode,
-        desc: *mut sift_abi::PgTupleDesc,
+    pub(super) fn begin_tuple(
+        parent: McxtRef<'_>,
+        desc: &sift_abi::PgTupleDesc,
         attnos: &[i16],
         sortops: &[u32],
         collations: &[u32],
@@ -326,11 +328,11 @@ impl OwnedBlockSort {
             return Err(SiftError::invariant("block sort key lengths differ"));
         }
         let nkeys = c_int::try_from(attnos.len()).map_err(|_| SiftError::invariant("too many block sort keys"))?;
-        // SAFETY: caller supplies live PG objects and all key arrays have nkeys entries.
+        // SAFETY: the context and the descriptor are live, and all key arrays have nkeys entries.
         unsafe {
             bsort_begin_tuple_impl(
-                parent.cast(),
-                desc,
+                parent.as_ptr(),
+                desc.as_ptr(),
                 nkeys,
                 attnos.as_ptr(),
                 sortops.as_ptr(),
@@ -527,7 +529,7 @@ pub(crate) unsafe fn bsort_put_raw_impl(
 
 pub(crate) unsafe fn bsort_put_slot_impl(s: *mut CSiftBlockSort, slot: *mut HostSlot) -> Result<(), SiftError> {
     // SAFETY: caller provides live `s` and valid `slot`.
-    unsafe { bsort_mut(s)?.put_slot(slot) }
+    unsafe { bsort_mut(s)?.put_slot(&*slot) }
 }
 
 pub(crate) unsafe fn bsort_finish_impl(s: *mut CSiftBlockSort) -> Result<(), SiftError> {

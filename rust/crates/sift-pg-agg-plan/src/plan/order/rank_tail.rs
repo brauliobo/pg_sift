@@ -59,12 +59,12 @@ pub(super) unsafe fn datum_raw_bytes<'a>(typlen: i16, d: usize) -> &'a [u8] {
 }
 
 #[inline]
-pub fn rank_direct_isnull(k: &RankKeyState, row: usize) -> bool {
+pub fn rank_direct_isnull(k: &RankKeyState<'_>, row: usize) -> bool {
     !k.nullbits.is_empty() && ((k.nullbits[row >> 6] >> (row & 63)) & 1) != 0
 }
 
 #[inline]
-pub fn rank_cmp_direct(k: &RankKeyState, ra: usize, rb: usize) -> i32 {
+pub fn rank_cmp_direct(k: &RankKeyState<'_>, ra: usize, rb: usize) -> i32 {
     let (na, nb) = (rank_direct_isnull(k, ra), rank_direct_isnull(k, rb));
     if na != nb {
         return if na ^ k.nulls_first { 1 } else { -1 };
@@ -81,7 +81,7 @@ pub fn rank_cmp_direct(k: &RankKeyState, ra: usize, rb: usize) -> i32 {
     }
 }
 
-pub fn rank_direct_put(bytes: &mut usize, cap: usize, k: &mut RankKeyState, row: usize, d: usize, isnull: bool) {
+pub fn rank_direct_put(bytes: &mut usize, cap: usize, k: &mut RankKeyState<'_>, row: usize, d: usize, isnull: bool) {
     if isnull {
         k.has_null = true;
         if k.nullbits.is_empty() {
@@ -126,7 +126,7 @@ pub fn rank_direct_put(bytes: &mut usize, cap: usize, k: &mut RankKeyState, row:
     }
 }
 
-pub fn rank_free_hash(key_bytes: &mut usize, k: &mut RankKeyState) {
+pub fn rank_free_hash(key_bytes: &mut usize, k: &mut RankKeyState<'_>) {
     k.slot = Vec::new();
     k.val_u64 = Vec::new();
     k.val_arena = Vec::new();
@@ -136,7 +136,7 @@ pub fn rank_free_hash(key_bytes: &mut usize, k: &mut RankKeyState) {
     k.hash_bytes = 0;
 }
 
-pub fn rank_demote_varied(st: &mut RankState) {
+pub fn rank_demote_varied(st: &mut RankState<'_>) {
     let nrows = st.nrows;
     for k in &mut st.keys {
         if k.kind == RankKeyKind::Ranked && rank_should_demote(k.typlen, k.nd, nrows) {
@@ -153,7 +153,7 @@ pub fn rank_demote_varied(st: &mut RankState) {
     }
 }
 
-pub fn prefix_cmp_rows(keys: &[RankKeyState], p: usize, ra: usize, rb: usize) -> i32 {
+pub fn prefix_cmp_rows(keys: &[RankKeyState<'_>], p: usize, ra: usize, rb: usize) -> i32 {
     for k in &keys[..p] {
         if k.kind == RankKeyKind::Ranked {
             let (a, b) = (k.ids[ra], k.ids[rb]);
@@ -170,7 +170,7 @@ pub fn prefix_cmp_rows(keys: &[RankKeyState], p: usize, ra: usize, rb: usize) ->
     0
 }
 
-pub fn rank_prefix_sort(st: &mut RankState, p: usize) -> Result<(), SiftError> {
+pub fn rank_prefix_sort(st: &mut RankState<'_>, p: usize) -> Result<(), SiftError> {
     let n = st.nrows as usize;
     st.perm.clear();
     st.perm.reserve(n);
@@ -200,8 +200,8 @@ struct TailRow {
 }
 
 unsafe fn compare_raw_key(
-    rowcxt: *mut sift_abi::HostMemCtx,
-    k: &RankKeyState,
+    rowcxt: McxtRef<'_>,
+    k: &RankKeyState<'_>,
     da: usize,
     na: bool,
     db: usize,
@@ -220,22 +220,22 @@ unsafe fn compare_raw_key(
             if rank_mask_byval(k.typlen, da as u64) == rank_mask_byval(k.typlen, db as u64) {
                 return Ok(0);
             }
-            host_result!(sift_apc_rank_apply_cmp(k.ssup.cast(), da, db, &mut cmp))?;
+            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr().cast(), da, db, &mut cmp))?;
             return Ok(cmp);
         }
         if k.typlen != -1 {
             if datum_raw_bytes(k.typlen, da) == datum_raw_bytes(k.typlen, db) {
                 return Ok(0);
             }
-            host_result!(sift_apc_rank_apply_cmp(k.ssup.cast(), da, db, &mut cmp))?;
+            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr().cast(), da, db, &mut cmp))?;
             return Ok(cmp);
         }
         let (mut pa, mut pb) = (da, db);
         if varlena_is_external(pa as *const u8) {
-            host_result!(sift_apc_rank_detoast(rowcxt, pa, &mut pa))?;
+            host_result!(sift_apc_rank_detoast(rowcxt.as_ptr(), pa, &mut pa))?;
         }
         if varlena_is_external(pb as *const u8) {
-            if let Err(e) = host_result!(sift_apc_rank_detoast(rowcxt, pb, &mut pb)) {
+            if let Err(e) = host_result!(sift_apc_rank_detoast(rowcxt.as_ptr(), pb, &mut pb)) {
                 if pa != da {
                     sift_apc_rank_pfree((pa as *mut u8).cast());
                 }
@@ -246,7 +246,7 @@ unsafe fn compare_raw_key(
         let res = if eq {
             Ok(0)
         } else {
-            host_result!(sift_apc_rank_apply_cmp(k.ssup.cast(), pa, pb, &mut cmp)).map(|()| cmp)
+            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr().cast(), pa, pb, &mut cmp)).map(|()| cmp)
         };
         if pa != da {
             sift_apc_rank_pfree((pa as *mut u8).cast());
@@ -254,15 +254,15 @@ unsafe fn compare_raw_key(
         if pb != db {
             sift_apc_rank_pfree((pb as *mut u8).cast());
         }
-        if (ord_ctx_mem(rowcxt, false) as usize) > 16384 {
-            sift_apc_rank_cxt_reset(rowcxt);
+        if (ord_ctx_mem(rowcxt.as_ptr(), false) as usize) > 16384 {
+            sift_apc_rank_cxt_reset(rowcxt.as_ptr());
         }
         res
     }
 }
 
 pub unsafe fn rank_tie_sort(
-    st: &mut RankState,
+    st: &mut RankState<'_>,
     p: usize,
     pk: Option<&[PackedRow]>,
     pk128: Option<&[PackedRow128]>,
@@ -270,15 +270,15 @@ pub unsafe fn rank_tie_sort(
     // SAFETY: `st` holds live PG contexts, tuple descriptor, SortSupport handles, and MinimalTuples.
     unsafe {
         let (n, mut groupcxt) = (st.nrows as usize, ptr::null_mut());
-        host_result!(sift_apc_rank_cxt_new(st.cxt, c"sift rank tie group".as_ptr(), &mut groupcxt))?;
+        host_result!(sift_apc_rank_cxt_new(st.cxt.as_ptr(), c"sift rank tie group".as_ptr(), &mut groupcxt))?;
         let _group =
             PgMemCtx::from_owned(groupcxt).ok_or_else(|| SiftError::invariant("missing rank group context"))?;
         let cx = McxtRef::from_raw(ptr::null_mut());
-        let desc = &*st.desc;
+        let desc = st.desc;
         let slot_a = OwnedTupleSlot::new_in(cx, desc, SlotKind::Minimal)?;
         let slot_b = OwnedTupleSlot::new_in(cx, desc, SlotKind::Minimal)?;
         let work_bytes = work_mem_bytes();
-        let used_bytes = (ord_ctx_mem(st.cxt, false) as usize + ord_ctx_mem(st.tupcxt.cast(), false) as usize)
+        let used_bytes = (ord_ctx_mem(st.cxt.as_ptr(), false) as usize + ord_ctx_mem(st.tupcxt.as_ptr(), false) as usize)
             + st.bytes
             + st.key_bytes;
         let group_budget = work_bytes.saturating_sub(used_bytes);
@@ -373,15 +373,15 @@ pub unsafe fn rank_tie_sort(
                     cmp_count = cmp_count.wrapping_add(1);
                     if (cmp_count & 1023) == 0 {
                         check_interrupts()?;
-                        sift_apc_rank_cxt_reset(rowcxt.cast());
+                        sift_apc_rank_cxt_reset(rowcxt.as_ptr());
                     }
                     let (ra, rb) = (ta.row as usize, tb.row as usize);
                     let kp = &keys[p];
-                    let cmp_raw_slot = |key: &RankKeyState| -> Result<i32, SiftError> {
+                    let cmp_raw_slot = |key: &RankKeyState<'_>| -> Result<i32, SiftError> {
                         let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
                         host_result!(sift_apc_rank_slot_getattr(slot_a.as_ptr(), tups[ra], key.att, &mut da, &mut na))?;
                         host_result!(sift_apc_rank_slot_getattr(slot_b.as_ptr(), tups[rb], key.att, &mut db, &mut nb))?;
-                        compare_raw_key(rowcxt.cast(), key, da, na, db, nb)
+                        compare_raw_key(rowcxt, key, da, na, db, nb)
                     };
                     if !kp_pre {
                         let c = cmp_raw_slot(kp)?;
@@ -403,7 +403,7 @@ pub unsafe fn rank_tie_sort(
                         };
                         if need_cmp {
                             let mut c: c_int = 0;
-                            host_result!(sift_apc_rank_apply_cmp(kp.ssup.cast(), ta.val, tb.val, &mut c))?;
+                            host_result!(sift_apc_rank_apply_cmp(kp.ssup.as_ptr().cast(), ta.val, tb.val, &mut c))?;
                             if c != 0 {
                                 return Ok(c);
                             }
@@ -436,7 +436,7 @@ pub unsafe fn rank_tie_sort(
                     st.perm[lo + i] = item.row;
                 }
                 sift_apc_rank_cxt_reset(groupcxt);
-                sift_apc_rank_cxt_reset(st.rowcxt.cast());
+                sift_apc_rank_cxt_reset(st.rowcxt.as_ptr());
             }
             lo = hi;
         }
