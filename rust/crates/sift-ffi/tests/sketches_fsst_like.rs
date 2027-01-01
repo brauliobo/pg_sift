@@ -444,6 +444,23 @@ fn check_bm25_kernel_table(k: &SiftKernels) {
             assert_eq!(&out_buf[2 * w..4 * w], vec![0xca; 2 * w]);
         }
 
+        let wide = [0x0fu8; 48];
+        let a = SiftGrp { w: 16, pages: [1, 0, 1, 1], off: wide.as_ptr(), ..ga };
+        let b = SiftGrp { pages: [1, 0, 1, 1], ..gb };
+        (k.or2)(&a, &b, &mut go, out_buf.as_mut_ptr());
+        assert_eq!(out_buf[0], 0x3f);
+        assert_eq!(out_buf[32], 0xff);
+        assert_eq!(&out_buf[33..48], &wide[33..]);
+        (k.and2)(&a, &b, [0, 0, 1, 1].as_ptr(), &mut go, out_buf.as_mut_ptr());
+        assert_eq!(go.pages, [0, 0, 1, 1]);
+        assert_eq!(&out_buf[..2], &[15, 15]);
+        assert_eq!((k.ranks)(&a, &go, ranks.as_mut_ptr()), 8);
+        assert_eq!(&ranks[..8], &[74, 75, 76, 77, 138, 139, 140, 141]);
+        let high = [0xffu8; 9];
+        let mut pos = 0;
+        assert_eq!((k.ef_rank)(high.as_ptr(), high.as_ptr().add(9), 1, &mut pos), 72);
+        assert_eq!(pos, 72);
+
         let mut vout = [0xAAAA_5555_0F0F_F0F0u64; 16];
         let vb = [0xFFFF_0000_FFFF_0000u64; 16];
         (k.vop)(vout.as_mut_ptr(), vout.as_ptr(), vb.as_ptr(), 16, 0);
