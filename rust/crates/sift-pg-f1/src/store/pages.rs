@@ -17,7 +17,7 @@ pub(crate) unsafe fn f1_pages(rel: &HostRel) -> PgPages<'_> {
 /// The pages of an open index.
 pub fn sift_index_pages(index: &HostRel) -> PgPages<'_> {
     // SAFETY: a `&HostRel` is an open relation, and every pin belongs to the current resource owner.
-    unsafe { f1_pages(index.as_ptr()) }
+    unsafe { f1_pages(index) }
 }
 fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found: SiftError) -> SiftError {
     let Some(id) = expected else {

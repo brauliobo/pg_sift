@@ -5,7 +5,7 @@ use core::ops::Range;
 use sift_pg_col::f2::gpu_plan_ops::GpuPlan;
 /// Granules of the plan in which every text of the query has one code.
 #[derive(Debug)]
-pub struct ScanUnit {
+pub struct GpuScanUnit {
     pub granules: Range<u32>,
     /// Its first part, and the only one when a key is a text.
     pub part: u32,
@@ -16,7 +16,7 @@ pub struct ScanUnit {
 }
 #[derive(Debug)]
 pub struct Units {
-    pub units: Vec<ScanUnit>,
+    pub units: Vec<GpuScanUnit>,
     /// A key is a text, so that equal numbers of two pieces are different groups.
     pub text_key: bool,
 }
@@ -35,7 +35,7 @@ pub fn units(query: &DeviceQuery<'_>, plan: &GpuPlan) -> Result<Option<Units>, &
         Output::Groups { keys, .. } => keys.iter().any(|key| columns[key.slot].is_text()),
         Output::Top { .. } => false,
     };
-    let mut units: Vec<ScanUnit> = Vec::new();
+    let mut units: Vec<GpuScanUnit> = Vec::new();
     let mut last = Vec::new();
     for part in 0..plan.nparts() {
         let codes: Vec<i64> =
@@ -53,7 +53,7 @@ pub fn units(query: &DeviceQuery<'_>, plan: &GpuPlan) -> Result<Option<Units>, &
             }
             _ => None,
         };
-        units.push(ScanUnit { granules, part, empty, filter });
+        units.push(GpuScanUnit { granules, part, empty, filter });
         last = codes;
     }
     Ok(Some(Units { units, text_key }))
