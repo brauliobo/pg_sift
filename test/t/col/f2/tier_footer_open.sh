@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Format 2.4 Remote Object v2 (SIFT_F24_REMOTE_OBJECT_V2):
-#   - Cold open performs 1 metadata GET and 0 HEADs (bounded <= 64 KiB metadata root via SiftTierRefV2)
+#   - A pruned cold query answers from the local part time bounds and performs 0 GETs and 0 HEADs
+#   - Cold open of a query that reads the part performs 1 metadata GET and 0 HEADs (bounded <= 64 KiB metadata root via SiftTierRefV2)
 #   - Warm reopen performs 0 GETs and 0 HEADs
 #   - Selective column read fetches 64 KiB cache chunks (not the whole object)
 #   - Bad Content-Range header is rejected as data_corrupted (XX001)
@@ -10,7 +11,7 @@
 python3 -c 'import ctypes; ctypes.CDLL("libcurl.so.4")' 2>/dev/null || { echo "1..0 # SKIP python3 or libcurl.so.4 is not on this host"; exit 0; }
 [[ -n ${SIFT_TESTING:-} ]] || { echo "1..0 # SKIP needs pg_sift_test"; exit 0; }
 
-plan 8
+plan 9
 MOCK_PORT=$((SIFT_PORT + 9))
 python3 "${SIFT_REPO:?}/test/t/table/f2/object_store_mock.py" "$MOCK_PORT" &
 MOCK=$!
@@ -39,10 +40,19 @@ INFO=$(sql fo "SELECT tier_ref_info('metrics', $GEN)")
 diag "ref_info=$INFO"
 check "tiered part uses Format 2.4 Remote Object v2 with compat bit 49" bash -c '[[ $1 == v2:*compat_v2=1 ]]' _ "$INFO"
 
-# Cold open: clear cache, reset mock stats, open remote part metadata via a pruned query (0 rows matched -> metadata open only)
+# The part time bounds live in the local descriptor: a pruned query answers 0 without opening the remote object
 find "$ND/data" -name '*.chk' -delete
 ctl reset_stats >/dev/null
-sql fo "SELECT count(*) FROM metrics WHERE ts < timestamp '2019-01-01'" >/dev/null || bail "cold open query failed"
+PRUNED=$(sql fo "SELECT count(*) FROM metrics WHERE ts < timestamp '2019-01-01'") || bail "pruned cold query failed"
+PRUNED_GETS=$(ctl count/GET)
+PRUNED_HEADS=$(ctl count/HEAD)
+diag "pruned_cold: count=$PRUNED GET=$PRUNED_GETS HEAD=$PRUNED_HEADS trace=$(ctl trace | tr '\n' ';')"
+check "pruned cold query returns 0 from local part bounds and performs 0 GETs and 0 HEADs" test "$PRUNED" -eq 0 -a "$PRUNED_GETS" -eq 0 -a "$PRUNED_HEADS" -eq 0
+
+# Cold open: a query that reads the part fetches the metadata root once
+find "$ND/data" -name '*.chk' -delete
+ctl reset_stats >/dev/null
+sql fo "SELECT count(*) FROM metrics" >/dev/null || bail "cold open query failed"
 COLD_GETS=$(ctl count/GET)
 COLD_HEADS=$(ctl count/HEAD)
 diag "cold_open: GET=$COLD_GETS HEAD=$COLD_HEADS trace=$(ctl trace | tr '\n' ';')"
@@ -50,7 +60,7 @@ check "cold open performs 1 metadata GET and 0 HEADs" test "$COLD_GETS" -eq 1 -a
 
 # Warm reopen: new backend session opens the same part with 0 GETs and 0 HEADs
 ctl reset_stats >/dev/null
-sql fo "SELECT count(*) FROM metrics WHERE ts < timestamp '2019-01-01'" >/dev/null || bail "warm reopen query failed"
+sql fo "SELECT count(*) FROM metrics" >/dev/null || bail "warm reopen query failed"
 WARM_GETS=$(ctl count/GET)
 WARM_HEADS=$(ctl count/HEAD)
 check "warm reopen performs 0 GETs and 0 HEADs" test "$WARM_GETS" -eq 0 -a "$WARM_HEADS" -eq 0

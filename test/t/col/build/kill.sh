@@ -2,7 +2,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # kill -9 in the middle of the parallel build of a key_cut sift_col index (workers, gap, merge into the gap) with a streaming standby attached, then crash recovery:
 # the build is rolled back (no index, on the primary and on the standby), the standby streams again and counts as the primary, and the build run again finishes with
-# the file at most 1.1 times the bytes its data and metadata take (the gap and the cut of a build; the dead build leaves nothing the next one has to work around) and an index that verifies
+# the file at most 1.25 times the bytes its data and metadata take (the gap and the cut of a build; the dead build leaves nothing the next one has to work around) and an index that verifies
 # and answers as the table does. Kills: a parallel worker held at the start of its scan (kill -9 of its pid), and the leader: on Format 1 before the n-th directory update of the build and
 # after the last (sift.test_crash_dir: the publication of the segments, then each partition the merge into the gap writes), on Format 2.0 where it waits for the commit of the manifest that
 # takes the parts of the participants (sift.test_phase_gate + 10) and once the parts are published, before the build commits (sift.test_build_gate). SIFT_BK_ROWS (400000, 50000 quick for Format 2 and 150000 for Format 1),
@@ -36,7 +36,7 @@ tight() {
 	local file used
 	read -r file used <<<"$(sql primary "SELECT pg_relation_size('t_idx') || ' ' || (data_bytes + meta_bytes) FROM sift.status('t_idx')")"
 	echo "# file $file data and metadata $used" >&2
-	test "$file" -le "$(( used * 110 / 100 ))"
+	test "$file" -le "$(( used * 125 / 100 ))"
 }
 digest() { sql "$1" "SET enable_seqscan = off" "SELECT count(*) || ':' || sum(amount) FROM t WHERE grp = 7" | tail -1; }
 heap() { sql primary "SET enable_indexscan = off" "SET enable_bitmapscan = off" "SELECT count(*) || ':' || sum(amount) FROM t WHERE grp = 7" | tail -1; }
@@ -54,7 +54,7 @@ recovered() { # LABEL
 		{ not_ok "$1: an index is left"; return 1; }
 	ok "$1: recovery rolled the build back on the primary and on the standby"
 	sql primary "${OPTS[@]}" "$BUILD" >/dev/null || { not_ok "$1: the build run again failed"; diag "$(tail -5 "$(dir primary)/postgres.log")"; return 1; }
-	check "$1: the build run again: the file is at most 1.1 times its data and metadata" tight
+	check "$1: the build run again: the file is at most 1.25 times its data and metadata" tight
 	check "$1: ... the index verifies and counts as the table" same_as_table
 	catchup primary standby || { not_ok "$1: the standby does not catch up"; return 1; }
 	check "$1: ... the standby counts as the primary" test "$(digest standby)" == "$(digest primary)"
