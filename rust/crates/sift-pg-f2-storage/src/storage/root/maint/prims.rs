@@ -21,7 +21,7 @@ pub(super) struct GranMeta {
     pub has_sec: bool,
     pub sec_off: u64,
     pub sec_len: u64,
-    pub gdir: *mut GranuleDescC,
+    pub gdir: Vec<GranuleDescC>,
 }
 
 pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Result<GranMeta, SiftError> {
@@ -31,19 +31,20 @@ pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Re
             part.as_ptr(),
             sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
         );
-        let gdir = if ng > 0 {
-            host_out(core::ptr::null_mut(), |output, eb| {
+        let mut gdir = Vec::new();
+        if ng > 0 {
+            let dir = host_out(core::ptr::null_mut(), |output, eb| {
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
                     rel.as_ptr(),
                     part.as_ptr(),
                     output,
                     eb,
                 )
-            })?
-            .cast()
-        } else {
-            core::ptr::null_mut()
-        };
+            })?;
+            let ptr: *const GranuleDescC = dir.cast();
+            gdir = sift_pg_base::guard::opt_slice(ptr, ng as usize).to_vec();
+            sift_pg_base::guard::free_opt(dir);
+        }
         Ok(GranMeta {
             ng,
             ncols: u32::from(part.hdr().ncols),

@@ -1,11 +1,10 @@
-use crate::c::sift_host_free;
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::ffi::CByteRange;
@@ -36,20 +35,10 @@ unsafe fn read_granule_hdr_buf(
         let nchunks = gm.ncols + 1;
         let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
         if gm.ng == 0 {
-            sift_pg_base::guard::free_opt(gm.gdir);
             return Ok(None);
         }
-        let gslice = opt_slice(gm.gdir, gm.ng as usize);
-        let ranges = match plan_granule_hdr_ranges_gdir(gslice, gm.has_sec, gm.sec_off, gm.sec_len, hdrlen) {
-            Ok(rs) => {
-                sift_host_free(gm.gdir);
-                rs
-            }
-            Err(bad_g) => {
-                sift_host_free(gm.gdir);
-                return Err(maint_seg_corrupt(gm.part_gen, bad_g, true));
-            }
-        };
+        let ranges = plan_granule_hdr_ranges_gdir(&gm.gdir, gm.has_sec, gm.sec_off, gm.sec_len, hdrlen)
+            .map_err(|bad_g| maint_seg_corrupt(gm.part_gen, bad_g, true))?;
         let cranges: Vec<CByteRange> =
             ranges.iter().map(|r| CByteRange { off: r.off, len: r.len, dst_off: r.dst_off }).collect();
         let mut buf = vec![0u8; (gm.ng as usize) * (hdrlen as usize)];
