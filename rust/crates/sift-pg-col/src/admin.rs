@@ -1,7 +1,7 @@
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
@@ -40,8 +40,8 @@ use crate::am::relation_access::{
     put_backend_cache_stats, sift_r3_cache_stats_init, sift_r3_ix_att_pos_pg, sift_r3_ix_rel_can_ios,
     sift_r3_ixscan_end_pg, sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row, sift_r3_ixscan_next_non_ios,
     sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair, sift_r3_ixscan_vm_all_visible,
-    sift_r3_proj_filter_served_pg, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt,
-    sift_r3_require_stats_reader, sift_r3_shm_notes_copy, sift_r3_shm_put_row,
+    sift_r3_proj_quote_ident, sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader,
+    sift_r3_shm_notes_copy, sift_r3_shm_put_row,
 };
 pub unsafe fn sift_rs_cache_stats(fcinfo: &sift_abi::HostCallInfo, scope_s: &str) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -116,29 +116,19 @@ pub unsafe fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_projection_filter_served(
-    heap_oid: u32,
-    filter: *const c_char,
-    index_oid: u32,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *out = unsafe { sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid)? };
-    Ok(())
-}
-pub unsafe fn sift_rs_col_projection_index_sql(
-    index_name: *const c_char,
+pub fn sift_rs_col_projection_index_sql(
+    index_name: &CStr,
     source_oid: u32,
-    leaves: &[*const c_char],
-    options: *const c_char,
-    filter: *const c_char,
+    leaves: &[&[u8]],
+    options: Option<&CStr>,
+    filter: Option<&CStr>,
     concurrently: bool,
-) -> Result<*mut c_char, SiftError> {
+) -> Result<usize, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let qname = sift_r3_proj_source_qualname(source_oid)?;
         let qname_s = sift_pg_base::cstr::cstr_lossy(qname).into_owned();
         sift_host_free(qname);
-        let qidx = sift_r3_proj_quote_ident(index_name)?;
+        let qidx = sift_r3_proj_quote_ident(index_name.as_ptr())?;
         let qidx_s = sift_pg_base::cstr::cstr_lossy(qidx).into_owned();
         let mut sql = String::with_capacity(128);
         sql.push_str("CREATE INDEX ");
@@ -149,8 +139,8 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         sql.push_str(" ON ");
         sql.push_str(&qname_s);
         sql.push_str(" USING sift_col (");
-        for (i, &lp) in leaves.iter().enumerate() {
-            let leaf = if lp.is_null() { "" } else { CStr::from_ptr(lp).to_str().unwrap_or("") };
+        for (i, &bytes) in leaves.iter().enumerate() {
+            let leaf = core::str::from_utf8(cbytes_of(bytes)).unwrap_or("");
             let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
             sift_pg_base::host_result!(sift_r3_proj_validate_stmt(probe.as_ptr().cast(), 1, false, false))?;
             if i > 0 {
@@ -159,14 +149,14 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             sql.push_str(leaf);
         }
         sql.push(')');
-        if !options.is_null() {
-            let opt_s = CStr::from_ptr(options).to_string_lossy();
+        if let Some(options) = options {
+            let opt_s = options.to_string_lossy();
             sql.push_str(" WITH (");
             sql.push_str(&opt_s);
             sql.push(')');
         }
-        if !filter.is_null() {
-            let flt_s = CStr::from_ptr(filter).to_string_lossy();
+        if let Some(filter) = filter {
+            let flt_s = filter.to_string_lossy();
             sql.push_str(" WHERE ");
             sql.push_str(&flt_s);
         }
@@ -174,16 +164,12 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         host_result!(sift_r3_proj_validate_stmt(
             sql.as_ptr().cast(),
             leaves.len() as c_int,
-            !options.is_null(),
-            !filter.is_null()
+            options.is_some(),
+            filter.is_some()
         ))?;
-        let dst =
-            crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sql.len(), 1, false, &mut eb).cast::<c_char>();
-        if dst.is_null() {
-            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-        }
-        sift_pg_base::guard::copy_opt(sql.as_ptr().cast(), dst, sql.len());
-        Ok(dst)
+        sift_pg_base::guard::host_out(0, |out, eb| {
+            crate::pg_prim::sift_cpg_cstr_to_text(sql.as_ptr().cast(), (sql.len() - 1) as i32, out, eb)
+        })
     }
 }
 pub fn sift_rs_ix_att_pos(ix: &HostRel, att: i16) -> Result<c_int, SiftError> {

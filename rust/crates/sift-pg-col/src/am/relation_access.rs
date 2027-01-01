@@ -177,37 +177,35 @@ pub unsafe fn sift_r3_shm_put_row(
         host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))
     }
 }
-pub unsafe fn sift_r3_proj_filter_served_pg(
+pub fn sift_r3_proj_filter_served_pg(
     heap_oid: u32,
-    filter: *const c_char,
+    filter: Option<&core::ffi::CStr>,
     index_oid: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         let h_oid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(heap_oid, o, eb))?;
         let i_oid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(index_oid, o, eb))?;
-        let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(h_oid, ACCESS_SHARE_LOCK, o, eb))?;
-        let idx = match host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(i_oid, ACCESS_SHARE_LOCK, o, eb)) {
-            Ok(v) => v,
-            Err(e) => {
-                sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
-                return Err(e);
-            }
-        };
-        let info = cm_rel_info(idx);
-        let res = if (*idx).kind() != b'i' || !info.is_col || info.heap_oid != (*heap).oid() {
-            let iname = (*idx).name();
-            let hname = (*heap).name();
+        use sift_pg_base::pg::{LockMode, OpenRel};
+        let heap = OpenRel::<HostRel>::open(h_oid, LockMode::ACCESS_SHARE)?;
+        let idx = OpenRel::<HostRel>::open(i_oid, LockMode::ACCESS_SHARE)?;
+        let info = cm_rel_info(idx.as_ptr());
+        if idx.kind() != b'i' || !info.is_col || info.heap_oid != heap.oid() {
+            let iname = idx.name();
+            let hname = heap.name();
             let msg =
                 sift_pg_base::cstr::cstring_lossy(std::format!("\"{iname}\" is not a sift_col index of \"{hname}\""));
             host_result!(sift_r3_raise_err_try(8, msg.as_ptr(), ptr::null(), ptr::null())).map(|()| false)
         } else {
             host_out(false, |o, eb| {
-                access::sift_cm_proj_filter_served_pg(heap.cast(), idx.cast(), filter as *mut _, o, eb)
+                access::sift_cm_proj_filter_served_pg(
+                    heap.as_ptr().cast(),
+                    idx.as_ptr().cast(),
+                    filter.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                    o,
+                    eb,
+                )
             })
-        };
-        sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK);
-        sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
-        res
+        }
     }
 }
 pub unsafe fn sift_r3_proj_quote_ident(ident: *const c_char) -> Result<*const c_char, SiftError> {
