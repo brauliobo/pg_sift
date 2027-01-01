@@ -60,6 +60,7 @@ unsafe extern "C" {
 }
 
 unsafe extern "C" {
+    fn c_tuple_desc(natts: c_int) -> TupleDesc;
     static mut seen: [u64; 8];
     static mut datum_checks: u64;
 }
@@ -91,6 +92,17 @@ fn words() -> impl Iterator<Item = u64> {
         })
         .take(4096),
     )
+}
+
+#[test]
+fn descriptor_initialization_precedes_finalization() {
+    let _server = server();
+    for n in [0, 1, 16] {
+        unsafe {
+            let actual = traced(|| tuple_desc(n, |desc| seen[1] = desc as u64));
+            assert_eq!(actual, traced(|| c_tuple_desc(n)));
+        }
+    }
 }
 
 #[test]

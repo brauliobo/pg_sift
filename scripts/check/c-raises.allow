@@ -37,7 +37,6 @@ SharedFileSetAttach
 SharedFileSetInit
 SplitIdentifierString
 SysCacheGetAttr
-TupleDescInitEntry
 WaitLatch
 attribute_info
 bm25_budget_check

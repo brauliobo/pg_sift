@@ -37,6 +37,38 @@ const char raised[] = "attribute %d";
 extern void c_raise(void);
 void c_raise(void) { elog(ERROR, raised, 7); }
 
+TupleDesc
+CreateTemplateTupleDesc(int natts)
+{
+	static TupleDescData descriptor;
+
+	descriptor.natts = natts;
+	CALL(natts);
+	return &descriptor;
+}
+
+#if PG_VERSION_NUM >= 190000
+void
+TupleDescFinalize(TupleDesc desc)
+{
+	seen[2] = seen[1];
+	seen[3] = P(desc);
+}
+#endif
+
+extern TupleDesc c_tuple_desc(int natts);
+TupleDesc
+c_tuple_desc(int natts)
+{
+	TupleDesc	desc = CreateTemplateTupleDesc(natts);
+
+	seen[1] = P(desc);
+#if PG_VERSION_NUM >= 190000
+	TupleDescFinalize(desc);
+#endif
+	return desc;
+}
+
 void *palloc0(Size size) { CALL(1, size); return calloc(1, size); }
 Datum nocachegetattr(HeapTuple tuple, int att, TupleDesc desc) { CALL(2, P(tuple), att, P(desc)); return 21; }
 Datum getmissingattr(TupleDesc desc, int att, bool *isnull) { CALL(3, P(desc), att); *isnull = true; return 22; }
