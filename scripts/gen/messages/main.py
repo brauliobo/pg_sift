@@ -104,7 +104,7 @@ def derive_ids():
     out = set()
     for m in re.finditer(r'd\.add(?:_nonempty)?\([^;]+|for \(which, id\) in \[[^\]]+\]|let id = if [^;]+', read(CHOICES_C)):
         out.update(re.findall(r'c"([a-z][a-z0-9-]+)"', m.group(0)))
-    out.update(re.findall(r'\badd_fn\(\s*(?:args\.)?ctx,\s*c"([a-z][a-z0-9-]+)"', read(CAPS_C)))
+    out.update(re.findall(r'\badd_fn\(\s*c"([a-z][a-z0-9-]+)"', read(CAPS_C)))
     if os.path.exists(os.path.join(ROOT, CAPS_RS)):
         out.update(re.findall(r'\bout\.push\(\(\s*"([a-z][a-z0-9-]+)"', read(CAPS_RS)))
     return out

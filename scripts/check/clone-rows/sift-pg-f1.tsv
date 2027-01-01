@@ -523,7 +523,6 @@
 1	text	olumn track triggers enabled again
 1	text	onnect = 'off' on the index turns it off.
 1	text	scope \"%\": % entries for % rows (% per row)
-1	text	sift cache dead rows entry
 1	text	sift col write buffer batches
 1	text	sift index \"%\" is corrupted
 1	text	sift index \"%\" is corrupted

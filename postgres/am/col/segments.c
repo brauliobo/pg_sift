@@ -208,9 +208,7 @@ SiftStatus sift_pg_f1_memory_context_switch_to(void *cx, void *si, SiftErrBuf *e
 	initStringInfo(si);
 	MemoryContextSwitchTo(old));
 }
-SiftStatus sift_pg_f1_mem_init_sub(void *ptr, void *name, void *cx, uint64 budget, SiftErrBuf *err) { CF_TRY(err, sift_mem_init_sub(ptr, name, cx, false, (Size) budget)); }
 SiftStatus sift_pg_f1_mem_rebase(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_mem_rebase(ptr)); }
-SiftStatus sift_pg_f1_mem_assert_within(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_mem_assert_within(ptr)); }
 SiftStatus sift_pg_f1_sw_begin(void *wt, uint64 seg_gen, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_sw_begin(wt, seg_gen)); }
 SiftStatus sift_pg_f1_sw_write_file(void *sw, void *file, uint64 len, SiftErrBuf *err) { CF_TRY(err, sift_sw_write_file(sw, file, len)); }
 SiftStatus sift_pg_f1_live_write(void *wt, uint64 seg_gen, uint64 nsb_span, uint64 rows, uint64 *out_result, uint64 *out_nsb_span, SiftErrBuf *err) {
@@ -505,10 +503,6 @@ SiftStatus sift_pg_f1_dead_cache_create(void **out_result, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext cx = sift_cache_create_context("sift cache dead rows");
 	sift_cache_register(&r3_dead_kind);
 	*out_result = (void *) cx);
-}
-SiftStatus sift_pg_f1_dead_entry_create(void *parent, uint64 value, uint64 *out_result, void **out_ptr, SiftErrBuf *err) {
-	CF_TRY(err, MemoryContext cx = AllocSetContextCreate(parent, "sift cache dead rows entry", ALLOCSET_SMALL_SIZES);
-	*out_result = (*out_ptr = MemoryContextAlloc(cx, mul_size((Size) Max((uint32) value, 1), sizeof(SiftKey))), (uint64) (uintptr_t) cx));
 }
 SiftStatus sift_pg_f1_cseg_dict_cached(void *seg, int64 col, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cseg_dict_cached(seg, (int) col, r3_dict_load)); }
 SiftStatus sift_pg_f1_relation_get(uint64 hrel, int64 hatt, uint64 *out_result, void **out_ptr, bool *out_flag, int64 *out_num, bool *out_flag2, uint64 *out_value, SiftErrBuf *err) {

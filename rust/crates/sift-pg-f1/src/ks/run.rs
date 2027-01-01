@@ -20,12 +20,12 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, VRUN_HEAD_SIZE};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
-use crate::host::sift_member_hash_bytes;
 pub(crate) use crate::col::ks::{KeyDirectory, sift_ks_cdict_info, sift_ks_visit};
 use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_member_hash_bits, sift_ks_open_rel_try,
     sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
+use crate::host::sift_member_hash_bytes;
 pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
 }

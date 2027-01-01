@@ -48,7 +48,7 @@
 	  "inputs to one BM25 merge", "select a smaller group", "-", 1) \
 	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/ffi.h", 64, "segments", \
 	  "segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB)", "the step merges the cheapest window of them; a forced merge goes on in passes", "maintenance_work_mem", 1) \
-	X(skip_pending, "GORD_PEND_MAX", "rust/crates/sift-pg-f1/src/amscan/ord_merge_cut_group.rs", 1048576, "entries", \
+	X(skip_pending, "GORD_PEND_MAX", "rust/crates/sift-pg-f1/src/amscan/ord_merge/skip.rs", 1048576, "entries", \
 	  "the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked", \
 	  "the entries the skip leaves are read one by one, as without the skip (the rows are the same)", "-", 1) \
 	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder/chunks.rs", 115, "percent", \
