@@ -37,7 +37,7 @@ pub(crate) fn chunk_release_strs_impl(c: &mut CChunk) {
 pub(crate) unsafe fn validity(c: &CChunk) -> Validity<'_> {
     // SAFETY: the opened chunk owns or borrows its reference and bitmap until close.
     unsafe {
-        if (*c.ref_).flags & SIFT_CHUNK_ALL_NULL != 0 {
+        if chunk_ref_flags(c) & SIFT_CHUNK_ALL_NULL != 0 {
             Validity::None
         } else if c.validity.is_null() {
             Validity::All
@@ -448,8 +448,7 @@ pub fn chunk_dict_impl(
     codes_len: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rf = &*c.ref_;
-        if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
+        if (chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0 {
             let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
             *d = CGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 };
             *codes = c.body;

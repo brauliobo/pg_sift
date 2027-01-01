@@ -62,7 +62,7 @@ pub(super) unsafe fn key_exists_rows(c: &CChunk, out_mask: &mut [u64]) -> c_int 
     unsafe {
         let nrows = c.nrows as u32;
         let nw = (nrows as usize).div_ceil(64);
-        let enc = (&*c.ref_).enc;
+        let enc = crate::storage::granule::dec::chunk_ref_enc(c);
         if (enc & SIFT_ENC_KEY_ANY) == 0 {
             return SIFT_CFILT_UNSUPPORTED;
         }
@@ -165,7 +165,7 @@ pub(super) unsafe fn filter_opened(
         if cp.key_exists {
             return Ok(key_exists_rows(c, out_mask));
         }
-        if ((&*c.ref_).flags & SIFT_CHUNK_ALL_NULL) != 0 {
+        if (crate::storage::granule::dec::chunk_ref_flags(c) & SIFT_CHUNK_ALL_NULL) != 0 {
             let op = (&*cp.pred).op;
             return Ok(if op == (SIFT_COL_CMP_ISNULL as i32) { SIFT_CFILT_ALL_TRUE } else { SIFT_CFILT_ALL_FALSE });
         }

@@ -190,7 +190,7 @@ pub(super) unsafe fn dict_dense(
         let mut codes = ptr::null();
         let mut codes_len = 0u32;
         chunk_dict_impl(c, &mut d, &mut codes, &mut codes_len)?;
-        let is_part = ((&*c.ref_).enc & SIFT_ENC_PART_DICT) != 0;
+        let is_part = (crate::storage::granule::dec::chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0;
         let use_part = is_part && !cp.part.is_null() && (&*cp.part).dict_n == d.n;
         let mut own: *mut CR3DictPredCache = ptr::null_mut();
         let res: Result<c_int, SiftError> = (|| {

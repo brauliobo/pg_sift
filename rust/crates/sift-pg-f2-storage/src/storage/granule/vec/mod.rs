@@ -52,7 +52,7 @@ fn bits_slice(bits: &[u8], from: c_int, n: c_int, ws: &mut [u64]) {
 }
 fn validity_slice(c: &CChunk, from: c_int, n: c_int, ws: &mut [u64]) {
     unsafe {
-        let flags = (&*c.ref_).flags;
+        let flags = crate::storage::granule::dec::chunk_ref_flags(c);
         if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
             ws.fill(0);
         } else if c.validity.is_null() {
@@ -176,7 +176,7 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<Option<&CVariantExcStream>, Si
         if !cur.exc.is_null() || c.exc.is_null() {
             return Ok(cur.exc.as_ref());
         }
-        let flags = (&*c.ref_).flags;
+        let flags = crate::storage::granule::dec::chunk_ref_flags(c);
         if (flags & SIFT_CHUNK_HAS_OVERFLOW) == 0 {
             return Ok(cur.exc.as_ref());
         }

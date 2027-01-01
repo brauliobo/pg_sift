@@ -378,7 +378,7 @@ pub(super) unsafe fn eval_two_range_cfilt(
             let nw = (nrows as usize).div_ceil(64);
             let live_s = &rows[..nw];
             let out_s = &mut zmask[..nw];
-            if ({ (&*c.ref_).flags } & SIFT_CHUNK_ALL_NULL) != 0 {
+            if (crate::storage::granule::dec::chunk_ref_flags(&c) & SIFT_CHUNK_ALL_NULL) != 0 {
                 out_s.fill(0);
                 return Ok(Some(false));
             }

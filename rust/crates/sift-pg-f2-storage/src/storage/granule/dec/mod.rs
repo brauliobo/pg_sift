@@ -56,15 +56,25 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::colz;
 #[inline]
+fn chunk_ref(c: &CChunk) -> Option<&CChunkRef> {
+    unsafe { c.ref_.as_ref() }
+}
+#[inline]
+pub(crate) fn chunk_ref_enc(c: &CChunk) -> u16 {
+    chunk_ref(c).map_or(0, |rf| rf.enc)
+}
+#[inline]
+pub(crate) fn chunk_ref_flags(c: &CChunk) -> u16 {
+    chunk_ref(c).map_or(0, |rf| rf.flags)
+}
+#[inline]
 pub(crate) fn chunk_framed(c: &CChunk) -> bool {
-    let rf = unsafe { &*c.ref_ };
-    (rf.enc & SIFT_ENC_FRAMED) != 0
+    (chunk_ref_enc(c) & SIFT_ENC_FRAMED) != 0
 }
 #[inline]
 pub(crate) fn chunk_row_valid(c: &CChunk, row: usize) -> bool {
     unsafe {
-        let rf = &*c.ref_;
-        if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
+        if (chunk_ref_flags(c) & SIFT_CHUNK_ALL_NULL) != 0 {
             return false;
         }
         if c.validity.is_null() {

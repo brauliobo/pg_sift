@@ -41,7 +41,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
             all_offsets: false,
             _pad: [0; 7],
         };
-        let enc = (&*c.ref_).enc;
+        let enc = crate::storage::granule::dec::chunk_ref_enc(c);
         if (enc & SIFT_ENC_PART_DICT) != 0 {
             let pd = sift_granule_part_dict(c.view, c.idx - 1, SIFT_DICT_KIND_FSST as i32);
             if pd.is_null() {

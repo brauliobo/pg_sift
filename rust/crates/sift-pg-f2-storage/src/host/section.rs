@@ -4,7 +4,7 @@ use core::{
     fmt,
     marker::PhantomData,
     ops::{Deref, DerefMut},
-    ptr::NonNull,
+    ptr::{self, NonNull},
 };
 use sift_f2_cube::{list_cube::SlcRangeSource, section::outside};
 use sift_host::SiftError;
@@ -345,9 +345,10 @@ impl HostBytes {
         Ok(Self { ptr, len })
     }
 
-    /// Leaves the allocation to its memory context.
+    /// Leaves the allocation to its memory context. An empty section still owns the one-byte `palloc`.
     pub fn into_raw(self) -> *mut [u8] {
-        &raw mut **core::mem::ManuallyDrop::new(self)
+        let this = core::mem::ManuallyDrop::new(self);
+        ptr::slice_from_raw_parts_mut(this.ptr.as_ptr(), this.len)
     }
 }
 

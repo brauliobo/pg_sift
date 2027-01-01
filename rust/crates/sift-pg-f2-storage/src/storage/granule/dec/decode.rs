@@ -32,7 +32,7 @@ pub(crate) fn chunk_strs_own_impl(
     unsafe {
         let nn = c.nnonnull;
         let _ = values_hold(c, k0 as i64, k1 as i64)?;
-        let rf = &*c.ref_;
+        let rf_enc = chunk_ref_enc(c);
         match c.enc {
             SIFT_CENC_ALL_NULL => Ok(()),
             SIFT_CENC_STR_PROMO => decode_promoted_strings(c, k0, k1, p, len),
@@ -48,7 +48,7 @@ pub(crate) fn chunk_strs_own_impl(
                     let b_out = own.map_or(ptr::null_mut(), |o| o.a.as_mut_ptr());
                     sift_rs_frames_strs(Frames::open(c), k0, k1, p, len, b_out)
                 } else {
-                    let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
+                    let ddict = if (rf_enc & SIFT_ENC_PART_DICT) != 0 {
                         part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?).as_ref()
                     } else {
                         None
@@ -160,8 +160,7 @@ pub(crate) fn chunk_block_strs_own_impl(
             sift_rs_frames_block_strs(Frames::open(c), offs, bytes)?;
             return Ok(());
         }
-        let rf = &*c.ref_;
-        let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
+        let ddict = if (chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0 {
             part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?).as_ref()
         } else {
             None
@@ -219,11 +218,11 @@ pub(crate) fn chunk_str_one_impl(
     len: &mut MaybeUninit<u32>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (rf, uk) = (&*c.ref_, k as u32);
+        let uk = k as u32;
         if c.enc == SIFT_CENC_FIXED16 {
             return chunk_fixed16_sel_impl(c, &[uk], core::slice::from_mut(p), core::slice::from_mut(len));
         }
-        if c.enc == SIFT_CENC_DICT_CODE && (rf.enc & SIFT_ENC_PART_DICT) != 0 {
+        if c.enc == SIFT_CENC_DICT_CODE && (chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0 {
             let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
             let body = chunk_body(c);
             let cc = cc_blob_open_impl(body, c.nnonnull as u32, None)?;

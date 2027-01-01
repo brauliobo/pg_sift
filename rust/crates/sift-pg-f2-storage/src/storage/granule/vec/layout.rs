@@ -156,7 +156,7 @@ pub(super) fn granule_array_layout_valid_impl(
             if c.enc != SIFT_CENC_LIST_LEN && c.enc != SIFT_CENC_ALL_NULL {
                 return Ok(false);
             }
-            let flags = (&*c.ref_).flags;
+            let flags = crate::storage::granule::dec::chunk_ref_flags(&c);
             if (flags & SIFT_CHUNK_ELEMS) != 0 || c.nrows != n {
                 return Err(corrupt_err(format!(
                     "sift: the lengths of the arrays of column {col} count {} rows of a granule of {n}",
@@ -347,7 +347,7 @@ pub fn vec_cursor_key_present_impl(
                 c.nrows
             )));
         }
-        let enc = (&*c.ref_).enc;
+        let enc = crate::storage::granule::dec::chunk_ref_enc(c);
         if (enc & SIFT_ENC_KEY_EQ_VALID) != 0 {
             validity_slice(c, i32::from(row_off), i32::from(nrows), out_mask);
         } else {
