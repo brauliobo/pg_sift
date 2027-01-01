@@ -1,53 +1,37 @@
 //! The small-set summaries, sorted runs and sketches of the units of a segment.
 use crate::abi::bm::{
     HLL_MAGIC, RUNS_IDENT, RUNS_MAGIC, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_MAGIC, SETS_PRES, SIFT_COL_FORMAT_HLL,
-    SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
+    SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SetsHeaderC, SetsLeafC,
 };
 use crate::common::align8_u64;
 use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC};
-use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
+use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
+use crate::guard::opt_slice;
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
 use crate::seg::blob::{Blob, BlobSection, read_offsets};
 use crate::seg::pagg::{pagg_start, seg_pagg_header_impl, seg_within};
+use crate::seg::points::bit_test;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
 use crate::seg::{
-    HLL_DENSE, HLL_LIST, LeafBlobs, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES, SegPriv,
-    as_cells, head_cached, seg_corrupt,
+    HLL_DENSE, HLL_LIST, LeafBlobs, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX,
+    SIFT_CSET_PROBES, SegPriv, as_cells, head_cached, seg_corrupt,
 };
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
 use crate::table::col::setsum::{SiftCSetC, sift_cset_leaf_ok};
 use crate::table::col::setsum_query::{sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span};
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
+use sift_pg_col::host::types::{OpenSets, SET_MEMO_N, SetSummary};
 use sift_pg_core::sys::hll::sift_hll_leaf_ok;
 const SET_PROBE_KEYS: usize = 64;
 const SET_PROBE_WORK: u64 = 4 * 1024 * 1024;
 const SET_OPEN_MAX: u64 = 1 << 20;
-const SET_MEMO_N: usize = 4;
-/// The small-set summary of a unit.
-#[derive(Copy, Clone)]
-enum UnitSet {
-    Unseen,
-    Missing,
-    Open(SiftCSetC),
-}
-/// The small-set summaries of all units of a leaf, which the backend keeps for later uses of the segment.
-struct OpenSets<'c> {
-    starts: &'c [u64],
-    blobs: &'c [u8],
-    units: &'c [Cell<UnitSet>],
-    /// For each of `ranges` and each unit: 0 not tested, 1 may hold a key of the range, 2 holds none.
-    memo: &'c [Cell<u8>],
-    ranges: [Cell<(i64, i64)>; SET_MEMO_N],
-    next_range: Cell<usize>,
-}
 /// A part of the pre-aggregates that has a blob for each unit of some leaves.
 pub(crate) struct LeafPart {
     what: &'static str,
@@ -56,11 +40,8 @@ pub(crate) struct LeafPart {
     format: u8,
     version: u32,
     slot: usize,
-    leaf_ok: unsafe fn(*const SiftColSchema, *const SiftColDef) -> bool,
+    leaf_ok: fn(Segment<'_>, &SiftColDef) -> bool,
     kept: for<'a, 's> fn(&'a SegPriv<'s>) -> &'a LeafBlobs<'s>,
-}
-unsafe fn hll_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    unsafe { sift_hll_leaf_ok(s.cast(), d) }
 }
 pub(crate) const SETS: LeafPart = LeafPart {
     what: "small-set summaries",
@@ -69,7 +50,7 @@ pub(crate) const SETS: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_SETS,
     version: 3,
     slot: 2,
-    leaf_ok: sift_cset_leaf_ok,
+    leaf_ok: |seg, d| unsafe { sift_cset_leaf_ok(seg.schema(), d) },
     kept: |state| &state.sets,
 };
 pub(crate) const RUNS: LeafPart = LeafPart {
@@ -79,7 +60,7 @@ pub(crate) const RUNS: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_RUNS,
     version: 5,
     slot: 6,
-    leaf_ok: sift_crun_leaf_ok,
+    leaf_ok: |seg, d| unsafe { sift_crun_leaf_ok(seg.schema(), d) },
     kept: |state| &state.runs,
 };
 pub(crate) const SKETCHES: LeafPart = LeafPart {
@@ -89,29 +70,13 @@ pub(crate) const SKETCHES: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_HLL,
     version: 7,
     slot: 12,
-    leaf_ok: hll_leaf_ok_wrap,
+    leaf_ok: |seg, d| unsafe { sift_hll_leaf_ok(ptr::from_ref(seg.schema()).cast(), d) },
     kept: |state| &state.sketches,
 };
-#[inline]
-pub(crate) fn crun_bytes(kind: u8, n: u32) -> u64 {
-    if kind == 1 {
-        let w: u64 = if n <= 256 {
-            1
-        } else if n <= 65536 {
-            2
-        } else {
-            4
-        };
-        (SIFT_CRUN_HDR as u64) + u64::from(n) * w
-    } else {
-        SIFT_CRUN_HDR as u64
-    }
-}
-pub(super) unsafe fn create_small_mcxt(
-    parent: *mut HostMemCtx,
-    name: &'static core::ffi::CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { sift_r3_mcxt_create(parent, name, true) }
+pub(super) fn cache_memory<'s>(seg: Segment<'s>, name: &'static CStr) -> Result<McxtRef<'s>, SiftError> {
+    let child = PgMemCtx::small(seg.memory(), name)?;
+    // SAFETY: the parent owns the child until a cache pin takes over for the life of the segment.
+    Ok(unsafe { McxtRef::from_raw(child.into_raw()) })
 }
 /// How far a part is behind the header of the pre-aggregates, and its bytes. None: the segment does not have it.
 fn part_span(seg: Segment<'_>, format: u8, version: u32, slot: usize) -> Result<Option<(u64, u64)>, SiftError> {
@@ -166,8 +131,7 @@ impl LeafPart {
                 && i64::from(r.leaf) > prev
                 && r.flags != 0
                 && (r.flags & !self.flags) == 0
-                // SAFETY: an open segment has its schema, and the leaf is one of its leaves.
-                && unsafe { (self.leaf_ok)(seg.schema, &columns[r.leaf as usize]) };
+                && (self.leaf_ok)(seg, &columns[r.leaf as usize]);
             if !valid_leaf {
                 return Err(seg_corrupt(format!(
                     "The {what} record {i} names leaf {}, which cannot have one.",
@@ -271,126 +235,105 @@ pub(crate) fn open_set(blob: &[u8], col: c_int, u: u32) -> Result<SiftCSetC, Sif
     }
     Ok(set)
 }
-/// # Safety
-/// The bytes of `s` and the lists of `t` are there.
-unsafe fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: Option<&[i64]>) -> bool {
-    unsafe {
-        match t.kind {
-            COL_TEST_RANGE => sift_cset_may_hold(s, t.lo, t.hi),
-            COL_TEST_SET => {
-                let (mut lo, mut hi) = (0i64, 0i64);
-                let span = sift_cset_span(s, &mut lo, &mut hi);
-                let slice = crate::guard::opt_slice(t.set, t.nset as usize);
-                let start = if span { slice.partition_point(|&v| v < lo) } else { 0 };
-                for &val in &slice[start..] {
-                    if span && val > hi {
-                        break;
-                    }
-                    if sift_cset_may_hold(s, val, val) {
-                        return true;
-                    }
+fn summary(blob: &[u8], col: c_int, u: u32) -> Result<SetSummary<'_>, SiftError> {
+    let SiftCSetC { kind, aux, n, base, nbits, .. } = open_set(blob, col, u)?;
+    Ok(SetSummary { kind, aux, n, base, nbits, data: &blob[SIFT_CSET_HDR..] })
+}
+enum SetProbe<'a> {
+    Range(i64, i64),
+    Keys(&'a [i64]),
+    Codes(&'a [i64]),
+    Bitmap(&'a [u64], u32),
+}
+impl SetProbe<'_> {
+    fn may_pass(&self, set: SetSummary<'_>) -> bool {
+        let SetSummary { kind, aux, n, base, nbits, data } = set;
+        let s = &SiftCSetC { kind, aux, n, base, nbits, data: data.as_ptr(), dlen: data.len() as u32 };
+        // SAFETY: the summary borrows the validated payload through the probe.
+        unsafe {
+            match *self {
+                Self::Range(lo, hi) => sift_cset_may_hold(s, lo, hi),
+                Self::Codes(keys) => keys.iter().any(|&v| sift_cset_may_hold(s, v, v)),
+                Self::Keys(keys) => {
+                    let (mut lo, mut hi) = (0, 0);
+                    let span = sift_cset_span(s, &mut lo, &mut hi);
+                    let start = if span { keys.partition_point(|&v| v < lo) } else { 0 };
+                    keys[start..].iter().take_while(|&&v| !span || v <= hi).any(|&v| sift_cset_may_hold(s, v, v))
                 }
-                false
-            }
-            _ => {
-                if let Some(codes) = codes {
-                    return codes.iter().any(|&code| sift_cset_may_hold(s, code, code));
-                }
-                if s.kind == SIFT_CSET_EXACT_K {
+                Self::Bitmap(bits, n) if s.kind == SIFT_CSET_EXACT_K => {
                     let mut member = [0i64; SIFT_CSET_LIMIT_MAX as usize];
                     sift_cset_members(s, member.as_mut_ptr());
-                    for &m in member.iter().take(s.n as usize) {
-                        if m >= 0 && (m as u64) < u64::from(t.lutbits) && bit_test(t.lut, m as u32) {
-                            return true;
-                        }
-                    }
-                    return false;
+                    member[..s.n as usize].iter().any(|&m| (m as u64) < u64::from(n) && bit_test(bits, m as u32))
                 }
-                true
+                Self::Bitmap(..) => true,
             }
         }
     }
 }
-fn read_open_sets(seg: Segment<'_>, col: c_int, record: &SetsLeafC) -> Result<*mut c_void, SiftError> {
+fn read_open_sets<'s>(seg: Segment<'s>, col: c_int, record: &SetsLeafC) -> Result<&'s OpenSets<'s>, SiftError> {
     SETS.blob(seg, col, 0)?;
     let starts = seg.state().sets.starts.get()[col as usize].get().unwrap_or_default();
     let nsb = seg.nsb as usize;
-    // SAFETY: the context of the segment is alive, and so is the new one, which it or the cache of the backend owns.
-    let (cx, memory) = unsafe {
-        let cx = create_small_mcxt(seg.mcxt, c"sift cache small-set summaries")?;
-        (cx, McxtRef::from_raw(cx))
-    };
+    let memory = cache_memory(seg, c"sift cache small-set summaries")?;
     let blobs = memory.alloc_zeroed_slice::<u8>(record.bytes as usize)?;
     seg.read(pagg_start(seg) + record.dir_off + u64::from(seg.nsb + 1) * 8, blobs)?;
     let open = memory.alloc(OpenSets {
         starts: memory.alloc_slice(starts)?,
         blobs,
-        units: as_cells(memory.alloc_slice(&vec![UnitSet::Unseen; nsb])?),
+        units: as_cells(memory.alloc_slice(&vec![None; nsb])?),
         memo: as_cells(memory.alloc_zeroed_slice(SET_MEMO_N * nsb)?),
         ranges: [const { Cell::new((1, 0)) }; SET_MEMO_N],
         next_range: Cell::new(0),
     })?;
-    let open: *mut c_void = ptr::from_mut(open).cast();
     if head_cached() {
-        // SAFETY: the segment is open, and the cache takes `cx` with all that is in it.
-        unsafe { sift_cseg_sets_keep(seg.as_ptr().cast(), col, cx, open) };
+        // SAFETY: the segment is open, and the cache takes `memory` with all that is in it.
+        unsafe { sift_cseg_sets_keep(seg.as_ptr().cast(), col, memory.as_ptr(), ptr::from_mut(open).cast()) };
     }
     Ok(open)
 }
 /// The summaries of all units of leaf `col`. None: they are too many bytes to keep.
 fn open_sets<'s>(seg: Segment<'s>, col: c_int, record: &SetsLeafC) -> Result<Option<&'s OpenSets<'s>>, SiftError> {
-    let mut open = seg.state().leaf(col as usize).set_open;
-    if open.is_null() && record.bytes <= SET_OPEN_MAX {
-        if head_cached() {
-            // SAFETY: the segment is open.
-            open = unsafe { sift_cseg_sets_find(seg.as_ptr().cast(), col) };
-        }
-        if open.is_null() {
-            open = read_open_sets(seg, col, record)?;
-        }
-        seg.state().change_leaf(col as usize, |leaf| leaf.set_open = open);
+    let open = seg.leaf(col).set_open;
+    if record.bytes > SET_OPEN_MAX || open.is_some() {
+        return Ok(open);
     }
-    // SAFETY: only `read_open_sets` makes what the state and the cache hold, and it stays while the segment is open.
-    Ok(unsafe { open.cast::<OpenSets<'s>>().as_ref() })
+    // SAFETY: the backend pins only OpenSets records created by read_open_sets.
+    let cached = head_cached()
+        .then(|| unsafe { sift_cseg_sets_find(seg.as_ptr().cast(), col).cast::<OpenSets<'s>>().as_ref() })
+        .flatten();
+    let open = match cached {
+        Some(open) => open,
+        None => read_open_sets(seg, col, record)?,
+    };
+    seg.change_leaf(col, |leaf| leaf.set_open = Some(open));
+    Ok(Some(open))
 }
-/// The summary of leaf `col` in unit `u`: good until the next one is read.
-fn unit_set(seg: Segment<'_>, col: c_int, open: Option<&OpenSets<'_>>, u: u32) -> Result<Option<SiftCSetC>, SiftError> {
+fn probe_unit(
+    seg: Segment<'_>,
+    col: c_int,
+    open: Option<&OpenSets<'_>>,
+    u: u32,
+    probe: &SetProbe<'_>,
+) -> Result<Option<bool>, SiftError> {
     let Some(open) = open else {
         let blob = SETS.blob(seg, col, u)?;
-        return if blob.is_empty() { Ok(None) } else { open_set(&blob, col, u).map(Some) };
+        return if blob.is_empty() { Ok(None) } else { Ok(Some(probe.may_pass(summary(&blob, col, u)?))) };
     };
-    let slot = &open.units[u as usize];
-    if let UnitSet::Unseen = slot.get() {
-        let blob = &open.blobs[open.starts[u as usize] as usize..open.starts[u as usize + 1] as usize];
-        slot.set(if blob.is_empty() { UnitSet::Missing } else { UnitSet::Open(open_set(blob, col, u)?) });
-    }
-    Ok(if let UnitSet::Open(set) = slot.get() { Some(set) } else { None })
-}
-impl<'c> OpenSets<'c> {
-    /// What is known of each unit for the keys `lo` to `hi`.
-    fn range_memo(&self, lo: i64, hi: i64) -> &'c [Cell<u8>] {
-        let nsb = self.units.len();
-        let known = self.ranges.iter().position(|range| range.get() == (lo, hi));
-        let slot = known.unwrap_or_else(|| self.next_range.get());
-        let memo = &self.memo[slot * nsb..(slot + 1) * nsb];
-        if known.is_none() {
-            memo.iter().for_each(|unit| unit.set(0));
-            self.ranges[slot].set((lo, hi));
-            self.next_range.set((slot + 1) % SET_MEMO_N);
+    let i = u as usize;
+    let slot = &open.units[i];
+    let set = match slot.get() {
+        Some(set) => set,
+        None => {
+            let blob = &open.blobs[open.starts[i] as usize..open.starts[i + 1] as usize];
+            if blob.is_empty() {
+                return Ok(None);
+            }
+            let set = summary(blob, col, u)?;
+            slot.set(Some(set));
+            set
         }
-        memo
-    }
-}
-/// The codes that the bitmap of `t` holds. None: more than are worth a probe.
-///
-/// # Safety
-/// The bitmap of `t` is there.
-unsafe fn bitmap_codes(t: &SiftCTestC) -> Option<Vec<i64>> {
-    let range = t.lo.max(0)..=t.hi.min(i64::from(t.lutbits) - 1);
-    // SAFETY: the codes are below `lutbits`.
-    let codes = range.filter(|&code| unsafe { bit_test(t.lut, code as u32) });
-    let codes: Vec<i64> = codes.take(SET_PROBE_KEYS + 1).collect();
-    (codes.len() <= SET_PROBE_KEYS).then_some(codes)
+    };
+    Ok(Some(probe.may_pass(set)))
 }
 /// Clears the bits of `keep` for the units `ulo` to `uhi` whose summary holds no key of `t`, and sets them in `setcut`.
 ///
@@ -405,18 +348,29 @@ pub(crate) unsafe fn prune_sets(
     uhi: u32,
     setcut: &mut [u64],
 ) -> Result<(), SiftError> {
-    if t.kind != COL_TEST_RANGE && t.kind != COL_TEST_SET && t.kind != COL_TEST_LUT {
-        return Ok(());
-    }
-    let is_lut = t.kind == COL_TEST_LUT && t.lo <= t.hi;
-    // SAFETY: the caller has the bitmap.
-    let codes = if is_lut { unsafe { bitmap_codes(t) } } else { None };
+    let codes;
+    // SAFETY: the caller provides the sorted list or bitmap for the active test.
+    let probe = match t.kind {
+        COL_TEST_RANGE => SetProbe::Range(t.lo, t.hi),
+        COL_TEST_SET => SetProbe::Keys(unsafe { opt_slice(t.set, t.nset as usize) }),
+        COL_TEST_LUT => {
+            let bits = unsafe { opt_slice(t.lut, t.lutbits.div_ceil(64) as usize) };
+            let range = t.lo.max(0)..=t.hi.min(i64::from(t.lutbits) - 1);
+            codes = range.filter(|&k| bit_test(bits, k as u32)).take(SET_PROBE_KEYS + 1).collect::<Vec<_>>();
+            if t.lo <= t.hi && codes.len() <= SET_PROBE_KEYS {
+                SetProbe::Codes(&codes)
+            } else {
+                SetProbe::Bitmap(bits, t.lutbits)
+            }
+        }
+        _ => return Ok(()),
+    };
     let Some(sl) = SETS.leaf(seg, col)? else {
         return Ok(());
     };
     if (sl.flags & (SETS_EXACT | SETS_PRES)) == 0
         && ((t.kind == COL_TEST_RANGE && (t.hi as u64).wrapping_sub(t.lo as u64) >= SIFT_CSET_PROBES)
-            || (t.kind == COL_TEST_LUT && codes.is_none()))
+            || matches!(probe, SetProbe::Bitmap(..)))
     {
         return Ok(());
     }
@@ -440,11 +394,7 @@ pub(crate) unsafe fn prune_sets(
         }
         let pass = match memo.map_or(0, |memo| memo[unit].get()) {
             0 => {
-                let Some(set) = unit_set(seg, col, open, u)? else {
-                    continue;
-                };
-                // SAFETY: no other summary was read since, and the caller has the lists.
-                let pass = unsafe { set_may_pass(&set, t, codes.as_deref()) };
+                let Some(pass) = probe_unit(seg, col, open, u, &probe)? else { continue };
                 if let Some(memo) = memo {
                     memo[unit].set(if pass { 1 } else { 2 });
                 }

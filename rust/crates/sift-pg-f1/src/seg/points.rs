@@ -335,7 +335,7 @@ impl<'s, 'k> Addresses<'s, 'k> {
     }
 }
 #[inline]
-fn bit_test(bits: &[u64], at: u32) -> bool {
+pub(super) fn bit_test(bits: &[u64], at: u32) -> bool {
     (bits[(at / 64) as usize] >> (at % 64)) & 1 != 0
 }
 /// The last of the first `n` bits that is set.

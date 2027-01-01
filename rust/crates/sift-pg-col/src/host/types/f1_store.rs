@@ -308,6 +308,40 @@ pub struct ZoneWords<'a> {
     pub max: &'a [i64],
     pub bad: &'a [u64],
 }
+pub const SET_MEMO_N: usize = 4;
+#[derive(Debug, Copy, Clone)]
+pub struct SetSummary<'c> {
+    pub kind: u8,
+    pub aux: u8,
+    pub n: u32,
+    pub base: i64,
+    pub nbits: u64,
+    pub data: &'c [u8],
+}
+#[derive(Debug)]
+pub struct OpenSets<'c> {
+    pub starts: &'c [u64],
+    pub blobs: &'c [u8],
+    pub units: &'c [Cell<Option<SetSummary<'c>>>],
+    pub memo: &'c [Cell<u8>],
+    pub ranges: [Cell<(i64, i64)>; SET_MEMO_N],
+    pub next_range: Cell<usize>,
+}
+impl<'c> OpenSets<'c> {
+    /// What is known of each unit for the keys `lo` to `hi`.
+    pub fn range_memo(&self, lo: i64, hi: i64) -> &'c [Cell<u8>] {
+        let nsb = self.units.len();
+        let known = self.ranges.iter().position(|range| range.get() == (lo, hi));
+        let slot = known.unwrap_or_else(|| self.next_range.get());
+        let memo = &self.memo[slot * nsb..(slot + 1) * nsb];
+        if known.is_none() {
+            memo.iter().for_each(|unit| unit.set(0));
+            self.ranges[slot].set((lo, hi));
+            self.next_range.set((slot + 1) % SET_MEMO_N);
+        }
+        memo
+    }
+}
 #[derive(Debug)]
 pub struct StreamDict<'cx> {
     pub memory: RefCell<Option<ManuallyDrop<PgMemCtx<'cx>>>>,
@@ -325,7 +359,7 @@ pub struct SegLeaf<'cx> {
     pub supers: Option<&'cx [SiftCSuperLeafC]>,
     pub key_table: Option<&'cx SiftCHistDimC>,
     /// The opened small-set summaries of all units, when they are few bytes.
-    pub set_open: *mut c_void,
+    pub set_open: Option<&'cx OpenSets<'cx>>,
 }
 pub struct NetSidecar<'cx> {
     pub at: u64,

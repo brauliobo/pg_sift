@@ -230,8 +230,7 @@ fn read_zones(seg: Segment<'_>, col: c_int) -> Result<&Zones<'_>, SiftError> {
     if !off.is_multiple_of(8) || !super::pagg::seg_within(sec.len, off, sz as u64, 0) {
         return Err(seg_corrupt(format!("The zones of leaf {col} ({off}, {sz} bytes) lie outside the section.")));
     }
-    // SAFETY: the segment owns this child context until the cache takes it and pins the entry for the segment.
-    let memory = unsafe { McxtRef::from_raw(super::sets::create_small_mcxt(seg.mcxt, c"sift cache segment zones")?) };
+    let memory = super::sets::cache_memory(seg, c"sift cache segment zones")?;
     let block = memory.alloc_zeroed_slice::<i64>(sz / 8)?;
     seg.read(sec.off + off, block)?;
     let mut zones = zone_block(block, seg.nsb as usize);

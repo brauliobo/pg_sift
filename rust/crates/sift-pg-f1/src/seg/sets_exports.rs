@@ -2,7 +2,7 @@
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::blob::Blob;
 use crate::seg::segment::Segment;
-use crate::seg::sets::{SETS, SKETCHES, crun_bytes, key_tables_span, open_set};
+use crate::seg::sets::{SETS, SKETCHES, key_tables_span, open_set};
 use crate::seg::{
     SIFT_CRUN_HDR, SIFT_CSET_PLIST_K, SIFT_CSET_PRES_K, SIFT_CSET_RUNS_K, SiftCHeadEntC, SiftCPresenceC, seg_corrupt,
 };
@@ -100,7 +100,7 @@ pub(crate) fn read_run_heads(
     run: &SiftCRunC,
     heads: &mut [SiftCHeadEntC],
 ) -> Result<(), SiftError> {
-    seg.read(at + crun_bytes(run.kind, run.n), heads)
+    seg.read(at + SIFT_CRUN_HDR as u64 + u64::from(run.n) * u64::from(run.width), heads)
 }
 /// Reads the row numbers of the values of the run that is `at` in the stream, `width` bytes each.
 pub(crate) fn read_run_rows(seg: Segment<'_>, at: u64, run: &SiftCRunC, rows: &mut [u8]) -> Result<(), SiftError> {
