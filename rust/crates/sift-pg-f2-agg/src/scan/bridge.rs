@@ -9,7 +9,7 @@ pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_bridge_stream::{
-    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows, sift_f2_bridge_slab_rows,
+    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
     sift_f2_tid_range_excludes,
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
@@ -34,9 +34,6 @@ pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool 
         )
     }
 }
-unsafe extern "C" fn pend_dead_cb(arg: *mut c_void, tid: u64) -> bool {
-    unsafe { sift_f2e_pg_pdel_idx_has(arg.cast(), tid) }
-}
 pub unsafe fn sift_f2_scan_bridge_part_skip(
     s: *mut sift_abi::HostF2Scan,
     has_col_delta: bool,
@@ -47,7 +44,7 @@ pub unsafe fn sift_f2_scan_bridge_part_skip(
             return false;
         };
         if state.bridge.get().is_null()
-            || !sift_f2_bridge_part_excluded(state.bridge.get(), d.tid_min, d.tid_max, has_col_delta)
+            || !sift_f2_bridge_part_excluded(&*state.bridge.get().cast(), d.tid_min, d.tid_max, has_col_delta)
         {
             return false;
         }
@@ -180,14 +177,13 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores = alloc_typed::<f32>(nalloc, false)?;
         state.bscores.set(bscores);
-        let cb = if pend_hit { Some(pend_dead_cb as _) } else { None };
+        let cb = pend_hit.then_some(|tid| sift_f2e_pg_pdel_idx_has(px, tid));
         let kept = sift_f2_bridge_probe_rows(
             state.bridge.get(),
             tids,
             n,
             if any_dead { dead } else { ptr::null() },
             cb,
-            crate::common::host_arg(px),
             active,
             bscores,
         );
@@ -223,7 +219,14 @@ pub unsafe fn sift_f2_scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: *cons
             let mask = alloc_typed_in::<u64>(state.cx.get(), mwords, false)?;
             let bscores = alloc_typed_in::<f32>(state.cx.get(), n.max(1) as usize, false)?;
             state.bscores.set(bscores);
-            let _ = sift_f2_bridge_slab_rows(state.bridge.get(), tids, n, mask, bscores);
+            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec(
+                state.bridge.get().cast(),
+                tids,
+                ptr::null(),
+                n,
+                mask,
+                bscores,
+            );
             mask
         })
     })();

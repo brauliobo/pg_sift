@@ -46,9 +46,9 @@ pub(super) unsafe fn has_preagg(rel: &HostRel, plan: Option<&CPlanSnapshot>) -> 
         pg_try(move || {
             let mut known = false;
             let found = if plan.is_null() {
-                (crate::host::bindings().agg.sift_col_plan_synopsis_has_preagg_meta)(rel.as_ptr(), &mut known)
+                (crate::host::bindings().agg.sift_col_plan_synopsis_has_preagg_meta)(rel, &mut known)
             } else {
-                (crate::host::bindings().agg.sift_col_plan_synopsis_has_preagg)(rel.as_ptr(), plan.cast(), &mut known)
+                (crate::host::bindings().agg.sift_col_plan_synopsis_has_preagg)(rel, plan.cast(), &mut known)
             };
             (found, known)
         })

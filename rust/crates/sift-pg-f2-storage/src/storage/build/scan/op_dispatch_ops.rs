@@ -353,7 +353,7 @@ pub(super) fn scan_decode_views(
             if let Some(dec) = decided {
                 (crate::host::bindings().agg.sift_f2_scan_decode_pred_views)(
                     s.as_ptr(),
-                    from_ref(schema).cast(),
+                    &*from_ref(schema).cast(),
                     from_ref(gv).cast(),
                     dec.as_ptr(),
                     n,
@@ -364,7 +364,7 @@ pub(super) fn scan_decode_views(
             } else {
                 (crate::host::bindings().agg.sift_f2_scan_decode_payload_views)(
                     s.as_ptr(),
-                    from_ref(schema).cast(),
+                    &*from_ref(schema).cast(),
                     from_ref(gv).cast(),
                     n,
                     rp,

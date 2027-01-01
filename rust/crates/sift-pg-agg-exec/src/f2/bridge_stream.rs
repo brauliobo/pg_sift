@@ -7,7 +7,6 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::F2Scan;
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_granule_may_match, sift_tidbridge_probe_vec};
-pub type SiftBridgeDeadFn = unsafe extern "C" fn(arg: *mut c_void, tid: u64) -> bool;
 pub type SiftStreamPutFn = unsafe extern "C" fn(s: *mut c_void, key: u64);
 #[repr(C)]
 struct CSiftF2Stream {
@@ -32,13 +31,12 @@ pub struct CF2Scan {
 /* -------------------------------------------------------------------------
  * 1. col/f2/scan/bridge_core.h
  * ------------------------------------------------------------------------- */
-pub unsafe fn sift_f2_bridge_part_excluded(
-    br: *const c_void,
+pub fn sift_f2_bridge_part_excluded(
+    bridge: &CSiftTidBridge,
     part_tid_min: u64,
     part_tid_max: u64,
     remapped: bool,
 ) -> bool {
-    let bridge = unsafe { &*br.cast::<CSiftTidBridge>() };
     !remapped && part_tid_max != 0 && (part_tid_max < bridge.min_tid || part_tid_min > bridge.max_tid)
 }
 pub fn sift_f2_tid_range_excludes(lo: u64, hi: u64, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
@@ -61,8 +59,7 @@ pub unsafe fn sift_f2_bridge_probe_rows(
     tids: *const u64,
     n: c_int,
     dead: *const u64,
-    pend_dead: Option<SiftBridgeDeadFn>,
-    pend_arg: *mut c_void,
+    pend_dead: Option<impl Fn(u64) -> bool>,
     active: *mut u64,
     scores: *mut f32,
 ) -> c_int {
@@ -73,13 +70,13 @@ pub unsafe fn sift_f2_bridge_probe_rows(
             if !dead.is_null() {
                 *active.add(w) &= !*dead.add(w);
             }
-            if let Some(pfn) = pend_dead {
+            if let Some(pfn) = &pend_dead {
                 let mut bits = *active.add(w);
                 while bits != 0 {
                     let bit = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     let r = w * 64 + bit;
-                    if pfn(pend_arg, *tids.add(r)) {
+                    if pfn(*tids.add(r)) {
                         *active.add(w) &= !(1u64 << bit);
                     }
                 }
@@ -91,15 +88,6 @@ pub unsafe fn sift_f2_bridge_probe_rows(
         }
         kept
     }
-}
-pub unsafe fn sift_f2_bridge_slab_rows(
-    br: *const c_void,
-    tids: *const u64,
-    n: c_int,
-    mask: *mut u64,
-    scores: *mut f32,
-) -> c_int {
-    unsafe { sift_tidbridge_probe_vec(br.cast(), tids, ptr::null(), n, mask, scores) }
 }
 /* -------------------------------------------------------------------------
  * 2. col/f2/scan/stream.h
@@ -180,23 +168,24 @@ pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut F2Scan) {
         }
     }
 }
-pub unsafe fn sift_f2_stream_next(s_raw: *mut CF2Scan, dir: c_int, key_out: &mut u64) -> bool {
+pub unsafe fn sift_f2_stream_next(scan: &sift_abi::HostF2Scan, dir: c_int) -> Option<u64> {
     if dir == 0 {
-        return false;
+        return None;
     }
-    let st = unsafe { &mut *(*s_raw.cast::<CF2Scan>()).stream };
-    let fwd = dir > 0;
-    if !st.started {
-        st.pos = if fwd { 0 } else { (st.n as i64) - 1 };
-        st.started = true;
+    unsafe {
+        let st = &mut *(*scan.as_ptr().cast::<CF2Scan>()).stream;
+        let fwd = dir > 0;
+        if !st.started {
+            st.pos = if fwd { 0 } else { (st.n as i64) - 1 };
+            st.started = true;
+        }
+        if st.pos < 0 || (st.pos as u64) >= st.n {
+            return None;
+        }
+        let idx = st.pos as usize;
+        st.pos += if fwd { 1 } else { -1 };
+        Some(*st.key.add(idx))
     }
-    if st.pos < 0 || (st.pos as u64) >= st.n {
-        return false;
-    }
-    let idx = st.pos as usize;
-    st.pos += if fwd { 1 } else { -1 };
-    unsafe { *key_out = *st.key.add(idx) };
-    true
 }
 pub unsafe fn sift_f2_stream_rewind(s_raw: *mut CF2Scan) {
     unsafe {

@@ -55,7 +55,16 @@ pub(super) unsafe fn sift_f2_deferred_leaf_zone(
     zone_out: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
     nrows_out: *mut u32,
 ) -> bool {
-    unsafe { (crate::host::bindings().agg.sift_f2_deferred_leaf_zone)(ctx, leaf, zone_out, nrows_out) }
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(false, |out| {
+            if let Some((zone, rows)) = (crate::host::bindings().agg.sift_f2_deferred_leaf_zone)(&*ctx.cast(), leaf)? {
+                zone_out.write(zone);
+                nrows_out.write(rows);
+                *out = true;
+            }
+            Ok(())
+        })
+    }
 }
 pub(crate) use crate::host::sift_dict_pred_prepare;
 #[inline]
@@ -105,7 +114,13 @@ pub(super) unsafe fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, 
     unsafe {
         let load = &*ctx.cast::<super::sparse_gran::F2DeferredLoadCtx>();
         if !load.has_cdi || (*load.pp).cd_map.is_null() {
-            (crate::host::bindings().agg.sift_f2_deferred_load_elems)(ctx, leaf, elems, nelems);
+            sift_pg_base::pg::frame::global::result(|| {
+                (crate::host::bindings().agg.sift_f2_deferred_load_elems)(
+                    &mut *ctx.cast(),
+                    leaf,
+                    crate::guard::opt_slice(elems, nelems.max(0) as usize),
+                )
+            });
         } else if (*load.views.add(leaf as usize)).isnull.is_null() {
             super::sparse_run::sift_rs_scan_deferred_load_leaves(ctx, &leaf, 1, ptr::null(), load.n);
         }

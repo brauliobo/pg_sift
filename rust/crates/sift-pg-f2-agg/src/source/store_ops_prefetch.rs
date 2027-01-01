@@ -23,12 +23,10 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::scan::PrefetchSpans;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
+use sift_pg_agg_exec::abi::win_topn::{CdViewFn, PageFn, StagedDeadFn};
 use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 use sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput;
-use sift_pg_agg_exec::store_scan::PageFn;
-use sift_pg_agg_exec::store_scan::{
-    CdViewRead, Closing, PageSink, ParUnit, ScanArgs, StagedDead, StoreScan, StoreScans, UnitZones, with_page_fn,
-};
+use sift_pg_agg_exec::store_scan::{ParUnit, ScanArgs, ScanCallback, StoreScan, StoreScans, UnitZones};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_scope::shared::CSiftStoreQuals;
@@ -411,7 +409,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
         &mut self,
         router: Option<&SiftScopeRouter>,
         window: usize,
-        page: &mut PageSink<'_>,
+        page: ScanCallback<'_, PageFn>,
     ) -> Result<(), SiftError> {
         unsafe {
             sift_f2as_pg_phase(0);
@@ -421,15 +419,14 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
             let index = self.scan;
             let store = opt_ptr(self.store_scan);
             let empty = self.unsatisfiable;
-            with_page_fn(ptr::from_ref(self), page, |emit, arg| {
-                let emit = (emit as *const ()).cast();
-                if let Some(index) = index {
-                    pg_try_call(|| par::sift_f2_par_plan_stream(index.as_ptr(), window, emit, arg))?;
-                } else if !empty {
-                    crate::source::store_plan::sift_r3_pg_store_par_stream(&mut *store.cast(), window, emit, arg)?;
-                }
-                Ok(())
-            })
+            let (emit, arg) = page.parts();
+            let emit = (emit as *const ()).cast();
+            if let Some(index) = index {
+                pg_try_call(|| par::sift_f2_par_plan_stream(index.as_ptr(), window, emit, arg))?;
+            } else if !empty {
+                crate::source::store_plan::sift_r3_pg_store_par_stream(&mut *store.cast(), window, emit, arg)?;
+            }
+            Ok(())
         }
     }
     fn unit_begin(&mut self, staged: &'a [u64]) -> Result<(), SiftError> {
@@ -448,9 +445,11 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
             }
         }
     }
-    fn unit_begin_stream(&mut self, dead: Option<StagedDead<'a>>) -> Result<(), SiftError> {
-        let lookup = dead.map_or(ptr::null(), |dead| (dead.is_dead as *const ()).cast());
-        let arg = dead.map_or(ptr::null_mut(), StagedDead::arg);
+    fn unit_begin_stream(&mut self, dead: Option<ScanCallback<'a, StagedDeadFn>>) -> Result<(), SiftError> {
+        let (lookup, arg) = dead.map_or((ptr::null(), ptr::null_mut()), |cb| {
+            let (lookup, arg) = cb.parts();
+            ((lookup as *const ()).cast(), arg)
+        });
         unsafe {
             sift_f2as_pg_phase(1);
             if self.scan.is_some() {
@@ -462,21 +461,18 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
             }
         }
     }
-    fn set_cdview(&mut self, read: CdViewRead<'a>) -> Result<(), SiftError> {
-        let function = (read.read as *const ()).cast();
+    fn set_cdview(&mut self, read: ScanCallback<'a, CdViewFn>) -> Result<(), SiftError> {
+        let (read, arg) = read.parts();
+        let function = (read as *const ()).cast();
         unsafe {
             sift_f2as_pg_phase(2);
             if let Some(index) = self.scan {
                 par::sift_f2_scan_morsel_set_cdview(
                     index,
-                    sift_pg_f2_storage::storage::root::HostCallback::from_raw(function, read.arg()),
+                    sift_pg_f2_storage::storage::root::HostCallback::from_raw(function, arg),
                 );
             } else {
-                table::sift_f2_store_morsel_set_cdview(
-                    opt_ptr(self.store_scan).cast(),
-                    function.cast_mut(),
-                    read.arg(),
-                );
+                table::sift_f2_store_morsel_set_cdview(opt_ptr(self.store_scan).cast(), function.cast_mut(), arg);
             }
         }
         Ok(())
@@ -495,8 +491,8 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
         unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::pipe::exec::sift_agg_pipe_finish(self.pipe_ptr())) }
     }
 
-    unsafe fn end(&'a mut self) -> Closing {
-        unsafe { Closing::new(release, ptr::from_mut(self).cast()) }
+    fn end(&'a mut self) -> Result<(), SiftError> {
+        unsafe { release(self) }
     }
 }
 
@@ -540,10 +536,27 @@ unsafe extern "C" fn sift_agg_scan_morsel(
     first: u32,
     n: u32,
 ) {
-    unsafe { pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit(into.as_mut(), ParUnit::new(hdr), first, n)) }
+    unsafe {
+        pg_global::result(|| {
+            (*s.cast::<CAggScan<'_>>()).unit(
+                into.as_mut(),
+                ParUnit::new(
+                    ptr::NonNull::new(hdr.cast_mut()).ok_or_else(|| SiftError::invariant("missing scan unit"))?,
+                ),
+                first,
+                n,
+            )
+        })
+    }
 }
 unsafe extern "C" fn sift_agg_scan_end(s: *mut SiftAggScan) {
-    unsafe { pg_global::result(|| (*s.cast::<CAggScan<'_>>()).end().finish()) }
+    unsafe {
+        pg_global::result(|| {
+            (*s.cast::<CAggScan<'_>>()).end()?;
+            crate::common::host_free_ptr(s);
+            Ok(())
+        })
+    }
 }
 unsafe extern "C" fn sift_agg_scan_unmatched(s: *mut SiftAggScan) {
     unsafe { pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unmatched()) }
@@ -569,8 +582,7 @@ unsafe extern "C" fn sift_agg_scan_plan_stream(
     unsafe {
         pg_global::result(|| {
             let emit = sift_pg_base::guard::require_cb(emit, "plan_stream")?;
-            (*s.cast::<CAggScan<'_>>())
-                .plan_stream(router.as_ref(), window, &mut |_, page| pg_try_call(|| emit(arg, page)))
+            (*s.cast::<CAggScan<'_>>()).plan_stream(router.as_ref(), window, ScanCallback::new(emit, arg))
         })
     }
 }
@@ -579,24 +591,16 @@ unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut SiftAggScan, ids: *const
         pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit_begin(sift_pg_base::guard::opt_slice(ids, n as usize)))
     }
 }
-unsafe extern "C" fn sift_agg_scan_morsel_stream(
-    s: *mut SiftAggScan,
-    lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn sift_agg_scan_morsel_stream(s: *mut SiftAggScan, lookup: Option<StagedDeadFn>, arg: *mut c_void) {
     unsafe {
-        pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit_begin_stream(lookup.map(|f| StagedDead::new(f, arg))))
+        pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit_begin_stream(lookup.map(|f| ScanCallback::new(f, arg))))
     }
 }
-unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
-    s: *mut SiftAggScan,
-    read: Option<unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void>,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(s: *mut SiftAggScan, read: Option<CdViewFn>, arg: *mut c_void) {
     unsafe {
         pg_global::result(|| {
             let read = sift_pg_base::guard::require_cb(read, "morsel_set_cdview")?;
-            (*s.cast::<CAggScan<'_>>()).set_cdview(CdViewRead::new(read, arg))
+            (*s.cast::<CAggScan<'_>>()).set_cdview(ScanCallback::new(read, arg))
         })
     }
 }

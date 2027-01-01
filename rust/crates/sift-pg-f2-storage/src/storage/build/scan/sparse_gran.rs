@@ -280,7 +280,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let nact = extract_mask_rows(&active[..nwords], None, &[], nu, |_| false, &mut act_rows, None);
         for i in 0..nact {
             verdicts[i] = (crate::host::bindings().agg.sift_f2_row_verdict)(
-                from_ref(schema).cast(),
+                &*from_ref(schema).cast(),
                 s.as_ptr(),
                 views.as_ptr(),
                 decided.as_ptr(),

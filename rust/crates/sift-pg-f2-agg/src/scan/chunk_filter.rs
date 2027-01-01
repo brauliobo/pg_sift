@@ -41,26 +41,22 @@ pub unsafe fn sift_f2_colview_decoded_bytes(cv: *const CColView, n: c_int, rows:
         bytes
     }
 }
-#[derive(Debug)]
-pub struct SiftF2ScanDecodePredViewsArgs {
-    pub s: *const sift_abi::HostF2Scan,
-    pub schema: *const SiftColSchema,
-    pub v: *const c_void,
-    pub decided: *const bool,
-    pub n: c_int,
-    pub rows: *const u16,
-    pub nrows: c_int,
-    pub views: *mut CColView,
-}
 pub unsafe fn sift_f2_scan_decode_pred_views(
-    SiftF2ScanDecodePredViewsArgs { s, schema, v, decided, n, rows, nrows, views }: SiftF2ScanDecodePredViewsArgs,
+    s: *const sift_abi::HostF2Scan,
+    schema: &SiftColSchema,
+    v: *const c_void,
+    decided: *const bool,
+    n: c_int,
+    rows: *const u16,
+    nrows: c_int,
+    views: *mut CColView,
 ) -> Result<(), SiftError> {
     unsafe {
-        if s.is_null() || schema.is_null() || views.is_null() {
+        if s.is_null() || views.is_null() {
             return Ok(());
         }
         let state = ScanState::of(s);
-        let cols = (*schema).cols_ptr();
+        let cols = schema.cols_ptr();
         for k in 0..state.npred.get().max(0) as usize {
             if !decided.is_null() && *decided.add(k) {
                 continue;

@@ -83,11 +83,11 @@ pub struct AggHost {
         (SiftStatus, ScanRelationFields)
     ),
     pub sift_f2_deferred_leaf_zone: sift_pg_base::host_type!(
-        c_unsafe,
-        (*mut c_void, c_int, *mut crate::f2::storage::abi::SiftZone, *mut u32),
-        bool
+        rs_unsafe,
+        (&crate::storage::build::scan::sparse_gran::F2DeferredLoadCtx, c_int),
+        Result<Option<(crate::storage::l0::zone_verdict::SiftZone, u32)>, sift_host::SiftError>
     ),
-    pub sift_f2_deferred_load_elems: sift_pg_base::host_type!(c_unsafe, (*mut c_void, c_int, *const u16, c_int), ()),
+    pub sift_f2_deferred_load_elems: sift_pg_base::host_type!(rs_unsafe, (&mut crate::storage::build::scan::sparse_gran::F2DeferredLoadCtx, c_int, &[u16]), Result<(),sift_host::SiftError>),
     pub sift_f2_ops_leaf_holds: sift_pg_base::host_type!(c_unsafe, (u32, bool, c_int, c_int), bool),
     pub sift_f2_part_dicts_answer: sift_pg_base::host_type!(
         rs_unsafe,
@@ -274,8 +274,8 @@ pub struct AggHost {
         (*const crate::f2::storage::abi::structs::CColView, c_int, *const u16, c_int),
         u64
     ),
-    pub sift_f2_scan_decode_payload_views: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, *const SiftColSchema, *const c_void, c_int, *const u16, c_int, *mut crate::f2::storage::abi::structs::CColView), Result<(), sift_host::SiftError>),
-    pub sift_f2_scan_decode_pred_views: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, *const SiftColSchema, *const c_void, *const bool, c_int, *const u16, c_int, *mut crate::f2::storage::abi::structs::CColView), Result<(), sift_host::SiftError>),
+    pub sift_f2_scan_decode_payload_views: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, &SiftColSchema, *const c_void, c_int, *const u16, c_int, *mut crate::f2::storage::abi::structs::CColView), Result<(), sift_host::SiftError>),
+    pub sift_f2_scan_decode_pred_views: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, &SiftColSchema, *const c_void, *const bool, c_int, *const u16, c_int, *mut crate::f2::storage::abi::structs::CColView), Result<(), sift_host::SiftError>),
     pub sift_f2_pending_granule: sift_pg_base::host_type!(
         rs_unsafe,
         (*const c_void, u32, *const sift_abi::HostPendingIndex, *const sift_abi::ffi::CSiftTidIndexEntry),
@@ -290,13 +290,10 @@ pub struct AggHost {
     pub sift_f2_scan_set_bridge:
         sift_pg_base::host_type!(rs_unsafe, (*mut c_void, *const c_void, *mut u64, *mut u64), ()),
     pub sift_f2_scan_skip_parts: sift_pg_base::host_type!(rs_unsafe, (*mut c_void, *const u64, c_int), ()),
-    pub sift_f2_scan_used_cols: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const sift_abi::HostF2Scan, *const SiftColSchema, *mut bool, *mut bool),
-        c_int
-    ),
+    pub sift_f2_scan_used_cols:
+        sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, &SiftColSchema, *mut bool, *mut bool), c_int),
     pub sift_f2_heap_verdict: sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::HostF2Scan, *const bool), u32),
-    pub sift_f2_row_verdict: sift_pg_base::host_type!(rs_unsafe, (*const SiftColSchema, *const sift_abi::HostF2Scan, *const crate::f2::storage::abi::structs::CColView, *const bool, c_int), Result<u32, sift_host::SiftError>),
+    pub sift_f2_row_verdict: sift_pg_base::host_type!(rs_unsafe, (&SiftColSchema, *const sift_abi::HostF2Scan, *const crate::f2::storage::abi::structs::CColView, *const bool, c_int), Result<u32, sift_host::SiftError>),
     pub sift_f2_scan_window: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostF2Scan, *mut u64, c_int), u32),
     pub sift_f2_entry_meets_keys:
         sift_pg_base::host_type!(rs_unsafe, (*const c_void, *const CSiftF2KeySetPrefix), bool),
@@ -379,11 +376,11 @@ pub struct AggHost {
     pub sift_r3_rs_num64_datum: sift_pg_base::host_type!(rs_safe, (i64, u8), Result<u64, sift_host::SiftError>),
     pub sift_col_plan_synopsis_has_preagg: sift_pg_base::host_type!(
         rs_unsafe,
-        (*mut sift_abi::HostRel, *const sift_abi::handles::SiftPlanSnapshot, *mut bool),
+        (&sift_abi::HostRel, *const sift_abi::handles::SiftPlanSnapshot, *mut bool),
         bool
     ),
     pub sift_col_plan_synopsis_has_preagg_meta:
-        sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *mut bool), bool),
+        sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, *mut bool), bool),
     pub sift_col_plan_synopsis_refresh: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, bool, bool), ()),
     pub fmix64: sift_pg_base::host_type!(rs_safe, (u64), u64),
 }

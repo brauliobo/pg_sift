@@ -226,7 +226,12 @@ pub(crate) fn scan_slab_impl(
         let views = sift_pg_base::guard::opt_slice_mut(views_ptr, nc.max(1));
         let used = pg_alloc_in(slab_cx.as_ptr(), nc.max(1), true)?.cast::<bool>();
         let mut all_used = false;
-        (crate::host::bindings().agg.sift_f2_scan_used_cols)(s.as_ptr(), from_ref(schema).cast(), used, &mut all_used);
+        (crate::host::bindings().agg.sift_f2_scan_used_cols)(
+            s.as_ptr(),
+            &*from_ref(schema).cast(),
+            used,
+            &mut all_used,
+        );
         let cols = (!all_used).then(|| crate::guard::opt_slice(used, nc));
         let rows = {
             let _mg = sift_pg_base::pg::PgMcxtGuard::switch(slab_cx.as_ptr());
@@ -271,7 +276,7 @@ pub(crate) fn scan_slab_impl(
         );
         for &r in &live_rows[..nlive] {
             let verdict = (crate::host::bindings().agg.sift_f2_row_verdict)(
-                from_ref(schema).cast(),
+                &*from_ref(schema).cast(),
                 s.as_ptr(),
                 views.as_ptr(),
                 decided,

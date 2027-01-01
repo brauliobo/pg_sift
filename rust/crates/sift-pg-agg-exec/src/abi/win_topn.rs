@@ -120,6 +120,9 @@ pub struct CSiftZoneOps {
     pub scan_run: *const c_void,
     pub scan_arms: *const c_void,
 }
+pub type PageFn = unsafe extern "C" fn(*mut c_void, *const CSiftParPlan);
+pub type StagedDeadFn = unsafe extern "C" fn(*mut c_void, u64) -> bool;
+pub type CdViewFn = unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void;
 pub type ScanEmit = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec);
 #[repr(C)]
 #[derive(Debug)]
@@ -174,24 +177,14 @@ pub struct CSiftStoreParOps {
             *mut sift_abi::handles::SiftAggScan,
             *const sift_abi::handles::SiftScopeRouter,
             usize,
-            Option<unsafe extern "C" fn(*mut c_void, *const CSiftParPlan)>,
+            Option<PageFn>,
             *mut c_void,
         ),
     >,
-    pub morsel_begin_stream: Option<
-        unsafe extern "C" fn(
-            *mut sift_abi::handles::SiftAggScan,
-            Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-            *mut c_void,
-        ),
-    >,
-    pub morsel_set_cdview: Option<
-        unsafe extern "C" fn(
-            *mut sift_abi::handles::SiftAggScan,
-            Option<unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void>,
-            *mut c_void,
-        ),
-    >,
+    pub morsel_begin_stream:
+        Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, Option<StagedDeadFn>, *mut c_void)>,
+    pub morsel_set_cdview:
+        Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, Option<CdViewFn>, *mut c_void)>,
 }
 const _: () = assert!(core::mem::size_of::<CSiftStoreParOps>() == 12 * core::mem::size_of::<usize>());
 /// Aggregates a relation joined with the elements of its rows into a group.
