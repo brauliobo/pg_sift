@@ -12,12 +12,10 @@ use crate::plan::common::pg_call;
 use crate::plan::consts::{
     F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
-use crate::plan::host::client::{fd_get, fd_ptr};
-use crate::plan::host::fields::*;
 use crate::plan::qual::jsonb::eval::json_member;
 use crate::plan::unnest::host::{
-    TAG_VAR, check_stack_and_interrupts, get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_nth,
-    list_ptrs, make_string_cstr, node_inspect, pg_equal, text_datum_to_cstr,
+    TAG_VAR, check_stack_and_interrupts, get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_ptrs,
+    make_string_cstr, node_inspect, text_datum_to_cstr,
 };
 pub use crate::plan::unnest::jsonb_seed::{
     each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner, unnest_elem_seed_inner,
@@ -281,25 +279,19 @@ pub unsafe fn seed_recordset<'un>(
     }
 }
 fn array_column(p: &CAggPlan, array: NodeOpt<'_>) -> PlanResult<c_int> {
-    let ncols = fd_get(p.index.cast(), FD_INDEXOPTINFO_NCOLUMNS) as i32;
-    let keys = fd_ptr(p.index.cast(), FD_INDEXOPTINFO_INDEXKEYS).cast::<i32>();
-    let indexprs = fd_ptr(p.index.cast(), FD_INDEXOPTINFO_INDEXPRS);
     let an = node_inspect(array)?;
-    let mut k = 0;
-    let keys = unsafe { crate::guard::opt_slice(keys, ncols as usize) };
+    let Some(index) = p.inputs().source_index else { return Ok(-1) };
+    let mut expressions = index.indexprs().iter();
+    let keys = unsafe { crate::guard::opt_slice(index.indexkeys(), index.ncolumns() as usize) };
     for (i, &ik) in keys.iter().enumerate() {
         let matched = if ik != 0 {
             an.tag == TAG_VAR && ik == an.i32s[1]
         } else {
-            p.has_jsonb()
-                && an.tag != TAG_VAR
-                && pg_equal(array, list_nth(unsafe { PgRef::from_raw(indexprs.cast()) }, k)?)?
+            let expr = expressions.next().flatten();
+            p.has_jsonb() && an.tag != TAG_VAR && exprs::equal(crate::pg::tagged(array), expr)?
         };
         if matched {
             return Ok(i as i32);
-        }
-        if ik == 0 {
-            k += 1;
         }
     }
     Ok(-1)

@@ -9,8 +9,6 @@ use crate::plan::abi::unnest::{
     CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
-use crate::plan::host::client::{fd_get, fd_set_ptr};
-use crate::plan::host::fields::{FD_PLANNERINFO_INIT_PLANS, FD_PLANNERPARAMITEM_PARAMID};
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::host::unnest::ops::{
     make_lateral_rte, raise_var_level, set_join_quals, set_query_has_sublinks, set_query_limit, set_query_where,
@@ -375,9 +373,15 @@ pub fn exists_has_subplan_param_inner(n: Option<PgRef<'_, Node>>, params: PgIntL
             .map(|p| p.paramkind() == pg::ParamKind::PARAM_EXEC && params.iter().any(|id| id == p.paramid())))
     })
 }
+#[repr(C)]
+struct CPlannerParamItem {
+    r#type: pg::NodeTag,
+    item: *mut pg::Node,
+    param_id: i32,
+}
 fn outer_exec_param(root: PgRef<'_, pg::PlannerInfo>, id: i32) -> bool {
     core::iter::successors(root.parent_root(), |r| r.parent_root()).any(|r| {
-        r.plan_params().iter().flatten().any(|p| fd_get(p.as_ptr().cast(), FD_PLANNERPARAMITEM_PARAMID) as i32 == id)
+        r.plan_params().iter().flatten().any(|p| unsafe { (*p.as_ptr().cast::<CPlannerParamItem>()).param_id == id })
     })
 }
 fn adopt_initplan_ok(
@@ -454,7 +458,7 @@ pub(crate) unsafe fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: Option<
                 pg_copy(PgRef::from_raw((*ext).test_inits.cast()))?,
             )?
             .as_ptr();
-            fd_set_ptr(planner.as_ptr().cast(), FD_PLANNERINFO_INIT_PLANS, merged);
+            (*planner.as_ptr()).init_plans = merged.cast();
             (*ext).test_inits = ptr::null_mut();
         }
         Ok(())

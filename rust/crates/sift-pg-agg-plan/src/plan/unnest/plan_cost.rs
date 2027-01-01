@@ -14,8 +14,6 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call;
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
-use crate::plan::host::client::{fd_get, fd_set};
-use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::ir::emit_cost::{plan_bound_scan, plan_read_share};
@@ -219,14 +217,10 @@ pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanRes
             }
         }
         let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
-        let has_elem = !p.elem_rel.is_null();
-        let (elem_tuples, elem_rows, fn_total) = if has_elem {
-            let ei = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?;
-            let fc = path_total_cost(PgRef::from_raw(ei.arg6));
-            (ei.f64s[1], ei.f64s[0], fc)
-        } else {
-            (0.0, 0.0, 0.0)
-        };
+        let element = p.inputs().element;
+        let has_elem = element.is_some();
+        let (elem_tuples, elem_rows, fn_total) = element
+            .map_or((0.0, 0.0, 0.0), |rel| (rel.tuples(), rel.rows(), path_total_cost(rel.cheapest_total_path())));
         let gl = if has_elem { (*p.xseed).elem.group_leaf } else { -1 };
         let uh = if gl >= 0 { UnnestStats::new(p).unheld_rows()? } else { 0.0 };
         let fetch_c = sift_agg_fetch_cost(p.is_table);
@@ -287,8 +281,8 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
 
         let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
         let native_read = native_read_cost_rs(p.inputs().planner, sift_pg_base::pg::planner::live(p.rel)?)?;
-        let ecp = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.arg6;
-        let elem_total = path_total_cost(PgRef::from_raw(ecp));
+        let element = p.inputs().element.ok_or_else(|| SiftError::invariant("missing unnest element relation"))?;
+        let elem_total = path_total_cost(element.cheapest_total_path());
         let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
         let cost = sift_rs_un_native_map_cost(native_read, rel_i.f64s[0], elem_total, per_row, cpu_tup, cpu_op);
         if cost < startup_cost + open_pages * spc_random {
@@ -300,8 +294,8 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
         Ok(false)
     }
 }
-fn path_total_cost(path: NodeOpt<'_>) -> f64 {
-    f64::from_bits(fd_get(path.as_ptr(), FD_PATH_TOTAL_COST))
+fn path_total_cost(path: Option<PgRef<'_, sys::Path>>) -> f64 {
+    path.map_or(0.0, |path| path.total_cost())
 }
 unsafe fn try_fact(
     planner: PgRef<'_, sys::PlannerInfo>,
@@ -401,7 +395,7 @@ pub fn sift_agg_unnest_apply_rel(
                 if per_row > 0.0 && per_row < relation.rows() {
                     let clamped = crate::plan::host::pg::clamp_rows(per_row)?;
                     sift_pg_base::pg::planner::set_rows(relation, clamped);
-                    fd_set(relation.as_ptr().cast(), FD_RELOPTINFO_TUPLES, clamped.to_bits());
+                    crate::plan::fields::write_fields!(relation, tuples = clamped);
                     for item in RelationPaths::new(relation).paths().of::<sys::Path>() {
                         sift_pg_base::pg::planner::set_path_rows(item, clamped);
                     }

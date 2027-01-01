@@ -9,8 +9,6 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
 
-use crate::plan::host::client::{fd_set_ptr, field_pointer, struct_size};
-use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::rewrites::plan_paths::add_join_path_impl;
@@ -61,11 +59,8 @@ pub(crate) fn root_info(root: PlanRootOpt<'_>) -> PlanResult<requests::PlannerIn
     super::host::planner_info(crate::pg::opt_abi(root))
 }
 pub fn extra_having<'un>(extra: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    let extra = extra.as_ptr();
-    if extra.is_null() {
-        return Ok(None);
-    }
-    Ok(unsafe { PgRef::from_raw(field_pointer(extra, FD_GROUPPATHEXTRADATA_HAVINGQUAL)) })
+    Ok(extra
+        .and_then(|extra| unsafe { PgRef::from_raw(sift_pg_sys::pg_group_extra_having(extra.as_ptr().cast()).cast()) }))
 }
 pub fn fact_ok(root: PlanRootOpt<'_>, fact: NodeOpt<'_>) -> PlanResult<bool> {
     plan_fact_ok_rs(root, crate::plan::pb::host_ref(crate::plan::pb::typed::<sift_pg_sys::pg::RelOptInfo>(fact)))
@@ -93,12 +88,14 @@ fn new_plan<'un>(
     input_rel: PlanRelOpt<'un>,
     out_rel: NodeOpt<'un>,
 ) -> PlanResult<PgRef<'un, CAggPlan>> {
-    let p = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
-    fd_set_ptr(p, FD_AGGPLAN_ROOT, root.as_ptr());
-    fd_set_ptr(p, FD_AGGPLAN_REL, fact.as_ptr());
-    fd_set_ptr(p, FD_AGGPLAN_PG_INPUT, input_rel.as_ptr());
-    fd_set_ptr(p, FD_AGGPLAN_OUT, out_rel.as_ptr());
-    unsafe { sift_pg_base::pg::planner::live(p) }
+    let plan = sift_pg_base::pg::mem::alloc_typed::<CAggPlan>(1, true)?;
+    unsafe {
+        (*plan).root = root.as_ptr();
+        (*plan).rel = fact.as_ptr().cast();
+        (*plan).pg_input = input_rel.as_ptr();
+        (*plan).out = out_rel.as_ptr().cast();
+        sift_pg_base::pg::planner::live(plan)
+    }
 }
 pub(crate) fn for_each_source_plan<F>(
     root: PlanRootOpt<'_>,

@@ -4,8 +4,6 @@ use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_D
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::consts::{AGG_REFUSE_JOIN, SAGG_J_INNER_EQUI};
 use crate::plan::host::client;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::fields::FD_PLANNERINFO_HASLATERALRTES;
 use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::join::pg::{list_append, pg_call, pg_var_info, u64_p};
@@ -502,13 +500,7 @@ impl FactPaths for JoinFact<'_> {
                 )
             } else {
                 let having = js.extra.and_then(|extra| {
-                    PgRef::from_raw(
-                        crate::plan::host::client::fd_ptr(
-                            extra.as_ptr().cast(),
-                            crate::plan::host::fields::FD_GROUPPATHEXTRADATA_HAVINGQUAL,
-                        )
-                        .cast(),
-                    )
+                    PgRef::from_raw(sift_pg_sys::pg_group_extra_having(extra.as_ptr().cast()).cast())
                 });
                 crate::plan::rewrites::plan_paths::add_join_path_impl(
                     plan,
@@ -691,7 +683,7 @@ pub(crate) fn lookup_paths_impl(
             crate::plan::pb::host_ref(Some(input_rel)),
         )?;
         let tables = client::bitmap(base.as_ptr().cast()).count() as usize;
-        let lateral = usize::from(fd_get(r, FD_PLANNERINFO_HASLATERALRTES) != 0);
+        let lateral = usize::from(root.has_lateral_rtes());
         if tables > 1 + SIFT_STAR_MAX_DIMS + lateral {
             let why = format!("{tables} tables, the fact table and up to {SIFT_STAR_MAX_DIMS} it looks up");
             refuse::arm_refused_rs("single", AGG_REFUSE_JOIN, Some(&why), false, 0.0)?;

@@ -411,11 +411,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
     spec: *const CSiftAggSpec,
 ) -> *mut SiftAggRowTests {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        use crate::plan::host::{client::fd_ptr, fields::*};
-        let exec = fd_ptr(spec.cast(), FD_SIFTAGGSPEC_EXEC);
-        let ps = PgRef::from_raw(exec).and_then(|ex| PgRef::from_raw(fd_ptr(ex.as_ptr(), FD_SIFTAGGEXEC_PS)));
-        let estate = ps
-            .and_then(|ps| PgRef::from_raw(fd_ptr(ps.as_ptr(), FD_PLANSTATE_STATE).cast::<sift_pg_sys::pg::EState>()));
+        let exec = (*spec).exec.cast::<crate::plan::node::misc::CSiftAggExec>().as_ref();
+        let estate = exec.and_then(|exec| exec.ps.as_ref()).and_then(|ps| PgRef::from_raw(ps.state));
         let params = estate.and_then(|es| PgRef::from_raw((*es.as_ptr()).es_param_list_info));
         let x = (*spec).ext;
         let mut t = SiftAggRowTests {
