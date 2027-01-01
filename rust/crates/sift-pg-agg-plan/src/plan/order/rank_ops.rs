@@ -108,7 +108,7 @@ unsafe fn rank_keys<'cx>(keys_init: &[CRankKeyInit]) -> Result<Vec<RankKeyState<
 unsafe fn rank_new<'cx>(inputs: &RankInputs, keys: &[CRankKeyInit]) -> Result<RankState<'cx>, SiftError> {
     // SAFETY: the contexts, descriptor, child and slot of the scan live as long as its state.
     unsafe {
-        let child = PgRef::from_raw(inputs.child.cast());
+        let child = PgRef::from_raw(inputs.child);
         Ok(RankState {
             keys: rank_keys(keys)?,
             parent: McxtRef::from_raw(inputs.parent),

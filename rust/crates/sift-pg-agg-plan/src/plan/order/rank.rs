@@ -11,11 +11,12 @@ use crate::abi::consts::MAX_ALLOC_SIZE;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostSlot, PgNode, PgTupleDesc};
+use sift_abi::{HostSlot, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtRef, check_interrupts};
+use sift_pg_sys::pg::{PlanState, SortSupportData};
 use sift_planner::fallible_sort::fallible_sort;
 use sift_planner::sort_layout::{
     PackedRow, PackedRow128, RANK_MAX_KEYS, RANK_SAMPLE, RankKeyKind, maxalign, rank_bit_width_u32, rank_bit_width_u64,
@@ -46,7 +47,7 @@ pub struct RankKeyState<'cx> {
     pub reverse: bool,
     pub typlen: i16,
     pub byval: bool,
-    pub ssup: PgRef<'cx, PgNode>,
+    pub ssup: PgRef<'cx, SortSupportData>,
     pub init_kind: RankKeyKind,
     pub kind: RankKeyKind,
     pub slot: Vec<u32>,
@@ -90,7 +91,7 @@ pub struct RankState<'cx> {
     pub tupcxt: McxtRef<'cx>,
     pub rowcxt: McxtRef<'cx>,
     pub desc: &'cx PgTupleDesc,
-    pub child: PgRef<'cx, PgNode>,
+    pub child: PgRef<'cx, PlanState>,
     pub scan_slot: &'cx HostSlot,
     pub tups: Vec<*mut u8>,
     pub nrows: u64,
@@ -256,7 +257,7 @@ unsafe fn rank_of(rowcxt: McxtRef<'_>, k: &RankKeyState<'_>) -> Result<(Vec<u32>
     unsafe {
         fallible_sort(&mut vals, &mut |a, b| -> Result<i32, SiftError> {
             let mut c: c_int = 0;
-            host_result!(sift_apc_rank_apply_cmp(ssup.cast(), a.val, b.val, &mut c))?;
+            host_result!(sift_apc_rank_apply_cmp(ssup, a.val, b.val, &mut c))?;
             Ok(c)
         })?;
         let mut rank = vec![0u32; nd + 1];
@@ -266,7 +267,7 @@ unsafe fn rank_of(rowcxt: McxtRef<'_>, k: &RankKeyState<'_>) -> Result<(Vec<u32>
                 true
             } else {
                 let mut c: c_int = 0;
-                host_result!(sift_apc_rank_apply_cmp(ssup.cast(), vals[i - 1].val, vals[i].val, &mut c))?;
+                host_result!(sift_apc_rank_apply_cmp(ssup, vals[i - 1].val, vals[i].val, &mut c))?;
                 c != 0
             };
             if bump {
@@ -568,7 +569,7 @@ unsafe fn rank_is_sorted(st: &RankState<'_>) -> Result<bool, SiftError> {
                     // SAFETY: `k.ssup` is live and `datum_at` borrows `k` for the call.
                     unsafe {
                         host_result!(sift_apc_rank_apply_cmp(
-                            k.ssup.as_ptr().cast(),
+                            k.ssup.as_ptr(),
                             k.datum_at((ia - 1) as usize),
                             k.datum_at((ib - 1) as usize),
                             &mut cmp,
@@ -607,7 +608,7 @@ pub unsafe fn rank_fill(st: &mut RankState<'_>) -> Result<(), SiftError> {
             let (mut vals, mut nulls) = ([0usize; RANK_MAX_KEYS], [false; RANK_MAX_KEYS]);
             let ts_ptr = st.ts.as_ref().map_or(ptr::null_mut(), OwnedBlockSort::as_ptr);
             host_result!(sift_apc_rank_exec_child(
-                st.child.as_ptr().cast(),
+                st.child.as_ptr(),
                 maxatt,
                 st.tupcxt.as_ptr(),
                 ts_ptr.cast(),

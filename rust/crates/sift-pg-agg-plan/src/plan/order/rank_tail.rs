@@ -220,14 +220,14 @@ unsafe fn compare_raw_key(
             if rank_mask_byval(k.typlen, da as u64) == rank_mask_byval(k.typlen, db as u64) {
                 return Ok(0);
             }
-            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr().cast(), da, db, &mut cmp))?;
+            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr(), da, db, &mut cmp))?;
             return Ok(cmp);
         }
         if k.typlen != -1 {
             if datum_raw_bytes(k.typlen, da) == datum_raw_bytes(k.typlen, db) {
                 return Ok(0);
             }
-            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr().cast(), da, db, &mut cmp))?;
+            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr(), da, db, &mut cmp))?;
             return Ok(cmp);
         }
         let (mut pa, mut pb) = (da, db);
@@ -246,7 +246,7 @@ unsafe fn compare_raw_key(
         let res = if eq {
             Ok(0)
         } else {
-            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr().cast(), pa, pb, &mut cmp)).map(|()| cmp)
+            host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr(), pa, pb, &mut cmp)).map(|()| cmp)
         };
         if pa != da {
             sift_apc_rank_pfree((pa as *mut u8).cast());
@@ -403,7 +403,7 @@ pub unsafe fn rank_tie_sort(
                         };
                         if need_cmp {
                             let mut c: c_int = 0;
-                            host_result!(sift_apc_rank_apply_cmp(kp.ssup.as_ptr().cast(), ta.val, tb.val, &mut c))?;
+                            host_result!(sift_apc_rank_apply_cmp(kp.ssup.as_ptr(), ta.val, tb.val, &mut c))?;
                             if c != 0 {
                                 return Ok(c);
                             }

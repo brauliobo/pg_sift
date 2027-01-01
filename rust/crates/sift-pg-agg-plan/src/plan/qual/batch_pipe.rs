@@ -26,6 +26,7 @@ use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
@@ -139,8 +140,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let input = bq.input_ptr();
         let out = crate::plan::s1::qual::qual_context_zero(cx.as_ptr(), crate::pg::node_ptr(clause), input)?;
         // SAFETY: the list was just made in the context of the filter.
-        let list = unsafe { PgRef::from_raw(crate::pg::node_ptr(ql)) };
-        let list: PgRef<'_, PgNode> = list.ok_or_else(|| SiftError::invariant("no calendar qual"))?;
+        let list: PgListRef<'_, PgNode> = unsafe { PgListRef::from_raw(crate::pg::u64_const(ql)) };
         let slot = out.1 as i64 as i32;
         let program = if bq_machine_eligible(clause)? {
             let words = crate::plan::s1::qual::compile_machine(cx.as_ptr(), ql, input.expose_provenance() as u64)?;
@@ -150,7 +150,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
             None
         };
         let pg = if program.is_none() { Some(pgqual_open(cx, list, &mut bq.input, None)?) } else { None };
-        let _ = ast::free_list(list.as_ptr())?;
+        let _ = ast::free_list(crate::pg::node_ptr(ql))?;
         if slot < 0 {
             return Err(SiftError::invalid("the scan decodes the column of a calendar step"));
         }
@@ -194,11 +194,10 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let cx = self.context()?;
         // SAFETY: `self.bq` is live during `run_bq_open`.
         let bq = unsafe { &mut *self.bq };
-        let list = |clauses: &[u64]| -> Result<_, SiftError> {
+        let list = |clauses: &[u64]| -> Result<PgListRef<'_, PgNode>, SiftError> {
             let words = pg_list(clauses)?;
             // SAFETY: the list was just made in the current context.
-            unsafe { PgRef::from_raw(crate::pg::node_ptr(words)) }
-                .ok_or_else(|| SiftError::invariant("no batch qual list"))
+            Ok(unsafe { PgListRef::from_raw(crate::pg::u64_const(words)) })
         };
         if !pg.is_empty() {
             bq.pg = Some(pgqual_open(cx, list(pg)?, &mut bq.input, None)?);
@@ -238,16 +237,14 @@ impl QualPipeHost for S1QualPipeHost<'_> {
                     let mut sc: core_filter_eval::CSiftClause = FromZeros::new_zeroed();
                     let cur_cx = crate::plan::s1::exec::executor::current_context();
                     // SAFETY: the context is current and the list was just made in it.
-                    let (cur_cx, ql) = (PgRef::from_raw(cur_cx), PgListRef::from_raw(crate::pg::u64_const(ql)));
+                    let (cur_cx, ql) =
+                        (McxtRef::from_raw(cur_cx.cast()), PgListRef::from_raw(crate::pg::u64_const(ql)));
                     if !crate::plan::qual::clause::bind_clause(
-                        crate::plan::qual::clause::ParamSource::None,
+                        crate::plan::qual::clause::ParamSource::None { canon: None },
                         cur_cx,
                         ql,
                         spec,
                         &mut sc,
-                        None,
-                        None,
-                        false,
                     )? {
                         return Ok(false);
                     }

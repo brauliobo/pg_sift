@@ -20,26 +20,28 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::{EState, ParamListInfoData, StringInfoData};
 const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 const F_TEXTLIKE: u32 = 850;
 use crate::abi::consts::{PARAM_EXEC, PARAM_EXTERN};
 struct FBuild<'a> {
-    cx: NodeOpt<'a>,
+    cx: McxtRef<'a>,
     spec: &'a mut CSiftAggSpec,
     detached: Option<([CSiftAggCol; SIFT_AGG_MAX_FCOLS], c_int)>,
     add: bool,
     params: bool,
     exec_params: bool,
     allow_unbound: bool,
-    param_list: NodeOpt<'a>,
-    estate: NodeOpt<'a>,
+    param_list: Option<PgRef<'a, ParamListInfoData>>,
+    estate: Option<PgRef<'a, EState>>,
     ngroups: c_int,
-    canon: NodeOpt<'a>,
+    canon: Option<PgRef<'a, StringInfoData>>,
 }
 impl FBuild<'_> {
     fn columns(&mut self) -> (&mut [CSiftAggCol; SIFT_AGG_MAX_FCOLS], &mut c_int) {
@@ -48,12 +50,9 @@ impl FBuild<'_> {
             None => (&mut self.spec.fcol, &mut self.spec.nfcols),
         }
     }
-    fn context(&self) -> *mut sift_abi::HostMemCtx {
-        self.cx.as_ptr().cast()
-    }
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if self.canon.is_some() && !bytes.is_empty() {
-            let _ = ast::bytes_put(self.canon.as_ptr(), bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
+            let _ = ast::bytes_put(self.canon.as_ptr().cast(), bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
         }
         Ok(())
     }
@@ -91,7 +90,7 @@ impl FBuild<'_> {
         Ok(nf as i32)
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
-        let out = ast::packed_bytes(datum, self.context().cast())?;
+        let out = ast::packed_bytes(datum, self.cx.as_ptr().cast())?;
         Ok(CSiftPredStr { bytes: crate::pg::u64_const::<u8>(out.0), len: out.1 as u32 })
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
@@ -278,7 +277,7 @@ impl FBuild<'_> {
             let n = arr_out.count;
             let elemtype = arr_out.elem_type;
             let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
-            let vals_ptr = crate::plan::host::pg::context_alloc(self.context().cast(), vals_bytes)?.cast::<CSiftPredValue>();
+            let vals_ptr = crate::plan::host::pg::context_alloc(self.cx.as_ptr().cast(), vals_bytes)?.cast::<CSiftPredValue>();
             p.set.values = vals_ptr;
             p.empty_array = n == 0;
             let col_scale = self.columns().0[p.vec as usize].scale;
@@ -344,7 +343,7 @@ impl FBuild<'_> {
                 };
             }
             p.set.kind = p.kind;
-            sift_in_set_build(&mut p.set, self.context());
+            sift_in_set_build(&mut p.set, self.cx.as_ptr());
             Ok(true)
         }
     }
@@ -400,7 +399,7 @@ impl FBuild<'_> {
                                 let cval = ast::const_value(a1.cast())?;
                                 let pat = self.str_of(cval)?;
                                 let lit =
-                                    crate::plan::host::pg::context_alloc(self.context().cast(), u64::from(pat.len.max(1)))?
+                                    crate::plan::host::pg::context_alloc(self.cx.as_ptr().cast(), u64::from(pat.len.max(1)))?
                                         .cast::<u8>();
                                 pred.like = sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len);
                                 let lk = pred.like as u32;
@@ -542,39 +541,42 @@ impl FBuild<'_> {
         Ok(true)
     }
 }
+/// Where the values of the parameters of a clause come from.
 #[derive(Clone, Copy, Debug)]
-pub enum ParamSource {
-    None,
-    Planner,
-    Executor,
+pub enum ParamSource<'a> {
+    None { canon: Option<PgRef<'a, StringInfoData>> },
+    Planner { canon: Option<PgRef<'a, StringInfoData>> },
+    Executor { params: Option<PgRef<'a, ParamListInfoData>>, estate: Option<PgRef<'a, EState>>, allow_unbound: bool },
     Detached,
 }
-#[allow(clippy::too_many_arguments)]
 pub fn bind_clause<'a>(
-    source: ParamSource,
-    cx: NodeOpt<'a>,
+    source: ParamSource<'a>,
+    cx: McxtRef<'a>,
     quals: PgListRef<'_, PgNode>,
     spec: &'a mut CSiftAggSpec,
     out: &mut CSiftClause,
-    extra_a: NodeOpt<'a>,
-    extra_b: NodeOpt<'a>,
-    allow_unbound: bool,
 ) -> Result<bool, SiftError> {
     let detached = matches!(source, ParamSource::Detached);
-    let executor = matches!(source, ParamSource::Executor);
     let mut b = FBuild {
         cx,
         detached: detached.then(|| (spec.fcol, spec.nfcols)),
         spec,
         add: !detached,
-        params: matches!(source, ParamSource::Planner),
-        exec_params: executor,
-        allow_unbound: executor && allow_unbound,
-        param_list: extra_a.filter(|_| executor),
-        estate: extra_b.filter(|_| executor),
+        params: matches!(source, ParamSource::Planner { .. }),
+        exec_params: matches!(source, ParamSource::Executor { .. }),
+        allow_unbound: false,
+        param_list: None,
+        estate: None,
         ngroups: 0,
-        canon: extra_a.filter(|_| matches!(source, ParamSource::None | ParamSource::Planner)),
+        canon: None,
     };
+    match source {
+        ParamSource::None { canon } | ParamSource::Planner { canon } => b.canon = canon,
+        ParamSource::Executor { params, estate, allow_unbound } => {
+            (b.param_list, b.estate, b.allow_unbound) = (params, estate, allow_unbound);
+        }
+        ParamSource::Detached => {}
+    }
     b.build_clause(quals, out)
 }
 pub fn filter_as_case<'a>(a: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {

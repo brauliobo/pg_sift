@@ -10,6 +10,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
 use sift_pg_agg_abi::crt_expr_eval::MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub fn clause_make(
     cx: *mut PgNode,
     q: *const PgNode,
@@ -19,37 +20,30 @@ pub fn clause_make(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         s1_filter::bind_clause(
-            s1_filter::ParamSource::None,
-            PgRef::from_raw(cx),
+            s1_filter::ParamSource::None { canon: PgRef::from_raw(c.as_ptr().cast()) },
+            McxtRef::from_raw(cx.cast()),
             PgListRef::from_raw(q.cast()),
             &mut *s.cast(),
             &mut *o.cast(),
-            c,
-            None,
-            false,
         )
     }
 }
 unsafe fn bind_clause_c(
-    source: s1_filter::ParamSource,
-    cx: NodeOpt<'_>,
+    source: s1_filter::ParamSource<'_>,
+    cx: *mut sift_abi::HostMemCtx,
     q: NodeOpt<'_>,
     s: NodeOpt<'_>,
     o: NodeOpt<'_>,
-    c: NodeOpt<'_>,
 ) -> bool {
-    // SAFETY: caller passes live PG context, qual list, spec, clause, and optional canon pointers.
+    // SAFETY: caller passes live PG context, qual list, spec and clause.
     unsafe {
         s1_pg_call(false, || {
             s1_filter::bind_clause(
                 source,
-                cx,
+                McxtRef::from_raw(cx),
                 PgListRef::from_raw(q.as_ptr().cast()),
                 &mut *s.as_ptr().cast(),
                 &mut *o.as_ptr().cast(),
-                c,
-                None,
-                false,
             )
         })
     }
@@ -62,7 +56,10 @@ pub unsafe fn sift_agg_clause_make(
     c: NodeOpt<'_>,
 ) -> bool {
     // SAFETY: forwarded to `bind_clause_c`.
-    unsafe { bind_clause_c(s1_filter::ParamSource::None, cx, q, s, o, c) }
+    unsafe {
+        let source = s1_filter::ParamSource::None { canon: PgRef::from_raw(c.as_ptr().cast()) };
+        bind_clause_c(source, cx.as_ptr().cast(), q, s, o)
+    }
 }
 pub unsafe extern "C" fn sift_agg_clause_make_params(
     cx: *mut PgNode,
@@ -74,12 +71,11 @@ pub unsafe extern "C" fn sift_agg_clause_make_params(
     // SAFETY: forwarded to `bind_clause_c`.
     unsafe {
         bind_clause_c(
-            s1_filter::ParamSource::Planner,
-            PgRef::from_raw(cx),
+            s1_filter::ParamSource::Planner { canon: PgRef::from_raw(c.cast()) },
+            cx.cast(),
             PgRef::from_raw(q),
             PgRef::from_raw(s),
             PgRef::from_raw(o),
-            PgRef::from_raw(c),
         )
     }
 }
@@ -93,11 +89,10 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
     unsafe {
         bind_clause_c(
             s1_filter::ParamSource::Detached,
-            PgRef::from_raw(cx.cast()),
+            cx.cast(),
             PgRef::from_raw(q.cast()),
             PgRef::from_raw(s.cast_mut().cast()),
             PgRef::from_raw(o.cast()),
-            None,
         )
     }
 }

@@ -340,26 +340,20 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
         }
         1 => {
             // SAFETY: the C executor gives its context, qual list, spec, clause, parameter list and state.
-            let (cx, quals, spec, out, params, estate) = unsafe {
+            let (source, cx, quals, spec, out) = unsafe {
                 (
-                    PgRef::from_raw(p0),
+                    crate::plan::qual::clause::ParamSource::Executor {
+                        params: PgRef::from_raw(p3.cast()),
+                        estate: PgRef::from_raw(p4.cast()),
+                        allow_unbound: a.i32s[1] != 0,
+                    },
+                    McxtRef::from_raw(p0.cast()),
                     PgListRef::from_raw(p1.cast()),
                     &mut *p2.cast(),
                     &mut *a.arg5.cast(),
-                    PgRef::from_raw(p3),
-                    PgRef::from_raw(p4),
                 )
             };
-            a.u64s[0] = u64::from(crate::plan::qual::clause::bind_clause(
-                crate::plan::qual::clause::ParamSource::Executor,
-                cx,
-                quals,
-                spec,
-                out,
-                params,
-                estate,
-                a.i32s[1] != 0,
-            )?)
+            a.u64s[0] = u64::from(crate::plan::qual::clause::bind_clause(source, cx, quals, spec, out)?)
         }
         2 => {
             a.u64s[0] = unsafe {

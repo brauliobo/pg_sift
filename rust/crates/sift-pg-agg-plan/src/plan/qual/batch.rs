@@ -44,6 +44,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::Node;
 const SIFT_BQ_VX: i32 = 1;
 struct RustQualSource<'cx> {
@@ -91,11 +92,9 @@ fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, sca
     inp.ncols += 1;
     idx as c_int
 }
-fn pgqual_add_col(inp: &mut CSiftAggInput, var: PgRef<'_, PgNode>) -> Result<c_int, SiftError> {
-    let var = var.as_ptr();
-    let vp = pg_fields::var_info(var);
-    let varattno = ((vp >> 16) & 0xffff) as i16;
-    let vartype = pg_fields::var_type(var) as u32;
+fn pgqual_add_col(inp: &mut CSiftAggInput, var: PgRef<'_, sys::Var>) -> Result<c_int, SiftError> {
+    let varattno = var.varattno() as i16;
+    let vartype = u32::from(var.vartype());
     let vatt = i32::from(varattno);
     if vatt >= SIFT_AGG_JVIRT_VATT {
         if let Some(k) = find_input_col(inp, varattno) {
@@ -138,15 +137,13 @@ fn pgqual_open_expr(
     cx: PgRef<'_, PgNode>,
     ps: NodeOpt<'_>,
     e: PgRef<'_, PgNode>,
-    vars: PgListRef<'_, PgNode>,
+    vars: PgListRef<'_, sys::Var>,
 ) -> Result<*mut CSiftAggPgExpr, SiftError> {
     let mut pin = vec![CSiftAggPgIn { typid: 0, scale: 0 }; vars.len().max(1)];
-    for (slot, v) in pin.iter_mut().zip(vars) {
-        let v = v.as_ptr().cast_const();
-        let vt = pg_fields::var_type(v) as u32;
+    for (slot, v) in pin.iter_mut().zip(vars.iter().flatten()) {
+        let vt = u32::from(v.vartype());
         let sc = if vt == NUMERICOID {
-            let vm = native_ast::typmod(v)? as i32;
-            crate::plan::s1::qual::type_scale(u64::from(vt), vm as u32 as u64)? as i32
+            crate::plan::s1::qual::type_scale(u64::from(vt), v.vartypmod() as u32 as u64)? as i32
         } else {
             0
         };
@@ -155,8 +152,10 @@ fn pgqual_open_expr(
     let renum = pgexpr_renumber(e.as_ptr(), SIFT_AGG_BQ_RELID, 0, vars.as_ptr().cast())?;
     crate::plan::expr::compile::pgexpr_open(cx, ps, crate::pg::node_ptr(renum), &pin[..vars.len()])
 }
-fn pgqual_conj(quals: PgRef<'_, PgNode>) -> Result<(PgRef<'_, PgNode>, PgListRef<'_, PgNode>), SiftError> {
-    let cp = ast::copy_list(quals.as_ptr())?.cast::<PgList>();
+fn pgqual_conj<'a>(
+    quals: PgListRef<'a, PgNode>,
+) -> Result<(PgRef<'a, PgNode>, PgListRef<'a, sys::Var>), SiftError> {
+    let cp = ast::copy_list(quals.as_ptr().cast())?.cast::<PgList>();
     let e = native_ast::explicit(cp.cast_const())?;
     let (vars, ok) = expr_collect_vars(e, SIFT_AGG_BQ_RELID as u32, 0)?;
     if !ok {
@@ -169,7 +168,7 @@ fn pgqual_conj(quals: PgRef<'_, PgNode>) -> Result<(PgRef<'_, PgNode>, PgListRef
 }
 pub fn pgqual_open(
     cx: PgRef<'_, PgNode>,
-    quals: PgRef<'_, PgNode>,
+    quals: PgListRef<'_, PgNode>,
     inp: &mut CSiftAggInput,
     prepared: Option<PgRef<'_, CSiftAggPgExpr>>,
 ) -> Result<RustPgQual, SiftError> {
@@ -222,7 +221,7 @@ pub fn pgqual_plan_ok(root: NodeOpt<'_>, inp: &CSiftAggInput, clause: u64) -> Re
     }
     let mut sc = *inp;
     // SAFETY: `expr_collect_vars` just made the list of `Var` nodes.
-    let vars: PgListRef<'_, PgNode> = unsafe { PgListRef::from_raw(crate::pg::u64_const(vars)) };
+    let vars: PgListRef<'_, sys::Var> = unsafe { PgListRef::from_raw(crate::pg::u64_const(vars)) };
     for v in vars.iter().flatten() {
         if pgqual_add_col(&mut sc, v)? < 0 {
             return Ok(false);
@@ -377,7 +376,7 @@ pub fn pgqual_prepare(
     if !xq.is_empty() {
         let target = if ordered { quals.as_ptr().cast() } else { crate::pg::node_ptr(pg_list(&xq)?) };
         // SAFETY: the quals of the caller, or the list just made of them.
-        let target = unsafe { PgRef::from_raw(target) }.ok_or_else(|| SiftError::invariant("no batch quals"))?;
+        let target = unsafe { PgListRef::from_raw(target.cast()) };
         let (e, vars) = pgqual_conj(target)?;
         x = pgqual_open_expr(cx, ps, e, vars)?;
     }
