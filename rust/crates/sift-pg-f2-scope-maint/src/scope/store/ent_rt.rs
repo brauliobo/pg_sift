@@ -3,7 +3,7 @@ use super::absorb::sift_rs_f2b_exclude_absorbed;
 use super::caches::CSiftScopeSpan;
 use super::map_rows::sift_rs_f2b_maps_decode;
 use super::mem_replace::sift_rs_f2b_mem_ints;
-use super::pg_leaf::sift_pg_rel_locator_hash;
+use super::pg_leaf::relation_identity;
 #[cfg(feature = "testing")]
 use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
@@ -86,7 +86,7 @@ impl CScopeParts {
             held.set(CScopeExcl { slot: -1, ..held.get() });
         }
         unsafe {
-            sift_pg_rel_locator_hash(Some(rel), &mut p.locator, &mut p.rel_hash);
+            (p.locator, p.rel_hash) = relation_identity(rel);
             p.predicate = ScopePredicate::of(p)?;
         }
         Ok(raw)

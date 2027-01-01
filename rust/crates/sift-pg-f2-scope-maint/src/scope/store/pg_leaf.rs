@@ -9,8 +9,8 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_corrupt, sift_pg_debug1, sift_pg_frozen_fxid, sift_pg_invariant_fail, sift_pg_manifest_new_gen,
     sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_opt_stats_set, sift_pg_pack_threads, sift_pg_page_col_meta,
     sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
-    sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes,
-    sift_pg_seg_corrupt, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok,
+    sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_seg_corrupt,
+    sift_pg_stringinfo_init, sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{
@@ -21,6 +21,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
+use sift_pg_base::pg::RelFields as _;
 use std::ffi::CString;
 #[inline]
 pub(crate) unsafe fn sift_pg_part_section(
@@ -40,19 +41,8 @@ pub(crate) use crate::host::sift_mem_sort_kb as sift_pg_mem_sort_kb;
 pub(crate) fn sift_pg_maint_can_write_since(cost: u64, count_write: bool, started: u64) -> bool {
     sift_maint_step_can_write_since(sift_f2_step_budget(), cost, count_write, started)
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_rel_locator_hash(
-    rel: Option<&HostRel>,
-    loc_out: *mut CRelFileLocator,
-    hash_out: &mut u32,
-) {
-    unsafe {
-        crate::scope::store::types::sift_pg_rel_locator_copy(
-            rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            loc_out,
-        );
-        *hash_out = sift_f2_rel_hash(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
-    }
+pub(crate) fn relation_identity(rel: &HostRel) -> (CRelFileLocator, u32) {
+    (rel.locator(), unsafe { sift_f2_rel_hash(rel.as_ptr()) })
 }
 use crate::f2::scope::common::sift_f2_rel_hash;
 use crate::host::sift_maint_step_can_write_since;

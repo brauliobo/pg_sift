@@ -9,6 +9,7 @@ use super::pack_open::CSiftManifestScopeRef;
 use super::refresh::main_rt::RefreshInput;
 use super::refresh::rt::diff_parts;
 use crate::shared::SiftConnKeysC;
+use sift_pg_base::pg::RelFields as _;
 
 use super::pg_leaf::{
     ctree_packed_read, sift_pg_colz_require, sift_pg_invariant_fail, sift_pg_manifest_new_gen,
@@ -33,7 +34,7 @@ use crate::scope::store::pg::{
     count_flipped_refresh, count_patched_refresh, count_rebuilt_refresh, pg_try_copy, sift_pg_v3_prebuilt_open,
 };
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
-use crate::scope::store::types::{CSecInput, sift_pg_rel_locator_copy};
+use crate::scope::store::types::CSecInput;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -196,8 +197,7 @@ unsafe fn fast_flip_inplace(
             node_room: hsp,
         };
         PatchedPart::new(&*rel.as_ptr(), pt).replace_header(sec, &new, inl)?;
-        let mut loc = sift_abi::ffi::CRelFileLocator::default();
-        sift_pg_rel_locator_copy(rel.as_ptr(), &mut loc);
+        let loc = rel.locator();
         hot_cache_forget(&loc);
         #[cfg(feature = "testing")]
         {

@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         let Some(first) = ledger.records.first().filter(|_| ledger.header.derived_state == SIFT_DERIVED_READY) else {
             return Ok(());
         };
-        let mut meta = super::dj_rt::open_desc_lazy(Some(index), first.part.header_blk, first.part.part_gen)?;
+        let mut meta = super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
         let res: Result<(), sift_host::SiftError> = (|| {
             if sift_pg_col_meta_manifest_version(base.cast()) > ledger.header.synced_base_manifest_version {
                 plan_base_impact(base, index, ledger, plan, &meta, out)?;

@@ -19,7 +19,6 @@ use crate::scope::store::stats_test::{
 use crate::scope::store::unnamed::with_xs;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, PgList};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_col::host::types;
@@ -449,25 +448,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_rel_is_scope_am(rel: *mut HostRel) -> bool => reads::sift_f2s_pg_w5b_rel_is_scope_am(rel.cast()) != 0;
     pub(crate) sift_pg_w6a_rel_is_tbl_am(rel: *mut HostRel) -> bool => reads::sift_f2s_pg_w6a_rel_is_tbl_am(rel.cast()) != 0;
 }
-pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut HostRel, loc_out: *mut CRelFileLocator) {
-    let layout = sift_pg_sys::pg_layout();
-    let base = rel.cast::<u8>();
-    unsafe {
-        let loc_out = &mut *loc_out;
-        let rd = |off| base.byte_add(off).cast::<u32>().read_unaligned();
-        loc_out.spc_oid = rd(layout.relation_spc);
-        loc_out.db_oid = rd(layout.relation_db);
-        loc_out.rel_number = rd(layout.relation_number);
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_rel_locator(rel: Option<&HostRel>) -> CRelFileLocator {
-    unsafe {
-        let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &mut loc);
-        loc
-    }
-}
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_index_ready_ok(rel: *mut HostRel) -> bool => reads::sift_f2s_pg_index_ready_index_ready_ok(rel.cast()) != 0;
     pub(crate) sift_pg_bulk_run_eligible(rel: *mut HostRel) -> bool => reads::sift_f2s_pg_bulk_run_eligible(rel.cast()) != 0;
@@ -547,5 +527,4 @@ pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(part: *mut types::CSift
     }
 }
 pub(crate) use crate::scope::store::pg::memory_context::*;
-pub(crate) use crate::scope::store::pg::reference_header::*;
 pub(crate) use crate::scope::store::pg::store_metadata::*;

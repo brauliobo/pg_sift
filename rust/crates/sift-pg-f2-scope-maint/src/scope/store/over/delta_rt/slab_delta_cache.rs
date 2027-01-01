@@ -25,10 +25,8 @@ use crate::scope::store::slot_abi::{
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
-use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::SiftMeasMaskC;
 use core::ptr;
-use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard::opt_slice;
 
 use sift_pg_base::zero::FromZeros;
@@ -149,8 +147,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         ..FromZeros::new_zeroed()
     };
     let excl_key = if p.meta_excl_covered { p.excl_leaf } else { -1 };
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc) };
+    let loc = p.relation().locator();
     let relhash = unsafe { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) };
     let ok = unsafe {
         crate::pg_result_val(p.base_relation(), || -> Result<bool, sift_host::SiftError> {
@@ -381,8 +378,7 @@ pub(crate) unsafe fn live_key(
 ) -> CSiftLiveCubeKey {
     let p = p_ptr;
     let sc = p.cfg();
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc) };
+    let loc = p.relation().locator();
     CSiftLiveCubeKey {
         locator: loc,
         summary: sc.summary,

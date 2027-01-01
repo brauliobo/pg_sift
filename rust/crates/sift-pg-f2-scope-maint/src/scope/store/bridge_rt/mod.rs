@@ -5,7 +5,7 @@ use crate::scope::store::abi::SIFT_BRIDGE_MAX_HOPS;
 use crate::scope::store::build_cur::sift_rs_f2b_extents_overlap;
 use crate::scope::store::lineage::api::{sift_f2s_foreach_summary, sift_f2s_lineage_prune};
 use crate::scope::store::pg::{
-    sift_pg_horizon_vac_begin, sift_pg_rel_locator, sift_pg_w6a_bridge_cv_broadcast, sift_pg_w6a_bridge_lock,
+    sift_pg_horizon_vac_begin, sift_pg_w6a_bridge_cv_broadcast, sift_pg_w6a_bridge_lock,
     sift_pg_w6a_bridge_part_extents, sift_pg_w6a_bridge_rel_flags, sift_pg_w6a_bridge_shm,
     sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe, sift_pg_w6a_bridge_unlock, sift_pg_w6a_dv_stream_len,
     sift_pg_w6a_proc_alive, sift_pg_w6a_proc_self, sift_pg_w6a_top_fxid,
@@ -266,7 +266,7 @@ pub unsafe fn sift_f2s_bridge_begin(
             return -1;
         };
         let fence = sift_pg_w6a_top_fxid();
-        let loc = sift_pg_rel_locator(rel.cast::<sift_abi::HostRel>().as_ref());
+        let loc = (*rel).locator();
         let (mut pid, mut procno) = (0i32, 0i32);
         sift_pg_w6a_proc_self(&mut pid, &mut procno);
         let (si, st_ptr) = bridge_lock_stripe(s, loc);
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_fence(rel: *mut HostRel, start: u32, nb
         if s.is_null() {
             return false;
         }
-        let loc = sift_pg_rel_locator(rel.cast::<sift_abi::HostRel>().as_ref());
+        let loc = (*rel).locator();
         let si = sift_pg_w6a_bridge_stripe(&loc);
         let mut held = false;
         {
@@ -373,14 +373,14 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
         if !is_col_or_tbl {
             return false;
         }
-        if is_scoped || has_deps || { sift_f2s_lineage_has_consumers(rel.cast()) } {
+        if is_scoped || has_deps || sift_f2s_lineage_has_consumers(&*rel) {
             return true;
         }
         let s = bridge_get(false);
         if s.is_null() {
             return false;
         }
-        let loc = sift_pg_rel_locator(rel.cast::<sift_abi::HostRel>().as_ref());
+        let loc = (*rel).locator();
         let si = sift_pg_w6a_bridge_stripe(&loc);
         {
             sift_pg_w6a_bridge_lock(si, false, false);
@@ -395,7 +395,8 @@ pub(crate) unsafe fn sift_f2s_lineage_consumer_begin(base: Option<&sift_abi::Hos
     if s.is_null() {
         return -1;
     }
-    let loc = unsafe { sift_pg_rel_locator(base) };
+    let Some(base) = base else { return -1 };
+    let loc = base.locator();
     let (mut pid, mut procno) = (0i32, 0i32);
     sift_pg_w6a_proc_self(&mut pid, &mut procno);
     let (si, st_ptr) = unsafe { bridge_lock_stripe(s, loc) };
@@ -424,13 +425,13 @@ pub(crate) fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64
 pub(crate) fn sift_f2s_lineage_consumer_end(slot: i32) {
     consumer_slot_update(slot, false, 0);
 }
-pub unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bool {
+pub unsafe fn sift_f2s_lineage_has_consumers(base: &HostRel) -> bool {
     unsafe {
         let s = bridge_get(false);
         if s.is_null() {
             return false;
         }
-        let loc = sift_pg_rel_locator(base.cast::<sift_abi::HostRel>().as_ref());
+        let loc = base.locator();
         let si = sift_pg_w6a_bridge_stripe(&loc);
         let mut any = false;
         sift_pg_w6a_bridge_lock(si, false, false);
@@ -489,7 +490,7 @@ pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
         }
         return;
     }
-    if unsafe { sift_f2s_lineage_has_consumers(rel.cast()) } {
+    if unsafe { sift_f2s_lineage_has_consumers(host) } {
         return;
     }
     let (cx, old) = unsafe {

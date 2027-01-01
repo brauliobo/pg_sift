@@ -1,9 +1,9 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
     SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2KeySet, SiftF2Rel, SiftF2Store, SiftParLeader,
-    SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPlanSnapshot, SiftPreaggCubeDesc,
-    SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap, SiftScopeReconcileCost, SiftScopeSpec,
-    SiftScopeSpecs, SiftScopeStorage,
+    SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPreaggCubeDesc, SiftPreaggPart,
+    SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap, SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs,
+    SiftScopeStorage,
 };
 use sift_pg_sys::pg::{Integer, ResourceOwnerData, String};
 unsafe extern "C" {
@@ -62,7 +62,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_part_set_read_page_part_swap_read_page(p0: *mut sift_pg_col::host::types::CSiftPart, p1: *mut SiftPartReadPage, u1: u64, out_p2: *mut *mut SiftPartReadPage, out_u2: *mut u64) -> u64;
     pub(super) fn sift_f2s_pg_part_granule_hdrlen(p0: *const sift_pg_col::host::types::CSiftPart) -> u64;
     pub(super) fn sift_f2s_pg_preagg_ngranules(p0: *const SiftPreaggPart) -> u64;
-    pub(super) fn sift_f2s_pg_plan_scopes(plan: *const SiftPlanSnapshot, scopes: *mut *const sift_abi::ffi::CSiftManifestScopeRef, count: *mut i32);
     pub(super) fn sift_f2s_pg_partentry_has_l1_count(p0: *const SiftPartitionEntry) -> u64;
     pub(super) fn sift_f2s_pg_scope_list_meas_slots(p0: *const SiftScopeListMeasures) -> u64;
     pub(super) fn sift_f2s_pg_f2_delta_attnum(i0: i64, p0: *const sift_pg_table::types::CSiftF2Store) -> u64;

@@ -8,6 +8,7 @@ use core::ffi::{CStr, c_char};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::cfg_plan::{parse_measure_token, select_auto_cfg_cols};
+use sift_pg_base::pg::RelFields as _;
 
 use sift_abi::HostRel;
 use sift_abi::col::{
@@ -31,7 +32,6 @@ use crate::scope::store::list::meas_rt::{sift_f2s_list_reads, sift_f2s_list_valu
 use crate::scope::store::mm_rt::{sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_reads};
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 use crate::scope::store::pg_leaf::sift_pg_bms_add_member;
-use crate::scope::store::types::sift_pg_rel_locator_copy;
 
 use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
 
@@ -224,7 +224,7 @@ fn cfg_init(
     }
     *sc = sift_pg_base::zero::FromZeros::new_zeroed();
     sc.ord = ord;
-    unsafe { sift_pg_rel_locator_copy(rel.map_or(ptr::null_mut(), |r| r.as_ptr()), &mut sc.summary) };
+    sc.summary = rel.ok_or_else(|| sift_host::SiftError::invariant("scope configuration has no relation"))?.locator();
     sc.spec = sp.map_or(ptr::null(), ptr::from_ref);
     sc.member_leaf = i32::from(m.id);
     sc.time_leaf = tl;

@@ -21,7 +21,6 @@ use crate::scope::store::pg::{
     pair_snapshot, sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed,
 };
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
-use crate::scope::store::types::sift_pg_rel_locator_copy;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -100,14 +99,14 @@ impl PairDelta {
 impl PairJournal<'_> {
     fn delta(&self) -> *mut PairDelta {
         unsafe {
-            let (rel, ord, m) = (self.rel.as_ptr(), self.ord, self.meta);
+            let (ord, m) = (self.ord, self.meta);
             let d_ptr = PARKED.with(|p| p.get());
             let mg = meta_part_gen(m);
             if d_ptr.is_null() || mg == 0 {
                 return ptr::null_mut();
             }
-            let (d, mut loc) = (&*d_ptr, CRelFileLocator::default());
-            sift_pg_rel_locator_copy(rel, &mut loc);
+            let d = &*d_ptr;
+            let loc = self.rel.locator();
             if d.gen_id != mg || d.ord != ord || d.locator != loc {
                 return ptr::null_mut();
             }
@@ -167,7 +166,7 @@ impl PairJournal<'_> {
                 };
                 let d = &mut *d_ptr;
                 d.cx = cx;
-                sift_pg_rel_locator_copy(rel, &mut d.locator);
+                d.locator = self.rel.locator();
                 d.ord = self.ord;
                 d.gen_id = mg;
                 d.xmin = view.xmin;
@@ -217,8 +216,7 @@ impl PairJournal<'_> {
                     )
                 });
                 if tw == SIFT_CONN_OK {
-                    let mut loc = CRelFileLocator::default();
-                    sift_pg_rel_locator_copy(rel, &mut loc);
+                    let loc = self.rel.locator();
                     WATERMARK.with(|w| w.borrow_mut().update(loc, mg, st));
                 }
             }
@@ -341,22 +339,19 @@ pub(crate) fn record_range_resume(owner: &HostRel, ord: i32, part_gen: u64, afte
             });
             why == SIFT_CONN_OK
         };
-        let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(owner.as_ptr(), &mut loc);
+        let loc = owner.locator();
         RANGE_RESUME.with(|r| r.borrow_mut().record(loc, ord, part_gen, after_member, ok.then_some(st)));
     }
 }
 pub(crate) fn clear_range_resume(owner: &HostRel, ord: i32) {
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(owner.as_ptr(), &mut loc) };
+    let loc = owner.locator();
     RANGE_RESUME.with(|r| r.borrow_mut().clear(loc, ord));
 }
 impl PairJournal<'_> {
     pub(crate) fn resume_start(&self) -> Result<Option<i64>, sift_host::SiftError> {
         unsafe {
             let (owner, ord, snap) = (self.rel.as_ptr(), self.ord, self.snap.as_ptr());
-            let mut loc = CRelFileLocator::default();
-            sift_pg_rel_locator_copy(owner, &mut loc);
+            let loc = self.rel.locator();
             let generation = meta_part_gen(self.meta);
             let Some((start, st)) = RANGE_RESUME.with(|r| r.borrow().match_start(loc, ord, generation)) else {
                 return Ok(None);
@@ -404,21 +399,21 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
         crate::pg_try_fn(rel, || {
             sift_pg_w4_horizon_begin(rel)?;
             if sift_f2s_supported(&*store_raw.cast(), ord) {
-                let mut plan_raw = ptr::null();
+                let mut plan_raw = ptr::null::<CPlanSnapshot>();
                 let s2 = sift_pg_w4_plan_cache_get(rel.cast::<sift_abi::HostRel>().as_ref(), &mut plan_raw);
                 if s2.is_err() {
                     sift_pg_w4_horizon_end(rel);
                     return s2;
                 }
-                let sref = sift_pg_w4_scope_ref(plan_raw, ord);
-                if !sref.is_null() {
+                let plan = plan_raw.as_ref();
+                if let (Some(plan), Some(sref)) = (plan, sift_pg_w4_scope_ref(plan, ord)) {
                     let mut cfg = CScopeCfgFull::default();
                     let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
                     sift_f2s_cfg(&*rel, &*store_raw.cast(), ord, &mut cfg);
-                    sift_f2_scope_open_ref(&*rel, &*sref, &mut m, SIFT_SMETA_OPEN_LAZY_TOPK);
+                    sift_f2_scope_open_ref(&*rel, &sref, &mut m, SIFT_SMETA_OPEN_LAZY_TOPK);
                     ok = sift_f2s_schema_matches(&*store, &m)
                         && cuts_as_declared(&cfg, &*store, &m)
-                        && parts_match(&*rel, &*plan_raw.cast::<CPlanSnapshot>(), &m, &*snap, false)
+                        && parts_match(&*rel, plan, &m, &*snap, false)
                         && sift_f2s_pairs_unchanged(rel, ord, &m, snap);
                     sift_scope_meta_close(&mut m);
                 }
@@ -441,14 +436,12 @@ pub unsafe extern "C" fn sift_f2_scope_current_nowait(rel: *mut HostRel, ord: i3
     }
 }
 pub unsafe extern "C" fn sift_f2s_readiness(rel: *mut HostRel, snap: *mut sift_abi::HostSnap) -> i32 {
-    unsafe { crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || base_readiness(rel, snap)) }
+    unsafe { crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || base_readiness(&*rel, snap.as_ref())) }
 }
 impl PairJournal<'_> {
     fn watermark_ahead(&self) -> bool {
         unsafe {
-            let rel = self.rel.as_ptr();
-            let mut loc = CRelFileLocator::default();
-            sift_pg_rel_locator_copy(rel, &mut loc);
+            let loc = self.rel.locator();
             let mg = meta_part_gen(self.meta);
             if mg == 0 {
                 return false;

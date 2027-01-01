@@ -2,7 +2,6 @@ use super::pack_open::CSiftManifestScopeRef;
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SNAPSHOT};
 
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostRel;
 pub use sift_pg_f2_storage::host::CSiftScopeStorage;
 use std::cell::RefCell;
@@ -31,10 +30,10 @@ sift_pg_base::pg_backend_local! {
         map: HashMap::new(),
     });
 }
-use super::storage_rt::{
-    release_made_quiet, sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
-    sift_f2b_hook_readiness_eval_uncached, storage_ref,
-};
+use super::pg::{ReadinessContext, readiness_context};
+use super::storage_rt::{release_made_quiet, sift_f2b_hook_read_manifest_scopes, storage_ref, summary_readiness};
+use sift_abi::HostSnap;
+use sift_host::SiftError;
 /* ---- 1. build_scan.c ---- */
 pub(crate) use super::storage_rt::sift_f2b_hook_snapshot_run as sift_rs_f2b_snapshot;
 /* ---- 2. storage.c ---- */
@@ -45,13 +44,14 @@ pub(crate) unsafe fn storage_open(
     flags: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let sref = storage_ref(storage, ptr::null(), ord)?;
-        if sref.is_null() {
-            return Ok(false);
-        }
+        let Some(sref) = storage_ref(storage, None, ord)? else { return Ok(false) };
         super::ctree_open_rt::open_summary_ref(
-            storage.summaries.cast::<sift_abi::HostRel>().as_ref(),
-            &*sref,
+            storage
+                .summaries
+                .cast::<sift_abi::HostRel>()
+                .as_ref()
+                .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?,
+            &sref,
             meta,
             flags,
         )?;
@@ -80,159 +80,58 @@ pub unsafe fn sift_f2s_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftMan
     }
     unsafe { release_made_quiet(&*rel, sift_pg_base::guard::opt_slice_mut(refs, nrefs as usize)) };
 }
-fn readiness_memo_eval_with_env(
-    base: &sift_abi::HostRel,
-    summary: Option<&sift_abi::HostRel>,
-    snap: Option<&sift_abi::HostSnap>,
-    is_ser: bool,
-    is_mvcc: bool,
-    has_memo: bool,
-    epoch: u64,
-    base_oid: u32,
-    sum_oid: u32,
-    inval: u64,
-    cid: u32,
-    snap_cid: u32,
-) -> Result<i32, sift_host::SiftError> {
-    let key = ReadinessKey {
-        base_oid,
-        summary_oid: sum_oid,
-        snap_flags: u8::from(!snap.is_none()) | (u8::from(is_ser) << 1) | (u8::from(is_mvcc) << 2),
-    };
-    if has_memo {
-        let hit = READINESS_MEMO.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if st.epoch != epoch {
-                st.map.clear();
-                st.epoch = epoch;
-            }
-            st.map.get(&key).and_then(|e| {
-                if e.inval == inval && e.cid == cid && e.snap_cid == snap_cid { Some(e.status) } else { None }
-            })
-        });
-        if let Some(status) = hit {
-            return Ok(status);
+impl ReadinessMemoState {
+    fn entries(&mut self, epoch: u64) -> &mut HashMap<ReadinessKey, ReadinessVal> {
+        if self.epoch != epoch {
+            self.map.clear();
+            self.epoch = epoch;
         }
+        &mut self.map
     }
-    let status = {
-        let mut __ho_val = SIFT_SCOPE_READY;
-        let output = &mut __ho_val;
-        (unsafe {
-            sift_f2b_hook_readiness_eval_uncached(
-                base.as_ptr(),
-                summary.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                output,
-            )
-        })
-        .map(|()| __ho_val)
-    }?;
-    if has_memo {
+}
+
+impl ReadinessContext {
+    fn evaluate(&self, read: impl FnOnce() -> Result<i32, SiftError>) -> Result<i32, SiftError> {
+        if !self.cacheable {
+            return read();
+        }
+        let key = ReadinessKey {
+            base_oid: self.base_oid,
+            summary_oid: self.summary_oid,
+            snap_flags: 1 | (u8::from(self.serializable) << 1) | (u8::from(self.mvcc) << 2),
+        };
+        let (inval, cid, snap_cid) = (self.invalidation, self.command, self.snapshot_command);
+        let hit = READINESS_MEMO.with(|cell| cell.borrow_mut().entries(self.epoch).get(&key).copied());
+        if let Some(e) = hit
+            && (e.inval, e.cid, e.snap_cid) == (inval, cid, snap_cid)
+        {
+            return Ok(e.status);
+        }
+        let status = read()?;
         READINESS_MEMO.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if st.epoch != epoch {
-                st.map.clear();
-                st.epoch = epoch;
-            }
-            st.map.insert(key, ReadinessVal { inval, cid, snap_cid, status });
+            cell.borrow_mut().entries(self.epoch).insert(key, ReadinessVal { inval, cid, snap_cid, status });
         });
+        Ok(status)
     }
-    Ok(status)
 }
-fn readiness_memo_eval(
-    base: &sift_abi::HostRel,
-    summary: &sift_abi::HostRel,
-    snap: Option<&sift_abi::HostSnap>,
-) -> Result<i32, sift_host::SiftError> {
-    let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
-    let (mut epoch, mut inval) = (0u64, 0u64);
-    let (mut base_oid, mut sum_oid, mut cid, mut snap_cid) = (0u32, 0u32, 0u32, 0u32);
-    unsafe {
-        sift_f2b_hook_readiness_env(
-            base,
-            summary.as_ptr().cast(),
-            snap,
-            &mut is_ser,
-            &mut is_mvcc,
-            &mut has_memo,
-            &mut epoch,
-            &mut base_oid,
-            &mut sum_oid,
-            &mut inval,
-            &mut cid,
-            &mut snap_cid,
-        );
+
+pub(crate) fn base_readiness(base: &HostRel, snap: Option<&HostSnap>) -> Result<i32, SiftError> {
+    let context = readiness_context(base, None, snap);
+    if context.serializable {
+        return Ok(SIFT_SCOPE_SERIALIZABLE);
     }
-    readiness_memo_eval_with_env(
-        base,
-        Some(summary),
-        snap,
-        is_ser,
-        is_mvcc,
-        has_memo,
-        epoch,
-        base_oid,
-        sum_oid,
-        inval,
-        cid,
-        snap_cid,
-    )
-}
-pub(crate) unsafe fn base_readiness(
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<i32, sift_host::SiftError> {
-    let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
-    let (mut epoch, mut inval) = (0u64, 0u64);
-    let (mut bo, mut so, mut cid, mut scid) = (0u32, 0u32, 0u32, 0u32);
-    unsafe {
-        sift_f2b_hook_readiness_env(
-            &*rel,
-            ptr::null_mut(),
-            snap.cast::<sift_abi::HostSnap>().as_ref(),
-            &mut is_ser,
-            &mut is_mvcc,
-            &mut has_memo,
-            &mut epoch,
-            &mut bo,
-            &mut so,
-            &mut inval,
-            &mut cid,
-            &mut scid,
-        );
-    }
-    let status = if is_ser {
-        SIFT_SCOPE_SERIALIZABLE
-    } else if snap.is_null() || !is_mvcc {
-        SIFT_SCOPE_SNAPSHOT
-    } else {
-        readiness_memo_eval_with_env(
-            unsafe { &*rel },
-            None,
-            unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
-            is_ser,
-            is_mvcc,
-            has_memo,
-            epoch,
-            bo,
-            so,
-            inval,
-            cid,
-            scid,
-        )?
+    let Some(snap) = snap.filter(|_| context.mvcc) else {
+        return Ok(SIFT_SCOPE_SNAPSHOT);
     };
-    Ok(status)
+    context.evaluate(|| super::pg::derived_relations::base_readiness(base, snap))
 }
-pub(crate) unsafe fn derived_readiness(
-    base: &sift_abi::HostRel,
-    summary: &sift_abi::HostRel,
-    snap: Option<&sift_abi::HostSnap>,
-) -> Result<i32, sift_host::SiftError> {
-    let status = unsafe { base_readiness(base.as_ptr(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }?;
+
+pub(crate) fn derived_readiness(base: &HostRel, summary: &HostRel, snap: Option<&HostSnap>) -> Result<i32, SiftError> {
+    let status = base_readiness(base, snap)?;
     if status != SIFT_SCOPE_READY {
         return Ok(status);
     }
-    readiness_memo_eval(base, summary, snap)
+    readiness_context(base, Some(summary), snap).evaluate(|| summary_readiness(base, summary))
 }
 /* ---- 3. am_tail.c ---- */
 pub(crate) use super::tail_rt::sift_f2b_hook_relocate_tail_run as sift_rs_f2b_relocate_tail;

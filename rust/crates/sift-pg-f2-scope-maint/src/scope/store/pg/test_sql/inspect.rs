@@ -92,15 +92,15 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         crate::pg_result(ptr::null_mut(), || {
             crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(oid, &mut index)
         });
-        let mut plan = ptr::null();
+        let mut plan = ptr::null::<crate::shared::CPlanSnapshot>();
         crate::pg_result(index, || {
             crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(
                 index.cast::<sift_abi::HostRel>().as_ref(),
                 &mut plan,
             )
         });
-        let sref = crate::scope::store::pack_open::sift_f2_scope_ref(plan, 0);
-        if sref.is_null() {
+        let sref = crate::scope::store::pack_open::sift_f2_scope_ref(plan.as_ref(), 0);
+        if sref.is_none() {
             {
                 crate::pg_result(index, || {
                     crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(

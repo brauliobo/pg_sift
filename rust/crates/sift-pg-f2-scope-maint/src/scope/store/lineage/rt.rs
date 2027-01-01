@@ -29,7 +29,7 @@ use crate::scope::store::types::{
     CSecInput, CSiftExtent, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_manifest_commit_scopes,
     sift_pg_manifest_read_scopes, sift_pg_part_blocks,
 };
-use crate::scope::store::unnamed::sift_f2s_unnamed_named;
+use crate::scope::store::unnamed::mark_published;
 use crate::scope::store::{INVALID_BLOCK_NUMBER, Phase};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_read_run(
         if rs.is_err() || !found {
             return rs;
         }
-        let pt = sift_pg_part_open(Some(rel), sref.header_blk, sref.meta_gen)?.as_ptr();
+        let pt = sift_pg_part_open(rel, sref.header_blk, sref.meta_gen)?.as_ptr();
         let (mut len, mut raw) = (0u64, ptr::null_mut());
         let rs = sift_pg_part_read_sec(Some(rel), pt, SEC_SCOPE_LINEAGE, &mut len, &mut raw);
         if rs.is_err() || raw.is_null() {
@@ -302,7 +302,7 @@ pub(crate) unsafe fn lineage_retired_lossless(
             }
             let mut pt = sl.part.get();
             if pt.is_null() && sl.d.header_blk != INVALID_BLOCK_NUMBER {
-                pt = sift_pg_part_open(Some(rel), sl.d.header_blk, sl.d.part_gen)?.as_ptr();
+                pt = sift_pg_part_open(rel, sl.d.header_blk, sl.d.part_gen)?.as_ptr();
             }
             if pt.is_null() {
                 continue;
@@ -357,7 +357,7 @@ pub(crate) fn sift_f2b_hook_foreach_summary_run(
                 continue;
             }
             let mut sm: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::scope::store::ctree_open_rt::open_summary_ref(Some(rel), &r, &mut sm, SIFT_SMETA_OPEN_LAZY_TOPK)?;
+            crate::scope::store::ctree_open_rt::open_summary_ref(rel, &r, &mut sm, SIFT_SMETA_OPEN_LAZY_TOPK)?;
             visit(&sm);
             sift_rs_f2a_scope_meta_close(&mut sm)?;
         }
@@ -401,13 +401,13 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
         if !app && ((*nr).flags & SIFT_SCOPEREF_LINEAGE) != 0 {
             release_made_quiet(rel, core::slice::from_mut(nr));
         }
-        sift_f2s_unnamed_named(rel.as_ptr());
+        mark_published(rel);
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if sift_f2s_lineage_has_consumers(rel.as_ptr().cast()) {
+        if sift_f2s_lineage_has_consumers(rel) {
             return Ok(());
         }
         let (mut oref, mut found) = (CSiftManifestScopeRef::default(), false);
@@ -496,7 +496,7 @@ unsafe fn lineage_prune_in_cx(
             return Ok(());
         }
         *locked = true;
-        if sift_f2s_lineage_has_consumers(rel.as_ptr().cast()) {
+        if sift_f2s_lineage_has_consumers(rel) {
             return Ok(());
         }
         let root_now = sift_pg_transform_root_exists(rel)?;
@@ -511,7 +511,7 @@ unsafe fn lineage_prune_in_cx(
         }
         let (bytes, kept) = sift_rs_f2b_lineage_prune_encode(&narr, log);
         if kept < log.events().len() {
-            let opt = sift_pg_part_open(Some(rel), oref.header_blk, oref.meta_gen)?.as_ptr();
+            let opt = sift_pg_part_open(rel, oref.header_blk, oref.meta_gen)?.as_ptr();
             let release = sift_pg_part_blocks(&*opt)?;
             let mut nref = CSiftManifestScopeRef {
                 scope_ord: SIFT_SCOPE_LINEAGE_ORD,

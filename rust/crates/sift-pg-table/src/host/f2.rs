@@ -36,7 +36,7 @@ rs_unsafe fn sift_f2_undecided(
     p: *const SiftColPred,
 ) -> bool;
 rs_unsafe fn sift_f2s_kept(store: *const crate::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool;
-rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bool;
+rs_unsafe fn sift_f2s_lineage_has_consumers(base: &sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
 c_unsafe fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool;
 c_unsafe fn sift_preagg_decl_parse(

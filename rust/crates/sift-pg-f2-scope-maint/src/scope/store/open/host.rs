@@ -68,8 +68,10 @@ impl ScopeOpenHost for Opener<'_, '_> {
         self.sref.is_some()
     }
     fn open_summary(&mut self) -> Result<bool, SiftError> {
-        let (owner, sref) =
-            (self.read.summaries(), self.sref.ok_or_else(|| SiftError::invariant("summary without a reference"))?);
+        let (owner, sref) = (
+            self.read.summaries(),
+            self.sref.as_ref().ok_or_else(|| SiftError::invariant("summary without a reference"))?,
+        );
         let meta = &mut self.sc.meta;
         // SAFETY: the reference is of the plan and the storage relation is open.
         unsafe {

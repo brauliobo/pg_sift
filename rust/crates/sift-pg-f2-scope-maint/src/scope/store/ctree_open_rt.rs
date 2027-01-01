@@ -2,8 +2,8 @@ use super::SEC_SCOPE_HDR;
 use super::ctree_flip::populate_reader;
 
 use super::pg_leaf::{
-    ctree_packed_read, sift_host_current_mcxt, sift_pg_corrupt, sift_pg_part_open, sift_pg_part_section,
-    sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
+    ctree_packed_read, relation_identity, sift_host_current_mcxt, sift_pg_corrupt, sift_pg_part_open,
+    sift_pg_part_section, sift_pg_part_set_read_page_if_unset,
 };
 use crate::c::sift_host_free;
 use crate::cube::abi::Section;
@@ -57,8 +57,8 @@ unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut HostRel) {
         if !arg.is_null() {
             let r = &mut *arg.cast::<CScopeChunkReader>();
             r.rel = rel;
-            if !rel.is_null() {
-                sift_pg_rel_locator_hash(rel.cast::<sift_abi::HostRel>().as_ref(), &mut r.locator, &mut r.relhash);
+            if let Some(rel) = rel.as_ref() {
+                (r.locator, r.relhash) = relation_identity(rel);
             }
         }
     }
@@ -78,7 +78,7 @@ impl core::ops::Deref for SummaryPart<'_> {
     }
 }
 pub(crate) unsafe fn open_summary_part(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: SummaryPart<'_>,
     m: &mut SiftScopeMetaC,
     flags: u32,
@@ -102,7 +102,7 @@ pub(crate) unsafe fn open_summary_part(
     }
 }
 pub(crate) unsafe fn open_part_then<T>(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     blk: u32,
     gen_id: u64,
     opener: impl FnOnce(SummaryPart<'_>) -> Result<T, sift_host::SiftError>,
@@ -111,7 +111,7 @@ pub(crate) unsafe fn open_part_then<T>(
     opener(SummaryPart::Opened(unsafe { part.as_mut() }))
 }
 pub(crate) unsafe fn open_summary_ref(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     sref: &CSiftManifestScopeRef,
     m: &mut SiftScopeMetaC,
     flags: u32,
@@ -121,23 +121,23 @@ pub(crate) unsafe fn open_summary_ref(
         if !ok {
             let msg = format!("The summary of scope {} is damaged.", sref.scope_ord);
             let cmsg = CString::new(msg).unwrap_or_default();
-            return sift_pg_corrupt(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), cmsg.as_ptr());
+            return sift_pg_corrupt(rel.as_ptr(), cmsg.as_ptr());
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn open_tree(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: SummaryPart<'_>,
     m_ptr: &mut SiftScopeMetaC,
     flags: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut sec = sift_pg_part_section(&part, SEC_SCOPE_HDR);
-        let cow = open_directory(rel, &part)?.map_or(ptr::null(), |d| d.raw);
+        let cow = open_directory(Some(rel), &part)?.map_or(ptr::null(), |d| d.raw);
         let directory = if let Some(root) = sift_pg_part_section(&part, SEC_SCOPE_ROOT).as_ref() {
             sec = root;
-            Some(read_root_hdr(rel, &part, root)?)
+            Some(read_root_hdr(Some(rel), &part, root)?)
         } else {
             None
         };
@@ -162,7 +162,7 @@ pub(crate) unsafe fn open_tree(
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         let r = &mut *r_raw.cast::<CScopeChunkReader>();
-        r.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
+        r.rel = rel.as_ptr();
 
         r.sec = sec.cast();
         r.cow = cow;
@@ -215,7 +215,7 @@ pub(crate) unsafe fn open_tree(
         } else {
             &first[..hdr.hot_hdr_off as usize]
         };
-        sift_pg_rel_locator_hash(rel, &mut r.locator, &mut r.relhash);
+        (r.locator, r.relhash) = relation_identity(rel);
         r.hdr = hdr;
         if !populate_reader(r, hbuf, nspans, packed_len, !cow.is_null())? {
             return Ok(false);
@@ -243,21 +243,18 @@ pub(crate) unsafe fn open_tree(
                 m.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
                 if flags & OPEN_CHECK_EM != 0 {
                     return sift_pg_corrupt(
-                        rel.map_or(ptr::null_mut(), |r| r.as_ptr()),
+                        rel.as_ptr(),
                         c"Entity-month section damaged by an older version. REINDEX the index.".as_ptr(),
                     )
                     .map(|()| false);
                 }
                 if !sift_host_preagg_is_parallel_worker()
-                    && super::open::first_em_warning(sift_host_derived_rel_oid(rel))
+                    && super::open::first_em_warning(sift_host_derived_rel_oid(Some(rel)))
                 {
                     ereport_pg(
                         PDL_ELEVEL_WARNING,
                         PDL_ERR_OBJ_NOT_IN_STATE,
-                        &format!(
-                            "ignoring damaged entity-month summary in sift index \"{}\"",
-                            rel_name(rel.map_or(ptr::null_mut(), |r| r.as_ptr()))
-                        ),
+                        &format!("ignoring damaged entity-month summary in sift index \"{}\"", rel_name(rel.as_ptr())),
                         None,
                         Some("Run REINDEX INDEX on the sift_scope index to rebuild the summary."),
                     )?;

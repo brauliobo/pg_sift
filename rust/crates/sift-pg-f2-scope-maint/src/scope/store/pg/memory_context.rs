@@ -1,11 +1,10 @@
 use super::{access, call_host_out};
-use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::types::{CManifestRead, CSecInput};
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
 use core::ptr::{self, NonNull};
-use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -350,17 +349,4 @@ pub(crate) unsafe fn sift_pg_w4_scope_am_options<O>(rel: &HostRel, out: *mut O) 
     sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_scope_am_options(rel.as_ptr().cast(), out.cast(), err)
     })
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_scope_am_ref(
-    st: *const CSiftScopeStorage,
-    out: *mut CSiftManifestScopeRef,
-    found_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *found_out = false;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *found_out = crate::scope::store::am_rt::sift_scope_am_ref(st.cast(), out)
-        })
-    }
 }

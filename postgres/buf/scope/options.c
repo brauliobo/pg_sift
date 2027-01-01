@@ -474,9 +474,6 @@ PG_READ(uint64 sift_f2s_pg_part_set_read_page_part_swap_read_page(void *p0, void
 		return 0;)
 PG_READ(uint64 sift_f2s_pg_part_granule_hdrlen(void *p0), return (uint64) sift_part_granule_hdrlen((const SiftPart *) p0);)
 PG_READ(uint64 sift_f2s_pg_preagg_ngranules(void *p0), return (uint64) ((const SiftPreaggPart *) p0)->hdr.ngranules;)
-PG_READ(void sift_f2s_pg_plan_scopes(const SiftPlanSnapshot *plan, const void **scopes, int32 *count),
-	*scopes=plan->scopes;
-	*count=plan->nscopes;)
 PG_READ(uint64 sift_f2s_pg_partentry_has_l1_count(void *p0),
 		return (uint64) (((const SiftPartitionEntry *) p0)->l0_count == 0 &&
 						 sift_partentry_has_l1_count((const SiftPartitionEntry *) p0) &&

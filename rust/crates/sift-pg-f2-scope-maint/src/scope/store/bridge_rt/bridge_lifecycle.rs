@@ -8,10 +8,10 @@ use crate::scope::store::build_cur::{
 };
 use crate::scope::store::lineage::rt::lineage_has_folded;
 use crate::scope::store::pg::{
-    sift_pg_rel_locator, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_bridge_cv_prepare, sift_pg_w6a_bridge_cv_sleep,
-    sift_pg_w6a_bridge_lock, sift_pg_w6a_bridge_register_exit, sift_pg_w6a_bridge_register_xact,
-    sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe, sift_pg_w6a_bridge_unlock, sift_pg_w6a_cur_subxid,
-    sift_pg_w6a_dv_stream_len, sift_pg_w6a_part_read_tids, sift_pg_w6a_proc_self,
+    sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_bridge_cv_prepare, sift_pg_w6a_bridge_cv_sleep, sift_pg_w6a_bridge_lock,
+    sift_pg_w6a_bridge_register_exit, sift_pg_w6a_bridge_register_xact, sift_pg_w6a_bridge_shm_cached,
+    sift_pg_w6a_bridge_stripe, sift_pg_w6a_bridge_unlock, sift_pg_w6a_cur_subxid, sift_pg_w6a_dv_stream_len,
+    sift_pg_w6a_part_read_tids, sift_pg_w6a_proc_self,
 };
 
 use crate::shared::SiftPartDesc;
@@ -66,17 +66,14 @@ pub(crate) struct BridgeDeletes {
     pub cap: u32,
 }
 /// The replacements of retired part `old_gen`, waiting for a compaction that is being published.
-pub(crate) unsafe fn sift_f2s_bridge_lookup(
-    rel: Option<&HostRel>,
-    old_gen: u64,
-) -> Result<Option<BridgedPart>, SiftError> {
+pub(crate) unsafe fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Option<BridgedPart>, SiftError> {
     unsafe {
         let s = crate::scope::store::pg::pg_try_copy(|| bridge_get(false))?;
-        if s.is_null() || lineage_has_folded(rel, &[old_gen], true, None)? {
+        if s.is_null() || lineage_has_folded(Some(rel), &[old_gen], true, None)? {
             return Ok(None);
         }
         crate::scope::store::pg::pg_try_copy(|| {
-            let loc = sift_pg_rel_locator(rel);
+            let loc = rel.locator();
             let si = sift_pg_w6a_bridge_stripe(&loc);
             sift_pg_w6a_bridge_cv_prepare(si);
             let mut found = None;
@@ -106,7 +103,7 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
         })
     }
 }
-unsafe fn bridge_coverage_record(rel: Option<&HostRel>, generation: u64) -> Result<Option<BridgeLookupRec>, SiftError> {
+unsafe fn bridge_coverage_record(rel: &HostRel, generation: u64) -> Result<Option<BridgeLookupRec>, SiftError> {
     // SAFETY: the relation is open; the record found is a copy.
     let found = unsafe { sift_f2s_bridge_lookup(rel, generation)? };
     if found.is_some() {
@@ -122,7 +119,7 @@ unsafe fn bridge_coverage_record(rel: Option<&HostRel>, generation: u64) -> Resu
 }
 
 pub(crate) fn bridge_coverage(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     retired: &[u64],
     live: &std::collections::HashSet<u64>,
     named: impl Iterator<Item = u64>,
@@ -262,7 +259,7 @@ pub(crate) unsafe fn sift_f2s_bridge_build_begin(rel: &HostRel) -> i32 {
             return -1;
         }
         sift_pg_w6a_bridge_register_exit();
-        let loc = sift_pg_rel_locator(Some(rel));
+        let loc = rel.locator();
         let (mut pid, mut procno) = (0i32, 0i32);
         sift_pg_w6a_proc_self(&mut pid, &mut procno);
         let si = sift_pg_w6a_bridge_stripe(&loc);
@@ -319,7 +316,7 @@ pub(crate) unsafe fn sift_f2s_bridge_drop_part(rel: &HostRel, part_id: u64) -> i
         if s.is_null() {
             return 0;
         }
-        let loc = sift_pg_rel_locator(Some(rel));
+        let loc = rel.locator();
         let si = sift_pg_w6a_bridge_stripe(&loc);
         let mut dropped = 0i32;
         sift_pg_w6a_bridge_lock(si, true, false);

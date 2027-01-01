@@ -11,13 +11,13 @@ pub(super) use super::build_par_rt::{
 pub(super) use super::cur_rt::{sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_table_deltas_clear};
 pub(super) use super::ent_cb_rt::sift_f2s_source;
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
-pub(super) use super::io_api::sift_f2s_unnamed_written;
 pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::sift_f2s_mem_open;
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{
     sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
 };
+pub(super) use super::unnamed::mark_unpublished;
 
 pub(super) use super::slot_abi::{sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
@@ -53,7 +53,7 @@ pub(super) use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 pub(super) use crate::scope::store::list::meas_rt::sift_f2s_lists_infer;
 pub(super) use crate::scope::store::rt::*;
 pub(super) use crate::scope::store::types::{CManifestRead, CScopeCursor};
-pub(super) use crate::scope::store::unnamed::sift_f2s_unnamed_named;
+pub(super) use crate::scope::store::unnamed::mark_published;
 pub(super) use crate::shared::SiftPartDesc;
 pub(super) use core::ffi::{c_char, c_void};
 pub(super) use core::mem::size_of;

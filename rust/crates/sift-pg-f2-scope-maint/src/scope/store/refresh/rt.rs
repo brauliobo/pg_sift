@@ -298,7 +298,7 @@ pub(crate) unsafe fn diff_parts(
         d.nabsorbing = sort_dedup(sift_pg_base::guard::opt_slice_mut(d.absorbing, d.nabsorbing as usize)) as u32;
         if d.nretired > 0 {
             if let Some((covered, bu_rows)) = crate::scope::store::bridge_rt::bridge_coverage(
-                rel.cast::<sift_abi::HostRel>().as_ref(),
+                &*rel,
                 sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize),
                 &live,
                 named.generations(),

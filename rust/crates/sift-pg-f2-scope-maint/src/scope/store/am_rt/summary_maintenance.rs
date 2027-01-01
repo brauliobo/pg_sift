@@ -27,7 +27,7 @@ pub(super) unsafe fn track_scope_record(
         rec.link.derived_gen = rec.part.part_gen;
         unsafe {
             crate::pg_result(index.as_ptr(), || build.guard.track_part(&rec.part, 0));
-            sift_f2s_unnamed_named(index.as_ptr());
+            mark_published(index);
         }
     }
 }
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         *superseded = before;
         root.link.derived_gen = root.part.part_gen;
         crate::pg_result(index.as_ptr(), || build.guard.track_part(&root.part, 0));
-        sift_f2s_unnamed_named(index.as_ptr());
+        mark_published(index);
         build.ledger.reset_scope_records();
         append_and_link_record(index, &*base.rel, build, &root);
         true
@@ -363,11 +363,11 @@ unsafe fn superseded_blocks(
 ) -> Result<Vec<sift_abi::ffi::CSiftExtent>, sift_host::SiftError> {
     use crate::scope::store::{pg_leaf::sift_pg_part_open, types::sift_pg_part_blocks};
     unsafe {
-        let open = |blk, g| sift_pg_part_open(Some(index), blk, g);
+        let open = |blk, g| sift_pg_part_open(index, blk, g);
         let mut old = open(old_root.header_blk, old_root.part_gen)?;
         let mut new = open(new_root.header_blk, new_root.part_gen)?;
-        let old_dj = journal_header(Some(index), old.as_ref())?;
-        let new_dj = journal_header(Some(index), new.as_ref())?;
+        let old_dj = journal_header(index, old.as_ref())?;
+        let new_dj = journal_header(index, new.as_ref())?;
         if old_dj.is_none() && new_dj.is_some_and(|dj| dj.base_header_blk == old_root.header_blk) {
             return Ok(Vec::new());
         }

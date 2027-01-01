@@ -11,13 +11,13 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_fsm_alloc_below, sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans, sift_pg_hold_interrupts,
     sift_pg_horizon_vac_begin, sift_pg_index_ready_ok, sift_pg_limit_exceeded_err, sift_pg_manifest_commit_scopes,
     sift_pg_manifest_read_scopes, sift_pg_mcxt_create_exact, sift_pg_part_blocks, sift_pg_part_write_scope,
-    sift_pg_plan_cache_get, sift_pg_read_next_fxid, sift_pg_readiness_env, sift_pg_rel_locator_copy,
-    sift_pg_rel_nblocks, sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
+    sift_pg_plan_cache_get, sift_pg_read_next_fxid, sift_pg_rel_nblocks, sift_pg_scan_build_on_granule,
+    sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
 };
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_scan_sibling_preagg_open, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next,
-    sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut,
-    sift_pg_tail_write_preferred, sift_pg_transform_part_blocks, sift_pg_uncommitted_track_extents,
+    sift_pg_scan_sibling_preagg_open, sift_pg_source_next, sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from,
+    sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
+    sift_pg_uncommitted_track_extents,
 };
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::shared::CSiftPartitionEntry;

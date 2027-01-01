@@ -190,7 +190,7 @@ impl F2VacStageHost for Stage<'_, '_> {
         }
         // SAFETY: the table is open.
         if has_column_updates(&entry)
-            || guard(|| unsafe { sift_f2s_lineage_has_consumers(table.rel.as_raw()) })?
+            || guard(|| unsafe { sift_f2s_lineage_has_consumers(table.rel.handle()) })?
             || (entry.total_dead > 0 && table.needs_bridge()?)
         {
             return Ok(StageStart::NotPossible);

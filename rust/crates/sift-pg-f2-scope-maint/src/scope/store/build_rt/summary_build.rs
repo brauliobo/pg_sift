@@ -496,7 +496,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
         crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
         if load_live_ref(&*rel, ord, &mut expect) {
             let part = crate::pg_result_val(rel.as_ref(), || {
-                crate::scope::store::pg_leaf::sift_pg_part_open(rel.as_ref(), expect.header_blk, expect.meta_gen)
+                crate::scope::store::pg_leaf::sift_pg_part_open(&*rel, expect.header_blk, expect.meta_gen)
             })
             .as_ptr();
             let mut sec = sift_pg_w5a_part_section(&*part, SEC_SCOPE_HDR);
@@ -563,11 +563,11 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
         if load_live_ref(&*rel, ord, &mut cur) && cur.meta_gen == gen_val && cur.header_blk == header {
             let part = crate::pg_result_val(rel.as_ref(), || {
-                crate::scope::store::pg_leaf::sift_pg_part_open(rel.as_ref(), cur.header_blk, cur.meta_gen)
+                crate::scope::store::pg_leaf::sift_pg_part_open(&*rel, cur.header_blk, cur.meta_gen)
             })
             .as_ptr();
             if !(*part).is_packed && (*part).remote.is_null() {
-                sift_f2s_unnamed_written(&*rel);
+                crate::pg_result(rel, || mark_unpublished(&*rel));
                 moved = Some(crate::pg_result_val(rel.as_ref(), || {
                     crate::scope::store::types::move_part_tail(&*rel, &*part, cut, targets, None)
                 }));
@@ -604,7 +604,7 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         } else if (cur.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
             crate::pg_result(rel, || sift_pg_w6b_transform_repoint(&*rel, &cur, &upd));
         }
-        sift_f2s_unnamed_named(rel);
+        mark_published(&*rel);
         applied
     }
 }

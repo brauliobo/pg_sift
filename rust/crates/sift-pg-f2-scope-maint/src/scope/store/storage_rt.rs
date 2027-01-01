@@ -1,8 +1,8 @@
-use super::io_api::sift_f2s_unnamed_written;
 use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref};
 use super::pg_leaf::{sift_pg_maint_objects, sift_pg_part_open};
 pub(crate) use super::scan_rt::sift_f2b_hook_snapshot_run;
 use super::scan_storage::CSiftScopeStorage;
+use super::unnamed::mark_unpublished;
 
 use crate::cube::object::part_at;
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_READY, SIFT_SCOPE_STALE, SIFT_SCOPEREF_HELD};
@@ -11,46 +11,35 @@ use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::scope::common::{SEC_SCOPE_CHUNK, SIFT_DERIVED_STALE, SIFT_SCOPEREF_ACTIVE, SIFT_SMETA_OPEN_LAZY_TOPK};
 use crate::scope::store::cfg::hooks::{F2bScopeRefIdC, sift_rs_f2b_scope_refs_cas_match, superseded_pairs};
 use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
-use crate::scope::store::pg::derived_relations::base_readiness;
 use crate::scope::store::types::{
     CSecInput, CSiftExtent, gate_scope, sift_pg_bulk_run_eligible, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
     sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_index_ready_ok,
     sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_part_write_scope, sift_pg_plan_cache_get,
-    sift_pg_readiness_env, sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
+    sift_pg_scope_am_owner,
 };
-use crate::scope::store::unnamed::sift_f2s_unnamed_named;
-use core::ffi::c_void;
-use core::mem::size_of;
+use crate::scope::store::unnamed::mark_published;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap};
+use sift_abi::HostRel;
 use sift_f2_scope_store::hooks_exec2::classify_readiness_retired;
-use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use sift_pg_base::pg::guard;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
 pub(crate) unsafe fn storage_ref(
     st: &CSiftScopeStorage,
-    base: *const u8,
+    base: Option<&crate::shared::CPlanSnapshot>,
     ord: i32,
-) -> Result<*const CSiftManifestScopeRef, sift_host::SiftError> {
+) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
     if unsafe { sift_pg_scope_am_owner(st) } != st.base.cast() {
-        let r = crate::f2::scope::store::common::host_palloc(size_of::<CSiftManifestScopeRef>(), true)?
-            .cast::<CSiftManifestScopeRef>();
-        let mut found = false;
-        unsafe { sift_pg_scope_am_ref(st, r, &mut found) }?;
-        unsafe {
-            return Ok(if found && (st.summary_gen == 0 || (*r).meta_gen == st.summary_gen) { r } else { ptr::null() });
-        }
+        let reference = unsafe { super::am_rt::summary_reference(&*st.base, &*st.summaries)? };
+        return Ok(reference.filter(|r| st.summary_gen == 0 || r.meta_gen == st.summary_gen));
     }
-    let pl = if st.base == st.summaries.cast() && !base.is_null() {
-        base
-    } else {
-        let mut p = ptr::null();
-        unsafe { sift_pg_plan_cache_get(st.summaries.cast::<sift_abi::HostRel>().as_ref(), &mut p) }?;
-        p
-    };
-    unsafe { Ok(sift_f2_scope_ref(pl.cast(), ord)) }
+    if let Some(plan) = base.filter(|_| st.base == st.summaries.cast()) {
+        return Ok(unsafe { sift_f2_scope_ref(Some(plan), ord) });
+    }
+    let mut p = ptr::null::<crate::shared::CPlanSnapshot>();
+    unsafe { sift_pg_plan_cache_get(st.summaries.cast::<sift_abi::HostRel>().as_ref(), &mut p) }?;
+    unsafe { Ok(sift_f2_scope_ref(p.as_ref(), ord)) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
@@ -67,7 +56,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
         let sec0 = &*sec;
         let bulk_tail =
             sift_pg_bulk_run_eligible(rel.as_ptr()) || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
-        sift_f2s_unnamed_written(rel);
+        mark_unpublished(rel)?;
         let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_part_write_scope(rel, gen_id, sec, nsec, nkeys, bulk_tail, &mut d)?;
         if !part.is_null() {
@@ -96,8 +85,8 @@ unsafe fn refs_extents(
             if (r.flags & SIFT_SCOPEREF_HELD) == 0 {
                 continue;
             }
-            let rp = sift_pg_part_open(Some(rel), r.header_blk, r.meta_gen)?;
-            let kp = keep.map(|ks| sift_pg_part_open(Some(rel), ks[i].header_blk, ks[i].meta_gen)).transpose()?;
+            let rp = sift_pg_part_open(rel, r.header_blk, r.meta_gen)?;
+            let kp = keep.map(|ks| sift_pg_part_open(rel, ks[i].header_blk, ks[i].meta_gen)).transpose()?;
             out.extend(sift_rs_f2b_scope_part_blocks(rel, rp.as_ref(), kp.map(|p| p.as_ref()), keep.is_none())?);
         }
         Ok(out)
@@ -151,14 +140,14 @@ pub(crate) unsafe fn commit_scopes(
                 let o = old[oi];
                 let n = refs[ni];
 
-                let op = sift_pg_part_open(Some(rel), o.header_blk, o.meta_gen)?;
-                let np = sift_pg_part_open(Some(rel), n.header_blk, n.meta_gen)?;
+                let op = sift_pg_part_open(rel, o.header_blk, o.meta_gen)?;
+                let np = sift_pg_part_open(rel, n.header_blk, n.meta_gen)?;
                 release.extend(sift_rs_f2b_scope_part_blocks(rel, op.as_ref(), Some(np.as_ref()), false)?);
             }
         }
         gate_scope()?;
         sift_pg_manifest_commit_scopes(rel, refs, None, &release, None, committed)?;
-        sift_f2s_unnamed_named(rel.as_ptr());
+        mark_published(rel);
         Ok(!release.is_empty())
     }
 }
@@ -182,7 +171,7 @@ pub(crate) unsafe fn commit_scopes_cas(
             sift_pg_hold_interrupts(false);
             return Err(error);
         }
-        sift_f2s_unnamed_named(rel.as_ptr());
+        mark_published(rel);
         Ok(applied)
     }
 }
@@ -221,100 +210,57 @@ unsafe fn commit_scopes_cas_inner(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_readiness_env(
-    base: &sift_abi::HostRel,
-    sum: *mut c_void,
-    snap: Option<&HostSnap>,
-    ser: &mut bool,
-    mvcc: &mut bool,
-    hm: &mut bool,
-    ep: &mut u64,
-    bo: &mut u32,
-    so: &mut u32,
-    inv: &mut u64,
-    cid: &mut u32,
-    scid: &mut u32,
-) {
-    unsafe { sift_pg_readiness_env(base, sum, snap, ser, mvcc, hm, ep, bo, so, inv, cid, scid) };
-}
 use super::slot_abi::CPlanSnapshot;
-pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
-    base: *mut sift_abi::HostRel,
-    sum: *mut HostRel,
-    snap: *mut HostSnap,
-    st_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn summary_readiness(base: &HostRel, sum: &HostRel) -> Result<i32, sift_host::SiftError> {
     unsafe {
-        if sum.is_null() {
-            *st_out = base_readiness(&*base, &*snap)?;
-            return Ok(());
+        if !sift_pg_index_ready_ok(sum.as_ptr()) {
+            return Ok(SIFT_SCOPE_STALE);
         }
-        if !sift_pg_index_ready_ok(sum.cast()) {
-            *st_out = SIFT_SCOPE_STALE;
-            return Ok(());
-        }
-        let storage = CSiftScopeStorage::new(sift_pg_base::pg::held(base.cast()), sift_pg_base::pg::held(sum.cast()));
-        let mut sref = CSiftManifestScopeRef::default();
-        let mut hdr = SiftDerivedLinkHeader::default();
-        let mut found = false;
-        let has_ref = sift_pg_scope_am_ref_header(&storage, &mut sref, &mut hdr, &mut found)?;
-        if !has_ref {
-            *st_out =
-                if found && hdr.derived_state == SIFT_DERIVED_STALE { SIFT_SCOPE_STALE } else { SIFT_SCOPE_READY };
-            return Ok(());
-        }
-        let pl_ptr = guard(|| crate::host::sift_plan_cache_get_plan(&*base))?;
+        let entry = super::am_rt::summary_header(base, sum)?;
+        let hdr = entry.header;
+        let Some(sref) = entry.reference else {
+            return Ok(if entry.found && hdr.derived_state == SIFT_DERIVED_STALE {
+                SIFT_SCOPE_STALE
+            } else {
+                SIFT_SCOPE_READY
+            });
+        };
+        let pl_ptr = guard(|| crate::host::sift_plan_cache_get_plan(base))?;
         let pl = pl_ptr.map(|p| &*core::ptr::from_ref(p).cast::<CPlanSnapshot>());
         let Some(pl) = pl.filter(|pl| hdr.synced_base_manifest_version != pl.manifest_version) else {
-            *st_out = SIFT_SCOPE_READY;
-            return Ok(());
+            return Ok(SIFT_SCOPE_READY);
         };
-        let (sc, old) =
-            match crate::scope::store::types::enter_temp_mcxt_vac(&*sum.cast(), c"sift scope bridge check".as_ptr()) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+        let (sc, old) = crate::scope::store::types::enter_temp_mcxt_vac(sum, c"sift scope bridge check".as_ptr())?;
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let status = super::ctree_open_rt::open_summary_ref(
-            sum.cast::<sift_abi::HostRel>().as_ref(),
-            &sref,
-            &mut m,
-            SIFT_SMETA_OPEN_LAZY_TOPK,
-        )
-        .and_then(|()| {
-            let ready = (|| {
-                if m.hdr.nparts == 0 {
-                    return Ok(true);
-                }
-                let mut live = Vec::new();
-                for i in 0..pl.npartitions() {
-                    let _ = pl.visit_parts(&*base, i, |d| {
-                        live.push(d.part_gen);
-                        core::ops::ControlFlow::Continue::<()>(())
-                    })?;
-                }
-                let named =
-                    (0..m.hdr.nparts).map(|i| part_at(&m, i).map(|p| p.part_gen)).collect::<Result<Vec<_>, _>>()?;
-                let (retired, has_retired) = classify_readiness_retired(&live, &named, pl.npartitions() as i32);
-                if !has_retired {
-                    return Ok(true);
-                }
-                let live = live.into_iter().filter(|&g| g != 0).collect();
-                Ok(super::bridge_rt::bridge_coverage(
-                    Some(&*base),
-                    &retired,
-                    &live,
-                    named.into_iter().filter(|&g| g != 0),
-                )?
-                .is_some())
-            })();
-            let _ = sift_rs_f2a_scope_meta_close(&mut m);
-            ready
-        });
-        sift_pg_horizon_vac_end(sum.cast());
+        let status =
+            super::ctree_open_rt::open_summary_ref(sum, &sref, &mut m, SIFT_SMETA_OPEN_LAZY_TOPK).and_then(|()| {
+                let ready = (|| {
+                    if m.hdr.nparts == 0 {
+                        return Ok(true);
+                    }
+                    let mut live = Vec::new();
+                    for i in 0..pl.npartitions() {
+                        let _ = pl.visit_parts(base, i, |d| {
+                            live.push(d.part_gen);
+                            core::ops::ControlFlow::Continue::<()>(())
+                        })?;
+                    }
+                    let named =
+                        (0..m.hdr.nparts).map(|i| part_at(&m, i).map(|p| p.part_gen)).collect::<Result<Vec<_>, _>>()?;
+                    let (retired, has_retired) = classify_readiness_retired(&live, &named, pl.npartitions() as i32);
+                    if !has_retired {
+                        return Ok(true);
+                    }
+                    let live = live.into_iter().filter(|&g| g != 0).collect();
+                    Ok(super::bridge_rt::bridge_coverage(base, &retired, &live, named.into_iter().filter(|&g| g != 0))?
+                        .is_some())
+                })();
+                let _ = sift_rs_f2a_scope_meta_close(&mut m);
+                ready
+            });
+        sift_pg_horizon_vac_end(sum.as_ptr());
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete((sc).cast());
-        *st_out = if status? { SIFT_SCOPE_READY } else { SIFT_SCOPE_STALE };
-        Ok(())
+        Ok(if status? { SIFT_SCOPE_READY } else { SIFT_SCOPE_STALE })
     }
 }

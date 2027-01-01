@@ -16,7 +16,6 @@ pub mod memory_context;
 pub mod page_patch;
 pub mod part_manifest;
 pub mod phase_stats;
-pub mod reference_header;
 pub mod store_metadata;
 #[cfg(feature = "testing")]
 pub mod test_sql;

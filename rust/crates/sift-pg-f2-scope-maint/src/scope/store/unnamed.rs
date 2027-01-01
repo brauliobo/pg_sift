@@ -1,121 +1,65 @@
-use crate::scope::store::CRelFileLocator;
+use super::dj_rt::sift_f2b_hook_unnamed_invariant;
+use super::pg::{sift_pg_unnamed_register, sift_pg_unnamed_xact_touch};
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
-use std::cell::RefCell;
-/* ---- unnamed.c ---- */
-const UNNAMED_MAX: usize = 8;
-#[derive(Copy, Clone, Debug)]
-struct UnnamedEntry {
-    loc: CRelFileLocator,
-    subid: u32,
-}
+use sift_abi::HostRel;
+use sift_f2_scope_store::delta_plan::UnnamedSummaries;
+use sift_pg_base::pg::{RelFields, xact::current_subxact};
+use std::cell::{Cell, RefCell};
+
 sift_pg_base::pg_backend_local! {
-    static UNNAMED: RefCell<Vec<UnnamedEntry>> = const { RefCell::new(Vec::new()) };
-    static UNNAMED_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
+    static UNNAMED: RefCell<UnnamedSummaries> = const { RefCell::new(UnnamedSummaries::EMPTY) };
+    static UNNAMED_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
-use crate::scope::store::dj_rt::{
-    sift_f2b_hook_unnamed_invariant, sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans,
-    sift_pg_unnamed_register as sift_f2b_hook_unnamed_register,
-    sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info,
-    sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch,
-};
+
+fn abort_summaries(subid: Option<u32>) {
+    let orphans = UNNAMED.with(|state| state.borrow_mut().abort(subid));
+    for loc in orphans {
+        crate::host::sift_fsm_note_orphans(&loc);
+    }
+}
+
 pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
     crate::ffi_catch_or!((), {
-        let old = UNNAMED.with(|cell| {
-            let Ok(mut list) = cell.try_borrow_mut() else {
-                return Vec::new();
-            };
-            core::mem::take(&mut *list)
-        });
         if is_abort {
-            for e in old {
-                unsafe { sift_f2b_hook_unnamed_note_orphans(&*&raw const e.loc) };
-            }
+            abort_summaries(None);
+        } else {
+            UNNAMED.with(|state| *state.borrow_mut() = UnnamedSummaries::EMPTY);
         }
     });
 }
+
 pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
     is_abort_sub: bool,
     is_commit_sub: bool,
     my_subid: u32,
     parent_subid: u32,
 ) {
-    if !is_abort_sub && !is_commit_sub {
-        return;
-    }
     crate::ffi_catch_or!((), {
-        let orphans = UNNAMED.with(|cell| {
-            let Ok(mut list) = cell.try_borrow_mut() else {
-                return Vec::new();
-            };
-            let mut kept: Vec<UnnamedEntry> = Vec::with_capacity(list.len());
-            let mut orphans: Vec<CRelFileLocator> = Vec::new();
-            let old = core::mem::take(&mut *list);
-            for mut u in old {
-                if u.subid == my_subid && is_abort_sub {
-                    orphans.push(u.loc);
-                    continue;
-                }
-                if u.subid == my_subid {
-                    u.subid = parent_subid;
-                    if kept.iter().any(|k| k.loc == u.loc && k.subid == parent_subid) {
-                        continue;
-                    }
-                }
-                kept.push(u);
-            }
-            *list = kept;
-            orphans
-        });
-        for loc in orphans {
-            unsafe { sift_f2b_hook_unnamed_note_orphans(&*&raw const loc) };
+        if is_abort_sub {
+            abort_summaries(Some(my_subid));
+        } else if is_commit_sub {
+            UNNAMED.with(|state| state.borrow_mut().release(my_subid, parent_subid));
         }
     });
 }
-pub(crate) unsafe fn sift_rs_f2b_unnamed_written(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let need_reg = UNNAMED_REGISTERED.with(|reg| {
-            let mut r = reg.borrow_mut();
-            if !*r {
-                *r = true;
-                true
-            } else {
-                false
-            }
-        });
-        if need_reg {
-            sift_f2b_hook_unnamed_register();
-        }
-        sift_f2b_hook_unnamed_xact_touch();
-        let (mut loc, mut subid) = (CRelFileLocator::default(), 0u32);
-        sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid);
-        let overflow = UNNAMED.with(|cell| {
-            let mut list = cell.borrow_mut();
-            if list.iter().any(|e| e.loc == loc && e.subid == subid) {
-                return None;
-            }
-            if list.len() >= UNNAMED_MAX {
-                return Some((list.len() + 1) as i32);
-            }
-            list.push(UnnamedEntry { loc, subid });
-            None
-        });
-        if let Some(count) = overflow {
-            return sift_f2b_hook_unnamed_invariant(count);
-        }
-        Ok(())
+
+pub(crate) fn mark_unpublished(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    if !UNNAMED_REGISTERED.with(|reg| reg.replace(true)) {
+        sift_pg_unnamed_register();
     }
+    sift_pg_unnamed_xact_touch();
+    let (loc, subid) = (rel.locator(), current_subxact());
+    if let Err(count) = UNNAMED.with(|state| state.borrow_mut().written(loc, subid)) {
+        return unsafe { sift_f2b_hook_unnamed_invariant(count as i32) };
+    }
+    Ok(())
 }
-pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
-    let (mut loc, mut subid) = (CRelFileLocator::default(), 0u32);
-    unsafe { sift_f2b_hook_unnamed_rel_info(&*rel, &mut loc, &mut subid) };
-    UNNAMED.with(|cell| {
-        let mut list = cell.borrow_mut();
-        if let Some(pos) = list.iter().position(|e| e.loc == loc && e.subid == subid) {
-            list.swap_remove(pos);
-        }
-    });
+
+pub fn mark_published(rel: &HostRel) {
+    let (loc, subid) = (rel.locator(), current_subxact());
+    UNNAMED.with(|state| state.borrow_mut().published(loc, subid));
 }
 /* ---- xstats.c ---- */
 pub use sift_f2_scope_store::store_unnamed_wire_types::{CParBgPolicyEnv, CSiftXsCache};

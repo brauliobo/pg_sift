@@ -13,7 +13,6 @@ use crate::scope::store::cow::root::{
     CScopeChunkExtent, root_crc, sift_rs_f2b_scope_extent_open, sift_rs_f2b_write_root_header,
 };
 use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
-use crate::scope::store::io_api::sift_f2s_unnamed_written;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::pg_leaf::{
     ctree_packed_read, sift_host_current_mcxt, sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_part_open,
@@ -26,7 +25,8 @@ use crate::scope::store::types::{
     sift_pg_maint_step_lock_waiter, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes,
     sift_pg_mem_budget_maint, sift_pg_part_blocks, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
 };
-use crate::scope::store::unnamed::sift_f2s_unnamed_named;
+use crate::scope::store::unnamed::mark_published;
+use crate::scope::store::unnamed::mark_unpublished;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
     ex: &CScopeChunkExtent,
 ) -> Result<ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
     unsafe {
-        let part = sift_pg_part_open(Some(rel), ex.header_blk, ex.chunk_gen)?;
+        let part = sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen)?;
         let p = part.as_ref();
         let sec = sift_pg_part_section(p, SEC_SCOPE_CHUNK).as_ref();
         if sec.is_none_or(|s| s.len != ex.len) || p.hdr().total_extents != ex.extent_count {
@@ -264,10 +264,10 @@ pub(crate) unsafe fn move_chunk(
                 if i32::from(cur.scope_ord) != ord || (cur.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
                     continue;
                 }
-                let pt = sift_pg_part_open(Some(rel), cur.header_blk, cur.meta_gen)?;
+                let pt = sift_pg_part_open(rel, cur.header_blk, cur.meta_gen)?;
                 let pt = pt.as_ref();
                 op = super::super::ctree_open_rt::open_summary_part(
-                    Some(rel),
+                    rel,
                     crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(pt),
                     &mut m,
                     SIFT_SMETA_OPEN_LAZY_TOPK,
@@ -286,11 +286,11 @@ pub(crate) unsafe fn move_chunk(
                 if ex.chunk_gen != gen_id || ex.header_blk != hdr || rb != rv {
                     break;
                 }
-                sift_f2s_unnamed_written(rel);
+                mark_unpublished(rel)?;
                 let ep = sift_rs_f2b_scope_extent_open(rel, ex)?;
                 let mv = move_part_tail(rel, ep.as_ref(), cut, to, None)?;
                 ex.header_blk = mv.header_blk;
-                ex.extent_count = sift_pg_part_open(Some(rel), mv.header_blk, gen_id)?.as_ref().hdr().total_extents;
+                ex.extent_count = sift_pg_part_open(rel, mv.header_blk, gen_id)?.as_ref().hdr().total_extents;
                 let mut hot = vec![0u8; r.hdr.hot_hdr_len as usize];
                 ctree_packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut hot)?;
                 let mut new_gen = 0u64;
@@ -324,14 +324,14 @@ pub(crate) unsafe fn move_chunk(
                     None,
                 )?;
                 if !app {
-                    if let Ok(up_ptr) = sift_pg_part_open(Some(rel), w.upd.header_blk, w.upd.meta_gen) {
+                    if let Ok(up_ptr) = sift_pg_part_open(rel, w.upd.header_blk, w.upd.meta_gen) {
                         if let Ok(blocks) = sift_pg_part_blocks(up_ptr.as_ref()) {
                             let _ = sift_pg_fsm_release(rel, &blocks, 0);
                         }
                     }
                     let _ = sift_pg_fsm_release(rel, opt_slice(mv.made, mv.nmade as usize), 0);
                 }
-                sift_f2s_unnamed_named(rel.as_ptr());
+                mark_published(rel);
                 break;
             }
             Ok(())

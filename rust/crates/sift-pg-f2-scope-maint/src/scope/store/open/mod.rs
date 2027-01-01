@@ -119,11 +119,10 @@ impl<'a> ScopeRead<'a, '_> {
         }
     }
     fn unready(&self) -> Result<Option<&'static CStr>, SiftError> {
-        let base = self.base.as_ptr();
         // SAFETY: the relation is open and the snapshot live.
         unsafe {
             let store = self.store()?;
-            let readiness = pg_try_copy(|| base_readiness(base, self.snap.as_ptr()))??;
+            let readiness = pg_try_copy(|| base_readiness(self.base, Some(self.snap)))??;
             Ok(match readiness {
                 0 if self.summary.is_some() => None,
                 0 => {
@@ -186,7 +185,7 @@ struct Opener<'r, 'cx> {
     store: &'cx mut CF2Store,
     cx: &'cx HostMemCtx,
     plan: &'cx CPlanSnapshot,
-    sref: Option<&'cx CSiftManifestScopeRef>,
+    sref: Option<CSiftManifestScopeRef>,
     sc: &'cx mut ScopeHandle,
     cfg: &'cx mut CScopeCfgFull,
     p: Option<&'cx mut CScopeParts>,
@@ -208,13 +207,13 @@ impl<'r, 'cx> Opener<'r, 'cx> {
             let _cx = PgMcxtGuard::switch(cx.as_ptr());
             let sc = &mut *host_palloc(size_of::<ScopeHandle>(), true)?.cast::<ScopeHandle>();
             let cfg = &mut *host_palloc(size_of::<CScopeCfgFull>(), false)?.cast::<CScopeCfgFull>();
-            let sref = pg_try_copy(|| storage_ref(&read.storage(), plan.cast(), read.ord))??.as_ref();
+            let plan = &*plan.cast::<CPlanSnapshot>();
+            let sref = pg_try_copy(|| storage_ref(&read.storage(), Some(plan), read.ord))??;
             let heap = if sift_pg_store_is_table(ptr::from_ref(store).cast()) {
                 FactTable::Itself(read.base)
             } else {
                 FactTable::of(read.base)?
             };
-            let plan = &*plan.cast::<CPlanSnapshot>();
             Ok(Self { read, heap, store, cx, plan, sref, sc, cfg, p: None, edits: &[] })
         }
     }

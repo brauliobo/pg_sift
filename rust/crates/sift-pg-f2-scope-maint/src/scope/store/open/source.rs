@@ -93,7 +93,7 @@ impl<'r> ScopeSource<'r> {
         let base = self.storage.base;
         // SAFETY: the relation is open and the snapshot live.
         unsafe {
-            let readiness = pg_try_copy(|| base_readiness(base, snap.as_ptr()))??;
+            let readiness = pg_try_copy(|| base_readiness(&*base, Some(snap)))??;
             Ok(readiness == SIFT_SCOPE_READY
                 && (self.storage.summaries != base || pg_try_copy(|| sift_f2s_supported(self.store, self.ord))?))
         }

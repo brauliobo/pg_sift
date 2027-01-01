@@ -40,8 +40,7 @@ use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::dims::rt::sift_f2s_dims_of;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
 use crate::scope::store::pg::{
-    sift_pg_manifest_read_range, sift_pg_plan_cache_get, sift_pg_rel_locator, sift_pg_w6a_md5_hex,
-    sift_pg_w6a_plan_ensure_hydrated,
+    sift_pg_manifest_read_range, sift_pg_plan_cache_get, sift_pg_w6a_md5_hex, sift_pg_w6a_plan_ensure_hydrated,
 };
 use crate::scope::store::rt::scope_bytes_read as sift_scope_bytes_read;
 use crate::scope::store::rt::scope_root_at;
@@ -51,6 +50,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::USECS_PER_DAY;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use std::fmt::Write as _;
@@ -290,9 +290,9 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         let storage = storage_ptr;
         if do_build {
             let existing = crate::pg_result_val(storage.summaries.cast::<sift_abi::HostRel>().as_ref(), || {
-                super::storage_rt::storage_ref(&*core::ptr::from_ref(storage_ptr).cast(), ptr::null(), 0)
+                super::storage_rt::storage_ref(&*core::ptr::from_ref(storage_ptr).cast(), None, 0)
             });
-            let expected = if !existing.is_null() { *existing } else { sift_pg_base::zero::FromZeros::new_zeroed() };
+            let expected = existing.unwrap_or_default();
             let mut parts: CManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::pg_result(storage.base.cast(), || sift_pg_manifest_read_range(storage.base.cast(), &mut parts));
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
@@ -604,7 +604,7 @@ unsafe fn open_store_and_cfg(
             &mut cfg,
             false,
         );
-        cfg.summary = sift_pg_rel_locator(storage.summaries.cast::<sift_abi::HostRel>().as_ref());
+        cfg.summary = (*storage.summaries.cast::<sift_abi::HostRel>()).locator();
     }
     (store, cfg)
 }

@@ -16,7 +16,7 @@ pub struct ScopeHost {
     pub sift_f2s_bridge_finish: sift_pg_base::host_type!(c_unsafe, (i32, bool), ()),
     pub sift_f2s_bridge_needed: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), bool),
     pub sift_f2s_bridge_prune: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), ()),
-    pub sift_f2s_lineage_has_consumers: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), bool),
+    pub sift_f2s_lineage_has_consumers: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel), bool),
     pub sift_f2_scope_fuse_size: sift_pg_base::host_type!(rs_unsafe, (*const CF2ScopeFuse), usize),
     pub sift_f2_scope_pending: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u32), bool),
     pub sift_f2_scope_build:
@@ -163,7 +163,7 @@ pub struct ScopeHost {
     pub sift_f2s_lineage_fold_add:
         sift_pg_base::host_type!(rs_unsafe, (*mut CSiftLineageFoldBuf, u64, u64, u32, u16, u16), ()),
     pub sift_f2s_scope_dependents: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), *mut sift_abi::PgList),
-    pub sift_f2s_unnamed_named: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), ()),
+    pub sift_f2s_unnamed_named: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel), ()),
     pub sift_f2_scope_request_refresh: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), bool),
     pub sift_scope_plan_synopsis_find_key: sift_pg_base::host_type!(
         rs_unsafe,

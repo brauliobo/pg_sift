@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use sift_pg_base::colz;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 pub(crate) fn journal_header(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<Option<ScopeDeltaJournalHeader>, SiftError> {
     unsafe {
@@ -29,7 +29,7 @@ pub(crate) fn journal_header(
 }
 unsafe fn journal_payload<'a>(
     cx: McxtRef<'a>,
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     hdr: &ScopeDeltaJournalHeader,
 ) -> Result<Option<PgSlice<'a, u8>>, SiftError> {
@@ -60,7 +60,7 @@ unsafe fn journal_payload<'a>(
     }
 }
 pub(crate) unsafe fn open_journal(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     meta: &mut SiftScopeMetaC,
     flags: u32,
@@ -76,14 +76,14 @@ pub(crate) unsafe fn verify_journal(
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(hdr) = journal_header(Some(rel), part)? else {
+        let Some(hdr) = journal_header(rel, part)? else {
             return crate::scope::store::pg_leaf::sift_pg_seg_corrupt(
                 rel.as_ptr(),
                 part.hdr().part_gen,
                 c"Invalid scope delta journal header.".as_ptr(),
             );
         };
-        let Some(raw) = journal_payload(McxtRef::from_raw(ptr::null_mut()), Some(rel), part, &hdr)? else {
+        let Some(raw) = journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? else {
             return crate::scope::store::pg_leaf::sift_pg_seg_corrupt(
                 rel.as_ptr(),
                 part.hdr().part_gen,

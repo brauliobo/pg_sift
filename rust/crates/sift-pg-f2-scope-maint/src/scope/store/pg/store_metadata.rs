@@ -4,7 +4,7 @@ use crate::scope::store::unnamed::CParBgPolicyEnv;
 use crate::shared::CSiftPartTailView;
 use core::ffi::{c_char, c_void};
 use sift_abi::HostRel;
-use sift_abi::ffi::{CRelFileLocator, CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(crate) unsafe fn sift_pg_part_swap_read_page(
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -30,7 +30,6 @@ pub(crate) unsafe fn sift_pg_part_swap_read_page(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_part_granule_hdrlen(part: *const sift_pg_col::host::types::CSiftPart) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_part_granule_hdrlen(part) as u32;
     pub(crate) sift_pg_preagg_ngranules(pp: *const c_void) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_preagg_ngranules(pp.cast()) as u32;
-    pub(crate) sift_pg_plan_scopes(plan: *const sift_pg_sys::pg::Plan, scopes_out: *mut *const CSiftManifestScopeRef, nscopes_out: *mut i32) -> () => crate::scope::store::pg::reads::sift_f2s_pg_plan_scopes(plan.cast(), scopes_out.cast(), nscopes_out,);
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6a_index_info_read(
@@ -150,49 +149,49 @@ pub(crate) unsafe fn sift_pg_par_bg_env(storage: *const c_void, heap: &HostRel, 
         let _ = crate::scope::store::pg::reads::sift_f2s_pg_worker_paced(storage.cast(), heap.as_ptr(), out);
     }
 }
-pub(crate) unsafe fn sift_pg_readiness_env(
-    base: &sift_abi::HostRel,
-    sum: *mut c_void,
+pub(crate) struct ReadinessContext {
+    pub serializable: bool,
+    pub mvcc: bool,
+    pub cacheable: bool,
+    pub epoch: u64,
+    pub base_oid: u32,
+    pub summary_oid: u32,
+    pub invalidation: u64,
+    pub command: u32,
+    pub snapshot_command: u32,
+}
+
+pub(crate) fn readiness_context(
+    base: &HostRel,
+    summary: Option<&HostRel>,
     snap: Option<&sift_abi::HostSnap>,
-    ser: &mut bool,
-    mvcc: &mut bool,
-    hm: &mut bool,
-    ep: &mut u64,
-    bo: &mut u32,
-    so: &mut u32,
-    inv: &mut u64,
-    cid: &mut u32,
-    scid: &mut u32,
-) {
-    let mut a_u1: u64 = 0;
-    let mut a_u2: u64 = 0;
-    let mut a_u3: u64 = 0;
-    let mut a_u4: u64 = 0;
-    let mut a_u5: u64 = 0;
-    let mut a_u6: u64 = 0;
-    let mut a_u7: u64 = 0;
+) -> ReadinessContext {
+    let (mut flags, mut epoch, mut base_oid, mut summary_oid, mut invalidation, mut command, mut snapshot_command) =
+        (0, 0, 0, 0, 0, 0, 0);
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_col_plan_memo_readiness_env(
+        super::reads::sift_f2s_pg_col_plan_memo_readiness_env(
             base.as_ptr(),
-            sum.cast(),
-            snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            &raw mut a_u1,
-            &raw mut a_u2,
-            &raw mut a_u3,
-            &raw mut a_u4,
-            &raw mut a_u5,
-            &raw mut a_u6,
-            &raw mut a_u7,
+            summary.map_or(core::ptr::null_mut(), HostRel::as_ptr),
+            snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            &mut flags,
+            &mut epoch,
+            &mut base_oid,
+            &mut summary_oid,
+            &mut invalidation,
+            &mut command,
+            &mut snapshot_command,
         );
-        *ser = (a_u1 & 1) != 0;
-        *mvcc = (a_u1 & 2) != 0;
-        *hm = (a_u1 & 12) == 12;
-        *ep = a_u2;
-        *bo = a_u3 as u32;
-        *so = a_u4 as u32;
-        *inv = a_u5;
-        *cid = a_u6 as u32;
-        *scid = a_u7 as u32;
+    }
+    ReadinessContext {
+        serializable: flags & 1 != 0,
+        mvcc: flags & 2 != 0,
+        cacheable: flags & 12 == 12,
+        epoch,
+        base_oid: base_oid as u32,
+        summary_oid: summary_oid as u32,
+        invalidation,
+        command: command as u32,
+        snapshot_command: snapshot_command as u32,
     }
 }
 pub(crate) fn sift_pg_w6a_plan_memo_ctx(plan_out: &mut u64, inval_out: &mut u64, cid_out: &mut u32) -> bool {
@@ -222,13 +221,6 @@ pub(crate) fn sift_pg_unnamed_register() {
 }
 pub(crate) fn sift_pg_unnamed_xact_touch() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_xact_touch_unnamed_xact_touch() };
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_unnamed_rel_info(rel: &HostRel, loc_out: *mut CRelFileLocator, subid_out: &mut u32) {
-    unsafe {
-        crate::scope::store::pg::phase_stats::sift_pg_rel_locator_copy(rel.as_ptr(), loc_out);
-        *subid_out = sift_pg_sys::pg::GetCurrentSubTransactionId();
-    }
 }
 pub(crate) fn sift_pg_bridge_register_cbs() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_xact_callback_bridge_register_cbs() };

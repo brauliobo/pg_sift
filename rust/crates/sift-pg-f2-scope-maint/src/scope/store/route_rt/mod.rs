@@ -31,7 +31,6 @@ use crate::scope::store::cow::api::sift_f2_scope_open_part;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
 use crate::scope::store::pg::fact_table::FactTable;
 use crate::scope::store::pg::{sift_pg_w5b_plan_get, sift_pg_w5b_xs_mask};
-use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -39,6 +38,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
@@ -181,11 +181,8 @@ pub(super) unsafe fn route_meta_acquire(
     local: *mut RouteMetaSlot,
     pin_out: &mut *mut SiftCachePin,
 ) -> Result<*mut RouteMetaSlot, sift_host::SiftError> {
-    let mut loc = CRelFileLocator::default();
-    unsafe {
-        sift_pg_rel_locator_copy(rel.as_ptr(), &mut loc);
-        *pin_out = ptr::null_mut();
-    }
+    let loc = rel.locator();
+    *pin_out = ptr::null_mut();
     let cur_cx = sift_host_current_mcxt();
     let cached = with_route_cache(|st| {
         for s in st.slots.iter_mut() {
@@ -214,7 +211,7 @@ pub(super) unsafe fn route_meta_acquire(
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let part = unsafe {
         crate::pg_result_val(Some(rel), || {
-            crate::scope::store::pg_leaf::sift_pg_part_open(Some(rel), sref.header_blk, sref.meta_gen)
+            crate::scope::store::pg_leaf::sift_pg_part_open(rel, sref.header_blk, sref.meta_gen)
         })
     }
     .as_ptr();
@@ -465,11 +462,11 @@ pub(super) unsafe fn with_scope_meta(
             )
         });
         let sref = crate::pg_result_val(storage.summaries.cast::<sift_abi::HostRel>().as_ref(), || {
-            storage_ref(storage, plan_raw.cast(), ord)
+            storage_ref(storage, plan_raw.cast::<crate::shared::CPlanSnapshot>().as_ref(), ord)
         });
-        if !sref.is_null() {
+        if let Some(sref) = sref {
             slot = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-                route_meta_acquire(&*summary.cast::<sift_abi::HostRel>(), &*sref, &mut local_slot, &mut pin)
+                route_meta_acquire(&*summary.cast::<sift_abi::HostRel>(), &sref, &mut local_slot, &mut pin)
             });
         }
         if !slot.is_null() && sift_f2s_schema_matches(&*store, &(*slot).meta) {

@@ -6,6 +6,7 @@ use super::mem_replace::sift_f2s_mem_map;
 use super::mem_replace::{translate, translate_stored};
 use super::open::{CScopeLayoutFull, sift_f2_scope_layout, sift_f2s_reads_leaf, sift_f2s_storage_cfg};
 use super::ops_api::sift_f2s_mem_open;
+use sift_pg_base::pg::RelFields as _;
 
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug1_str;
@@ -35,10 +36,9 @@ use crate::scope::store::pg::{
     sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
 };
 
-use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
+use crate::scope::store::types::CGenMap;
 use crate::shared::SiftConnKeysC;
 use core::ptr;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, HostSnap};
 use sift_f2_scope_store::cur_twohop_exec::{JournalStamps, SCOPE_JOURNALS, filter_unkept_edits};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -222,10 +222,10 @@ pub(crate) unsafe fn sift_f2s_cfg_deltas_clear(
 }
 pub(crate) unsafe fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord: i32, version: u64) -> bool {
     unsafe {
-        let mut plan = ptr::null();
+        let mut plan = ptr::null::<CPlanSnapshot>();
         crate::pg_result(rel.as_ptr(), || sift_pg_w4_plan_cache_get(Some(rel), &mut plan));
         let mut l: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
-        let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null() && sift_f2_scope_layout(rel, ord, &mut l) {
+        let layout = if sift_pg_w4_scope_ref(plan.as_ref(), ord).is_some() && sift_f2_scope_layout(rel, ord, &mut l) {
             Some(&l)
         } else {
             None
@@ -334,9 +334,8 @@ impl<'a> PairJournal<'a> {
         Self { rel, ord, meta, snap }
     }
     fn stamps(&self) -> JournalStamps {
-        let mut loc = CRelFileLocator::default();
+        let loc = self.rel.locator();
         unsafe {
-            sift_pg_rel_locator_copy(self.rel.as_ptr(), &mut loc);
             resolve_stamps(loc, meta_part_gen(self.meta), &self.meta.hdr.stamps[..journal_count(self.rel, self.ord)])
         }
     }
@@ -460,11 +459,10 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
     summary_gen: u64,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    let mut loc = CRelFileLocator::default();
     let mut ch = SiftConnKeysC::default();
     let mut why = 0i32;
     unsafe {
-        sift_pg_rel_locator_copy(rel, &mut loc);
+        let loc = (*rel).locator();
         let meta = opt_slice(stamps.cast::<[u8; 24]>(), journal_count(&*rel, ord));
         let stamp = resolve_stamps(loc, summary_gen, meta);
         crate::pg_result(rel, || {

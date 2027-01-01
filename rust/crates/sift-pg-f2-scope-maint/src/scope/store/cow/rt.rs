@@ -81,8 +81,15 @@ unsafe fn cow_span_part(
         let slot = &mut *r.cow_parts.add(s.part_slot as usize);
         if slot.is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
-            let opened =
-                sift_pg_part_open(r.rel.cast::<sift_abi::HostRel>().as_ref(), s.header_blk, s.part_gen)?.as_ptr();
+            let opened = sift_pg_part_open(
+                r.rel
+                    .cast::<sift_abi::HostRel>()
+                    .as_ref()
+                    .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?,
+                s.header_blk,
+                s.part_gen,
+            )?
+            .as_ptr();
             if !r.verify && !r.cow_read_page.is_null() {
                 sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15);
             }
@@ -240,8 +247,15 @@ unsafe fn read_batch_into(
             } else {
                 let slot = &mut *b.parts.add(s.part_slot as usize);
                 if slot.is_null() {
-                    *slot = sift_pg_part_open(b.rel.cast::<sift_abi::HostRel>().as_ref(), s.header_blk, s.part_gen)?
-                        .as_ptr();
+                    *slot = sift_pg_part_open(
+                        b.rel
+                            .cast::<sift_abi::HostRel>()
+                            .as_ref()
+                            .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?,
+                        s.header_blk,
+                        s.part_gen,
+                    )?
+                    .as_ptr();
                 }
                 let sec = cow_payload_sec(&*b.rel, &**slot, s)?;
                 sift_pg_part_read_sec_bytes(
@@ -447,7 +461,7 @@ pub(crate) unsafe fn link(
 ) -> Result<(), SiftError> {
     let mut p1 = unsafe { open_derived_part(rel, root) }?.as_ptr();
     let frozen = sift_pg_frozen_fxid();
-    if let Some(dj) = journal_header(Some(rel), unsafe { &*p1 })? {
+    if let Some(dj) = journal_header(rel, unsafe { &*p1 })? {
         let mut base_rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
         base_rec.link.src_gen = dj.base_part_gen + 1;
         base_rec.link.derived_gen = dj.base_part_gen;
@@ -460,7 +474,7 @@ pub(crate) unsafe fn link(
         base_rec.part.min_xid = frozen;
         base_rec.part.max_xid = frozen;
         build.append(&base_rec, false)?;
-        p1 = unsafe { sift_pg_part_open(Some(rel), dj.base_header_blk, dj.base_part_gen) }?.as_ptr();
+        p1 = unsafe { sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen) }?.as_ptr();
     }
     let mut all_spans = Vec::new();
     unsafe {

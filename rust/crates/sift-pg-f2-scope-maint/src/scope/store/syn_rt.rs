@@ -80,7 +80,7 @@ pub(crate) unsafe fn ctree_verify_part(
         let part_gen = (*part).hdr().part_gen;
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let opened = super::ctree_open_rt::open_summary_part(
-            Some(rel),
+            rel,
             crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(part),
             &mut m,
             0,
@@ -133,17 +133,9 @@ pub(crate) unsafe fn syn_collect(
         let Some(ledger) = ledger else {
             return Ok(());
         };
-        if index.is_none() {
-            return Ok(());
-        }
+        let Some(index) = index else { return Ok(()) };
         let (mut is_scope_am, mut minor, mut ext_ok, mut _f25) = (false, 0u16, false, false);
-        sift_pg_col_meta_caps(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            &mut is_scope_am,
-            &mut minor,
-            &mut ext_ok,
-            &mut _f25,
-        );
+        sift_pg_col_meta_caps(index.as_ptr(), &mut is_scope_am, &mut minor, &mut ext_ok, &mut _f25);
         if !is_scope_am || !ext_ok || minor < SIFT_F2_FMT_2_4 {
             return Ok(());
         }

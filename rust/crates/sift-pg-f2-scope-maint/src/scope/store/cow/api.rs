@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
     unsafe {
         crate::pg_result_val(Some(&*rel), || {
             super::super::ctree_open_rt::open_summary_part(
-                Some(&*rel),
+                &*rel,
                 crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(&*part),
                 &mut *m.cast(),
                 flags,
@@ -51,9 +51,7 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
     m: &mut crate::cube::abi::SiftScopeMetaC,
     flags: u32,
 ) {
-    unsafe {
-        crate::pg_try_fn(rel.as_ptr(), || super::super::ctree_open_rt::open_summary_ref(Some(rel), sref, m, flags))
-    };
+    unsafe { crate::pg_try_fn(rel.as_ptr(), || super::super::ctree_open_rt::open_summary_ref(rel, sref, m, flags)) };
 }
 impl SectionRead for CScopeChunkReader {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {

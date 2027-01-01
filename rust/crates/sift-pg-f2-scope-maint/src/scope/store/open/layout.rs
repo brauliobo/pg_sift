@@ -23,9 +23,7 @@ use super::super::pg_leaf::sift_pg_bms_add_member;
 use super::super::plan_synopsis::sift_rs_f2b_plan_synopsis_fill_layout;
 use super::super::rt::scope_root_at;
 use super::super::storage_rt::storage_ref;
-use super::super::types::{
-    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_plan_cache_get, sift_pg_rel_locator_copy,
-};
+use super::super::types::{sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_plan_cache_get};
 use super::{CSiftScopeStorage, sift_pg_f2_store_open};
 use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::cube::abi::{
@@ -52,6 +50,7 @@ use sift_f2_scope_store::cur_twohop_exec::apply_layout_base_bins;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_f2_storage::host::CScopeLayoutFull;
 const _: () = {
@@ -142,7 +141,7 @@ pub(crate) fn sift_f2s_reads_leaf(
 pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: i32) -> bool {
     let rel = unsafe { sift_pg_base::pg::held(rel) };
     let store = open_store(rel);
-    let (nscopes, mut plan) = (sift_f2s_nscopes(store), ptr::null());
+    let (nscopes, mut plan) = (sift_f2s_nscopes(store), ptr::null::<crate::shared::CPlanSnapshot>());
     if nscopes > 0 {
         unsafe { crate::pg_result(rel.as_ptr(), || sift_pg_plan_cache_get(Some(rel), &mut plan)) };
     }
@@ -154,7 +153,8 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
         let mut sc = CScopeCfgFull::default();
         sift_f2s_cfg(rel, store, ord, &mut sc);
         let mut layout: CScopeLayoutFull = FromZeros::new_zeroed();
-        let stored = unsafe { !sift_f2_scope_ref(plan, ord).is_null() } && sift_f2_scope_layout(rel, ord, &mut layout);
+        let stored =
+            unsafe { sift_f2_scope_ref(plan.as_ref(), ord).is_some() } && sift_f2_scope_layout(rel, ord, &mut layout);
         let layout = stored.then_some(&layout);
         leaves.iter().any(|&leaf| sift_f2s_reads_leaf(store, &sc, layout, leaf.into()))
     })
@@ -271,7 +271,7 @@ pub(crate) fn sift_f2s_storage_cfg_rs(
         let mut options: CScopeOptions = FromZeros::new_zeroed();
         crate::pg_result(summaries.as_ptr(), || sift_pg_w4_scope_am_options(summaries, &mut options));
         sift_f2s_cfg_options_rs(Some(base), store, ord, &*(&raw const options).cast(), cfg, false);
-        sift_pg_rel_locator_copy(summaries.as_ptr(), &mut cfg.summary);
+        cfg.summary = summaries.locator();
         cfg.owner = summaries.as_ptr().cast();
     }
 }
@@ -338,7 +338,7 @@ impl LayoutReader<'_> {
             return Ok(true);
         }
         let (sref, owner_plan) = self.reference()?;
-        let Some(sref) = (unsafe { sref.as_ref() }) else {
+        let Some(sref) = sref else {
             return Ok(false);
         };
         if self.read_plan_cache(owner_plan, sref.meta_gen)? {
@@ -355,7 +355,7 @@ impl LayoutReader<'_> {
         sift_rs_f2b_plan_synopsis_fill_layout(self.rel, self.owner, store, self.cfg.time_leaf, &mut self.stored)
     }
     /// The reference to the summary and the plan of the relation that stores it.
-    fn reference(&self) -> Result<(*const CSiftManifestScopeRef, *const u8), SiftError> {
+    fn reference(&self) -> Result<(Option<CSiftManifestScopeRef>, *const u8), SiftError> {
         let (mut plan, mut owner_plan) = (ptr::null::<u8>(), ptr::null::<u8>());
         unsafe {
             sift_pg_plan_cache_get(Some(self.rel), &mut plan)?;
@@ -364,7 +364,9 @@ impl LayoutReader<'_> {
             } else {
                 owner_plan = plan;
             }
-            let sref = pg_try_copy(|| storage_ref(self.storage, plan, self.ord))??;
+            let sref = pg_try_copy(|| {
+                storage_ref(self.storage, plan.cast::<crate::shared::CPlanSnapshot>().as_ref(), self.ord)
+            })??;
             Ok((sref, owner_plan))
         }
     }

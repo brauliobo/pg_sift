@@ -17,6 +17,7 @@ pub(super) use crate::f2::cube::abi::SiftScopeMetaC;
 pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 pub(super) use crate::scope::store::abi::*;
+use sift_pg_base::pg::RelFields as _;
 
 pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg_options_rs, sift_f2s_predicate_col};
 pub(super) use crate::scope::store::cfg::structs::CScopeCfgFull;
@@ -26,7 +27,7 @@ use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::pg::probe::input_locks::InputLocks;
 pub(super) use crate::scope::store::rt::*;
 pub(super) use crate::scope::store::types::CManifestRead;
-pub(super) use crate::scope::store::unnamed::{sift_f2s_par_bg_workers, sift_f2s_unnamed_named};
+pub(super) use crate::scope::store::unnamed::{mark_published, sift_f2s_par_bg_workers};
 pub(super) use crate::shared::SiftPartDesc;
 pub(super) use core::cell::RefCell;
 pub(super) use core::ffi::c_void;
@@ -70,7 +71,7 @@ unsafe fn cached_scope_root(
     index: &sift_abi::HostRel,
     meta: &SiftColMetaPageData,
 ) -> Result<(SiftDerivedLinkHeader, Option<SiftDerivedRecord>), sift_host::SiftError> {
-    let loc = unsafe { sift_pg_rel_locator(Some(index)) };
+    let loc = index.locator();
     let blk = meta.derived_link_blk;
     let links = meta.nderived_links;
     let generation = meta.derived_link_gen;
@@ -89,10 +90,9 @@ unsafe fn cached_scope_root(
 pub(super) struct AmRefMemoEntry {
     inval: u64,
     cid: u32,
-    ref_val: CSiftManifestScopeRef,
-    header: SiftDerivedLinkHeader,
-    found: bool,
-    ok: bool,
+    pub(super) reference: Option<CSiftManifestScopeRef>,
+    pub(super) header: SiftDerivedLinkHeader,
+    pub(super) found: bool,
 }
 pub(super) struct AmRefMemoState {
     plan: u64,
@@ -180,15 +180,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare_concurrent(
         }
     }
 }
-pub(crate) unsafe fn sift_scope_am_ref_header(
-    storage_ptr: &CScopeStorageFull,
-    ref_out: *mut CSiftManifestScopeRef,
-    header_out: *mut SiftDerivedLinkHeader,
-    found_out: *mut bool,
-) -> bool {
+pub(super) fn summary_header(
+    base: &sift_abi::HostRel,
+    summary: &sift_abi::HostRel,
+) -> Result<AmRefMemoEntry, sift_host::SiftError> {
     unsafe {
-        let st = storage_ptr;
-        let key = (sift_pg_rel_oid(st.base.cast()), sift_pg_rel_oid(st.summaries.cast()));
+        let key = (base.oid(), summary.oid());
         let (mut plan, mut inval, mut cid) = (0u64, 0u64, 0u32);
         let use_memo = sift_pg_w6a_plan_memo_ctx(&mut plan, &mut inval, &mut cid);
         if use_memo {
@@ -202,38 +199,23 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
                 m.map.get(&key).copied().filter(|e| e.inval == inval && e.cid == cid)
             });
             if let Some(e) = hit {
-                if e.ok && !ref_out.is_null() {
-                    *ref_out = e.ref_val;
-                }
-                sift_pg_base::guard::write_opt(header_out, e.header);
-                sift_pg_base::guard::write_opt(found_out, e.found);
-                return e.ok;
+                return Ok(e);
             }
         }
         let mut store = ptr::null_mut();
         let mut identity = SiftDerivedLinkHeader::default();
         let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::pg_result(st.base.cast(), || {
-            sift_pg_f2_store_open(st.base.cast::<sift_abi::HostRel>().as_ref(), &mut store)
-        });
-        crate::pg_result(st.summaries.cast(), || {
-            sift_pg_w6a_derived_identity(st.base.cast(), store, st.summaries.cast(), &mut identity)
-        });
-        crate::pg_result(st.summaries.cast(), || sift_pg_w4_horizon_begin(st.summaries.cast()));
-        let res = read_col_meta_eb(sift_pg_base::pg::held(st.summaries.cast::<sift_abi::HostRel>()), &mut meta)
-            .and_then(|()| cached_scope_root(&*st.summaries.cast::<sift_abi::HostRel>(), &meta));
-        sift_pg_w4_horizon_end(st.summaries.cast());
-        let (header, root) = crate::pg_result_val(st.summaries.cast::<sift_abi::HostRel>().as_ref(), || res);
-        let found = root.is_some();
-        let mut got = CSiftManifestScopeRef::default();
-        let mut ok = false;
-        if let Some(record) = root
-            && header.derived_state == SIFT_DERIVED_READY
-            && sift_pg_w6a_derived_same_base(&header, &identity)
-        {
-            got = summary_ref(&record);
-            ok = true;
-        }
+        sift_pg_f2_store_open(Some(base), &mut store)?;
+        sift_pg_w6a_derived_identity(base.as_ptr(), store, summary.as_ptr(), &mut identity)?;
+        sift_pg_w4_horizon_begin(summary.as_ptr())?;
+        let res = read_col_meta_eb(summary, &mut meta).and_then(|()| cached_scope_root(summary, &meta));
+        sift_pg_w4_horizon_end(summary.as_ptr());
+        let (header, root) = res?;
+        let reference = root
+            .as_ref()
+            .filter(|_| header.derived_state == SIFT_DERIVED_READY && sift_pg_w6a_derived_same_base(&header, &identity))
+            .map(summary_ref);
+        let entry = AmRefMemoEntry { inval, cid, reference, header, found: root.is_some() };
         if use_memo {
             AM_REF_MEMO.with(|cell| {
                 let mut m = cell.borrow_mut();
@@ -241,41 +223,40 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
                     m.plan = plan;
                     m.map.clear();
                 }
-                m.map.insert(key, AmRefMemoEntry { inval, cid, ref_val: got, header, found, ok });
+                m.map.insert(key, entry);
             });
         }
-        if ok && !ref_out.is_null() {
-            *ref_out = got;
-        }
-        sift_pg_base::guard::write_opt(header_out, header);
-        sift_pg_base::guard::write_opt(found_out, found);
-        ok
+        Ok(entry)
     }
+}
+pub(super) fn summary_reference(
+    base: &sift_abi::HostRel,
+    summary: &sift_abi::HostRel,
+) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
+    let entry = summary_header(base, summary)?;
+    if entry.reference.is_none() {
+        let mut store = ptr::null_mut();
+        unsafe {
+            sift_pg_f2_store_open(Some(base), &mut store)?;
+            sift_pg_w6a_derived_note_unusable(summary, base, store, &entry.header)?;
+        }
+    }
+    Ok(entry.reference)
 }
 pub unsafe extern "C" fn sift_scope_am_ref(
     storage_ptr: *const CScopeStorageFull,
     ref_out: *mut CSiftManifestScopeRef,
 ) -> bool {
-    let mut header = SiftDerivedLinkHeader::default();
-    let ok = unsafe { sift_scope_am_ref_header(&*storage_ptr, ref_out, &mut header, ptr::null_mut()) };
-    if !ok {
-        let st = unsafe { &*storage_ptr };
-        let mut store = ptr::null_mut();
-        unsafe {
-            crate::pg_result(st.base.cast(), || {
-                sift_pg_f2_store_open(st.base.cast::<sift_abi::HostRel>().as_ref(), &mut store)
-            });
-            crate::pg_result(st.summaries.cast(), || {
-                sift_pg_w6a_derived_note_unusable(
-                    sift_pg_base::pg::held(st.summaries.cast::<sift_abi::HostRel>()),
-                    &*st.base.cast::<sift_abi::HostRel>(),
-                    store,
-                    &header,
-                )
-            });
-        }
+    unsafe {
+        let st = &*storage_ptr;
+        let base = &*st.base.cast::<sift_abi::HostRel>();
+        let summary = &*st.summaries.cast::<sift_abi::HostRel>();
+        let Some(reference) = crate::pg_result_val(Some(summary), || summary_reference(base, summary)) else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(ref_out, reference);
+        true
     }
-    ok
 }
 pub unsafe extern "C" fn sift_scope_f2_stamps(
     user: *mut sift_abi::HostRel,

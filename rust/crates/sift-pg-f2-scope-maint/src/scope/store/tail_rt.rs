@@ -180,7 +180,7 @@ unsafe fn relocate_tail_in_cx(
                         break;
                     }
                     if sp.header_blk != INVALID_BLOCK_NUMBER && seen.insert(sp.part_gen) {
-                        let cp = sift_pg_part_open(Some(ix), sp.header_blk, sp.part_gen)?.as_ptr();
+                        let cp = sift_pg_part_open(ix, sp.header_blk, sp.part_gen)?.as_ptr();
                         ok_cut = collect_chunk(&*cp, sg, hw, &mut cut, &mut ch);
                     }
                 }

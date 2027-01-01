@@ -6,7 +6,7 @@ use super::plan_synopsis::{
     sift_rs_f2b_plan_synopsis_read_meta,
 };
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
-use crate::scope::store::unnamed::{CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain};
+use crate::scope::store::unnamed::{CSiftScopeExecStats, sift_rs_f2b_xs_explain};
 use sift_abi::HostRel;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
@@ -49,9 +49,6 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     meta
 }
 /* ---- delta_journal / misc_utils / route_members / impact_members ---- */
-pub(crate) unsafe fn sift_f2s_unnamed_written(rel: &sift_abi::HostRel) {
-    unsafe { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_unnamed_written(rel)) };
-}
 pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es: *mut sift_abi::PgExplainState) {
     unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(&*x, &*es)) };
 }

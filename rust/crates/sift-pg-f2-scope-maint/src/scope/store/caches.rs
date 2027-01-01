@@ -12,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
 const MEMO_SLOTS: usize = 128;
@@ -215,8 +216,7 @@ pub(crate) unsafe fn tid_granules(
     mut tids: Vec<u64>,
 ) -> Result<Option<core::ptr::NonNull<[u32]>>, sift_host::SiftError> {
     unsafe {
-        let mut locator = CRelFileLocator::default();
-        crate::scope::store::types::sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut locator);
+        let locator = p.relation().locator();
         let part_gen = s.part_gen;
         tids.sort_unstable();
         tids.dedup();

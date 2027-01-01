@@ -86,7 +86,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
         },
         sift_f2s_lineage_fold_add: crate::f2::scope::store::lineage::api::sift_f2s_lineage_fold_add,
         sift_f2s_scope_dependents: crate::f2::scope::store::lineage::api::sift_f2s_scope_dependents,
-        sift_f2s_unnamed_named: crate::f2::scope::store::unnamed::sift_f2s_unnamed_named,
+        sift_f2s_unnamed_named: crate::f2::scope::store::unnamed::mark_published,
         sift_f2_scope_request_refresh: crate::f2::scope::store::ops_api::sift_f2_scope_request_refresh,
         sift_scope_plan_synopsis_find_key: crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_find_key,
         sift_scope_plan_synopsis_may_have_key:

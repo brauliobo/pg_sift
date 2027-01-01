@@ -260,3 +260,53 @@ pub fn collect_htab_tids(htab: &[u64], out: &mut Vec<u64>) {
 pub fn sorted_granules_hit(grans: &[u32], g: u32) -> bool {
     grans.binary_search(&g).is_ok()
 }
+
+use sift_abi::ffi::CRelFileLocator;
+
+const UNNAMED_MAX: usize = 8;
+
+#[derive(Debug, Default)]
+pub struct UnnamedSummaries {
+    pending: [Option<(CRelFileLocator, u32)>; UNNAMED_MAX],
+}
+
+impl UnnamedSummaries {
+    pub const EMPTY: Self = Self { pending: [None; UNNAMED_MAX] };
+
+    pub fn written(&mut self, loc: CRelFileLocator, subid: u32) -> Result<(), usize> {
+        let key = Some((loc, subid));
+        if !self.pending.contains(&key) {
+            *self.pending.iter_mut().find(|slot| slot.is_none()).ok_or(UNNAMED_MAX + 1)? = key;
+        }
+        Ok(())
+    }
+
+    pub fn published(&mut self, loc: CRelFileLocator, subid: u32) {
+        if let Some(slot) = self.pending.iter_mut().find(|slot| **slot == Some((loc, subid))) {
+            *slot = None;
+        }
+    }
+
+    pub fn release(&mut self, child: u32, parent: u32) {
+        for i in 0..UNNAMED_MAX {
+            if let Some((loc, subid)) = self.pending[i]
+                && subid == child
+            {
+                let key = Some((loc, parent));
+                self.pending[i] = if self.pending.contains(&key) { None } else { key };
+            }
+        }
+    }
+
+    pub fn abort(&mut self, subid: Option<u32>) -> impl Iterator<Item = CRelFileLocator> + use<> {
+        let removed = std::array::from_fn::<_, UNNAMED_MAX, _>(|i| {
+            let (loc, owner) = self.pending[i]?;
+            if subid.is_some_and(|id| id != owner) {
+                return None;
+            }
+            self.pending[i] = None;
+            Some(loc)
+        });
+        removed.into_iter().flatten()
+    }
+}

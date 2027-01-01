@@ -26,7 +26,6 @@ use crate::scope::store::slot_abi::{
 };
 use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
-use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -35,6 +34,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 mod slab_delta_cache;
 pub(crate) use self::slab_delta_cache::*;
@@ -116,8 +116,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             return false;
         }
         let dv = slot_dv_stamp(p, s);
-        let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc);
+        let loc = p.relation().locator();
         let sc = p.cfg();
         let key = CSiftSlabCacheKey {
             locator: loc,
@@ -439,8 +438,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 settled_after =
                     max_fxid(if st.count > 0 { st.max_xid } else { 0 }, if pd.count > 0 { pd.max_xid } else { 0 });
             }
-            let mut loc = CRelFileLocator::default();
-            sift_pg_rel_locator_copy(p.relation().as_ptr(), &mut loc);
+            let loc = p.relation().locator();
             key = CSiftSlabCacheKey {
                 locator: loc,
                 summary: sc.summary,

@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
                         (crate::host::bindings().scope.sift_f2s_release_made_quiet)(rel.as_ptr(), new_evs, nnew_evs);
                     }
                 }
-                (crate::host::bindings().scope.sift_f2s_unnamed_named)(rel.as_ptr());
+                (crate::host::bindings().scope.sift_f2s_unnamed_named)(rel);
             })?;
             if commit && !p.root_raw.is_null() {
                 let _ = rcache_install_try(

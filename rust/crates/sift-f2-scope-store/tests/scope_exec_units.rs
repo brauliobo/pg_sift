@@ -495,3 +495,43 @@ fn scope_root_checksum_matches_native_directory_bytes() {
         assert_eq!(root_crc(u64_at(&bytes), u64_at(&bytes[8..]), &extents[..n]), crc32c(&bytes[..16 + 24 * n]));
     }
 }
+
+#[test]
+fn released_and_rolled_back_summaries_keep_their_parent_ownership() {
+    use sift_f2_scope_store::delta_plan::UnnamedSummaries;
+    let loc = |rel_number| LocatorKey { rel_number, ..Default::default() };
+    for parent_first in [true, false] {
+        let mut pending = UnnamedSummaries::default();
+        pending.written(loc(1), 1).unwrap();
+        if !parent_first {
+            pending.written(loc(2), 1).unwrap();
+            pending.published(loc(1), 1);
+        }
+        let shared = loc(if parent_first { 1 } else { 2 });
+        pending.written(shared, 2).unwrap();
+        pending.written(loc(3), 3).unwrap();
+        pending.release(3, 2);
+        pending.release(2, 1);
+        pending.published(shared, 1);
+        assert_eq!(pending.abort(None).collect::<Vec<_>>(), [loc(3)]);
+        pending.written(shared, 1).unwrap();
+        pending.written(shared, 2).unwrap();
+        assert_eq!(pending.abort(Some(2)).collect::<Vec<_>>(), [shared]);
+        assert_eq!(pending.abort(None).collect::<Vec<_>>(), [shared]);
+    }
+}
+
+#[test]
+fn unnamed_limit_counts_distinct_relation_and_subtransaction_pairs() {
+    let mut pending = sift_f2_scope_store::delta_plan::UnnamedSummaries::default();
+    let loc = LocatorKey::default();
+    for subid in 1..=8 {
+        pending.written(loc, subid).unwrap();
+    }
+    assert_eq!(pending.written(loc, 8), Ok(()));
+    assert_eq!(pending.written(loc, 9), Err(9));
+    pending.published(loc, 4);
+    pending.written(loc, 9).unwrap();
+    assert_eq!(pending.abort(None).count(), 8);
+    assert_eq!(pending.abort(None).count(), 0);
+}

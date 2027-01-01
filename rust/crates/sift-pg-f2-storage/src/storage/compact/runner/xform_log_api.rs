@@ -87,7 +87,7 @@ pub unsafe fn sift_transform_prepare_batch(
         if ndrafts <= 0 {
             return FromZeros::new_zeroed();
         }
-        let has_c = (crate::host::bindings().scope.sift_f2s_lineage_has_consumers)(rel.as_ptr());
+        let has_c = (crate::host::bindings().scope.sift_f2s_lineage_has_consumers)(rel);
         let has_d = if has_c {
             true
         } else if DEP_HINT_REL.with(Cell::get) == rel.oid() {
