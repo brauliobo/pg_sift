@@ -85,9 +85,6 @@ unsafe fn init_delta_vecs(
         }
         if by_month {
             months_v.resize(nm, FromZeros::new_zeroed());
-            for mt in months_v.iter_mut() {
-                crate::f2::cube::cube::sift_smonth_init(mt as *mut SiftScopeMonthTableC);
-            }
         }
         Ok(())
     }

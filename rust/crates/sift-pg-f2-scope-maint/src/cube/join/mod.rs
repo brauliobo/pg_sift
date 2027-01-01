@@ -13,12 +13,12 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_free, sift_smonth_free, sift_smonth_init,
+    sift_scube_free, sift_smonth_free,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext;
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_excl_read, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days, sift_rs_f2a_syear_from_months,
-    sift_sday_free, sift_sday_init,
+    sift_sday_free,
 };
 use crate::f2::cube::emit::{
     shift_u32_checked, sift_block_end, sift_rs_f2a_l2_block_ex, sift_rs_f2a_put_refs, sift_scope_months_cover,

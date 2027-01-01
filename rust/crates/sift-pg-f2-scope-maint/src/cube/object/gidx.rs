@@ -333,7 +333,6 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 return Ok(());
             }
             let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
-            sift_sday_init(&raw mut days);
             let dbytes = mr
                 .l1
                 .get()
@@ -357,7 +356,6 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 return Ok(());
             }
             let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-            sift_smonth_init(&raw mut months);
             let st = sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days);
             sift_sday_free(&mut days);
             if !st.is_ok() {

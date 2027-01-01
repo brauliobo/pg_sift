@@ -138,8 +138,6 @@ pub(crate) unsafe fn ensure_key_excl(
             pfree(p);
             return st;
         }
-        cube::sift_smonth_init(&mut excl.months);
-        dayblock::sift_sday_init(&mut excl.days);
         *ex = p;
         Ok(())
     }

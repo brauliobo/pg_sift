@@ -11,11 +11,9 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_clear, sift_scube_free,
-    sift_smonth_clear, sift_smonth_free, sift_smonth_init,
+    sift_smonth_clear, sift_smonth_free,
 };
-use crate::f2::cube::dayblock::{
-    sift_rs_f2a_sday_merge_cube, sift_scope_day_of, sift_sday_clear, sift_sday_free, sift_sday_init,
-};
+use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge_cube, sift_scope_day_of, sift_sday_clear, sift_sday_free};
 use crate::f2::cube::dim::sift_sdim_group_for;
 use crate::f2::cube::dirty::{mm_test, sift_scube_set_time};
 use crate::f2::cube::extrema::{ext_merge2_raw, rec_cnt_mut, shape_bin_ord};
@@ -341,15 +339,10 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             let want_em = em_live && mask.is_none_or(|m| base_gidx >= m.all_lo && base_gidx + ngranules <= m.all_hi);
             let _old_g = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
             let mut cell_cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let mut cell_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-            let mut cell_days: SiftScopeDayTableC = FromZeros::new_zeroed();
-            let init_res = scube_init_inner(&mut cell_cube, shape);
-            if init_res.is_ok() {
-                sift_smonth_init(&raw mut cell_months);
-                sift_sday_init(&raw mut cell_days);
-            }
+            let cell_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+            let cell_days: SiftScopeDayTableC = FromZeros::new_zeroed();
+            scube_init_inner(&mut cell_cube, shape)?;
             drop(_old_g);
-            init_res?;
             let mut ctx = PreaggPartCtx {
                 shape,
                 nrings: b.nrings,

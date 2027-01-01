@@ -478,8 +478,8 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_smonth_init(months);
-        sift_sday_init(days);
+        months.write(Default::default());
+        sift_sday_init(&mut *days.cast());
         match l1_excl_fold_inner(bytes, len, all, months, &mut *days) {
             Ok(true) => {
                 *ok_out = true;

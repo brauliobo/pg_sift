@@ -7,8 +7,8 @@ use crate::f2::cube::abi::{
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken,
     sift_f2a_scope_inline_pool_cap, sift_f2a_spec_pool_info,
 };
-use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init};
-use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
+use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free};
+use crate::f2::cube::dayblock::sift_sday_free;
 use crate::f2::cube::pfree;
 use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
 use crate::host::sift_host_current_mcxt;
@@ -88,10 +88,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         }
         let flags: u8 = (if !pr.kept_months.is_null() { KEPT_TIME } else { 0 })
             | (if !pr.kept_excl.is_null() { KEPT_EXCL } else { 0 });
-        let mut no_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-        let mut no_days: SiftScopeDayTableC = FromZeros::new_zeroed();
-        sift_smonth_init(&raw mut no_months);
-        sift_sday_init(&raw mut no_days);
+        let no_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+        let no_days: SiftScopeDayTableC = FromZeros::new_zeroed();
         let mut buf = pg_bytes(1024)?;
         buf.append(&[flags])?;
         let mp = if !pr.kept_months.is_null() {
@@ -145,15 +143,11 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let mut no_months = SiftScopeMonthTableC::default();
         let mut no_days = SiftScopeDayTableC::default();
         if (flags & KEPT_TIME) != 0 {
-            pr.kept_months =
-                sift_pg_base::pg::palloc_checked(size_of::<SiftScopeMonthTableC>())?.cast::<SiftScopeMonthTableC>();
-            pr.kept_days =
-                sift_pg_base::pg::palloc_checked(size_of::<SiftScopeDayTableC>())?.cast::<SiftScopeDayTableC>();
+            pr.kept_months = sift_pg_base::pg::alloc_typed::<SiftScopeMonthTableC>(1, true)?;
+            pr.kept_days = sift_pg_base::pg::alloc_typed::<SiftScopeDayTableC>(1, true)?;
         }
         let mp = if !pr.kept_months.is_null() { pr.kept_months } else { (&raw mut no_months) };
         let dp = if !pr.kept_days.is_null() { pr.kept_days } else { (&raw mut no_days) };
-        sift_smonth_init(mp);
-        sift_sday_init(dp);
         let end = buf.add(klen);
         let mut at = ptr::null();
         let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, &mut *dp, &mut at);
@@ -163,15 +157,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         if (flags & KEPT_EXCL) != 0 {
             pr.kept_excl = sift_pg_base::pg::palloc0_checked(size_of::<SiftKeyExclC>())?.cast::<SiftKeyExclC>();
-            let st = {
-                let ex = &mut *pr.kept_excl;
-                let st = scube_init_inner(&mut ex.all, shape);
-                if st.is_ok() {
-                    sift_smonth_init(&mut ex.months);
-                    sift_sday_init(&mut ex.days);
-                }
-                st
-            };
+            let st = scube_init_inner(&mut (*pr.kept_excl).all, shape);
             if !st.is_ok() {
                 pfree(buf);
                 return st;

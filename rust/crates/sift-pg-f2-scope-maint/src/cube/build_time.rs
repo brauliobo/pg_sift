@@ -16,7 +16,7 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_dayblock_pack_month, sift_rs_f2a_sday_merge_cube, sift_rs_f2a_sday_write_cube, sift_scope_day_start,
-    sift_scope_year_of, sift_sday_bytes, sift_sday_free, sift_sday_init, sift_sday_sort,
+    sift_scope_year_of, sift_sday_bytes, sift_sday_free, sift_sday_sort,
 };
 use crate::f2::cube::pool::sort::{
     sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scsort_close, sift_scsort_init,
@@ -308,7 +308,6 @@ unsafe fn merge_time(
             let (excl, month) = (cell.excl != 0, cell.month);
             let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
             let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            sift_sday_init(&raw mut days);
             let st = scube_init_inner(&mut cube, shape);
             if !st.is_ok() {
                 sift_sday_free(&raw mut days);

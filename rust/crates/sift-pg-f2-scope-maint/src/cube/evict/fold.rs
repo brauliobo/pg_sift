@@ -195,10 +195,8 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                 if !status.is_ok() {
                     break;
                 }
-                {
-                    sift_smonth_init(mo);
-                    sift_sday_init(dy);
-                }
+                *mo = Default::default();
+                crate::cube::dayblock::sift_sday_init(&mut *dy.cast());
                 *has_flag = true;
             }
             *cnt_slot += u32::from(rn.len);

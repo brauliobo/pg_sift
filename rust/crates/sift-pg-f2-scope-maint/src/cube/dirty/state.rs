@@ -157,8 +157,6 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_init(
         s.dual_excl = dual_excl;
         s.null_filt = null_filt;
         scube_init_inner(&mut s.all, shape)?;
-        sift_smonth_init(&mut s.months);
-        sift_sday_init(&mut s.days);
         Ok(())
     }
 }
@@ -179,8 +177,6 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(st: &mut SiftKeySubStateC)
             s.excl = ex;
             let ex = &mut *ex;
             scube_init_inner(&mut ex.all, s.shape)?;
-            sift_smonth_init(&mut ex.months);
-            sift_sday_init(&mut ex.days);
         }
         Ok(())
     }
@@ -258,8 +254,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
         let blk_off = sift_rs_f2a_scope_l1_base(old, &*nd)?;
         let blen = (block_end(ndr) - u64::from(base)) as u32;
         let blk = (oldr.l1.get().view(blk_off, u64::from(blen)))?;
-        sift_smonth_init(months);
-        sift_sday_init(days);
+        months.write(Default::default());
+        crate::cube::dayblock::sift_sday_init(&mut *days.cast());
         let mut ok = false;
         let mut status = sift_rs_f2a_scube_read_bytes(
             blk.as_ptr().cast::<c_char>().add((ndr.all_cube_off - base) as usize),

@@ -35,8 +35,6 @@ unsafe fn coalesce_end_run<'a>(
         let st = {
             *d = Default::default();
             let st = scube_init_inner(&mut c_all, sbld_l1_shape(sp));
-            sift_smonth_init(&raw mut c_months);
-            sift_sday_init(&raw mut c_days);
             let d_ref = &mut *d;
             d_ref.flags = SIFT_L1_ALL_PURE;
             d_ref.member_lo = first_nd.d.member_lo;

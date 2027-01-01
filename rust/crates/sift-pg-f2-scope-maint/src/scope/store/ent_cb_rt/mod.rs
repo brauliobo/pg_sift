@@ -17,8 +17,8 @@ use crate::cube::abi::{
 use crate::cube::gran_source::{GranuleOps, MemberOps, SourceOps};
 pub(crate) use crate::f2::cube::api_io::sift_scube_init;
 use crate::f2::cube::api_io::{sift_scube_add_rows, sift_sday_add_rows, sift_smonth_add_rows};
-pub(super) use crate::f2::cube::cube::{sift_scube_clear, sift_smonth_clear, sift_smonth_init};
-pub(super) use crate::f2::cube::dayblock::{sift_sday_clear, sift_sday_init};
+pub(super) use crate::f2::cube::cube::{sift_scube_clear, sift_smonth_clear};
+pub(super) use crate::f2::cube::dayblock::sift_sday_clear;
 pub(super) use crate::f2::cube::pairmap::sift_rs_f2a_spm_primary_key;
 use crate::f2::scope::common::{SIFT_F2S_VIEW_OLD, SIFT_F2S_VIEW_TAKEN};
 pub(super) use crate::scope::store::dims::ent_slot::sift_rs_f2b_tail_ring_topk;
@@ -90,8 +90,8 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
             sift_sday_clear(&mut *days_p);
         } else {
             sift_scube_init(&mut *all_p, sc.shape);
-            sift_smonth_init(months_p);
-            sift_sday_init(days_p);
+            months_p.write(Default::default());
+            crate::cube::dayblock::sift_sday_init(&mut *days_p.cast());
             *live = true;
         }
         let used_preagg = sift_f2s_absorbed_count(p, s, g) == 0

@@ -139,7 +139,6 @@ unsafe fn with_v3_excl_months(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-        sift_smonth_init(&raw mut months);
         let months = &mut months;
         let ok = match v3_fold_excl_blobs(m, key_ord, ExclusionTarget::Months(months)) {
             Ok(v) => v,

@@ -327,7 +327,7 @@ fn day_table_init_does_not_free_stale_pointers_in_reused_storage() {
     let mut slot = core::mem::MaybeUninit::new(table);
     BUFFERS.with_borrow_mut(Vec::clear);
     FREES.set(0);
-    unsafe { sift_sday_init(slot.as_mut_ptr()) };
+    sift_sday_init(&mut slot);
     let empty = unsafe { slot.assume_init() };
     assert_eq!((empty.n, empty.cap, empty.bytes), (0, 0, 0));
     drop(empty);

@@ -16,11 +16,8 @@ use crate::f2::cube::build_l1::{
 };
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::common::{em_min_rows, try_regrow_in};
-use crate::f2::cube::cube::{
-    scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube, sift_smonth_init,
-};
+use crate::f2::cube::cube::{scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_dump, sift_rs_f2a_scube_undump};
-use crate::f2::cube::dayblock::sift_sday_init;
 use crate::f2::cube::ent_month::{sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin};
 use crate::f2::cube::ent_month_part::sift_em_live;
 use crate::f2::cube::evict::{
@@ -339,10 +336,6 @@ unsafe fn new_key(
         k.spill_file = -1;
         scube_init_group_inner(&mut k.l1_all, sbld_l1_shape(sp))?;
         scube_init_group_inner(&mut k.l2_all, sp.shape)?;
-        sift_smonth_init(&mut k.l1_months);
-        sift_smonth_init(&mut k.l2_months);
-        sift_sday_init(&mut k.l1_days);
-        sift_sday_init(&mut k.l2_days);
         Ok(core::ptr::NonNull::from(k))
     }
 }

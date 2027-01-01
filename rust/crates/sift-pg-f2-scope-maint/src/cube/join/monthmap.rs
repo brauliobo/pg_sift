@@ -146,7 +146,6 @@ pub(super) unsafe fn decode_node_block(
                 }
             } else {
                 let mut td = SiftScopeDayTableC::default();
-                sift_sday_init(&raw mut td);
                 let mut dok = false;
                 let mut st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                     dbytes,

@@ -13,8 +13,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
-    scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge, sift_scube_free, sift_smonth_free, sift_smonth_init,
-    sift_smonth_sort,
+    scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge, sift_scube_free, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge, sift_sday_free, sift_sday_sort};
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_granule_part_id, sift_rs_f2a_v3_part_owner_at};

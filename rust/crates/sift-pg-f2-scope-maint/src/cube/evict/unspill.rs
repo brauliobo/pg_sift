@@ -458,8 +458,6 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         let e = palloc_in(sift_pg_base::pg::context(cx), size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
         let e_ref = &mut *e;
         scube_init_group_inner(&mut e_ref.all, b.spec.shape)?;
-        sift_smonth_init(&mut e_ref.months);
-        sift_sday_init(&mut e_ref.days);
         k.excl = e;
         Ok(())
     }
@@ -477,8 +475,6 @@ pub(crate) unsafe fn ensure_l1_excl(
     unsafe {
         let excl = &mut *e;
         scube_init_group_inner(&mut excl.all, sbld_l1_shape(sp))?;
-        sift_smonth_init(&mut excl.months);
-        sift_sday_init(&mut excl.days);
         k.l1_excl = e;
     }
     Ok(())

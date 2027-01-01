@@ -19,14 +19,12 @@ use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::cube::{
     scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge,
     sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_get, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scope_month_of, sift_scube_bytes, sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_init,
-    sift_smonth_sort,
+    sift_scope_month_of, sift_scube_bytes, sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
     sift_day_time_ok, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows,
     sift_rs_f2a_sday_merge, sift_scope_day_start, sift_scope_month_start, sift_sday_bytes, sift_sday_free,
-    sift_sday_init,
 };
 use crate::f2::cube::extrema::mm_test;
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;

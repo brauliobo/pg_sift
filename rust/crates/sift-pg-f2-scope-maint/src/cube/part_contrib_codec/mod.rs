@@ -10,15 +10,14 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_free,
-    sift_smonth_init, sift_smonth_sort,
+    sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock::{
-    l1_excl_fold_inner, sift_rs_f2a_l1_days_write, sift_rs_f2a_l1_excl_write, sift_sday_free, sift_sday_init,
-    sift_sday_sort,
+    l1_excl_fold_inner, sift_rs_f2a_l1_days_write, sift_rs_f2a_l1_excl_write, sift_sday_free, sift_sday_sort,
 };
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days;
-use crate::f2::cube::{palloc, pfree};
+use crate::f2::cube::pfree;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
@@ -133,15 +132,9 @@ impl ColdTables {
         }
         self.all = ap;
         if has_time {
-            unsafe {
-                let mp = palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
-                sift_smonth_init(mp);
-                self.months = mp;
-                if need_days {
-                    let dp = palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
-                    sift_sday_init(dp);
-                    self.days = dp;
-                }
+            self.months = sift_pg_base::pg::alloc_typed(1, true)?;
+            if need_days {
+                self.days = sift_pg_base::pg::alloc_typed(1, true)?;
             }
         }
         Ok(())
@@ -288,7 +281,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
             return Ok(());
         }
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-        sift_smonth_init(&raw mut months);
         let rr = &*r;
         if has_time && rr.nmonths > 0 {
             let dir_off = sift_f2a_l2_month_dir_off(&*r);
@@ -320,7 +312,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
             }
         }
         let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
-        sift_sday_init(&raw mut days);
         if has_time && rr.l1_count > 0 {
             for j in 0..rr.l1_count {
                 let node = node_at(m, rr.l1_first + j).inspect_err(|_| {

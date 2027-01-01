@@ -122,8 +122,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         let mut r_day: SiftScopeDayTableC = FromZeros::new_zeroed();
         let mut r_ex: SiftKeySubStateC = FromZeros::new_zeroed();
         scube_init_inner(&mut r_all, l2r.l1_sh)?;
-        sift_smonth_init(&raw mut r_mo);
-        sift_sday_init(&raw mut r_day);
         let st = sift_rs_f2a_scope_sub_state_init(&mut r_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
         if !st.is_ok() {
             sift_scube_free(&raw mut r_all);
@@ -149,8 +147,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             let mut n_mo = SiftScopeMonthTableC::default();
             let mut n_day = SiftScopeDayTableC::default();
             let mut n_ex = SiftKeySubStateC::default();
-            sift_smonth_init(&raw mut n_mo);
-            sift_sday_init(&raw mut n_day);
             status = sift_rs_f2a_scope_sub_state_init(&mut n_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
             if !status.is_ok() {
                 break;

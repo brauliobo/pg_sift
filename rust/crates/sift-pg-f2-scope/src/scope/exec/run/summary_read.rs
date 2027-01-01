@@ -475,7 +475,6 @@ pub unsafe fn read_summary(
                     ok = reader.read_merged(st_ref, Some(&grp.keys))?;
                 } else if sp.has_dim_usage {
                     let mut mt = SiftScopeMonthTableC::default();
-                    crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
                     st.kr_mt = &mut mt;
                     let run_res = read_grp_months(st_ref, &grp.keys, &mut ok);
                     state_tail(st_ref).kr_mt = ptr::null_mut();

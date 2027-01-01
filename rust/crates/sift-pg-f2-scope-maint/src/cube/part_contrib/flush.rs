@@ -107,7 +107,6 @@ unsafe fn pcw_merge_group(
             return st;
         }
         sift_f2a_phase_visit_pcontrib(7);
-        sift_smonth_init(&raw mut months);
         let (all, months) = (&mut all, &mut months);
         for i in g_lo..g_hi {
             let e = match pcw_sorted_at(sorted, i) {
@@ -343,13 +342,11 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         sift_scube_free(&mut k.l2_all);
         scube_init_inner(&mut k.l2_all, shape)?;
         sift_smonth_free(&mut k.l2_months);
-        sift_smonth_init(&mut k.l2_months);
         if !k.excl.is_null() {
             let ex = &mut *k.excl;
             sift_scube_free(&mut ex.all);
             scube_init_inner(&mut ex.all, shape)?;
             sift_smonth_free(&mut ex.months);
-            sift_smonth_init(&mut ex.months);
             if ex.days.n == 0 && k.spill_file < 0 {
                 sift_scube_free(&mut ex.all);
                 sift_smonth_free(&mut ex.months);

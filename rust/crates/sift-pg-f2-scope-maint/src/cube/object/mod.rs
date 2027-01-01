@@ -26,11 +26,11 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_key_year_cube_mask, sift_f2a_scope_slice_cube_needs, sift_f2a_v3_key_cube_needs,
     sift_f2a_v3_key_year_cube,
 };
-use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
+use crate::f2::cube::cube::{scope_month_of, sift_smonth_free};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_ext, sift_rs_f2a_scube_read_needs};
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_smonth_from_days, sift_scope_day_of, sift_scope_day_start, sift_scope_month_start, sift_scope_year_of,
-    sift_sday_free, sift_sday_init,
+    sift_sday_free,
 };
 
 use crate::f2::cube::native_v3::{runs_base_off, sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_meta_open};

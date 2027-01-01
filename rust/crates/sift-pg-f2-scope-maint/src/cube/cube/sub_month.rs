@@ -184,11 +184,6 @@ pub unsafe fn sift_scube_group(a: &SiftScopeCubeAccC, dim: u32, key: i64) -> *co
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) { dim_rec(&*sh, &*d_ptr, at) } else { ptr::null() }
     }
 }
-pub unsafe fn sift_smonth_init(t: *mut SiftScopeMonthTableC) {
-    if !t.is_null() {
-        unsafe { *t = sift_pg_base::zero::FromZeros::new_zeroed() };
-    }
-}
 pub(crate) unsafe fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
     unsafe {
         let tr = &mut *t;

@@ -6,8 +6,7 @@ use crate::f2::cube::abi::{
 pub use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_scope_month_first,
-    sift_scope_shape_compatible, sift_scube_free, sift_scube_free_tables, sift_smonth_free, sift_smonth_init,
-    sift_smonth_sort,
+    sift_scope_shape_compatible, sift_scube_free, sift_scube_free_tables, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock_sparse::{
@@ -236,10 +235,8 @@ pub fn sift_scope_month_start(month_id: i32) -> i64 {
 pub fn sift_scope_month_end(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) { i64::MAX } else { sift_scope_month_first(month_id + 1) }
 }
-pub unsafe fn sift_sday_init(t: *mut SiftScopeDayTableC) {
-    if !t.is_null() {
-        unsafe { t.write(SiftScopeDayTableC::default()) };
-    }
+pub fn sift_sday_init(slot: &mut core::mem::MaybeUninit<SiftScopeDayTableC>) -> &mut SiftScopeDayTableC {
+    slot.write(SiftScopeDayTableC::default())
 }
 pub(crate) unsafe fn sift_sday_clear(t: &mut SiftScopeDayTableC) {
     (*t).clear();

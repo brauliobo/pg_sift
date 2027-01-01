@@ -33,8 +33,6 @@ unsafe fn coalesce_run(
         scube_init_inner(&mut c_all, l1_sh)?;
         let mut c_months = SiftScopeMonthTableC::default();
         let mut c_days = SiftScopeDayTableC::default();
-        sift_smonth_init(&raw mut c_months);
-        sift_sday_init(&raw mut c_days);
         let mut c_excl: *mut SiftKeyExclC = ptr::null_mut();
         out.node.flags = SIFT_L1_ALL_PURE;
         out.node.member_lo = ns[start].nd.member_lo;
@@ -275,12 +273,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             scube_init_inner(&mut all, spec_shape)?;
         }
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-        sift_smonth_init(&raw mut months);
         let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = &mut rec;
         if spec_time_leaf >= 0 && !part_local {
             rec.l2_days = palloc(size_of::<SiftScopeDayTableC>(), true).cast::<SiftScopeDayTableC>();
-            sift_sday_init(rec.l2_days);
         }
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if l1_meas && clean_part_local_meta.is_none() {

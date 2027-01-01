@@ -5,11 +5,9 @@ use crate::f2::cube::abi::{
     SiftScopeDayTableC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopePartContribBlobHdrC,
     SiftScopePartContribBoundsC, SiftScopeShapeC,
 };
-use crate::f2::cube::cube::{
-    scube_init_inner, scube_merge_inner, sift_scube_free, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
-};
+use crate::f2::cube::cube::{scube_init_inner, scube_merge_inner, sift_scube_free, sift_smonth_free, sift_smonth_sort};
 use crate::f2::cube::cubewire::{scube_read_slice, sift_rs_f2a_scube_read_needs};
-use crate::f2::cube::dayblock::{l1_excl_fold_inner, sift_scope_day_of, sift_sday_free, sift_sday_init};
+use crate::f2::cube::dayblock::{l1_excl_fold_inner, sift_scope_day_of, sift_sday_free};
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days_range;
 use crate::f2::cube::native_v3::v3_route_hdr;
 use crate::f2::cube::palloc;
@@ -277,12 +275,8 @@ unsafe fn v3_fold_excl_blobs(
             let mut ed = SiftScopeDayTableC::default();
             let mp = match &mut target {
                 ExclusionTarget::Months(months) => &mut **months,
-                ExclusionTarget::All(..) => {
-                    sift_smonth_init(&mut em);
-                    &mut em
-                }
+                ExclusionTarget::All(..) => &mut em,
             };
-            sift_sday_init(&mut ed);
             let fold_res = l1_excl_fold_inner(eb.as_ptr().cast(), bh.excl_len, &mut ea, mp, &mut ed);
             drop(eb);
             if matches!(target, ExclusionTarget::All(..)) {
@@ -401,7 +395,6 @@ unsafe fn v3_days_scan_with_root(
         }
         let dayindex_sec = open_l1_dayindex(m)?;
         let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
-        sift_sday_init(&raw mut days);
         let days = &mut days;
         for i in 0..r.l1_count {
             let node = node_at(m, r.l1_first + i).inspect_err(|_| sift_sday_free(days))?;

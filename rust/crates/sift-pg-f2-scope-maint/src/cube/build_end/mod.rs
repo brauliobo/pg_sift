@@ -25,12 +25,12 @@ use crate::f2::cube::build_time::{sift_rs_f2a_sbld_time_cut, sift_rs_f2a_sbld_ti
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_free, sift_scube_sort, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
+    sift_scube_free, sift_scube_sort, sift_smonth_free, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
-    sift_sday_sort, sift_syear_free,
+    sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_sort,
+    sift_syear_free,
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{
@@ -240,12 +240,7 @@ unsafe fn decode_end_block(
         if nd.day_len > 0 {
             let from_days = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0;
             let mut tmp_days = SiftScopeDayTableC::default();
-            let dtgt = if from_days {
-                sift_sday_init(&raw mut tmp_days);
-                &raw mut tmp_days
-            } else {
-                c_days
-            };
+            let dtgt = if from_days { &raw mut tmp_days } else { c_days };
             let bytes = match block.view(u64::from(nd.day_off), u64::from(nd.day_len)) {
                 Ok(v) => v,
                 Err(e) => {
