@@ -30,9 +30,9 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields, TableRel};
 use sift_pg_core::sys::crt::col_names_orch::{
-    CConnItem, CListLookupItem, CScopeItem, CScopeRel, SiftRsNamesRewriteConnectArgs, SiftRsNamesRewriteListLookupArgs,
-    SiftRsNamesRewritePairsArgs, sift_rs_names_rewrite_connect, sift_rs_names_rewrite_list_lookup,
-    sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
+    CConnItem, CListLookupItem, CNameChange, CScopeItem, CScopeRel, SiftRsNamesRewriteConnectArgs,
+    SiftRsNamesRewriteListLookupArgs, SiftRsNamesRewritePairsArgs, sift_rs_names_rewrite_connect,
+    sift_rs_names_rewrite_list_lookup, sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
 };
 use sift_pg_core::sys::root::col::suggest::{sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_new};
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
@@ -85,15 +85,18 @@ pub unsafe fn sift_flip7_names_connect_text(text: *const c_char, host: u32, chg:
                 parent_key: s.parent_key,
             });
         }
-        let res = sift_rs_names_rewrite_connect(SiftRsNamesRewriteConnectArgs {
-            mcxt: sift_cpg_mcxt_current(),
-            automatic: (*all).automatic,
-            items: &items[..n],
-            host,
-            now_schema: host_ns_name(host),
-            c: chg.cast(),
-            resolve_cb: names_resolve_quiet,
-            quote_cb: sift_flip7_quote_identifier,
+        let now_schema = cstr_lossy(host_ns_name(host));
+        let res = chg.cast::<CNameChange>().as_ref().map_or(ptr::null_mut(), |c| {
+            sift_rs_names_rewrite_connect(SiftRsNamesRewriteConnectArgs {
+                mcxt: sift_cpg_mcxt_current(),
+                automatic: (*all).automatic,
+                items: &items[..n],
+                host,
+                now_schema: &now_schema,
+                c,
+                resolve_cb: names_resolve_quiet,
+                quote_cb: sift_flip7_quote_identifier,
+            })
         });
         sift_conn_specs_free(all);
         res
@@ -134,15 +137,18 @@ pub unsafe fn sift_flip7_names_scope_text(text: *const c_char, host: u32, chg: *
                 max_multiplicity: sv.max_multiplicity,
             });
         }
-        let res = sift_rs_names_rewrite_scope(
-            sift_cpg_mcxt_current(),
-            &items[..n],
-            host,
-            host_ns_name(host),
-            chg.cast(),
-            names_resolve_quiet,
-            sift_flip7_quote_identifier,
-        );
+        let now_schema = cstr_lossy(host_ns_name(host));
+        let res = chg.cast::<CNameChange>().as_ref().map_or(ptr::null_mut(), |c| {
+            sift_rs_names_rewrite_scope(
+                sift_cpg_mcxt_current(),
+                &items[..n],
+                host,
+                &now_schema,
+                c,
+                names_resolve_quiet,
+                sift_flip7_quote_identifier,
+            )
+        });
         sift_rs_scope_parsed_drop(parsed.cast());
         res
     }
@@ -165,17 +171,19 @@ pub unsafe fn sift_flip7_names_pairs_text(text: *const c_char, host: u32, chg: *
         let mut sv = <SiftRsScopeSpecView as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_rs_scope_parsed_get(parsed, 0, &mut sv);
         let (r, j, v) = (conv_scope_rel(sv.rel), conv_scope_rel(sv.joined), conv_scope_rel(sv.via));
-        let res = sift_rs_names_rewrite_pairs(SiftRsNamesRewritePairsArgs {
-            mcxt: sift_cpg_mcxt_current(),
-            rel: &r,
-            has_joined: sv.has_joined,
-            joined: &j,
-            via: &v,
-            host,
-            now_schema: host_ns_name(host),
-            c: chg.cast(),
-            resolve_cb: names_resolve_quiet,
-            quote_cb: sift_flip7_quote_identifier,
+        let now_schema = cstr_lossy(host_ns_name(host));
+        let res = chg.cast::<CNameChange>().as_ref().map_or(ptr::null_mut(), |c| {
+            sift_rs_names_rewrite_pairs(SiftRsNamesRewritePairsArgs {
+                mcxt: sift_cpg_mcxt_current(),
+                rel: &r,
+                joined: sv.has_joined.then_some(&j),
+                via: sv.has_joined.then_some(&v),
+                host,
+                now_schema: &now_schema,
+                c,
+                resolve_cb: names_resolve_quiet,
+                quote_cb: sift_flip7_quote_identifier,
+            })
         });
         sift_rs_scope_parsed_drop(parsed.cast());
         res
@@ -193,16 +201,19 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
         if access::sift_cm_names_lookup_list(text.cast_mut().cast(), (&raw mut it).cast(), &mut eb) != SiftStatus::Ok {
             return ptr::null_mut();
         }
-        sift_rs_names_rewrite_list_lookup(SiftRsNamesRewriteListLookupArgs {
-            mcxt: sift_cpg_mcxt_current(),
-            item: &raw const it,
-            host,
-            now_schema: host_ns_name(host),
-            c: chg.cast(),
-            resolve_cb: names_resolve_quiet,
-            quote_cb: sift_flip7_quote_identifier,
-            opt_cb: names_opt_quiet,
-            expr_cb: names_expr_quiet,
+        let now_schema = cstr_lossy(host_ns_name(host));
+        chg.cast::<CNameChange>().as_ref().map_or(ptr::null_mut(), |c| {
+            sift_rs_names_rewrite_list_lookup(SiftRsNamesRewriteListLookupArgs {
+                mcxt: sift_cpg_mcxt_current(),
+                item: &it,
+                host,
+                now_schema: &now_schema,
+                c,
+                resolve_cb: names_resolve_quiet,
+                quote_cb: sift_flip7_quote_identifier,
+                opt_cb: names_opt_quiet,
+                expr_cb: names_expr_quiet,
+            })
         })
     }
 }

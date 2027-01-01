@@ -98,25 +98,21 @@ fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
         dst.cast::<c_char>()
     }
 }
+fn to_cbytes(s: &str) -> Vec<u8> {
+    let mut v = Vec::with_capacity(s.len() + 1);
+    v.extend_from_slice(s.as_bytes());
+    v.push(0);
+    v
+}
 fn make_c_quote(cb: NamesQuoteCb) -> impl FnMut(&str) -> String {
-    unsafe {
-        move |ident: &str| {
-            let mut buf = ident.as_bytes().to_vec();
-            buf.push(0);
-            let q = cb(buf.as_ptr().cast::<c_char>());
-            cstr_or_empty(q).to_owned()
-        }
+    move |ident: &str| {
+        let buf = to_cbytes(ident);
+        unsafe { cstr_or_empty(cb(buf.as_ptr().cast::<c_char>())) }.to_owned()
     }
 }
 fn make_c_resolve(host: u32, cb: NamesResolveOidCb) -> impl FnMut(Option<&str>, &str) -> u32 {
     move |schema: Option<&str>, name: &str| {
-        let mut nb = name.as_bytes().to_vec();
-        nb.push(0);
-        let sb = schema.map(|s| {
-            let mut v = s.as_bytes().to_vec();
-            v.push(0);
-            v
-        });
+        let (nb, sb) = (to_cbytes(name), schema.map(to_cbytes));
         let sp = sb.as_ref().map_or(core::ptr::null(), |v| v.as_ptr().cast::<c_char>());
         unsafe { cb(host, sp, nb.as_ptr().cast::<c_char>()) }
     }
@@ -134,13 +130,13 @@ fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
     }
 }
 #[derive(Debug)]
-pub struct SiftRsNamesRewriteConnectArgs<'a0> {
+pub struct SiftRsNamesRewriteConnectArgs<'a0, 'a1, 'a2> {
     pub mcxt: *mut HostMemCtx,
     pub automatic: bool,
     pub items: &'a0 [CConnItem],
     pub host: u32,
-    pub now_schema: *const c_char,
-    pub c: *const CNameChange,
+    pub now_schema: &'a1 str,
+    pub c: &'a2 CNameChange,
     pub resolve_cb: NamesResolveOidCb,
     pub quote_cb: NamesQuoteCb,
 }
@@ -154,65 +150,60 @@ pub unsafe fn sift_rs_names_rewrite_connect(
         c,
         resolve_cb,
         quote_cb,
-    }: SiftRsNamesRewriteConnectArgs<'_>,
+    }: SiftRsNamesRewriteConnectArgs<'_, '_, '_>,
 ) -> *mut c_char {
-    unsafe {
-        let (sl, now, nc) = (items, cstr_or_empty(now_schema), to_nc(&*c));
-        let mut vec: Vec<ConnItem> = sl
-            .iter()
-            .map(|it| ConnItem {
+    let nc = to_nc(c);
+    let mut vec: Vec<ConnItem> = items
+        .iter()
+        .map(|it| unsafe {
+            ConnItem {
                 fk: cstr_or_empty(it.fk).to_owned(),
                 parent_schema: opt_str(it.parent_schema),
                 parent_table: cstr_or_empty(it.parent_table).to_owned(),
                 parent_key: cstr_or_empty(it.parent_key).to_owned(),
-            })
-            .collect();
-        let mut res = make_c_resolve(host, resolve_cb);
-        let mut q = make_c_quote(quote_cb);
-        to_pg_cstr(mcxt, rewrite_connect(automatic, &mut vec, host, now, &nc, &mut res, &mut q))
-    }
+            }
+        })
+        .collect();
+    let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
+    to_pg_cstr(mcxt, rewrite_connect(automatic, &mut vec, host, now_schema, &nc, &mut res, &mut q))
 }
 pub unsafe fn sift_rs_names_rewrite_scope(
     mcxt: *mut HostMemCtx,
     items: &[CScopeItem],
     host: u32,
-    now_schema: *const c_char,
-    c: *const CNameChange,
+    now_schema: &str,
+    c: &CNameChange,
     resolve_cb: NamesResolveOidCb,
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
-    unsafe {
-        let (sl, now, nc) = (items, cstr_or_empty(now_schema), to_nc(&*c));
-        let mut vec: Vec<ScopeItem> = sl
-            .iter()
-            .map(|it| {
-                let csl = opt_slice(it.cols, it.ncols.max(0) as usize);
-                ScopeItem {
-                    key_name: cstr_or_empty(it.key_name).to_owned(),
-                    fk: cstr_or_empty(it.fk).to_owned(),
-                    rel: to_scope_rel(&it.rel),
-                    joined: it.has_joined.then(|| to_scope_rel(&it.joined)),
-                    via: it.has_joined.then(|| to_scope_rel(&it.via)),
-                    cols: csl.iter().map(|&p| cstr_or_empty(p).to_owned()).collect(),
-                    max_multiplicity: it.max_multiplicity,
-                }
-            })
-            .collect();
-        let mut res = make_c_resolve(host, resolve_cb);
-        let mut q = make_c_quote(quote_cb);
-        to_pg_cstr(mcxt, rewrite_scope(&mut vec, host, now, &nc, &mut res, &mut q))
-    }
+    let nc = to_nc(c);
+    let mut vec: Vec<ScopeItem> = items
+        .iter()
+        .map(|it| unsafe {
+            let csl = opt_slice(it.cols, it.ncols.max(0) as usize);
+            ScopeItem {
+                key_name: cstr_or_empty(it.key_name).to_owned(),
+                fk: cstr_or_empty(it.fk).to_owned(),
+                rel: to_scope_rel(&it.rel),
+                joined: it.has_joined.then(|| to_scope_rel(&it.joined)),
+                via: it.has_joined.then(|| to_scope_rel(&it.via)),
+                cols: csl.iter().map(|&p| cstr_or_empty(p).to_owned()).collect(),
+                max_multiplicity: it.max_multiplicity,
+            }
+        })
+        .collect();
+    let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
+    to_pg_cstr(mcxt, rewrite_scope(&mut vec, host, now_schema, &nc, &mut res, &mut q))
 }
 #[derive(Debug)]
-pub struct SiftRsNamesRewritePairsArgs<'a0, 'a1, 'a2> {
+pub struct SiftRsNamesRewritePairsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub mcxt: *mut HostMemCtx,
     pub rel: &'a0 CScopeRel,
-    pub has_joined: bool,
-    pub joined: &'a1 CScopeRel,
-    pub via: &'a2 CScopeRel,
+    pub joined: Option<&'a1 CScopeRel>,
+    pub via: Option<&'a2 CScopeRel>,
     pub host: u32,
-    pub now_schema: *const c_char,
-    pub c: *const CNameChange,
+    pub now_schema: &'a3 str,
+    pub c: &'a4 CNameChange,
     pub resolve_cb: NamesResolveOidCb,
     pub quote_cb: NamesQuoteCb,
 }
@@ -220,7 +211,6 @@ pub unsafe fn sift_rs_names_rewrite_pairs(
     SiftRsNamesRewritePairsArgs {
         mcxt,
         rel,
-        has_joined,
         joined,
         via,
         host,
@@ -228,28 +218,19 @@ pub unsafe fn sift_rs_names_rewrite_pairs(
         c,
         resolve_cb,
         quote_cb,
-    }: SiftRsNamesRewritePairsArgs<'_, '_, '_>,
+    }: SiftRsNamesRewritePairsArgs<'_, '_, '_, '_, '_>,
 ) -> *mut c_char {
-    let (mut r, mut j, mut v, now, nc) = unsafe {
-        (
-            to_scope_rel(&*rel),
-            has_joined.then(|| to_scope_rel(&*joined)),
-            has_joined.then(|| to_scope_rel(&*via)),
-            cstr_or_empty(now_schema),
-            to_nc(&*c),
-        )
-    };
-    let mut res = make_c_resolve(host, resolve_cb);
-    let mut q = make_c_quote(quote_cb);
-    to_pg_cstr(mcxt, rewrite_pairs(&mut r, &mut j, &mut v, host, now, &nc, &mut res, &mut q))
+    let (mut r, mut j, mut v, nc) = (to_scope_rel(rel), joined.map(to_scope_rel), via.map(to_scope_rel), to_nc(c));
+    let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
+    to_pg_cstr(mcxt, rewrite_pairs(&mut r, &mut j, &mut v, host, now_schema, &nc, &mut res, &mut q))
 }
 #[derive(Debug)]
-pub struct SiftRsNamesRewriteListLookupArgs {
+pub struct SiftRsNamesRewriteListLookupArgs<'a0, 'a1, 'a2> {
     pub mcxt: *mut HostMemCtx,
-    pub item: *const CListLookupItem,
+    pub item: &'a0 CListLookupItem,
     pub host: u32,
-    pub now_schema: *const c_char,
-    pub c: *const CNameChange,
+    pub now_schema: &'a1 str,
+    pub c: &'a2 CNameChange,
     pub resolve_cb: NamesResolveOidCb,
     pub quote_cb: NamesQuoteCb,
     pub opt_cb: NamesOptCb,
@@ -258,7 +239,7 @@ pub struct SiftRsNamesRewriteListLookupArgs {
 pub unsafe fn sift_rs_names_rewrite_list_lookup(
     SiftRsNamesRewriteListLookupArgs {
         mcxt,
-        item,
+        item: it,
         host,
         now_schema,
         c,
@@ -266,11 +247,11 @@ pub unsafe fn sift_rs_names_rewrite_list_lookup(
         quote_cb,
         opt_cb,
         expr_cb,
-    }: SiftRsNamesRewriteListLookupArgs,
+    }: SiftRsNamesRewriteListLookupArgs<'_, '_, '_>,
 ) -> *mut c_char {
-    unsafe {
-        let (it, now, nc) = (&*item, cstr_or_empty(now_schema), to_nc(&*c));
-        let mut d = ListLookupItem {
+    let nc = to_nc(c);
+    let mut d = unsafe {
+        ListLookupItem {
             list_path: cstr_or_empty(it.list_path).to_owned(),
             fk: cstr_or_empty(it.fk).to_owned(),
             schema0: opt_str(it.schema0),
@@ -285,34 +266,30 @@ pub unsafe fn sift_rs_names_rewrite_list_lookup(
             out: [opt_str(it.out0), opt_str(it.out1)],
             where_sql: opt_str(it.where_sql),
             bypass: opt_str(it.bypass),
-        };
-        let mut res = make_c_resolve(host, resolve_cb);
-        let mut q = make_c_quote(quote_cb);
-        let mut opt_rw = |lp: &str, from: &str, to: &str| {
-            let mut lb = lp.as_bytes().to_vec();
-            lb.push(0);
-            let mut fb = from.as_bytes().to_vec();
-            fb.push(0);
-            let mut tb = to.as_bytes().to_vec();
-            tb.push(0);
-            let p = opt_cb(
+        }
+    };
+    let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
+    let mut opt_rw = |lp: &str, from: &str, to: &str| {
+        let (lb, fb, tb) = (to_cbytes(lp), to_cbytes(from), to_cbytes(to));
+        unsafe {
+            opt_str(opt_cb(
                 c"paths".as_ptr(),
                 lb.as_ptr().cast::<c_char>(),
                 fb.as_ptr().cast::<c_char>(),
                 tb.as_ptr().cast::<c_char>(),
-            );
-            opt_str(p)
-        };
-        let mut expr_rw = |w: &str, from: &str, to: &str| {
-            let mut wb = w.as_bytes().to_vec();
-            wb.push(0);
-            let mut fb = from.as_bytes().to_vec();
-            fb.push(0);
-            let mut tb = to.as_bytes().to_vec();
-            tb.push(0);
-            let p = expr_cb(wb.as_ptr().cast::<c_char>(), fb.as_ptr().cast::<c_char>(), tb.as_ptr().cast::<c_char>());
-            cstr_or_empty(p).to_owned()
-        };
-        to_pg_cstr(mcxt, rewrite_list_lookup(&mut d, host, now, &nc, &mut res, &mut q, &mut opt_rw, &mut expr_rw))
-    }
+            ))
+        }
+    };
+    let mut expr_rw = |w: &str, from: &str, to: &str| {
+        let (wb, fb, tb) = (to_cbytes(w), to_cbytes(from), to_cbytes(to));
+        unsafe {
+            cstr_or_empty(expr_cb(
+                wb.as_ptr().cast::<c_char>(),
+                fb.as_ptr().cast::<c_char>(),
+                tb.as_ptr().cast::<c_char>(),
+            ))
+        }
+        .to_owned()
+    };
+    to_pg_cstr(mcxt, rewrite_list_lookup(&mut d, host, now_schema, &nc, &mut res, &mut q, &mut opt_rw, &mut expr_rw))
 }

@@ -24,10 +24,7 @@ use sift_ht::{
 };
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::sys::pg::ERRCODE_DIVISION_BY_ZERO;
-use sift_pg_core::sys::crt::misc::{
-    CAdaptivePipeline, sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
-    sift_apipe_start,
-};
+use sift_pg_core::sys::crt::misc::CAdaptivePipeline;
 use std::collections::{BTreeMap, HashSet};
 #[inline]
 unsafe fn sift_ht_upsert_str(ht: *mut CSiftSaltedHT, v: *const CSiftStrView, found: *mut bool) -> *mut c_void {
@@ -393,82 +390,69 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     Ok((bad as u64, false))
 }
 pub fn run_apipe(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
-    unsafe {
-        let mut p: CAdaptivePipeline = CAdaptivePipeline::default();
-        sift_apipe_init(&mut p);
-        sift_apipe_add(&mut p, 0, 0, 1, 0);
-        sift_apipe_add(&mut p, 1, 1, 1, 0);
-        sift_apipe_add(&mut p, 2, 2, 1, 1);
-        sift_apipe_start(&mut p);
-        let mut n = 0u16;
-        for _ in 0..40 {
-            sift_apipe_record(&mut p, 0, 1000, 900, 100.0, 0.0);
-            sift_apipe_record(&mut p, 1, 900, 100, 10.0, 0.0);
-            sift_apipe_record(&mut p, 2, 100, 50, 1.0, 0.0);
-            sift_apipe_granule_done(&mut p, true);
-        }
-        let best_first = {
-            let ord = sift_apipe_order(&p, &mut n);
-            n >= 3 && *ord == 1 && *ord.add(2) == 2
-        };
-        let vals = [u64::from(best_first), 0u64, p.reorders as u64, 1u64, 1u64, 1u64, 1u64];
-        let nulls = [false; 7];
-        Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
+    let mut p = CAdaptivePipeline::default();
+    p.init();
+    p.add(0, 0, 1, 0);
+    p.add(1, 1, 1, 0);
+    p.add(2, 2, 1, 1);
+    p.start();
+    for _ in 0..40 {
+        p.record(0, 1000, 900, 100.0, 0.0);
+        p.record(1, 900, 100, 10.0, 0.0);
+        p.record(2, 100, 50, 1.0, 0.0);
+        p.granule_done(true);
     }
+    let ord = &p.next[..(p.n_active as usize).min(p.next.len())];
+    let best_first = ord.len() >= 3 && ord[0] == 1 && ord[2] == 2;
+    let vals = [u64::from(best_first), 0u64, p.reorders as u64, 1u64, 1u64, 1u64, 1u64];
+    let nulls = [false; 7];
+    Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
 pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
-    unsafe {
-        let (ad, _) = read_i64_arr(fcinfo, 0)?;
-        let (bd, _) = read_i64_arr(fcinfo, 1)?;
-        let barrier = fc_bool(fcinfo, 2)?;
-        let na = ad.len();
-        let mut p: CAdaptivePipeline = CAdaptivePipeline::default();
-        sift_apipe_init(&mut p);
-        sift_apipe_add(&mut p, 0, 0, 1, 0);
-        sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));
-        sift_apipe_start(&mut p);
-        let (mut matched, mut div_first) = (0i64, false);
-        for from in (0..na).step_by(64) {
-            let rows = (na - from).min(64);
-            let mut live = vec![true; rows];
-            let mut n = 0u16;
-            let order: Vec<u16> = {
-                let ord_ptr = sift_apipe_order(&p, &mut n);
-                crate::guard::opt_slice(ord_ptr, n as usize).to_vec()
-            };
-            if !order.is_empty() && order[0] == 1 && from >= 64 * 5 {
-                div_first = true;
-            }
-            for &stage in &order {
-                let (mut cin, mut cout) = (0u32, 0u32);
-                for r in 0..rows {
-                    if !live[r] {
-                        continue;
-                    }
-                    cin += 1;
-                    if stage == 0 {
-                        live[r] = ad[from + r] == 1;
-                    } else {
-                        let bv = bd[from + r];
-                        if bv == 0 {
-                            return Err(pg_raise(ERRCODE_DIVISION_BY_ZERO, "division by zero"));
-                        }
-                        live[r] = 1000 / bv > 5;
-                    }
-                    if live[r] {
-                        cout += 1;
-                    }
-                }
-                let cost = if stage == 0 { 100.0 * f64::from(cin) } else { 5.0 * f64::from(cin) };
-                sift_apipe_record(&mut p, stage, cin, cout, cost, 0.0);
-            }
-            matched += live.iter().filter(|&&b| b).count() as i64;
-            sift_apipe_granule_done(&mut p, true);
+    let (ad, bd, barrier) = (read_i64_arr(fcinfo, 0)?.0, read_i64_arr(fcinfo, 1)?.0, fc_bool(fcinfo, 2)?);
+    let na = ad.len();
+    let mut p = CAdaptivePipeline::default();
+    p.init();
+    p.add(0, 0, 1, 0);
+    p.add(1, 1, 1, u8::from(barrier));
+    p.start();
+    let (mut matched, mut div_first) = (0i64, false);
+    for from in (0..na).step_by(64) {
+        let rows = (na - from).min(64);
+        let mut live = vec![true; rows];
+        let order: Vec<u16> = p.next[..(p.n_active as usize).min(p.next.len())].to_vec();
+        if !order.is_empty() && order[0] == 1 && from >= 64 * 5 {
+            div_first = true;
         }
-        let vals = [matched as u64, p.reorders as u64, u64::from(div_first)];
-        let nulls = [false; 3];
-        Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
+        for &stage in &order {
+            let (mut cin, mut cout) = (0u32, 0u32);
+            for r in 0..rows {
+                if !live[r] {
+                    continue;
+                }
+                cin += 1;
+                if stage == 0 {
+                    live[r] = ad[from + r] == 1;
+                } else {
+                    let bv = bd[from + r];
+                    if bv == 0 {
+                        return Err(pg_raise(ERRCODE_DIVISION_BY_ZERO, "division by zero"));
+                    }
+                    live[r] = 1000 / bv > 5;
+                }
+                if live[r] {
+                    cout += 1;
+                }
+            }
+            let cost = if stage == 0 { 100.0 * f64::from(cin) } else { 5.0 * f64::from(cin) };
+            p.record(stage, cin, cout, cost, 0.0);
+        }
+        matched += live.iter().filter(|&&b| b).count() as i64;
+        p.granule_done(true);
     }
+    let vals = [matched as u64, p.reorders as u64, u64::from(div_first)];
+    let nulls = [false; 3];
+    Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
 pub fn run_sip_adapt(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let n1 = fc_i32(fcinfo, 0)?.max(0) as u64;

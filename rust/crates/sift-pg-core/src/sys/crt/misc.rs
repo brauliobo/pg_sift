@@ -10,7 +10,9 @@ pub extern "C" fn sift_shrink_block_name(why: u32) -> *const c_char {
 }
 
 pub unsafe extern "C" fn sift_apipe_init(p: *mut CAdaptivePipeline) {
-    unsafe { (*p).init() };
+    if let Some(r) = unsafe { p.as_mut() } {
+        r.init();
+    }
 }
 
 pub unsafe extern "C" fn sift_apipe_add(
@@ -20,11 +22,13 @@ pub unsafe extern "C" fn sift_apipe_add(
     stage: i32,
     barrier_group: u8,
 ) -> u16 {
-    unsafe { (*p).add(op_idx, col, stage, barrier_group) }
+    unsafe { p.as_mut() }.map_or(0, |r| r.add(op_idx, col, stage, barrier_group))
 }
 
 pub unsafe extern "C" fn sift_apipe_start(p: *mut CAdaptivePipeline) {
-    unsafe { (*p).start() };
+    if let Some(r) = unsafe { p.as_mut() } {
+        r.start();
+    }
 }
 
 pub unsafe extern "C" fn sift_apipe_record(
@@ -35,20 +39,32 @@ pub unsafe extern "C" fn sift_apipe_record(
     cpu_ns: f64,
     io_bytes: f64,
 ) {
-    unsafe { (*p).record(slot, rows_in, rows_out, cpu_ns, io_bytes) };
+    if let Some(r) = unsafe { p.as_mut() } {
+        r.record(slot, rows_in, rows_out, cpu_ns, io_bytes);
+    }
 }
 
 pub unsafe extern "C" fn sift_apipe_granule_done(p: *mut CAdaptivePipeline, survived: bool) {
-    unsafe { (*p).granule_done(survived) };
+    if let Some(r) = unsafe { p.as_mut() } {
+        r.granule_done(survived);
+    }
 }
 
 pub unsafe extern "C" fn sift_apipe_order(p: *const CAdaptivePipeline, n: *mut u16) -> *const u16 {
     unsafe {
-        *n = (*p).n_active;
-        (*p).next.as_ptr()
+        let Some(r) = p.as_ref() else {
+            if let Some(out) = n.as_mut() {
+                *out = 0;
+            }
+            return core::ptr::null();
+        };
+        if let Some(out) = n.as_mut() {
+            *out = r.n_active;
+        }
+        r.next.as_ptr()
     }
 }
 
 pub unsafe extern "C" fn sift_apipe_dense(p: *const CAdaptivePipeline) -> bool {
-    unsafe { (*p).is_dense() }
+    unsafe { p.as_ref() }.is_some_and(CAdaptivePipeline::is_dense)
 }

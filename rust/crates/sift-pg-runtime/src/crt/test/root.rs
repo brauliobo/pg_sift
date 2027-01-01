@@ -134,7 +134,10 @@ pub extern "C" fn sift_crash_point(cp: i32) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ring_test_note(site: *const c_char, at: u32) {
-    unsafe { pg_global::result(|| sift_rs_ring_test_note(site, at)) };
+    unsafe {
+        let name = if site.is_null() { "" } else { CStr::from_ptr(site).to_str().unwrap_or("") };
+        pg_global::result(|| sift_rs_ring_test_note(name, at));
+    }
 }
 struct TestFilter(NonNull<SiftFilter>);
 impl TestFilter {
@@ -317,17 +320,10 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             srf_init(fc)?;
             srf_per_query_mcxt(fc)?.switch(|| -> CtResult<()> {
                 let n = sift_rs_ring_test_count();
-                for i in 0..n {
-                    let mut name: [c_char; 128] = [0; 128];
-                    let mut takes = 0u64;
-                    let mut wraps = 0u64;
-                    let ns = unsafe {
-                        if !sift_rs_ring_test_get(i, name.as_mut_ptr(), name.len(), &mut takes, &mut wraps) {
-                            continue;
-                        }
-                        CStr::from_ptr(name.as_ptr()).to_string_lossy()
-                    };
-                    srf_put(fc, &[text_datum(&ns)?, takes, wraps], &[false; 3])?;
+                for i in 0..n.max(0) as usize {
+                    if let Some((ns, takes, wraps)) = sift_rs_ring_test_get(i) {
+                        srf_put(fc, &[text_datum(&ns)?, takes, wraps], &[false; 3])?;
+                    }
                 }
                 Ok(())
             })?;
@@ -336,8 +332,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         94 => {
             let slots = fc_i32(fc, 0)? as u32;
             let steps = fc_i32(fc, 1)? as u32;
-            let mut ok = false;
-            unsafe { sift_pg_base::host_result!(sift_rs_ring_test_walk(slots, steps, &mut ok))? };
+            let ok = sift_rs_ring_test_walk(slots, steps)?;
             Ok(Some(u64::from(ok)))
         }
         95 => {
