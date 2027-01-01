@@ -33,6 +33,7 @@ TESTING_REGRESS += agg/cost/bound_scan_estimate_parity
 TESTING_REGRESS += agg/cost/equi_lead_probe
 TESTING_REGRESS += agg/cost/groups_spill_route
 TESTING_REGRESS += agg/cost/losers_f1
+TESTING_REGRESS += agg/cost/nestloop_semi_cte_rows
 TESTING_REGRESS += agg/cost_selection_paths
 TESTING_REGRESS += agg/cost_unlocks
 TESTING_REGRESS += agg/cscan_rescan

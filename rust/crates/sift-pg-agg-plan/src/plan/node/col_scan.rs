@@ -13,19 +13,19 @@ use sift_pg_sys::pg::{
 
 type Expr<'a> = PgRef<'a, Node>;
 
-struct ScanKeys<'a> {
-    root:  Option<PgRef<'a, PlannerInfo>>,
+struct IndexScanKeys<'a> {
+    root: Option<PgRef<'a, PlannerInfo>>,
     index: PgRef<'a, IndexOptInfo>,
     relid: u32,
 }
 
-struct Column<'a> {
+struct ScanClauseColumn<'a> {
     var: PgRef<'a, Var>,
     key: usize,
 }
 
-impl<'a> ScanKeys<'a> {
-    fn column(&self, expr: Option<Expr<'a>>) -> Option<Column<'a>> {
+impl<'a> IndexScanKeys<'a> {
+    fn column(&self, expr: Option<Expr<'a>>) -> Option<ScanClauseColumn<'a>> {
         let var = expr.and_then(unrelabeled)?.cast::<Var>()?;
         if var.varno() as u32 != self.relid || var.varlevelsup() != 0 || var.varattno() <= 0 {
             return None;
@@ -33,7 +33,7 @@ impl<'a> ScanKeys<'a> {
         let keys = self.index.key_columns();
         let att = i32::from(var.varattno());
         let key = (0..self.index.nkeycolumns() as usize).rev().find(|&k| keys.get(k) == Some(att))?;
-        Some(Column { var, key })
+        Some(ScanClauseColumn { var, key })
     }
 
     fn reads_rel(&self, expr: Option<Expr<'a>>) -> Result<bool, SiftError> {
@@ -45,7 +45,7 @@ impl<'a> ScanKeys<'a> {
     }
 
     /// An operator outside the family still becomes a key when the family cannot compare the column for equality.
-    fn pushes(&self, column: &Column<'a>, opno: u32) -> Result<bool, SiftError> {
+    fn pushes(&self, column: &ScanClauseColumn<'a>, opno: u32) -> Result<bool, SiftError> {
         let Some(family) = self.index.key_opfamilies().get(column.key) else { return Ok(false) };
         Ok((opno != 0 && in_opfamily(opno, family)?) || !has_equality(family, column.var.vartype())?)
     }
@@ -141,5 +141,5 @@ pub fn sift_rs_col_scan_opfamily_clause(
         )
     };
     let (Some(index), Some(clause)) = (index, clause) else { return Ok(false) };
-    ScanKeys { root, index, relid }.takes(clause)
+    IndexScanKeys { root, index, relid }.takes(clause)
 }
