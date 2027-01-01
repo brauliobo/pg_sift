@@ -457,7 +457,7 @@
 9	fn	sift_heap_probe_ended
 4	fn	sift_hyb_epochs_find
 19	fn	sift_key_marks_add_sub
-12	fn	sift_l0_slab_flush_at
+14	fn	sift_l0_slab_flush_at
 8	fn	sift_l0_slab_rows
 12	fn	sift_manifest_read_tier
 3	fn	sift_mf_pg_part_lock_held
@@ -553,7 +553,6 @@
 9	fn	sift_scope_base_bins_write
 9	fn	sift_scope_list_meas_write
 3	fn	sift_scope_router_wants
-6	fn	sift_scope_spans_valid
 15	fn	sift_skip_build
 13	fn	sift_skip_query
 10	fn	sift_store_locator

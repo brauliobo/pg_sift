@@ -1,4 +1,4 @@
-194884
+192684
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -13,3 +13,4 @@
 +31	check: tell copies of a row from different rows at one address
 +31	bug fix: query slab directory once per tail collect and reclaim before slab room below cut runs out
 +4	aggregate: parallel unnest: give no element of a granule that was skipped
++11	bug fix: the slab flush takes the row layout from its caller again
