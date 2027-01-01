@@ -199,26 +199,24 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
     }
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_col_stats_finish_try(
-    cs: *mut c_void,
-    nc: c_int,
-    dicts: *const *mut c_void,
+pub unsafe fn sift_r3_gpw_col_stats_finish_try<'cx>(
+    builder: Option<sift_pg_base::pg::PgBox<'cx, SiftColStatsBuilder>>,
+    dicts: &[Option<&SiftDictEnc>],
     ng: c_int,
-    len_out: &mut u64,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let c_i0: i64;
-    let c_i1: i64;
-    let c_p0: *mut c_void;
-    let c_p1: *mut c_void;
-    let (mut c_p2, mut c_u0) = (ptr::null_mut(), 0u64);
-    (c_p0, c_p1, c_i0, c_i1) = (cs, dicts as *mut _, i64::from(nc), i64::from(ng));
-    let st = unsafe { granules::sift_cm_gpw_col_stats_finish(c_p0, c_i0, c_p1, c_i1, &mut c_p2, &mut c_u0, err) };
-    if st == SiftStatus::Ok {
-        (*len_out, *out) = (c_u0, c_p2);
+) -> Result<Option<sift_pg_base::pg::PgSlice<'cx, u8>>, sift_host::SiftError> {
+    let mut data = ptr::null_mut();
+    let mut len = 0;
+    unsafe {
+        sift_pg_base::host_result!(granules::sift_cm_gpw_col_stats_finish(
+            builder.map_or(ptr::null_mut(), |b| b.into_raw().cast()),
+            dicts.len() as i64,
+            dicts.as_ptr().cast_mut().cast(),
+            i64::from(ng),
+            &mut data,
+            &mut len
+        ))?;
+        Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), len as usize)))
     }
-    st
 }
 unsafe extern "C" {
     pub fn sift_r3_gp_count_gdir_load();

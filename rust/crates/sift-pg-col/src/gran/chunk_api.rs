@@ -1,6 +1,5 @@
-use crate::host::f2_part::{
-    sift_r3_cfstr_memo_strs_in, sift_r3_dict_code, sift_r3_part_read_tids, sift_rs_promo_literal,
-};
+use crate::host::f2_part::sift_r3_part_write_rows;
+use crate::host::f2_part::{sift_r3_cfstr_memo_strs_in, sift_r3_part_read_tids, sift_rs_promo_literal};
 use crate::host::types::CGranuleView;
 use crate::host::types::{CSiftPart, part::CPartDicts};
 use crate::pg_rs_call_out;
@@ -13,12 +12,8 @@ use crate::{
     host::f2_part::sift_r3_vec_cursor_open_key_present,
 };
 use crate::{
-    host::f2_part::sift_r3_cc_blob_ints, host::f2_part::sift_r3_chunk_open, host::f2_part::sift_r3_chunk_strs_own,
-    host::f2_part::sift_r3_chunk_validity_len, host::f2_part::sift_r3_granule_nonnull_rows,
-};
-use crate::{
-    host::f2_part::sift_r3_part_add_tstride_section, host::f2_part::sift_r3_part_write_rows,
-    host::f2_part::sift_r3_rows_granule_len,
+    host::f2_part::sift_r3_chunk_open, host::f2_part::sift_r3_chunk_validity_len,
+    host::f2_part::sift_r3_granule_nonnull_rows,
 };
 use crate::{
     host::f2_part::sift_r3_part_codec_dicts, host::f2_part::sift_r3_part_dict_load, host::f2_part::sift_r3_part_dicts,
@@ -35,10 +30,7 @@ use crate::{
     host::f2_part::sift_rs_granule_dict_code, host::f2_part::sift_rs_granule_point_str_codes,
     host::f2_part::sift_rs_granule_point_strs, host::f2_part::sift_rs_granule_str_codes_cap,
 };
-use crate::{
-    host::f2_part::sift_rs_granule_encode_buf, host::f2_part::sift_rs_range_zone_build,
-    host::f2_part::sift_rs_range_zone_read,
-};
+use crate::{host::f2_part::sift_rs_granule_encode_buf, host::f2_part::sift_rs_range_zone_read};
 use crate::{
     host::f2_part::sift_rs_granule_f8, host::f2_part::sift_rs_granule_ints, host::f2_part::sift_rs_granule_open,
     host::f2_part::sift_rs_granule_open_part, host::f2_part::sift_rs_granule_point_f8,
@@ -220,22 +212,6 @@ pub unsafe extern "C" fn sift_part_read_nonnull_rows(
         })
     }
 }
-pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
-    unsafe { sift_pg_base::pg::frame::global::result_out(0, |o| sift_r3_rows_granule_len(rows, from, o)) }
-}
-pub unsafe fn sift_part_add_tstride_section(
-    secs: *mut c_void,
-    nsec: *mut c_int,
-    ng: u32,
-    tstride_off: *mut u32,
-    tstride: *const c_void,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| {
-            sift_r3_part_add_tstride_section(secs.cast(), nsec, ng, tstride_off, tstride.cast())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_part_write_rows(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
@@ -253,19 +229,11 @@ pub unsafe extern "C" fn sift_part_write_rows(
 }
 use crate::gran::tramps::gran_tramps;
 gran_tramps! {
-    pub unsafe fn sift_cc_blob_ints(p: *const c_char, av: u32, nv: u32, k0: c_int, k1: c_int, o: *mut i64) => call(None, |eb| { crate::guard::run_ffi(eb, || sift_r3_cc_blob_ints(p, av, nv, k0, k1, o)) });
-    pub unsafe fn sift_range_zone_build(o: *mut c_void, g: u32, nr: c_int, c: *const c_void, nc: c_int, t: *const u32) => call(None, |eb| { sift_rs_range_zone_build(o.cast(), g, nr, c.cast(), nc, t, eb) });
-}
-gran_tramps! {
-    pub unsafe fn sift_chunk_strs_own(c: *const c_void, k0: c_int, k1: c_int, p: *mut *const c_char, l: *mut u32, own: *mut c_void) => result(None, { sift_r3_chunk_strs_own(c.cast(), k0, k1, p, l, own.cast()) });
     pub unsafe fn sift_granule_strs_range(v: *const c_void, c: c_int, f: c_int, t: c_int, o: *mut c_void) => result(None, { sift_rs_granule_strs_range(v.cast(), c, f, t, false, o.cast()) });
 }
 gran_tramps! {
     pub unsafe fn sift_granule_str_codes_cap(v: *const crate::host::types::CGranuleView, c: c_int, co: *mut u32, cap: u32, nl: *mut bool, d: *mut c_void) -> bool => result_out(None, false, |go| { sift_rs_granule_str_codes_cap(v, c, co, cap, nl, d.cast(), go) });
     pub unsafe fn sift_granule_exc_payload_in(v: *const crate::host::types::CGranuleView, c: c_int, i: c_int, er: *mut c_void, l: *mut u32) -> *const c_char => result_out(None, ptr::null(), |go| { sift_rs_granule_exc_payload_in(v, c, i, er.cast(), l, go) });
-}
-gran_tramps! {
-    pub unsafe fn sift_dict_code(d: *const c_void, s: *const c_char, l: u32) -> u32 => ret(None, 0, |go, eb| { sift_r3_dict_code(d.cast(), s, l, go, eb) });
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_array_layout_from_lengths(l: *const i64, nl: *const bool, n: u32, o: *mut sift_abi::ffi::CSiftArrayLayout) => call(None, |eb| { sift_r3_array_layout_from_lengths(l, nl, n, o.cast(), eb) });

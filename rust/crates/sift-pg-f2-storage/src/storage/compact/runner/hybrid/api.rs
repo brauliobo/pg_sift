@@ -37,7 +37,7 @@ use crate::storage::compact::runner::hybrid::emit_api::sift_hybrid_emit_side;
 use crate::storage::compact::runner::hybrid::encode_api::{sift_hybrid_encode_slice, sift_hybrid_row_key_bytes};
 use crate::storage::compact::runner::hybrid::init_api::{
     init_inputs, sift_f2c_mem_cx_allocated, sift_granule_open_part, sift_mem_allocset_create,
-    sift_part_read_granule_into, sift_part_read_vers, sift_rows_granule_len,
+    sift_part_read_granule_into, sift_part_read_vers,
 };
 use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_pass_freeze_gd;
 use crate::storage::compact::runner::pg_try::{
@@ -256,7 +256,11 @@ unsafe fn emit_rew_range(
     unsafe {
         while *rpos < rto {
             (*rows).nrows = rto;
-            let step = sift_rows_granule_len(ptr::from_mut(rows).cast(), *rpos);
+            let step = sift_pg_base::pg::frame::global::result_out(0, |out| {
+                *out =
+                    crate::storage::granule::part::write::rows_granule_len_impl(&*ptr::from_mut(rows).cast(), *rpos)?;
+                Ok(())
+            });
             *out = grow_out_grans(*out, cap, *ng);
             sift_hybrid_encode_slice(hx, rb, *rpos, *rpos + step, epoch_id, (*out).add(*ng as usize));
             *ng += 1;

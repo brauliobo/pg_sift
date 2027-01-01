@@ -348,7 +348,9 @@ pub(super) unsafe fn open_reader(
                 rec.cast(),
             );
             let v = sift_granule_open_part(&*rel, part, rec.cast(), (*desc).data_len, desc);
-            crate::host::sift_exc_reader_open(&v, col as c_int, reader.cast());
+            sift_pg_col::gran::tramps::gran_result(None, || {
+                crate::storage::granule::core::ext::sift_rs_exc_reader_open(&v, col as c_int, reader.cast())
+            });
         })
     }
 }

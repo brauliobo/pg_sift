@@ -1,6 +1,5 @@
 use super::*;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{
     assign_dict_row_codes, count_nonnull_under_limit, dict_lookup_exact, str_total_bytes,
 };
@@ -259,21 +258,6 @@ pub unsafe fn sift_r3_dict_enc_build(
         let d = dict_enc_build_impl(&*col, n)?;
         *out = d;
         Ok(())
-    }
-}
-pub unsafe fn sift_r3_dict_code(
-    d: *const CR3DictEnc,
-    s: *const c_char,
-    len: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let code = dict_code_impl(&*d, s, len)?;
-            *out = code;
-            Ok(())
-        })
     }
 }
 pub(crate) fn sift_r3_chunk_put_spliced(

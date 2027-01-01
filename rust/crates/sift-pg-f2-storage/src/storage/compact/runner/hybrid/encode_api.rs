@@ -79,17 +79,6 @@ const _: () = assert!(size_of::<CSiftPreaggBudget>() == 64);
 const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
 use crate::host::sift_granule_encode_buf;
 #[inline]
-unsafe fn sift_range_zone_build(
-    buf: *mut CPartBuf,
-    g: u32,
-    nrows: c_int,
-    cols: *const CColIn,
-    ncols: c_int,
-    types: *const u32,
-) {
-    unsafe { crate::host::sift_range_zone_build(buf.cast(), g, nrows, cols.cast(), ncols, types) };
-}
-#[inline]
 unsafe fn sift_preagg_v2_begin(
     plan: *const SiftPreaggPlan,
     ngranules: u32,
@@ -271,7 +260,17 @@ pub unsafe fn sift_hybrid_encode_slice(
         sift_hybrid_row_key_bytes(hx, rb, to - 1, ogr.key_hi.as_mut_ptr(), &mut ogr.key_cut);
         if !h.range_types.is_null() {
             let mut rzb: CPartBuf = FromZeros::new_zeroed();
-            sift_range_zone_build(&mut rzb, 0, cnt, gcols, nc, h.range_types);
+            sift_pg_col::gran::tramps::gran_call(None, |eb| {
+                crate::storage::granule::put::sift_rs_range_zone_build(
+                    &mut rzb,
+                    0,
+                    cnt,
+                    gcols.cast(),
+                    nc,
+                    h.range_types,
+                    eb,
+                )
+            });
             ogr.rz = rzb.data.cast();
             ogr.nrz = (rzb.len as usize / 48) as i32;
         }

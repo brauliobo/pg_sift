@@ -24,11 +24,8 @@ use crate::{
     host::f2_part::sift_r3_lazy_granule_open_batch, host::f2_part::sift_r3_lazy_granule_open_desc,
     host::f2_part::sift_r3_part_read_gdesc,
 };
-use crate::{
-    host::f2_part::sift_rs_exc_reader_open, host::f2_part::sift_rs_granule_exc_payload_in,
-    host::f2_part::sift_rs_granule_visit_wide,
-};
 use crate::{host::f2_part::sift_rs_fsst_chunk_open, host::f2_part::sift_rs_fsst_chunk_range};
+use crate::{host::f2_part::sift_rs_granule_exc_payload_in, host::f2_part::sift_rs_granule_visit_wide};
 use crate::{
     host::f2_part::sift_rs_granule_point_str, host::f2_part::sift_rs_granule_point_tag,
     host::f2_part::sift_rs_granule_str_codes_runs,
@@ -74,7 +71,7 @@ pub unsafe fn gran_ret<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(rel:
     out
 }
 #[inline]
-pub(super) unsafe fn gran_result_out<T>(
+pub unsafe fn gran_result_out<T>(
     rel: Option<&HostRel>,
     mut out: T,
     f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
@@ -221,10 +218,7 @@ macro_rules! gran_tramps {
 }
 pub(super) use gran_tramps;
 gran_tramps! {
-    #[inline] pub(super) unsafe fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) => call(rel, |eb| crate::guard::run_ffi(eb, f));
-}
-gran_tramps! {
-    pub unsafe fn sift_exc_reader_open(v: *const CGranuleView, c: c_int, er: *mut CExcReader) => result(None, sift_rs_exc_reader_open(v, c, er));
+    #[inline] pub unsafe fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) => call(rel, |eb| crate::guard::run_ffi(eb, f));
 }
 gran_tramps! {
     pub unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void => ret(None, ptr::null_mut(), |go, eb| { let mut out = ptr::null_mut(); let st = sift_r3_fsst_pred_prepare(fsst, p.cast(), &mut out, eb); *go = out.cast(); st });

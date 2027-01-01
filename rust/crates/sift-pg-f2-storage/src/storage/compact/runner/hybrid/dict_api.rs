@@ -69,10 +69,6 @@ use crate::f2::storage::compact::sink::sift_granule_open_part;
 unsafe fn sift_chunk_open(v: *const SiftGranuleView, col_idx: c_int, ch: *mut CSiftChunk) {
     unsafe { crate::host::sift_chunk_open(v, col_idx, ch.cast()) };
 }
-#[inline]
-unsafe fn sift_cc_blob_ints(body: *const c_char, body_len: u32, nnonnull: u32, from: c_int, n: c_int, dst: *mut i64) {
-    unsafe { crate::host::sift_cc_blob_ints(body, body_len, nnonnull, from, n, dst) };
-}
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_derived_cubes_fields, sift_f2c_hyb_put_cc_ints};
 use crate::storage::compact::runner::pg_leaves::sift_f2c_hyb_cdict_register;
 /// Takes over the trained compression tables of the dominant part for the columns without a union dictionary.

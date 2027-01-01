@@ -46,7 +46,7 @@ use crate::f2::manifest::fm::sift_r3_cache_delete_context;
 pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current as sift_f2d_current_mcxt;
 pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch as sift_f2d_mcxt_switch;
 use crate::f2::storage::root::stor::sift_f2d_store_open_try;
-pub use crate::host::sift_dict_code;
+
 #[inline]
 pub unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
     unsafe { (*d).lanes > 1 }

@@ -133,8 +133,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_exc_reader_open: crate::f2::storage::granule::core::ext::sift_rs_exc_reader_open,
-    #[cfg(feature = "host-pg")]
     sift_rs_granule_chunk_len: crate::f2::storage::granule::core::ext::sift_rs_granule_chunk_len,
     #[cfg(feature = "host-pg")]
     sift_rs_granule_exc_payload_in: crate::f2::storage::granule::core::ext::sift_rs_granule_exc_payload_in,
@@ -175,8 +173,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_rs_granule_tids_head: crate::f2::storage::granule::core::sift_rs_granule_tids_head,
     #[cfg(feature = "host-pg")]
-    sift_r3_cc_blob_ints: crate::f2::storage::granule::dec::exports::sift_r3_cc_blob_ints,
-    #[cfg(feature = "host-pg")]
     sift_r3_chunk_dict: crate::f2::storage::granule::dec::exports::sift_r3_chunk_dict,
     #[cfg(feature = "host-pg")]
     sift_r3_chunk_exc_mask: crate::f2::storage::granule::dec::exports::sift_r3_chunk_exc_mask,
@@ -198,8 +194,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     sift_r3_chunk_put: crate::f2::storage::granule::enc::f8::sift_r3_chunk_put,
     #[cfg(feature = "host-pg")]
     sift_r3_put_cc_ints: crate::f2::storage::granule::enc::f8::sift_r3_put_cc_ints,
-    #[cfg(feature = "host-pg")]
-    sift_r3_dict_code: crate::f2::storage::granule::enc_str::dict::sift_r3_dict_code,
     #[cfg(feature = "host-pg")]
     sift_r3_dict_enc_build: crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build,
     #[cfg(feature = "host-pg")]
@@ -281,9 +275,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_part_read_tids: crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids,
     #[cfg(feature = "host-pg")]
-    sift_r3_part_add_tstride_section:
-        crate::f2::storage::granule::part::write::schema::sift_r3_part_add_tstride_section,
-    #[cfg(feature = "host-pg")]
     sift_r3_part_write_rows: |rel, part_id, part_gen, level, tier, rows, memory, out| unsafe {
         crate::f2::storage::granule::part::write::schema::sift_r3_part_write_rows(
             crate::f2::storage::granule::part::write::schema::SiftR3PartWriteRowsArgs {
@@ -299,8 +290,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_rows_granule_len: crate::f2::storage::granule::part::write::schema::sift_r3_rows_granule_len,
-    #[cfg(feature = "host-pg")]
     sift_rs_promo_strs: crate::f2::storage::granule::promo::ext::sift_rs_promo_strs,
     #[cfg(feature = "host-pg")]
     sift_rs_promo_literal: crate::f2::storage::granule::promo::sift_rs_promo_literal,
@@ -312,8 +301,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     sift_rs_granule_encode: crate::f2::storage::granule::put::sift_rs_granule_encode,
     #[cfg(feature = "host-pg")]
     sift_rs_granule_encode_buf: crate::f2::storage::granule::put::sift_rs_granule_encode_buf,
-    #[cfg(feature = "host-pg")]
-    sift_rs_range_zone_build: crate::f2::storage::granule::put::sift_rs_range_zone_build,
     #[cfg(feature = "host-pg")]
     sift_rs_range_zone_read: crate::f2::storage::granule::put::sift_rs_range_zone_read,
     #[cfg(feature = "host-pg")]

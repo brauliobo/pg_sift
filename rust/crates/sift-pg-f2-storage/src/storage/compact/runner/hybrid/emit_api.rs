@@ -29,6 +29,7 @@ use crate::storage::compact::runner::hybrid::write_api::{
 };
 use crate::storage::compact::runner::pg_try::{SIFT_MAX_PART_LEVEL, part_zones_time_bounds, run_pg_call};
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_splice;
+use crate::storage::compact::runner::rust_deps::sift_part_write;
 use crate::storage::compact::runner::xform_lineage_api::{
     sift_compact_granule_state_build_hybrid, sift_compact_lineage_build_hybrid, sift_transform_draft_capture_hybrid,
 };
@@ -44,17 +45,6 @@ use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
-#[inline]
-unsafe fn sift_part_add_tstride_section(
-    secs: *mut CCrcSecInput,
-    nsec: *mut c_int,
-    ng: u32,
-    tstride_off: *mut u32,
-    tstrides: *const CPartBuf,
-) {
-    unsafe { crate::host::sift_part_add_tstride_section(secs.cast(), nsec, ng, tstride_off, tstrides.cast()) };
-}
-use crate::storage::compact::runner::rust_deps::sift_part_write;
 unsafe fn emit_subpart(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
@@ -251,7 +241,15 @@ unsafe fn emit_subpart(
             }
         }
         if h.has_tstride {
-            sift_part_add_tstride_section(secs.as_mut_ptr(), &mut nsec, ng, tstride_off, &tstrides);
+            sift_pg_base::pg::frame::global::result(|| {
+                crate::storage::granule::part::write::sift_r3_part_add_tstride_section(
+                    secs.as_mut_ptr().cast(),
+                    &mut nsec,
+                    ng,
+                    tstride_off,
+                    &tstrides,
+                )
+            });
         }
         if nrows <= u64::from(u32::MAX) && h.any_tid_hash {
             let mut hlen = 0u64;

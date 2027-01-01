@@ -242,18 +242,12 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
             {
                 marks = ptr::null_mut();
             }
-            let mut statsec = ptr::null_mut();
-            let mut stats_len = 0u64;
-            unsafe {
-                sift_pg_base::host_result!(sift_r3_gpw_col_stats_finish_try(
-                    w.sum.col_stats,
-                    w.nc,
-                    w.dicts,
-                    w.ng,
-                    &mut stats_len,
-                    &mut statsec
-                ))
-            }?;
+            let stats = unsafe {
+                let builder = core::mem::replace(&mut w.sum.col_stats, ptr::null_mut());
+                let dicts = opt_slice(w.dicts.cast(), w.nc.max(0) as usize);
+                sift_r3_gpw_col_stats_finish_try(sift_pg_base::pg::PgBox::from_raw(builder.cast()), dicts, w.ng)?
+            };
+            let stats_len = stats.as_ref().map_or(0, |data| data.len() as u64);
             let stats_in = sift_aux_col_stats(&mut aux, stats_len);
             let mut has_tid_hash = false;
             let mut has_row_pack = false;
@@ -378,8 +372,8 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
                     &mut nsec,
                 )
             };
-            if stats_in {
-                unsafe { add_sec(&mut secs, &mut nsec, SEC_COL_STATS, statsec.cast(), stats_len) };
+            if let Some(section) = stats.filter(|_| stats_in) {
+                unsafe { add_sec(&mut secs, &mut nsec, SEC_COL_STATS, section.leak().as_ptr(), stats_len) };
             }
             let ms = core::mem::replace(&mut w.sum.mstats, ptr::null_mut());
             if let Some(builder) = unsafe { sift_pg_base::guard::take_raw_box(ms.cast()) } {

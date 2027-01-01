@@ -43,7 +43,7 @@ unsafe fn sift_range_zone_read(rel: *mut HostRel, part: *const CSiftPart, n_out:
 }
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_hyb_copy_preagg_plan, sift_f2c_hyb_derived_preagg};
-pub(crate) use crate::host::sift_rows_granule_len;
+
 use crate::storage::compact::runner::pg_leaves::{sift_f2c_hyb_fold_granule, sift_f2c_hyb_set_io_seq};
 use crate::storage::compact::runner::rust_deps::sift_col_meta_preagg_extrema;
 unsafe fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Option<(u64, u64)> {

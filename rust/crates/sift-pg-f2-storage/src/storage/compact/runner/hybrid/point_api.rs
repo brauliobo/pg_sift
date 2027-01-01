@@ -54,17 +54,6 @@ unsafe fn sift_granule_ints(v: *const CSiftGranuleView, col: c_int, dst: *mut i6
 unsafe fn sift_chunk_open(v: *const CSiftGranuleView, col_idx: c_int, ch: *mut CSiftChunk) {
     unsafe { crate::host::sift_chunk_open(v.cast(), col_idx, ch.cast()) };
 }
-#[inline]
-unsafe fn sift_chunk_strs_own(
-    ch: *const CSiftChunk,
-    from: c_int,
-    n: c_int,
-    sp: *mut *const c_char,
-    slen: *mut u32,
-    own: *mut [u8; 24],
-) {
-    unsafe { crate::host::sift_chunk_strs_own(ch.cast(), from, n, sp, slen, own.cast()) };
-}
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_stringinfo_init;
 use sift_f2_part::point_dir::{point_hash_bytes, point_hash_combine, point_hash_i64};
 unsafe fn build_point_rew_dicts(h: &CSiftHybridCtx, pd: *const CPointDir, cx: *mut HostMemCtx) -> *mut CSiftPartDicts {
@@ -188,7 +177,16 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                                 let nn = chs[i].nnonnull as usize;
                                 sp_arr[i] = pg_alloc(ptr::null_mut(), nn * size_of::<*const c_char>(), false).cast();
                                 slen[i] = pg_alloc(ptr::null_mut(), nn * size_of::<u32>(), false).cast();
-                                sift_chunk_strs_own(&chs[i], 0, nn as c_int, sp_arr[i], slen[i], &mut own[i]);
+                                sift_pg_col::gran::tramps::gran_result(None, || {
+                                    crate::storage::granule::dec::exports::sift_r3_chunk_strs_own(
+                                        ptr::from_ref(&chs[i]).cast(),
+                                        0,
+                                        nn as c_int,
+                                        sp_arr[i],
+                                        slen[i],
+                                        ptr::from_mut(&mut own[i]).cast(),
+                                    )
+                                });
                             }
                         }
                     }
