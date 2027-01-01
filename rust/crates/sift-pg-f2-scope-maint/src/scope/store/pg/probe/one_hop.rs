@@ -59,5 +59,5 @@ pub(crate) unsafe fn reread_changed(
     let (members, count) = (changed.as_ptr(), changed.len() as u32);
     let (pairs, npairs) = (now.as_ptr(), now.len() as u32);
     // SAFETY: the lists are live, and the caller answers for the map.
-    unsafe { pg_try_copy(|| crate::f2::cube::api_io::sift_spm_patched(old, members, count, pairs, npairs)) }
+    unsafe { pg_try_copy(|| crate::f2::cube::api_io::sift_spm_patched(&*old, members, count, pairs, npairs)) }
 }

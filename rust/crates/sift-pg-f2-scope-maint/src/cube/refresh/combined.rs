@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             (snap, old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut touched = Vec::new();
-        let mut status = keys_touched(&*pm, src, snap.all_lo, snap.all_hi, &mut touched);
+        let mut status = keys_touched(&*pm, &*src, snap.all_lo, snap.all_hi, &mut touched);
         let cap =
             if retired.is_empty() { touched.len().max(1) } else { ((oldr.hdr.nkeys as usize) + touched.len()).max(1) };
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         }
         let mut touched = Vec::new();
         if status.is_ok() {
-            status = keys_touched(&*pm, src, snap.all_lo, snap.all_hi, &mut touched);
+            status = keys_touched(&*pm, &*src, snap.all_lo, snap.all_hi, &mut touched);
         }
         let cap = ((oldr.hdr.nkeys as usize) + touched.len() + (ndirty as usize)).max(1);
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();

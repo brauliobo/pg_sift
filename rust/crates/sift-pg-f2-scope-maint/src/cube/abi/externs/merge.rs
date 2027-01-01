@@ -335,7 +335,7 @@ pub unsafe fn sift_f2a_merge_job_range_done(job: &SiftScopeMergeJobC) -> Result<
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_merge_job_await_ranges(job: *const SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_merge_job_await_ranges(job: &SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job_ref = &*job;
         let f: unsafe extern "C" fn(*const SiftScopeMergeJobC, *mut u8) = crate::cast_fn_ptr(job_ref.await_ranges);

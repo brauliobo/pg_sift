@@ -4,7 +4,7 @@ use sift_pg_base::zero::FromZeros;
 unsafe fn merge_gran_tables(
     dst_all: &mut SiftScopeCubeAccC,
     dst_months: *mut SiftScopeMonthTableC,
-    dst_days: *mut SiftScopeDayTableC,
+    dst_days: &mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
     ht: bool,
     fold_months: bool,
@@ -217,14 +217,14 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             if ht && !rr.time.is_null() {
                 let rids_ptr = crate::cube::build::cut::IDENTITY_RIDS.as_ptr().add(start as usize);
                 if is_excl || l1_meas || !rdm {
-                    status = sift_rs_f2a_smonth_add_rows(mo, sh, rows, rids_ptr, len, sp.bin_cut_ptr);
+                    status = sift_rs_f2a_smonth_add_rows(&mut *mo, sh, &*rows, rids_ptr, len, sp.bin_cut_ptr);
                 } else {
                     for r in start..end {
                         if (rr.time_null.is_null()
                             || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0)
                             && !sift_day_time_ok(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize])
                         {
-                            status = sift_rs_f2a_smonth_add_rows(mo, sh, rows, &r, 1, sp.bin_cut_ptr);
+                            status = sift_rs_f2a_smonth_add_rows(&mut *mo, sh, &*rows, &r, 1, sp.bin_cut_ptr);
                             if !status.is_ok() {
                                 break;
                             }
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
             let l1e = &mut *k.l1_excl;
             sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, rids.as_ptr(), len, sp.bin_cut_ptr)?;
             if sp.time_leaf >= 0 {
-                sift_rs_f2a_smonth_add_rows(&mut l1e.months, sp.shape, rows, rids.as_ptr(), len, sp.bin_cut_ptr)?;
+                sift_rs_f2a_smonth_add_rows(&mut l1e.months, sp.shape, &*rows, rids.as_ptr(), len, sp.bin_cut_ptr)?;
                 sift_rs_f2a_sday_add_rows(&mut l1e.days, sp.shape, &*rows, rids.as_ptr(), len, sp.bin_cut_ptr)?;
             }
         }

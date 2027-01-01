@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, false);
                     } else {
                         if em_want(&v, gidx) && sbld_em_in_shard(&sp, h.member.min) {
-                            status = em_fold_granule(&v, &sp, src, gidx, &h, ptr::null(), 0);
+                            status = em_fold_granule(&v, &sp, src.as_ref(), gidx, &h, None, 0);
                         }
                         if status.is_ok() {
                             sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                             sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         }
                         if em_want(&v, gidx) {
-                            status = em_fold_rows(&v, &sp, src, gidx);
+                            status = em_fold_rows(&v, &sp, src.as_ref(), gidx);
                         }
                     }
                 }
@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     if status.is_ok() {
                         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         if em_want(&v, gidx) {
-                            status = em_fold_rows(&v, &sp, src, gidx);
+                            status = em_fold_rows(&v, &sp, src.as_ref(), gidx);
                         }
                     }
                 } else if status.is_ok() {

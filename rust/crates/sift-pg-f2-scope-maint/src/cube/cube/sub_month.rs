@@ -272,9 +272,9 @@ pub unsafe fn sift_smonth_find(t: *const SiftScopeMonthTableC, month_id: i32) ->
 }
 
 pub unsafe fn sift_rs_f2a_smonth_add_rows(
-    t: *mut SiftScopeMonthTableC,
+    t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     bin_cut: *const [f64; 2],

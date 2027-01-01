@@ -293,7 +293,7 @@ unsafe fn old_member_owned(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: Option<&SiftScopeDirtyC>,
-    pm: *const SiftScopePairMapC,
+    pm: Option<&SiftScopePairMapC>,
     key: i64,
     member: i64,
 ) -> Result<Option<bool>, SiftError> {
@@ -328,9 +328,9 @@ unsafe fn old_member_owned(
                 return Ok(if has { None } else { Some(false) });
             }
         }
-        if pm.is_null() {
+        let Some(pm) = pm else {
             return Ok(Some(false));
-        }
+        };
         let mut owns = false;
         sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns)?;
         Ok(Some(owns))
@@ -359,7 +359,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
                 sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0
             });
         if has_t {
-            { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, bin_cut) }?;
+            { sift_rs_f2a_smonth_add_rows(&mut *months, dr.shape, rows, &r, 1, bin_cut) }?;
             sift_rs_f2a_sday_add_rows(&mut *days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
         }
         Ok(())

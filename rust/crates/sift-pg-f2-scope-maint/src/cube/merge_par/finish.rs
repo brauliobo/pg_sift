@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             )?;
         }
         if !jr.await_ranges.is_null() {
-            sift_f2a_merge_job_await_ranges(job)?;
+            sift_f2a_merge_job_await_ranges(&*job)?;
         }
         let info = sift_emit_stream_stitch_info(&mut *st);
         let mut io_buf = vec![0u8; SHARD_IO_BUF];

@@ -54,7 +54,14 @@ pub(crate) unsafe fn sift_smonth_add_rows(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_add_rows(t, shape, r, sel, nsel, bin_cut.as_ptr())
+            crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_add_rows(
+                &mut *t,
+                shape,
+                r,
+                sel,
+                nsel,
+                bin_cut.as_ptr(),
+            )
         })
     };
 }
@@ -81,7 +88,7 @@ pub(crate) unsafe fn sift_spm_ordinal_at(pm: &SiftScopePairMapC, pos: u64) -> u3
     unsafe { rs_out(0u32, |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_ordinal_at(pm, pos, &mut *o)) }
 }
 pub(crate) unsafe fn sift_spm_patched(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     members: *const i64,
     nm: u32,
     now: *const SiftScopeMemberKeyC,

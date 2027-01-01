@@ -125,8 +125,8 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     meas_mask: SiftMeasMaskC,
     require_rows: bool,
     any_io: &mut bool,
-    present_io: *mut SiftMeasMaskC,
-    skip_io: *mut SiftMeasMaskC,
+    present_io: &mut SiftMeasMaskC,
+    skip_io: &mut SiftMeasMaskC,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mr, hr, er) = (m, &*hdr, &*e);

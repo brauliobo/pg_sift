@@ -37,41 +37,33 @@ fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
 pub(super) unsafe fn em_fold_granule(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
     gidx: u32,
     h: &SiftScopeGranHeadC,
-    gc: *const SiftScopeGranCubeC,
+    gc: Option<&SiftScopeGranCubeC>,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let res = sift_rs_f2a_em_fold_granule(
-            (*v.em_ptr).as_mut(),
-            src.as_ref(),
-            gidx,
-            h,
-            gc.as_ref(),
-            sp.time_leaf >= 0,
-            is_excl,
-        );
+        let res = sift_rs_f2a_em_fold_granule((*v.em_ptr).as_mut(), src, gidx, h, gc, sp.time_leaf >= 0, is_excl);
         drop(_mcxt_prev);
         let by_rows = res?;
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_null());
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_none());
         Ok(())
     }
 }
 pub(super) unsafe fn em_fold_rows(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
     gidx: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let res = sift_rs_f2a_em_fold_rows((*v.em_ptr).as_mut(), src.as_ref(), gidx, filt, dual);
+        let res = sift_rs_f2a_em_fold_rows((*v.em_ptr).as_mut(), src, gidx, filt, dual);
         drop(_mcxt_prev);
         let by_rows = res?;
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
@@ -168,7 +160,7 @@ pub(super) unsafe fn granule_whole(
                         stored = gcr.all.as_ref();
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-                        status = em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl));
+                        status = em_fold_granule(v, sp, src.as_ref(), gidx, h, Some(&gc), u8::from(all_excl));
                         if !status.is_ok() {
                             break;
                         }
@@ -256,7 +248,7 @@ pub(super) unsafe fn granule_whole(
             }
         }
         if status.is_ok() && single && !cube_read && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-            status = em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl));
+            status = em_fold_granule(v, sp, src.as_ref(), gidx, h, None, u8::from(all_excl));
         }
         status
     }

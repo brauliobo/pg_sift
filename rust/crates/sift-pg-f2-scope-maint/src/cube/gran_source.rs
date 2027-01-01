@@ -179,7 +179,7 @@ impl SiftScopeGranSourceC {
     /// `pairs` must be an open pair map.
     pub unsafe fn visit_members(
         &self,
-        pairs: *const SiftScopePairMapC,
+        pairs: &SiftScopePairMapC,
         granules: Range<u32>,
         visit: &mut dyn FnMut(i64) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {

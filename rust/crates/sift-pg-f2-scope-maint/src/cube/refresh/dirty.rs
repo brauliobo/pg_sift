@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
 /* ---- Touched-key discovery for part swaps ---- */
 pub(super) unsafe fn keys_touched(
     pm: &SiftScopePairMapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
     out: &mut Vec<i64>,
