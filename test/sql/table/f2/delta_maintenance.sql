@@ -34,7 +34,9 @@ SELECT delta_work('items', true) = 0 AS skip_small_saving;
 SELECT count(*) FROM items WHERE label <> CASE WHEN id <= 25 THEN repeat(md5((-id)::text), 10)
     WHEN id <= 600 THEN repeat(md5(id::text), 10) ELSE 'x' END;
 DO $$
-DECLARE head bigint;
+DECLARE
+    head bigint;
+    detail text;
 BEGIN
     IF delta_work('items', false) <= 0 THEN
         RAISE EXCEPTION 'expected a live delta trail';
@@ -45,8 +47,9 @@ BEGIN
     BEGIN
         PERFORM delta_work('items', false);
         RAISE EXCEPTION 'classification accepted a looping part list';
-    EXCEPTION WHEN data_corrupted THEN
-        IF SQLERRM NOT LIKE '%part list of partition % loops at block %' THEN
+    EXCEPTION WHEN index_corrupted THEN
+        GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL;
+        IF detail NOT LIKE '%part list of partition % loops at block %' THEN
             RAISE;
         END IF;
     END;
