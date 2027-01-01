@@ -5,5 +5,6 @@
 1	const	PAGE
 1	const	PAGE
 1	const	PAGE_SIZE_AT
+1	fn	has_phrase
 5	struct	AddCall
 9	struct	HighlightRender

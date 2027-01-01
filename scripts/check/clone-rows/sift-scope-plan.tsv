@@ -91,7 +91,6 @@
 1	const	SLDIM_INT
 15	fn	build_extra_sel
 12	fn	decrement_weights
-4	fn	ensure_epoch
 10	fn	from_strategy
 11	fn	from_u8
 8	fn	i64_fits_type

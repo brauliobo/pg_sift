@@ -7,7 +7,6 @@
 4	struct	ApStoreFeatures
 12	struct	Bm25aCScanPlanInfo
 4	struct	Bm25aColDesc
-10	struct	Bm25aFuncArgs
 10	struct	Bm25aIndexInfo
 11	struct	Bm25aRangesInfo
 9	struct	Bm25aSharedInfo

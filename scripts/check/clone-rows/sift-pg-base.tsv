@@ -35,7 +35,6 @@
 3	fn	meta_u64
 10	fn	new
 3	fn	overlaps
-5	fn	pg_try_eb_or
 7	fn	shape
 8	fn	store
 6	fn	wide

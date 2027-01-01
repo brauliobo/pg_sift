@@ -6,7 +6,7 @@
 14	block	judge
 14	block	read_bucket
 8	block	reserve_payload
-10	block	sift_daymask_add_granule
+9	block	sift_daymask_add_granule
 16	block	sift_derived_list_begin_on_view
 9	block	sift_f2_locate_order
 17	block	sift_f2s3_chk_key_val_try

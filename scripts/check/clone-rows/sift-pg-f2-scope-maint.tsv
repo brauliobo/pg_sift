@@ -3,7 +3,6 @@
 12	block	read_excl_month_range_stored
 13	block	refresh_run_stream_assembly
 12	block	refresh_try_delta_journal
-9	block	sift_f2a_sbld_append_node
 9	block	sift_f2b_hook_cow_reader_read
 15	block	sift_scope_absorbed_set_cells
 11	block	stitch_roots_and_topk
@@ -194,6 +193,7 @@
 3	fn	shape_needs_pcontrib
 13	fn	sift_derived_base_of
 11	fn	sift_derived_bind
+4	fn	sift_derived_predicate_end
 15	fn	sift_f2_scope_fuse_begin
 10	fn	sift_f2_scope_fuse_finish
 4	fn	sift_f2a_handoff_finish

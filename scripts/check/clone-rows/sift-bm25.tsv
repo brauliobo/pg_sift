@@ -123,7 +123,6 @@
 5	struct	CSiftDocSBRef
 6	struct	CSiftFieldDlRef
 10	struct	CSiftLive2HeaderData
-13	struct	CSiftPlanStats
 6	struct	CTfCkpt
 5	struct	CTfPos
 7	struct	CUnit

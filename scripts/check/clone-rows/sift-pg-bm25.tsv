@@ -26,21 +26,20 @@
 5	enum	Op
 5	fn	add
 7	fn	andnot_into
-8	fn	attr_datum_rs
 17	fn	attr_get_val
-3	fn	blob_arg
-14	fn	c_info_to_meta
+5	fn	bm25a_support_sel_try
+11	fn	c_info_to_meta
 2	fn	call_void
+3	fn	children_mut
 4	fn	compare
 4	fn	compare_candidate
 8	fn	compile_one_regex
-6	fn	count_row
-2	fn	dict_cost
+5	fn	count_row
 3	fn	dl_row_bytes_pack
 5	fn	ensure_room
-7	fn	eval_dir_seg
 4	fn	eval_index_k1_b
-3	fn	from
+18	fn	expand_pdep_avx2
+3	fn	free
 14	fn	from
 3	fn	header_add_fields
 2	fn	header_or_bloom
@@ -51,34 +50,27 @@
 5	fn	keep_scored_tie
 2	fn	key_of
 12	fn	lbcur_settle
-6	fn	list_set_nth_int
 5	fn	list_tf_seek
 4	fn	live_docs
-7	fn	max_merge_avx2
+6	fn	match_text_impl
+8	fn	max_merge_avx2
 10	fn	max_merge_scalar_rs
-15	fn	max_merge_slices
-4	fn	node_match
-5	fn	pg_dir_segs
-9	fn	pg_dir_version
 3	fn	pg_lz4_compress
 3	fn	pg_lz4_decompress
+10	fn	pg_mcxt_delete
 4	fn	progress_write
+11	fn	prune_gt_avx2
 12	fn	prune_gt_scalar_rs
-13	fn	prune_gt_slices
 7	fn	put_varint
-9	fn	query_array
 6	fn	raise_corrupt_blob
 11	fn	raise_query_array_too_long
 6	fn	range
-4	fn	rank_cur_reset_ops
-5	fn	rank_cur_rewind_list
 2	fn	rank_note_stream
 6	fn	seg_bad_format_err
-5	fn	seg_corrupt_msg
+6	fn	seg_corrupt_msg
 5	fn	seg_live_of
-7	fn	seg_live_rows_rs
+10	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs
-6	fn	seg_post_open_local
 14	fn	select_gt_scalar_rs
 2	fn	shared
 10	fn	shared
@@ -87,34 +79,23 @@
 3	fn	sift_cur_or
 3	fn	sift_deadkeys_clear
 6	fn	sift_deadkeys_note
-14	fn	sift_plan_bind
-9	fn	sift_plan_eval_doc
-5	fn	sift_posbuf_grow
-7	fn	sift_query_parse
-10	fn	sift_rs_bm25a_fb_exec
-11	fn	sift_rs_doc_recheck
-10	fn	sift_rs_query_leaf_match
+7	fn	sift_plan_eval_doc
+6	fn	sift_query_parse
 4	fn	sift_set_isa
 2	fn	skip
 5	fn	swar_popcount64
 12	fn	tail_settled
 9	fn	term_mask
-3	fn	text_arg
 3	fn	unpark_inv
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
-9	fn	with_deadkeys_locked
-5	fn	with_state
 4	fn	write_str
 12	fn	zero_gcounts
-29	struct	CEvalLeaf
 7	struct	CEvalNode
-8	struct	CLeafTerm
 9	struct	CPhraseCheck
 16	struct	CPosCtx
 6	struct	CSegCurs
 7	struct	CSiftAttrTest
-7	struct	CSiftEstimate
 7	struct	CSiftFieldDlTrailer
 12	struct	CSiftFilter
 5	struct	CSiftFstHeader
@@ -124,14 +105,10 @@
 6	struct	CSiftQuery
 6	struct	CSiftScoreRef
 15	struct	CSiftSegHeaderData
-14	struct	CSiftSegment
-6	struct	CWbufHit
-8	struct	CWbufTfs
 5	struct	EvalMultiRange
 11	struct	SiftAnalyzerConfig
 8	struct	SiftAttrCodes
 12	struct	SiftBuildParLayoutC
-7	struct	SiftEstimateC
 5	struct	SiftLazyHit
 6	struct	SiftLive2BoundEntryC
 6	struct	SiftPosBuf
@@ -180,19 +157,23 @@
 1	text	The query has % bytes, the maximum is %.
 1	text	The segment is not immutable.
 1	text	Write the fields with their weights: \"title^3, body\".
+1	text	a posting is not a document of the segment
 1	text	a search ordered by keys and score
 1	text	add a LIMIT, or order by fewer matches
 1	text	egular expression failed: %
 1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	lob header is invalid
+1	text	missing document lengths for present page
+1	text	missing parallel search area
+1	text	missing parallel search area
+1	text	scan returned no handles
 1	text	sift index \"%\": built % docs in % (%, % segments, Format %
 1	text	sift query array is too long
 1	text	sift query is too long
 1	text	sift query: back-references are not supported in a regular e
 1	text	sift query: invalid regular expression: % at position %
 1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
-1	text	sift: a phrase term is not positioned at superblock %
 1	text	sift: corrupt build run (positions in a run without)
 1	text	sift: corrupt build run term length
 1	text	sift: document has more than % distinct terms

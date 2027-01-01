@@ -6,6 +6,7 @@
 1	const	SIFT_TIDP_ARRAY_MAX
 1	const	SIFT_TIDP_BITMAP
 2	const	sift_sbbf_ops_avx512
+5	enum	GroupOp
 13	fn	andnot
 6	fn	andnot_wide_gen
 10	fn	bm25_andnot_avx512

@@ -103,6 +103,18 @@ def registered(text):
     return {name for arg in args for name in VALUE.findall(TURBOFISH.sub('', arg))}
 
 
+def without_parameters(text):
+    """A parameter handed on as `callback: name` is a value of the caller, not the function of that name."""
+    for header in reversed(list(FN_HEADER_RE.finditer(text))):
+        brace, end = _fn_body_span(text, header)
+        if brace < 0:
+            continue
+        if names := re.findall(r'\b([a-z_]\w*)\s*:(?!:)', text[header.end() - 1:brace]):
+            passed = rf'\b((?:func|callback)\s*[:=]\s*(?:Some\s*\(\s*)?)(?:{"|".join(names)})\b(?!\s*(?:\(|::|\.))'
+            text = text[:brace] + re.sub(passed, r'\1()', text[brace:end]) + text[end:]
+    return text
+
+
 def callbacks(text):
     names = registered(text) if HANDS_OVER.search(text) else set()
     if SUFFIXED.search(text):
@@ -377,7 +389,7 @@ def scan_rust(raw):
                 part({arm_name(m[1], arm[1])}, arm.end(), after.start() if after else len(body))
     facts = (states, dict(STATE_TYPE.findall(text)), standard_imports(text), set(DECLARED_TYPE.findall(text)),
              imports(text))
-    return callbacks(NOT_PASSED.sub('', text)), functions, declared, trait_methods(text), facts, holds, closures
+    return callbacks(NOT_PASSED.sub('', without_parameters(text))), functions, declared, trait_methods(text), facts, holds, closures
 
 
 def scan(path, raw):
@@ -838,6 +850,8 @@ fn arm_safe(cx: Cx) { cx.on_reset(safe_cb, null()); }
 use other::{pin_track_xact};
 fn pin_track_xact() { STATE.with(|c| c.borrow_mut()); }
 fn adopt(cx: Cx) { wrapper(cx, cached_gone); }
+fn hand_on(verify: Hook) { let v = Verifier { callback: verify }; }
+fn verify() { STATE.with(|c| c.borrow_mut()); }
 fn cached_gone() { STATE.set(1); }
 #[unsafe(export_name = "sift_rs_release_cb")]
 fn renamed_release() { STATE.replace(2); }

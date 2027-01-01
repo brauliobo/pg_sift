@@ -215,6 +215,7 @@
 7	fn	gives_one_row
 4	fn	gj_bits_set
 3	fn	grouping_set_info
+6	fn	guc_costs
 10	fn	has_param_tree
 2	fn	has_unguarded_member
 10	fn	has_via_key
