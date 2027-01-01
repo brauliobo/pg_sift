@@ -72,7 +72,7 @@ impl Settle<'_, '_> {
         // SAFETY: the partition is locked, and the entry and the list outlive the call.
         guard(|| unsafe {
             sift_f2_vac_settle_or_seal_parts(
-                self.table.rel.as_raw(),
+                self.table.rel.handle(),
                 ptr::from_ref(entry).cast(),
                 only.is_none(),
                 named,
@@ -205,7 +205,7 @@ fn compact_group(
     // SAFETY: the partition is locked; the entry, the list and the result outlive the call.
     guard(|| unsafe {
         sift_f2_vac_compact_group(
-            table.rel.as_raw(),
+            table.rel.handle(),
             table.spec(),
             ptr::from_ref(entry).cast(),
             gens.as_ptr(),

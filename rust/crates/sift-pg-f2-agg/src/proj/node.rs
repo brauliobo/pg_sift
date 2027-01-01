@@ -199,7 +199,7 @@ impl ProjectionScan {
             if limit != 0 {
                 // SAFETY: the node holds the projection open.
                 call_eb(|eb| unsafe {
-                    (crate::host().sift_rs_r3_horizon_read_guard)(self.derived.cast(), &mut guarded, eb)
+                    (crate::host().sift_rs_r3_horizon_read_guard)(&*self.derived.cast::<sift_abi::HostRel>(), &mut guarded, eb)
                 })?;
                 let keys = memory.alloc_slice(&keys)?;
                 rows = match self.open_projection(node, keys, limit, &mut heap, memory)? {

@@ -174,7 +174,7 @@ pub struct ScopeHost {
         sift_pg_base::host_type!(rs_unsafe, (*const CScopePlanSynopsis, i64), bool),
     pub sift_f2s_lineage_free: sift_pg_base::host_type!(rs_unsafe, (&mut CSiftLineageLog<'_>), ()),
     pub sift_rs_f2b_lineage_read: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &mut CSiftLineageLog<'_>), Result<bool, sift_host::SiftError>),
-    pub sift_f2_scope_refresh: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), i32),
+    pub sift_f2_scope_refresh: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel), i32),
     pub sift_f2_scope_refresh_merged: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), i32),
     pub sift_f2_scope_build_member_router_storage: sift_pg_base::host_type!(
         rs_unsafe,

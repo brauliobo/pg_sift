@@ -157,7 +157,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         if !st.opts.scope.is_null() {
             let sc = cstr_str(st.opts.scope);
             if !sc.is_empty() && sc != "off" {
-                crate::host::sift_r3_rs_store_scopes_inner(rel.as_ptr(), ptr::from_mut(st).cast())?;
+                crate::host::sift_r3_rs_store_scopes_inner(rel, ptr::from_mut(st).cast())?;
             }
         }
         crate::f2::pg::apply_key_order(rel.as_ptr(), ptr::from_mut(st).cast())?;
@@ -184,7 +184,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         st.spec.col_ids = cx.alloc_slice(&ids)?.as_mut_ptr().cast();
         st.spec.ncol_ids = n;
         st.schema_hash = ids_hash(&ids)?;
-        crate::host::sift_r3_rs_store_hydrate_inner(rel.as_ptr(), ptr::from_mut(st).cast())?;
+        crate::host::sift_r3_rs_store_hydrate_inner(rel, ptr::from_mut(st).cast())?;
         let pd = cx.alloc_zeroed_slice::<u8>(1024)?.as_mut_ptr();
         let mut off = false;
         let bad = sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off);

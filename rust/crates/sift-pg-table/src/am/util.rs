@@ -184,11 +184,10 @@ pub(crate) unsafe fn val_run_scan_leaf(
     let mut wb = 0u64;
     if !snap.is_null() {
         call_host(|eb| unsafe {
-            sift_r3_f2_validate_concurrent(
-                heap.as_ptr(),
-                index.as_ptr(),
+            sift_r3_f2_validate_concurrent(heap,
+                index,
                 info.as_ptr().cast(),
-                snapshot.as_ptr(),
+                snapshot,
                 state.as_ptr().cast(),
                 snap.cast(),
                 &mut wb,
@@ -207,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_tbl_drop_restore(heap_oid: u32, idx_oid: u32, c
             if !h.is_null() {
                 let b = crate::f2::pg::try_open_index(idx_oid, SHARE_UPDATE_EXCL as i32)?;
                 if !b.is_null() {
-                    sift_derived_restore_bases(h, b.cast(), changed.cast());
+                    sift_derived_restore_bases(&*h, &*b, changed.cast());
                     let _ = crate::f2::pg::close_index(b, 0);
                 }
                 let _ = crate::f2::pg::close_table(h, 0);

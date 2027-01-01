@@ -62,7 +62,7 @@ rs_safe fn read_col_delta_inner(
     rel: &HostRel,
     entry: &sift_f2_manifest::wire::SiftPartitionEntry,
 ) -> Result<sift_f2_manifest::wire::SiftColDeltaAnchor, sift_host::SiftError>;
-rs_safe fn read_dir_buf(rel: *mut HostRel, blk: u32, level: u16) -> Result<[u8; sift_f2_wire::page::BLCKSZ], sift_host::SiftError>;
+rs_safe fn read_dir_buf(rel: &HostRel, blk: u32, level: u16) -> Result<[u8; sift_f2_wire::page::BLCKSZ], sift_host::SiftError>;
 rs_safe fn read_parts_vec(
     rel: &HostRel,
     entry: &sift_f2_manifest::wire::SiftPartitionEntry,
@@ -72,13 +72,13 @@ rs_safe fn read_parts_vec(
     out_anchor: Option<&mut sift_f2_manifest::wire::SiftColDeltaAnchor>,
 ) -> Result<Option<Vec<sift_f2_manifest::wire::SiftPartDesc>>, sift_host::SiftError>;
 rs_unsafe fn sift_bulk_abort(w: *mut SiftPartBulkWriter, holdoff: u32);
-rs_unsafe fn sift_bulk_begin(w: *mut SiftPartBulkWriter, rel: *mut HostRel);
+rs_unsafe fn sift_bulk_begin(w: *mut SiftPartBulkWriter, rel: &HostRel);
 rs_unsafe fn sift_bulk_end(w: *mut SiftPartBulkWriter) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_bulk_extend(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_bulk_page(w: *mut SiftPartBulkWriter, blk: u32) -> Result<*mut u8, sift_host::SiftError>;
 rs_unsafe fn sift_bulk_run_abort(run: *mut SiftBulkRun);
 rs_unsafe fn sift_bulk_run_begin(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ext: *const CSiftExtent,
     next: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError>;

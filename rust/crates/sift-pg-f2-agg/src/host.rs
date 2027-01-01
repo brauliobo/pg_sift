@@ -40,7 +40,7 @@ pub struct F2AggHost {
     pub sift_par_pool_threads: extern "C" fn() -> core::ffi::c_int,
     pub sift_progress_inputs: fn(i32, u32),
     pub sift_rs_r3_horizon_read_guard:
-        unsafe fn(*mut sift_abi::HostRel, *mut bool, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
+        unsafe fn(&sift_abi::HostRel, *mut bool, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
     pub sift_rs_r3_mem_init: unsafe fn(
         *mut sift_pg_base::abi::engine::CMemTracker,
         *const core::ffi::c_char,

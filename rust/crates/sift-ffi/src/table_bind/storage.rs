@@ -27,7 +27,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_f2_exc_blocks_pred: |rel, pin, part, def, p, exc, nexc, g, leaf| unsafe {
         crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
             crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
-                rel,
+                rel: rel.as_ptr(),
                 pin,
                 part,
                 def,
@@ -58,7 +58,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     },
     sift_f2_store_pack_row: |rel, store, row_cx, tid, values, isnull, spill_wide_blobs, cells, elem, key| unsafe {
         crate::f2::storage::store::sift_f2_store_pack_row(crate::f2::storage::store::SiftF2StorePackRowArgs {
-            rel,
+            rel: rel.as_ptr(),
             store,
             row_cx,
             tid,
@@ -95,10 +95,10 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| unsafe {
         crate::f2::storage::build::core::validate::sift_r3_f2_validate_concurrent(
             crate::f2::storage::build::core::validate::SiftR3F2ValidateConcurrentArgs {
-                heap,
-                index,
+                heap: heap.as_ptr(),
+                index: index.as_ptr(),
                 info,
-                snapshot,
+                snapshot: snapshot.as_ptr(),
                 state: state.cast(),
                 build: build.cast(),
                 out_blocks,
@@ -125,7 +125,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_tier_pf_table_step: |rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg| unsafe {
         crate::f2::storage::tier::remote_api::sift_tier_pf_table_step(
             crate::f2::storage::tier::remote_api::SiftTierPfTableStepArgs {
-                rel,
+                rel: rel.as_ptr(),
                 pin,
                 g,
                 owner_cx,

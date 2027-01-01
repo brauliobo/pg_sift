@@ -243,24 +243,24 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
     }
 }
 pub unsafe fn sift_f2_tier_maintain(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut CSiftF2Store,
     horizon: u64,
     keep_dead: bool,
 ) {
     unsafe {
-        run_pg(rel.as_ref(), || {
-            let s = Step { rel, store, horizon, now: current_ts(), keep_dead };
-            let mut ri = CTierPgOp { rel, ..Default::default() };
+        run_pg(Some(rel), || {
+            let s = Step { rel: rel.as_ptr(), store, horizon, now: current_ts(), keep_dead };
+            let mut ri = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
             crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
             let mut tier = CSiftTierPolicy::default();
             let has_tier = policy_row_by_relid(ri.u0 as u32, &mut tier)?;
             let mut ttl = CSiftTtlPolicy::default();
-            let mut qop = CTierPgOp { rel, p0: (&raw mut ttl).cast(), ..Default::default() };
+            let mut qop = CTierPgOp { rel: rel.as_ptr(), p0: (&raw mut ttl).cast(), ..Default::default() };
             tier_op(2, &mut qop)?;
             let has_ttl = qop.b1;
-            let ttl_slot = if has_ttl { sift_tier_time_slot(rel.as_ref(), store, ttl.col) } else { -1 };
-            let rname = crate::f2::storage::tier::policy::sql::rel_name(rel);
+            let ttl_slot = if has_ttl { sift_tier_time_slot(Some(rel), store, ttl.col) } else { -1 };
+            let rname = crate::f2::storage::tier::policy::sql::rel_name(rel.as_ptr());
             if has_ttl && ttl_slot < 0 {
                 let cs = sift_pg_base::cstr::cstr_lossy(ttl.col);
                 let _ = pg_ereport(
@@ -273,7 +273,7 @@ pub unsafe fn sift_f2_tier_maintain(
                 );
             }
             if ttl_slot >= 0 {
-                let mut dop = CTierPgOp { rel, ..Default::default() };
+                let mut dop = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
                 tier_op(20, &mut dop)?;
                 if dop.b0 {
                     let _ = pg_ereport(
@@ -284,13 +284,13 @@ pub unsafe fn sift_f2_tier_maintain(
                     );
                 } else {
                     let cut = sift_tier_cutoff(store, ttl_slot, s.now, ttl.retention_us);
-                    let mut runner = TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel)? };
+                    let mut runner = TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel.as_ptr())? };
                     ttl_step(&mut runner)?;
                 }
             }
             let slot = ttl_slot.max(0);
             if has_tier && (*store).spec.time_cols[slot as usize] > 0 {
-                let mut lop = CTierPgOp { rel, n0: 2, ..Default::default() };
+                let mut lop = CTierPgOp { rel: rel.as_ptr(), n0: 2, ..Default::default() };
                 tier_op(11, &mut lop)?;
                 if lop.b0 {
                     let mut t = TierRun { pol: tier, be: ptr::null_mut(), slot, cutoff: 0 };
@@ -301,7 +301,7 @@ pub unsafe fn sift_f2_tier_maintain(
                                 unlock_op(self.0, 3);
                             }
                         }
-                        let _mlg = MaintLockGuard(rel);
+                        let _mlg = MaintLockGuard(rel.as_ptr());
                         tier_step(&s, &mut t)?
                     };
                     if complete {

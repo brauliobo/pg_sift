@@ -260,7 +260,7 @@ pub unsafe fn pending_index_head_res<'a>(
                     &mut n,
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    ptr::null_mut(),
+                    None,
                     false,
                     ptr::null_mut(),
                     ptr::null_mut(),

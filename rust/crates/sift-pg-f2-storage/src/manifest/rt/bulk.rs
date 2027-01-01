@@ -93,10 +93,10 @@ pub fn bulk_extend_inner(rel: &HostRel, sl: &[CSiftExtent]) -> Result<(), SiftEr
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: *mut HostRel) {
+pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: &HostRel) {
     unsafe {
         *w = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*w).rel = rel;
+        (*w).rel = rel.as_ptr();
         (*w).limit = sift_f2r_pg_bulk_limit();
     }
 }
@@ -300,12 +300,12 @@ pub unsafe extern "C" fn sift_fsm_try_bulk_extent(rel: *mut HostRel, want_blocks
     pg_call_res(unsafe { rel.as_ref() }, || alloc_bulk_extent_inner(rel_ref, want_blocks, out_ref, None, true))
 }
 pub unsafe extern "C" fn sift_bulk_run_begin(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ext: *const CSiftExtent,
     next: c_int,
 ) -> *mut CSiftBulkRun {
-    let (rel_ref, sl) = unsafe { (&*rel, opt_slice(ext, next.max(0) as usize)) };
-    pg_call_res(unsafe { rel.as_ref() }, || bulk_run_begin_inner(rel_ref, sl))
+    let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
+    pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl))
 }
 pub fn bulk_run_begin_inner(rel: &HostRel, ext: &[CSiftExtent]) -> Result<*mut CSiftBulkRun, SiftError> {
     if ext.is_empty() || !takes_bulk_run(rel) {

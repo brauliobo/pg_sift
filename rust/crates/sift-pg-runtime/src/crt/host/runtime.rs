@@ -12,7 +12,7 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 super::host_fns! { unsafe
-    pub fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.cast()) != 0;
+    pub fn sift_r3_host_snap_is_mvcc(snap: &HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.as_ptr().cast()) != 0;
     pub(crate) fn sift_r3_host_part_stripes() -> Result<*mut u8, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_stripes();
     pub(crate) fn sift_r3_host_part_append_slots() -> Result<*mut CAppendSlot, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_appends().map(|v| v.cast());
 }

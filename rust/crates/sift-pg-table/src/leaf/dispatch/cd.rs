@@ -149,7 +149,7 @@ pub unsafe fn cd_page_expect_snap(
     part_id: u32,
     snap_manifest_ver: u64,
 ) -> Result<(), SiftError> {
-    unsafe { sift_mf_pg_page_expect_snap_try(rel.as_ptr(), pg.as_ptr(), blk, pt, 0, part_id, snap_manifest_ver) }
+    unsafe { sift_mf_pg_page_expect_snap_try(rel, pg.as_ptr(), blk, pt, 0, part_id, snap_manifest_ver) }
 }
 
 #[inline]

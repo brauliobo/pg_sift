@@ -114,7 +114,7 @@ impl Pages<'_> {
         let count = extents.len() as i32;
         // SAFETY: the extents are allocated, and `writer` was begun for `rel`.
         unsafe {
-            self.run = sift_bulk_run_begin(self.rel.as_ptr(), extents.as_ptr(), count)?;
+            self.run = sift_bulk_run_begin(self.rel, extents.as_ptr(), count)?;
             if self.run.is_null() {
                 sift_bulk_extend(self.rel, extents.as_ptr(), count)?;
             }
@@ -153,7 +153,7 @@ fn write_pages(rel: &HostRel, rows: &Rows, values: &mut [WideValue]) -> Result<(
     extents.truncate(count.max(0) as usize);
     let mut pages = Pages { rel, writer: [0; 32], run: ptr::null_mut() };
     // SAFETY: `writer` is as large as a bulk writer.
-    unsafe { sift_bulk_begin(pages.writer.as_mut_ptr().cast(), rel.as_ptr()) };
+    unsafe { sift_bulk_begin(pages.writer.as_mut_ptr().cast(), rel) };
     pages.write(rows, values, &extents).inspect_err(|_| {
         // SAFETY: the writer and the run, if there is one, are still open.
         unsafe {

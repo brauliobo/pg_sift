@@ -120,7 +120,7 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
 pub unsafe extern "C" fn sift_f2_num64_exception_datum(p: *const c_char, len: u32, cx: *mut HostMemCtx) -> usize {
     unsafe { crate::preagg::core::host::run_pg_res(0, || sift_r3_rs_num64_exc_datum_inner(p, len, cx)) as usize }
 }
-pub unsafe fn sift_r3_rs_store_scopes_inner(rel: *mut HostRel, s: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_rs_store_scopes_inner(rel: &HostRel, s: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let rfr_fields = crate::common::relation_fields(&*rel)?;
         let relid = rfr_fields.oid;
@@ -174,7 +174,7 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(rel: *mut HostRel, s: *mut c_void) -
         Ok(())
     }
 }
-pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: &HostRel, s: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let rfr_fields = crate::common::relation_fields(&*rel)?;
         let desc = rfr_fields.descriptor;
@@ -288,7 +288,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) 
         if !sk_opt.is_null() && *sk_opt != 0 {
             let sp = call_eb(|eb| f2_palloc_in(cx, 2052, true, eb))?;
             let mut kr = expr::F2AsKll {
-                relation: rel.cast(),
+                relation: rel.as_ptr().cast(),
                 options: store.att_first.cast(),
                 columns: sk_opt.cast(),
                 settings: sp.cast(),

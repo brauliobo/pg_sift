@@ -82,12 +82,12 @@ c_unsafe fn sift_part_cd_append_counter(
 ) -> *mut AtomicU64;
 rs_unsafe fn sift_r3_host_guc_work_mem() -> i32;
 rs_try fn sift_r3_host_horizon_removable(
-    index: *mut HostRel,
+    index: &HostRel,
     xid: u64,
     out_rem: *mut bool);
 rs_unsafe fn sift_r3_host_maint_is_autovacuum() -> bool;
 rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char;
-rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
+rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool;
 c_unsafe fn sift_rel_label(relid: u32) -> *const c_char;
 rs_unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
@@ -95,7 +95,7 @@ rs_unsafe fn sift_rs_r3_cache_create_context(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_try fn sift_rs_r3_horizon_read_guard(
-    index: *mut HostRel,
+    index: &HostRel,
     out_guarded: *mut bool);
 rs_try fn sift_rs_r3_mem_init(
     t: *mut c_void,

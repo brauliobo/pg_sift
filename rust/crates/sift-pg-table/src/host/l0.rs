@@ -92,7 +92,7 @@ rs_unsafe fn sift_r3_dv_refresh_desc(rel: &HostRel,
     d: *mut CPartDesc,
     out_len: *mut u32) -> Result<(), sift_host::SiftError>;
 rs_try fn sift_r3_gbuf_cell(
-    rel: *mut HostRel,
+    rel: &HostRel,
     gb_p: *mut c_void,
     phys: c_int,
     kind: c_int,
@@ -120,7 +120,7 @@ rs_try fn sift_r3_pend_del_read_chain(
     n_out: *mut c_int,
     pages_out: *mut *mut u32,
     npages_out: *mut c_int,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     do_trim: bool,
     released: *mut *mut u32,
     nreleased: *mut c_int,
@@ -143,14 +143,14 @@ rs_try fn sift_r3_pin_open(
     out: *mut *mut c_void);
 rs_unsafe fn sift_r3_pin_tidx(read: PinnedRead<'_>) -> Result<&[sift_abi::ffi::CSiftTidIndexEntry], sift_host::SiftError>;
 rs_try fn sift_r3_stage_add(
-    rel: *mut HostRel,
+    rel: &HostRel,
     st: *mut crate::types::CTxnStage,
     key: *const u8,
     tid: u64,
     by: CStageBy,
     cells: *const u8,
     elem: *const *const u8);
-rs_unsafe fn sift_r3_stage_add_batch(rel: *mut HostRel, st: *mut crate::types::CTxnStage, n: c_int, keys: *const [u8; sift_abi::format::SIFT_BOUND_BYTES],
+rs_unsafe fn sift_r3_stage_add_batch(rel: &HostRel, st: *mut crate::types::CTxnStage, n: c_int, keys: *const [u8; sift_abi::format::SIFT_BOUND_BYTES],
     tids: *const u64,
     by: CStageBy,
     cells: *const u8,

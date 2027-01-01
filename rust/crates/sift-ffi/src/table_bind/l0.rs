@@ -36,7 +36,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_dv_refresh_desc: crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc,
     sift_r3_gbuf_cell: |rel, gb_p, phys, kind, row, cell, out_decoded, err| unsafe {
         crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(crate::f2::storage::l0::gbuf::gbuf::SiftR3GbufCellArgs {
-            rel,
+            rel: rel.as_ptr(),
             gb_p,
             phys,
             kind,
@@ -76,7 +76,7 @@ pub(super) static TABLE: L0Host = L0Host {
                 pages_out,
                 crate::f2::storage::l0::del::pend::stamp::SiftR3PendDelReadChainArgs {
                     npages_out,
-                    snap: snap.cast(),
+                    snap: snap.map_or(core::ptr::null_mut(), |s| s.as_ptr()).cast(),
                     do_trim,
                     released,
                     nreleased,
@@ -93,7 +93,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_stage_add: |rel, st, key, tid, by, cells, elem, err| unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
             crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
-                rel,
+                rel: rel.as_ptr(),
                 st,
                 key,
                 tid,
@@ -107,7 +107,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_stage_add_batch: |rel, st, n, keys, tids, by, cells, elem, err| unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_add_batch(
             crate::f2::storage::l0::ops::stage::stage_exports::tail::SiftR3StageAddBatchArgs {
-                rel,
+                rel: rel.as_ptr(),
                 st,
                 n,
                 keys,

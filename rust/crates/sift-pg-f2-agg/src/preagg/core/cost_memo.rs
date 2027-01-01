@@ -349,7 +349,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let facts = &mut *ctx.facts;
             let mut guarded = false;
             call_eb(|eb| {
-                (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index, &mut guarded, eb);
+                (crate::host().sift_rs_r3_horizon_read_guard)(&*ctx.index, &mut guarded, eb);
             })?;
             let mut syn = [0u8; 3176];
             let mut has_syn = false;

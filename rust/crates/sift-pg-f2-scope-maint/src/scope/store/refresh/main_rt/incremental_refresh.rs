@@ -283,8 +283,8 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> 
         nnews
     }
 }
-pub unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> i32 {
-    unsafe { refresh_scopes(rel, Mode::Due) }
+pub unsafe fn sift_f2_scope_refresh(rel: &sift_abi::HostRel) -> i32 {
+    unsafe { refresh_scopes(rel.as_ptr(), Mode::Due) }
 }
 pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, Mode::Merged) }

@@ -239,8 +239,7 @@ fn cdf_table_fallback(
                 let nip = allocator.next()?;
                 let nt = nip.to_u64();
                 let mut nk = [0u8; SIFT_BOUND_BYTES];
-                sift_f2_store_pack_row(
-                    rel.as_ptr(),
+                sift_f2_store_pack_row(rel,
                     store_p,
                     rcx.mcxt().as_ptr().cast(),
                     ptr::from_ref(&nip).cast(),
@@ -459,7 +458,7 @@ pub unsafe fn cdf_flush_part_try(
             *re += 1;
         }
         if !done_early {
-            if sift_f2_fold_due(rel.as_ptr(), core::ptr::read(ptr::from_ref(&anchor)), pbytes) {
+            if sift_f2_fold_due(rel, core::ptr::read(ptr::from_ref(&anchor)), pbytes) {
                 let hi_p = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
                 sift_f2_maint_request_tier(
                     rel,

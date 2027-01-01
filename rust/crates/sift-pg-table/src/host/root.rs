@@ -107,9 +107,9 @@ rs_unsafe fn sift_part_try_seal(
     hc: &mut SiftXidHorizonCache,
 ) -> bool;
 c_unsafe fn sift_plan_cache_get(rel: *mut HostRel, mcxt: *mut HostMemCtx) -> *const CSiftPlanSnapshot;
-rs_unsafe fn sift_skip_open(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> *mut SiftSkipReader;
+rs_unsafe fn sift_skip_open(rel: &HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> *mut SiftSkipReader;
 rs_unsafe fn sift_skip_probe(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     r: *mut SiftSkipReader,
     q: *const SiftSkipQuery,

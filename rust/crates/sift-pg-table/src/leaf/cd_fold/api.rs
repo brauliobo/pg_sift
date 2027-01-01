@@ -103,7 +103,7 @@ pub fn cd_manifest_read_cd(rel: &HostRel, e: &CSiftPartitionEntry) -> CSiftColDe
     unsafe { ptr::read(ptr::from_ref(&raw).cast()) }
 }
 pub fn cd_fold_due(rel: &HostRel, a: CSiftColDeltaAnchor, e: &CSiftPartitionEntry) -> bool {
-    unsafe { sift_f2_fold_due(rel.as_ptr(), a, e.total_bytes) }
+    unsafe { sift_f2_fold_due(rel, a, e.total_bytes) }
 }
 pub fn cd_horizon(hz: CFullTransactionId) -> Result<CSiftColDeltaHorizon, SiftError> {
     let ctx = pg_alloc_in(ptr::null_mut(), size_of::<CXidHorizonCache>(), true)?.cast();

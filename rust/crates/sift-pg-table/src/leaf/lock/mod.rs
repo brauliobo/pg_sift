@@ -280,7 +280,7 @@ pub unsafe fn ask_answer_try(ask: &mut CSiftXidAsk) -> Result<(), SiftError> {
     }
     if ask.gone_q != 0 {
         let mut rem = false;
-        unsafe { sift_r3_host_horizon_removable(rel, ask.gone_q, &mut rem) }?;
+        unsafe { sift_r3_host_horizon_removable(&*rel, ask.gone_q, &mut rem) }?;
         ask.gone = rem;
         ask.gone_fxid = ask.gone_q;
     }

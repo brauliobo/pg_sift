@@ -113,23 +113,23 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(index: *mut HostRel, pin: bool, err
 /// # Safety
 /// `index` is an open relation, and the other pointers are writable.
 pub unsafe fn sift_rs_r3_horizon_read_guard(
-    index: *mut HostRel,
+    index: &HostRel,
     guarded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: the caller upholds the same contract.
-    unsafe { settle(read_guard(&*index).map(|yes| *guarded = yes), err) }
+    unsafe { settle(read_guard(index).map(|yes| *guarded = yes), err) }
 }
 /// # Safety
 /// `index` is an open relation, and the other pointers are writable.
 pub unsafe fn sift_r3_host_horizon_removable(
-    index: *mut HostRel,
+    index: &HostRel,
     xid: u64,
     gone: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: the caller upholds the same contract.
-    unsafe { settle(removable(&*index, xid).map(|yes| *gone = yes), err) }
+    unsafe { settle(removable(index, xid).map(|yes| *gone = yes), err) }
 }
 unsafe fn settle(result: Result<(), PgError>, err: *mut SiftErrBuf) -> SiftStatus {
     match result {

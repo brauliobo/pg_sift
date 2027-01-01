@@ -137,7 +137,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
         let scoped = (crate::host::bindings().scope.sift_f2_scoped)(rel);
         let backpressure = sift_fsm_quarantine_backpressure(&*rel);
         if scoped && !backpressure {
-            skip_scope = (crate::host::bindings().scope.sift_f2_scope_refresh)(rel) > 0;
+            skip_scope = (crate::host::bindings().scope.sift_f2_scope_refresh)(&*rel) > 0;
         } else {
             defer_scopes(rel, scoped);
         }

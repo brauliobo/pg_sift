@@ -142,8 +142,8 @@ pub fn sift_rs_vm_fractions(
     *allfrozen = (f64::from(nblocks) * (frz / total).min(frac)).round_ties_even() as u32;
 }
 
-pub unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool {
-    sift_pg_vml_is_active(unsafe { &*rel })
+pub unsafe fn sift_tbl_vm_active(rel: &sift_abi::HostRel) -> bool {
+    sift_pg_vml_is_active(rel)
 }
 
 pub fn sift_tbl_vm_lease_exit_cb() {
@@ -230,9 +230,9 @@ pub fn sift_tbl_vm_lease_evict_cb() {
     sync_idle();
 }
 
-pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store) {
+pub unsafe fn sift_tbl_vm_lease_wake(rel: &sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store) {
     let (loc, next_vblock) =
-        unsafe { (crate::table::leaf::rel_locator(&*rel), sift_pg_vml_store_next_vblock(&*store)) };
+        unsafe { (crate::table::leaf::rel_locator(rel), sift_pg_vml_store_next_vblock(&*store)) };
     let wake_info = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.woken_epoch == st.xact_epoch && st.woken == loc {
@@ -271,12 +271,12 @@ pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut si
     sync_idle();
 }
 
-pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
+pub unsafe fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel) {
     // SAFETY: caller passes an open relation on the backend thread.
     unsafe {
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.as_ptr(), || {
             sift_xact_touch();
-            if sift_pg_vml_is_temp_or_recovery(&*rel) {
+            if sift_pg_vml_is_temp_or_recovery(rel) {
                 return Ok(());
             }
             sift_pg_vml_ensure_hooks_try()?;
@@ -334,8 +334,8 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
     }
 }
 
-pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
-    let loc = crate::table::leaf::rel_locator(unsafe { &*rel });
+pub unsafe fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64) {
+    let loc = crate::table::leaf::rel_locator(rel);
     let slot = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         let l = st.map.get_mut(&loc)?;
@@ -353,8 +353,8 @@ pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
     }
 }
 
-pub unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel) {
-    let loc = crate::table::leaf::rel_locator(unsafe { &*rel });
+pub unsafe fn sift_tbl_vm_lease_release(rel: &sift_abi::HostRel) {
+    let loc = crate::table::leaf::rel_locator(rel);
     if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(loc)) {
         release_shm(&l);
     }
@@ -362,7 +362,7 @@ pub unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel) {
 }
 
 pub unsafe fn sift_tbl_vm_fractions(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     nblocks: u32,
     allvisible: *mut u32,
     allfrozen: *mut u32,
@@ -370,7 +370,7 @@ pub unsafe fn sift_tbl_vm_fractions(
 ) {
     // SAFETY: caller passes an open relation and valid writable output pointers.
     unsafe {
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.as_ptr(), || {
             let (av, af, frac) = (&mut *allvisible, &mut *allfrozen, &mut *allvisfrac);
             *av = 0;
             *af = 0;

@@ -118,7 +118,7 @@ pub fn cell_of_datum(
     )
 }
 pub fn snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool {
-    unsafe { sift_r3_host_snap_is_mvcc(snap.as_ptr()) }
+    unsafe { sift_r3_host_snap_is_mvcc(snap) }
 }
 pub(crate) unsafe fn scan_shell_alloc<'a>(
     rel: &'a HostRel,

@@ -62,7 +62,7 @@ unsafe fn first_true(
     })? as u32)
 }
 pub unsafe extern "C" fn sift_f2_granule_spans(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const SiftF2Rel,
     p_3: *const CF2KeySet,
@@ -71,9 +71,9 @@ pub unsafe extern "C" fn sift_f2_granule_spans(
     p_6: *mut HostMemCtx,
 ) -> c_int {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), 0, |out, eb| {
             sift_rs_f2_granule_spans(SiftRsF2GranuleSpansArgs {
-                rel: p_0,
+                rel: p_0.as_ptr(),
                 part: p_1,
                 f: p_2.cast(),
                 ks: p_3,

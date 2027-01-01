@@ -63,7 +63,7 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_tier_host_pf_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftTierRemote, p_2: *mut *mut sift_abi::handles::SiftTierPrefetch) => *p_2 = sift_pg_f2_storage::storage::tier::build_anchor::sift_tier_host_pf_open(&*p_0, p_1).cast();
     pub(crate) sift_pg_f2scan_f2_granule_spans(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::handles::SiftF2Rel, p_3: *mut sift_abi::handles::SiftF2KeySet, p_4: *mut sift_abi::handles::SiftKeyPlan, p_5: *mut sift_pg_base::abi::CSiftF2Spans, p_6: *mut c_void, i32_1: *mut i32) => {
         let cx = if p_6.is_null() { mcxt_current() } else { p_6.cast() };
-        *i32_1 = sift_pg_f2_storage::storage::part::prune::time_bounds::sift_f2_granule_spans(p_0, p_1.cast(), p_2.cast(), p_3.cast(), p_4.cast(), p_5.cast(), cx);
+        *i32_1 = sift_pg_f2_storage::storage::part::prune::time_bounds::sift_f2_granule_spans(&*p_0, p_1.cast(), p_2.cast(), p_3.cast(), p_4.cast(), p_5.cast(), cx);
     };
     pub(crate) sift_pg_f2scan_f2_stream_parts(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut c_void, p_3: *mut c_void, p_4: *mut c_void, p_5: *mut c_void, u64_0: u64, u64_1: *mut u64) => *u64_1 = sift_pg_f2_storage::storage::root::scan::par::sift_f2_stream_parts(&*p_0, p_1.as_ref(), u64_0 as usize, sift_pg_f2_storage::storage::root::HostCallback::from_raw(p_2,p_3), sift_pg_f2_storage::storage::root::HostCallback::from_raw(p_4,p_5)) as u64;
     pub(crate) sift_pg_f2scan_f2_stream_ref(p_0: *mut sift_abi::handles::SiftPlanStream, p_1: *mut sift_abi::handles::SiftParPartRef) => sift_pg_f2_storage::storage::root::scan::par::sift_f2_stream_ref(&mut *p_0.cast(), &*p_1.cast());

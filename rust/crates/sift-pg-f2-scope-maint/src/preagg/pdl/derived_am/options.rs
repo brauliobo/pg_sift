@@ -146,20 +146,20 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
     .cast()
 }
 pub unsafe fn sift_derived_restore_bases(
-    heap: *mut sift_abi::HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    base: &sift_abi::HostRel,
     changed: *mut sift_abi::PgList,
 ) {
     pg_call(|| {
         for binding in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(changed.cast()) } {
             let oid = list_nth_oid(binding.cast(), 0);
             let repl = list_nth_oid(binding.cast(), 1);
-            if derived_base_oid_rs(unsafe { &*heap }, oid)? == repl {
+            if derived_base_oid_rs(heap, oid)? == repl {
                 let index = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
                 derived_depend_rs(
                     unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) },
                     repl,
-                    base.cast(),
+                    base.as_ptr().cast(),
                 )?;
                 sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             }

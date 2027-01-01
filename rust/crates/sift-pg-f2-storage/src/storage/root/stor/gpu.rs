@@ -700,7 +700,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
         }
         let res = (|| -> Result<(), SiftError> {
             let q = &*q;
-            let rel = q.rel.as_ptr();
+            let rel = q.rel;
             let kp = &*kp_p.cast::<KeyPrune>();
             let mut sp = core::mem::MaybeUninit::<crate::f2::storage::part::prune::CF2Spans>::uninit();
             let n = crate::f2::storage::part::prune::sift_f2_granule_spans(

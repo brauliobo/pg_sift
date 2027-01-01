@@ -594,8 +594,7 @@ pub(super) fn scan_granule_spans(
         pg_try(move || {
             let info = CScanPgInfo::load(s);
             let cur_cx = sift_pg_base::pg::externs::CurrentMemoryContext;
-            crate::f2::storage::part::prune::sift_f2_granule_spans(
-                rel.as_ptr(),
+            crate::f2::storage::part::prune::sift_f2_granule_spans(rel,
                 part,
                 from_ref(f).cast(),
                 info.keys_ptr.cast(),

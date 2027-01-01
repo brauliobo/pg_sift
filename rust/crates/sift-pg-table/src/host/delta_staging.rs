@@ -112,7 +112,7 @@ c_unsafe fn sift_manifest_walk_partitions(
     arg: *mut c_void,
 ) -> bool;
 rs_try fn sift_mf_pg_page_expect_snap_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     page: *const u8,
     blk: u32,
     ptype: u16,

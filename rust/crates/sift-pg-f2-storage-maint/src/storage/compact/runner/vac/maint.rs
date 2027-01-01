@@ -344,7 +344,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn scope_refresh(&mut self) -> Result<i32, SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || (crate::host::bindings().scope.sift_f2_scope_refresh)(rel.as_ptr())) }
+        unsafe { pg_try(move || (crate::host::bindings().scope.sift_f2_scope_refresh)(&*rel)) }
     }
 
     fn has_pack_owners_compat(&mut self) -> Result<bool, SiftError> {

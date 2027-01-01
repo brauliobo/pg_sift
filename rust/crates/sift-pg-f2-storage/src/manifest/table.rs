@@ -14,7 +14,7 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     part_tail_read_inner: super::mf::rt_tail::part_tail_read_inner,
     patch_next: super::col_delta_idx::patch_next,
     read_col_delta_inner: super::mf::rt_parts::read_col_delta_inner,
-    read_dir_buf: |rel, blk, lvl| unsafe { super::mf::rt_read::read_dir_buf(&*rel, blk, lvl) },
+    read_dir_buf: |rel, blk, lvl| super::mf::rt_read::read_dir_buf(rel, blk, lvl),
     read_parts_vec: super::mf::rt_parts::read_parts_vec,
     sift_bulk_abort: |w, holdoff| unsafe { super::rt::bulk::sift_bulk_abort(w.cast(), holdoff) },
     sift_bulk_begin: |w, rel| unsafe { super::rt::bulk::sift_bulk_begin(w.cast(), rel) },
@@ -207,7 +207,7 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
     sift_manifest_walk_partitions: super::mf::rt_read::sift_manifest_walk_partitions,
     sift_mf_pg_page_expect_snap_try: |rel, page, blk, ptype, generation, part_id, snap_ver, err| unsafe {
         super::core_f2_wrap_mf::sift_mf_pg_page_expect_snap_try(super::core_f2_wrap_mf::SiftMfPgPageExpectSnapTryArgs {
-            rel,
+            rel: rel.as_ptr(),
             page,
             blk,
             ptype,

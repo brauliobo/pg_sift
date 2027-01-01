@@ -145,8 +145,7 @@ pub(crate) unsafe fn pr_spans_try<'a>(
         let (data, mapped) = (held.data().part_ptr(), !held.data().col_map.is_null());
         if let Some(p) = prune.filter(|_| !mapped) {
             let n = unsafe {
-                sift_f2_granule_spans(
-                    rel.as_ptr(),
+                sift_f2_granule_spans(rel,
                     data,
                     ptr::from_ref(&p.f).cast(),
                     ptr::from_ref(&p.keys),
@@ -211,7 +210,7 @@ pub(crate) unsafe fn pr_granule_try(
         pm.part_dict = vec![ptr::null_mut(); np];
         pm.part_sq = vec![ptr::null_mut(); np];
         pm.part_miss = vec![false; np];
-        pm.part_skip = unsafe { sift_skip_open(rel.as_ptr(), part).cast() };
+        pm.part_skip = unsafe { sift_skip_open(rel, part).cast() };
         for (k, pr) in preds.iter().enumerate() {
             let lf = pr.col as usize;
             let ph = cmap_direct(map, lf);
@@ -258,8 +257,7 @@ pub(crate) unsafe fn pr_granule_try(
         }
         if pm.part_miss[k]
             && !unsafe {
-                sift_f2_exc_blocks_pred(
-                    rel.as_ptr(),
+                sift_f2_exc_blocks_pred(rel,
                     pin_raw.cast(),
                     part,
                     &raw const schema_cols[lf],
@@ -277,7 +275,7 @@ pub(crate) unsafe fn pr_granule_try(
             let z_ptr = z.cast::<CSiftZone>();
             let zones = unsafe { sift_pg_base::guard::opt_slice(z_ptr, g as usize + 1) };
             let no_nulls = zones.get(g as usize).is_some_and(|zn| zn.nnull == 0);
-            if unsafe { sift_skip_probe(rel.as_ptr(), part, pm.part_skip.cast(), pm.part_sq[k].cast(), g, no_nulls) }
+            if unsafe { sift_skip_probe(rel, part, pm.part_skip.cast(), pm.part_sq[k].cast(), g, no_nulls) }
                 == SIFT_SKIP_PRUNE
             {
                 ex = true;
@@ -536,7 +534,7 @@ pub fn sp_reinit(scan: &CSiftTblF2Parallel) {
 }
 fn sp_rd_dir(rel: &HostRel, c: &mut CUnitCursor, blk: u32, lv: usize, w: &mut CSiftScanWork) -> Result<(), SiftError> {
     unsafe {
-        let page = read_dir_buf(rel.as_ptr(), blk, lv as u16)?;
+        let page = read_dir_buf(rel, blk, lv as u16)?;
         let n = u16::from_ne_bytes([page[SIFT_PAGE_HDR_SIZE + 6], page[SIFT_PAGE_HDR_SIZE + 7]]);
         w.directory_pages += 1;
         c.next[lv] = 0;

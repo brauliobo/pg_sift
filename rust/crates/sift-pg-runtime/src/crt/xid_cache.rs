@@ -47,7 +47,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
 pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_abi::HostSnap) {
     unsafe {
         sift_pg_base::zero::zero_slice(c, 1);
-        let is_mvcc = !snap.is_null() && sift_r3_host_snap_is_mvcc(snap);
+        let is_mvcc = !snap.is_null() && sift_r3_host_snap_is_mvcc(&*snap);
         let has_own_xid = sift_pg_base::pg::xact::has_own_xid();
         let cache = &mut *c;
         cache.snap = snap;

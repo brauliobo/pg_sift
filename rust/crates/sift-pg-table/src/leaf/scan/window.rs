@@ -367,7 +367,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         let is_remote = !(*(*pin).part_ptr()).remote.is_null();
         if is_remote {
             sift_tier_pf_table_step(
-                s.rel,
+                &*s.rel,
                 pin.cast(),
                 g,
                 s.cx,

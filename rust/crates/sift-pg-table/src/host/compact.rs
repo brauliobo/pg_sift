@@ -26,7 +26,7 @@ c_unsafe fn sift_epoch_parse(
 ) -> *const c_char;
 c_unsafe fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompactPolicy;
 rs_unsafe fn sift_f2_fold_due(
-    rel: *mut HostRel,
+    rel: &HostRel,
     anchor: crate::cd::xlog::CSiftColDeltaAnchor,
     bytes: u64,
 ) -> bool;
@@ -37,10 +37,10 @@ rs_unsafe fn sift_f2_maint_request_tier(
     part_id: u64,
     key_lo: *const u8,
 ) -> bool;
-rs_unsafe fn sift_f2_scope_refresh(rel: *mut HostRel) -> c_int;
+rs_unsafe fn sift_f2_scope_refresh(rel: &HostRel) -> c_int;
 rs_unsafe fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool;
 rs_unsafe fn sift_f2_vac_compact_group(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::sift_types::CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     gens: *const u64,
@@ -57,7 +57,7 @@ rs_unsafe fn sift_f2_vac_compact_group(
 ) -> bool;
 rs_unsafe fn sift_f2_vac_output_budget() -> u64;
 rs_unsafe fn sift_f2_vac_settle_or_seal_parts(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cand: *const CSiftPartitionEntry,
     all: bool,
     gens: *const u64,

@@ -278,24 +278,22 @@ fn set_ttl_flag(rel: *mut sift_abi::HostRel, on: bool) -> Result<(), SiftError> 
     let mut op = CTierPgOp { rel, b0: on, ..Default::default() };
     tier_op(25, &mut op)
 }
-pub unsafe fn sift_ttl_rearm_rocompat(rel: *mut sift_abi::HostRel) -> bool {
-    unsafe {
-        run_pg_out(rel.as_ref(), false, || {
-            let mut pol = CSiftTtlPolicy::default();
-            let mut pop = CTierPgOp { rel, p0: (&raw mut pol).cast(), ..Default::default() };
-            tier_op(2, &mut pop)?;
-            if !pop.b1 {
-                return Ok(false);
-            }
-            let mut mo = CTierPgOp { rel, n0: 0, ..Default::default() };
-            tier_op(9, &mut mo)?;
-            if (mo.u2 & SIFT_ROCOMPAT_TTL) != 0 {
-                return Ok(false);
-            }
-            set_ttl_flag(rel, true)?;
-            Ok(true)
-        })
-    }
+pub unsafe fn sift_ttl_rearm_rocompat(rel: &sift_abi::HostRel) -> bool {
+    run_pg_out(Some(rel), false, || {
+        let mut pol = CSiftTtlPolicy::default();
+        let mut pop = CTierPgOp { rel: rel.as_ptr(), p0: (&raw mut pol).cast(), ..Default::default() };
+        tier_op(2, &mut pop)?;
+        if !pop.b1 {
+            return Ok(false);
+        }
+        let mut mo = CTierPgOp { rel: rel.as_ptr(), n0: 0, ..Default::default() };
+        tier_op(9, &mut mo)?;
+        if (mo.u2 & SIFT_ROCOMPAT_TTL) != 0 {
+            return Ok(false);
+        }
+        set_ttl_flag(rel.as_ptr(), true)?;
+        Ok(true)
+    })
 }
 pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
     relid: u32,

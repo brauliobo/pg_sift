@@ -98,7 +98,7 @@ unsafe fn stream_emit_page_impl(
             w.nextents += 1;
             if w.bulk_run.is_none() {
                 if !w.fallback_open {
-                    sift_pg_base::pg::guard(|| bulk::sift_bulk_begin(&mut w.fallback_w, rel))?;
+                    sift_pg_base::pg::guard(|| bulk::sift_bulk_begin(&mut w.fallback_w, &*rel))?;
                     w.fallback_open = true;
                 }
                 bulk::bulk_extend_inner(&*rel, core::slice::from_ref(&w.cur_ext))?;

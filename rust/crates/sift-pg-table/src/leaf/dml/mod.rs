@@ -97,7 +97,7 @@ impl<'a> TidAllocator<'a> {
     fn wake(&self) -> u64 {
         let epoch = tid_touch_rs(self.relid, self.sub, self.flags & 1 != 0, self.flags & (1 << 5) != 0);
         if SIFT_TBL_VM_IDLE_LEASES.load(Ordering::Relaxed) > 0 {
-            unsafe { sift_tbl_vm_lease_wake(self.rel.as_ptr(), ptr::from_ref(self.store).cast_mut()) };
+            unsafe { sift_tbl_vm_lease_wake(self.rel, ptr::from_ref(self.store).cast_mut()) };
         }
         epoch
     }
@@ -196,8 +196,7 @@ unsafe fn bi_bulk_insert_try(
                     let attrs = slot_get_all_attrs(slot, s.natts)?;
                     let tid = allocator.next()?;
                     let packed = tid.to_u64();
-                    sift_f2_store_pack_row(
-                        rel.as_ptr(),
+                    sift_f2_store_pack_row(rel,
                         ptr::from_ref(s).cast_mut(),
                         b.batch_cx,
                         ptr::from_ref(&tid).cast(),
@@ -211,8 +210,7 @@ unsafe fn bi_bulk_insert_try(
                     *b.tids.add(i) = packed;
                     slot_set_tid(slot, packed, allocator.relid);
                 }
-                host_result!(sift_r3_stage_add_batch(
-                    rel.as_ptr(),
+                host_result!(sift_r3_stage_add_batch(rel,
                     ts.as_ptr(),
                     batch.len() as i32,
                     b.keys,
@@ -232,20 +230,19 @@ unsafe fn bi_bulk_insert_try(
     }
 }
 fn dml_tid_refill(rel: &HostRel, p: &mut CSiftTblTidPool, vb: u64, mn: u64) -> Result<bool, SiftError> {
-    let rel_ptr = rel.as_ptr();
     let cloc = crate::leaf::file_locator(rel);
     let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
     let (mut got, mut tok) = (0u64, 0u64);
     let rec = sift_tbl_vm_recycle_pop(rel, vb, mn, &mut got, &mut tok);
     if rec != INVALID_BLOCK_NUMBER && got >= mn {
-        if unsafe { sift_tbl_vm_active(rel_ptr) } {
+        if unsafe { sift_tbl_vm_active(rel) } {
             sift_tbl_vm_clear_ranges(rel, &mut [CSiftVmClearRange { lo: rec, hi: rec + got as u32 - 1 }]);
         }
         p.next_vblock = u64::from(rec);
         p.end_vblock = u64::from(rec) + got;
         p.next_off = 1;
         unsafe {
-            sift_tbl_vm_lease_set(rel_ptr, p.next_vblock);
+            sift_tbl_vm_lease_set(rel, p.next_vblock);
             sift_tbl_vm_recycle_confirm(sloc, tok);
         }
         return Ok(false);
@@ -260,7 +257,7 @@ fn dml_tid_refill(rel: &HostRel, p: &mut CSiftTblTidPool, vb: u64, mn: u64) -> R
     p.next_vblock = first;
     p.end_vblock = first + got;
     p.next_off = 1;
-    unsafe { sift_tbl_vm_lease_set(rel_ptr, p.next_vblock) };
+    unsafe { sift_tbl_vm_lease_set(rel, p.next_vblock) };
     Ok(false)
 }
 impl TidAllocator<'_> {
@@ -269,7 +266,7 @@ impl TidAllocator<'_> {
             let ep = self.wake();
             let p = &mut (*tbl_extra(self.store).get()).pool;
             if p.next_vblock >= p.end_vblock {
-                sift_tbl_vm_lease_open(self.rel.as_ptr());
+                sift_tbl_vm_lease_open(self.rel);
                 let exhausted = if p.ensure_nrows > 0 && p.ensure_epoch == ep {
                     let nd = sift_batch_vblocks(p.ensure_nrows, 1);
                     p.ensure_nrows = 0;
@@ -312,7 +309,7 @@ impl TidAllocator<'_> {
             p.ensure_nrows = 0;
             if left == 0 && nr > 0 {
                 let nd = sift_batch_vblocks(nr, 1);
-                sift_tbl_vm_lease_open(self.rel.as_ptr());
+                sift_tbl_vm_lease_open(self.rel);
                 let ex = dml_tid_refill(self.rel, p, nd.max(SIFT_TBL_VBLOCK_BULK_RESERVE.min(nd * 2)), nd)?;
                 if ex {
                     return Err(vblocks_exhausted_err(self.rel));
@@ -376,7 +373,7 @@ pub(super) fn dml_stage_ver(
     let add_res = (|| -> Result<(), SiftError> {
         unsafe {
             sift_f2_store_pack_row(
-                rel_p,
+                rel,
                 store_p,
                 s.row_cx,
                 ptr::from_ref(&tid).cast(),

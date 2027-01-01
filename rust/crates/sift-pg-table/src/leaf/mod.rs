@@ -173,7 +173,7 @@ pub unsafe fn stage_add_packed(
     elems: &[Option<&sift_pg_base::abi::sift_types::CSiftCell>],
 ) -> Result<(), SiftError> {
     let groups = if elems.is_empty() { core::ptr::null() } else { elems.as_ptr().cast() };
-    unsafe { crate::host::sift_r3_stage_add(rel.as_ptr(), ts, key.as_ptr(), tid, by, cells.as_ptr().cast(), groups) }
+    unsafe { crate::host::sift_r3_stage_add(rel, ts, key.as_ptr(), tid, by, cells.as_ptr().cast(), groups) }
 }
 pub fn col_delta_part_map_ref(map: Option<PgRef<'_, CSiftColDeltaPartMap>>) {
     if let Some(m) = map.map(|m| unsafe { &mut *m.as_ptr() }) {

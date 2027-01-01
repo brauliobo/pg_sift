@@ -27,7 +27,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
                                 progress| unsafe {
         crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_compact_group(
             crate::f2::storage::compact::runner::vac::run_api::SiftF2VacCompactGroupArgs {
-                rel,
+                rel: rel.as_ptr(),
                 spec,
                 e,
                 gens,
@@ -58,7 +58,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
         unsafe {
             crate::f2::storage::compact::vac_req_seal::sift_f2_vac_settle_or_seal_parts(
                 crate::f2::storage::compact::vac_req_seal::SiftF2VacSettleOrSealPartsArgs {
-                    rel,
+                    rel: rel.as_ptr(),
                     cand,
                     all,
                     gens,

@@ -301,7 +301,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
             return Ok(res);
         }
         if (*store).nscopes > 0 {
-            let _ = (crate::host::bindings().scope.sift_f2_scope_refresh)(rel.as_ptr());
+            let _ = (crate::host::bindings().scope.sift_f2_scope_refresh)(rel);
         }
         let _ = sift_fsm_reclaim(rel);
         sift_f2v_drop_finish_stats(rel, store);

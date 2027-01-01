@@ -139,7 +139,7 @@ pub fn sift_tbl_vm_recycle_sweep(
             if batch.is_empty() || sift_tbl_vm_recycle_gen(rel) != pop_gen_start {
                 return;
             }
-            if sift_tbl_vm_active(rel.as_ptr()) {
+            if sift_tbl_vm_active(rel) {
                 sift_tbl_vm_clear_ranges(rel, batch);
             }
             if !vmr_attach(true) {

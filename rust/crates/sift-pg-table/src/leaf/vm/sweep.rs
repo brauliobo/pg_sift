@@ -143,7 +143,7 @@ impl<'a> VmHostCtx<'a> {
                     &mut nr,
                     &mut pgs,
                     &mut npg,
-                    ptr::null_mut(),
+                    None,
                     false,
                     ptr::null_mut(),
                     ptr::null_mut(),

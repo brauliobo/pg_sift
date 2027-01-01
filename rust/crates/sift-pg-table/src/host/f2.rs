@@ -7,8 +7,8 @@ f2 F2Host;
 rs_unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
 c_unsafe fn sift_am_oid_is_derived(am: u32) -> bool;
 rs_unsafe fn sift_derived_restore_bases(
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: &HostRel,
+    base: &sift_abi::HostRel,
     changed: *mut sift_abi::PgList,
 );
 rs_unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool;
@@ -48,6 +48,6 @@ c_unsafe fn sift_preagg_decl_parse(
 ) -> *const c_char;
 rs_safe fn sift_r3_rs_num64_datum(key: i64, scale: u8) -> Result<u64, SiftError>;
 rs_unsafe fn sift_r3_rs_num64_exc_datum_inner(p: *const c_char, len: u32, cx: *mut HostMemCtx) -> Result<u64, SiftError>;
-rs_unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) -> Result<(), SiftError>;
-rs_unsafe fn sift_r3_rs_store_scopes_inner(rel: *mut HostRel, s: *mut c_void) -> Result<(), SiftError>;
+rs_unsafe fn sift_r3_rs_store_hydrate_inner(rel: &HostRel, s: *mut c_void) -> Result<(), SiftError>;
+rs_unsafe fn sift_r3_rs_store_scopes_inner(rel: &HostRel, s: *mut c_void) -> Result<(), SiftError>;
 }

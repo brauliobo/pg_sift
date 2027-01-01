@@ -537,8 +537,7 @@ pub(super) unsafe fn granule_spans(
     );
     unsafe {
         pg_try(move || {
-            crate::f2::storage::part::prune::sift_f2_granule_spans(
-                rel.as_ptr(),
+            crate::f2::storage::part::prune::sift_f2_granule_spans(rel,
                 part,
                 format,
                 keys,

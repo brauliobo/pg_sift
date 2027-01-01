@@ -53,7 +53,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
             pp_derived_identity(ptr::from_mut(&mut sr.binding).cast(), sr.index.cast(), ptr::from_mut(&mut id).cast())?;
             let mut guarded = false;
             call_eb(|eb| {
-                (crate::host().sift_rs_r3_horizon_read_guard)(sr.index, &mut guarded, eb);
+                (crate::host().sift_rs_r3_horizon_read_guard)(&*sr.index, &mut guarded, eb);
             })?;
             let body = (|| -> Result<(), SiftError> {
                 let mut meta: super::abi::CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();

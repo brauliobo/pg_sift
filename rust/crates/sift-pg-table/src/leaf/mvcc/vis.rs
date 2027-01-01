@@ -104,7 +104,7 @@ pub(crate) unsafe fn dirty_point(
         return Ok(DirtyPoint::Retry(tid));
     }
     let mut guarded = false;
-    unsafe { sift_rs_r3_horizon_read_guard(vr.rel, &mut guarded) }?;
+    unsafe { sift_rs_r3_horizon_read_guard(rel, &mut guarded) }?;
     let dead = {
         let _hg = HorizonGuard { rel: vr.rel, guarded };
         if guarded && !current(&mut mver)? {

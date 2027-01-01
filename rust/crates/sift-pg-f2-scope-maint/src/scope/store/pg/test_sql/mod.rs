@@ -295,7 +295,7 @@ pub(super) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
         let n = if force {
             crate::scope::store::refresh::main_rt::sift_f2_scope_refresh_stale(&*rel.cast::<sift_abi::HostRel>())
         } else {
-            crate::scope::store::refresh::main_rt::sift_f2_scope_refresh(rel.cast())
+            crate::scope::store::refresh::main_rt::sift_f2_scope_refresh(&*rel.cast::<sift_abi::HostRel>())
         };
         sift_pg_w4_rel_close_nolock(rel.cast());
         n

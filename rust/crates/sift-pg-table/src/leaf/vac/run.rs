@@ -429,10 +429,10 @@ impl<'a> VacuumRun<'a> {
     /// What is left once every partition is settled. Returns whether every entry of a dead row is gone, and whether
     /// `pg_class` needs new numbers.
     fn finish_table(&mut self) -> Result<(bool, bool), PgError> {
-        let (rel, store, limits) = (self.table.rel.as_raw(), self.table.store, self.limits);
+        let (store, limits) = (self.table.store, self.limits);
         let keep_dead = self.dead.rule_for_all().keeps();
         // SAFETY: the table is open.
-        guard(|| unsafe { sift_f2_tier_maintain(rel, store, limits.horizon, keep_dead) })?;
+        guard(|| unsafe { sift_f2_tier_maintain(self.table.rel.handle(), store, limits.horizon, keep_dead) })?;
         let options = VmVacuumOpts {
             oldest: limits.raw,
             freeze: self.freeze,
@@ -448,7 +448,7 @@ impl<'a> VacuumRun<'a> {
         self.finish_indexes(changed, meta.total_rows)?;
         if self.table.store().nscopes > 0 {
             // SAFETY: the table is open.
-            guard(|| unsafe { sift_f2_scope_refresh(rel) })?;
+            guard(|| unsafe { sift_f2_scope_refresh(self.table.rel.handle()) })?;
         }
         self.progress.phase(VacuumPhase::CleanUp);
         Ok((complete && !self.entries_left, changed))
@@ -474,7 +474,7 @@ impl<'a> VacuumRun<'a> {
         let (mut visible_pages, mut frozen_pages, mut share) = (0, 0, 0.0);
         let map = (&raw mut visible_pages, &raw mut frozen_pages, &raw mut share);
         // SAFETY: the table is open, and the three results outlive the call.
-        guard(|| unsafe { sift_tbl_vm_fractions(rel.as_raw(), pages, map.0, map.1, map.2) })?;
+        guard(|| unsafe { sift_tbl_vm_fractions(rel.handle(), pages, map.0, map.1, map.2) })?;
         let now = rel.stats();
         let (frozen_xid, min_mxid) = (oldest as u32, self.goal.oldest_mxact);
         let current = VacRelstatsCurrent {
