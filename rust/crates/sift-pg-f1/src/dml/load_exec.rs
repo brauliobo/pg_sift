@@ -643,7 +643,7 @@ pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut sift_abi::handles::D
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let toc = toc
-                .cast::<crate::dml::load_ring::ShmToc>()
+                .cast::<crate::dml::load_ring::F1WorkerToc>()
                 .as_ref()
                 .ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
             worker_main_rs(toc, false)
@@ -655,7 +655,7 @@ pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(_seg: *mut sift_abi::handl
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let toc = toc
-                .cast::<crate::dml::load_ring::ShmToc>()
+                .cast::<crate::dml::load_ring::F1WorkerToc>()
                 .as_ref()
                 .ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
             worker_main_rs(toc, true)

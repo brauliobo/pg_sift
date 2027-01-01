@@ -596,11 +596,11 @@ pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<V
     Ok(rl.segs)
 }
 #[repr(C)]
-pub(crate) struct ShmToc {
+pub(crate) struct F1WorkerToc {
     _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
     _backend_thread: core::marker::PhantomData<*mut ()>,
 }
-pub(crate) fn worker_main_rs(toc: &ShmToc, is_ring: bool) -> Result<(), SiftError> {
+pub(crate) fn worker_main_rs(toc: &F1WorkerToc, is_ring: bool) -> Result<(), SiftError> {
     let mut w = F1ParWorker::new_zeroed();
     crate::table::f2::pg::worker_begin((&raw mut w).cast(), ptr::from_ref(toc).cast_mut().cast())?;
     let res = (|| -> Result<(), SiftError> {
