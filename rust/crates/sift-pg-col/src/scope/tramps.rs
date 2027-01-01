@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_scope_hop_index(
 ) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            let (r, ra, rb, bt) = sift_rs_scope_path_index(&*heap, &*index, s.cast(), hop)?;
+            let (r, ra, rb, bt) = sift_rs_scope_path_index(&*heap, &*index, &*s, hop)?;
             *rel = r;
             *a = ra;
             *b = rb;
@@ -165,7 +165,8 @@ pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColD
 pub unsafe fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
     unsafe {
         pg_result_out(i.cast(), false, |o| {
-            crate::scope::decl::sift_rs_scope_pairs_multiset(&*i.cast::<sift_abi::HostRel>(), s.cast(), o)
+            *o = crate::scope::decl::sift_rs_scope_pairs_multiset(&*i.cast(), &*s.cast())?;
+            Ok(())
         })
     }
 }

@@ -12,6 +12,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
+use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
@@ -83,16 +84,9 @@ fn recorded_btree(index_oid: u32, rel: &HostRel, member: i16, key: i16) -> Resul
     sift_rs_f2b_btree_memo_put(btree_memo_slot(), index_oid, mc_index_hash, mc_btree_hash, rel_oid, member, key, btree);
     Ok(btree)
 }
-fn pair_index(
-    rel: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    path: c_int,
-    member: i16,
-    key: i16,
-) -> Result<u32, SiftError> {
-    let cands = unsafe {
-        super::host_a2::pair_btree_cands(rel, spec.cast(), i64::from(path), i64::from(member), i64::from(key))
-    }?;
+fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key: i16) -> Result<u32, SiftError> {
+    let cands =
+        unsafe { super::host_a2::pair_btree_cands(rel, spec, i64::from(path), i64::from(member), i64::from(key)) }?;
     let cands_ptr = cands.candidates.cast::<CPairBtreeCand>().cast_const();
     let n = cands.count as u32;
     let want_named = cands.named;
@@ -104,13 +98,13 @@ fn pair_index(
     if rc == 0 {
         return Ok(chosen);
     }
-    unsafe { super::host_a2::pair_btree_err(spec.cast(), i64::from(path), i64::from(rc)) }?;
+    unsafe { super::host_a2::pair_btree_err(spec, i64::from(path), i64::from(rc)) }?;
     Ok(0)
 }
 fn open_path(
     heap: &HostRel,
     index: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &SiftScopeSpec,
     path: i32,
 ) -> Result<(*mut HostRel, [i16; 2]), SiftError> {
     let (rel, a, b) = unsafe {
@@ -125,7 +119,7 @@ fn open_path(
 pub unsafe fn sift_rs_scope_path_index(
     heap: &HostRel,
     index: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &SiftScopeSpec,
     path: c_int,
 ) -> Result<(*mut HostRel, i16, i16, u32), SiftError> {
     unsafe {
@@ -133,18 +127,18 @@ pub unsafe fn sift_rs_scope_path_index(
             if path != 0 {
                 return Ok((ptr::null_mut(), 0, 0, 0));
             }
-            return super::host_a2::table_pairs_btree(heap, spec.cast());
+            return super::host_a2::table_pairs_btree(heap, spec);
         }
         let (rel, [a, b]) = open_path(heap, index, spec, path)?;
         let bt = recorded_btree(index.oid(), &*rel, a, b)?;
         if bt == 0 {
-            super::host_a2::no_recorded_err(index, spec.cast(), i64::from(path))?;
+            super::host_a2::no_recorded_err(index, spec, i64::from(path))?;
         }
         Ok((rel, a, b, bt))
     }
 }
 struct JournalNeed {
-    spec: *const sift_abi::handles::SiftScopeSpec,
+    key_name: String,
     rel: *mut HostRel,
     rel_oid: u32,
     hop: c_int,
@@ -173,13 +167,15 @@ pub unsafe fn sift_rs_scope_resolve(
         let mut ks_list = core::ptr::null_mut();
         let work_res = (|| -> Result<(), SiftError> {
             for i in 0..nscopes {
-                let (spec, joined) = spec_at(index, i as i32)?;
+                let spec = spec_at(index, i as i32)?;
+                let direct = super::declaration::read_spec(spec, 0);
+                let joined = direct.has_joined;
                 let npath: usize = if joined { 3 } else { 1 };
                 let mut rels = [ptr::null_mut(); 3];
                 let mut atts = [[0i16; 2]; 3];
                 let mut btrees = [0u32; 3];
                 for h in 0..npath {
-                    (rels[h], atts[h]) = open_path(heap, index, spec.cast(), h as i32)?;
+                    (rels[h], atts[h]) = open_path(heap, index, spec, h as i32)?;
                     opened.push(rels[h]);
                 }
                 if npath == 3 {
@@ -197,7 +193,7 @@ pub unsafe fn sift_rs_scope_resolve(
                     if dup >= 0 {
                         super::host_a3::check_dup_hop_err(spec, i64::from(dup))?;
                     }
-                    super::host_a2::check_join_types(spec.cast(), &rels, &atts)?;
+                    super::host_a2::check_join_types(spec, &rels, &atts)?;
                 }
                 if !sticky {
                     for h in 0..npath {
@@ -213,11 +209,11 @@ pub unsafe fn sift_rs_scope_resolve(
                 for h in 0..npath {
                     let rec = recorded_btree(owner, &*rels[h].cast::<sift_abi::HostRel>(), atts[h][0], atts[h][1])?;
                     let mut bt = rec;
-                    let has_named = !super::declaration::read_spec(spec.cast(), h as i64).index_name.is_null();
+                    let has_named = !super::declaration::read_spec(spec, h as i64).index_name.is_null();
                     if bt != 0 && has_named {
                         let named_bt = pair_index(
                             &*rels[h].cast::<sift_abi::HostRel>(),
-                            spec.cast(),
+                            spec,
                             h as c_int,
                             atts[h][0],
                             atts[h][1],
@@ -229,7 +225,7 @@ pub unsafe fn sift_rs_scope_resolve(
                     if bt == 0 {
                         bt = pair_index(
                             &*rels[h].cast::<sift_abi::HostRel>(),
-                            spec.cast(),
+                            spec,
                             h as c_int,
                             atts[h][0],
                             atts[h][1],
@@ -271,7 +267,7 @@ pub unsafe fn sift_rs_scope_resolve(
                         push_unique(&mut keep, joid);
                     } else {
                         needs.push(JournalNeed {
-                            spec,
+                            key_name: crate::common::cstr_lossy(direct.key_name).into_owned(),
                             rel: rels[h].cast(),
                             rel_oid: (*rels[h].cast::<sift_abi::HostRel>()).oid(),
                             hop: h as c_int,
@@ -286,8 +282,7 @@ pub unsafe fn sift_rs_scope_resolve(
             if make != SIFT_JOURNAL_DEFER {
                 sift_host::sort::sort_by_key(&mut needs[..], |n| n.rel_oid);
                 for n in &needs {
-                    let joid =
-                        sift_rs_scope_journal_make(n.spec.cast(), &*n.rel, n.hop, n.member, n.key, n.btree, make)?;
+                    let joid = sift_rs_scope_journal_make(&n.key_name, &*n.rel, n.hop, n.member, n.key, n.btree, make)?;
                     push_unique(&mut keep, joid);
                 }
             }
@@ -329,12 +324,14 @@ pub(super) fn specs_count(index: &HostRel) -> Result<c_int, SiftError> {
         super::ffi::sift_sc_spec(index.as_ptr(), -1, output, &mut ptr::null_mut(), eb)
     })
 }
-fn spec_at(index: &HostRel, scope: i32) -> Result<(*mut sift_abi::handles::SiftScopeSpec, bool), SiftError> {
+/// # Safety
+/// Finish using the declaration before another cache lookup can evict it.
+pub(super) unsafe fn spec_at(index: &HostRel, scope: i32) -> Result<&SiftScopeSpec, SiftError> {
     let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         super::ffi::sift_sc_spec(index.as_ptr(), scope, &mut 0, output, eb)
     })?;
-    let joined = !spec.is_null() && unsafe { super::declaration::read_spec(spec.cast(), 0) }.has_joined;
-    Ok((spec, joined))
+    // SAFETY: the caller limits the borrow to the lifetime of this cache entry.
+    unsafe { spec.as_ref() }.ok_or_else(|| SiftError::invariant("missing scope declaration"))
 }
 pub unsafe fn sift_rs_scope_coded(index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
     let n = specs_count(index)? as usize;
@@ -420,34 +417,27 @@ pub unsafe fn sift_rs_scope_leaves(
     }
     Ok((nsp, n))
 }
-pub unsafe fn sift_rs_scope_pairs_multiset(
-    index: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+pub(super) fn sift_rs_scope_pairs_multiset(index: &HostRel, spec: &SiftScopeSpec) -> Result<bool, SiftError> {
     let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr()) }.heap_oid != 0;
-    let mc_joined = unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
+    let mc_joined = super::declaration::read_spec(spec, 0).has_joined;
     if mc_joined {
-        unsafe { *out = false };
-        return Ok(());
+        return Ok(false);
     }
     if !mc_has_heap {
-        let (tc_relation, _, _, tc_btree) = unsafe { super::host_a2::table_pairs_btree(index, spec.cast()) }?;
+        let (tc_relation, _, _, tc_btree) = unsafe { super::host_a2::table_pairs_btree(index, spec) }?;
         if !tc_relation.is_null() {
             unsafe { sift_cpg_table_close(tc_relation.cast(), NO_LOCK) };
         }
-        unsafe { *out = tc_btree == 0 };
-        return Ok(());
+        return Ok(tc_btree == 0);
     }
-    let (rel, pc_member, pc_key) = unsafe { super::host_a3::pairs_multiset_index(index, spec.cast()) }?;
+    let (rel, pc_member, pc_key) = unsafe { super::host_a3::pairs_multiset_index(index, spec) }?;
     let a = pc_member as i16;
     let b = pc_key as i16;
     let bt = recorded_btree(index.oid(), unsafe { &*rel.cast::<sift_abi::HostRel>() }, a, b);
     unsafe { sift_cpg_table_close(rel.cast(), NO_LOCK) };
     let bt = bt?;
     let uniq = if bt != 0 { super::host_a3::btree_unique(u64::from(bt))? } else { false };
-    unsafe { *out = bt == 0 || !uniq };
-    Ok(())
+    Ok(bt == 0 || !uniq)
 }
 pub unsafe fn sift_rs_scope_legs_find(
     index: &HostRel,
@@ -456,7 +446,8 @@ pub unsafe fn sift_rs_scope_legs_find(
     out_n: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (spec, joined) = spec_at(index, scope)?;
+        let spec = spec_at(index, scope)?;
+        let joined = super::declaration::read_spec(spec, 0).has_joined;
         let is_idx = crate::am::relation_access::cm_rel_info(index.as_ptr()).heap_oid != 0;
         let fact_oid = super::tramps::sift_scope_fact_oid(index.as_ptr().cast());
         let heap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, err| {
@@ -466,7 +457,7 @@ pub unsafe fn sift_rs_scope_legs_find(
             if !is_idx && joined {
                 return Ok(0);
             }
-            let (rel, member, key, bt0) = sift_rs_scope_path_index(&*heap, index, spec.cast(), 0)?;
+            let (rel, member, key, bt0) = sift_rs_scope_path_index(&*heap, index, spec, 0)?;
             let l0 = &mut *legs;
             l0.member = member;
             l0.key = key;
@@ -482,13 +473,13 @@ pub unsafe fn sift_rs_scope_legs_find(
                 return Ok(1);
             }
             let l1 = &mut *legs.add(1);
-            let (rel1, member, key, bt1) = sift_rs_scope_path_index(&*heap, index, spec.cast(), 1)?;
+            let (rel1, member, key, bt1) = sift_rs_scope_path_index(&*heap, index, spec, 1)?;
             l1.member = member;
             l1.key = key;
             l1.btree = bt1;
             l1.rel = (*rel1).oid();
             l1.pred = leg_predicate(bt1)?;
-            let (via, join, member, bt2) = sift_rs_scope_path_index(&*heap, index, spec.cast(), 2)?;
+            let (via, join, member, bt2) = sift_rs_scope_path_index(&*heap, index, spec, 2)?;
             l1.via_join = join;
             l1.via_member = member;
             l1.via_btree = bt2;

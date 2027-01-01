@@ -10,24 +10,25 @@ use crate::scope::declaration::{
     PairBtreeCand, check_same_type, check_select, cstr_lossy, notice_err, raise_err, read_spec,
 };
 use core::ptr;
+use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use std::format;
 pub(super) unsafe fn check_readable_notice(
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_spec: &SiftScopeSpec,
     arg_rel: &sift_abi::HostRel,
     arg_hop: i64,
     arg_a: i64,
     arg_b: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        check_select(arg_spec.cast(), arg_rel, arg_a as i16)?;
-        check_select(arg_spec.cast(), arg_rel, arg_b as i16)?;
+        check_select(arg_spec, arg_rel, arg_a as i16)?;
+        check_select(arg_spec, arg_rel, arg_b as i16)?;
         let mut column = ffi::ScopeColumn::default();
         host_result!(ffi::sift_sc_column(arg_rel.as_ptr().cast(), 0, &mut column))?;
-        let sv = read_spec(arg_spec.cast(), arg_hop);
+        let sv = read_spec(arg_spec, arg_hop);
         if column.rls {
             let kn = cstr_lossy(sv.key_name);
             let rname = arg_rel.name();
@@ -62,13 +63,13 @@ pub(super) struct PairBtreeCands {
 }
 pub(super) unsafe fn pair_btree_cands(
     arg_rel: &sift_abi::HostRel,
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_spec: &SiftScopeSpec,
     arg_hop: i64,
     arg_member: i64,
     arg_key: i64,
 ) -> Result<PairBtreeCands, SiftError> {
     unsafe {
-        let sv = read_spec(arg_spec.cast(), arg_hop);
+        let sv = read_spec(arg_spec, arg_hop);
         let (oids, n) = crate::common::rel_index_oids(arg_rel.as_ptr().cast())?;
         let arr = if n > 0 {
             match crate::common::palloc_array::<PairBtreeCand>(n, false) {
@@ -105,13 +106,9 @@ pub(super) unsafe fn pair_btree_cands(
         Ok(PairBtreeCands { candidates: arr, count: n as u64, named: !sv.index_name.is_null() })
     }
 }
-pub(super) unsafe fn pair_btree_err(
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
-    arg_hop: i64,
-    arg_reason: i64,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn pair_btree_err(arg_spec: &SiftScopeSpec, arg_hop: i64, arg_reason: i64) -> Result<(), SiftError> {
     unsafe {
-        let sv = read_spec(arg_spec.cast(), arg_hop);
+        let sv = read_spec(arg_spec, arg_hop);
         let (kn, rn, ra, rb, iname) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(sv.name),
@@ -180,11 +177,11 @@ pub(super) unsafe fn find_recorded_btree(
 }
 pub(super) unsafe fn table_pairs_btree(
     arg_fact: &sift_abi::HostRel,
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_spec: &SiftScopeSpec,
 ) -> Result<(*mut sift_abi::HostRel, i16, i16, u32), SiftError> {
     unsafe {
         let foid = arg_fact.oid();
-        let sv = read_spec(arg_spec.cast(), 0);
+        let sv = read_spec(arg_spec, 0);
         let roid = crate::common::resolve_scope_rel(foid, sv.schema, sv.name, ACCESS_SHARE_LOCK, true)?;
         let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
         if roid != 0 && roid != foid {
@@ -245,11 +242,11 @@ pub(super) unsafe fn table_pairs_btree(
 }
 pub(super) unsafe fn no_recorded_err(
     arg_index: &sift_abi::HostRel,
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_spec: &SiftScopeSpec,
     arg_hop: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = read_spec(arg_spec.cast(), arg_hop);
+        let sv = read_spec(arg_spec, arg_hop);
         let index_ref = host_out(ptr::null(), |out, eb| ffi::sift_sc_index_ref(arg_index.as_ptr().cast(), out, eb))?;
         let (kn, iname, ra, rb) = (cstr_lossy(sv.key_name), arg_index.name(), cstr_lossy(sv.a), cstr_lossy(sv.b));
         let (rn, iref) = (cstr_lossy(sv.name), cstr_lossy(index_ref));
@@ -262,14 +259,14 @@ pub(super) unsafe fn no_recorded_err(
     }
 }
 pub(super) unsafe fn choose_err_or_notice(
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_spec: &SiftScopeSpec,
     arg_hop: i64,
     arg_rel: *mut sift_abi::HostRel,
     arg_btree: u64,
     arg_reason: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = read_spec(arg_spec.cast(), arg_hop);
+        let sv = read_spec(arg_spec, arg_hop);
         let (kn, rn, ra, rb, iname) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(sv.name),
@@ -343,7 +340,7 @@ pub(super) unsafe fn choose_err_or_notice(
     }
 }
 pub(super) unsafe fn check_join_types(
-    spec: *mut sift_abi::handles::SiftAggSpec,
+    spec: &SiftScopeSpec,
     rels: &[*mut sift_abi::HostRel; 3],
     atts: &[[i16; 2]; 3],
 ) -> Result<(), SiftError> {
@@ -355,14 +352,14 @@ pub(super) unsafe fn check_join_types(
     Ok(())
 }
 pub(super) unsafe fn check_predicate(
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_spec: &SiftScopeSpec,
     arg_direct: &sift_abi::HostRel,
     arg_btree: u32,
 ) -> Result<(), SiftError> {
     let mut attrs = [0i16; 32];
     let n = host_out(0, |out, eb| unsafe { ffi::sift_sc_predicate_attrs(arg_btree, attrs.as_mut_ptr(), out, eb) })?;
     for &att in &attrs[..n as usize] {
-        unsafe { check_select(arg_spec.cast(), arg_direct, att)? };
+        unsafe { check_select(arg_spec, arg_direct, att)? };
     }
     Ok(())
 }

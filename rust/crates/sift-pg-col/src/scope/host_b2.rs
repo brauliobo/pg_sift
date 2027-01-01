@@ -1,3 +1,4 @@
+use super::decl::{spec_at, specs_count};
 use super::ffi;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
@@ -30,13 +31,10 @@ use sift_pg_base::pg::RelFields;
 use std::format;
 pub(super) unsafe fn specs_info(idx: &sift_abi::HostRel, sc_i: i64) -> Result<(i64, i64, bool, u64), SiftError> {
     unsafe {
-        let (mut count, mut spec_ptr) = (0, ptr::null_mut());
-        host_result!(ffi::sift_sc_spec(idx.as_ptr().cast(), -1, &mut count, &mut spec_ptr))?;
-        let n = i64::from(count);
+        let n = i64::from(specs_count(idx)?);
         let (mut out_paths, mut out_joined, mut out_fact) = (0i64, false, 0u64);
         for i in 0..n {
-            host_result!(ffi::sift_sc_spec(idx.as_ptr().cast(), i as i32, &mut count, &mut spec_ptr,))?;
-            let sv = read_spec(spec_ptr.cast(), 0);
+            let sv = read_spec(spec_at(idx, i as i32)?, 0);
             if sv.has_joined {
                 out_joined = true;
             }
@@ -62,13 +60,11 @@ pub(super) unsafe fn resolve_hop(
     arg_scope: i64,
     arg_hop: i64,
 ) -> Result<ResolvedHop, SiftError> {
-    let (mut count, mut spec_ptr) = (0, ptr::null_mut());
-    unsafe {
-        host_result!(ffi::sift_sc_spec(idx.as_ptr().cast(), arg_scope as i32, &mut count, &mut spec_ptr,))?;
-    }
+    // SAFETY: path resolution uses this declaration before looking up any other scope.
+    let spec = unsafe { spec_at(idx, arg_scope as i32) }?;
     let j = arg_hop as c_int;
     // SAFETY: caller passes valid heap, index, and spec pointers.
-    let (rel, a, b, bt) = unsafe { sift_rs_scope_path_index(heap, idx, spec_ptr.cast(), j) }?;
+    let (rel, a, b, bt) = unsafe { sift_rs_scope_path_index(heap, idx, spec, j) }?;
     let jrnl = if bt != 0 {
         // SAFETY: `rel` is a valid opened relation.
         unsafe { sift_rs_scope_hop_journal(&*rel, j, a, b, bt) }?
@@ -235,7 +231,7 @@ pub(super) unsafe fn journal_managed_precheck(arg_index: u64) -> Result<bool, Si
     Ok(flags.pair)
 }
 pub(super) unsafe fn journal_make_lock_check(
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    kn: &str,
     rel: &sift_abi::HostRel,
     arg_member: i64,
     arg_key: i64,
@@ -245,9 +241,7 @@ pub(super) unsafe fn journal_make_lock_check(
         let (m, k) = sc_attnames2(relid, arg_member as i16, arg_key as i16)?;
         let owner = host_out(false, |o, eb| ffi::sift_sc_owner(relid, o, eb))?;
         if !owner {
-            let sv = read_spec(arg_spec.cast(), 0);
             let js = jstmt_str(rel, m, k, false)?;
-            let kn = cstr_lossy(sv.key_name);
             let rname = rel.name();
             let msg = sift_pg_base::cstr::cstring_lossy(format!(
                 "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
@@ -263,7 +257,7 @@ pub(super) unsafe fn journal_make_lock_check(
     }
 }
 pub(super) unsafe fn journal_make_build_and_finish(
-    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    kn: &str,
     rel: &sift_abi::HostRel,
     arg_member: i64,
     arg_key: i64,
@@ -277,9 +271,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
         let js_plain_c = sift_pg_base::cstr::cstring_lossy(js_plain);
         let journal_name =
             host_out(ptr::null_mut(), |o, eb| ffi::sift_sc_journal_name(rel.as_ptr().cast(), m, k, o, eb))?;
-        let sv = read_spec(arg_spec.cast(), 0);
-        let (kn, rname, name, ms, ks) =
-            (cstr_lossy(sv.key_name), rel.name(), cstr_lossy(journal_name), cstr_lossy(m), cstr_lossy(k));
+        let (rname, name, ms, ks) = (rel.name(), cstr_lossy(journal_name), cstr_lossy(m), cstr_lossy(k));
         let (msg, det, hint) = if arg_empty {
             (
                 format!(

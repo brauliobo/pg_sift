@@ -11,6 +11,7 @@ use crate::pg_prim::{sift_cpg_ereport_msg, sift_cpg_get_attname};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -72,9 +73,10 @@ pub struct SpecView {
     pub has_joined: bool,
     pub has_cols: bool,
 }
-pub(super) unsafe fn read_spec(spec: *const sift_abi::handles::SiftAggSpec, hop: i64) -> SpecView {
+pub(super) fn read_spec(spec: &SiftScopeSpec, hop: i64) -> SpecView {
     let mut view = SpecView::default();
-    unsafe { ffi::sift_sc_spec_view(spec.cast(), hop as i32, &mut view) };
+    // SAFETY: the host copies the fields of this live declaration into view.
+    unsafe { ffi::sift_sc_spec_view(spec, hop as i32, &mut view) };
     view
 }
 pub(super) unsafe fn relation_column(
@@ -139,7 +141,7 @@ pub(super) unsafe fn relation_column(
 }
 pub(super) unsafe fn open_table_and_cols(
     heap: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &SiftScopeSpec,
     hop: i64,
 ) -> Result<(*mut HostRel, i16, i16), SiftError> {
     unsafe {
@@ -192,11 +194,7 @@ pub(super) unsafe fn open_table_and_cols(
         Ok((rel, a, b))
     }
 }
-pub(super) unsafe fn check_select(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    rel: &HostRel,
-    att: i16,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16) -> Result<(), SiftError> {
     unsafe {
         let mut rc = ffi::ScopeColumn::default();
         host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut rc))?;
@@ -224,7 +222,7 @@ pub(super) unsafe fn check_select(
     }
 }
 pub(super) unsafe fn check_same_type(
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &SiftScopeSpec,
     role: &str,
     x: &HostRel,
     xa: i16,
@@ -256,7 +254,7 @@ pub(super) unsafe fn check_same_type(
 pub unsafe fn scope_relation_rs(
     heap: &HostRel,
     index: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &SiftScopeSpec,
 ) -> Result<(*mut HostRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(spec, 0);
@@ -391,7 +389,7 @@ pub unsafe extern "C" fn sift_scope_relation(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            let (r, m, k) = scope_relation_rs(&*heap, &*index, s.cast())?;
+            let (r, m, k) = scope_relation_rs(&*heap, &*index, &*s)?;
             *rel = r;
             *member = m;
             *scope_key = k;
@@ -399,12 +397,8 @@ pub unsafe extern "C" fn sift_scope_relation(
         });
     }
 }
-pub(super) unsafe fn col_is_text(
-    index: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    key: bool,
-) -> Result<bool, SiftError> {
-    let sv = unsafe { read_spec(spec, 0) };
+pub(super) unsafe fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: bool) -> Result<bool, SiftError> {
+    let sv = read_spec(spec, 0);
     let hoid = unsafe { cm_rel_info(index.as_ptr()) }.heap_oid;
     let roid = unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true) }?;
     if roid == 0 {

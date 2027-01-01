@@ -154,8 +154,8 @@ pub unsafe fn sift_rs_scope_hop_journal(
     sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key);
     journal_index_inner(rel, member, scope_key, btree)
 }
-pub unsafe fn sift_rs_scope_journal_make(
-    spec: *const sift_abi::handles::SiftAggSpec,
+pub(super) fn sift_rs_scope_journal_make(
+    key_name: &str,
     rel: &HostRel,
     hop: c_int,
     member: i16,
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     btree: u32,
     make: c_int,
 ) -> Result<u32, SiftError> {
-    unsafe { super::host_b2::journal_make_lock_check(spec.cast(), rel, i64::from(member), i64::from(key)) }?;
+    unsafe { super::host_b2::journal_make_lock_check(key_name, rel, i64::from(member), i64::from(key)) }?;
     let (a, b) = if hop == 2 { (key, member) } else { (member, key) };
     let existing = {
         let mut m = 0i16;
@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     }
     unsafe {
         super::host_b2::journal_make_build_and_finish(
-            spec.cast(),
+            key_name,
             rel,
             i64::from(member),
             i64::from(key),

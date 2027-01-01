@@ -64,10 +64,11 @@ unsafe fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<
         let iinfo = cm_rel_info(index.as_ptr());
         let ik0 = *(iinfo.keys);
         for &s_ptr in sift_pg_base::guard::opt_slice(specs, n) {
-            let sv0 = read_spec(s_ptr.cast(), 0);
+            let spec = &*s_ptr.cast::<sift_abi::handles::SiftScopeSpec>();
+            let sv0 = read_spec(spec, 0);
             let nj = if sv0.has_joined { 3 } else { 1 };
             for j in 0..nj {
-                let sv = read_spec(s_ptr.cast(), j);
+                let sv = read_spec(spec, j);
                 if sv.schema.is_null() && fact == 0 {
                     continue;
                 }

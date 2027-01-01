@@ -178,7 +178,7 @@ impl PairRel {
     ) -> Result<Option<Self>, sift_host::SiftError> {
         // SAFETY: the caller answers for the declaration, and the relation comes open.
         let (rel, a, b, btree) = unsafe {
-            let (rel, a, b, btree) = sift_rs_scope_path_index(heap, index, spec.cast(), hop)?;
+            let (rel, a, b, btree) = sift_rs_scope_path_index(heap, index, &*spec.cast(), hop)?;
             (OpenRel::from_open(rel), a, b, btree)
         };
         Ok(rel.filter(|_| btree != 0).map(|rel| Self { rel, a, b, btree }))
