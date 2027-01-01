@@ -321,7 +321,13 @@ pub unsafe extern "C" fn sift_range_zone_types(
     rel: *mut HostRel,
     rows: *const sift_abi::handles::SiftRows,
 ) -> *mut u32 {
-    unsafe { sift_f2d_gran_range_zone_types(&*rel, rows.cast()) }
+    unsafe {
+        let Some(rows) = rows.cast::<crate::storage::l0::rowbuf::CRows>().as_ref() else {
+            return ptr::null_mut();
+        };
+        let ids = sift_pg_base::guard::opt_slice(rows.col_ids.cast(), rows.ncol_ids.max(0) as usize);
+        sift_f2d_gran_range_zone_types(&*rel, ids)
+    }
 }
 fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
     unsafe {
@@ -348,10 +354,9 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
             if len > 0 && !val.is_null() {
                 sift_pg_base::guard::copy_opt(val.cast::<u8>(), image.as_mut_ptr().cast::<u8>(), len);
             }
-            let (mut lo, mut hi) = (0i64, 0i64);
-            if !sift_f2d_gran_col_range_span(image.as_ptr(), &mut lo, &mut hi) {
+            let Some((lo, hi)) = sift_f2d_gran_col_range_span(&image) else {
                 return false;
-            }
+            };
             z.nvalues += 1;
             z.min[0] = z.min[0].min(lo);
             z.max[0] = z.max[0].max(lo);

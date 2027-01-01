@@ -281,8 +281,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_part_read_tids: crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids,
     #[cfg(feature = "host-pg")]
-    sift_part_add_section: crate::f2::storage::granule::part::write::schema::sift_part_add_section,
-    #[cfg(feature = "host-pg")]
     sift_r3_part_add_tstride_section:
         crate::f2::storage::granule::part::write::schema::sift_r3_part_add_tstride_section,
     #[cfg(feature = "host-pg")]
@@ -302,10 +300,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     },
     #[cfg(feature = "host-pg")]
     sift_r3_rows_granule_len: crate::f2::storage::granule::part::write::schema::sift_r3_rows_granule_len,
-    #[cfg(feature = "host-pg")]
-    rows_col_ids: crate::f2::storage::granule::part::write_abi::rows_col_ids,
-    #[cfg(feature = "host-pg")]
-    rows_ncol_ids: crate::f2::storage::granule::part::write_abi::rows_ncol_ids,
     #[cfg(feature = "host-pg")]
     sift_rs_promo_strs: crate::f2::storage::granule::promo::ext::sift_rs_promo_strs,
     #[cfg(feature = "host-pg")]
@@ -382,8 +376,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     sift_r3_part_read_section: crate::f2::storage::part::base::api::sift_r3_part_read_section,
     #[cfg(feature = "host-pg")]
     sift_r3_wide_prefetch_pages: crate::f2::storage::part::base::api::sift_r3_wide_prefetch_pages,
-    #[cfg(feature = "host-pg")]
-    sift_rs_point_dir_build: crate::f2::storage::part::point_dir::sift_rs_point_dir_build,
     #[cfg(feature = "host-pg")]
     sift_vis_granule_class: crate::f2::storage::part::vis::sift_vis_granule_class,
     #[cfg(feature = "host-pg")]
@@ -463,14 +455,7 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
     #[cfg(feature = "host-pg")]
     sift_r3_dv_mask64: crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64,
     #[cfg(feature = "host-pg")]
-    sift_rs_uniq_filter_add_cols: crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_add_cols,
-    #[cfg(feature = "host-pg")]
-    sift_rs_uniq_filter_begin: crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin,
-    #[cfg(feature = "host-pg")]
-    sift_uniq_filter_finish: crate::f2::storage::l0::gc_retire::sift_uniq_filter_finish,
-    #[cfg(feature = "host-pg")]
     sift_stage_has_pending: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_has_pending,
-    sift_daymask_add_section: crate::f2::storage::meta::daymask::sift_daymask_add_section,
     sift_mstats_set_ndv_exact: crate::f2::storage::meta::mstats_build::sift_mstats_set_ndv_exact,
     #[cfg(feature = "host-pg")]
     resolve_identity: crate::f2::storage::root::journal::identity::resolve_identity,

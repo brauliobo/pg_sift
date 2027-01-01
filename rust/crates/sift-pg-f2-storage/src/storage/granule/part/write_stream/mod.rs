@@ -5,7 +5,7 @@ pub use self::finish::{
 };
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
-use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
+use crate::f2::storage::abi::granule::CGranuleIn;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
 use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::join::inline_sec_bytes;

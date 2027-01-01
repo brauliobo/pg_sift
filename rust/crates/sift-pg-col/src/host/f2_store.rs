@@ -94,24 +94,7 @@ host_group! { f2_store: F2StoreHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_uniq_filter_add_cols(b: *mut c_void,
-        cols: *const c_void,
-        ncols: i32,
-        nrows: u32) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_uniq_filter_begin(rel: Option<&sift_abi::HostRel>,
-        est_rows: u64,
-        cx: *mut HostMemCtx,
-        out_ptr: *mut *mut c_void) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")]
-    raw_c sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void;
-    #[cfg(feature = "host-pg")]
     raw_c sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool;
-    raw sift_daymask_add_section(
-        bp: *mut *mut crate::host::types::SiftDaymaskBuilder,
-        secs: *mut crate::host::types::SiftSecInputC,
-        nsec: *mut i32
-    );
     raw sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
     #[cfg(feature = "host-pg")]
     raw resolve_identity(

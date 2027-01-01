@@ -430,8 +430,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_part_add_section(secs: *mut crate::host::types::CSecInput, n: *mut i32, tag: u16, flags: u16, data: *const u8, len: u64, inl: bool);
-    #[cfg(feature = "host-pg")]
     raw sift_r3_part_add_tstride_section(
         secs: *mut crate::host::types::CSecInput,
         nsec: *mut i32,
@@ -453,10 +451,6 @@ host_group! { f2_part: F2PartHost {
         rows: *const c_void,
         from: i32,
         out: *mut i32) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")]
-    safe rows_col_ids(r: *const c_void) -> *const crate::host::types::CPartColIdentity;
-    #[cfg(feature = "host-pg")]
-    safe rows_ncol_ids(r: *const c_void) -> i32;
     #[cfg(feature = "host-pg")]
     raw sift_rs_promo_strs(
         c: *const crate::host::types::CChunk,
@@ -648,14 +642,6 @@ host_group! { f2_part: F2PartHost {
         out: *mut u32,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_point_dir_build(
-        rows: *const c_void,
-        gstart: *const i32,
-        ng: i32,
-        part_bytes: u64,
-        out: *mut c_void,
-        built_out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_vis_granule_class(
         d: *const crate::host::types::CPartDesc,

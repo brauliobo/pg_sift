@@ -263,7 +263,5 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         },
         #[cfg(feature = "host-pg")]
         sift_r3_raise_err_try: crate::table::common::sift_r3_raise_err_try,
-        #[cfg(feature = "host-pg")]
-        sift_rs_row_pack_build: crate::table::row::pack::sift_rs_row_pack_build,
     },
 };

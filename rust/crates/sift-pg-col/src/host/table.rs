@@ -322,12 +322,4 @@ host_group! { table: TableHost {
         hint: *const c_char,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_row_pack_build(
-        rows: *const crate::host::types::SiftRowsHeadC,
-        granules_len: u64,
-        out: *mut c_void,
-        built_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
 } }

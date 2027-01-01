@@ -49,24 +49,24 @@ pub unsafe fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(c_b0, u64::from(xid)) };
     c_res
 }
-pub unsafe fn sift_f2d_gran_range_zone_types(rel: &sift_abi::HostRel, rows: *const c_void) -> *mut u32 {
+pub unsafe fn sift_f2d_gran_range_zone_types(
+    rel: &sift_abi::HostRel,
+    ids: &[crate::host::types::CPartColIdentity],
+) -> *mut u32 {
     unsafe {
         if granules::sift_cm_range_attribute(rel.as_ptr().cast(), 0).is_index {
             return ptr::null_mut();
         }
-        let col_ids = crate::host::f2_part::rows_col_ids(rows);
-        let ncol_ids = crate::host::f2_part::rows_ncol_ids(rows);
-        if col_ids.is_null() || ncol_ids <= 0 {
+        if ids.is_empty() {
             return ptr::null_mut();
         }
         let mut eb = SiftErrBuf::default();
-        let types =
-            sift_f2d_scope_alloc((ncol_ids as usize) * core::mem::size_of::<u32>(), true, &mut eb).cast::<u32>();
+        let types = sift_f2d_scope_alloc(ids.len() * core::mem::size_of::<u32>(), true, &mut eb).cast::<u32>();
         if types.is_null() {
             return ptr::null_mut();
         }
         let mut any = false;
-        for (col, &id) in (sift_pg_base::guard::opt_slice(col_ids, ncol_ids.max(0) as usize)).iter().enumerate() {
+        for (col, &id) in ids.iter().enumerate() {
             if id.attnum == 0 || id.path_hash16 != 0 {
                 continue;
             }
@@ -85,8 +85,9 @@ pub unsafe fn sift_f2d_gran_range_zone_types(rel: &sift_abi::HostRel, rows: *con
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: &mut i64, hi: &mut i64) -> bool {
-    unsafe { crate::host::sys::sift_col_range_span(image as usize, lo, hi) }
+pub unsafe fn sift_f2d_gran_col_range_span(image: &[u64; 4]) -> Option<(i64, i64)> {
+    let (mut lo, mut hi) = (0, 0);
+    unsafe { crate::host::sys::sift_col_range_span(image.as_ptr() as usize, &mut lo, &mut hi) }.then_some((lo, hi))
 }
 #[inline]
 pub unsafe fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_host::SiftError> {

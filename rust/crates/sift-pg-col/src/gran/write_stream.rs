@@ -1,10 +1,10 @@
-use crate::host::types::{CGranuleIn, CR3DictEnc, SiftMStatsBuilder, SiftRowsHeadC};
+use crate::host::types::{CGranuleIn, CR3DictEnc, SiftMStatsBuilder};
 use crate::leaves::granules;
 use crate::{host::types::CAuxBudget, host::types::CSecInput, host::types::CTidHashBuild};
 use crate::{host::types::CColIn, host::types::CGranuleDesc, host::types::CPartBuf};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_core::abi::CStringInfoData;
+
 /// The current writer context must outlive the returned statistics section.
 pub unsafe fn sift_r3_gpw_mstats_finish_try<'cx>(
     mut ms: Box<SiftMStatsBuilder>,
@@ -51,16 +51,6 @@ pub unsafe fn sift_r3_gpw_preagg_add_try(
     })
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_daymask_add_sec_try(
-    dm: *mut *mut c_void,
-    secs: *mut CSecInput,
-    nsec: &mut c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::host::f2_store::sift_daymask_add_section(dm.cast(), secs.cast(), nsec) };
-    SiftStatus::Ok
-}
-#[inline]
 pub unsafe fn sift_r3_gpw_meta_minor_try(rel: &HostRel, out: &mut u16, err: &mut SiftErrBuf) -> SiftStatus {
     let c_b0: bool = false;
     let mut c_b1: bool = false;
@@ -93,96 +83,6 @@ pub unsafe fn sift_r3_gpw_allow_compact_vers_try(
         *out = c_b1;
     }
     st
-}
-#[derive(Debug)]
-pub struct SiftR3GpwPointDirBuildTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rows: *const c_void,
-    pub gstart: *const c_int,
-    pub ng: c_int,
-    pub gdata_len: u64,
-    pub data_out: &'a0 mut *const c_void,
-    pub len_out: &'a1 mut u64,
-    pub ok: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_point_dir_build_try(
-    SiftR3GpwPointDirBuildTryArgs {
-        rows,
-        gstart,
-        ng,
-        gdata_len,
-        data_out,
-        len_out,
-        ok,
-        err,
-    }: SiftR3GpwPointDirBuildTryArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut s = crate::common::init_strinfo()?;
-            crate::host::f2_part::sift_rs_point_dir_build(rows, gstart, ng, gdata_len, (&raw mut s).cast(), ok)?;
-            *data_out = s.data.cast();
-            *len_out = s.len as u64;
-            Ok(())
-        })
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_row_pack_build_try(
-    rows: *const c_void,
-    gdata_len: u64,
-    data_out: &mut *const c_void,
-    len_out: &mut u64,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut s = crate::common::init_strinfo()?;
-            sift_pg_base::host_result!(crate::host::table::sift_rs_row_pack_build(
-                rows.cast(),
-                gdata_len,
-                (&raw mut s).cast(),
-                ok,
-            ))?;
-            *data_out = s.data.cast();
-            *len_out = s.len as u64;
-            Ok(())
-        })
-    }
-}
-/// A part without a relation gets no filter.
-pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
-    rel: Option<&HostRel>,
-    rows: *const SiftRowsHeadC,
-    cx: *mut sift_abi::HostMemCtx,
-    secs: *mut CSecInput,
-    nsec: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let Some(rel) = rel else { return Ok(()) };
-            let rh = &*rows.cast::<crate::host::types::SiftRowsHeadC>();
-            let mut uf = core::ptr::null_mut();
-            crate::host::f2_store::sift_rs_uniq_filter_begin(Some(rel), rh.nrows as u64, cx.cast(), &mut uf)?;
-            if uf.is_null() {
-                return Ok(());
-            }
-            crate::host::f2_store::sift_rs_uniq_filter_add_cols(uf, rh.cols.cast(), rh.ncols, rh.nrows as u32)?;
-            let mut uf_len = 0u64;
-            let uf_sec = crate::host::f2_store::sift_uniq_filter_finish(uf, &mut uf_len);
-            if !uf_sec.is_null() && uf_len > 0 {
-                crate::host::f2_part::sift_part_add_section(secs, nsec, 0x0217, 0, uf_sec.cast(), uf_len, false);
-            }
-            Ok(())
-        })
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_encode_schema_init_try(sb: *mut CStringInfoData, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::pg_prim::sift_cpg_strinfo_init(sb.cast(), err) }
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_gpw_mstats_begin_try(nc: u16, out: *mut *mut c_void);
