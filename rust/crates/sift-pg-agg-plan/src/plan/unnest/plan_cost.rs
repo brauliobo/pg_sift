@@ -16,7 +16,7 @@ use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{UNNEST_TAG_SAOP as TAG_SAOP, lappend, list_member_ptr, node_inspect, pg_globals};
 use crate::plan::unnest::host_plan::{
-    extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view, rel_info, safety_flag, simple_rel,
+    extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view, safety_flag, simple_rel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_joined_inner;
 use crate::plan::unnest::jsonb_seed::unnest_seed_inner;
@@ -331,7 +331,7 @@ unsafe fn try_fact(
 
         let Some(left) = join_kind(planner, elem.relid()) else { return Ok(()) };
         let having = extra_having(extra)?;
-        let in_rows = rel_info(input_rel.as_ptr().cast())?.f64s[0];
+        let in_rows = crate::plan::unnest::host::rel_paths(input_rel.as_ptr().cast())?.f64s[0];
         for_each_source_plan(
             root,
             fact.as_ptr(),

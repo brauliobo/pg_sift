@@ -13,7 +13,7 @@ use crate::plan::unnest::host::{
     list_copy, list_first, list_len, list_make1, list_make2, list_nth, make_bool_const, mcxt_alloc, mutator_recurse,
     node_children, node_inspect, pg_copy, pull_var_clause, requests,
 };
-use crate::plan::unnest::host_plan::{rel_info, root_info, throw_errdata};
+use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::plan::quals_in_order_inner;
 use crate::plan::unnest::recordset::{recfn_values_inner, recfn_view};
@@ -269,7 +269,7 @@ pub unsafe fn late_probe_plan_inner(p: &mut CAggPlan, ok: &mut bool) -> Result<*
                 items = lappend(items, it)?;
             }
         }
-        let reltarget = rel_info(p.out.cast())?.arg4;
+        let reltarget = crate::plan::unnest::host::rel_paths(p.out.cast())?.arg4;
         let mut tr = requests::PlanAction::default();
         tr.arg0 = reltarget;
         let exprs = tr.execute(38)?.arg0;

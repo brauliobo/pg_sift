@@ -25,7 +25,7 @@ use crate::plan::unnest::host::{
     make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel,
     text_datum_to_cstr,
 };
-use crate::plan::unnest::host_plan::{agg_node_may_raise, rel_info};
+use crate::plan::unnest::host_plan::agg_node_may_raise;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::rules::sift_agg_table_elem_type;
@@ -188,7 +188,7 @@ fn member_name(p: &CAggPlan, n: NodeOpt<'_>) -> Result<*mut c_char, SiftError> {
         return Ok(ptr::null_mut());
     }
     let (v, k) = (node_inspect(list_first(ni.ptrs[0].cast())?)?, node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?);
-    let elem_relid = rel_info(p.elem_rel.cast())?.i32s[0];
+    let elem_relid = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
     if v.tag != TAG_VAR
         || k.tag != TAG_CONST
         || v.i32s[0] != elem_relid

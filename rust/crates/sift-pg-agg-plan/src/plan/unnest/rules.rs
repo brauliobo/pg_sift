@@ -3,13 +3,12 @@ use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMES
 pub fn sift_agg_table_elem_type(typid: u32) -> bool {
     matches!(typid, TEXTOID | INT2OID | INT4OID | INT8OID | FLOAT8OID)
 }
-pub unsafe fn sift_rs_two_i64_exact_f64(val: i64, out: *mut f64) -> bool {
+pub fn sift_rs_two_i64_exact_f64(val: i64) -> Option<f64> {
     let v = val as f64;
     if v >= 9_223_372_036_854_775_808.0 || (v as i64) != val {
-        return false;
+        return None;
     }
-    unsafe { *out = v };
-    true
+    Some(v)
 }
 #[derive(Debug)]
 pub struct SiftRsCellsMonthKeyOkArgs {

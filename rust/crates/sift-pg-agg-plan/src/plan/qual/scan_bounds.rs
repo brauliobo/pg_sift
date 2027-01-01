@@ -263,10 +263,7 @@ pub fn two_const_double(n: Option<PgRef<'_, pg_sys::Node>>) -> Result<Option<f64
         INT2OID => f64::from(val as i16),
         INT4OID => f64::from(val as i32),
         INT8OID => {
-            let mut exact = 0.0;
-            // SAFETY: the result is a local.
-            let ok = unsafe { sift_rs_two_i64_exact_f64(val as i64, &raw mut exact) };
-            return Ok(ok.then_some(exact));
+            return Ok(sift_rs_two_i64_exact_f64(val as i64));
         }
         FLOAT4OID => sift_f4_datum_wide(val),
         FLOAT8OID => f64::from_bits(const_int_value(cn)),

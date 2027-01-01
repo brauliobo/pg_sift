@@ -297,12 +297,8 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
 
     // Unnest rules
     assert!(sift_agg_table_elem_type(25) && !sift_agg_table_elem_type(1700));
-    let mut d = 0.0f64;
-    // SAFETY: writable pointer.
-    assert!(unsafe { sift_rs_two_i64_exact_f64(1_000_000, &mut d) });
-    assert_eq!(d, 1_000_000.0);
-    // SAFETY: writable pointer.
-    assert!(!unsafe { sift_rs_two_i64_exact_f64(i64::MAX, &mut d) });
+    assert_eq!(sift_rs_two_i64_exact_f64(1_000_000), Some(1_000_000.0));
+    assert_eq!(sift_rs_two_i64_exact_f64(i64::MAX), None);
     assert!(sift_rs_cells_month_key_ok(SiftRsCellsMonthKeyOkArgs {
         derive: 0,
         src: 0,

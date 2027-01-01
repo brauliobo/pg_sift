@@ -17,7 +17,7 @@ use crate::plan::unnest::host::{
     lappend_int, list_first, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current, mutator_recurse,
     node_inspect, pg_copy, requests, text_bytes_equal,
 };
-use crate::plan::unnest::host_plan::{pgexpr_renumber, pgexpr_vars, rel_info};
+use crate::plan::unnest::host_plan::{pgexpr_renumber, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::{each_kind_slot_inner, each_value_inner};
 use crate::plan::unnest::late::late_where_plan_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
@@ -229,7 +229,7 @@ unsafe fn elem_cols_mut_node(n: NodeOpt<'_>, ctx: *mut CAggPlan) -> Result<*mut 
         };
         if !e.is_null() {
             let en = node_inspect(e.cast())?;
-            let relid = rel_info((*ctx).elem_rel.cast())?.i32s[0] as u32;
+            let relid = crate::plan::unnest::host::rel_paths((*ctx).elem_rel.cast())?.i32s[0] as u32;
             return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
         }
         mutator_recurse(n.as_ptr().cast(), (elem_cols_mut_cb as *mut u8).cast(), ctx.cast())
