@@ -28,12 +28,9 @@ use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::CSiftTwoLevelHT;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_agg_exec::group::fast::{
-    SiftRsWideDictUpsertArgs, sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
-};
+use sift_pg_agg_exec::group::fast::{sift_rs_wide_batch_upsert, wide_batch_build, wide_dict_upsert};
 use sift_pg_agg_exec::leaf::grp_compact::{sift_rs_group_compact_batch_run, sift_rs_group_gid_fold_slice_run};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-use sift_pg_base::guard::call_host;
 use sift_pg_base::host_result;
 use sift_simd::agg::hash1;
 use sift_simd::bits::mask_to_sel16;
@@ -104,7 +101,7 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
                     sift_ht_upsert_wide_lazy(
                         &raw mut set.ht,
                         hash,
-                        bytes.as_ptr(),
+                        if bytes.is_empty() { ptr::null() } else { bytes.as_ptr() },
                         bytes.len() as u32,
                         u64::from(null),
                         &mut false,
@@ -164,34 +161,21 @@ pub unsafe fn grouped_slots_inner(
             if grp.wb.buf.is_null() {
                 c_try(|| sift_wide_batch_init(&raw mut grp.wb, grp.cx, n.max(64)))?;
             }
-            let mut handled = false;
-            call_host(|err| {
-                sift_rs_wide_dict_upsert(SiftRsWideDictUpsertArgs {
-                    wb: &raw mut grp.wb,
-                    cx: grp.cx,
-                    ht: &raw mut st.ht,
-                    kidx: st.kidx.as_ptr(),
-                    nk: st.nk,
-                    keyvec: keys.as_ptr(),
-                    sel: grp.sel.as_ptr(),
-                    n,
-                    hash: grp.hash.as_mut_ptr(),
-                    slots: grp.slots.as_mut_ptr(),
-                    handled_out: &mut handled,
-                    err,
-                })
-            })?;
-            if handled {
-                return Ok(GroupHashes::Inline);
-            }
-            host_result!(sift_rs_wide_batch_build(
+            if wide_dict_upsert(
                 &raw mut grp.wb,
+                grp.cx,
+                &raw mut st.ht,
                 st.kidx.as_ptr(),
                 st.nk,
-                keys.as_ptr(),
+                keys,
                 grp.sel.as_ptr(),
-                n
-            ))?;
+                n,
+                grp.hash.as_mut_ptr(),
+                grp.slots.as_mut_ptr(),
+            )? {
+                return Ok(GroupHashes::Inline);
+            }
+            wide_batch_build(&mut grp.wb, st.kidx.as_ptr(), st.nk, keys, grp.sel.as_ptr(), n)?;
             host_result!(sift_rs_wide_batch_upsert(&raw mut st.ht, &raw mut grp.wb, n, grp.slots.as_mut_ptr()))?;
             return Ok(GroupHashes::Wide);
         } else {

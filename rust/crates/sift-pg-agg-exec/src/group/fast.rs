@@ -290,22 +290,11 @@ unsafe fn append_meta_key(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_wide_batch_build(
-    wb: *mut CSiftWideBatch,
-    kidx: *const c_int,
-    nk: c_int,
-    keyvec: *const *mut CSiftVec,
-    sel: *const u16,
-    n: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(wide_batch_build(&mut *wb, kidx, nk, keyvec, sel, n), err) }
-}
-pub(crate) unsafe fn wide_batch_build(
+pub unsafe fn wide_batch_build(
     b: &mut CSiftWideBatch,
     kidx: *const c_int,
     nk: c_int,
-    keyvec: *const *mut CSiftVec,
+    keyvec: &[*mut CSiftVec],
     sel: *const u16,
     n: u16,
 ) -> Result<(), SiftError> {
@@ -328,7 +317,7 @@ pub(crate) unsafe fn wide_batch_build(
         let mut all_fixed = true;
         let mut all_valid = true;
         for (i, &ki) in kidx_s.iter().enumerate() {
-            let kv = &*(*keyvec.add(ki as usize));
+            let kv = &*keyvec[ki as usize];
             if kv.ty() == SVEC_DICT32 || kv.ty() == SVEC_STRVIEW {
                 all_fixed = false;
             }
@@ -470,58 +459,21 @@ pub(crate) unsafe fn wide_batch_upsert(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsWideDictUpsertArgs<'a0> {
-    pub wb: *mut CSiftWideBatch,
-    pub cx: *mut HostMemCtx,
-    pub ht: *mut CSiftSaltedHT,
-    pub kidx: *const c_int,
-    pub nk: c_int,
-    pub keyvec: *const *mut CSiftVec,
-    pub sel: *const u16,
-    pub n: u16,
-    pub hash: *mut u64,
-    pub slots: *mut *mut CSiftAggSlot64,
-    pub handled_out: *mut bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
-pub unsafe fn sift_rs_wide_dict_upsert(
-    SiftRsWideDictUpsertArgs {
-        wb,
-        cx,
-        ht,
-        kidx,
-        nk,
-        keyvec,
-        sel,
-        n,
-        hash,
-        slots,
-        handled_out,
-        err,
-    }: SiftRsWideDictUpsertArgs<'_>,
-) -> SiftStatus {
-    unsafe {
-        crate::common::status(wide_dict_upsert(wb, cx, ht, kidx, nk, keyvec, sel, n, hash, slots, handled_out), err)
-    }
-}
-pub(crate) unsafe fn wide_dict_upsert(
+pub unsafe fn wide_dict_upsert(
     wb: *mut CSiftWideBatch,
     cx: *mut HostMemCtx,
     ht: *mut CSiftSaltedHT,
     kidx: *const c_int,
     nk: c_int,
-    keyvec: *const *mut CSiftVec,
+    keyvec: &[*mut CSiftVec],
     sel: *const u16,
     n: u16,
     hash: *mut u64,
     slots: *mut *mut CSiftAggSlot64,
-    handled_out: *mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
-        *handled_out = false;
         if nk < 2 || (nk as usize) > WIDE_DICT_KEYS {
-            return Ok(());
+            return Ok(false);
         }
         let nk_usize = nk as usize;
         let n_usize = usize::from(n);
@@ -531,16 +483,16 @@ pub(crate) unsafe fn wide_dict_upsert(
         let mut kviews = [None; WIDE_DICT_KEYS];
         let mut has_dict = false;
         for (i, &ki) in kidx_s.iter().enumerate() {
-            let kv = &*(*keyvec.add(ki as usize));
+            let kv = &*keyvec[ki as usize];
             if kv.ty() == SVEC_DICT32 {
                 has_dict = true;
             } else if kv.ty() == SVEC_STRVIEW {
-                return Ok(());
+                return Ok(false);
             }
             kviews[i] = Some(VecView::with_len(kv, max_row));
         }
         if !has_dict {
-            return Ok(());
+            return Ok(false);
         }
         reserve_batch(&mut *ht, u32::from(n))?;
         let b = &mut *wb;
@@ -656,8 +608,7 @@ pub(crate) unsafe fn wide_dict_upsert(
             slots_s[k] = slot;
             hash_s[k] = gh;
         }
-        *handled_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub(crate) unsafe fn str_batch_upsert(
