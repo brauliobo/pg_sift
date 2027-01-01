@@ -34,17 +34,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CExactQueryCx {
-    pub target_relid: u32,
-    pub ir: *mut c_void,
-    pub ops: *const c_void,
-    pub cs: *const c_void,
-    pub stack: *mut PgList,
-    pub allow_float_arith: bool,
-    pub bad: bool,
-}
 use sift_plan_ir::ile_jsonb_records::{
     JPI_AND, JPI_ANY, JPI_ANY_ARRAY, JPI_ANY_KEY, JPI_BOOL, JPI_CURRENT, JPI_EQUAL, JPI_EXISTS, JPI_FILTER, JPI_GE,
     JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR,

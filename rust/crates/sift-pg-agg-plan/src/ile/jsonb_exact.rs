@@ -39,6 +39,18 @@ const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
 const SET_COMBINE_UNION: u64 = 1;
 use super::jsonb::*;
+use core::ptr::NonNull;
+use sift_abi::handles::{SiftColSchema, SiftStoreOps};
+#[derive(Debug)]
+struct ExactQuery {
+    target_relid: u32,
+    ir: NonNull<sift_abi::HostRel>,
+    ops: NonNull<SiftStoreOps>,
+    cs: NonNull<SiftColSchema>,
+    stack: Option<NonNull<PgList>>,
+    allow_float_arith: bool,
+    bad: bool,
+}
 /* ---- 2. jsonb_exact & jsonb_exact_safe ---- */
 fn has_non_zero_cost(n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
@@ -208,20 +220,15 @@ fn index_exact_and_bounded(
     if !ok {
         return Ok(false);
     }
-    let mut cx = CExactQueryCx {
-        target_relid: relid,
-        ir: ir.cast(),
-        ops: ops.cast_const().cast(),
-        cs: cs.cast_const().cast(),
-        stack: ptr::null_mut(),
-        allow_float_arith: false,
-        bad: false,
+    let (Some(ir), Some(ops), Some(cs)) = (NonNull::new(ir.cast()), NonNull::new(ops.cast()), NonNull::new(cs.cast()))
+    else {
+        return Ok(false);
     };
+    let mut cx = ExactQuery { target_relid: relid, ir, ops, cs, stack: None, allow_float_arith: false, bad: false };
     if !arm_q.is_null() && !arm_quals.is_null() {
-        cx.stack = list_append(ptr::null_mut(), arm_q.cast_mut())?;
+        cx.stack = NonNull::new(list_append(ptr::null_mut(), arm_q.cast_mut())?);
         exact_expr_walk(arm_quals as *mut PgNode, &mut cx)?;
-        crate::plan::host::pg::free_list(cx.stack.cast())?;
-        cx.stack = ptr::null_mut();
+        crate::plan::host::pg::free_list(super::pg::leaf_ptr(cx.stack.take()))?;
     }
     if !cx.bad && !top.is_null() {
         cx.allow_float_arith = true;
@@ -288,7 +295,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk<'_>) -> Result<(), SiftError> {
         w.seen.push(n);
         w.stack.insert(0, n);
         let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
-        let mut h = IleExactBridge(PgAstBridge);
+        let mut h = IleExactBridge(PgAstBridge, None);
         let res = check_cte_body_query(&mut h, n, u64_p(w.top.as_ptr()), stk_l)?;
         crate::plan::host::pg::free_list(stk_l as *mut PgNode)?;
         w.saw_raising |= res.saw_raising;
@@ -501,9 +508,9 @@ fn shallow_call_raises(n: *mut PgNode) -> Result<bool, SiftError> {
     node_raises_itself_impl(n)
 }
 #[derive(Debug)]
-pub struct IleExactBridge(pub PgAstBridge);
-impl_pg_ast_host_forward!(IleExactBridge);
-impl JsonbExactHost for IleExactBridge {
+struct IleExactBridge<'a>(PgAstBridge, Option<&'a ExactQuery>);
+impl_pg_ast_host_forward!(IleExactBridge<'_>);
+impl JsonbExactHost for IleExactBridge<'_> {
     fn const_snap(&mut self, n: PgPtr) -> Result<ConstSnap, SiftError> {
         let kv = pg_fields::const_info(n as *const _);
         let is_null = (kv >> 32) != 0;
@@ -542,9 +549,16 @@ impl JsonbExactHost for IleExactBridge {
         let Some(path) = sift_pg_base::pg::exprs::text_node(value)? else { return Ok(0) };
         Ok(u64_p(list_append(ptr::null_mut(), path.as_ptr().cast())?))
     }
-    fn schema_covers_path(&mut self, cx: PgPtr, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, SiftError> {
-        let c = unsafe { &*u64_ptr::<CExactQueryCx>(cx) };
-        exact_schema_covers_path_impl(c.ir.cast(), c.ops.cast(), c.cs.cast(), att, u64_ptr(path), is_srf)
+    fn schema_covers_path(&mut self, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, SiftError> {
+        let c = self.1.ok_or_else(|| SiftError::invariant("missing exact query index"))?;
+        exact_schema_covers_path_impl(
+            c.ir.as_ptr().cast(),
+            c.ops.as_ptr().cast(),
+            c.cs.as_ptr().cast(),
+            att,
+            u64_ptr(path),
+            is_srf,
+        )
     }
     fn first_union_arm(&mut self, sub: PgPtr) -> Result<PgPtr, SiftError> {
         first_union_arm(sub)
@@ -593,13 +607,13 @@ impl JsonbExactHost for IleExactBridge {
         rel_exact_bounded_impl(relid, varno, u64_ptr(arm_q), u64_ptr(arm_quals), u64_ptr(top))
     }
 }
-fn exact_expr_walk(n: *mut PgNode, cx: &mut CExactQueryCx) -> Result<(), SiftError> {
+fn exact_expr_walk(n: *mut PgNode, cx: &mut ExactQuery) -> Result<(), SiftError> {
     if n.is_null() || cx.bad {
         return Ok(());
     }
     if node_tag(n) == TAG_QUERY {
         let saved = cx.stack;
-        cx.stack = (native::cons_ptr(n as *mut _, cx.stack as *mut _)?).cast();
+        cx.stack = NonNull::new(native::cons_ptr(n, super::pg::leaf_ptr(saved))?.cast());
         let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;
         for ch in pg_children_iter(u64_p(n), 1, fl, false)? {
             if cx.bad {
@@ -607,16 +621,15 @@ fn exact_expr_walk(n: *mut PgNode, cx: &mut CExactQueryCx) -> Result<(), SiftErr
             }
             exact_expr_walk(u64_ptr(ch), cx)?;
         }
-        leaf::delete_first(cx.stack)?;
+        leaf::delete_first(super::pg::leaf_ptr(cx.stack).cast())?;
         cx.stack = saved;
         return Ok(());
     }
-    let mut h = IleExactBridge(PgAstBridge);
+    let mut h = IleExactBridge(PgAstBridge, Some(cx));
     match check_exact_expr_node(
         &mut h,
         u64_p(n),
-        u64_p(ptr::from_mut(cx).cast::<c_void>()),
-        u64_p(cx.stack),
+        u64_p(super::pg::leaf_ptr(cx.stack)),
         cx.target_relid,
         cx.allow_float_arith,
     )? {

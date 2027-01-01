@@ -159,7 +159,7 @@ pub trait JsonbExactHost: PgAstHost {
     fn query_qual_may_raise(&mut self, q: PgPtr, quals: PgPtr) -> Result<bool, Self::Err>;
     fn query_jointree_quals(&mut self, q: PgPtr) -> Result<PgPtr, Self::Err>;
 
-    fn schema_covers_path(&mut self, cx: PgPtr, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, Self::Err>;
+    fn schema_covers_path(&mut self, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, Self::Err>;
     fn rel_exact_bounded(
         &mut self,
         relid: u32,
@@ -555,7 +555,6 @@ fn bounded_float_op_oid<H: JsonbExactHost>(
 fn numeric_cast_arg_covered<H: JsonbExactHost>(
     h: &mut H,
     n: PgPtr,
-    cx: PgPtr,
     stack: PgPtr,
     target_relid: u32,
 ) -> Result<bool, H::Err> {
@@ -586,7 +585,7 @@ fn numeric_cast_arg_covered<H: JsonbExactHost>(
     if !tr.found {
         return Ok(false);
     }
-    h.schema_covers_path(cx, tr.heap_att, path, false)
+    h.schema_covers_path(tr.heap_att, path, false)
 }
 
 /// Decision returned by `check_exact_expr_node` to the thin C `expression_tree_walker` driver.
@@ -604,7 +603,6 @@ fn check_exact_srf_args<H: JsonbExactHost>(
     h: &mut H,
     nargs: usize,
     args: PgPtr,
-    cx: PgPtr,
     stack: PgPtr,
     target_relid: u32,
 ) -> Result<ExactWalkAction, H::Err> {
@@ -614,7 +612,7 @@ fn check_exact_srf_args<H: JsonbExactHost>(
     let a0 = h.list_nth(args, 0)?;
     let mut path = 0u64;
     let tr = trace_expr_to_rel(h, a0, stack, target_relid, Some(&mut path))?;
-    if !tr.found || !h.schema_covers_path(cx, tr.heap_att, path, true)? {
+    if !tr.found || !h.schema_covers_path(tr.heap_att, path, true)? {
         return Ok(ExactWalkAction::Bad);
     }
     Ok(ExactWalkAction::SafeSkipChildren)
@@ -624,7 +622,6 @@ fn check_exact_srf_args<H: JsonbExactHost>(
 pub fn check_exact_expr_node<H: JsonbExactHost>(
     h: &mut H,
     n: PgPtr,
-    cx: PgPtr,
     stack: PgPtr,
     target_relid: u32,
     allow_float_arith: bool,
@@ -651,7 +648,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
         if kind == EK_FUNC && !matches!(atyp, OID_TEXT | OID_JSONB | OID_VARCHAR) {
             return Ok(ExactWalkAction::SafeRecurse);
         }
-        if numeric_cast_arg_covered(h, n, cx, stack, target_relid)? {
+        if numeric_cast_arg_covered(h, n, stack, target_relid)? {
             return Ok(ExactWalkAction::SafeSkipChildren);
         }
         if arg != 0 && h.expr_kind(arg)? == EK_OP {
@@ -679,7 +676,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
                                         let mut path = 0u64;
                                         let farg = h.list_nth(fi.args, 0)?;
                                         let tr = trace_expr_to_rel(h, farg, srf_stk, target_relid, Some(&mut path))?;
-                                        let cov = tr.found && h.schema_covers_path(cx, tr.heap_att, path, true)?;
+                                        let cov = tr.found && h.schema_covers_path(tr.heap_att, path, true)?;
                                         if srf_stk != stack {
                                             h.list_free(srf_stk)?;
                                         }
@@ -700,7 +697,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
     if kind == EK_FUNC || kind == EK_OP {
         let info = h.op_or_func_info(n)?;
         if kind == EK_FUNC && is_exact_jsonb_srf(info.funcid) {
-            return check_exact_srf_args(h, info.nargs, info.args, cx, stack, target_relid);
+            return check_exact_srf_args(h, info.nargs, info.args, stack, target_relid);
         }
         let bounded = allow_float_arith && bounded_float_op_oid(h, info.funcid, info.args, info.nargs, stack)?;
         if !bounded && h.shallow_call_raises(n)? {
@@ -733,7 +730,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
             if fe != 0 {
                 let fi = h.op_or_func_info(fe)?;
                 if is_exact_jsonb_srf(fi.funcid) {
-                    return check_exact_srf_args(h, fi.nargs, fi.args, cx, stack, target_relid);
+                    return check_exact_srf_args(h, fi.nargs, fi.args, stack, target_relid);
                 }
             }
         }
