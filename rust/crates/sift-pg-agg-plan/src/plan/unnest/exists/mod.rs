@@ -1,5 +1,9 @@
 use crate::plan::abi::rewrite::CAggPlan;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::{
+    borrow::{PgListRef, PgRef},
+    exprs, planner,
+};
+use sift_pg_sys::{Node, pg};
 #[cfg(feature = "host-pg")]
 pub mod inits;
 #[cfg(feature = "host-pg")]
@@ -15,7 +19,7 @@ use crate::plan::abi::unnest::{
     CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL, vatt_is_json,
 };
 use crate::plan::unnest::elements_quals::{elem_qual_inner, unnest_elem_clause_exec_inner};
-use crate::plan::unnest::exists::inits::{exists_collect_inits_inner, exists_has_subplan_param_inner};
+use crate::plan::unnest::exists::inits::{InitPlans, exists_has_subplan_param_inner};
 pub use crate::plan::unnest::exists::plan::{unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner};
 use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
@@ -694,26 +698,22 @@ fn add_cmp(
     Ok(true)
 }
 
-unsafe fn add_or(p: &mut CAggPlan, b: &mut TestBuilt, or_args: *mut sift_abi::PgList) -> Result<bool, SiftError> {
+unsafe fn add_or(
+    p: &mut CAggPlan,
+    b: &mut TestBuilt,
+    or_args: PgListRef<'_, Node>,
+    inits: &mut InitPlans<'_>,
+) -> Result<bool, SiftError> {
     let group = list_len(b.ors.cast())? + 1;
     let mut arms = ptr::null_mut();
-    // SAFETY: `p.xseed` and `or_args` are live PG planner handles.
+    // SAFETY: the plan and OR arms are live throughout qualification.
     unsafe {
-        let cand = b.cand;
-        for arm in list_iter_ptr::<sift_abi::PgNode>(or_args.cast()) {
+        for arm in or_args.iter().flatten() {
             let mut q = ptr::null_mut();
-            if !exists_has_subplan_param_inner(arm, cand.sp.cast())?
-                && exists_collect_inits_inner(
-                    p.root,
-                    cand.sub.cast(),
-                    cand.sp.cast(),
-                    arm.cast(),
-                    &mut *(&raw mut (*p.xseed).test_inits).cast(),
-                )?
-            {
-                q = elem_qual_inner(p, arm.cast(), true)?;
+            if !exists_has_subplan_param_inner(Some(arm), inits.params)? && inits.collect(Some(arm))? {
+                q = elem_qual_inner(p, arm.as_ptr().cast(), true)?;
             }
-            if q.is_null() && !add_cmp(p, b, arm.cast(), group)? {
+            if q.is_null() && !add_cmp(p, b, arm.as_ptr().cast(), group)? {
                 return Ok(false);
             }
             if !q.is_null() {
@@ -749,40 +749,47 @@ pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, 
     // SAFETY: `p.xseed` and `b.elem_rel` are live PG planner handles.
     unsafe {
         let cand = b.cand;
-        let br = crate::plan::unnest::host::rel_paths(b.elem_rel.cast())?.arg3;
-        for item in crate::plan::unnest::host::list_ptrs(br.cast()) {
-            let ri = node_inspect(item)?;
-            if ri.i32s[0] != 0 {
+        let existing = PgListRef::<Node>::from_raw((*p.xseed).test_inits.cast());
+        let mut inits = InitPlans {
+            root: planner::live(p.root)?,
+            sub: planner::live(cand.sub)?,
+            params: planner::live::<pg::SubPlan, _>(cand.sp)?.par_param(),
+            plans: existing.of::<pg::SubPlan>().collect(),
+        };
+        let rel = planner::live::<pg::RelOptInfo, _>(b.elem_rel)?;
+        for ri in rel.baserestrictinfo().of::<pg::RestrictInfo>() {
+            if ri.pseudoconstant() {
                 return Ok(false);
             }
-            let clause =
-                if cand.bind.is_null() { ri.ptrs[0] } else { bind_case_node(ri.ptrs[0].cast(), &cand)?.cast() };
-            if exists_has_subplan_param_inner(clause.cast_const().cast(), cand.sp.cast())? {
-                let cn = node_inspect(clause.cast_const().cast())?;
-                let ok = if cn.tag == TAG_BOOLEXPR && cn.i32s[0] == OR_EXPR {
-                    add_or(p, b, cn.ptrs[0].cast())?
+            let Some(mut clause) = ri.clause() else { return Ok(false) };
+            if !cand.bind.is_null() {
+                clause = planner::live(bind_case_node(clause.as_ptr().cast(), &cand)?)?
+            }
+            if exists_has_subplan_param_inner(Some(clause), inits.params)? {
+                let ok = if let Some(or) =
+                    clause.cast::<pg::BoolExpr>().filter(|b| b.boolop() == pg::BoolExprType::OR_EXPR)
+                {
+                    add_or(p, b, or.args(), &mut inits)?
                 } else {
-                    add_cmp(p, b, clause.cast(), 0)?
+                    add_cmp(p, b, clause.as_ptr().cast(), 0)?
                 };
                 if !ok {
                     return Ok(false);
                 }
                 continue;
             }
-            if !exists_collect_inits_inner(
-                p.root,
-                cand.sub.cast(),
-                cand.sp.cast(),
-                clause.cast(),
-                &mut *(&raw mut (*p.xseed).test_inits).cast(),
-            )? {
+            if !inits.collect(Some(clause))? {
                 return Ok(false);
             }
-            let q = elem_qual_inner(p, clause.cast(), true)?;
+            let q = elem_qual_inner(p, clause.as_ptr().cast(), true)?;
             if q.is_null() || !elem_clause_ok(q.cast())? {
                 return Ok(false);
             }
             b.quals = lappend(b.quals.cast(), q)?.cast();
+        }
+        if inits.plans.len() != existing.len() {
+            let items: Vec<_> = inits.plans.into_iter().map(PgRef::node).collect();
+            (*p.xseed).test_inits = exprs::list_of(&items)?.as_ptr().cast();
         }
         Ok(true)
     }

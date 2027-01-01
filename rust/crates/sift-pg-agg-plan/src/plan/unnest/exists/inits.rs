@@ -1,18 +1,16 @@
+use crate::ile::{init_plan_of, planned_as};
 use crate::plan::abi::unnest::{
-    ARRAY_SUBLINK, CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PARAM_EXEC, PARAM_EXTERN, PVC_RECURSE_PLACEHOLDERS,
-    RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
+    CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
-use crate::plan::host::unnest::node_inspect_hint;
+use crate::plan::host::{client::fd_get, fields::FD_PLANNERPARAMITEM_PARAMID, unnest::node_inspect_hint};
 use crate::plan::unnest::exists::lookup::{
-    entry, fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, local_column, lookup_var_of, make_array_saop,
-    op_strict, query_has_tablesample, single_function, subroot_of, try_rewrite_join,
+    entry, fn_rte_ok, is_text_type, join_op_ok, lk_rte_ok, local_column, lookup_var_of, make_array_saop, op_strict,
+    query_has_tablesample, single_function, try_rewrite_join,
 };
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts,
-    contain_volatile, get_commutator, lappend, list_concat, list_len, list_make1, list_make2, list_member_int,
-    list_nth, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children,
-    node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
+    UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend,
+    list_concat, list_make1, list_make2, list_set_nth, make_ands_explicit, make_ands_implicit, make_const,
+    mutator_recurse, node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
@@ -21,8 +19,8 @@ use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::{borrow::PgIntList, tree};
 use sift_pg_sys::{Node, pg};
 fn rewrite_in_sublink(
     sub: PgRef<'_, pg::Query>,
@@ -72,7 +70,7 @@ fn rewrite_in_sublink(
         || contain_volatile(q)?
         || safety_flag(9, sub.as_ptr().cast(), q, 0)?
         || safety_flag(12, q, ptr::null(), 0)?
-        || query_has_tablesample(query.as_ptr(), ptr::null_mut(), ptr::null_mut())?
+        || query_has_tablesample(query, None)?
     {
         return Ok(ptr::null_mut());
     }
@@ -362,142 +360,78 @@ pub(crate) fn exists_lookup_rewrite_impl(q: *mut sift_abi::PgNode) -> Result<boo
     rewrite_query(query, &mut changed)?;
     Ok(changed)
 }
-pub fn exists_has_subplan_param_inner(
-    n: *const sift_abi::PgNode,
-    sp: *const sift_abi::handles::SiftAggSpec,
-) -> Result<bool, SiftError> {
-    let par_param = node_inspect(sp.cast())?.ptrs[1];
-    fn walk(n: *const sift_abi::PgNode, par_param: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-        if n.is_null() {
-            return Ok(false);
-        }
+pub fn exists_has_subplan_param_inner(n: Option<PgRef<'_, Node>>, params: PgIntList<'_>) -> Result<bool, SiftError> {
+    tree::finds(n, false, &mut |node| {
         check_stack_and_interrupts()?;
-        let ni = node_inspect(n.cast())?;
-        if ni.tag == TAG_PARAM {
-            return Ok(ni.i32s[0] == PARAM_EXEC && list_member_int(par_param.cast(), ni.i32s[1])?);
-        }
-        let kids = node_children(n.cast())?;
-        for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
-            if walk(item.cast(), par_param)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-    walk(n.cast(), par_param.cast_const().cast())
+        Ok(node
+            .cast::<pg::Param>()
+            .map(|p| p.paramkind() == pg::ParamKind::PARAM_EXEC && params.iter().any(|id| id == p.paramid())))
+    })
 }
-fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Result<bool, SiftError> {
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = root.cast();
-    let mut r = pr.execute()?.arg6;
-    while !r.is_null() {
-        let ri = crate::plan::unnest::host::planner_info(r)?;
-        for item in crate::plan::unnest::host::list_ptrs(ri.arg7.cast()) {
-            if node_inspect(item)?.i32s[0] == paramid {
-                return Ok(true);
-            }
-        }
-        r = ri.arg6;
-    }
-    Ok(false)
-}
-fn append_init_unique(inits: &mut *mut sift_abi::PgList, isp: *mut sift_pg_sys::pg::SubPlan) -> Result<(), SiftError> {
-    let pid = node_inspect(isp.cast())?.i32s[2];
-    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>((*inits).cast()) } {
-        if node_inspect(i_item)?.i32s[2] == pid {
-            return Ok(());
-        }
-    }
-    *inits = lappend((*inits).cast(), isp.cast())?.cast();
-    Ok(())
+fn outer_exec_param(root: PgRef<'_, pg::PlannerInfo>, id: i32) -> bool {
+    core::iter::successors(root.parent_root(), |r| r.parent_root()).any(|r| {
+        r.plan_params().iter().flatten().any(|p| fd_get(p.as_ptr().cast(), FD_PLANNERPARAMITEM_PARAMID) as i32 == id)
+    })
 }
 fn adopt_initplan_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    pr: *mut sift_pg_sys::pg::Param,
-    isp: *mut sift_abi::PgNode,
+    root: PgRef<'_, pg::PlannerInfo>,
+    param: PgRef<'_, pg::Param>,
+    plan: PgRef<'_, pg::SubPlan>,
 ) -> Result<bool, SiftError> {
-    let subroots = crate::plan::unnest::host::planner_info(root.cast())?.arg1;
-    let isp_n = node_inspect(isp.cast())?;
-    let pid = isp_n.i32s[2];
-    if subroots.is_null() || pid < 1 || pid > list_len(subroots.cast())? {
-        return Ok(false);
-    }
-    let isp_sub = list_nth(subroots.cast(), pid - 1)?;
-    let parse = crate::plan::unnest::host::planner_info(isp_sub)?.arg0;
-    let _ = subroot_of(ptr::null(), 0)?;
-    Ok(safety_flag(16, root.cast(), pr.cast(), 0)?
-        && isp_n.i32s[0] == ARRAY_SUBLINK
-        && !safety_flag(12, parse, ptr::null(), 0)?
-        && !query_has_tablesample(parse.cast(), isp_sub.cast(), subroots)?)
+    let Some((sub, query)) = planned_as(root, plan) else { return Ok(false) };
+    Ok(safety_flag(16, root.as_ptr().cast(), param.as_ptr().cast(), 0)?
+        && plan.sub_link_type() == pg::SubLinkType::ARRAY_SUBLINK
+        && !safety_flag(12, query.as_ptr().cast(), ptr::null(), 0)?
+        && !query_has_tablesample(query, Some(sub))?)
 }
-pub unsafe fn exists_collect_inits_inner(
-    root: *mut sift_abi::HostPlannerInfo,
-    sub: *const sift_abi::PgNode,
-    sp: *const sift_abi::handles::SiftAggSpec,
-    clause: *const sift_abi::PgNode,
-    inits: &mut *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
-    let par_param = node_inspect(sp.cast())?.ptrs[1];
-    fn walk(
-        n: *const sift_abi::PgNode,
-        root: *mut sift_abi::HostPlannerInfo,
-        sub: *mut sift_abi::PgNode,
-        par_param: *const sift_abi::PgNode,
-        inits: &mut *mut sift_abi::PgList,
-    ) -> Result<bool, SiftError> {
-        if n.is_null() {
+pub(super) struct InitPlans<'a> {
+    pub root: PgRef<'a, pg::PlannerInfo>,
+    pub sub: PgRef<'a, pg::PlannerInfo>,
+    pub params: PgIntList<'a>,
+    pub plans: Vec<PgRef<'a, pg::SubPlan>>,
+}
+impl InitPlans<'_> {
+    pub fn collect(&mut self, clause: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+        Ok(!tree::finds(clause, false, &mut |node| {
+            check_stack_and_interrupts()?;
+            if matches!(node.tag(), pg::NodeTag::T_SubPlan | pg::NodeTag::T_AlternativeSubPlan | pg::NodeTag::T_SubLink)
+            {
+                return Ok(Some(true));
+            }
+            let Some(param) = node.cast::<pg::Param>() else { return Ok(None) };
+            Ok(Some(!self.accept_param(param)?))
+        })?)
+    }
+    fn accept_param(&mut self, param: PgRef<'_, pg::Param>) -> Result<bool, SiftError> {
+        if param.paramkind() == pg::ParamKind::PARAM_EXTERN {
             return Ok(true);
         }
-        check_stack_and_interrupts()?;
-        let ni = node_inspect(n.cast())?;
-        if matches!(ni.tag, TAG_SUBPLAN | TAG_ALTSUBPLAN | TAG_SUBLINK) {
+        if param.paramkind() != pg::ParamKind::PARAM_EXEC || self.params.iter().any(|id| id == param.paramid()) {
             return Ok(false);
         }
-        if ni.tag == TAG_PARAM {
-            if ni.i32s[0] == PARAM_EXTERN {
-                return Ok(true);
-            }
-            if ni.i32s[0] == PARAM_EXEC && !list_member_int(par_param.cast(), ni.i32s[1])? {
-                let isp = initplan_of(sub.cast(), n as *mut _)?;
-                if !isp.is_null() {
-                    if !adopt_initplan_ok(sub.cast(), n as *mut _, isp.cast())? {
-                        return Ok(false);
-                    }
-                    append_init_unique(inits, isp)?;
-                    return Ok(true);
-                }
-                let isp2 = initplan_of(root, n as *mut _)?;
-                if !isp2.is_null() {
-                    return adopt_initplan_ok(root, n as *mut _, isp2.cast());
-                }
-                if outer_exec_param(root, ni.i32s[1])? {
-                    return Ok(true);
-                }
-            }
-            return Ok(false);
-        }
-        let kids = node_children(n.cast())?;
-        for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
-            if !walk(item.cast(), root, sub, par_param, inits)? {
+        if let Some(plan) = init_plan_of(self.sub, param) {
+            if !adopt_initplan_ok(self.sub, param, plan)? {
                 return Ok(false);
             }
+            if !self.plans.iter().any(|p| p.plan_id() == plan.plan_id()) {
+                self.plans.push(plan)
+            }
+            return Ok(true);
         }
-        Ok(true)
+        if let Some(plan) = init_plan_of(self.root, param) {
+            return adopt_initplan_ok(self.root, param, plan);
+        }
+        Ok(outer_exec_param(self.root, param.paramid()))
     }
-    walk(clause.cast(), root, sub.cast_mut(), par_param.cast_const().cast(), inits)
 }
-pub fn exists_inits_cost_inner(
-    root: *const sift_abi::HostPlannerInfo,
-    inits: *const sift_abi::PgNode,
-) -> Result<f64, SiftError> {
-    let subplans = crate::plan::unnest::host::planner_info(root.cast())?.arg2;
-    let nsp = list_len(subplans.cast())?;
-    let mut cost = 0.0f64;
-    for item in crate::plan::unnest::host::list_ptrs(inits.cast()) {
-        let pid = node_inspect(item)?.i32s[2];
-        if pid >= 1 && pid <= nsp {
-            let ip = list_nth(subplans.cast(), pid - 1)?;
-            cost += node_inspect_hint(ip, 1)?.f64;
+pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRef<'_, Node>) -> Result<f64, SiftError> {
+    let Some(glob) = root.glob() else { return Ok(0.0) };
+    let mut cost = 0.0;
+    for plan in inits.of::<pg::SubPlan>() {
+        if let Some(ip) =
+            usize::try_from(plan.plan_id()).ok().and_then(|id| id.checked_sub(1)).and_then(|at| glob.subplans().get(at))
+        {
+            cost += node_inspect_hint(ip.as_ptr().cast(), 1)?.f64;
         }
     }
     Ok(cost)

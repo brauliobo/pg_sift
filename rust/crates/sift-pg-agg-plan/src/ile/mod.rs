@@ -21,6 +21,7 @@ mod native;
 pub mod periodic_text;
 pub mod pg;
 mod raise;
+pub(crate) use raise::{init_plan_of, planned_as};
 pub mod root_pg_cb;
 pub mod safety;
 pub mod sip;

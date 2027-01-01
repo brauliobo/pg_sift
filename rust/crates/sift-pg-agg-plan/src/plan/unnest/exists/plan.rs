@@ -40,7 +40,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_base::pg::{
-    borrow::{PgRef, PgSet},
+    borrow::{PgListRef, PgRef, PgSet},
     planner,
 };
 use sift_pg_sys::pg::RestrictInfo;
@@ -546,8 +546,11 @@ pub unsafe fn unnest_exists_cost_inner(p: &mut CAggPlan) -> Result<f64, SiftErro
         let rel_i = crate::plan::unnest::host::rel_paths(p.rel.cast())?;
         let read_share = unnest_read_share_inner(p, rel_i.f64s[0])?;
         let (cpu_op, _, _, _, _) = pg_globals()?;
-        let inits_cost =
-            if !p.xseed.is_null() { exists_inits_cost_inner(p.root, (*p.xseed).test_inits.cast())? } else { 0.0 };
+        let inits_cost = if !p.xseed.is_null() {
+            exists_inits_cost_inner(planner::live(p.root)?, PgListRef::from_raw((*p.xseed).test_inits.cast()))?
+        } else {
+            0.0
+        };
         Ok(sift_rs_un_exists_cost(read_share, rel_i.f64s[1], cpu_op, inits_cost, &test_ops[..n], &parts[..n]))
     }
 }

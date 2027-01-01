@@ -1,5 +1,5 @@
 use super::exists_rel::{PlainRelDim, exists_plain_rel_dim_impl};
-use super::key_rels::{Rel, clauses};
+use super::key_rels::{Rel, Root, clauses};
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
@@ -114,7 +114,7 @@ pub fn subst_subplan(
 #[derive(Debug)]
 pub struct IleExHost<'a> {
     pub root: *mut sift_abi::HostPlannerInfo,
-    pub sub: *mut sift_abi::PgNode,
+    pub sub: Option<Root<'a>>,
     pub sh: &'a mut CSiftAggJoinShape,
     pub ri: *mut sift_abi::PgNode,
     pub sp: *const sift_abi::PgNode,
@@ -127,12 +127,11 @@ pub struct IleExHost<'a> {
 fn clause_meta(item: PgRef<'_, sys::RestrictInfo>) -> ExClauseMeta {
     ExClauseMeta { ri: ExPtr(u64_p(item.as_ptr())), pushed_down: item.is_pushed_down(), ..Default::default() }
 }
-impl IleExHost<'_> {
-    fn sub_root(&self) -> Result<PgRef<'_, sys::PlannerInfo>, SiftError> {
-        // SAFETY: the planner state of the subquery lives as long as the query that holds it.
-        unsafe { planner::live(self.sub) }
+impl<'a> IleExHost<'a> {
+    fn sub_root(&self) -> Result<Root<'a>, SiftError> {
+        self.sub.ok_or_else(|| SiftError::invariant("the subquery has no planner state"))
     }
-    fn sub_rel(&self, rti: u32) -> Result<PgRef<'_, sys::RelOptInfo>, SiftError> {
+    fn sub_rel(&self, rti: u32) -> Result<Rel<'a>, SiftError> {
         self.sub_root()?.rel(rti).ok_or_else(|| SiftError::invariant("the subquery has no such relation"))
     }
     fn nmain(&self) -> usize {
@@ -232,12 +231,13 @@ impl ExistsPlanHost for IleExHost<'_> {
     }
     fn sub_meta(&mut self, plan_id: i32) -> Result<ExSubMeta, SiftError> {
         unsafe {
-            let glob = fields::planner((self.root).cast())[2];
-            let subroots = u64_ptr::<c_void>(fields::global(crate::pg::u64_const::<sift_abi::PgNode>(glob).cast())[0]);
-            self.sub = list_nth(subroots.cast_const().cast(), plan_id - 1);
-            let srw = fields::planner((self.sub).cast());
-            let sr2 = native::make_raw(11, self.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            let q = crate::pg::node_ptr(srw[1]);
+            let root = planner::live::<sys::PlannerInfo, _>(self.root)?;
+            let (sub, query) =
+                super::raise::subquery(root, plan_id).ok_or_else(|| SiftError::invariant("missing EXISTS subquery"))?;
+            self.sub = Some(sub);
+            let state = sub.as_ptr().cast::<sift_abi::PgNode>();
+            let sr2 = native::make_raw(11, state, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
+            let q = query.as_ptr().cast::<sift_abi::PgNode>();
             let qfl = native_ast::query_flags(q.cast_const());
             let query_ok = (qfl & (1 << 3)) == 0
                 && (qfl & (1 << 2)) == 0
@@ -254,7 +254,6 @@ impl ExistsPlanHost for IleExHost<'_> {
                 && pg_fields::distinct(q.cast_const()).is_null()
                 && sr2[1] == 0;
             let volatile = query_ok && native_ast::volatile(q.cast_const())? != 0;
-            let sub = planner::live::<sys::PlannerInfo, _>(self.sub)?;
             let relations = sub.simple_rel_array_size().max(1) as u32;
             let is_table = |rti| sub.rel(rti).is_some_and(|rel| rel.rtekind() == sys::RTEKind::RTE_RELATION);
             let mut ecs = Vec::new();
@@ -294,12 +293,13 @@ impl ExistsPlanHost for IleExHost<'_> {
     }
     fn init_elem_and_map(&mut self, is_td: bool, elem_id: u32, lat_ids: &[u32]) -> Result<bool, SiftError> {
         unsafe {
-            let arr_sz = self.sub_root()?.simple_rel_array_size() as usize;
+            let sub = self.sub_root()?;
+            let arr_sz = sub.simple_rel_array_size() as usize;
             let el = self.sub_rel(elem_id)?.as_ptr().cast();
             if native::rel_facts_raw(el)?[5] != 0 {
                 return Ok(false);
             }
-            let sub_rte = native::rte_ptr(self.sub as *mut _, u64::from(elem_id))?;
+            let sub_rte = native::rte_ptr(sub.as_ptr().cast(), u64::from(elem_id))?;
             let mut rte = CSiftAggElemRte::default();
             if !unnest_exists_rte_inner(sub_rte.cast(), self.sp.cast(), &mut rte)? {
                 return Ok(false);
@@ -323,7 +323,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 *tdp = CSiftAggExistsTestDim {
                     ri: self.ri.cast(),
                     sp: self.sp.cast(),
-                    sub: self.sub.cast(),
+                    sub: sub.as_ptr().cast(),
                     elem_rel: erel.cast(),
                     rte,
                     mode: self.mode,
@@ -346,7 +346,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 s.nmain = s.nd;
             }
             for &lid in lat_ids {
-                let orig = native::rte_ptr(self.sub as *mut _, u64::from(lid))?;
+                let orig = native::rte_ptr(sub.as_ptr().cast(), u64::from(lid))?;
                 let cp = native::make_ptr(8, 5, orig, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
                 reset_subquery(cp);
                 self.map[lid as usize] = leaf::append_rte(self.root, cp)? as u32;
@@ -357,13 +357,11 @@ impl ExistsPlanHost for IleExHost<'_> {
     }
     fn elem_base_quals(&mut self, is_td: bool, elem_id: u32) -> Result<bool, SiftError> {
         unsafe {
-            let arr = u64_ptr::<*mut sift_abi::PgNode>(fields::planner((self.sub).cast())[6]);
-            let el = *arr.add(elem_id as usize);
+            let el = self.sub_rel(elem_id)?;
             let eout = if is_td { (*self.td).elem_rel } else { self.sh.elem };
             let eout_relids = native::rel_facts_raw(eout)?[7];
-            let br = u64_ptr::<c_void>(native::rel_info_raw(el as *mut _)?[6]);
-            for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) {
-                let c = self.in_root(item)?;
+            for item in el.baserestrictinfo().of::<sys::RestrictInfo>() {
+                let c = self.in_root(item.as_ptr().cast())?;
                 if c.is_null() {
                     return Ok(false);
                 }
@@ -426,11 +424,13 @@ impl ExistsPlanHost for IleExHost<'_> {
                 }));
             }
         }
+        // SAFETY: the optional subplan lives for this planner invocation.
+        let params = unsafe { PgRef::<sys::SubPlan>::from_raw(self.sp.cast()) }
+            .map_or(sift_pg_base::pg::borrow::PgIntList::NIL, |p| p.par_param());
         let mut base = Vec::new();
         for item in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
-            let clause = item.clause().map_or(ptr::null_mut(), |clause| clause.as_ptr().cast());
             base.push(ExClauseMeta {
-                has_subplan_param: exists_has_subplan_param_inner(clause, self.sp.cast())?,
+                has_subplan_param: exists_has_subplan_param_inner(item.clause(), params)?,
                 ri: clause_meta(item).ri,
                 ..Default::default()
             });
@@ -448,8 +448,9 @@ impl ExistsPlanHost for IleExHost<'_> {
         base_ris: &[ExPtr],
     ) -> Result<u8, SiftError> {
         unsafe {
-            let arr = u64_ptr::<*mut sift_abi::PgNode>(fields::planner((self.sub).cast())[6]);
-            let rel = *arr.add(rel_id as usize);
+            let sub = self.sub_root()?.as_ptr().cast();
+            let relation = self.sub_rel(rel_id)?;
+            let rel = relation.as_ptr().cast::<sift_abi::PgNode>();
             let relid = self.map[rel_id as usize];
             let sing = native::change_ptr(u64::from(relid), 1, 0, 0)?;
             if !join_add_dim(
@@ -459,7 +460,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             )? {
                 return Ok(1);
             }
-            let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
+            let br = relation.baserestrictinfo().as_ptr();
             if rinfos_may_raise_impl(br.cast())? {
                 return Ok(2);
             }
@@ -479,7 +480,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 }
                 return Ok(
                     match exists_plain_rel_dim_impl(
-                        self.root, self.sub, rel, relid, on_c, base_c, self.sh, at, is_left, ndims,
+                        self.root, sub, rel, relid, on_c, base_c, self.sh, at, is_left, ndims,
                     )? {
                         PlainRelDim::Refused => 255,
                         PlainRelDim::Joined => 0,
@@ -497,7 +498,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             }
             if !lateral_join_dim_impl(
                 self.root,
-                self.sub,
+                sub,
                 Some(&self.map),
                 rel,
                 relid,

@@ -1,21 +1,15 @@
 use crate::hooks::sift_rs_un_exists_types_compat;
+use crate::ile::{init_plan_of, planned_as};
 use crate::plan::abi::unnest::{
-    F_JSONB_TO_RECORDSET, IS_NOT_NULL, JOIN_INNER, PARAM_EXEC, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE,
-    RELKIND_RELATION,
+    F_JSONB_TO_RECORDSET, IS_NOT_NULL, JOIN_INNER, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
 };
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-pub use crate::plan::unnest::exists::inits::{
-    exists_collect_inits_inner, exists_has_subplan_param_inner, exists_inits_cost_inner,
-};
 use crate::plan::unnest::host::requests;
-use crate::plan::unnest::host::{
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_RTE as TAG_RTE,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
-};
+use crate::plan::unnest::host::{UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_VAR as TAG_VAR};
 use crate::plan::unnest::host::{
     cb_finish, check_stack_and_interrupts, contain_volatile, get_base_type, get_commutator, get_opcode, lappend,
-    list_concat, list_copy, list_len, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const,
-    mutator_recurse, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
+    list_concat, list_copy, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
+    node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
@@ -23,105 +17,71 @@ use core::ptr;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::tree;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
     exprs,
 };
 use sift_pg_sys::{Node, pg};
-pub fn subroot_of(glob: *const sift_abi::PgNode, plan_id: i32) -> Result<*mut sift_abi::HostPlannerInfo, SiftError> {
-    if glob.is_null() || plan_id < 1 {
-        return Ok(ptr::null_mut());
-    }
-    let _ = glob;
-    Ok(ptr::null_mut())
-}
-#[repr(C)]
-struct TablesampleWalk {
-    inits: *mut sift_abi::HostPlannerInfo,
-    subroots: *mut c_void,
-    found: bool,
-}
-pub fn initplan_of(
-    root: *mut sift_abi::HostPlannerInfo,
-    pr: *mut sift_pg_sys::pg::Param,
-) -> Result<*mut sift_pg_sys::pg::SubPlan, SiftError> {
-    let mut r = requests::PlanInput::default();
-    r.i32s[0] = 15;
-    r.arg0 = root.cast();
-    r.arg1 = pr.cast();
-    Ok(r.execute()?.arg0.cast())
-}
-fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError> {
-    if w.subroots.is_null() || plan_id < 1 || plan_id > list_len(w.subroots.cast())? {
-        w.found = true;
-        return Ok(true);
-    }
-    let sub = list_nth(w.subroots.cast(), plan_id - 1)?;
-    let prev = w.inits;
-    w.inits = sub.cast();
-    let parse = crate::plan::unnest::host::planner_info(sub)?.arg0;
-    let _ = run_tablesample_walk(parse, w)?;
-    w.inits = prev;
-    Ok(w.found)
-}
-fn run_tablesample_walk(n: *mut sift_abi::PgNode, w: &mut TablesampleWalk) -> Result<bool, SiftError> {
-    if n.is_null() || w.found {
-        return Ok(false);
-    }
-    let ni = node_inspect(n.cast())?;
-    if ni.tag == TAG_RTE {
-        if !ni.ptrs[2].is_null() {
-            w.found = true;
-            return Ok(true);
-        }
-        return Ok(false);
-    }
-    let ctx = ptr::from_mut(w);
-    let walk = |kind, flags| -> Result<bool, SiftError> {
-        let mut wr = requests::Walk {
-            arg0: n.cast(),
-            arg1: (tablesample_walk_cb as *mut u8).cast(),
-            arg2: ctx.cast(),
-            ..Default::default()
-        };
-        wr.i32s[0] = kind;
-        wr.i32s[1] = flags;
-        Ok(wr.execute()?.u64s[0] != 0)
+pub(super) fn query_has_tablesample(
+    query: PgRef<'_, pg::Query>,
+    root: Option<PgRef<'_, pg::PlannerInfo>>,
+) -> Result<bool, SiftError> {
+    check_stack_and_interrupts()?;
+    let mut walk = requests::Walk {
+        arg0: query.as_ptr().cast(),
+        arg1: (tablesample_walk_cb as *mut u8).cast(),
+        arg2: root.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
+        ..Default::default()
     };
-    if ni.tag == TAG_QUERY {
-        check_stack_and_interrupts()?;
-        return walk(1, QTW_EXAMINE_RTES_BEFORE);
-    }
-    if ni.tag == TAG_SUBPLAN {
-        return Ok(walk_subroot(w, ni.i32s[2])? || walk(0, 0)?);
-    }
-    if ni.tag == TAG_PARAM {
-        if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
-            let isp = initplan_of(w.inits.cast(), n.cast())?;
-            if !isp.is_null() {
-                return walk_subroot(w, node_inspect(isp.cast())?.i32s[2]);
-            }
-        }
-        return Ok(false);
-    }
-    walk(0, 0)
+    walk.i32s[0] = 1;
+    walk.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
+    Ok(walk.execute()?.u64s[0] != 0)
 }
 unsafe extern "C" fn tablesample_walk_cb(
-    n: *mut sift_abi::PgNode,
-    ctx: *mut c_void,
+    node: *mut sift_abi::PgNode,
+    root: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { cb_finish(|| run_tablesample_walk(n.cast(), &mut *ctx.cast::<TablesampleWalk>()), true, st, err) }
+    // SAFETY: the synchronous query walk supplies a live node and the optional planner passed above.
+    unsafe {
+        cb_finish(
+            || {
+                let Some(node) = PgRef::from_raw(node.cast()) else { return Ok(false) };
+                has_tablesample(node, PgRef::from_raw(root.cast()))
+            },
+            true,
+            st,
+            err,
+        )
+    }
 }
-pub fn query_has_tablesample(
-    q: *mut sift_pg_sys::pg::Query,
-    inits: *mut sift_abi::HostPlannerInfo,
-    subroots: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let mut w = TablesampleWalk { inits: inits.cast(), subroots: subroots.cast(), found: false };
-    let _ = run_tablesample_walk(q.cast(), &mut w)?;
-    Ok(w.found)
+fn has_tablesample(node: PgRef<'_, Node>, root: Option<PgRef<'_, pg::PlannerInfo>>) -> Result<bool, SiftError> {
+    if let Some(entry) = node.cast::<pg::RangeTblEntry>() {
+        return Ok(entry.tablesample().is_some());
+    }
+    if let Some(query) = node.cast::<pg::Query>() {
+        return query_has_tablesample(query, root);
+    }
+    let subquery = |plan| {
+        let Some((sub, query)) = root.and_then(|root| planned_as(root, plan)) else { return Ok(true) };
+        query_has_tablesample(query, Some(sub))
+    };
+    if let Some(plan) = node.cast::<pg::SubPlan>()
+        && subquery(plan)?
+    {
+        return Ok(true);
+    }
+    if let Some(param) = node.cast::<pg::Param>() {
+        if param.paramkind() == pg::ParamKind::PARAM_EXEC
+            && let Some(plan) = root.and_then(|r| init_plan_of(r, param))
+        {
+            return subquery(plan);
+        }
+        return Ok(false);
+    }
+    tree::any_child(node, |child| has_tablesample(child, root))
 }
 pub fn lookup_var_of(n: PgRef<'_, Node>) -> Option<PgRef<'_, pg::Var>> {
     if let Some(cast) = n.cast::<pg::RelabelType>() {

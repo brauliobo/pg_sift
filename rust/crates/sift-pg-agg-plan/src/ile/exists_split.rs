@@ -53,7 +53,7 @@ pub(crate) fn run_test_dim(
     let sp = if !ri.is_null() { exists_test_subplan_impl(root, sh, ri)? } else { sp_in };
     let mut host = IleExHost {
         root,
-        sub: ptr::null_mut(),
+        sub: None,
         sh: &mut trial,
         ri,
         sp,
@@ -448,7 +448,7 @@ pub unsafe fn sift_agg_exists_join(
     let sp = exists_subplan_impl(gq)?;
     let mut host = IleExHost {
         root,
-        sub: ptr::null_mut(),
+        sub: None,
         sh: &mut trial,
         ri,
         sp,

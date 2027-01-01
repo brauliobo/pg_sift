@@ -526,12 +526,15 @@ impl<'a> RaiseWalk<'a> {
 }
 
 /// The planner state and the query of a subplan.
-fn planned_as<'a>(root: Root<'a>, plan: Plan<'_>) -> Option<(Root<'a>, Query<'a>)> {
-    let at = usize::try_from(plan.plan_id()).ok()?.checked_sub(1)?;
+pub(crate) fn planned_as<'a>(root: Root<'a>, plan: Plan<'_>) -> Option<(Root<'a>, Query<'a>)> {
+    subquery(root, plan.plan_id())
+}
+pub(super) fn subquery(root: Root<'_>, plan_id: i32) -> Option<(Root<'_>, Query<'_>)> {
+    let at = usize::try_from(plan_id).ok()?.checked_sub(1)?;
     let subroot = root.glob()?.subroots().get(at)?.cast::<sys::PlannerInfo>()?;
     Some((subroot, subroot.parse()?))
 }
-pub(super) fn init_plan_of<'a>(root: Root<'a>, param: PgRef<'_, sys::Param>) -> Option<Plan<'a>> {
+pub(crate) fn init_plan_of<'a>(root: Root<'a>, param: PgRef<'_, sys::Param>) -> Option<Plan<'a>> {
     root.init_plans().of::<sys::SubPlan>().find(|plan| plan.set_param().iter().any(|id| id == param.paramid()))
 }
 /// Whether a subplan of `root` may run when the node that uses it starts.
