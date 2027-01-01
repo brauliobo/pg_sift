@@ -12,11 +12,11 @@ use crate::scope::journal::{
     sift_rs_scope_take, sift_rs_scope_vouch,
 };
 use crate::scope::make::{sift_rs_scope_journal_drop_unused, sift_rs_scope_journals_validate};
-use crate::scope::stale::{sift_rs_scope_floor_stale, sift_rs_scope_stale_begin, sift_rs_scope_stale_end};
+use crate::scope::stale::{ScopeStaleState, sift_rs_scope_floor_stale, sift_rs_scope_stale_begin};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::handles::{SiftKeyMap, SiftScopeSpec, SiftScopeStale};
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_abi::handles::{SiftKeyMap, SiftScopeSpec};
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -174,22 +174,39 @@ pub unsafe extern "C" fn sift_scope_changed(
 pub unsafe extern "C" fn sift_scope_start(_heap: *mut HostRel, index: *mut HostRel, read_after: bool) {
     unsafe { pg_result(index, || sift_rs_scope_start(&*index, read_after)) };
 }
-pub unsafe fn sift_scope_stale_begin(index: &HostRel, mcxt: *mut HostMemCtx) -> *mut SiftScopeStale {
+use sift_pg_base::pg::{McxtRef, PgBox};
+pub unsafe fn sift_scope_stale_begin<'a>(
+    index: &'a HostRel,
+    mcxt: McxtRef<'a>,
+) -> Option<PgBox<'a, ScopeStaleState<'a>>> {
     unsafe {
-        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
-            sift_rs_scope_stale_begin(index, mcxt, core::ptr::from_mut(out).cast())
+        pg_result_out(index.as_ptr(), None, |out| {
+            *out = sift_rs_scope_stale_begin(index, mcxt)?;
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_scope_floor_stale(st: *mut SiftScopeStale) -> bool {
-    unsafe { pg_result_out(ptr::null_mut(), false, |out| sift_rs_scope_floor_stale(st.cast(), out)) }
+pub unsafe fn sift_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> bool {
+    unsafe {
+        pg_result_out(ptr::null_mut(), false, |out| {
+            *out = sift_rs_scope_floor_stale(st)?;
+            Ok(())
+        })
+    }
 }
-pub unsafe fn sift_scope_stale(st: *mut SiftScopeStale, seg: *const crate::host::types::SiftColSegmentC) -> bool {
-    let flags = unsafe { (*seg).entry.flags };
-    (flags & SIFT_SEG_SCOPE) != 0 && unsafe { sift_scope_floor_stale(st) }
+pub unsafe fn sift_scope_stale(
+    st: Option<&mut ScopeStaleState<'_>>,
+    seg: &crate::host::types::SiftColSegmentC,
+) -> bool {
+    (seg.entry.flags & SIFT_SEG_SCOPE) != 0 && st.is_some_and(|st| unsafe { sift_scope_floor_stale(st) })
 }
-pub unsafe fn sift_scope_stale_end(st: *mut SiftScopeStale) {
-    unsafe { pg_global::result(|| sift_rs_scope_stale_end(st.cast())) };
+pub unsafe fn sift_scope_stale_end(st: Option<PgBox<'_, ScopeStaleState<'_>>>) {
+    unsafe {
+        pg_global::result(|| {
+            drop(st);
+            Ok(())
+        })
+    };
 }
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_global::result(|| sift_rs_scope_journal_drop_unused()) };

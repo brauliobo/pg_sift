@@ -3,6 +3,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
+use sift_pg_col::scope::tramps as scope;
 
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftTomb};
@@ -61,10 +63,10 @@ pub(crate) mod raw_direct {
         pub(crate) tomb_sync_all(ptr: *mut HostRel, log: *mut HostF1Log) -> ((), ()) => crate::tomb::entry::sift_tomb_sync_all(&*ptr, &mut *log.cast());
         pub(crate) lock_relation_oid(value: u64, num: i64) -> ((), ()) => sift_pg_sys::pg::LockRelationOid(value as u32, num as c_int);
         pub(crate) scope_journals_validate() -> ((), ()) => sift_pg_col::scope::tramps::sift_scope_journals_validate();
-        pub(crate) scope_stale_begin(ptr: *mut HostRel, cx: *mut HostMemCtx) -> (*mut SiftScopeStale, ptr::null_mut()) => sift_pg_col::scope::tramps::sift_scope_stale_begin( &*ptr , cx);
-        pub(crate) scope_stale(ptr: *mut SiftScopeStale, seg: *mut SiftColSegment) -> (u64, 0) => u64::from(sift_pg_col::scope::tramps::sift_scope_stale(ptr, seg.cast()));
-        pub(crate) scope_floor_stale(st_p: *mut SiftScopeStale) -> (u64, 0) => u64::from(sift_pg_col::scope::tramps::sift_scope_floor_stale(st_p));
-        pub(crate) scope_stale_end(scope: *mut SiftScopeStale) -> ((), ()) => sift_pg_col::scope::tramps::sift_scope_stale_end(scope);
+        pub(crate) scope_stale_begin(ptr: *mut HostRel, cx: *mut HostMemCtx) -> (*mut SiftScopeStale, ptr::null_mut()) => scope::sift_scope_stale_begin(&*ptr, McxtRef::from_raw(cx)).map_or(ptr::null_mut(), |st| st.into_raw().cast::<SiftScopeStale>());
+        pub(crate) scope_stale(ptr: *mut SiftScopeStale, seg: *mut SiftColSegment) -> (u64, 0) => u64::from(scope::sift_scope_stale(ptr.cast::<sift_pg_col::scope::stale::ScopeStaleState<'_>>().as_mut(), &*seg.cast()));
+        pub(crate) scope_floor_stale(st_p: *mut SiftScopeStale) -> (u64, 0) => u64::from(scope::sift_scope_floor_stale(&mut *st_p.cast()));
+        pub(crate) scope_stale_end(scope: *mut SiftScopeStale) -> ((), ()) => scope::sift_scope_stale_end(PgBox::from_raw(scope.cast()));
         pub(crate) col_index_ref(ptr: *mut HostRel) -> (*mut c_char, ptr::null_mut()) => crate::build::pg::choices_par::sift_col_index_ref(ptr).cast_mut();
         pub(crate) col_final_name(ptr: *mut HostRel) -> (*mut c_char, ptr::null_mut()) => crate::build::pg::choices_par::sift_col_final_name(ptr).cast_mut();
         pub(crate) col_ric_origin(ptr: *mut HostRel) -> (u64, 0) => u64::from(sift_pg_col::track::swap::sift_col_ric_origin(ptr));

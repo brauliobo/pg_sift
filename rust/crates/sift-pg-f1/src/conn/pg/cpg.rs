@@ -446,7 +446,7 @@ pub(crate) fn conn_build_impl(heap: &HostRel, index: &HostRel) -> Result<(), Sif
             let mut tag_att = 0i16;
             for ch in children {
                 if tag_att == 0 {
-                    (sift_rs_scope_journal_tagatt(ch, heap, index, &mut tag_att))?;
+                    tag_att = sift_rs_scope_journal_tagatt(ch, heap, index)?;
                 }
             }
             let _ = journal_make(index, 0, tag_att)?;

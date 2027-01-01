@@ -22,7 +22,7 @@ use crate::scope::decl::sift_rs_scope_legs_find;
 use crate::scope::journal::{
     SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_take, sift_rs_scope_vouch,
 };
-use crate::scope::stale::{sift_rs_scope_refresh_balance, sift_rs_scope_stale_begin, sift_rs_scope_stale_end};
+use crate::scope::stale::{sift_rs_scope_refresh_balance, sift_rs_scope_stale_begin};
 use crate::test::scope;
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum};
 use core::ffi::{c_char, c_int, c_void};
@@ -285,22 +285,20 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
             }
             18 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
-                let mut st = ptr::null_mut();
                 let res = (|| -> Result<usize, SiftError> {
-                    let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_scope_stale_begin(&*idx.cast::<sift_abi::HostRel>(), mcxt, &mut st)?;
-                    if st.is_null() {
+                    use sift_pg_base::pg::{McxtOps, McxtRef};
+                    let mcxt = McxtRef::from_raw(sift_cpg_mcxt_current());
+                    let Some(st) = sift_rs_scope_stale_begin(&*idx.cast(), mcxt)? else {
                         host_result!(sift_cpg_ereport_msg(
                             PG_ERROR,
                             c"the index has no scope".as_ptr(),
                             ptr::null(),
                             ptr::null()
                         ))?;
-                    }
-                    let (mut paid, mut half) = (0u64, 0.0f64);
-                    let br = sift_rs_scope_refresh_balance(st.cast(), &mut paid, &mut half);
-                    let er = sift_rs_scope_stale_end(st.cast());
-                    br.and(er)?;
+                        return Err(SiftError::invariant("missing scope state"));
+                    };
+                    let (paid, half) = sift_rs_scope_refresh_balance(&st)?;
+                    drop(st);
                     let mut out = 0usize;
                     sift_rs_test_take_or_gen_tuple(fcinfo.as_ptr(), 1, paid as i64, 0, 0, half, false, 0, &mut out)?;
                     Ok(out)

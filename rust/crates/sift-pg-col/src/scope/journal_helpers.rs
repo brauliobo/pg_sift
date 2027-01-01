@@ -41,7 +41,7 @@ pub(super) unsafe fn jstmt_str(
         ))
     }
 }
-pub(super) unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
+pub unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
         if !crate::am::tramps::sift_col_track_ctid(index.as_ptr()) {
             return Ok(0);

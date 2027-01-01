@@ -1,188 +1,148 @@
+use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
 use crate::host::types::MAINT_HALF;
 use crate::{
-    scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK, scope::journal::SIFT_SCOPE_JOURNALS,
-    scope::journal::ScopeJournals, scope::journal::ScopeStamps, scope::journal::SiftConnKeysC,
-    scope::journal::journals_changed, scope::journal::journals_open, scope::journal::take_journals_loop,
+    scope::journal::SIFT_CONN_OK, scope::journal::SIFT_SCOPE_JOURNALS, scope::journal::ScopeJournals,
+    scope::journal::ScopeStamps, scope::journal::SiftConnKeysC, scope::journal::journals_changed,
+    scope::journal::journals_open, scope::journal::take_journals_loop,
 };
-use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use core::ptr::NonNull;
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
-/* ---- SiftScopeStale ---- */
-struct StaleScopeEntry {
-    j: ScopeJournals,
+use sift_pg_base::pg::{McxtOps, McxtRef, OpenRel, PgBox};
+struct StaleScopeEntry<'a> {
+    j: ScopeJournals<'a>,
     now: ScopeStamps,
     vouches: bool,
     members: f64,
 }
-#[allow(missing_debug_implementations)]
-pub struct ScopeStaleState {
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    snap: *mut HostSnap,
-    priced: i8,
-    floored: i8,
-    drop_slot: *mut sift_abi::handles::SiftRsOwned,
-    entries: Vec<StaleScopeEntry>,
-}
-pub unsafe fn sift_rs_scope_stale_begin(
-    index: &HostRel,
-    mcxt: *mut HostMemCtx,
-    out_st: *mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe { *out_st = ptr::null_mut() };
-    let (oc_count, oc_heap, oc_snapshot) = unsafe { super::host_b2::stale_open(index) }?;
-    let n = oc_count as usize;
-    if n == 0 {
-        return Ok(());
+struct ScopeSnapshot(NonNull<HostSnap>);
+impl ScopeSnapshot {
+    fn register() -> Result<Self, SiftError> {
+        let snap =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe { super::ffi::sift_sc_snapshot(o, eb) })?;
+        NonNull::new(snap).map(Self).ok_or_else(|| SiftError::invariant("missing scope snapshot"))
     }
-    let heap = oc_heap;
-    let snap = oc_snapshot;
-    let mut entries = Vec::with_capacity(n);
+    fn get(&self) -> &HostSnap {
+        // SAFETY: the registration lasts through this borrow.
+        unsafe { self.0.as_ref() }
+    }
+}
+impl Drop for ScopeSnapshot {
+    fn drop(&mut self) {
+        unsafe { super::ffi::sift_sc_release_snapshot(self.0.as_ptr()) };
+    }
+}
+// Field order closes the heap before releasing the snapshot and then the journals.
+// On abort the context frees only storage and the resource owner releases the opens.
+#[allow(missing_debug_implementations)]
+pub struct ScopeStaleState<'a> {
+    index: &'a HostRel,
+    _heap: OpenRel,
+    snap: ScopeSnapshot,
+    entries: [Option<StaleScopeEntry<'a>>; SIFT_SCOPE_MAX],
+    floored: Option<bool>,
+}
+pub unsafe fn sift_rs_scope_stale_begin<'a>(
+    index: &'a HostRel,
+    mcxt: McxtRef<'a>,
+) -> Result<Option<PgBox<'a, ScopeStaleState<'a>>>, SiftError> {
+    let Some((n, oid)) = (unsafe { super::host_b2::stale_scopes(index) })? else { return Ok(None) };
+    if n > SIFT_SCOPE_MAX {
+        return Err(SiftError::invariant("invalid scope count"));
+    }
+    let mut st = mcxt.boxed(ScopeStaleState {
+        index,
+        _heap: super::decl::open_scope_table(oid)?,
+        snap: ScopeSnapshot::register()?,
+        entries: [const { None }; SIFT_SCOPE_MAX],
+        floored: None,
+    })?;
     for i in 0..n {
-        let mut j = ScopeJournals::empty(index.as_ptr(), i as i32);
+        let mut j = ScopeJournals::empty(index, i as i32);
         let mut now = ScopeStamps::default();
         let mut vouches = false;
         let mut members = 1.0f64;
-        if journals_open(index, i as i32, ACCESS_SHARE_LOCK as i64, &mut j)? {
-            let why = take_journals_loop(&j, unsafe { &*snap }, &mut now)?;
+        if journals_open(&mut j)? {
+            let why = take_journals_loop(&j, st.snap.get(), &mut now)?;
             vouches = why == SIFT_CONN_OK;
             let rc0_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::ffi::sift_sc_rows(j.rel[0].cast(), output, eb)
+                super::ffi::sift_sc_rows(j.table(0).as_ptr(), output, eb)
             })?;
             let mut rsum = rc0_rows;
             if j.n > 1 {
                 let rc2_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::ffi::sift_sc_rows(j.rel[2].cast(), output, eb)
+                    super::ffi::sift_sc_rows(j.table(2).as_ptr(), output, eb)
                 })?;
                 rsum += rc2_rows;
             }
             members = rsum.max(1.0);
         }
-        entries.push(StaleScopeEntry { j, now, vouches, members });
+        st.entries[i] = Some(StaleScopeEntry { j, now, vouches, members });
     }
-    let (raw, slot) = unsafe {
-        sift_pg_base::pg::mcxt::pg_own_box(
-            mcxt,
-            ScopeStaleState {
-                index: index.as_ptr(),
-                heap: heap.cast(),
-                snap,
-                priced: 0,
-                floored: 0,
-                drop_slot: ptr::null_mut(),
-                entries,
-            },
-        )?
-    };
-    unsafe {
-        (*raw).drop_slot = slot;
-        *out_st = raw.cast();
-    }
-    Ok(())
+    Ok(Some(st))
 }
-fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError> {
+pub fn sift_rs_scope_refresh_balance(st: &ScopeStaleState<'_>) -> Result<(u64, f64), SiftError> {
     let mut vouch_mask = 0u64;
-    for (i, e) in st.entries.iter().enumerate() {
+    for (i, e) in st.entries.iter().flatten().enumerate() {
         if e.vouches {
             vouch_mask |= 1u64 << i;
         }
     }
-    let dc = unsafe { super::host_b2::dir_summary(&*st.index, st.entries.len() as i64, vouch_mask) }?;
-    let paid = dc.paid;
-    let rows = dc.rows;
-    let entries = dc.entries;
-    let entry_columns = dc.columns;
-    let mut pc_price: f64 = Default::default();
-    super::host_b2::refresh_price(rows, entries, entry_columns, &mut pc_price);
-    Ok((paid, MAINT_HALF * pc_price))
+    let dc = unsafe { super::host_b2::dir_summary(st.index, st.entries.iter().flatten().count() as i64, vouch_mask) }?;
+    Ok((dc.paid, MAINT_HALF * super::host_b2::refresh_price(dc.rows, dc.entries, dc.columns)))
 }
-pub unsafe fn sift_rs_scope_refresh_balance(
-    st_p: *mut ScopeStaleState,
-    paid_out: &mut u64,
-    half_out: &mut f64,
-) -> Result<(), SiftError> {
-    let st = unsafe { &*st_p.cast::<ScopeStaleState>() };
-    let (paid, half) = compute_refresh_balance(st)?;
-    *paid_out = paid;
-    *half_out = half;
-    Ok(())
-}
-pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bool) -> Result<(), SiftError> {
+pub(super) fn sift_rs_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> Result<bool, SiftError> {
+    if let Some(stale) = st.floored {
+        return Ok(stale);
+    }
     unsafe {
-        let st = &mut *st_p.cast::<ScopeStaleState>();
-        if st.floored == 0 {
-            let dc = super::host_b2::dir_summary(&*st.index, st.entries.len() as i64, 0)?;
-            let stored = dc.stored;
-            let mut pct_c_percent: i64 = Default::default();
-            super::host_b2::scope_refresh_pct(&mut pct_c_percent);
-            let pct = pct_c_percent as f64;
-            let mut stale = false;
-            if stored {
-                for (i, e) in st.entries.iter().enumerate() {
-                    if !e.vouches {
-                        continue;
-                    }
-                    let stamp = super::host_b2::scope_floor_get(&*st.index, i as i32)?;
-                    let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
-                    let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
-                    for k in 0..SIFT_SCOPE_JOURNALS {
-                        stored_lin[k] = stamp[k].lineage;
-                        live_lin[k] = if k < e.j.n { e.now[k].lineage } else { 0 };
-                    }
-                    if sift_rs_f2b_journal_floor_changed(
-                        stored_lin.as_ptr(),
-                        SIFT_SCOPE_JOURNALS as u32,
-                        live_lin.as_ptr(),
-                        e.j.n as u32,
-                    ) {
-                        stale = true;
-                        break;
-                    }
-                    let limit = e.members * pct / 100.0;
-                    let mut keys = SiftConnKeysC::default();
-                    let why =
-                        journals_changed(&e.j, &stamp, &*st.snap, (limit.max(1.0)) as u32, None, None, &mut keys)?;
-                    if why != SIFT_CONN_OK {
-                        stale = true;
-                        break;
-                    }
-                    let many = f64::from(keys.n) >= limit;
-                    super::host_b2::conn_keys_free((&raw mut keys).cast());
-                    if many {
-                        stale = true;
-                        break;
-                    }
+        let stored = super::host_b2::dir_summary(st.index, st.entries.iter().flatten().count() as i64, 0)?.stored;
+        let pct = super::host_b2::scope_refresh_pct();
+        let mut stale = false;
+        if stored {
+            for (i, e) in st.entries.iter().flatten().enumerate() {
+                if !e.vouches {
+                    continue;
                 }
-                if !stale {
-                    if st.priced == 0 {
-                        let (paid, half) = compute_refresh_balance(st)?;
-                        st.priced = if (paid as f64) >= half { 1 } else { -1 };
-                    }
-                    stale = st.priced > 0;
+                let stamp = super::host_b2::scope_floor_get(st.index, i as i32)?;
+                let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
+                let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
+                for k in 0..SIFT_SCOPE_JOURNALS {
+                    stored_lin[k] = stamp[k].lineage;
+                    live_lin[k] = if k < e.j.n { e.now[k].lineage } else { 0 };
+                }
+                if sift_rs_f2b_journal_floor_changed(
+                    stored_lin.as_ptr(),
+                    SIFT_SCOPE_JOURNALS as u32,
+                    live_lin.as_ptr(),
+                    e.j.n as u32,
+                ) {
+                    stale = true;
+                    break;
+                }
+                let limit = e.members * pct / 100.0;
+                let mut keys = SiftConnKeysC::default();
+                let why =
+                    journals_changed(&e.j, &stamp, st.snap.get(), (limit.max(1.0)) as u32, None, None, &mut keys)?;
+                if why != SIFT_CONN_OK {
+                    stale = true;
+                    break;
+                }
+                let many = f64::from(keys.n) >= limit;
+                crate::host::f1::sift_conn_keys_free(&mut keys);
+                if many {
+                    stale = true;
+                    break;
                 }
             }
-            st.floored = if stale { 1 } else { -1 };
+            if !stale {
+                let (paid, half) = sift_rs_scope_refresh_balance(st)?;
+                stale = paid as f64 >= half;
+            }
         }
-        *out = st.floored > 0;
-        Ok(())
+        st.floored = Some(stale);
+        Ok(stale)
     }
-}
-pub unsafe fn sift_rs_scope_stale_end(st_p: *mut ScopeStaleState) -> Result<(), SiftError> {
-    if st_p.is_null() {
-        return Ok(());
-    }
-    let (heap, snap, drop_slot, mut entries) = unsafe {
-        let st = &mut *st_p;
-        (st.heap, st.snap, st.drop_slot, core::mem::take(&mut st.entries))
-    };
-    unsafe {
-        sift_pg_base::pg::externs::sift_rs_owned_drop(drop_slot);
-        super::host_b2::stale_close(&*heap, &*snap);
-    }
-    for e in &mut entries {
-        e.j.close()?;
-    }
-    Ok(())
 }
