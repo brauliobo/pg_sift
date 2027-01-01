@@ -163,6 +163,7 @@
 11	fn	is_int_dist_mode
 4	fn	lead_bloom_bits
 6	fn	neumaier_accum
+4	fn	pm_nan_avg
 5	fn	read_at
 7	fn	read_at
 9	fn	read_mixed_eq_mask_into

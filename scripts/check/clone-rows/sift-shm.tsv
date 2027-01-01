@@ -8,5 +8,6 @@
 5	fn	atomic_raise_u64
 5	fn	drain_lane_atomic
 14	fn	push_head
+3	fn	retired_hash64
 6	struct	Morsel
 5	struct	RelFileLocator

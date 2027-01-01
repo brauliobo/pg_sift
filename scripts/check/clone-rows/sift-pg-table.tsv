@@ -87,6 +87,7 @@
 14	fn	from
 14	fn	from
 20	fn	gbuf_load_or_open_sliced
+3	fn	gc_b_key
 3	fn	global_vis_test_for
 3	fn	grp_sbits
 5	fn	hold_resource
@@ -122,7 +123,6 @@
 4	fn	sift_cset_pres_leaf_ok
 3	fn	sift_esc_drop_db
 6	fn	sift_esc_note_tier1_release
-12	fn	sift_f2_gcache_get
 10	fn	sift_row_version_at
 1	fn	sift_rs_cc_oldest
 14	fn	sift_rs_cgord_build
@@ -138,7 +138,6 @@
 7	fn	sift_rs_foreign_oldest
 3	fn	sift_rs_gc_b_oldest
 15	fn	sift_rs_jrnl_vouches
-8	fn	sift_rs_tbl_f2_check_ncols
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
@@ -166,6 +165,7 @@
 6	fn	to_raw_head
 3	fn	to_shm_loc
 4	fn	unpack
+9	fn	validate_paths_spec
 6	fn	view
 7	fn	vm_orphan_shm_init
 6	fn	vmc_lock_stripe_try
@@ -270,6 +270,7 @@
 1	text	invalid list of column names:
 1	text	invalid list of column names: \"%\" follows a quoted name
 1	text	invalid list of column names: the quote that opens at \"%\"
+1	text	invalid path definition
 1	text	invalid value for key_order: \"%\
 1	text	missing locked row store
 1	text	not an integer, date or timestamp column

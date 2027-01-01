@@ -56,6 +56,7 @@
 3	fn	named_in_errors
 2	fn	note_no_room
 9	fn	par_cv_prep
+2	fn	part_shard_hash
 3	fn	prog_xact_cb
 4	fn	put
 15	fn	qual_saop_inspect

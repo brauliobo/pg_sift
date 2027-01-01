@@ -190,20 +190,18 @@ pub(crate) unsafe fn smp_sparse_part_try(
         col.push(flo, fhi);
         return Ok(());
     }
-    let (gdir, tidx) = unsafe {
+    let gdir = unsafe {
         let ng = (*(*held.as_ptr()).part).hdr().ngranules as usize;
-        (
-            sift_pg_base::guard::opt_slice((*held.as_ptr()).gdir, ng),
-            sift_pg_base::guard::opt_slice(tidx_raw.cast::<CSiftTidIndexEntry>(), ng),
-        )
+        sift_pg_base::guard::opt_slice((*held.as_ptr()).gdir, ng)
     };
     let mut tids = Vec::new();
-    'granules: for (g, (gd, ti)) in gdir.iter().zip(tidx).enumerate() {
+    'granules: for (g, gd) in gdir.iter().enumerate() {
         crate::leaf::check_interrupts()?;
         let nr = u32::from(gd.nrows);
         if nr == 0 {
             continue;
         }
+        let ti = unsafe { tidx_raw.cast::<CSiftTidIndexEntry>().add(g).read_unaligned() };
         let glo = ti.tid_min >> 16;
         let ghi = (ti.tid_max >> 16).min(u64::from(INVALID_BLOCK_NUMBER - 2));
         if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {

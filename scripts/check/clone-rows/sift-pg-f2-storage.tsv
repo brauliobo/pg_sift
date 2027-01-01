@@ -312,7 +312,6 @@
 8	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
-1	fn	new
 7	fn	new
 11	fn	next_run
 7	fn	note_min

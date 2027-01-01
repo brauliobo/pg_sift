@@ -101,7 +101,7 @@
 2	fn	set_row_at
 2	fn	spec_aborted
 8	fn	view
-4	fn	vm_recycle_hash64
+3	fn	vm_recycle_hash64
 11	struct	CCompactCut
 5	struct	CPendDelRec
 6	struct	CSiftCdCovHdr
