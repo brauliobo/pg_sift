@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_test_scope_fold(
         }
         let naggs = (&(*spec).calls).len();
         let plain = (*(*g).set_ptr(0)).plain;
-        opt_slice_mut(out, naggs).copy_from_slice(opt_slice(plain.cast::<Acc>(), naggs));
+        opt_slice_mut(out, naggs).copy_from_slice(opt_slice(plain, naggs));
         crate::plan::group::driver::lifecycle::group_free_run(g).is_ok() && cleared
     }
 }
