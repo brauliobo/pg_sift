@@ -1,8 +1,9 @@
 use super::row_changes::{
-    DvCutInitC, TrackDirSnap, dv_addr_idx_make, dv_append_many, dv_dir_read, dv_encode_into, dv_init, dv_lock_tomb,
-    dv_mem_begin, dv_mem_check, dv_slot_cut_val, dv_stamp_format, dv_test_phase_wait,
+    DvCutInitC, TrackDirSnap, dv_addr_idx_make, dv_append_many, dv_dir_read, dv_init, dv_lock_tomb, dv_mem_begin,
+    dv_mem_check, dv_slot_cut_val, dv_stamp_format, dv_test_phase_wait,
 };
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE};
+use crate::dml::tomb_dv::DeletionSlots;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint_exports::find_live;
@@ -69,7 +70,8 @@ fn record_found_unit(f: &mut FoundState<'_>, u: u32, rows: &[u32], at: &[u64]) -
     }
     // SAFETY: `f.mcxt` is live and `rows` has `nrows` elements.
     unsafe {
-        dv_encode_into(&mut f.slots, &mut f.nslots, &mut f.capslots, f.mcxt, f.seg_gen, u, f.xid, f.cid, rows)?;
+        DeletionSlots::borrow(&mut *ptr::from_mut(&mut f.slots).cast(), &mut f.nslots, &mut f.capslots, Some(f.mcxt))
+            .encode(f.seg_gen, u, f.xid, f.cid, rows)?;
     }
     let mut k = 0usize;
     for &key in at {

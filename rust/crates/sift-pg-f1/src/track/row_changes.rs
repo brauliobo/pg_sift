@@ -10,7 +10,6 @@ use crate::col::track::hear::{
 };
 use crate::col::track::swap::{sift_rs_col_hear_apply, sift_rs_col_hear_remove, sift_rs_col_track_trigger_index};
 use crate::common::host_out;
-use crate::dml::tomb_dv::DeletionSlots;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
 use crate::store::ops::CSiftDirSnapshot;
@@ -344,25 +343,6 @@ pub(super) fn dv_stamp_format(index: &HostRel, log: &HostF1Log, fmt: u8) -> Resu
             pg::run(|eb| pg::raw::tomb_set_format(index.as_ptr().cast(), u64::from(fmt), eb))?;
         }
         Ok(())
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn dv_encode_into(
-    slots_ptr: &mut *mut SiftTombC,
-    nslots: &mut u32,
-    capslots: &mut u32,
-    mcxt: McxtRef<'_>,
-    seg_gen: u64,
-    unit: u32,
-    xid: u32,
-    cid: u32,
-    rows: &[u32],
-) -> Result<(), SiftError> {
-    unsafe {
-        DeletionSlots::borrow(&mut *ptr::from_mut(slots_ptr).cast(), nslots, capslots, Some(mcxt))
-            .encode(seg_gen, unit, xid, cid, rows)
-            .map(|_| ())
     }
 }
 
