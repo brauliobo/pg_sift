@@ -1,6 +1,6 @@
 pub(crate) use super::member_map::{fill_member_impl, member_raise_expr_impl, member_raise_impl};
 use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
-use crate::common::call_eb;
+use crate::common::{call_eb, result_to_status};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{
@@ -12,7 +12,7 @@ use crate::source::pred::CColView;
 use crate::views::ColumnViews;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SAGG_C_F64, SIFT_CELL_F8, SIFT_CELL_STR};
 use sift_abi::col::{
@@ -142,57 +142,59 @@ pub(crate) unsafe fn member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftErr
         Ok(())
     }
 }
-impl super::DocCache {
-    unsafe fn get(
-        &mut self,
-        vet: *mut SiftAggVet,
-        stats: Option<NonNull<CSiftAggScanStats>>,
-        batch_cx: &HostMemCtx,
-        att: i16,
-        tid: u64,
-    ) -> Result<*mut sift_pg_sys::pg::Jsonb, SiftError> {
-        unsafe {
-            if let Some(entries) = self.entries {
-                for i in 0..self.len as usize {
-                    let ent = &*entries.as_ptr().add(i);
-                    if ent.tid == tid && ent.att == att {
-                        sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREAD_CACHE_HITS, 1, 0);
-                        return Ok(if ent.isnull { ptr::null_mut() } else { ent.jb });
-                    }
+pub(crate) unsafe fn doc_cache_get_impl(
+    vet: *mut c_void,
+    stats: *mut CSiftAggScanStats,
+    batch_cx: &HostMemCtx,
+    cache: *mut *mut CAggDocCacheEntry,
+    cache_n: *mut c_int,
+    cache_cap: *mut c_int,
+    has_tid: *mut bool,
+    last_tid: *mut u64,
+    att: i16,
+    tid: u64,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        let n = (*cache_n).max(0) as usize;
+        if !(*cache).is_null() {
+            for i in 0..n {
+                let ent = &*(*cache).add(i);
+                if ent.tid == tid && ent.att == att {
+                    sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREAD_CACHE_HITS, 1, 0);
+                    return Ok(if ent.isnull { ptr::null_mut() } else { ent.jb.cast() });
                 }
             }
-            let need_fetch = self.last_tid != Some(tid);
-            let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet.cast(), batch_cx.as_ptr(), att, tid, need_fetch)?;
-            if need_fetch {
-                self.last_tid = Some(tid);
-                if let Some(mut stats) = stats {
-                    stats.as_mut().heap_reread_rows += 1;
-                }
-            }
-            sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREADS, 1, 0);
-            if !isnull {
-                sift_pg_sf_stat_op(0, SIFT_EL_PARENT_DETOASTS, 1, 0);
-            }
-            if self.len == self.capacity {
-                let capacity = self
-                    .capacity
-                    .checked_mul(2)
-                    .ok_or_else(|| SiftError::invariant("aggregate document cache overflow"))?
-                    .max(16);
-                let bytes = capacity as usize * size_of::<CAggDocCacheEntry>();
-                let entries = match self.entries {
-                    None => palloc_aligned_in_checked(batch_cx.as_ptr(), bytes, 8, false)?,
-                    Some(old) => repalloc_checked(old.as_ptr().cast(), bytes)?,
-                };
-                self.entries = NonNull::new(entries.cast());
-                self.capacity = capacity;
-            }
-            let entries = self.entries.ok_or_else(|| SiftError::invariant("missing aggregate document cache"))?;
-            let jb = if isnull { ptr::null_mut() } else { jb.cast() };
-            entries.as_ptr().add(self.len as usize).write(CAggDocCacheEntry { tid, att, isnull, jb });
-            self.len += 1;
-            Ok(jb)
         }
+        let need_fetch = !*has_tid || *last_tid != tid;
+        let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet, batch_cx.as_ptr(), att, tid, need_fetch)?;
+        if need_fetch {
+            *last_tid = tid;
+            *has_tid = true;
+            if !stats.is_null() {
+                (*stats).heap_reread_rows += 1;
+            }
+        }
+        sift_pg_sf_stat_op(0, SIFT_EL_DOC_REREADS, 1, 0);
+        if !isnull {
+            sift_pg_sf_stat_op(0, SIFT_EL_PARENT_DETOASTS, 1, 0);
+        }
+        if *cache_n == *cache_cap {
+            let ncap = if *cache_cap == 0 { 16 } else { *cache_cap * 2 };
+            let bytes = (ncap as usize) * size_of::<CAggDocCacheEntry>();
+            let new_ptr = if (*cache).is_null() {
+                palloc_aligned_in_checked(batch_cx.as_ptr(), bytes, 8, false)?
+            } else {
+                repalloc_checked((*cache).cast(), bytes)?
+            }
+            .cast::<CAggDocCacheEntry>();
+
+            *cache = new_ptr;
+            *cache_cap = ncap;
+        }
+        let idx = *cache_n as usize;
+        *cache_n += 1;
+        *(*cache).add(idx) = CAggDocCacheEntry { tid, att, isnull, jb: jb.cast() };
+        Ok(jb)
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
@@ -207,25 +209,17 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     att: i16,
     tid: u64,
 ) -> *mut sift_pg_sys::pg::Jsonb {
+    let mut out = ptr::null_mut();
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let mut docs = super::DocCache {
-                entries: NonNull::new(*cache),
-                len: *cache_n,
-                capacity: *cache_cap,
-                last_tid: (*has_tid).then(|| *last_tid),
-            };
-            *out = docs.get(vet, NonNull::new(stats), McxtRef::from_raw(batch_cx), att, tid)?;
-            *cache = docs.entries.map_or(ptr::null_mut(), NonNull::as_ptr);
-            *cache_n = docs.len;
-            *cache_cap = docs.capacity;
-            if let Some(last) = docs.last_tid {
-                *last_tid = last;
-                *has_tid = true;
-            }
-            Ok(())
-        })
+        pg_global::call(|eb| {
+            let batch_cx = McxtRef::from_raw(batch_cx);
+            let res =
+                doc_cache_get_impl(vet.cast(), stats, batch_cx, cache, cache_n, cache_cap, has_tid, last_tid, att, tid)
+                    .map(|p| out = p);
+            result_to_status(eb, res)
+        });
     }
+    out.cast()
 }
 pub unsafe fn sift_f2_agg_dict_resolve_cached(
     cache_dict: *mut *const CSiftGranuleDict,
@@ -257,13 +251,23 @@ unsafe fn row_doc(s: &mut CAggScan<'_>, doc_att: i16, tid: u64) -> Result<*mut c
                     (&raw mut s.reread).cast(),
                     opt_ptr(s.rows_rel).cast(),
                     opt_ptr(s.rows_snap).cast(),
-                    s.stats_ptr().cast(),
+                    s.stats.cast(),
                     eb,
                 );
             })?;
         }
-        let cx = McxtRef::from_raw(s.batch_cx_ptr());
-        s.doc_cache.get((&raw mut s.reread).cast(), s.stats, cx, doc_att, tid).map(|doc| doc.cast())
+        doc_cache_get_impl(
+            (&raw mut s.reread).cast(),
+            s.stats,
+            McxtRef::from_raw(s.batch_cx_ptr()),
+            &raw mut s.doc_cache,
+            &raw mut s.doc_cache_n,
+            &raw mut s.doc_cache_cap,
+            &raw mut s.doc_cache_has_tid,
+            &raw mut s.doc_cache_last_tid,
+            doc_att,
+            tid,
+        )
     }
 }
 unsafe fn jsonb_cell(

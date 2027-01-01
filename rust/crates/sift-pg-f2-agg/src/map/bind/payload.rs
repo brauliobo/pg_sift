@@ -37,17 +37,19 @@ use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 unsafe fn bind_cubes_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
-    part: Option<&CPreaggPart>,
+    cubes: *const CPreaggPart,
     derived: *mut SiftDerivedListPart,
     stored: *mut CSiftPreaggStored,
     dict: &GranuleOffer<'_>,
     n_nf_preds: c_int,
     bind_cx: Option<&HostMemCtx>,
 ) -> Result<bool, sift_host::SiftError> {
-    let Some(cr) = part else { return Ok(false) };
+    if cubes.is_null() {
+        return Ok(false);
+    }
     unsafe {
         let u = mr.run;
-        let cubes = ptr::from_ref(cr);
+        let cr = &*cubes;
         let mr_spec = mr.run.spec();
         let spec = if let Some(st) = stored.as_ref() { stored_residual_inner(st, mr_spec)? } else { mr_spec };
         let rdim = if mr.range_dim >= 0 { ptr::from_ref(u.dim(mr.range_dim).as_raw()).cast() } else { ptr::null() };
@@ -220,10 +222,10 @@ pub(crate) unsafe fn map_key_eq_dict_bound_for_dim(
         map_key_eq_dict_bound(kd, dim_kind, loaded, offs, bytes, needle)
     }
 }
-unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), sift_host::SiftError> {
+unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: *const CPreaggPart) -> Result<(), sift_host::SiftError> {
     mr.pb.key_eq_exact = false;
     mr.pb.key_eq_code = -1;
-    if mr.eev.is_null() {
+    if !mr.pb.usable || pp.is_null() || mr.eev.is_null() {
         return Ok(());
     }
     let kd = mr.pb.key_dim;
@@ -231,7 +233,7 @@ unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result
         return Ok(());
     }
     unsafe {
-        let cd = &pp.cube[mr.pb.cube as usize];
+        let cd = &(*pp).cube[mr.pb.cube as usize];
         if cd.dim_kind[kd as usize] != SIFT_PDIM_DICT32 {
             return Ok(());
         }
@@ -256,10 +258,11 @@ pub(crate) unsafe fn map_bind_payload_rs(
     or: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,
     stored_idx: c_int,
-    rec_in: Option<&SiftDerivedRecord>,
+    record_in: *const SiftDerivedRecord,
     schema_incompat: *mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let rec_in = record_in.as_ref();
         let dgen = rec_in.map_or(0, |r| r.link.derived_gen);
         let dict_gen = rec_in.map_or(0, |r| if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 { dgen } else { 0 });
         let want_tag = sift_preagg_record_section(stored.as_ref(), rec_in, or);
@@ -295,11 +298,12 @@ pub(crate) unsafe fn map_bind_payload_rs(
             return Ok(mr.pb.usable);
         }
         mr.cur_cache = ce;
-        let record = rec_in.map(|r| {
+        let record: *const SiftDerivedRecord = if let Some(r) = rec_in {
             mr.bound_record = *r;
-            &mr.bound_record
-        });
-        let record_ptr = record.map_or(ptr::null(), ptr::from_ref);
+            ptr::addr_of!(mr.bound_record)
+        } else {
+            ptr::null()
+        };
         let _mcxt;
         let part;
         if let Some(cer) = ce.as_ref()
@@ -325,31 +329,31 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 cer.pb.pp = ptr::null();
             }
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
-            part = if let Some(rec) = record {
+            part = if let Some(rec) = record.as_ref() {
                 sift_pg_map_part_open_desc(rel, ptr::addr_of!(rec.part).cast())?
             } else {
                 or.part().cast()
             };
         }
         let mut derived: *mut SiftDerivedListPart = ptr::null_mut();
-        let mut pp: Option<&CPreaggPart> = if !mr.list_ext.is_null() {
+        let mut pp: *const CPreaggPart = ptr::null();
+        if !mr.list_ext.is_null() {
             derived = sift_pg_map_derived_list_bind_part(
                 ptr::addr_of_mut!(mr.list_bind).cast(),
                 or,
                 rel,
                 part.cast(),
                 stored,
-                record_ptr,
+                record,
             )?;
-            derived.as_ref().and_then(|dr| dr.preagg.cast::<CPreaggPart>().as_ref())
-        } else if record.is_none() || sift_pg_map_record_covers_offer(stored, record_ptr, or) {
-            sift_pg_map_record_open::<CPreaggPart>(stored, rel, part.cast(), record_ptr, or)?.as_ref()
-        } else {
-            None
-        };
-        let dict_part = record.filter(|_| dict_gen != 0).map(|r| r.part);
-        if let Some(desc) = dict_part.as_ref() {
-            dict = dict.with_source(rel, part.cast(), desc);
+            if let Some(dr) = derived.as_ref() {
+                pp = dr.preagg.cast();
+            }
+        } else if record.is_null() || sift_pg_map_record_covers_offer(stored, record, or) {
+            pp = sift_pg_map_record_open(stored, rel, part.cast(), record, or)?;
+        }
+        if dict_gen != 0 {
+            dict = dict.with_source(rel, part.cast(), &(*record).part);
         }
         drop(_mcxt);
         let need_rebind = !ce.is_null()
@@ -358,7 +362,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             || mr.dict_gen != dict_gen
             || mr.layout_mapped != !derived.is_null()
             || derived.as_ref().is_some_and(|dr| mr.layout_outputs != dr.hdr.out_attnum)
-            || !map_bind_same_layout(&mr.layout, pp);
+            || !map_bind_same_layout(&mr.layout, pp.as_ref());
         if need_rebind {
             if ce.is_null() {
                 sift_pg_map_mcxt_reset(mr.bcx.cast(), false);
@@ -395,14 +399,12 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 n_nf_preds,
                 bind_cx.cast::<sift_abi::HostMemCtx>().as_ref(),
             )?;
-            if mr.pb.usable
-                && let (Some(pp), Some(stored)) = (pp, stored.as_ref())
-            {
-                let cd = &pp.cube[mr.pb.cube as usize];
-                (mr.pb.cd_att_bloom, mr.pb.cd_inputs) = map_cd_filter_rs(mr, or, stored, Some((cd, &mr.pb)))?;
+            if mr.pb.usable && !stored.is_null() {
+                let cd = &(*pp).cube[mr.pb.cube as usize];
+                (mr.pb.cd_att_bloom, mr.pb.cd_inputs) = map_cd_filter_rs(mr, or, &*stored, Some((cd, &mr.pb)))?;
             }
             if !schema_incompat.is_null()
-                && pp.is_some_and(|p| p.hdr.ncubes > 0)
+                && pp.as_ref().is_some_and(|p| p.hdr.ncubes > 0)
                 && !mr.pb.usable
                 && !schema_ok
                 && or.gd().is_some()
@@ -431,7 +433,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             }
             if ce.is_null() {
                 if mr.pb.usable || (!schema_incompat.is_null() && *schema_incompat) {
-                    map_bind_save_layout(&mut mr.layout, pp);
+                    map_bind_save_layout(&mut mr.layout, pp.as_ref());
                 } else {
                     mr.layout.ncubes = 0;
                 }
@@ -442,26 +444,25 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 }
             }
             drop(_bind_old_mcxt.take());
+        } else if !derived.is_null() && mr.pb.usable {
+            sift_agg_preagg_rebind_list_dicts(&(*pp).cube[mr.pb.cube as usize], &mut mr.pb.dict, derived.cast());
         }
-        if let Some(pp) = pp.filter(|_| mr.pb.usable) {
-            if !need_rebind && !derived.is_null() {
-                sift_agg_preagg_rebind_list_dicts(&pp.cube[mr.pb.cube as usize], &mut mr.pb.dict, derived.cast());
-            }
+        if mr.pb.usable && !pp.is_null() {
             resolve_key_eq_rs(mr, pp)?;
         }
         if !mr.pb.usable && !derived.is_null() {
             let mut dptr = derived.cast();
             sift_pg_map_derived_list_release(&mut dptr);
             derived = dptr.cast();
-            pp = None;
+            pp = ptr::null();
         }
-        mr.pb.pp = pp.map_or(ptr::null(), ptr::from_ref);
+        mr.pb.pp = pp;
         mr.pb.derived = derived;
-        mr.pb.record = record_ptr;
+        mr.pb.record = record;
         mr.bound = true;
         if let Some(cer) = ce.as_mut() {
             cer.derived_gen = dgen;
-            cer.rec = mr.bound_record;
+            cer.rec = *record;
             cer.pb = mr.pb;
             cer.usable = mr.pb.usable;
             cer.derived = derived;

@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         a.inner_spec,
                         a.inner_group,
                         &*heap,
-                        index.as_ref(),
+                        &*index,
                         keys.cast(),
                         nkeys,
                         snap.as_ref(),
@@ -429,12 +429,6 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     }
                     n_init = i + 1;
                 }
-                let run_at = |idx: i32| {
-                    opt_slice_mut(runs, n)
-                        .get_mut(idx as usize)
-                        .map(core::ptr::from_mut)
-                        .ok_or_else(|| SiftError::invariant("invalid shared aggregate lead"))
-                };
                 let mut any_viable = false;
                 let mut needs_hybrid = false;
                 for (a, ci) in opt_slice_mut(arms, n).iter_mut().zip(opt_slice_mut(ctxs, n)) {
@@ -486,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     }
                 }
                 if any_bail && sh.lead_idx >= 0 {
-                    let lead0 = &*run_at(0)?;
+                    let lead0 = &*opt_slice(ctxs, n).first().map_or(ptr::null_mut(), |c| c.u);
                     let (vet_heap, host) = (lead0.vet_heap, lead0.host);
                     crate::proj::ctx::probe_first_granule(&*vet_heap.cast(), &*host.cast(), snap.as_ref(), |o| {
                         probe_arms(&mut sh, opt_slice_mut(arms, n), o)
@@ -495,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 if sh.lead_idx < 0 {
                     return Ok(false);
                 }
-                let lead = run_at(sh.lead_idx)?;
+                let mut lead = opt_slice(ctxs, n).get(sh.lead_idx as usize).map_or(ptr::null_mut(), |c| c.u);
                 let smap = call_eb(|eb| {
                     sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n * size_of::<CTwoSlabArmMap>(), 0, true, Some(eb))
                 })?
@@ -543,7 +537,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     return Ok(false);
                 }
                 let pull_idx = sh.lead_idx;
-                let lead = run_at(pull_idx)?;
+                lead = opt_slice(ctxs, n).get(pull_idx as usize).map_or(ptr::null_mut(), |c| c.u);
                 let mut lead_ps = {
                     let lm = &mut *lead;
                     lm.ps.gran_sink = Some(sift_f2pg_two_shared_try_gran_cb);

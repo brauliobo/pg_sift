@@ -309,13 +309,13 @@ pub unsafe fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const CF2Batch
     }
 }
 pub unsafe extern "C" fn sift_f2_call_part_sink(
-    s: &sift_abi::HostF2Scan,
+    s: *mut sift_abi::HostF2Scan,
     d: *const CSiftPartDesc,
     clean: bool,
     tids_unneeded: *mut bool,
 ) -> bool {
     unsafe {
-        let state = ScanState::of(s.as_ptr());
+        let state = ScanState::of(s);
         let mut r = expr::F2AsSink {
             last: clean,
             callback: crate::common::host_arg(state.part_sink.get()),
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn sift_f2_call_part_sink(
             result: tids_unneeded.cast(),
             ..Default::default()
         };
-        call_sink(s, || pg_global::call(|eb| sift_f2as_sink(&mut r, eb)));
+        call_sink(&*s, || pg_global::call(|eb| sift_f2as_sink(&mut r, eb)));
         r.accepted
     }
 }

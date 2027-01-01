@@ -235,11 +235,10 @@ unsafe fn fold_leaf(
     unsafe {
         let zsz = size_of::<SiftZone>() as u64;
         for pk in parts {
-            let opened = card_open_part(index, locator, &pk.d, pk.part_id as u32)?;
-            let part = opened.as_ptr();
+            let part = card_open_part(index, locator, &pk.d, pk.part_id as u32)?;
             let col = if pk.phys.is_null() { leaf as i32 } else { c_int::from(*pk.phys.add(leaf)) };
             let zs = sift_part_section(part.cast(), SEC_ZONES);
-            let (ncols, _) = part_hdr_dims(opened.as_ref().hdr());
+            let (ncols, _) = part_hdr_dims(&*part.cast());
             if col < 0
                 || zs.is_null()
                 || (*zs.cast::<sift_abi::ffi::CSiftSecDirEntry>()).len != u64::from(ncols) * u64::from(pk.ng) * zsz

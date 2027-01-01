@@ -23,7 +23,7 @@ use combine::{
     sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::fold_cover::{
@@ -57,24 +57,24 @@ fn update_no_cube_flags(mr: &mut CMapPreagg<'_>) {
 unsafe fn stored_rec_and_budget_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    mut st: NonNull<CSiftPreaggStored>,
+    st: *mut CSiftPreaggStored,
     stored_idx: c_int,
     rec_out: &mut *const SiftDerivedRecord,
     ce_out: &mut *mut CMapStoredPartCache,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        let rec = sift_pg_map_stored_elem_record(st.as_ptr(), o)?;
+        let rec = sift_pg_map_stored_elem_record(st, o)?;
         *rec_out = rec;
         if rec.is_null() {
             return Ok(0);
         }
-        let ce = map_part_cache_at_rs(mr, st.as_ptr(), stored_idx)?;
+        let ce = map_part_cache_at_rs(mr, st, stored_idx)?;
         *ce_out = ce;
         let rej1 = map_budget_rec_rejects_rs(mr, ce, o, rec)?;
         if rej1 {
             return Ok(2);
         }
-        let rej2 = map_preopen_budget_rejects_rs(mr, o, st.as_mut(), ce.as_mut(), rec.as_ref())?;
+        let rej2 = map_preopen_budget_rejects_rs(mr, o, &mut *st, ce.as_mut(), rec.as_ref())?;
         Ok(if rej2 { 2 } else { 1 })
     }
 }
@@ -290,8 +290,8 @@ unsafe fn bind_granule_rs(
                 return Ok(true);
             }
             let prev_mask = mr.stored_rejected_mask | mr.part_rejected_mask;
-            let mut fast_stored = None;
-            if let Some(stored) = NonNull::new(mr.pb.stored) {
+            let mut fast_tried = false;
+            if !mr.pb.stored.is_null() {
                 let fast_rej = if mr.pb.stored_idx >= 0
                     && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
                 {
@@ -301,7 +301,10 @@ unsafe fn bind_granule_rs(
                 } else {
                     false
                 };
-                let fast_is_month = stored_is_month_for_leaf_rs(Some(stored.as_ref()), span_leaf);
+                let fast_is_month = stored_is_month_for_leaf_rs(
+                    mr.pb.stored.cast_const().cast::<CSiftPreaggStored>().as_ref(),
+                    span_leaf,
+                );
                 if map_can_try_fast_stored(
                     mr.bound,
                     mr.pb.usable,
@@ -310,19 +313,20 @@ unsafe fn bind_granule_rs(
                     skip_month,
                     prefer_month,
                     fast_is_month,
-                ) && map_stored_plan_preds_ok_rs(mr, or, stored.as_ref())?
+                ) && map_stored_plan_preds_ok_rs(mr, or, &*mr.pb.stored)?
                 {
-                    fast_stored = Some(stored);
+                    fast_tried = true;
                 }
             }
-            if let Some(fast_stored) = fast_stored {
-                let fast_idx = mr.pb.stored_idx;
+            let fast_stored = if fast_tried { mr.pb.stored } else { ptr::null_mut() };
+            let fast_idx = if fast_tried { mr.pb.stored_idx } else { -1 };
+            if fast_tried {
                 let (mut rec, mut ce) = (ptr::null(), ptr::null_mut());
                 let brc = stored_rec_and_budget_rs(mr, or, fast_stored, fast_idx, &mut rec, &mut ce)?;
                 if brc == 2 {
                     *miss = Some(COST_MISS);
                 } else if brc == 1
-                    && bind_payload_cb_rs(mr, or, fast_stored.as_ptr(), fast_idx, rec, ptr::null_mut())?
+                    && bind_payload_cb_rs(mr, or, fast_stored, fast_idx, rec, ptr::null_mut())?
                     && map_try_bound_rs(mr, or, ptr::null_mut(), miss)?
                 {
                     return Ok(true);
@@ -333,10 +337,11 @@ unsafe fn bind_granule_rs(
                 for (cur_idx, st) in
                     sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(mr.stored.cast()).enumerate()
                 {
-                    let Some(mut st) = NonNull::new(st) else { continue };
-                    let rej = st.as_ref().rejected;
-                    let is_month =
-                        (prefer_month || skip_month) && stored_is_month_for_leaf_rs(Some(st.as_ref()), span_leaf);
+                    if st.is_null() {
+                        continue;
+                    }
+                    let rej = (*st).rejected;
+                    let is_month = (prefer_month || skip_month) && stored_is_month_for_leaf_rs(st.as_ref(), span_leaf);
                     if prefer_month && ((pass == 0) != is_month) {
                         continue;
                     }
@@ -346,15 +351,15 @@ unsafe fn bind_granule_rs(
                         prev_mask,
                         skip_month,
                         is_month,
-                        fast_stored.is_some(),
-                        fast_stored == Some(st),
+                        fast_tried,
+                        st == fast_stored,
                     ) {
                         continue;
                     }
-                    if !map_stored_plan_preds_ok_rs(mr, or, st.as_ref())? {
+                    if !map_stored_plan_preds_ok_rs(mr, or, &*st)? {
                         continue;
                     }
-                    if sift_agg_map_budget_dominated(mr, st.as_ref()) {
+                    if sift_agg_map_budget_dominated(mr, &*st) {
                         *miss = Some(COST_MISS);
                         continue;
                     }
@@ -368,7 +373,7 @@ unsafe fn bind_granule_rs(
                         continue;
                     }
                     let mut incompat = false;
-                    let bound_ok = bind_payload_cb_rs(mr, or, st.as_ptr(), cur_idx as i32, rec, &mut incompat)?;
+                    let bound_ok = bind_payload_cb_rs(mr, or, st, cur_idx as i32, rec, &mut incompat)?;
                     if bound_ok {
                         if map_try_bound_rs(mr, or, ptr::null_mut(), miss)? {
                             return Ok(true);
@@ -376,7 +381,7 @@ unsafe fn bind_granule_rs(
                         continue;
                     }
                     if incompat {
-                        st.as_mut().rejected = true;
+                        (*st).rejected = true;
                         if cur_idx < 64 {
                             mr.stored_rejected_mask |= 1u64 << cur_idx;
                         }
@@ -396,7 +401,7 @@ unsafe fn bind_granule_rs(
         if !mr.emb_checked {
             let mut emb_incompat = false;
             let no_emb = or.desc().is_some_and(|d| d.level > 0) || !sift_pg_map_rel_has_embedded_preagg(or.rel());
-            if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, &mut emb_incompat)? {
+            if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, ptr::null(), &mut emb_incompat)? {
                 return map_try_bound_rs(mr, or, ptr::null_mut(), miss);
             }
             if emb_incompat || (mr.pb.pp.is_null() && no_emb) {
@@ -411,7 +416,7 @@ unsafe fn bind_granule_rs(
         if mr.emb_unusable {
             return Ok(false);
         }
-        if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, ptr::null_mut())? {
+        if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, ptr::null(), ptr::null_mut())? {
             return map_try_bound_rs(mr, or, ptr::null_mut(), miss);
         }
         Ok(false)

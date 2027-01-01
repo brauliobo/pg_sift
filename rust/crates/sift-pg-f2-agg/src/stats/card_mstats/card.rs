@@ -14,7 +14,7 @@ use crate::stats::synopsis::{CSiftCardPartition, synopsis_load_meta_view_impl, s
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::ffi::{CSiftCardZone, CSiftGranuleDesc};
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -28,7 +28,7 @@ use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::consts::{SIFT_CARD_SAMPLE_GRANULES, SIFT_COL_SYNOPSIS_MAX_COLS};
 use sift_pg_f2_storage::storage::abi::consts::{SEC_COL_STATS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_VARIANT_EXC};
-use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartitionEntry};
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
@@ -52,7 +52,7 @@ const fn partentry_bounds_time0(e: &CSiftPartitionEntry) -> bool {
 }
 struct CardPartMemoState {
     epoch: u64,
-    map: HashMap<(u32, u32, u32, u32, u64), NonNull<CSiftPart>>,
+    map: HashMap<(u32, u32, u32, u32, u64), usize>,
 }
 struct CardViewMemoState {
     epoch: u64,
@@ -178,21 +178,17 @@ pub(super) unsafe fn card_open_part(
     locator: CRelFileLocator,
     d: &CSiftPartDesc,
     part_id: u32,
-) -> Result<NonNull<CSiftPart>, sift_host::SiftError> {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let mut plan = 0u64;
         let mut cx: *mut HostMemCtx = ptr::null_mut();
         if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
             pg_try(|eb| sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx), eb))?;
         }
-        let open = || {
+        if cx.is_null() {
             let mut part = ptr::null_mut();
             pg_try(|eb| sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), part_id, &mut part, eb))?;
-            NonNull::new(part)
-                .ok_or_else(|| sift_host::SiftError::invariant("cardinality sample requires an open part"))
-        };
-        if cx.is_null() {
-            return open();
+            return Ok(part.cast());
         }
         let key = (locator.spc_oid, locator.db_oid, locator.rel_number, d.header_blk, d.part_gen);
         let cached = CARD_PART_MEMO.with(|m| {
@@ -203,17 +199,22 @@ pub(super) unsafe fn card_open_part(
             }
             st.map.get(&key).copied()
         });
-        if let Some(part) = cached {
-            return Ok(part);
+        if let Some(addr) = cached {
+            return Ok((addr as *mut u8).cast());
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let part = open()?;
+        let mut part = ptr::null_mut();
+        let res = pg_try(|eb| sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), part_id, &mut part, eb));
         drop(_old_mcxt);
-        pg_try(|eb| leaf::preaggregate::PartSetReadPage::new(part.as_ptr().cast(), cx.cast()).call(eb))?;
+        res?;
+        if part.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        pg_try(|eb| leaf::preaggregate::PartSetReadPage::new(part.cast(), cx.cast()).call(eb))?;
         CARD_PART_MEMO.with(|m| {
-            m.borrow_mut().map.insert(key, part);
+            m.borrow_mut().map.insert(key, part as usize);
         });
-        Ok(part)
+        Ok(part.cast())
     }
 }
 pub(super) unsafe fn choose_parts(
@@ -261,9 +262,8 @@ pub(super) unsafe fn choose_parts(
         *read_rows = 0;
         for p in out.iter_mut().take(n) {
             let desc = &p.d;
-            let part = card_open_part(index, locator, desc, p.part_id as u32)?;
-            p.part = part.as_ptr().cast();
-            let (ncols, ng) = part_hdr_dims(part.as_ref().hdr());
+            p.part = card_open_part(index, locator, desc, p.part_id as u32)?;
+            let (ncols, ng) = part_hdr_dims(&*p.part.cast());
             p.ng = ng;
             let mut dir = ptr::null_mut();
             pg_try(|eb| sift_r3_part_granule_dir(index.as_ptr(), p.part.cast(), &mut dir, eb))?;

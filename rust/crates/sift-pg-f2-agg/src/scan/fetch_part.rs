@@ -143,7 +143,7 @@ pub(crate) unsafe fn pa_zones_answer_impl(
         if nexc != 0 {
             return Ok(false);
         }
-        let ng = pin.as_ref().granules().len();
+        let ng = (&*pin.as_ref().part).hdr().ngranules;
         if ng == 0 {
             return Ok(false);
         }
@@ -158,7 +158,7 @@ pub(crate) unsafe fn pa_zones_answer_impl(
             }
             let mut mn = i64::MAX;
             let mut mx = i64::MIN;
-            for zg in opt_slice(z, ng) {
+            for zg in opt_slice(z, ng as usize) {
                 if (zg.flags & SIFT_ZONE_NONE) != 0 {
                     return Ok(false);
                 }

@@ -17,7 +17,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::agg::{SVEC_I32, SVEC_STRVIEW};
 use sift_abi::pg::{NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::source_merge::cover_zone_update_minmax;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
@@ -381,30 +381,36 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
     }
     out
 }
-pub(crate) fn source_plan(
-    estate: &sift_abi::PgExecutorState,
-    input: &CSiftAggInput,
-    plan: &mut sift_pg_base::abi::agg_types::CSiftParPlan,
-) -> Result<(), SiftError> {
+pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
+    estate: *mut sift_abi::PgExecutorState,
+    in_p: *const CSiftAggInput,
+    out: *mut sift_abi::handles::SiftParPlan,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
-        let estate = ptr::from_ref(estate).cast_mut();
-        let out = ptr::from_mut(plan);
-        if input.is_table {
-            let rel = ScanRelation::Table.open(input.indexoid)?.locked_to_commit();
-            let meta = sift_pg_scan_rel_meta(rel.as_ptr().cast(), true)?;
-            let (_qcx, snap) = pg_estate_info(estate)?;
-            let opts = CSiftStoreScanOpts { rel: rel.as_ptr().cast(), store: meta.store, snap, ..Default::default() };
-            let scan = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&raw const opts)
-            })?;
-            let r1 = sift_r3_pg_store_par_plan(&mut *scan.cast(), out.cast());
-            let r2 = sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_close(scan.cast(), e));
-            r1.and(r2)
-        } else {
-            let irel = ScanRelation::Index.open(input.indexoid)?.locked_to_commit();
-            let meta = sift_pg_scan_rel_meta(irel.as_ptr().cast(), false)?;
-            let heap = ScanRelation::Table.open(meta.indrelid)?.locked_to_commit();
-            src_index_par_plan(irel.as_ptr().cast(), heap.as_ptr().cast(), out.cast(), estate)
-        }
+        crate::guard::run_ffi(err, || -> Result<(), SiftError> {
+            if (*in_p).is_table {
+                let rel = ScanRelation::Table.open((*in_p).indexoid)?.locked_to_commit();
+                let res = (|| -> Result<(), SiftError> {
+                    let meta = sift_pg_scan_rel_meta(rel.as_ptr().cast(), true)?;
+                    let (_qcx, snap) = pg_estate_info(estate)?;
+                    let opts =
+                        CSiftStoreScanOpts { rel: rel.as_ptr().cast(), store: meta.store, snap, ..Default::default() };
+                    let scan = sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&raw const opts)
+                    })?;
+                    let r1 = sift_r3_pg_store_par_plan(&mut *scan.cast(), out.cast());
+                    let r2 =
+                        sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_close(scan.cast(), e));
+                    r1.and(r2)
+                })();
+                res
+            } else {
+                let irel = ScanRelation::Index.open((*in_p).indexoid)?.locked_to_commit();
+                let meta = sift_pg_scan_rel_meta(irel.as_ptr().cast(), false)?;
+                let heap = ScanRelation::Table.open(meta.indrelid)?.locked_to_commit();
+                src_index_par_plan(irel.as_ptr().cast(), heap.as_ptr().cast(), out.cast(), estate)
+            }
+        })
     }
 }

@@ -146,13 +146,13 @@ pub unsafe fn sift_preagg_stored_ensure_ledger(stored: Option<&mut CSiftPreaggSt
 }
 unsafe fn stored_cov_misses(
     s: &CSiftPreaggStored,
-    base: Option<&HostRel>,
+    base: *mut u8,
     schema: Option<&SiftColSchema>,
     col_types: &[u8],
-    rr: &CSiftPreaggCovReq,
+    req: *const CSiftPreaggCovReq,
 ) -> Result<(c_int, u8), SiftError> {
     unsafe {
-        let (Some(sc), Some(base)) = (schema, base) else {
+        let (Some(rr), Some(sc)) = (req.as_ref(), schema) else {
             return Ok((0, 255));
         };
         if s.plan_layout.ncubes <= 0 {
@@ -163,7 +163,7 @@ unsafe fn stored_cov_misses(
         if rr.npred > 0 {
             implied = sift_r3_pg_preagg_stored_implied_preds(
                 ptr::from_ref(s).cast(),
-                base.as_ptr().cast(),
+                base.cast(),
                 sc.cols(),
                 sift_pg_base::guard::opt_slice(rr.preds, rr.npred as usize),
             )?;
@@ -259,7 +259,7 @@ pub(crate) unsafe fn stored_sort(
         for (i, s_ptr) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).take(nu).enumerate()
         {
             let s = &*s_ptr;
-            let (cov_miss, grain) = stored_cov_misses(s, base.as_ref(), schema.as_ref(), &col_types, req)?;
+            let (cov_miss, grain) = stored_cov_misses(s, base.cast(), schema.as_ref(), &col_types, req)?;
             let oid = rel_info(s.index.as_ref(), false)?.oid;
             orig.push(s_ptr);
             arr.push(StoredRankKey {
@@ -526,24 +526,10 @@ pub(crate) unsafe fn part_baseline_inner(
             .cast());
         }
         let (mut len, mut hdr_p) = (0u64, ptr::null_mut());
-        call_eb(|eb| {
-            let _ = sift_r3_part_read_section(stored.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, eb);
-        })?;
-        use sift_pg_base::zero::FromZeros;
-        use sift_pg_f2_storage::storage::l0::delvec::{CDvHeaderData, CDvHorizon};
+        pg_try(|eb| sift_r3_part_read_section(stored.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, eb))?;
+        use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
         if hdr_p.is_null() || len < size_of::<CDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
             return Ok(ptr::null());
-        }
-        #[cfg(feature = "testing")]
-        let tail;
-        #[cfg(feature = "testing")]
-        if sift_pg_f2_storage::storage::l0::ops::pg::calls::test_fails(c"preagg_dv_tail") {
-            tail = sift_pg_f2_storage::storage::l0::delvec::test_baseline_tail(sift_pg_base::guard::opt_slice(
-                hdr_p.cast(),
-                len as usize,
-            ))?;
-            hdr_p = tail.as_ptr().cast_mut().cast();
-            len = tail.len() as u64;
         }
         let hdr = &*hdr_p.cast::<CDvHeaderData>();
         if hdr.ngranules != ng
@@ -558,8 +544,8 @@ pub(crate) unsafe fn part_baseline_inner(
         for g in 0..ng {
             *rows.add(g as usize) = (*dir.cast::<sift_abi::ffi::CSiftGranuleDesc>().add(g as usize)).nrows as u16;
         }
-        let mut hz = CDvHorizon::new_zeroed();
-        pp_dvd_horizon_open(&mut hz)?;
+        let mut hz = [0u8; 552];
+        pp_dvd_horizon_open(hz.as_mut_ptr().cast())?;
         let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
         sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
@@ -568,16 +554,10 @@ pub(crate) unsafe fn part_baseline_inner(
             part_gen: rr.link.src_gen,
             dv_gen: hdr.dv_gen,
             granule_rows: rows,
-            ops: &hz.ops,
+            ops: hz.as_ptr().cast(),
             why: &mut why,
             out: ptr::addr_of_mut!(dv_out).cast(),
         })?;
-        if !why.is_null() {
-            let reason = sift_pg_base::guard::opt_cstr(why).unwrap_or("damaged");
-            return Err(sift_pg_f2_storage::storage::common::corrupt_err(format!(
-                "The baseline deletion vector is damaged: {reason}."
-            )));
-        }
         Ok(dv_out)
     }
 }

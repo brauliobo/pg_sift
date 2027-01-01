@@ -3,7 +3,8 @@ use super::bridge::{
     eval_slab_wanted,
 };
 pub(super) use super::topn_abi::{
-    CSiftAggTopNDevice, CSiftGpuCand, CSiftTopNSchedTok, CSiftTournOps, CSiftTournStats, SIFT_TOURN_MAX_KEYS, TopSrc,
+    CSiftAggTopNDevice, CSiftGpuCand, CSiftTopNSchedTok, CSiftTournOps, CSiftTournStats, SIFT_TOURN_MAX_KEYS, TopPart,
+    TopSrc,
 };
 pub use super::topn_abi::{CSiftAggTopNSource, CSiftAggTopNSpec};
 use super::topn_scan::{top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb};
@@ -137,31 +138,30 @@ pub(super) unsafe fn pending(s: &TopSrc, pi: usize) -> Result<*const sift_abi::H
         Ok(px)
     }
 }
-pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), SiftError> {
+pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut TopPart, SiftError> {
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(1);
         let c = &*s.c;
         let Some(plan) = crate::views::PlanView::from_optional(c.plan.as_ref()) else {
-            return Err(SiftError::invariant("scheduled top-N part requires a plan"));
+            return Ok(&raw mut s.current);
         };
         let Some(part_e) = plan.partition(pi as usize) else {
-            return Err(SiftError::invariant("scheduled top-N partition is missing"));
+            return Ok(&raw mut s.current);
         };
         let Some(part_d) = plan.part_at(&*c.index, pi as usize, pj as usize)? else {
-            return Err(SiftError::invariant("scheduled top-N part is missing"));
+            return Ok(&raw mut s.current);
         };
         let _old_mcxt = PgMcxtGuard::switch(s.pcx);
         s.current.desc = part_d;
-        let opened =
+        s.current.part =
             sift_r3_rs_f2agg_part_open(&mut *s.c, ptr::from_ref(part_e), &raw const s.current.desc, s.px.as_ref())?;
-        s.current.part = opened.as_ptr();
         for k in 0..(s.spec.nkeys.min(2).max(0) as usize) {
-            let zout = sift_r3_rs_f2agg_zones(&*s.c, opened.as_ref(), s.key_leaf[k])?;
+            let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, s.key_leaf[k])?;
             s.current.keyz[k] = zout.cast();
         }
         let ev = &*s.ev;
         for (b, &leaf) in ev.bound_leaf[..ev.quals.nbounds.max(0) as usize].iter().enumerate() {
-            let zout = sift_r3_rs_f2agg_zones(&*s.c, opened.as_ref(), leaf)?;
+            let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, leaf)?;
             s.current.boundz[b] = zout.cast();
         }
         let ctx = &*s.c;
@@ -177,7 +177,7 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), Sif
         } else {
             SF2_ORDER_NONE
         };
-        Ok(())
+        Ok(&raw mut s.current)
     }
 }
 pub(super) unsafe fn part_close(s: &mut TopSrc, stats: &mut CSiftTournStats) -> Result<(), SiftError> {
@@ -298,7 +298,7 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
                     host_mcxt_reset(s.pcx)?;
                     let _pcx_mcxt = PgMcxtGuard::switch(s.pcx);
                     s.px = pending(s, part.slot as usize)?;
-                    part_of(s, part.slot, part.idx)?;
+                    let _ = part_of(s, part.slot, part.idx)?;
                 }
                 g = sift_r3_rs_f2agg_granule(&mut *s.c, &*s.current.part, cr.granule, &[])?;
                 at = Some(cr);

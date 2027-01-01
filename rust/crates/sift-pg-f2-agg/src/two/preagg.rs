@@ -64,13 +64,13 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
 ) -> Result<*const c_void, SiftError> {
     let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     unsafe {
+        let heap = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
         *skip_out = ptr::null();
         *nskip_out = 0;
 
         if stored.is_null() {
             return Ok(ptr::null());
         }
-        let heap = heap.ok_or_else(|| SiftError::invariant("missing preaggregate heap"))?;
         let mut snr = expr::F2AsSnapshot { snapshot: snapshot.cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_snapshot(&mut snr, eb))?;
         if snr.serializable || !snr.mvcc {
@@ -96,14 +96,16 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         let mut pgr_ptr3 = core::ptr::null_mut();
         pg_try(|eb| scan::sift_pg_f2scan_plan_cache_get(base.cast(), cur_cx.cast(), &raw mut pgr_ptr3, eb))?;
         let mut plan = pgr_ptr3;
-        let store = if heap.as_ptr() == base.cast() {
-            let opened = sift_pg_f2_storage::storage::store::store_open_impl(base.cast())?;
-            let store = opened.as_ref().ok_or_else(|| SiftError::invariant("missing preaggregate table store"))?;
+        let mut store = ptr::null_mut();
+        if heap == base.cast() {
+            let mut sr_ptr1 = core::ptr::null_mut();
+            pg_try(|eb| scan::sift_pg_f2scan_f2_store_open(base.cast(), &raw mut sr_ptr1, eb))?;
+            store = sr_ptr1;
             let mut svr_ptr3 = core::ptr::null_mut();
             pg_try(|eb| {
                 scan::sift_pg_f2scan_f2_slab_view(
                     base.cast(),
-                    opened.cast(),
+                    store.cast(),
                     cur_cx.cast(),
                     &raw mut svr_ptr3,
                     plan.cast(),
@@ -112,13 +114,10 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 )
             })?;
             plan = svr_ptr3;
-            Some(store)
-        } else {
-            None
-        };
+        }
         let vp = pg_try_call(|| {
             crate::preagg::core::source::sift_agg_preagg_visible_parts(
-                heap,
+                &*heap,
                 &*base.cast(),
                 snapshot,
                 (&raw mut plan).cast(),
@@ -129,8 +128,9 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         if nclean <= 0 || plan.is_null() {
             return Ok(ptr::null());
         }
-        let schema: *mut u8 = if let Some(store) = store {
-            store.schema.cast()
+        let schema: *mut u8 = if heap == base.cast() {
+            let st_ref = &*store.cast::<sift_pg_table::types::CSiftF2Store>();
+            st_ref.schema.cast()
         } else {
             let mut cr_ptr1: *mut u8 = core::ptr::null_mut();
             pg_try(|eb| {
@@ -195,7 +195,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                     scan::sift_pg_f2scan_f2_view_part_open(
                         base.cast(),
                         crate::common::host_arg(desc),
-                        crate::scan::fill::opt_ptr(store).cast(),
+                        (if heap == base.cast() { store } else { ptr::null_mut() }).cast(),
                         &raw mut por_ptr3,
                         true,
                         SIFT_PART_ID_ANY,
@@ -340,7 +340,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     inner_spec: *const c_void,
     inner_group: *mut c_void,
     heap: &HostRel,
-    index: Option<&HostRel>,
+    index: &HostRel,
     keys: *mut c_void,
     nkeys: c_int,
     snap: Option<&sift_abi::HostSnap>,
@@ -389,7 +389,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 crate::common::host_arg(inner_spec),
                 inner_group.cast(),
                 heap.as_ptr().cast(),
-                index.map_or(ptr::null_mut(), HostRel::as_ptr),
+                index.as_ptr().cast(),
                 keys.cast(),
                 snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
                 stats.cast(),

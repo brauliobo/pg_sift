@@ -553,13 +553,17 @@ pub(crate) unsafe fn cost_facts(
         Ok(entry)
     }
 }
-pub fn sift_agg_derived_preagg_share(heap: &HostRel, index: &HostRel, base: &HostRel) -> Result<f64, SiftError> {
-    let mut local = PreaggCostMemo::default();
-    let facts = unsafe { cost_facts(heap, index, base, &mut local) }?;
-    if !facts.ready || facts.base_rows == 0 {
-        return Ok(0.0);
+pub unsafe fn sift_agg_derived_preagg_share(heap: &HostRel, index: &HostRel, base: &sift_abi::HostRel) -> f64 {
+    unsafe {
+        run_pg_res(0.0, || {
+            let mut local = PreaggCostMemo::default();
+            let facts = cost_facts(heap, index, base, &mut local)?;
+            if !facts.ready || facts.base_rows == 0 {
+                return Ok(0.0);
+            }
+            Ok(((facts.linked_rows as f64) / (facts.base_rows as f64)).min(1.0))
+        })
     }
-    Ok(((facts.linked_rows as f64) / (facts.base_rows as f64)).min(1.0))
 }
 pub(crate) unsafe fn catalog_def_inner(
     heap: &HostRel,

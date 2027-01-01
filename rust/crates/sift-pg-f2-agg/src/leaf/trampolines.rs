@@ -4,15 +4,21 @@ use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::live_elem::elem_patch_matches_group_rs;
 use crate::proj::ctx::sift_r3_pg_proj_plan_rest_rows;
-use crate::source::plan_injective::sift_r3_rs_agg_preagg_map_injective;
+use crate::source::datum_sink::sift_r3_rs_f2_agg_sink;
+use crate::source::plan_injective::{
+    sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin, sift_r3_rs_agg_scan_morsel_set_cdview,
+    sift_r3_rs_agg_scan_morsel_stream, sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
+};
 use crate::source::small::sift_r3_rs_agg_price_preagg;
 use crate::source::store_plan::{
     sift_r3_pg_store_bind_quals, sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_stream,
 };
 use core::ffi::{c_char, c_void};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::{SiftAggElemEval, SiftAggPipe, SiftAggSpec, SiftCardStatsView, SiftStoreQuals, SiftUnEmit};
 use sift_pg_agg_exec::CSiftGranuleDict;
+use sift_pg_agg_exec::abi::par::CSiftParPlan;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::host::GranuleOffer;
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
@@ -34,7 +40,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
                 &mut *rel,
                 base,
                 &mut *spec,
-                scan.as_ref(),
+                &*scan,
                 groups,
                 input_rows,
                 &mut *path.cast(),
@@ -44,7 +50,56 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
-    unsafe { pg_global::result(|| (*arg.cast::<crate::scan::fill::CAggScan<'_>>()).consume_batch(&*b)) };
+    unsafe { pg_global::result(|| sift_r3_rs_f2_agg_sink(arg, &*b)) };
+}
+pub unsafe extern "C" fn sift_agg_scan_plan_stream(
+    s: *mut sift_abi::handles::SiftAggScan,
+    r: *const sift_abi::handles::SiftScopeRouter,
+    b: usize,
+    e: Option<unsafe extern "C" fn(*mut c_void, *const CSiftParPlan)>,
+    a: *mut c_void,
+) {
+    unsafe {
+        pg_global::result(|| {
+            sift_r3_rs_agg_scan_plan_stream(
+                &mut *s.cast(),
+                r.cast(),
+                b,
+                e.map_or(ptr::null(), |emit| (emit as *const u8).cast()),
+                a,
+            )
+        });
+    }
+}
+pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
+    s: *mut sift_abi::handles::SiftAggScan,
+    l: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
+    a: *mut c_void,
+) {
+    let cb = l.map_or(ptr::null(), |lookup| (lookup as *const u8).cast());
+    unsafe { pg_global::result(|| sift_r3_rs_agg_scan_morsel_stream(&mut *s.cast(), cb, a)) };
+}
+pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
+    s: *mut sift_abi::handles::SiftAggScan,
+    rf: Option<unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void>,
+    a: *mut c_void,
+) {
+    let cb = rf.map_or(ptr::null(), |read| (read as *const u8).cast());
+    unsafe { pg_global::result(|| sift_r3_rs_agg_scan_morsel_set_cdview(&mut *s.cast(), cb, a)) };
+}
+pub unsafe extern "C" fn sift_agg_scan_plan(
+    s: *mut sift_abi::handles::SiftAggScan,
+    r: *const sift_abi::handles::SiftScopeRouter,
+    o: *mut CSiftParPlan,
+) {
+    unsafe {
+        pg_global::result(|| sift_r3_rs_agg_scan_plan(&mut *s.cast(), r.cast(), o.cast()));
+    }
+}
+pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut sift_abi::handles::SiftAggScan, d: *const u64, n: u32) {
+    unsafe {
+        pg_global::result(|| sift_r3_rs_agg_scan_morsel_begin(&mut *s.cast(), d, n));
+    }
 }
 pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     spec: *const SiftAggSpec,

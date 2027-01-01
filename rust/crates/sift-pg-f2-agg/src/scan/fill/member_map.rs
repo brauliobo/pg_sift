@@ -33,11 +33,11 @@ unsafe fn map_layout_for(
 ) -> Result<*const CSiftArrayLayout, SiftError> {
     unsafe {
         let g = &views[group_leaf as usize].get();
-        if s.map_lay_views != views.as_ptr().addr() {
+        if s.map_lay_views != views.as_ptr().cast() {
             if let Some(cx) = &mut s.map_lay_cx {
                 cx.reset()?;
             }
-            s.map_lay_views = views.as_ptr().addr();
+            s.map_lay_views = views.as_ptr().cast();
             s.map_lay_n = 0;
         }
         for i in 0..(s.map_lay_n.max(0) as usize) {
@@ -159,7 +159,7 @@ unsafe fn fill_map_member(
     mask: *const u64,
 ) -> Result<*mut u64, SiftError> {
     unsafe {
-        let (mem, b) = (&*s.cols[col_idx].member, s.cur_batch.map(|b| b.as_ref()));
+        let (mem, b) = (&*s.cols[col_idx].member, s.cur_batch.as_ref());
         let gran_n = b.map_or(off + n, |batch| batch.n);
         let g = &views[mem.group as usize].get();
         let lay_ptr = map_layout_for(s, views, mem.group, gran_n)?;

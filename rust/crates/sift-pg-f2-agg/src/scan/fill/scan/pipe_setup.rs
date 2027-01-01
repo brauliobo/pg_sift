@@ -120,7 +120,7 @@ pub(crate) unsafe fn setup_pipe(
             leaf::preaggregate::agg_pipe_new(
                 &mut pipe,
                 crate::common::host_arg(types.as_ptr()),
-                sr.group_ptr().cast(),
+                opt_ptr(sr.group).cast(),
                 opt_ptr(sr.rows).cast(),
                 star,
                 nfact,
@@ -130,7 +130,7 @@ pub(crate) unsafe fn setup_pipe(
         if pipe.is_null() {
             return Ok(());
         }
-        sr.pipe = core::ptr::NonNull::new(pipe.cast());
+        sr.pipe = pipe;
         sift_agg_pipe_take_emit(pipe.cast(), ptr::addr_of_mut!(sr.emit).cast(), ptr::addr_of_mut!(sr.emit_arg));
         let pr = &mut *pipe.cast::<CSiftAggPipe>();
         for d in 0..(x.ndims.max(0) as usize) {

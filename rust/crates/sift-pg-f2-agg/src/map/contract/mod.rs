@@ -23,6 +23,7 @@ use sift_pg_base::pg::mem::alloc_typed;
 use core::ffi::c_int;
 use core::ptr;
 pub(crate) use plan::*;
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_STRVIEW;
 use sift_f2_agg::bound_agg::BoundAgg;
 use sift_f2_agg::map_preagg::contract_emit::{
@@ -367,6 +368,12 @@ pub(crate) fn map_enum_count(pb: &CMapBind, cell: StoredCell<'_>, filtered: Opti
 }
 pub(crate) use crate::leaf::ops::sift_pg_map_elem_eval_open;
 
+struct SingleKeyFilterMutCtx {
+    orig_spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
+    val_jleaf: c_int,
+    target_jmember: c_int,
+}
+
 #[inline]
 fn col_is_single_key_val(c: &sift_pg_agg_exec::expr_str::CSiftAggCol, val_jleaf: c_int, target_jmember: c_int) -> bool {
     c.src == sift_pg_base::abi::SAGG_SRC_ATTR
@@ -392,6 +399,48 @@ fn elem_val_col(typid: u32) -> sift_pg_agg_exec::expr_str::CSiftAggCol {
         jtype: false,
         jsonb_cast: false,
         jint: false,
+    }
+}
+
+unsafe extern "C" fn single_key_filter_mut_cb(
+    n: *mut sift_abi::PgNode,
+    ctx: *mut SingleKeyFilterMutCtx,
+    st: *mut sift_abi::SiftStatus,
+    err: *mut SiftErrBuf,
+) -> *mut sift_abi::PgNode {
+    unsafe { sift_pg_agg_plan::plan::unnest::host::cb_finish(|| mutate_filter(n, ctx), n.cast(), st, err) }
+}
+unsafe fn mutate_filter(
+    n: *mut sift_abi::PgNode,
+    ctx: *mut SingleKeyFilterMutCtx,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    use sift_pg_agg_plan::plan::unnest::host::{UNNEST_TAG_VAR, make_var, mutator_recurse, node_inspect};
+    unsafe {
+        if n.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let ni = node_inspect(n.cast())?;
+        if ni.tag == UNNEST_TAG_VAR {
+            let mc = &*ctx;
+            let col = sift_pg_f2_scope::scope::unnest::run::host::sift_agg_spec_vatt_col(
+                mc.orig_spec,
+                ni.i32s[1],
+                ni.u32s[0],
+                0,
+            );
+            if col_is_single_key_val(&col, mc.val_jleaf, mc.target_jmember) {
+                return make_var(
+                    ni.i32s[0] as u32,
+                    sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT + 1,
+                    ni.u32s[0],
+                    ni.i32s[3],
+                    ni.u32s[1],
+                    ni.i32s[2] as u32,
+                );
+            }
+            return Ok(n);
+        }
+        mutator_recurse(n.cast(), (single_key_filter_mut_cb as *mut u8).cast(), ctx.cast())
     }
 }
 
@@ -573,27 +622,8 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             }
         }
         if sr.nfilters > 0 && !sr.filter.is_null() {
-            use sift_pg_agg_plan::plan::unnest::host::{UNNEST_TAG_VAR, make_var, node_inspect};
-            let new_filter = sift_pg_agg_plan::plan::cte::tree::mutate_expr(sr.filter.cast(), &mut |node| {
-                let ni = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(node))?;
-                if ni.tag != UNNEST_TAG_VAR {
-                    return Ok(None);
-                }
-                let col =
-                    sift_pg_f2_scope::scope::unnest::run::host::sift_agg_spec_vatt_col(spec, ni.i32s[1], ni.u32s[0], 0);
-                if !col_is_single_key_val(&col, val_jleaf, sk.jmember) {
-                    return Ok(Some(node));
-                }
-                make_var(
-                    ni.i32s[0] as u32,
-                    sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT + 1,
-                    ni.u32s[0],
-                    ni.i32s[3],
-                    ni.u32s[1],
-                    ni.i32s[2] as u32,
-                )
-                .map(|v| Some(v.as_ptr()))
-            })?;
+            let mut mctx = SingleKeyFilterMutCtx { orig_spec: spec, val_jleaf, target_jmember: sk.jmember };
+            let new_filter = mutate_filter(sr.filter.cast(), &mut mctx)?;
             if new_filter.is_null() {
                 return Ok(ptr::null());
             }

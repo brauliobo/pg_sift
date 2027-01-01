@@ -7,7 +7,9 @@ pub(crate) mod pipe_setup;
 pub(crate) mod run;
 pub(crate) mod setup;
 use super::prepare::{fold_prepare_impl, refuse_nans_impl};
-use super::{CAggScan, CAggSliceFill, col_dict_ok, ensure_col_buf, fill_scan_tidvec, sift_f2_agg_dict_leaves};
+use super::{
+    CAggScan, CAggSliceFill, F2ScanBatch, col_dict_ok, ensure_col_buf, fill_scan_tidvec, sift_f2_agg_dict_leaves,
+};
 use crate::common::{call_eb, result_to_status};
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::scan::fill::pg_scan::{mcxt_cur, scan_tid_mask, sift_pg_scan_rel_meta};
@@ -19,7 +21,6 @@ use crate::source::pred::CColView;
 use crate::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
 use crate::stats::colstat::colstat_offer_impl;
 use crate::stats::vis::{part_settled, part_visible};
-use crate::views::ScanBatchView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -41,7 +42,7 @@ use sift_pg_agg_plan::plan::group::driver::sift_agg_group_add_rows;
 use sift_pg_agg_plan::plan::scope::scan_weights::{sift_agg_scope_emit, sift_agg_scope_fold};
 use sift_pg_base::abi::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::{McxtOps, McxtRef, pg_try_call};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PAR_PART_L0_SLAB;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) const SIFT_PAR_PART_ALL_VISIBLE: u16 = 1 << 2;
@@ -61,14 +62,14 @@ const _: () = {
 #[inline]
 pub(crate) const fn part_whole(s: &CAggScan<'_>) -> bool {
     let spec = s.spec;
-    s.scope_member_col.is_none() && s.router.is_none() && spec.cpu_rows.is_null() && !spec.tid_range
+    s.scope_member.is_null() && s.router.is_none() && spec.cpu_rows.is_null() && !spec.tid_range
 }
 pub(crate) unsafe fn derive_columns_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
-        let g = if sr.pipe.is_some() {
+        let g = if !sr.pipe.is_null() {
             ptr::null_mut()
         } else if sr.emit.is_none() {
-            sr.group_ptr().cast()
+            opt_ptr(sr.group)
         } else {
             opt_ptr(sr.into)
         };
@@ -97,6 +98,11 @@ pub(crate) unsafe fn derive_columns_impl(sr: &mut CAggScan<'_>) -> Result<(), Si
         Ok(())
     }
 }
+pub unsafe extern "C" fn sift_f2_agg_derive_columns(s: *mut CAggScan<'_>) {
+    unsafe {
+        pg_global::call(|eb| result_to_status(eb, derive_columns_impl(&mut *s)));
+    }
+}
 pub(crate) unsafe fn bin_keys_impl(sr: &mut CAggScan<'_>, bsr: &CSiftBatchSel) -> Result<(), SiftError> {
     unsafe {
         let bs = ptr::from_ref(bsr);
@@ -120,68 +126,61 @@ pub(crate) unsafe fn bin_keys_impl(sr: &mut CAggScan<'_>, bsr: &CSiftBatchSel) -
         Ok(())
     }
 }
-impl CAggScan<'_> {
-    pub(crate) fn vet_slice(
-        &mut self,
-        batch: &ScanBatchView<'_>,
-        why: u32,
-        off: i32,
-        n: i32,
-    ) -> Result<u16, SiftError> {
-        self.vis.turn_to(batch.part())?;
-        copy_vet_slice_mask(batch.live(), off as usize, n as usize, &mut self.bs.mask);
-        let spec = self.spec;
-        unsafe {
-            if spec.tid_range
-                && scan_tid_mask(
-                    (&raw mut self.vet).cast(),
-                    spec.tid_lo,
-                    spec.tid_hi,
-                    batch.raw.tid,
-                    off,
-                    n,
-                    (&raw mut self.bs).cast(),
-                )? == 0
-            {
-                return Ok(0);
-            }
-            sift_rs_agg_vet_mask(&mut self.vet, batch.tids(), off, why, n, &mut self.bs)
-        }
-    }
-    pub(crate) fn batch_visible(&self, batch: &ScanBatchView<'_>) -> bool {
-        if self.vet.heap.is_null() {
-            return true;
-        }
-        if batch.has_col_delta() {
-            return part_settled(&self.vet, batch.part());
-        }
-        self.all_visible || batch.part().is_some_and(|d| ptr::from_ref(d).addr() == self.visible_part)
-    }
-    fn group_filter(&mut self, mask: u64) {
-        if self.pipe.is_none() && self.emit.is_none() {
-            let group = unsafe { self.group_ptr().as_mut() };
-            sift_pg_agg_exec::group::filter_derive::sift_agg_group_set_filter_all_true(group, mask);
-        }
-    }
-    pub(crate) unsafe fn start_batch(&mut self, batch: &ScanBatchView<'_>) -> Result<(), SiftError> {
-        self.begin_batch(Some(batch))?;
-        self.cur_batch = Some(core::ptr::NonNull::from(batch.raw));
-        self.group_filter(self.batch_filter_all_true);
-        Ok(())
-    }
-    pub(crate) fn end_batch(&mut self) {
-        self.group_filter(0);
-        self.batch_filter_all_true = 0;
-        self.cur_batch = None;
+pub unsafe extern "C" fn sift_f2_agg_bin_keys(s: *mut CAggScan<'_>, bs: *const CSiftBatchSel) {
+    unsafe {
+        pg_global::call(|eb| result_to_status(eb, bin_keys_impl(&mut *s, &*bs)));
     }
 }
-impl ScanBatchView<'_> {
-    pub(crate) fn vet_reason(&self, visible: bool) -> u32 {
-        if !visible && self.part().is_some() && self.has_col_delta() {
-            5
-        } else {
-            sift_pg_agg_exec::scan::vet::vet_why(visible, self.part().is_some()) as u32
+pub unsafe extern "C" fn sift_f2_agg_vet_slice(
+    s: *mut CAggScan<'_>,
+    part: *const sift_pg_base::abi::CSiftPartDesc,
+    live: *const u64,
+    tid: *const u64,
+    why: u32,
+    off: c_int,
+    n: c_int,
+) -> u16 {
+    let mut kept = 0u16;
+    unsafe {
+        pg_global::call(|eb| {
+            let res = (|| -> Result<(), SiftError> {
+                let sr = &mut *s;
+                sr.vis.turn_to(part.as_ref())?;
+                let off_u = off.max(0) as usize;
+                let nu = n.max(0) as usize;
+                let lsl = opt_slice(live, (off_u + nu).div_ceil(64));
+                copy_vet_slice_mask(lsl, off_u, nu, &mut sr.bs.mask);
+                let bs = &raw mut sr.bs;
+                let spec = &*sr.spec;
+                if spec.tid_range {
+                    let tk = scan_tid_mask((&raw mut sr.vet).cast(), spec.tid_lo, spec.tid_hi, tid, off, n, bs.cast())?;
+                    if tk == 0 {
+                        kept = 0;
+                        return Ok(());
+                    }
+                }
+                let tids = sift_pg_base::guard::opt_slice(tid, (off + n).max(0) as usize);
+                kept = sift_rs_agg_vet_mask(&mut sr.vet, tids, off, why, n, &mut *bs)?;
+                Ok(())
+            })();
+            result_to_status(eb, res)
+        });
+    }
+    kept
+}
+pub unsafe extern "C" fn sift_f2_agg_batch_visible(s: *const CAggScan<'_>, b: *const F2ScanBatch) -> bool {
+    unsafe {
+        let sr = &*s;
+        if sr.vet.heap.is_null() {
+            return true;
         }
+        if let Some(br) = b.as_ref() {
+            if (br.batch_flags & super::abi::SIFT_BATCH_HAS_COL_DELTA) != 0 {
+                return part_settled(&sr.vet, br.part.cast::<CSiftPartDesc>().as_ref());
+            }
+            return sr.all_visible || (!br.part.is_null() && br.part == sr.visible_part);
+        }
+        sr.all_visible
     }
 }
 unsafe extern "C" fn part_offer_cb(
@@ -198,9 +197,11 @@ unsafe extern "C" fn part_offer_cb(
                 let sr = &mut *s;
                 *tids_unneeded = false;
                 call_eb(|e| leaf::preaggregate::agg_test_wait(e))?;
-                let part = d.as_ref();
-                let visible = part_visible(&mut sr.vis, &sr.vet, part)?;
-                sr.set_visible_part(part.filter(|_| visible));
+                sr.visible_part = if part_visible(&mut sr.vis, &sr.vet, d.cast::<CSiftPartDesc>().as_ref())? {
+                    d.cast()
+                } else {
+                    ptr::null()
+                };
                 let spec = &*sr.spec;
                 if spec.tid_range || !spec.cpu_rows.is_null() {
                     return Ok(());
@@ -208,7 +209,7 @@ unsafe extern "C" fn part_offer_cb(
                 countable &= part_whole(sr);
                 if countable {
                     let meta = sift_pg_scan_rel_meta(opt_ptr(sr.host).cast(), false)?;
-                    let mut ok = sr.visible_part != 0;
+                    let mut ok = !sr.visible_part.is_null();
                     sift_pg_base::pg::error::pg_try(|e| {
                         leaf::preaggregate::agg_preagg_try_part(
                             opt_ptr(sr.preagg).cast(),
@@ -223,17 +224,20 @@ unsafe extern "C" fn part_offer_cb(
                         return Ok(());
                     }
                 }
-                let Some(dr) = part.filter(|_| visible) else { return Ok(()) };
+                if sr.visible_part.is_null() {
+                    return Ok(());
+                }
+                let dr = &*d;
                 if countable && sr.count_only {
-                    sift_agg_group_add_rows(sr.group_ptr(), dr.nrows);
-                    (&mut *sr.stats_ptr()).rows += dr.nrows;
+                    sift_agg_group_add_rows(opt_ptr(sr.group).cast(), dr.nrows);
+                    (&mut *sr.stats).rows += dr.nrows;
                     handled = true;
                     return Ok(());
                 }
                 if let Some(stat) = sr.stat.as_deref_mut()
                     && colstat_offer_impl(stat, &*d.cast(), countable)?
                 {
-                    (&mut *sr.stats_ptr()).rows += dr.nrows;
+                    (&mut *sr.stats).rows += dr.nrows;
                     handled = true;
                     return Ok(());
                 }
@@ -252,10 +256,10 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
             let res = (|| -> Result<(), SiftError> {
                 let s = arg.cast::<CAggScan<'_>>();
                 let sr = &mut *s;
-                let Some(dr) = d.as_ref() else { return Ok(()) };
-                if !sr.minmax_only || sr.visible_part != d.addr() || !part_whole(sr) {
+                if !sr.minmax_only || sr.visible_part != d.cast() || !part_whole(sr) {
                     return Ok(());
                 }
+                let dr = &*d;
                 let zones = opt_slice(zone, sr.cols.len());
                 let cx = sr.cx_ptr();
                 for (col, z) in sr.cols.iter_mut().zip(zones) {
@@ -283,14 +287,14 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
                 sr.bs.has_sel = false;
                 call_eb(|e| {
                     leaf::preaggregate::agg_group_update(
-                        sr.group_ptr().cast(),
+                        opt_ptr(sr.group).cast(),
                         (&raw mut sr.bs).cast(),
                         sr.keyvec.slot(0).cast(),
                         sr.argvec.slot(0).cast(),
                         e,
                     );
                 })?;
-                (&mut *sr.stats_ptr()).rows += dr.nrows;
+                (&mut *sr.stats).rows += dr.nrows;
                 handled = true;
                 Ok(())
             })();
@@ -299,151 +303,120 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
     }
     handled
 }
-impl CAggScan<'_> {
-    pub(crate) unsafe fn consume_arm(
-        &mut self,
-        views: *const CColView,
-        tid: *const u64,
-        part_gen: u64,
-        off: i32,
-        n: i32,
-    ) -> Result<(), SiftError> {
-        unsafe {
-            let views = self.columns(views);
-            if !fold_prepare_impl(self, views, ptr::null(), tid, part_gen, off, n)? {
-                return Ok(());
-            }
-            refuse_nans_impl(self)?;
-            derive_columns_impl(self)?;
-            let bs = self.bs;
-            bin_keys_impl(self, &bs)?;
-            (*self.stats_ptr()).rows += u64::from(self.bs.n_active);
-            let bs = (&raw mut self.bs).cast();
-            if let Some(pipe) = self.pipe {
-                sift_pg_base::pg::error::pg_try(|eb| {
-                    leaf::preaggregate::agg_pipe_run(pipe.as_ptr().cast(), self.fact.slot(0).cast(), bs, eb)
-                })
-            } else {
-                sift_pg_base::pg::error::pg_try(|eb| {
-                    leaf::preaggregate::agg_group_update(
-                        self.group_ptr().cast(),
-                        bs,
-                        self.keyvec.slot(0).cast(),
-                        self.argvec.slot(0).cast(),
-                        eb,
-                    )
-                })
-            }
-        }
-    }
-}
-impl CAggScan<'_> {
-    pub(crate) fn fold_slice(&mut self, batch: &ScanBatchView<'_>, off: i32, n: i32) -> Result<(), SiftError> {
-        unsafe {
-            let sr = self;
-            let (views, score, tid, part_gen) = (batch.views(), batch.raw.scores, batch.raw.tid, batch.part_gen());
-            if !fold_prepare_impl(sr, views, score, tid, part_gen, off, n)? {
-                return Ok(());
-            }
-            refuse_nans_impl(sr)?;
-            derive_columns_impl(sr)?;
-            let bs_copy = sr.bs;
-            bin_keys_impl(sr, &bs_copy)?;
-            let bs_ptr = &raw mut sr.bs;
-            let nact = u64::from(sr.bs.n_active);
-            let spec = &*sr.spec;
-            {
-                let st = &mut *sr.stats_ptr();
-                st.rows += nact;
-                if spec.derived_preagg != 0 && part_gen == 0 {
-                    st.coverage.inserts += nact;
+pub unsafe extern "C" fn sift_f2_agg_fold_slice(
+    s: *mut CAggScan<'_>,
+    views: *const CColView,
+    score: *const f32,
+    tid: *const u64,
+    part_gen: u64,
+    off: c_int,
+    n: c_int,
+) {
+    unsafe {
+        pg_global::call(|eb| {
+            let res = (|| -> Result<(), SiftError> {
+                let Some(sr) = s.as_mut() else {
+                    return Ok(());
+                };
+                let views = sr.columns(views);
+                if !fold_prepare_impl(sr, views, score, tid, part_gen, off, n)? {
+                    return Ok(());
                 }
-            }
-            if sr.emit.is_some() && sr.scope_member_col.is_some() {
-                pg_try_call(|| {
+                refuse_nans_impl(sr)?;
+                derive_columns_impl(sr)?;
+                let bs_copy = sr.bs;
+                bin_keys_impl(sr, &bs_copy)?;
+                let bs_ptr = &raw mut sr.bs;
+                let nact = u64::from(sr.bs.n_active);
+                let spec = &*sr.spec;
+                {
+                    let st = &mut *sr.stats;
+                    st.rows += nact;
+                    if spec.derived_preagg != 0 && part_gen == 0 {
+                        st.coverage.inserts += nact;
+                    }
+                }
+                if sr.emit.is_some() && !sr.scope_member.is_null() {
                     sift_agg_scope_emit(
                         spec.scope_weights,
-                        sr.scope_member().cast(),
+                        sr.scope_member.cast(),
                         bs_ptr,
                         sr.keyvec.slot(0).cast(),
                         sr.argvec.slot(0).cast(),
                         sr.emit,
                         sr.emit_arg,
-                    )
-                })?;
-            } else if let Some(emit_fn) = sr.emit {
-                call_eb(|e| {
-                    leaf::preaggregate::sift_agg_batch_fn(
-                        (emit_fn as *mut u8).cast(),
-                        sr.emit_arg,
-                        bs_ptr.cast(),
-                        sr.keyvec.slot(0).cast(),
-                        sr.argvec.slot(0).cast(),
-                        e,
                     );
-                })?;
-            } else if sr.pipe.is_some() {
-                if sr.rows.is_some() {
-                    fill_scan_tidvec(sr, tid, off as usize, n.max(0) as usize)?;
-                }
-                let bs_ptr = &raw mut sr.bs;
-                call_eb(|e| {
-                    leaf::preaggregate::agg_pipe_run(
-                        sr.pipe_ptr().cast::<core::ffi::c_void>(),
-                        sr.fact.slot(0).cast(),
-                        bs_ptr.cast(),
-                        e,
-                    );
-                })?;
-            } else {
-                if sr.rows.is_some() {
-                    sift_rs_agg_rows_update(
-                        &mut *opt_ptr(sr.rows).cast(),
-                        &sr.bs,
-                        opt_slice(sr.keyvec.slot(0).cast(), spec.keys.len()),
-                        opt_slice(tid.add(off as usize), sr.bs.n_raw as usize),
-                    )?;
-                }
-                let Some(mut group) = sr.group else { return Ok(()) };
-                let cur_cx = mcxt_cur();
-                let mut slice = CAggSliceFill { s: ptr::from_mut(sr), views, score, tid, part_gen, off, n, cx: cur_cx };
-                let has_elide = sr.batch_filter_all_true != 0;
-                if has_elide {
-                    sift_agg_group_set_row_prepare(
-                        group.as_mut(),
-                        (fill_elided_slice_cb as *const u8).cast(),
-                        (&raw mut slice).cast(),
-                    );
-                }
-                let upd_res = if sr.scope_member_col.is_some() {
-                    pg_try_call(|| {
-                        sift_agg_scope_fold(
-                            spec.scope_weights,
-                            sr.scope_member().cast(),
-                            group.as_ptr().cast(),
-                            bs_ptr,
-                            sr.keyvec.slot(0).cast(),
-                            sr.argvec.slot(0).cast(),
-                        )
-                    })
-                } else {
+                } else if let Some(emit_fn) = sr.emit {
                     call_eb(|e| {
-                        leaf::preaggregate::agg_group_update(
-                            group.as_ptr().cast(),
+                        leaf::preaggregate::sift_agg_batch_fn(
+                            (emit_fn as *mut u8).cast(),
+                            sr.emit_arg,
                             bs_ptr.cast(),
                             sr.keyvec.slot(0).cast(),
                             sr.argvec.slot(0).cast(),
                             e,
                         );
-                    })
-                };
-                if has_elide {
-                    sift_agg_group_set_row_prepare(group.as_mut(), ptr::null(), ptr::null_mut());
+                    })?;
+                } else if !sr.pipe.is_null() {
+                    if sr.rows.is_some() {
+                        fill_scan_tidvec(sr, tid, off as usize, n.max(0) as usize)?;
+                    }
+                    let bs_ptr = &raw mut sr.bs;
+                    call_eb(|e| {
+                        leaf::preaggregate::agg_pipe_run(sr.pipe, sr.fact.slot(0).cast(), bs_ptr.cast(), e);
+                    })?;
+                } else {
+                    if sr.rows.is_some() {
+                        sift_rs_agg_rows_update(
+                            &mut *opt_ptr(sr.rows).cast(),
+                            &sr.bs,
+                            opt_slice(sr.keyvec.slot(0).cast(), spec.keys.len()),
+                            opt_slice(tid.add(off as usize), sr.bs.n_raw as usize),
+                        )?;
+                    }
+                    let Some(group) = sr.group else {
+                        return Ok(());
+                    };
+                    let cur_cx = mcxt_cur();
+                    let mut slice = CAggSliceFill { s, views, score, tid, part_gen, off, n, cx: cur_cx };
+                    let has_elide = sr.batch_filter_all_true != 0;
+                    if has_elide {
+                        sift_agg_group_set_row_prepare(
+                            &mut *ptr::from_ref(group).cast_mut().cast(),
+                            (fill_elided_slice_cb as *const u8).cast(),
+                            (&raw mut slice).cast(),
+                        );
+                    }
+                    let upd_res = if !sr.scope_member.is_null() {
+                        sift_agg_scope_fold(
+                            spec.scope_weights,
+                            sr.scope_member.cast(),
+                            ptr::from_ref(group).cast_mut().cast(),
+                            bs_ptr,
+                            sr.keyvec.slot(0).cast(),
+                            sr.argvec.slot(0).cast(),
+                        );
+                        Ok(())
+                    } else {
+                        call_eb(|e| {
+                            leaf::preaggregate::agg_group_update(
+                                ptr::from_ref(group).cast_mut(),
+                                bs_ptr.cast(),
+                                sr.keyvec.slot(0).cast(),
+                                sr.argvec.slot(0).cast(),
+                                e,
+                            );
+                        })
+                    };
+                    if has_elide {
+                        sift_agg_group_set_row_prepare(&mut *ptr::from_ref(group).cast_mut().cast(), ptr::null(), ptr::null_mut());
+                    }
+                    upd_res?;
                 }
-                upd_res?;
-            }
-            Ok(())
-        }
+                Ok(())
+            })();
+            result_to_status(eb, res)
+        });
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
@@ -454,14 +427,16 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     let mut handled = false;
     unsafe {
         pg_global::call(|eb| {
-            let sr = &*arg.cast::<CAggScan<'_>>();
-            let (Some(dr), Some(mut group)) = (d.as_ref(), sr.group) else { return SiftStatus::Ok };
-            if !sr.is_table && ((sr.shortcuts & SC_DICT) == 0 || !sr.visible_generation(dr.part_gen)) {
+            let (sr, dr) = (&*arg.cast::<CAggScan<'_>>(), &*d);
+            if !sr.is_table
+                && ((sr.shortcuts & SC_DICT) == 0
+                    || !sr.visible_part.cast::<CSiftPartDesc>().as_ref().is_some_and(|vp| vp.part_gen == dr.part_gen))
+            {
                 return SiftStatus::Ok;
             }
             let cols = &*sr.cols;
             let nc = cols.len();
-            if nc > SC_DICT_COLS || dicts.is_null() {
+            if nc > SC_DICT_COLS {
                 return SiftStatus::Ok;
             }
             let mut src = [CSiftDictSrc { r#gen: 0, n: 0, off: ptr::null(), bytes: ptr::null() }; SC_DICT_COLS];
@@ -476,11 +451,11 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
                 }
             }
             for (ci, s_i) in cols.iter().zip(&src[..nc]) {
-                if let Err(e) = sift_rs_group_dist_dict_part(group.as_mut(), ci.attno, s_i) {
+                if let Err(e) = sift_rs_group_dist_dict_part(&mut *opt_ptr(sr.group).cast(), ci.attno, s_i) {
                     return crate::guard::write_error(eb, &e);
                 }
             }
-            (&mut *sr.stats_ptr()).rows += dr.nrows;
+            (&mut *sr.stats).rows += dr.nrows;
             handled = true;
             SiftStatus::Ok
         });
@@ -517,7 +492,7 @@ pub unsafe fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan<'_>) -> c_int {
 pub(crate) unsafe extern "C" fn par_part_ok_cb(arg: *mut c_void, d: *const CSiftPartDesc) -> bool {
     unsafe {
         let (sr, dr) = (&*arg.cast::<CAggScan<'_>>(), &*d);
-        sr.visible_generation(dr.part_gen)
+        sr.visible_part.cast::<CSiftPartDesc>().as_ref().is_some_and(|vp| vp.part_gen == dr.part_gen)
     }
 }
 pub(crate) unsafe fn pin_begin_impl(
@@ -542,9 +517,9 @@ pub(crate) unsafe fn pin_begin_impl(
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::agg_pin_begin(
                 &mut pin,
-                sr.group_ptr().cast(),
-                sr.pipe_ptr().cast(),
-                sr.stats_ptr().cast(),
+                opt_ptr(sr.group).cast(),
+                sr.pipe.cast(),
+                sr.stats.cast(),
                 first,
                 index.as_ptr(),
                 snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
@@ -622,3 +597,15 @@ pub unsafe fn sift_f2_agg_configure_scan(
         });
     }
 }
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl23C([*const (); 5]);
+unsafe impl Sync for SiftFnTbl23C {}
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_23_scan: SiftFnTbl23C = SiftFnTbl23C([
+    sift_f2_agg_derive_columns as *const (),
+    sift_f2_agg_bin_keys as *const (),
+    sift_f2_agg_vet_slice as *const (),
+    sift_f2_agg_batch_visible as *const (),
+    sift_f2_agg_fold_slice as *const (),
+]);

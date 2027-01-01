@@ -4,7 +4,9 @@ use crate::preagg::core::host::sift_host_current_mcxt;
 use crate::proj::qual::{sift_r3_pg_agg_range_test, sift_r3_pg_agg_time_bound_zones};
 use crate::scan::batch::bound_preds_rust;
 pub(crate) use crate::scan::batch::bridge::CSiftColRelPrefix;
-use crate::scan::fill::pg_scan::{sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges, zones_init_input};
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges, zones_init_input,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -279,17 +281,21 @@ pub(crate) unsafe fn zone_tests_impl(
             Some(&mut estate),
             Some(&mut params),
         )?;
-        let (schema, first, store, index_rel) = if table {
-            let meta = sift_pg_scan_rel_meta(host.cast(), true)?;
-            (meta.schema, meta.first, meta.store, None)
+        let mut cr: *const CSiftColRelPrefix = ptr::null();
+        let mut meta = CF2ScanRelMeta::default();
+        if table {
+            meta = sift_pg_scan_rel_meta(host.cast(), true)?;
         } else {
             let mut sm = leaf::primitives::F2StoreOpen { arg0: host.cast(), flag1: true, ..Default::default() };
             sift_pg_base::pg::error::pg_try(|eb| sm.call(eb))?;
-            let Some(cr) = sm.arg6.cast::<CSiftColRelPrefix>().as_ref() else {
+            cr = sm.arg6.cast();
+            if cr.is_null() {
                 return Ok(ptr::null());
-            };
-            (cr.schema, cr.first, ptr::null_mut(), Some(cr))
-        };
+            }
+        }
+        let schema = if table { meta.schema } else { (*cr).schema };
+        let first = if table { meta.first } else { (*cr).first };
+        let store = if table { meta.store } else { ptr::null_mut() };
         *n = 0;
         let prune_n = spec.vqual_prune_n.max(0) as usize;
         for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast()).take(prune_n) {
@@ -302,9 +308,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 *n += 1;
                 continue;
             }
-            if let Some(cr) = index_rel
-                && let Some(net) = net_test(&*host.cast(), cr, &in_b, clause)?
-            {
+            if !table && let Some(net) = net_test(&*host.cast(), &*cr, &in_b, clause)? {
                 zones.add(*n as usize).write(net);
                 *n += 1;
                 continue;

@@ -1,36 +1,51 @@
-use super::layout::ScanState;
-use crate::common::err_failed;
+use super::layout::{PartPin, ScanState};
+use crate::common::call_eb;
 use crate::leaf::pg::{sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux};
 use crate::scan::frontier::{frontier_bound, frontier_note_pruned, zone_ordered_range};
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
-use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
+use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema as SiftColSchema;
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
-    rel: *mut HostRel,
+    rel: &HostRel,
     state: &ScanState,
-    schema: *const SiftColSchema,
-    pin: *mut c_void,
+    schema: Option<&SiftColSchema>,
+    pin: PartPin,
     pp: *const c_void,
     spans: *const c_void,
     nspans: c_int,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
-) {
-    let f2_part_pin = pin.cast::<CSiftF2PartPin>();
+    px: Option<&sift_abi::HostPendingIndex>,
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (b_ptr, bleaf) = frontier_bound(state);
-        let bound_zones = sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err).cast::<SiftZone>();
-        if err_failed(err) || b_ptr.is_null() {
-            return;
+        let bound_zones =
+            call_eb(|eb| sift_f2as_pg_pin_aux(rel.as_ptr(), pin.as_ptr(), 3, bleaf as u32, eb))?.cast::<SiftZone>();
+        if b_ptr.is_null() {
+            return Ok(());
         }
         let predicates = &*pp.cast::<CPartPreds>();
         let sp_items: *const [u32; 2] = (*spans.cast::<sift_pg_f2_storage::storage::part::prune::CF2Spans>()).items;
         let survey = state.survey.get();
+        let scan_span = |lo, hi| {
+            call_eb(|eb| {
+                sift_f2as_pg_frontier_scan_span(
+                    rel.as_ptr(),
+                    state.raw(),
+                    schema.map_or(core::ptr::null(), |s| core::ptr::from_ref(s).cast()),
+                    pin.as_ptr().cast(),
+                    pp,
+                    lo,
+                    hi,
+                    px.map_or(core::ptr::null_mut(), |h| h.as_ptr()),
+                    snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+                    eb,
+                )
+            })
+        };
         if bound_zones.is_null() {
             for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
                 if survey {
@@ -38,27 +53,11 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                     state.survey_granules.set(sg + u64::from(sp[1] - sp[0]));
                     continue;
                 }
-                {
-                    sift_f2as_pg_frontier_scan_span(
-                        rel,
-                        state.raw(),
-                        schema.cast(),
-                        pin,
-                        pp,
-                        sp[0],
-                        sp[1],
-                        px,
-                        snap,
-                        err,
-                    );
-                }
-                if err_failed(err) {
-                    return;
-                }
+                scan_span(sp[0], sp[1])?;
             }
-            return;
+            return Ok(());
         }
-        let part = (*f2_part_pin).part_ptr();
+        let part = pin.as_ref().part_ptr();
         let ng = (*part).hdr().ngranules;
         let mut total = 0usize;
         for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
@@ -94,23 +93,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                 state.survey_granules.set(sg + 1);
                 continue;
             }
-            {
-                sift_f2as_pg_frontier_scan_span(
-                    rel,
-                    state.raw(),
-                    schema.cast(),
-                    pin,
-                    pp,
-                    fg.g,
-                    fg.g + 1,
-                    px,
-                    snap,
-                    err,
-                );
-            }
-            if err_failed(err) {
-                return;
-            }
+            scan_span(fg.g, fg.g + 1)?;
         }
     }
+    Ok(())
 }

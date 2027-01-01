@@ -128,7 +128,7 @@ unsafe fn run_open(s: &mut CF2Src, r: &mut F2Run, owner: &HostMemCtx, gran_cx: &
     unsafe {
         let _old_mcxt = PgMcxtGuard::switch(owner.as_ptr());
         if !r.d.is_null() {
-            r.part = sift_r3_rs_f2agg_part_open(&mut *s.c, r.e, r.d, r.px.as_ref())?.as_ptr();
+            r.part = sift_r3_rs_f2agg_part_open(&mut *s.c, r.e, r.d, r.px.as_ref())?;
             load_run_zones(s, r, owner)?;
             let mut nsp: c_int = 0;
             let (c, rp) = (&*s.c, &*r.part);
@@ -515,8 +515,7 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
                 s.par_d = *(&raw const pr.desc).cast();
                 let _old_mcxt = PgMcxtGuard::switch(s.run_cx);
                 s.par_run.part =
-                    sift_r3_rs_f2agg_part_open(&mut *s.c, &raw const s.par_e, &raw const s.par_d, s.par_px.as_ref())?
-                        .as_ptr();
+                    sift_r3_rs_f2agg_part_open(&mut *s.c, &raw const s.par_e, &raw const s.par_d, s.par_px.as_ref())?;
                 let r_ptr = &raw mut s.par_run;
                 load_run_zones(s, &mut *r_ptr, McxtRef::from_raw(s.run_cx))?;
                 s.par_run.cx = s.gran_cx;
