@@ -452,8 +452,8 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
-    if !it.is_null() {
+pub unsafe fn sift_rs_f2a_sbld_raw_close(mut it: Option<&mut SiftSbldRawIterState>) {
+    if let Some(it) = it.as_deref_mut() {
         unsafe {
             let owner = (&*it).owner;
             if !owner.is_null() {

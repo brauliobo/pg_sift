@@ -307,9 +307,9 @@ pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOpt
 pub unsafe fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
     !st.is_null() && unsafe { (&*st).shard_mode }
 }
-pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut SiftOptWritersC) {
-    if !st.is_null() {
-        unsafe { (&mut *st).opt = opt };
+pub unsafe fn sift_emit_stream_set_opt(mut st: Option<&mut SiftEmitStreamState>, opt: *mut SiftOptWritersC) {
+    if let Some(st) = st.as_deref_mut() {
+        (&mut *st).opt = opt;
     }
 }
 impl Drop for SiftEmitStreamState {

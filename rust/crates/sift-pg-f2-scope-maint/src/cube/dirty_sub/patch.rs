@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             nd_ex: FromZeros::new_zeroed(),
             loaded: false,
         };
-        sift_rs_f2a_scope_sub_state_init(&raw mut g.nd_ex, l1_sh, has_time, dual_excl, false)?;
+        sift_rs_f2a_scope_sub_state_init(&mut g.nd_ex, l1_sh, has_time, dual_excl, false)?;
         let mut lok = false;
         sift_rs_f2a_scope_load_l1_node_state(
             old,

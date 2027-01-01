@@ -12,7 +12,7 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
         let mr = m;
         let mv = MetaView::new(mr);
         if mv.is_native_v3() {
-            return sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen, granule_id, found_out);
+            return sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen.as_mut(), granule_id.as_mut(), found_out);
         }
         let part_entry = if !mv.parts().is_empty() {
             let parts = mv.parts();

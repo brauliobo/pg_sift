@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
             0
         };
         b.cur_part_id = cur_pid;
-        crate::f2::cube::ent_month::run_writer::sift_em_set_part(b.em, cur_pid);
+        crate::f2::cube::ent_month::run_writer::sift_em_set_part(b.em.as_mut(), cur_pid);
     }
 }
 #[inline]

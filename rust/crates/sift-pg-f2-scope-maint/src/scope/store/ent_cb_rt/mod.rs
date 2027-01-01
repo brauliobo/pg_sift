@@ -177,7 +177,7 @@ unsafe fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Resu
         let pm = parts_pairs(p);
         let home = |entity_id: i64| -> Result<SiftEntHomeC, SiftError> {
             let (mut home, mut multi) = (0i64, false);
-            sift_rs_f2a_spm_primary_key(pm, entity_id, &mut multi, &mut home)?;
+            sift_rs_f2a_spm_primary_key(pm, entity_id, Some(&mut multi), &mut home)?;
             Ok(SiftEntHomeC { entity_id, home })
         };
         let z = sift_f2s_slot_zone(p, s, sc.member_leaf, g);

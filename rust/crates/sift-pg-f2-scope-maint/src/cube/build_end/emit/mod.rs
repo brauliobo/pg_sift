@@ -221,7 +221,7 @@ unsafe fn build_end_emit(
                 let mut k = ptr::null_mut();
                 let mut ev_nodes = zero_sec;
                 let mut ev_n = 0u32;
-                match end_next_key(b, &v, raw, l1_sec, ki, &mut n, &mut ev_nodes, &mut ev_n, &mut k) {
+                match end_next_key(b, &v, raw.as_mut(), l1_sec, ki, &mut n, &mut ev_nodes, &mut ev_n, &mut k) {
                     Ok(()) if !k.is_null() => {}
                     res => {
                         loop_res = res;
@@ -440,7 +440,7 @@ unsafe fn build_end_emit(
                 }
             }
             if !raw.is_null() {
-                sift_rs_f2a_sbld_raw_close(raw);
+                sift_rs_f2a_sbld_raw_close(raw.as_mut());
                 let rp = if *v.raw_at == 0 { v.raw0 } else { v.raw1 };
                 sift_scpool_close(rp);
             }

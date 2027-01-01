@@ -49,7 +49,7 @@ unsafe fn plan_combined_key(
                 Some(s) => (s.as_ptr(), s.len() as u32),
                 None => (ptr::null(), 0),
             };
-            sift_rs_f2a_scope_take_rows(key_old, &*spec, pm, &*d, src, held, nheld, hg, hn, p, job, &mut took)?;
+            sift_rs_f2a_scope_take_rows(key_old, &*spec, pm, &*d, src, held, nheld, hg, hn, p, &mut *job, &mut took)?;
             if took {
                 *planned_out = true;
                 return Ok(());
@@ -125,7 +125,7 @@ unsafe fn plan_combined_key(
 unsafe fn finish_part_swap_job(
     job: *mut crate::cube::abi::RustRefreshJob,
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
     plans: *mut SiftCubeKeyPlanC,
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             }
         }
         if status.is_ok() {
-            status = finish_part_swap_job(job, old, spec, pm, &*swap, plans, &keys, src, stats);
+            status = finish_part_swap_job(job, old, &*spec, pm, &*swap, plans, &keys, src, stats);
         }
         sift_f2a_rjob_free(job);
         status
@@ -532,7 +532,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
             status = sift_rs_f2a_refresh_job_changed(&mut *job, sift_pg_base::guard::opt_slice(dirty, ndirty as usize));
         }
         if status.is_ok() {
-            status = finish_part_swap_job(job, old, spec, pm, &*swap, plans, &keys, src, stats);
+            status = finish_part_swap_job(job, old, &*spec, pm, &*swap, plans, &keys, src, stats);
         }
         sift_f2a_rjob_free(job);
         status

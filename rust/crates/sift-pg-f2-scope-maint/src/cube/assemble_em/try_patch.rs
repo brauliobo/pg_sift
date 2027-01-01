@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             &mut pst,
         )?;
         if use_opt {
-            sift_emit_stream_set_opt(pst, &raw mut opt_wr);
+            sift_emit_stream_set_opt(pst.as_mut(), &raw mut opt_wr);
         }
         let mut pat_pcw = SiftPartContribWriterC::default();
         let mut old_pcur = ContribCursor::default();
@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 pool_inline,
                 ptr::null_mut(),
             )?;
-            sift_rs_f2a_pcw_set_borrow_source(&raw mut pat_pcw, out.borrow_source());
+            sift_rs_f2a_pcw_set_borrow_source(Some(&mut pat_pcw), out.borrow_source());
             old_pcur = ContribCursor::open(old)?;
             fresh_pcur = ContribCursor::open(fresh)?;
         }
@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         sift_f2a_mcxt_delete(key_cx);
         if use_opt {
-            sift_emit_stream_set_opt(pst, ptr::null_mut());
+            sift_emit_stream_set_opt(pst.as_mut(), ptr::null_mut());
         }
         if !status.is_ok() {
             if track_pcontrib {

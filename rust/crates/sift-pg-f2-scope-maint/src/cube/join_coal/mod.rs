@@ -385,8 +385,8 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
             if sift_join_coalescible_pair(&prev, &cur) {
                 let mut p0 = 0u64;
                 let mut p1 = 0u64;
-                sift_rs_f2a_scope_node_part_id(m, &prev, &mut p0)?;
-                sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1)?;
+                sift_rs_f2a_scope_node_part_id(m, Some(&prev), &mut p0)?;
+                sift_rs_f2a_scope_node_part_id(m, Some(&cur), &mut p1)?;
                 if p0 == p1 {
                     *ok_out = true;
                     return Ok(());

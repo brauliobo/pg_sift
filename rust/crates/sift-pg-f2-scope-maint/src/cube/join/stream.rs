@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     stored
                 };
                 let mut pid = 0u64;
-                sift_rs_f2a_scope_node_part_id(&*s.meta, &stored, &mut pid)?;
+                sift_rs_f2a_scope_node_part_id(&*s.meta, Some(&stored), &mut pid)?;
                 ns.push(NodeSrc { meta: s.meta, nd, origin: si as u32, idx: i, part_id: pid });
             }
         }

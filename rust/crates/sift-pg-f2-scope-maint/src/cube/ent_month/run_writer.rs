@@ -136,11 +136,11 @@ pub unsafe fn sift_em_set_shard(a: *mut SiftEntityMonthAccC, shard_id: u32, shar
         }
     }
 }
-pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
-    if a.is_null() {
+pub unsafe fn sift_em_set_part(a: Option<&mut SiftEntityMonthAccC>, part_id: u64) {
+    let Some(a) = a else {
         return;
-    }
-    let ar = unsafe { &mut *a };
+    };
+    let ar = &mut *a;
     if !ar.drop_part_id && ar.cur_part_id != part_id {
         ar.cur_part_id = part_id;
         if part_id != 0 {

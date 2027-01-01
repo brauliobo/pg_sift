@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 if all_dirty && (shape_equal_ref(&l2.shape, &l2.l1_sh) || (node.flags & SIFT_L1_FULL_SHAPE) != 0) {
                     let nsh = if (node.flags & SIFT_L1_FULL_SHAPE) != 0 { l2.shape } else { l2.l1_sh };
                     let mut node_st = SubStateGuard(FromZeros::new_zeroed());
-                    sift_rs_f2a_scope_sub_state_init(&raw mut node_st.0, nsh, l2.has_time, l2.dual_excl, l2.null_filt)?;
+                    sift_rs_f2a_scope_sub_state_init(&mut node_st.0, nsh, l2.has_time, l2.dual_excl, l2.null_filt)?;
                     sift_scube_free(&mut node_st.0.all);
                     let mut lok2 = false;
                     sift_rs_f2a_scope_load_l1_node_state(
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                     if exact && !psub.is_null() {
                         let mut pid = 0u64;
-                        sift_f2a_scope_node_part_id(old, &node, &mut pid)?;
+                        sift_f2a_scope_node_part_id(old, Some(&node), &mut pid)?;
                         let mut pok = false;
                         sift_rs_f2a_psub_sub(psub, pid, &node_st.0, &mut pok)?;
                         if !pok {
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 }
                 if exact && !psub.is_null() && !grans.is_empty() {
                     let mut pid = 0u64;
-                    sift_f2a_scope_node_part_id(old, &node, &mut pid)?;
+                    sift_f2a_scope_node_part_id(old, Some(&node), &mut pid)?;
                     let mut pok = false;
                     sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr().cast(), grans.len() as u32, &mut pok)?;
                     if !pok {
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     sift_rs_f2a_scope_node_refs(old, &node, refs.as_mut_ptr(), &mut nr)?;
                     let mut node_pid = 0u64;
                     if !psub.is_null() {
-                        sift_f2a_scope_node_part_id(old, &node, &mut node_pid)?;
+                        sift_f2a_scope_node_part_id(old, Some(&node), &mut node_pid)?;
                     }
                     for (q, &gref) in refs.iter().take(node.nrefs as usize).enumerate() {
                         if !exact {

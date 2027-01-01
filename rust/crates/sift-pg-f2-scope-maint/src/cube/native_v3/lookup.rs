@@ -134,8 +134,8 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
     m: &crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
     local_granule: u64,
-    part_gen: *mut u64,
-    physical_granule: *mut u32,
+    part_gen: Option<&mut u64>,
+    physical_granule: Option<&mut u32>,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -153,23 +153,21 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
 unsafe fn store_run_hit(
     run: Option<&ScopeGenerationRunV3C>,
     local_granule: u64,
-    part_gen: *mut u64,
-    physical_granule: *mut u32,
+    mut part_gen: Option<&mut u64>,
+    mut physical_granule: Option<&mut u32>,
     ok_out: &mut bool,
 ) {
-    unsafe {
-        let Some(run) = run.filter(|r| r.part_gen != 0) else {
-            *ok_out = false;
-            return;
-        };
-        if !part_gen.is_null() {
-            *part_gen = run.part_gen;
-        }
-        if !physical_granule.is_null() {
-            *physical_granule = run.physical_first + (local_granule - run.local_base) as u32;
-        }
-        *ok_out = true;
+    let Some(run) = run.filter(|r| r.part_gen != 0) else {
+        *ok_out = false;
+        return;
+    };
+    if let Some(part_gen) = part_gen.as_deref_mut() {
+        *part_gen = run.part_gen;
     }
+    if let Some(physical_granule) = physical_granule.as_deref_mut() {
+        *physical_granule = run.physical_first + (local_granule - run.local_base) as u32;
+    }
+    *ok_out = true;
 }
 unsafe fn v3_find_gidx_part_run(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -190,8 +188,8 @@ unsafe fn v3_find_gidx_part_run(
 pub unsafe fn sift_rs_f2a_v3_gidx_part(
     m: &crate::cube::abi::SiftScopeMetaC,
     gidx: u64,
-    part_gen: *mut u64,
-    physical_granule: *mut u32,
+    part_gen: Option<&mut u64>,
+    physical_granule: Option<&mut u32>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

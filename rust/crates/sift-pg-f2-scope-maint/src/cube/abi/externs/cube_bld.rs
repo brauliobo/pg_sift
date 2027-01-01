@@ -134,7 +134,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
             b.spec.map_meas.cast::<SiftScopeMapMeasuresC>().as_ref(),
             b.spec.list_meas.cast::<SiftScopeListMeasuresC>().as_ref(),
         );
-        *em_live = crate::f2::cube::ent_month_part::sift_em_live(b.em);
+        *em_live = crate::f2::cube::ent_month_part::sift_em_live(b.em.as_ref());
     }
 }
 #[inline]

@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *used_rows_out = false;
-        if !sift_em_live(a) {
+        if !sift_em_live(a.as_ref()) {
             return Ok(());
         }
         let hr = &*h;

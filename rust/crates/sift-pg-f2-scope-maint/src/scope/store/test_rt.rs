@@ -500,7 +500,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &
         unsafe {
             let pe = crate::scope::store::rt::scope_part_at(m_ptr, 0);
             let owner = sift_v3_part_owner_at(m_ptr, 0);
-            let _ = sift_v3_resolve_local(m_ptr, owner, u64::from(pe.base_granule_idx), &mut pgen, &mut pgran);
+            let _ =
+                sift_v3_resolve_local(m_ptr, owner, u64::from(pe.base_granule_idx), Some(&mut pgen), Some(&mut pgran));
         }
     }
     let mut part_local = 0u64;
