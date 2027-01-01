@@ -32,6 +32,7 @@ use sift_agg_vexpr::jsonb_exact::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
@@ -269,14 +270,14 @@ pub unsafe fn sift_agg_rel_exact_bounded(
 ) -> Result<bool, sift_host::SiftError> {
     rel_exact_bounded_impl(relid, fact_varno, arm_q.cast(), arm_quals, top.cast())
 }
-struct BodyWalk {
-    top: *const PgNode,
+struct BodyWalk<'a> {
+    top: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>,
     stack: Vec<u64>,
     seen: Vec<u64>,
     saw_raising: bool,
     ok: bool,
 }
-fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
+fn body_raising_walk(n: u64, w: &mut BodyWalk<'_>) -> Result<(), SiftError> {
     if n == 0 || !w.ok {
         return Ok(());
     }
@@ -288,7 +289,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         w.stack.insert(0, n);
         let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
         let mut h = IleExactBridge(PgAstBridge);
-        let res = check_cte_body_query(&mut h, n, u64_p(w.top), stk_l)?;
+        let res = check_cte_body_query(&mut h, n, u64_p(w.top.as_ptr()), stk_l)?;
         crate::plan::host::pg::free_list(stk_l as *mut PgNode)?;
         w.saw_raising |= res.saw_raising;
         if !res.ok {
@@ -336,8 +337,10 @@ pub unsafe fn sift_agg_cte_body_exact_bounded(
         if node_tag(u64_ptr(cteq)) != TAG_QUERY {
             return Ok(false);
         }
-        let mut w = BodyWalk { top: top.cast(), stack: Vec::new(), seen: Vec::new(), saw_raising: false, ok: true };
-        for item in crate::plan::host::client::list_ptrs(parents_top_first.as_ptr().cast()) {
+        let (top, parents) =
+            unsafe { (planner::live(top)?, list_iter_ptr::<PgNode>(parents_top_first.as_ptr().cast())) };
+        let mut w = BodyWalk { top, stack: Vec::new(), seen: Vec::new(), saw_raising: false, ok: true };
+        for item in parents {
             w.stack.insert(0, u64_p(item));
         }
         body_raising_walk(cteq, &mut w)?;

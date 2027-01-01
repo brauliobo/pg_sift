@@ -370,15 +370,13 @@ fn case_late(expr: Expr<'_>) -> Result<bool, SiftError> {
         Ok(Some(false))
     })
 }
-pub unsafe fn sift_agg_exists_join(
-    root: *mut HostPlannerInfo,
+pub fn sift_agg_exists_join(
+    root: Root<'_>,
     sh: &mut CSiftAggJoinShape,
-    ri: *mut PgNode,
+    clause: Clause<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     let mut trial = *sh;
     trial.resid = crate::ile::pg::list_copy(trial.resid)?;
-    // SAFETY: both objects are inputs from the join planner.
-    let (root, clause) = unsafe { (planner::live(root)?, planner::live(ri)?) };
     let Some(sp) = guarded(root, &trial, clause)?.and_then(exists_plan) else { return Ok(false) };
     let ok = extend(root, &mut trial, Some(clause), sp, None)?;
     let outer_empty = clause.outer_relids().is_empty();
@@ -386,7 +384,7 @@ pub unsafe fn sift_agg_exists_join(
         return Ok(false);
     }
     if !outer_empty {
-        trial.sub_qual = ri.cast_const().cast();
+        trial.sub_qual = clause.as_ptr().cast_const().cast();
     }
     *sh = trial;
     Ok(true)

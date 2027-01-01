@@ -27,7 +27,7 @@ pub fn exists_join(
     sh: &mut CSiftAggJoinShape,
     ri: PgRef<'_, RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_agg_exists_join(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
+    sift_agg_exists_join(root, sh, ri)
 }
 pub(crate) use crate::ile::exists_plan::exists_plan as exists_subplan;
 pub fn exists_exists_split(
