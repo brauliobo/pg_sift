@@ -33,7 +33,8 @@ WITH (key_order = 'entity_id, day',
       paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, score float8}',
       buckets = 'doc.items[].score: [3.0, 6.0]');
 
-CREATE FUNCTION pg_temp.check_keyed_cube(lo date, hi date, ordered boolean DEFAULT true, two_level boolean DEFAULT false, trailing_qual text DEFAULT '')
+CREATE FUNCTION pg_temp.check_keyed_cube(lo date, hi date, ordered boolean DEFAULT true, two_level boolean DEFAULT false, trailing_qual text DEFAULT '',
+    stored_only boolean DEFAULT false)
 RETURNS TABLE (parity boolean, from_cube boolean, scanned boolean, ordered_probes boolean, fused boolean) LANGUAGE plpgsql AS $$
 DECLARE
   q text := format($q$
@@ -81,15 +82,18 @@ BEGIN
   scanned := (keys #>> '{Sift,Granules,Scanned}')::int > 0;
   ordered_probes := coalesce((keys ->> 'Group Sort Key Count')::int = 3
     AND (keys ->> 'Actual Rows')::numeric = probes AND probes > 100, false);
+  IF stored_only AND scanned THEN
+    RAISE WARNING 'scanned rows, snapshot %, misses %, keys %', pg_current_snapshot(),
+      (SELECT jsonb_agg(to_jsonb(x)) FROM sift.col_rollup_misses() x), keys;
+  END IF;
   RETURN NEXT;
 END $$;
 
 \pset format unaligned
 -- The whole month needs no raw key scan. Tied mapping rows are also tested with the index's native first row.
-SELECT 'whole month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01');
-SELECT reason, units FROM sift.col_rollup_misses() WHERE rel = 'a2_fact_cube'::regclass;
+SELECT 'whole month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', stored_only => true);
 SELECT 'two-level' AS scenario, parity, from_cube, fused FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', true, true);
-SELECT 'native first row' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', false);
+SELECT 'native first row' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', false, stored_only => true);
 SELECT 'partial month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-12', '2025-02-01');
 SELECT 'trailing raising qual' AS scenario, parity, from_cube, scanned
 FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', true, false, 'AND 1 / (f.id + 1) >= 0');
