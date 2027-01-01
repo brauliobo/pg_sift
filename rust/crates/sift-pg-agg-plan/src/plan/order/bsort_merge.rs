@@ -103,7 +103,7 @@ impl BlockSort {
             let mut out_run = self.output;
             for &e in &self.entries[..emit_n] {
                 let (off, len) = (e.off as usize, (e.len_flags & BSORT_LEN_MASK) as usize);
-                write_run_record(self.is_tuple, &tape, &mut out_run, e.len_flags, e.k0, &self.arena[off..off + len])?;
+                write_run_record(self.is_tuple(), &tape, &mut out_run, e.len_flags, e.k0, &self.arena[off..off + len])?;
             }
             self.output = out_run;
             self.finish_run(&mut tape)?;
@@ -188,7 +188,7 @@ impl BlockSort {
             return Ok(false);
         }
         self.mruns[idx].run.nrows -= 1;
-        let (lf, k0) = if !self.is_tuple {
+        let (lf, k0) = if !self.is_tuple() {
             let mut tag = [0u8; 1];
             self.mrun_read_bytes(idx, &mut tag)?;
             if (tag[0] & 0x80) == 0 {
@@ -311,7 +311,7 @@ impl BlockSort {
             };
             check_interrupts()?;
             let mut out_run = self.output;
-            write_run_record(self.is_tuple, dst, &mut out_run, lf, k0, &self.mruns[idx].cur_row)?;
+            write_run_record(self.is_tuple(), dst, &mut out_run, lf, k0, &self.mruns[idx].cur_row)?;
             self.output = out_run;
         }
         self.finish_run(dst)?;

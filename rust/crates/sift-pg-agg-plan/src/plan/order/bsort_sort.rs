@@ -1,4 +1,4 @@
-use super::bsort::{BlockSort, BsEntry, SIFT_PAR_MAX_THREADS, SiftBsRawCmp};
+use super::bsort::{BlockSort, BsEntry, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, SortMode};
 use super::host::sift_apc_bsort_par_run;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -71,9 +71,24 @@ pub(super) fn bsort_sort_in_memory(s: &mut BlockSort) -> Result<(), SiftError> {
         return Ok(());
     }
     let depth = bsort_log2_depth(nrows as u64);
-    let pool_ok =
-        !s.is_tuple && s.parallel_safe && (nrows as u64) >= BSORT_PAR_MIN_ROWS && crate::hooks::sift_par_pool_usable();
-    if pool_ok && let Some(raw_cmp) = s.raw_cmp {
+    if let SortMode::Tuple { ctx, ref key } = s.mode {
+        // SAFETY: `ctx` is initialized in `s.cx`; `s.arena` and `s.entries` are live and valid.
+        return unsafe {
+            host_result!(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
+                ctx.cast(),
+                s.arena.as_ptr(),
+                s.entries.as_mut_ptr().cast::<c_void>(),
+                nrows as u64,
+                ptr::from_ref(key).cast::<c_void>(),
+                &mut s.stats.run_comparisons,
+            ))
+        };
+    }
+    let SortMode::Raw { cmp: Some(raw_cmp), arg: raw_arg, parallel_safe } = s.mode else {
+        return Ok(());
+    };
+
+    if parallel_safe && (nrows as u64) >= BSORT_PAR_MIN_ROWS && crate::hooks::sift_par_pool_usable() {
         let mut nt = crate::hooks::sift_par_pool_threads();
         if nt > 1 {
             nt = nt.min(((nrows as u64) / BSORT_PAR_CHUNK) as i32).min(SIFT_PAR_MAX_THREADS as i32);
@@ -84,7 +99,7 @@ pub(super) fn bsort_sort_in_memory(s: &mut BlockSort) -> Result<(), SiftError> {
                 entries: s.entries.as_mut_ptr(),
                 arena: &s.arena,
                 cmp: raw_cmp,
-                arg: s.raw_arg,
+                arg: raw_arg,
                 nrows: nrows as u64,
                 nslices: nt as u32,
                 depth,
@@ -115,8 +130,8 @@ pub(super) fn bsort_sort_in_memory(s: &mut BlockSort) -> Result<(), SiftError> {
                     if p + 1 < slices {
                         let hi = bounds[p + 2];
                         merge_sorted_slices(&src[lo..mid], &src[mid..hi], &mut dst[lo..hi], |a, b| {
-                            // SAFETY: `raw_cmp` and `s.raw_arg` were validated at creation.
-                            unsafe { raw_entry_cmp(&s.arena, raw_cmp, s.raw_arg, a, b) }
+                            // SAFETY: `raw_cmp` and `raw_arg` were validated at creation.
+                            unsafe { raw_entry_cmp(&s.arena, raw_cmp, raw_arg, a, b) }
                         });
                         next_slices += 1;
                         next_bounds[next_slices] = hi;
@@ -135,23 +150,7 @@ pub(super) fn bsort_sort_in_memory(s: &mut BlockSort) -> Result<(), SiftError> {
             return Ok(());
         }
     }
-    if s.is_tuple {
-        // SAFETY: `s.tuple_ctx` is initialized in `s.cx`; `s.arena` and `s.entries` are live and valid.
-        return unsafe {
-            host_result!(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
-                s.tuple_ctx.cast(),
-                s.arena.as_ptr(),
-                s.entries.as_mut_ptr().cast::<c_void>(),
-                nrows as u64,
-                ptr::addr_of!(s.first_key).cast::<c_void>(),
-                &mut s.stats.run_comparisons,
-            ))
-        };
-    }
-    let Some(raw_cmp) = s.raw_cmp else {
-        return Ok(());
-    };
-    let (arena, raw_arg) = (&s.arena, s.raw_arg);
+    let arena = &s.arena;
     fallible_introsort_stoppable(
         &mut s.entries,
         depth,

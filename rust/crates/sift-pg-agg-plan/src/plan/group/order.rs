@@ -4,10 +4,10 @@ use crate::hooks::{
 };
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
-    CSiftBlockSort, sift_bsort_end, sift_bsort_spilled, sift_bsort_stats, sift_rs_bsort_begin_tuple,
-    sift_rs_bsort_finish, sift_rs_bsort_put_slot,
+    CSiftBlockSort, bsort_begin_tuple_impl, bsort_finish_impl, bsort_put_slot_impl, sift_bsort_end, sift_bsort_spilled,
+    sift_bsort_stats,
 };
-use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
+use crate::plan::order::bsort_cursor::bsort_get_slot_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftStatus};
@@ -70,7 +70,7 @@ unsafe fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
         let wm = ord_work_mem_bytes() as u64;
         let budget = wm.min(lim.max(0) as u64);
         {
-            host_result!(sift_rs_bsort_begin_tuple(
+            o.sort = bsort_begin_tuple_impl(
                 o.cx.cast(),
                 o.desc,
                 nord as c_int,
@@ -81,8 +81,8 @@ unsafe fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
                 budget,
                 -1,
                 false,
-                &mut o.sort,
-            ))
+            )?;
+            Ok(())
         }
     }
 }
@@ -116,7 +116,7 @@ unsafe fn sort_groups(
                     eb,
                 )
             })? {
-                host_result!(sift_rs_bsort_put_slot(o.sort, o.in_slot.cast()))?;
+                bsort_put_slot_impl(o.sort, o.in_slot.cast())?;
                 o.groups += 1;
                 mcxt_reset(row_cx.cast());
             }
@@ -124,7 +124,7 @@ unsafe fn sort_groups(
         })();
         mcxt_delete(row_cx.cast());
         result?;
-        host_result!(sift_rs_bsort_finish(o.sort))
+        bsort_finish_impl(o.sort)
     }
 }
 pub unsafe extern "C" fn sift_agg_order_run(
@@ -195,7 +195,11 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut si
             loop {
                 let mut has = false;
                 if !ord.sort.is_null() {
-                    st_try!(sift_rs_bsort_get_slot(ord.sort, true, ord.out_slot.cast(), &mut has, eb));
+                    st_try!(crate::guard::status_out(
+                        bsort_get_slot_impl(ord.sort, true, ord.out_slot.cast()),
+                        &mut has,
+                        eb
+                    ));
                 }
                 if has {
                     break;

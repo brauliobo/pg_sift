@@ -10,21 +10,19 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     sift_bsort_spilled_bytes: crate::agg::plan::order::bsort::sift_bsort_spilled_bytes,
     #[cfg(feature = "host-pg")]
     sift_rs_bsort_begin_raw: |parent, budget, bound, random_access, parallel_safe, cmp, cmp_arg, out, err| unsafe {
-        match crate::agg::plan::order::bsort::sift_rs_bsort_begin_raw(
-            crate::agg::plan::order::bsort::SiftRsBsortBeginRawArgs {
-                parent: parent.cast(),
+        sift_pg_base::guard::status_out(
+            crate::agg::plan::order::bsort::bsort_begin_raw_impl(
+                parent.cast(),
                 budget,
                 bound,
                 random_access,
                 parallel_safe,
                 cmp,
-                cmp_arg: cmp_arg.cast(),
-                out: &mut *out,
-            },
-        ) {
-            Ok(()) => sift_abi::SiftStatus::Ok,
-            Err(e) => sift_pg_base::guard::write_error(err, &e),
-        }
+                cmp_arg,
+            ),
+            out,
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_rs_bsort_finish: crate::agg::plan::order::bsort::sift_rs_bsort_finish,
