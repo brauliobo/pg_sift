@@ -7,7 +7,7 @@ use {
         pg::borrow::PgListRef,
     },
     sift_pg_col::host::types::*,
-    sift_pg_f1::{seg::points_read::CachedPoints, store::types::CSiftExtent},
+    sift_pg_f1::seg::points_read::CachedPoints,
     sift_pg_runtime::{
         crt::{
             cachebudget_evict, cachebudget_ops, catalog_callbacks, dispatch, errctx_extlock, host, memtrack, meta_peek,
@@ -27,7 +27,7 @@ macro_rules! extents {
             let ($n, $ext) = (&mut $n, &mut $ext);
             $call
         })?;
-        let list = opt_slice($ext.cast::<CSiftExtent>(), $n.max(0) as usize).to_vec();
+        let list = opt_slice($ext, $n.max(0) as usize).to_vec();
         free_opt($ext);
         Ok(list)
     }};

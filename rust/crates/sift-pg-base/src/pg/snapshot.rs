@@ -38,6 +38,7 @@ pub fn active_snapshot() -> Result<Option<NonNull<HostSnap>>, PgError> {
 ///
 /// It belongs to the current transaction, like [`OpenRel`](super::OpenRel).
 #[derive(Debug)]
+#[repr(transparent)]
 pub struct RegisteredSnap(NonNull<HostSnap>, PhantomData<*mut ()>);
 
 impl RegisteredSnap {

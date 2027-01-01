@@ -2,7 +2,7 @@ use crate::crt::test::TestRelation;
 use crate::crt::test::store::prelude::*;
 use crate::crt::test::store::truncate_tail_rs;
 use crate::crt::test::store::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_EDIT_HEAD, SIFT_WRITE_SHARED};
-use sift_pg_base::guard::opt_slice_mut;
+use crate::f1::lane::live2::sift_live2_header;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn open_shared_writer(idx: &HostRel) -> CtResult<TestWriteTxn> {
@@ -48,7 +48,7 @@ pub(super) fn run_live_clear(fc: &HostCallInfo, is_v2: bool) -> CtResult<u64> {
             }
             let _ = wt.finish();
             if is_v2 {
-                sift_live_copy(&l, 0, opt_slice_mut(ptr::from_mut(&mut h).cast(), size_of::<SiftLive2HeaderDataC>()));
+                h = sift_live2_header(&l);
                 let bit = (h.tbl_off + 4200 * 4) * 8 - 1;
                 let d = CSiftLive2Dead { dl: 7, fdl: [0; sift_bm25::SIFT_MAX_FIELDS] };
                 sift_live2_clear(&l, &h, sbidx, &[bit], &d);
@@ -68,7 +68,7 @@ pub(super) fn run_live_clear(fc: &HostCallInfo, is_v2: bool) -> CtResult<u64> {
             }
             if is_v2 {
                 sift_live2_dirty(&l, &h, &mut dirty);
-                sift_live_copy(&l, 0, opt_slice_mut(ptr::from_mut(&mut h).cast(), size_of::<SiftLive2HeaderDataC>()));
+                h = sift_live2_header(&l);
             } else {
                 sift_live_dirty(&l, &mut dirty);
             }

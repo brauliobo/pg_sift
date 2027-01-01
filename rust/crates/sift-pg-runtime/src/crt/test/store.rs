@@ -33,8 +33,8 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::f1::core::freelist_profile::sift_store_space_written;
     pub(crate) use crate::f1::lane::live::{
-        CSiftLive2Dead, CSiftLiveBridge, SiftLive2WriteArgs, sift_live_clear, sift_live_copy, sift_live_dirty,
-        sift_live_write, sift_live2_clear, sift_live2_dirty, sift_live2_write,
+        CSiftLive2Dead, CSiftLiveBridge, SiftLive2WriteArgs, sift_live_clear, sift_live_dirty, sift_live_write,
+        sift_live2_clear, sift_live2_dirty, sift_live2_write,
     };
     pub(crate) use crate::f1::store::freelist_ops::recycle_rel;
     pub(crate) use crate::f1::store::host::try_read_buf;
@@ -50,7 +50,6 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::space_ops::{sift_rs_f1_maint_truncate, sift_rs_f1_space_budget};
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::CSiftExtent;
-    pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
     pub(crate) use sift_abi::{HostCallInfo, HostRel};

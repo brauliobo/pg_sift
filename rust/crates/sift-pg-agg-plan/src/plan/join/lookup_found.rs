@@ -502,6 +502,7 @@ pub fn sift_agg_found_open(
     st: &mut CSiftAggFoundStats,
 ) -> Result<*mut CSiftAggFound, SiftError> {
     use crate::plan::dim::cache::dimcache_whole_table;
+    use sift_pg_base::pg::alloc_typed_in;
     let cx = cx.as_ptr();
     unsafe {
         let di = d as usize;
@@ -590,33 +591,21 @@ pub fn sift_agg_found_open(
             return Ok(ptr::null_mut());
         }
         let alloc_n = ch_n.max(1);
-        let probe = join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?;
-        let one = join_host::context_zero(cx.cast(), (alloc_n * size_of::<bool>()) as u64)?;
-        found.present.keys = join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?.cast();
-        let np = {
-            let (ks, kps, po) = (opt_slice(found.changed.keys, ch_n), opt_slice(found.changed.kept, ch_n), {
-                let ptr: *mut i64 = probe.cast();
-                opt_slice_mut(ptr, alloc_n)
-            });
-            found_collect_probes(ks, kps, po).unwrap_or(0)
-        };
+        let probe = alloc_typed_in::<i64>(cx, alloc_n, true)?;
+        let one = alloc_typed_in::<bool>(cx, alloc_n, true)?;
+        found.present.keys = alloc_typed_in(cx, alloc_n, true)?;
+        let ks = opt_slice(found.changed.keys, ch_n);
+        let kps = opt_slice(found.changed.kept, ch_n);
+        let probe = opt_slice_mut(probe, alloc_n);
+        let np = found_collect_probes(ks, kps, probe).unwrap_or(0);
+        let one = opt_slice_mut(one, np as usize);
         if np > 0 {
             let run = sift_pg_base::pg::pg_try_call(|| {
                 crate::hooks::sift_conn_probe_begin(cx.cast(), parent.cast(), key, f_in.snap.cast())
             })?;
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::hooks::sift_conn_probe_batch(run, probe.cast(), ptr::null_mut(), np as u32, one.cast())
-            })?;
+            sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_conn_probe_batch(run, &probe[..np as usize], one))?;
         }
-        found.present.n = {
-            let (ks, kps, pok, pout) = (
-                opt_slice(found.changed.keys, ch_n),
-                opt_slice(found.changed.kept, ch_n),
-                opt_slice(one.cast::<bool>(), np as usize),
-                opt_slice_mut(found.present.keys, alloc_n),
-            );
-            found_filter_present(ks, kps, pok, pout)
-        };
+        found.present.n = found_filter_present(ks, kps, one, opt_slice_mut(found.present.keys, alloc_n));
         st.probes += u64::from(np);
         st.proofs += 1;
         st.keys += u64::from(found.changed.n);
