@@ -1,4 +1,5 @@
 use super::jsonpath::PathItem;
+use super::key_rels::raw;
 use super::native;
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::{
@@ -382,6 +383,7 @@ pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result
         }
         let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, p, 0, 0, 0, 0, 0)?[0]);
         (tree_mutate(node.cast(), false, 0, |n| {
+            let n = raw(n);
             match node_tag(n) {
                 TAG_VAR => {
                     let vatt = i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);

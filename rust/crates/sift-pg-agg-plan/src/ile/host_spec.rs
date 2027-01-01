@@ -517,6 +517,7 @@ fn mutate_src_vars(
         return Ok(ptr::null_mut());
     }
     tree_mutate(raw(node), false, 0, |n| {
+        let n = raw(n);
         if read::node_tag(n) as i32 != sift_pg_sys::pg_layout().t_var {
             return Ok(MutAction::Recurse);
         }

@@ -38,8 +38,8 @@ fn local_column(var: PgRef<'_, pg::Var>, relid: u32) -> bool {
 fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftError> {
     let mut valid = true;
     let out = tree_mutate(raw(Some(node)), false, 0, |cur| {
-        // SAFETY: tree_mutate visits the live expression's nodes.
-        let expr = unsafe { planner::live::<Node, _>(cur)? };
+        let Some(expr) = cur else { return Err(SiftError::invariant("the mutator visits a node")) };
+        let cur = raw(Some(expr));
         if let Some(var) = expr.cast::<pg::Var>() {
             if local_column(var, from) {
                 let copy = copy_object(cur)?;

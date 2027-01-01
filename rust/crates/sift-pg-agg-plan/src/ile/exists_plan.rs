@@ -60,8 +60,8 @@ pub(super) fn subst_subplan<'a>(
 ) -> Result<Option<PgRef<'a, Node>>, SiftError> {
     let mut valid = true;
     let expr = tree_mutate(node.as_ptr().cast(), false, 0, |n| {
-        // SAFETY: the expression mutator visits live planner nodes.
-        let current = unsafe { planner::live::<Node, _>(n)? };
+        let Some(current) = n else { return Err(SiftError::invariant("the mutator visits a node")) };
+        let n = raw(Some(current));
         if !map.is_empty()
             && let Some(var) = current.cast::<sys::Var>()
         {

@@ -96,6 +96,7 @@ pub(super) fn is_indexed(node: Item<'_>, queries: &[Query<'_>], virtual_top: boo
         return Ok(false);
     }
     let local = tree_mutate(raw(Some(node)), false, 0, |part| {
+        let part = raw(part);
         if node_tag(part) != TAG_VAR {
             return Ok(MutAction::Recurse);
         }

@@ -463,9 +463,6 @@ pub(super) fn copy_list_ptr(arg0: NodeOpt<'_>) -> Result<Ptr, SiftError> {
 pub(super) fn current() -> Result<Ptr, SiftError> {
     Ok(unsafe { mcxt::mcxt_current().cast() })
 }
-pub(super) fn placeholder_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
-    Ok(unsafe { sys::pg_phv_expr(arg0.cast()).cast() })
-}
 pub(super) fn plain_var_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftError> {
     Ok(crate::plan::bridge::ast_helpers::plain_var_impl(arg0.cast_mut()))
 }

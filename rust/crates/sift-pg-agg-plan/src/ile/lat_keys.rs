@@ -83,8 +83,8 @@ fn mutate_key_cols(
     up: u32,
 ) -> Result<*mut PgNode, SiftError> {
     tree_mutate(node.as_ptr().cast(), is_query, 0, |n| {
-        // SAFETY: the mutator visits live expression nodes.
-        let current = unsafe { planner::live::<Node, _>(n)? };
+        let Some(current) = n else { return Err(SiftError::invariant("the mutator visits a node")) };
+        let n = raw(Some(current));
         if let Some(var) = current.cast::<pg::Var>()
             && var.varlevelsup() == up
             && let Some(i) =
@@ -100,6 +100,7 @@ fn mutate_key_cols(
 pub fn lift_outer_cols_impl(sub: PgRef<'_, sys::Query>, map: &[u32]) -> Result<*mut PgNode, SiftError> {
     let mut ok = true;
     let q = tree_mutate(copy_object(sub.as_ptr().cast())?, true, 0, |n| {
+        let n = raw(n);
         if node_tag(n) != TAG_VAR {
             return Ok(MutAction::Recurse);
         }
@@ -138,6 +139,7 @@ pub fn remap_columns_impl(node: Expr<'_>, map: &[u32]) -> Result<(*mut PgNode, b
     }
     let mut ok = true;
     let out = tree_mutate(n, false, 0, |cur| {
+        let cur = raw(cur);
         match node_tag(cur) {
             TAG_VAR => {
                 let v = copy_object(cur)?;

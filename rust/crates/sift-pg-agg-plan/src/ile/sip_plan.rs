@@ -9,8 +9,8 @@ use crate::hooks::{pg_fields, sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_
 use crate::ile::keys_src::base_rel_ok_impl;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, list_append, list_append_int, node_tag, nodes_equal,
-    pg_alloc_in, pg_globals, tree_mutate, u64_ptr,
+    MutAction, copy_object, get_base_type, list_append, list_append_int, nodes_equal, pg_alloc_in, pg_globals,
+    tree_mutate, u64_ptr,
 };
 use crate::ile::safety::{rinfos_may_raise_impl, root_rte_has_rls_impl};
 use crate::ile_pg_entry;
@@ -69,10 +69,8 @@ fn is_single(set: PgSet<'_>) -> bool {
 }
 fn sip_scan_expr(n: PgRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
     tree_mutate(raw(n), false, 0, |cur| {
-        if node_tag(cur) == TAG_PLACEHOLDER_VAR {
-            let inner = native::placeholder_ptr(cur as *mut _)?;
-            // SAFETY: the placeholder contains its planner-owned expression.
-            let Some(inner) = (unsafe { PgRef::from_raw(inner.cast()) }) else { return Ok(MutAction::Remove) };
+        if let Some(holder) = cur.and_then(PgRef::cast::<sys::PlaceHolderVar>) {
+            let Some(inner) = holder.phexpr() else { return Ok(MutAction::Remove) };
             return Ok(MutAction::replace(sip_scan_expr(inner)?));
         }
         Ok(MutAction::Recurse)
@@ -80,7 +78,7 @@ fn sip_scan_expr(n: PgRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
 }
 fn sip_to_fact(n: PgRef<'_, Node>, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError> {
     tree_mutate(raw(n), false, 0, |cur| {
-        if nodes_equal(cur, raw(j.dim_key))? {
+        if nodes_equal(super::key_rels::raw(cur), raw(j.dim_key))? {
             return Ok(MutAction::replace(copy_object(raw::<_, PgNode>(j.fact_key))?));
         }
         Ok(MutAction::Recurse)

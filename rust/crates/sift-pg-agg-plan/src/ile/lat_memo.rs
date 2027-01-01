@@ -1,14 +1,14 @@
-use super::key_rels::Root;
+use super::key_rels::{Expr, Root, raw};
 use super::lat_keys::subquery_rte_impl;
 use super::lat_plan::{DimSup, KeyedSup, dim_sup_cb, keyed_sup_cb};
 use super::native;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY};
-use crate::hooks::{pg_children_iter, pg_fields};
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR, TAG_PROJECTION_PATH,
-    TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, add_named_target, copy_object, list_append, list_first, list_len, node_tag,
-    raise_cte_level, remap_var, set_join_quals, tree_mutate, u64_ptr,
+    MutAction, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PROJECTION_PATH, TAG_VAR, add_named_target,
+    copy_object, list_append, list_first, list_len, node_tag, raise_cte_level, remap_var, set_join_quals, tree_mutate,
+    u64_ptr,
 };
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::bridge::ast_helpers::make_query_impl;
@@ -32,6 +32,7 @@ use sift_agg_vexpr::lateral_memo::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::tree::{QueryWalk, any_child, any_query_child};
 use sift_pg_base::pg::{McxtOps, McxtRef, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -46,63 +47,53 @@ pub struct CSiftAggLatLevels {
     pub up2: bool,
     pub deeper: bool,
 }
-pub fn lat_levels_walk(n: *mut PgNode, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
-    if n.is_null() {
-        return Ok(());
-    }
-    match node_tag(n) {
-        TAG_VAR => {
-            let up = ((pg_fields::var_info(n.cast()) >> 32) & 0xffff) as u32;
-            r.local |= up == 0;
-            r.up1 |= up == 1;
-            r.up2 |= up == 2;
-            r.deeper |= up > 2;
-            return Ok(());
+pub fn lat_levels_walk(n: Expr<'_>, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
+    let Some(node) = n else { return Ok(()) };
+    if let Some(var) = node.cast::<sys::Var>() {
+        let up = var.varlevelsup();
+        r.local |= up == 0;
+        r.up1 |= up == 1;
+        r.up2 |= up == 2;
+        r.deeper |= up > 2;
+    } else if node.cast::<sys::PlaceHolderVar>().is_some() {
+        match plain_placeholder(node) {
+            Some(var) => return lat_levels_walk(Some(var), r),
+            None => r.deeper = true,
         }
-        TAG_PLACEHOLDER_VAR => {
-            let pw = native::make_raw(1, n, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2])) == TAG_VAR {
-                return lat_levels_walk(u64_ptr(pw[2]), r);
-            }
-            r.deeper = true;
-            return Ok(());
-        }
-        TAG_SUBLINK | TAG_AGGREF | TAG_WINFUNC => {
-            r.deeper = true;
-            return Ok(());
-        }
-        _ => {}
-    }
-    for ch in pg_children_iter(n as usize as u64, 0, 0, false)? {
-        lat_levels_walk(u64_ptr(ch), r)?;
+    } else if matches!(node.tag(), sys::NodeTag::T_SubLink | sys::NodeTag::T_Aggref | sys::NodeTag::T_WindowFunc) {
+        r.deeper = true;
+    } else {
+        any_child(node, |part| lat_levels_walk(Some(part), r).map(|()| false))?;
     }
     Ok(())
 }
-pub fn lat_levels_query(q: *mut PgNode, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
-    for ch in pg_children_iter(u64_p(q), 1, 0, false)? {
-        lat_levels_walk(u64_ptr(ch), r)?;
-    }
+/// The column of the level above that a placeholder without nulling joins computes.
+fn plain_placeholder(node: PgRef<'_, sift_pg_sys::Node>) -> Option<PgRef<'_, sift_pg_sys::Node>> {
+    let holder = node.cast::<sys::PlaceHolderVar>()?;
+    let plain = holder.phnullingrels().is_empty() && holder.phlevelsup() == 1;
+    holder.phexpr().filter(|expr| plain && expr.tag() == sys::NodeTag::T_Var)
+}
+pub fn lat_levels_query(q: PgRef<'_, sys::Query>, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
+    any_query_child(q, QueryWalk::All, |part| lat_levels_walk(Some(part), r).map(|()| false))?;
     Ok(())
 }
-pub fn lat_levels_of_impl(n: *mut PgNode) -> Result<CSiftAggLatLevels, SiftError> {
+pub fn lat_levels_of_impl(n: Expr<'_>) -> Result<CSiftAggLatLevels, SiftError> {
     let mut r = CSiftAggLatLevels::default();
     lat_levels_walk(n, &mut r)?;
     Ok(r)
 }
-pub fn lat_lift_columns_impl(n: *mut PgNode, map: Option<&[u32]>) -> Result<(*mut PgNode, bool), SiftError> {
-    if n.is_null() {
+pub fn lat_lift_columns_impl(n: Expr<'_>, map: Option<&[u32]>) -> Result<(*mut PgNode, bool), SiftError> {
+    if n.is_none() {
         return Ok((ptr::null_mut(), true));
     }
     let mut ok = true;
-    let res = tree_mutate(n, false, 0, |cur| {
-        if node_tag(cur) == TAG_PLACEHOLDER_VAR {
-            let pw = native::make_raw(1, cur, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2])) == TAG_VAR {
-                let (lifted, lok) = lat_lift_columns_impl(u64_ptr(pw[2]), map)?;
-                ok &= lok;
-                return Ok(MutAction::replace(lifted));
-            }
+    let res = tree_mutate(raw(n), false, 0, |cur| {
+        if let Some(var) = cur.and_then(plain_placeholder) {
+            let (lifted, lok) = lat_lift_columns_impl(Some(var), map)?;
+            ok &= lok;
+            return Ok(MutAction::replace(lifted));
         }
+        let cur = raw(cur);
         if node_tag(cur) != TAG_VAR {
             return Ok(MutAction::Recurse);
         }
@@ -196,6 +187,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
         let vnos = native::varnos_ptr(None, unsafe { PgRef::from_raw(qual as *mut _) })?;
         if !native::bitmap_bool(vnos, 2, lat_set)? {
             let bq = tree_mutate(qual, false, 0, |cur| {
+                let cur = raw(cur);
                 if node_tag(cur) == TAG_VAR {
                     let v = copy_object(cur)?;
                     let vv = pg_fields::var_info(v.cast());
@@ -221,6 +213,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
     let mut sub_tl: *mut PgNode = ptr::null_mut();
     let mut mutate_outer = |node: *mut PgList| -> Result<*mut PgNode, SiftError> {
         tree_mutate(node.cast(), false, 0, |cur| {
+            let cur = raw(cur);
             if node_tag(cur) != TAG_VAR {
                 return Ok(MutAction::Recurse);
             }
@@ -286,7 +279,9 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
     let new_rt = native::cons_ptr(sub_rte as *mut _, lat_rtes as *mut _)?;
     fd_set_ptr(keys, FD_QUERY_RTABLE, new_rt);
     fd_set_ptr(keys, FD_QUERY_RTEPERMINFOS, ptr::null_mut::<PgNode>());
-    let ojt = outer_join_tree(out_from, out_quals)?;
+    let outer_quals =
+        if out_quals.is_null() { ptr::null_mut() } else { u64_ptr::<PgNode>(native_ast::explicit(out_quals.cast())?) };
+    let ojt = native::operand_ptr(19, out_from, outer_quals, 0, ptr::null_mut())?;
     fd_set_ptr(keys, FD_QUERY_JOINTREE, ojt);
     Ok(true)
 }
@@ -504,8 +499,3 @@ pub(super) fn lateral_memo_plan_keyed_impl<'a>(
     }
 }
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
-fn outer_join_tree(out_from: *mut PgList, out_quals: *mut PgList) -> Result<*mut PgNode, SiftError> {
-    let oq_node =
-        if out_quals.is_null() { ptr::null_mut() } else { u64_ptr::<PgNode>(native_ast::explicit(out_quals.cast())?) };
-    native::operand_ptr(19, out_from, oq_node, 0, ptr::null_mut())
-}

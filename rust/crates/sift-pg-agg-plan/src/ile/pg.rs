@@ -54,7 +54,7 @@ pub(crate) fn tree_mutate<F>(
     mut f: F,
 ) -> Result<*mut PgNode, SiftError>
 where
-    F: FnMut(*mut PgNode) -> Result<MutAction, SiftError>,
+    F: FnMut(super::key_rels::Expr<'_>) -> Result<MutAction, SiftError>,
 {
     unsafe extern "C" fn tramp<F>(
         node: *mut PgNode,
@@ -64,12 +64,12 @@ where
         err: *mut SiftErrBuf,
     ) -> SiftStatus
     where
-        F: FnMut(*mut PgNode) -> Result<MutAction, SiftError>,
+        F: FnMut(super::key_rels::Expr<'_>) -> Result<MutAction, SiftError>,
     {
         unsafe {
             run_ffi(err, || {
                 let func = &mut *ctx.cast::<F>();
-                let action = func(node)?;
+                let action = func(PgRef::from_raw(node.cast()))?;
                 *recurse_out = matches!(action, MutAction::Recurse);
                 *res_out = match action {
                     MutAction::Replace(node) => node.as_ptr().cast(),

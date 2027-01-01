@@ -1,7 +1,7 @@
 use crate::ile::unique_key::UniqueIndexKey;
 mod side;
 use super::exists_raise::keyed_dim_may_raise;
-use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query};
+use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query, raw};
 use super::keys_src::unique_index_on;
 use super::lat_keys::{gated_probe_impl, keys_order, outer_cols_impl, outer_cols_match};
 use super::lat_memo::{
@@ -15,8 +15,8 @@ use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_SU
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::pg::{
-    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_OPEXPR, TAG_RANGETBLREF, TAG_VAR, copy_object, expr_type, index_opt_keys,
-    list_append, list_concat, list_first, list_len, list_nth, node_tag, pg_globals, set_join_quals, u64_ptr,
+    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_RANGETBLREF, TAG_VAR, copy_object, expr_type, index_opt_keys,
+    list_append, list_concat, list_first, list_len, node_tag, pg_globals, set_join_quals, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
@@ -42,7 +42,6 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::{Node, pg as sys};
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
-const LAT_PLAN_HOST_TAG_DISTINCT_EXPR: i32 = 28;
 use super::lat_plan::*;
 struct IleLatHost<'a> {
     root: Root<'a>,
@@ -136,26 +135,27 @@ impl LatPlanHost for IleLatHost<'_> {
         Ok(Some(LatShapeIn { flags, limit_count: lim_c, offset_count: off_c }))
     }
     fn where_conjuncts(&mut self) -> Result<Vec<LatConjunctInfo>, SiftError> {
-        let q = pg_fields::subquery(self.lrte.as_ptr().cast()).cast::<PgNode>();
-        let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(q.cast_const())) as *const _)?);
-        let conjs_iter = crate::plan::host::client::list_ptrs(conjs.cast());
-        let mut out = Vec::with_capacity(conjs_iter.len());
-        for qual in conjs_iter {
-            let ns = native::operand_bool(14, qual, 0, 0, ptr::null_mut())?
-                && node_tag(native::operand_ptr(13, qual, 0, 0, ptr::null_mut())?) == LAT_PLAN_HOST_TAG_DISTINCT_EXPR;
-            let oe = if ns { native::operand_ptr(13, qual, 0, 0, ptr::null_mut())? } else { qual };
-            let is_op = node_tag(qual) == TAG_OPEXPR || ns;
-            let r = lat_levels_of_impl(qual)?;
-            let (nargs, opno, icoll) = if is_op {
-                let args = pg_fields::op_args(oe.cast()).cast::<c_void>();
-                (
-                    list_len(args.cast_const().cast()),
-                    pg_fields::operator(oe.cast()) as u32,
-                    pg_fields::op_collation(oe.cast()) as u32,
-                )
-            } else {
-                (0, 0, 0)
-            };
+        let sub = self.lrte.subquery().ok_or_else(|| SiftError::invariant("missing lateral subquery"))?;
+        let conjs: Vec<_> = match sub.jointree().and_then(PgRef::<sys::FromExpr>::quals) {
+            None => Vec::new(),
+            Some(quals) => match exprs::and_args(quals) {
+                Some(args) => args.iter().flatten().collect(),
+                None if is_true(quals) => Vec::new(),
+                None => vec![quals],
+            },
+        };
+        let mut out = Vec::with_capacity(conjs.len());
+        for qual in conjs {
+            let negated = qual.cast::<sys::BoolExpr>().filter(|node| node.boolop() == sys::BoolExprType::NOT_EXPR);
+            let distinct =
+                negated.and_then(|not| not.args().get(0)).filter(|arg| arg.tag() == sys::NodeTag::T_DistinctExpr);
+            let ns = distinct.is_some();
+            let operator = distinct.or_else(|| (qual.tag() == sys::NodeTag::T_OpExpr).then_some(qual));
+            let call = operator.and_then(PgRef::operator).map(|(_, call)| call);
+            let is_op = call.is_some();
+            let r = lat_levels_of_impl(Some(qual))?;
+            let (nargs, opno, icoll) =
+                call.map_or((0, 0, 0), |call| (call.args().len() as i32, call.opno(), call.inputcollid()));
             let mut hj = false;
             let (mut s0, mut s1) = (
                 LatSideIr {
@@ -185,10 +185,8 @@ impl LatPlanHost for IleLatHost<'_> {
             );
             let (mut k0, mut p0, mut k1, mut p1) = (ptr::null(), ptr::null_mut(), ptr::null(), ptr::null_mut());
             if is_op && nargs == 2 && opno < FIRST_NORMAL_OID && (r.up1 || r.up2) && !r.deeper {
-                let args = pg_fields::op_args(oe.cast()).cast::<c_void>();
-                let a0 = list_first(args.cast_const().cast());
-                let a1 = list_nth(args.cast_const().cast(), 1);
-                hj = native::operand_bool(22, u64::from(opno), u64::from(expr_type(a0)?), 0, ptr::null_mut())?;
+                let (a0, a1) = call.map_or((None, None), |call| (call.args().get(0), call.args().get(1)));
+                hj = native::operand_bool(22, u64::from(opno), u64::from(expr_type(raw(a0))?), 0, ptr::null_mut())?;
                 if hj {
                     (s0, k0, p0) = self.pack_side(a0, a1, icoll)?;
                     (s1, k1, p1) = self.pack_side(a1, a0, icoll)?;
@@ -198,13 +196,13 @@ impl LatPlanHost for IleLatHost<'_> {
             let mut glok = false;
             let mut gl: *mut PgNode = ptr::null_mut();
             if !r.local && !r.deeper && (r.up1 || r.up2) && !(r.up2 && self.map.is_none()) {
-                qv = native_ast::volatile(qual.cast())? != 0;
+                qv = native_ast::volatile(raw(Some(qual)))? != 0;
                 if !qv {
-                    (gl, glok) = lat_lift_columns_impl(qual, self.map)?;
+                    (gl, glok) = lat_lift_columns_impl(Some(qual), self.map)?;
                 }
             }
             out.push(LatConjunctInfo {
-                qual: LatPtr(u64_p(qual)),
+                qual: LatPtr(u64_p(qual.as_ptr())),
                 ir: LatQualIr {
                     local: r.local,
                     up1: r.up1,
@@ -435,18 +433,17 @@ impl LatPlanHost for IleLatHost<'_> {
         } else {
             dimension_query(self.attrs, sub, &self.t, strat == 2, ix, self.fl_low)?
         };
-        if strat != 1 && !dq.is_null() {
+        let Some(dq) = dq else { return Ok(false) };
+        if strat != 1 {
             if unread {
                 let f = native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?;
-                set_join_quals(dq, f);
+                set_join_quals(dq.as_ptr().cast(), f);
             }
             lat_levels_query(dq, &mut r)?;
         }
-        if dq.is_null() || r.up1 || r.up2 || r.deeper {
+        if r.up1 || r.up2 || r.deeper {
             return Ok(false);
         }
-        // SAFETY: the dimension builder returned a query in the current planner context.
-        let dq: PgRef<'_, sys::Query> = unsafe { planner::live(dq)? };
         let ix_oid =
             if let Some(index) = ix { native::index_info_raw(index.as_ptr().cast::<PgNode>())?[1] as u32 } else { 0 };
         let mut sup = DimSup { sub, t: &self.t, ix, unique: strat == 2, fl_low: self.fl_low };
@@ -722,4 +719,8 @@ pub fn lateral_join_dim_impl(
         bms_free(host.attrs.as_ptr().cast())?;
     }
     Ok(ok)
+}
+/// A constant `true`, which an implicit AND leaves out.
+fn is_true(node: PgRef<'_, sift_pg_sys::Node>) -> bool {
+    node.cast::<sys::Const>().is_some_and(|value| value.value().is_some_and(|value| value != Default::default()))
 }

@@ -141,7 +141,7 @@ pub fn init_dim_query(
     sub: PgRef<'_, Query>,
     t: &Ties<'_>,
     fl_low: i32,
-) -> Result<(*mut PgNode, *mut PgList, Vec<*mut PgNode>), SiftError> {
+) -> Result<(PgRef<'static, Query>, *mut PgList, Vec<*mut PgNode>), SiftError> {
     let q = copy_object(sub.as_ptr().cast())?;
     let query = unsafe { planner::live(q)? };
     let (vis, junk) = visible_outputs(attrs, query, fl_low)?;
@@ -158,7 +158,7 @@ pub fn init_dim_query(
         keys.push(add_named_target(&mut tl, exprs::copy(tie.key)?.as_ptr().cast(), &format!("sift_key{}", i + 1))?);
     }
     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
-    Ok((q, junk, keys))
+    Ok((query, junk, keys))
 }
 fn make_tid_te() -> Result<*mut PgNode, SiftError> {
     let tid_v = native::var_ptr(1, SELF_ITEM_PTR_ATTNO as u64, u64::from(TIDOID), -1i32 as i64 as u64, 0, 0)?;
@@ -171,8 +171,9 @@ pub fn dimension_query(
     unique: bool,
     ix: Option<PgRef<'_, IndexOptInfo>>,
     fl_low: i32,
-) -> Result<*mut PgNode, SiftError> {
-    let (q, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
+) -> Result<Option<PgRef<'static, Query>>, SiftError> {
+    let (query, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
+    let q = query.as_ptr().cast::<PgNode>();
     let mut tl = pg_fields::targets(q.cast());
     if unique {
         fd_set_ptr(q, FD_QUERY_SORTCLAUSE, ptr::null_mut::<c_void>());
@@ -207,7 +208,7 @@ pub fn dimension_query(
                     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
                 }
                 if !add_sort_clause(q, found, &mut order)? {
-                    return Ok(ptr::null_mut());
+                    return Ok(None);
                 }
             }
             let dcl = native::operand_ptr(6, order, keys.len() as u64, 0, ptr::null_mut())?;
@@ -219,13 +220,13 @@ pub fn dimension_query(
             fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
             for &key in &keys {
                 if !add_sort_clause(q, key, &mut order)? {
-                    return Ok(ptr::null_mut());
+                    return Ok(None);
                 }
             }
             fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, list_copy(order)?.cast::<PgNode>());
             let mut sc = list_concat(order, pg_fields::sort(q.cast()))?;
             if !add_sort_clause(q, tid, &mut sc)? {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             fd_set_ptr(q, FD_QUERY_SORTCLAUSE, sc.cast::<PgNode>());
         }
@@ -234,7 +235,7 @@ pub fn dimension_query(
     for (i, te) in crate::plan::host::client::list_ptrs(tl.cast()).enumerate() {
         fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
     }
-    Ok(q)
+    Ok(Some(query))
 }
 pub fn ranked_query(
     attrs: PgSet<'_>,
@@ -244,11 +245,14 @@ pub fn ranked_query(
     to: i64,
     r: &mut CSiftAggLatLevels,
     fl_low: i32,
-) -> Result<*mut PgNode, SiftError> {
-    let (inn, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
+) -> Result<Option<PgRef<'static, Query>>, SiftError> {
+    let (query, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
+    let inn = query.as_ptr().cast::<PgNode>();
     fd_set_ptr(inn, FD_QUERY_LIMITOFFSET, ptr::null_mut::<c_void>());
-    lat_levels_query(inn, r)?;
-    lat_levels_walk(junk.cast(), r)?;
+    lat_levels_query(query, r)?;
+    for target in sub.target_list().of::<sys::TargetEntry>().filter(|target| target.resjunk()) {
+        lat_levels_walk(target.expr(), r)?;
+    }
     let wfw = native::make_raw(8, 3, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
     let wc = u64_ptr::<c_void>(wfw[0]);
     let rank = u64_ptr::<c_void>(wfw[1]);
@@ -260,12 +264,12 @@ pub fn ranked_query(
     let mut part = ptr::null_mut();
     for key in keys {
         if !add_sort_clause(inn, key, &mut part)? {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
     }
     let mut ord = list_copy(pg_fields::sort(inn.cast()))?;
     if !add_sort_clause(inn, tid, &mut ord)? {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let wc2 = crate::pg::node_ptr(native::make_raw(8, 3, part, ord, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0]);
     let _ = wc;
@@ -314,7 +318,9 @@ pub fn ranked_query(
     let b1 = native::operand_ptr(21, gt_op, 16, copy_object(rv)?, c_from as *mut _)?;
     let b2 = native::operand_ptr(21, le_op, 16, copy_object(rv)?, c_to as *mut _)?;
     let qual = u64_ptr::<PgNode>(native_ast::conjunction(b1.cast(), b2.cast())?);
-    single_rel_query_impl(rte, ptr::null_mut(), u64_p(qual), tlist)
+    let ranked = single_rel_query_impl(rte, ptr::null_mut(), u64_p(qual), tlist)?;
+    // SAFETY: the builder made this query in the planner context.
+    Ok(Some(unsafe { planner::live(ranked)? }))
 }
 pub fn keyed_query(
     attrs: PgSet<'_>,
@@ -488,13 +494,12 @@ pub struct KeyedSup<'a> {
 pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
     ile_pg_entry!(ptr::null_mut(), {
         let (c, attrs) = unsafe { (&*arg.cast::<DimSup<'_>>(), PgSet::from_raw(attrs.cast())) };
-        let dq = dimension_query(attrs, c.sub, c.t, c.unique, c.ix, c.fl_low)?;
-        if dq.is_null() {
+        let Some(dq) = dimension_query(attrs, c.sub, c.t, c.unique, c.ix, c.fl_low)? else {
             return Ok(ptr::null_mut());
-        }
+        };
         let mut r = CSiftAggLatLevels::default();
         lat_levels_query(dq, &mut r)?;
-        Ok(if !r.up1 && !r.up2 && !r.deeper { dq } else { ptr::null_mut() })
+        Ok(if !r.up1 && !r.up2 && !r.deeper { dq.as_ptr().cast() } else { ptr::null_mut() })
     })
 }
 pub unsafe extern "C" fn keyed_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {

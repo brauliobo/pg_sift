@@ -215,14 +215,13 @@ pub fn unnest_exists_rte_inner(
     let Some(arg) = call.args().get(0) else { return Ok(false) };
     let mut ok = true;
     let array = tree_mutate(arg.as_ptr().cast(), false, 0, |n| {
-        // SAFETY: the expression mutator visits live nodes of the call.
-        let node = unsafe { planner::live::<Node, _>(n)? };
+        let Some(node) = n else { return Err(SiftError::invariant("the mutator visits a node")) };
         let Some(param) = node.cast::<pg::Param>() else { return Ok(MutAction::Recurse) };
         if let Some(value) = crate::ile::exists_plan::subplan_arg(sp, param) {
             return Ok(MutAction::replace(exprs::copy(value)?.as_ptr().cast()));
         }
         ok = false;
-        Ok(MutAction::replace(n))
+        Ok(MutAction::replace(node.as_ptr().cast()))
     })?;
     // SAFETY: the new expression belongs to the current planner context.
     Ok(ok && unnest_rte_function_inner(rtf, unsafe { PgRef::from_raw(array.cast()) }, out)?)
