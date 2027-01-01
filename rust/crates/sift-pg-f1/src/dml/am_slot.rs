@@ -96,15 +96,11 @@ impl PallocOwned {
         NonNull::new(p).map(Self)
     }
 }
-fn slot_own_tail(mcxt: Option<&HostMemCtx>, ss: &mut SiftTblSlotTail, p: PallocOwned) -> Result<(), SiftError> {
+fn slot_own_tail(mcxt: &HostMemCtx, ss: &mut SiftTblSlotTail, p: PallocOwned) -> Result<(), SiftError> {
     if ss.nowned == ss.capowned {
         let new_cap = (ss.capowned * 2).max(8);
-        let new_arr = pg_alloc_in(
-            mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
-            (new_cap as usize) * size_of::<*mut c_void>(),
-            false,
-        )?
-        .cast::<*mut c_void>();
+        let new_arr =
+            pg_alloc_in(mcxt.as_ptr(), (new_cap as usize) * size_of::<*mut c_void>(), false)?.cast::<*mut c_void>();
         if !ss.owned.is_null() && ss.nowned > 0 {
             // SAFETY: `ss.owned` holds `ss.nowned` pointers and `new_arr` holds `new_cap`.
             unsafe { sift_pg_base::guard::copy_opt(ss.owned, new_arr, ss.nowned.max(0) as usize) };
@@ -164,23 +160,43 @@ fn with_slot_relation<T>(oid: u32, read: impl FnOnce(&HostRel) -> Result<T, Sift
     }
     result
 }
+struct SlotAttrs<'a> {
+    desc: &'a sift_abi::PgTupleDesc,
+    mcxt: &'a HostMemCtx,
+    values: &'a mut [u64],
+    nulls: &'a mut [bool],
+}
+impl<'a> SlotAttrs<'a> {
+    fn borrow(sl: &'a mut HostSlot) -> (Self, &'a mut SiftTblSlotTail) {
+        let (slot, tail) = slot_parts(sl);
+        // SAFETY: PostgreSQL allocates both arrays for every attribute of the live slot descriptor.
+        unsafe {
+            let n = (*slot.tts_tupleDescriptor).natts as usize;
+            (
+                Self {
+                    desc: &*slot.tts_tupleDescriptor.cast(),
+                    mcxt: &*slot.tts_mcxt.cast(),
+                    values: opt_slice_mut(slot.tts_values.cast(), n),
+                    nulls: opt_slice_mut(slot.tts_isnull, n),
+                },
+                tail,
+            )
+        }
+    }
+}
 fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), SiftError> {
-    let (slot, ss) = slot_parts(sl);
-    // SAFETY: `slot.tts_tupleDescriptor` and `slot.tts_mcxt` are live for `slot`.
-    let (desc_natts, _old_mcxt) =
-        unsafe { ((*slot.tts_tupleDescriptor).natts, sift_pg_base::pg::PgMcxtGuard::switch(slot.tts_mcxt.cast())) };
+    let slot = pg_slot(sl);
     let nvalid = c_int::from(slot.tts_nvalid);
-    let natts = natts_req.min(desc_natts);
     let tid = pg_tid_to_c(slot.tts_tid);
-    // SAFETY: `slot.tts_values` and `slot.tts_isnull` hold `desc_natts` entries.
-    let (vals_sl, isn_sl) = unsafe {
-        let vp: *mut u64 = slot.tts_values.cast();
-        (opt_slice_mut(vp, natts.max(0) as usize), opt_slice_mut(slot.tts_isnull, natts.max(0) as usize))
-    };
+    let oid = slot.tts_tableOid;
+    let (SlotAttrs { desc, mcxt, values: vals_sl, nulls: isn_sl }, ss) = SlotAttrs::borrow(sl);
+    let natts = natts_req.min(vals_sl.len() as c_int);
+    // SAFETY: the slot remains live until the previous context is restored.
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr()) };
     let res: Result<(), SiftError> = (|| {
         let pin = ss.g.as_mut().ok_or_else(|| SiftError::invariant("missing lazy scan"))?;
         if !gscan_fill_rs(pin, ss.token, ss.pos, nvalid, natts, vals_sl, isn_sl)? {
-            let (ng_ref, ntok, npos) = with_slot_relation(slot.tts_tableOid, |rel| {
+            let (ng_ref, ntok, npos) = with_slot_relation(oid, |rel| {
                 let table = F1Table::open(rel)?;
                 if let Some(found) = group_locate_rs(rel, table.f1_rel(), tid)? {
                     return Ok(found);
@@ -209,11 +225,9 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
                 ));
             }
         }
-        // SAFETY: `slot.tts_mcxt` is null or the owning memory context of `slot`.
-        let mcxt = unsafe { slot.tts_mcxt.cast::<HostMemCtx>().as_ref() };
         for k in nvalid..natts {
             if !isn_sl[k as usize] {
-                let byval = crate::table::f2::leaf_fast::tuple_attr(i64::from(k + 1), slot.tts_tupleDescriptor.cast())?
+                let byval = crate::table::f2::leaf_fast::tuple_attr(i64::from(k + 1), ptr::from_ref(desc).cast_mut())?
                     .byval
                     != 0;
                 if !byval {
@@ -226,11 +240,12 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
                 }
             }
         }
-        slot.tts_nvalid = natts as i16;
         Ok(())
     })();
     drop(_old_mcxt);
-    res
+    res?;
+    pg_slot(sl).tts_nvalid = natts as i16;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: *mut HostSlot, natts: c_int) {
     // SAFETY: PostgreSQL slot callback.
@@ -288,13 +303,10 @@ pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: *mut HostSlot) -> bool {
     crate::xact::is_own(xmin)
 }
 fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
-    let (slot, ss) = slot_parts(sl);
-    // SAFETY: `slot.tts_tupleDescriptor` is live.
-    let (has_g, natts) = (ss.g.is_some(), unsafe { (*slot.tts_tupleDescriptor).natts });
-    if !has_g {
+    if slot_tail(sl).g.is_none() {
         return Ok(());
     }
-    slot_getsomeattrs_impl(sl, natts)?;
+    slot_getsomeattrs_impl(sl, c_int::MAX)?;
     slot_lazy_drop(sl);
     Ok(())
 }
@@ -371,21 +383,21 @@ pub(crate) fn slot_store_group_rs(
 pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Result<(), SiftError> {
     let sl_ptr = ptr::from_mut(sl);
     crate::table::f2::pg::clear_slot(sl_ptr.cast())?;
-    let (mcxt, desc, vals, isnull) = {
-        let slot = pg_slot(sl);
-        (slot.tts_mcxt, slot.tts_tupleDescriptor, slot.tts_values, slot.tts_isnull)
-    };
-    // SAFETY: `mcxt` is the owning memory context of `sl`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.cast()) };
+    let (SlotAttrs { desc, mcxt, values, nulls }, ss) = SlotAttrs::borrow(sl);
+    // SAFETY: the slot owns the context until the previous context is restored.
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr()) };
     let copy_res = crate::table::f2::pg::copy_tuple(ptr::from_ref(tup).cast_mut().cast());
     drop(_old_mcxt);
     let copy = copy_res?;
-    crate::table::f2::tuple::deform_heap(copy.cast(), desc.cast(), vals.cast(), isnull.cast())?;
+    crate::table::f2::tuple::deform_heap(
+        copy.cast(),
+        ptr::from_ref(desc).cast_mut(),
+        values.as_mut_ptr().cast(),
+        nulls.as_mut_ptr().cast(),
+    )?;
     // SAFETY: `copy_tuple` allocated `copy` in `slot.tts_mcxt` and transfers ownership to the slot.
     if let Some(copy_owned) = unsafe { PallocOwned::from_raw(copy.cast()) } {
-        let (slot, ss) = slot_parts(sl);
-        // SAFETY: `slot.tts_mcxt` is null or the owning memory context of `slot`.
-        slot_own_tail(unsafe { slot.tts_mcxt.cast::<HostMemCtx>().as_ref() }, ss, copy_owned)?;
+        slot_own_tail(mcxt, ss, copy_owned)?;
     }
     crate::table::f2::pg::store_virtual(ptr::from_mut(sl).cast())?;
     let slot = pg_slot(sl);
@@ -447,6 +459,10 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
     crate::table::f2::pg::check_conflict(rel_ptr, ptr::null_mut(), u32::MAX)?;
     let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
+    // SAFETY: every live executor slot has a descriptor for its values and nulls.
+    if unsafe { (*pg_slot(sl).tts_tupleDescriptor).natts } as usize != natts {
+        return Err(SiftError::invariant("slot and load descriptor disagree"));
+    }
     let vals = slot_values_rs(desc.cast(), ptr::from_mut(sl))?;
     let tts_isnull = pg_slot(sl).tts_isnull;
     // SAFETY: `sl` is a live `TupleTableSlot` with `natts` values and null flags.
