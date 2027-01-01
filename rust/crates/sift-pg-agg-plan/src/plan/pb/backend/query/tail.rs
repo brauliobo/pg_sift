@@ -82,20 +82,6 @@ pub fn aggref_set_loc(p0: NodeOpt<'_>, i0: i64) {
     fd_set(p0.as_ptr(), FD_AGGREF_LOCATION, i0 as u64);
 }
 #[derive(Clone, Copy, Debug, Default)]
-pub struct SubscrInfo {
-    pub expr: *mut PgNode,
-    pub assignment: *mut PgNode,
-    pub upper: *mut PgNode,
-    pub lower: *mut PgNode,
-}
-pub fn subscr_info(p0: *mut PgNode) -> SubscrInfo {
-    let re = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFEXPR);
-    let ra = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFASSGNEXPR);
-    let ru = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
-    let rl = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFLOWERINDEXPR);
-    SubscrInfo { expr: re, assignment: ra, upper: ru, lower: rl }
-}
-#[derive(Clone, Copy, Debug, Default)]
 pub struct TleInfo {
     pub expr: *mut PgNode,
     pub sort_ref: u64,
