@@ -15,6 +15,7 @@ use crate::csys::dsmreg_entry::c_str;
 use crate::csys::shm_dsmreg::{DsmOpen, open};
 use crate::shm::combiner;
 use core::cell::Cell;
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::{HostRel, HostSnap};
@@ -154,13 +155,17 @@ pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
 pub(crate) unsafe fn check_put_prob(
     ck: &CCheck,
     segment: u64,
-    message: *const c_char,
-    detail: *const c_char,
+    message: &CStr,
+    detail: Option<&CStr>,
 ) -> Result<(), SiftError> {
+    // SAFETY: the texts are C strings, and the check holds its result set.
     unsafe {
-        let text = pg::sift_crt_pg_cstring_text(message.cast())?;
-        let more = if detail.is_null() { 0 } else { pg::sift_crt_pg_cstring_text(detail.cast())? };
-        let nulls = [false, segment == SIFT_CHECK_WHOLE, false, detail.is_null()];
+        let text = pg::sift_crt_pg_cstring_text(message.as_ptr().cast())?;
+        let more = match detail {
+            Some(detail) => pg::sift_crt_pg_cstring_text(detail.as_ptr().cast())?,
+            None => 0,
+        };
+        let nulls = [false, segment == SIFT_CHECK_WHOLE, false, detail.is_none()];
         crate::crt::host::crt_put_srf_row(ck.rows.cast(), &[ck.relid as usize, segment as usize, text, more], &nulls)
     }
 }
@@ -231,17 +236,19 @@ fn btree_problems(
     }
     Ok(found)
 }
-pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
+/// Checks a relation of ours; with a record of a check it reports what it finds there, else it raises it.
+pub(crate) fn check_dispatch_rel(mut ck: Option<&mut CCheck>, relid: u32, heapall: bool) -> Result<(), SiftError> {
+    let record = ck.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut).cast::<u8>();
+    let (a_p0, a_u0, a_u1) = (record, u64::from(relid), u64::from(heapall));
+    // SAFETY: the record is null or the one of the running check.
     unsafe {
-        let relid = a_u0 as u32;
         let am = queries::relid_relam(relid);
         let cat = &*sift_catalog();
         if am == cat.tbl_am {
             pg::sift_crt_pg_check_table(a_p0.cast(), a_u0)?;
-            if a_u1 == 0 {
+            if !heapall {
                 return Ok(());
             }
-            let mut ck = a_p0.cast::<CCheck>().as_mut();
             let cx = ck.as_deref().map(|c| McxtRef::from_raw(c.cx.cast()));
             let room = ck.as_deref().map_or(1, |c| (c.max_problems - c.nproblems).max(0) as usize);
             let mut errctx: errctx_extlock::CErrCtx = FromZeros::new_zeroed();
@@ -261,8 +268,7 @@ pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> 
                     break;
                 }
                 let (message, detail) = (cstring_lossy(message), detail.map(cstring_lossy));
-                let detail = detail.as_ref().map_or(ptr::null(), |detail| detail.as_ptr());
-                check_put_prob(ck, SIFT_CHECK_WHOLE, message.as_ptr(), detail)?;
+                check_put_prob(ck, SIFT_CHECK_WHOLE, &message, detail.as_deref())?;
                 ck.nproblems += 1;
             }
             Ok(())
@@ -289,9 +295,7 @@ pub(crate) fn check_one_exec(
         let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr())?;
         let res = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
-            sift_pg_base::pg::pg_try(|eb| {
-                errctx_extlock::sift_rs_r3_check_relation(core::ptr::from_mut(ck).cast(), relid, heapall, eb)
-            })
+            check_dispatch_rel(Some(ck), relid, heapall)
         };
         MemoryContextDelete(scratch.cast());
         res

@@ -3,7 +3,7 @@ pub(crate) use crate::crt::host::worker_par::{
     sift_par_end, sift_r3_host_par_barrier_arrive_wait, sift_r3_host_par_barrier_attach,
     sift_r3_host_par_barrier_detach, sift_r3_host_par_barrier_ptrs, sift_r3_host_par_cv_broadcast,
     sift_r3_host_par_cv_cancel, sift_r3_host_par_cv_prepare, sift_r3_host_par_cv_sleep, sift_r3_host_par_launch_core,
-    sift_r3_host_par_leader_participation, sift_r3_host_par_register_exit, sift_r3_host_par_wait_workers_finish,
+    sift_r3_host_par_leader_participation, sift_r3_host_par_register_exit,
 };
 use crate::crt::host::{ERRCODE_INVALID_PARAM, pg_err};
 use core::cell::RefCell;
@@ -111,7 +111,7 @@ unsafe fn raise_abort(m: *mut CParMember) -> Result<(), SiftError> {
     unsafe {
         let pcxt = (&*m).pcxt;
         sift_par_barrier_leave(m);
-        sift_r3_host_par_wait_workers_finish(pcxt.cast())?;
+        crate::crt::host::pg_direct::sift_crt_pg_wait_workers(pcxt)?;
         Err(pg_err(
             ERRCODE_INVALID_PARAM,
             "a participant of a parallel build stopped without an error",

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
 use crate::crt::dispatch::sift_xact_touch;
-use crate::crt::host::memory_transactions::{sift_mem_allocset_create, sift_r3_host_mcxt_reset};
+use crate::crt::host::memory_transactions::sift_mem_allocset_create;
 use crate::crt::progress_ops::sift_progress_end;
 use crate::crt::worker::sift_worker_paced;
 use crate::f1::store::space_ops::{sift_maint_cut_lock_busy, sift_maint_online_fallback};
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                     #[cfg(feature = "testing")]
                     pg_try_call(|| crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast()))?;
                     drop(_seg_mcxt);
-                    pg_try_call(|| sift_r3_host_mcxt_reset(seg_cx))?;
+                    pg_try_call(|| crate::crt::host::pg_syms::MemoryContextReset(seg_cx))?;
                 }
                 if !out && !report_prog {
                     for (i, seg) in d.segs().iter().enumerate() {

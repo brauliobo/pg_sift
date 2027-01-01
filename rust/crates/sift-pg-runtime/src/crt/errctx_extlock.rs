@@ -1,10 +1,8 @@
 use super::{copy_cstr, sift_r3_host_check_interrupts};
 pub(crate) use crate::crt::host::memory_transactions::{
-    sift_r3_host_catalog_prime, sift_r3_host_check_dispatch_rel, sift_r3_host_check_is_problem,
-    sift_r3_host_check_put_problem_and_free, sift_r3_host_check_rethrow_edata, sift_r3_host_check_run_direct,
+    sift_r3_host_catalog_prime, sift_r3_host_check_is_problem, sift_r3_host_check_rethrow_edata,
     sift_r3_host_check_run_subxact, sift_r3_host_dir_test_unlocked, sift_r3_host_errctx_can_lookup,
-    sift_r3_host_errctx_lookup_name, sift_r3_host_errctx_report, sift_r3_host_errctx_stack_get,
-    sift_r3_host_errctx_stack_set, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur, sift_r3_host_test_disk_full,
+    sift_r3_host_errctx_lookup_name, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur, sift_r3_host_test_disk_full,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_void};
@@ -40,7 +38,7 @@ unsafe extern "C" fn errctx_callback<const DIAGNOSTIC: bool>(arg: *mut c_void) {
             let w = describe_into(ctx.relid, &mut tmp);
             (w.as_ptr(), tmp.as_ptr())
         };
-        sift_r3_host_errctx_report(what, name_ptr, ctx.segmented, ctx.segment);
+        crate::crt::host::pg::sift_crt_pg_error_context(what, name_ptr, ctx.segmented, ctx.segment);
     }
 }
 #[inline]
@@ -68,14 +66,14 @@ pub(crate) unsafe fn sift_rs_r3_errctx_name(relid: u32) -> Result<*mut c_char, S
 }
 pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
     unsafe {
-        let prev = sift_r3_host_errctx_stack_get();
+        let prev = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();
         let c = &mut *ctx;
         c.cb = CErrorContextCallback { previous: prev, callback: Some(errctx_callback::<false>), arg: ctx.cast() };
         c.relid = relid;
         c.segmented = false;
         c.owner = core::ptr::null();
         c.name[0] = 0;
-        sift_r3_host_errctx_stack_set(&raw mut c.cb);
+        crate::crt::host::pg_syms::error_context_stack = (&raw mut c.cb).cast();
     }
 }
 pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u32) {
@@ -87,7 +85,7 @@ pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u
 pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {
     unsafe {
         let (mut found, mut diag) = (false, false);
-        let mut cb_ptr = sift_r3_host_errctx_stack_get();
+        let mut cb_ptr = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();
         while !cb_ptr.is_null() {
             let cb = &*cb_ptr;
             let (ours, is_diag) = is_our_cb(cb);
@@ -107,7 +105,7 @@ pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool 
 }
 pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
     unsafe {
-        let mut cb_ptr = sift_r3_host_errctx_stack_get();
+        let mut cb_ptr = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();
         while !cb_ptr.is_null() {
             let cb = &*cb_ptr;
             let (ours, _) = is_our_cb(cb);
@@ -124,7 +122,7 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
 }
 pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
     unsafe {
-        let mut cb_ptr = sift_r3_host_errctx_stack_get();
+        let mut cb_ptr = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();
         while !cb_ptr.is_null() {
             let cb = &*cb_ptr;
             let (ours, _) = is_our_cb(cb);
@@ -141,7 +139,7 @@ pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
 }
 pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
     unsafe {
-        let mut cb_ptr = sift_r3_host_errctx_stack_get();
+        let mut cb_ptr = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();
         while !cb_ptr.is_null() {
             let cb = &*cb_ptr;
             let (ours, _) = is_our_cb(cb);
@@ -158,7 +156,7 @@ pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
 }
 pub unsafe extern "C" fn sift_errctx_pop(ctx: *mut CErrCtx) {
     unsafe {
-        sift_r3_host_errctx_stack_set((&*ctx).cb.previous);
+        crate::crt::host::pg_syms::error_context_stack = (&*ctx).cb.previous.cast();
     }
 }
 /* ---- extlock.c ---- */
@@ -268,7 +266,7 @@ pub unsafe fn sift_rs_r3_check_step(
     let res: Result<bool, SiftError> = (|| unsafe {
         sift_pg_base::host_result!(sift_r3_host_check_interrupts())?;
         if ck.is_null() {
-            sift_r3_host_check_run_direct(step, arg.cast())?;
+            crate::crt::host::pg_direct::sift_crt_pg_check_direct(step, arg.cast())?;
             return Ok(true);
         }
         let c = &mut *ck;
@@ -280,10 +278,10 @@ pub unsafe fn sift_rs_r3_check_step(
             return Ok(true);
         }
         if !sift_r3_host_check_is_problem(sqlerrcode) {
-            sift_r3_host_check_rethrow_edata(edata)?;
+            sift_r3_host_check_rethrow_edata(&mut *edata)?;
             return Ok(false);
         }
-        sift_r3_host_check_put_problem_and_free(ck, segment, edata)?;
+        report_caught(c, segment, edata)?;
         c.nproblems += 1;
         Ok(false)
     })();
@@ -295,7 +293,22 @@ pub unsafe fn sift_rs_r3_check_step(
         Err(e) => unsafe { write_error(err, &e) },
     }
 }
-pub(crate) use self::sift_r3_host_check_dispatch_rel as sift_rs_r3_check_relation;
+/// Reports a caught error as a problem of `segment`, and frees it.
+unsafe fn report_caught(ck: &CCheck, segment: u64, edata: *mut sift_abi::PgErrorData) -> Result<(), SiftError> {
+    // SAFETY: the error data was copied for the caller, which gives it away.
+    unsafe {
+        let head = &*edata.cast::<crate::crt::host::pg_syms::CErrorDataHead>();
+        let message = crate::csys::sql_api::opt_cstr(head.message).unwrap_or_default();
+        crate::crt::host::leaf::op_rt::check_put_prob(
+            ck,
+            segment,
+            message,
+            crate::csys::sql_api::opt_cstr(head.detail),
+        )?;
+        crate::crt::host::pg_syms::FreeErrorData(edata.cast());
+    }
+    Ok(())
+}
 pub(crate) fn sift_rs_r3_check_validate_max(max_problems: i32) -> Result<(), SiftError> {
     if max_problems < 1 {
         return Err(SiftError::invalid("max_problems must be at least 1"));

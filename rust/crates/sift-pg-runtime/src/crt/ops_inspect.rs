@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_log_maint(index: *mut HostRel, what: *const c_char
         let msg = format!("sift: {what_s} index \"{rname}\" in {took}{extra}");
         let mut cbuf: [c_char; 512] = [0; 512];
         copy_cstr(&mut cbuf, &msg);
-        sift_r3_host_ops_emit_log(cbuf.as_ptr(), core::ptr::null());
+        sift_r3_host_ops_emit_log(&cbuf, None);
     }
 }
 pub unsafe fn sift_log_stall(index: &HostRel, start: i64) {
@@ -120,13 +120,13 @@ pub unsafe fn sift_log_stall(index: &HostRel, start: i64) {
         let msg = format!("sift: an insert waited {ms} ms for room in the directory of index \"{rname}\"");
         let mut cbuf: [c_char; 512] = [0; 512];
         copy_cstr(&mut cbuf, &msg);
-        let hint = b"The maintenance worker is behind: it promotes and merges the segments, and a seal waits for it when the directory is nearly full.\0";
-        sift_r3_host_ops_emit_log(cbuf.as_ptr(), hint.as_ptr().cast::<c_char>());
+        let hint = c"The maintenance worker is behind: it promotes and merges the segments, and a seal waits for it when the directory is nearly full.";
+        sift_r3_host_ops_emit_log(&cbuf, Some(hint));
     }
 }
 pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
     unsafe {
-        if !(sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(loc)) {
+        if !(sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(&*loc)) {
             return;
         }
         let CRelFileLocator { spc_oid, db_oid, rel_number } = *loc;

@@ -1,6 +1,6 @@
 //! The SQL functions of the runtime. Each takes its arguments from a [`SqlCall`] and returns its result as a value.
 
-use crate::crt::errctx_extlock::{sift_rs_r3_check_relation, sift_rs_r3_check_validate_max};
+use crate::crt::errctx_extlock::sift_rs_r3_check_validate_max;
 use crate::crt::host::leaf::{actions, op_rt};
 use crate::crt::host::sql::{MAINTAIN_TYPES, PART_TYPES, SPACE_TYPES, STATUS_TYPES, check_columns};
 use crate::crt::host::{misc, prog_sql, prog_sql_emit, prog_sql_rows, sql_inspect};
@@ -11,9 +11,7 @@ use crate::csys::sql_api::{
     sift_rs_space_exec, text_datum,
 };
 use crate::csys::sql_status::{self, ST_NCOLS};
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::sql_call::{Row, SetRows, SqlText};
 use sift_pg_base::pg::{PgError, SqlCall, pg_entry};
 
@@ -25,7 +23,7 @@ pub fn sift_in_follow_refresh(_call: SqlCall<'_>) -> Result<bool, PgError> {
 #[pg_entry(sql)]
 pub fn sift_check_raise(call: SqlCall<'_>) -> Result<(), PgError> {
     let (relid, heapallindexed) = (call.value(0), call.value(1));
-    Ok(call_host(|err| unsafe { sift_rs_r3_check_relation(ptr::null_mut(), relid, heapallindexed, err) })?)
+    Ok(crate::crt::host::leaf::op_rt::check_dispatch_rel(None, relid, heapallindexed)?)
 }
 
 #[pg_entry(sql)]

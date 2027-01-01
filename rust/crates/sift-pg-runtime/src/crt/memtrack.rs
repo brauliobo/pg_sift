@@ -8,8 +8,7 @@ pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_guc_autovac_work_mem, sift_r3_host_guc_maint_work_mem, sift_r3_host_guc_max_server_mem_kb,
     sift_r3_host_guc_sift_maint_work_mem, sift_r3_host_guc_work_mem, sift_r3_host_hash_mem_limit,
     sift_r3_host_have_mallinfo2, sift_r3_host_heap_free_bytes, sift_r3_host_maint_is_autovacuum,
-    sift_r3_host_malloc_trim, sift_r3_host_mcxt_alloc_nooom, sift_r3_host_mcxt_reset, sift_r3_host_memtrack_begin,
-    sift_r3_host_memtrack_note,
+    sift_r3_host_malloc_trim,
 };
 pub(crate) use crate::crt::host::shm_budget::{sift_shm_mem_admit, sift_shm_mem_pressure, sift_shm_mem_release};
 use crate::crt::worker::sift_worker_paced;
@@ -145,7 +144,8 @@ pub unsafe extern "C" fn sift_mem_init_slice(
             parent: core::ptr::null_mut(),
             base: 0,
         };
-        sift_r3_host_memtrack_begin(t);
+        #[cfg(feature = "testing")]
+        crate::crt::test::mem_leak::sift_memtrack_begin(t.cast());
     }
 }
 #[derive(Debug)]
@@ -269,7 +269,8 @@ pub unsafe extern "C" fn sift_mem_used(t: *mut CMemTracker) -> usize {
         tr.last_used = used;
         tr.peak_bytes = tr.peak_bytes.max(used);
         mem_sync_admit(tr, used);
-        sift_r3_host_memtrack_note(t, used);
+        #[cfg(feature = "testing")]
+        crate::crt::test::mem_leak::sift_memtrack_note(t.cast(), used);
         used
     }
 }
@@ -386,7 +387,8 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
                 }
             }
         }
-        let ptr = sift_r3_host_mcxt_alloc_nooom(cx.cast(), bytes);
+        // MCXT_ALLOC_NO_OOM: null instead of an error.
+        let ptr = crate::crt::host::pg_syms::MemoryContextAllocExtended(cx.cast(), bytes, 0x02).cast::<u8>();
         if ptr.is_null() {
             sift_shm_mem_release(credit);
             return set_err(err, SiftStatus::ErrOom, "out of memory", None, None);
@@ -456,7 +458,7 @@ pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {
 pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut sift_abi::HostMemCtx) {
     let freed = unsafe {
         let f = sift_r3_host_mcxt_allocated(cx, true);
-        sift_r3_host_mcxt_reset(cx);
+        crate::crt::host::pg_syms::MemoryContextReset(cx);
         f
     };
     sift_mem_release_os(freed);

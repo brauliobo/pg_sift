@@ -1,20 +1,18 @@
 use super::pg;
 use super::{sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts};
 use crate::crt::errctx_extlock::{
-    CCheck, CCheckStepFn, CErrorContextCallback, sift_rs_r3_check_relation, sift_rs_r3_check_step,
-    sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to, sift_rs_r3_extend_zeroed_to,
-    sift_rs_r3_extend_zeroed_to_bas, sift_rs_r3_extension_lock, sift_rs_r3_extension_prepare,
+    CCheck, CCheckStepFn, sift_rs_r3_check_step, sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to,
+    sift_rs_r3_extend_zeroed_to, sift_rs_r3_extend_zeroed_to_bas, sift_rs_r3_extension_lock,
+    sift_rs_r3_extension_prepare,
 };
 use crate::crt::host::leaf::op_rt;
 use crate::crt::memtrack::{
     CMemGrant, CMemTracker, SiftRsR3MemInitArgs, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
 };
 use crate::crt::pg_rs_call;
-#[cfg(feature = "testing")]
-use crate::crt::test::mem_leak;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
@@ -31,26 +29,6 @@ super::host_fns! {
 }
 super::host_fns! { unsafe
     pub fn sift_r3_host_guc_work_mem() -> i32 => super::pg_syms::work_mem;
-    pub(crate) fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) => { super::pg_syms::MemoryContextReset(cx); };
-    pub(crate) fn sift_r3_host_mcxt_alloc_nooom(cx: *mut HostMemCtx, bytes: usize) -> *mut u8 => super::pg_syms::MemoryContextAllocExtended(cx, bytes, 0x02).cast();
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
-    #[cfg(feature = "testing")]
-    unsafe {
-        mem_leak::sift_memtrack_begin(t.cast())
-    };
-    #[cfg(not(feature = "testing"))]
-    let _ = t;
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize) {
-    #[cfg(feature = "testing")]
-    unsafe {
-        mem_leak::sift_memtrack_note(t.cast(), used)
-    };
-    #[cfg(not(feature = "testing"))]
-    let _ = (t, used);
 }
 fn is_autovacuum_with_own_memory() -> bool {
     // SAFETY: only this backend writes its type and settings.
@@ -125,14 +103,6 @@ pub unsafe extern "C" fn sift_mem_alloc(
 ) -> *mut c_void {
     let cx: *mut u8 = cx.cast();
     unsafe { pg_global::call_out(ptr::null_mut(), |out, eb| sift_rs_r3_mem_alloc(t, cx.cast(), bytes, out, eb)) }
-}
-#[inline]
-pub(crate) fn sift_r3_host_errctx_stack_get() -> *mut CErrorContextCallback {
-    unsafe { (super::pg_syms::error_context_stack).cast() }
-}
-pub(crate) unsafe fn sift_r3_host_errctx_stack_set(top: *mut CErrorContextCallback) {
-    // SAFETY: the caller keeps the entry until it puts the one before back.
-    unsafe { super::pg_syms::error_context_stack = top.cast() };
 }
 #[inline]
 pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
@@ -259,7 +229,7 @@ pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
             if must_rethrow(None) {
                 sift_pg_base::host_result!(sift_r3_host_check_interrupts())?;
             }
-            sift_r3_host_check_rethrow_edata(e)
+            sift_r3_host_check_rethrow_edata(&mut *e)
         });
     }
 }
@@ -281,7 +251,7 @@ pub(crate) fn sift_check_run_caught<F: FnMut() -> Result<(), SiftError>>(
             return Ok(None);
         }
         if !sift_r3_host_check_is_problem(sqlerrcode) {
-            sift_r3_host_check_rethrow_edata(edata)?;
+            sift_r3_host_check_rethrow_edata(&mut *edata)?;
         }
         let ed = &*edata.cast::<super::pg_syms::CErrorDataHead>();
         let text = |s: *const c_char| (!s.is_null()).then(|| CStr::from_ptr(s).to_string_lossy().into_owned());
@@ -295,23 +265,14 @@ pub unsafe extern "C" fn sift_check_step(ck: *mut CCheck, segment: u64, step: CC
 }
 pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapallindexed: bool) {
     unsafe {
-        pg_global::call(|eb| sift_rs_r3_check_relation(ck, relid, heapallindexed, eb));
+        pg_global::result(|| op_rt::check_dispatch_rel(ck.as_mut(), relid, heapallindexed));
     }
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_errctx_report(what: *const c_char, name: *const c_char, segmented: bool, seg: u64) => pg::sift_crt_pg_error_context(what, name, segmented, seg);
-    pub(crate) fn sift_r3_host_check_run_direct(step: CCheckStepFn, arg: *mut u8) -> Result<(), SiftError> => pg::sift_crt_pg_check_direct(step, arg.cast());
     pub(crate) fn sift_r3_host_check_run_subxact(step: CCheckStepFn, arg: *mut u8, err_cx: *mut HostMemCtx) -> Result<(*mut PgErrorData, i32), SiftError> => {
         let (mut edata, mut sqlerrcode) = (ptr::null_mut(), 0i32);
         pg::sift_crt_pg_run_step(step, arg.cast(), err_cx.cast(), &mut edata, &mut sqlerrcode)?;
         Ok((edata, sqlerrcode))
     };
-    pub(crate) fn sift_r3_host_check_put_problem_and_free(ck: *mut CCheck, segment: u64, edata: *mut PgErrorData) -> Result<(), SiftError> => {
-        let ed = &*edata.cast::<super::pg_syms::CErrorDataHead>();
-        op_rt::check_put_prob(&*ck, segment, ed.message.cast(), ed.detail.cast())?;
-        super::pg_syms::FreeErrorData(edata);
-        Ok(())
-    };
-    pub(crate) fn sift_r3_host_check_rethrow_edata(edata: *mut PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_rethrow(edata);
-    pub(crate) fn sift_r3_host_check_dispatch_rel(ck: *mut CCheck, relid: u32, heapallindexed: bool, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, op_rt::check_dispatch_rel(ck.cast(), u64::from(relid), u64::from(heapallindexed)));
+    pub(crate) fn sift_r3_host_check_rethrow_edata(edata: &mut PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_rethrow(edata);
 }

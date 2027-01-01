@@ -1,4 +1,4 @@
-use super::{cstr_or_empty, sift_r3_host_now_us};
+use super::sift_r3_host_now_us;
 pub use crate::abi::consts::{
     SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_MAINT_MAX_WORKERS, SIFT_NJOBS, SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2,
     SIFT_TIER_P3,
@@ -15,6 +15,7 @@ use crate::maint::runtime::effective_max;
 use crate::maint::runtime::{sift_maint_active_workers, sift_maint_other_bgworkers};
 use crate::maint::step_drain::sift_maint_wake_quiet;
 use core::cell::RefCell;
+use core::ffi::CStr;
 use core::ffi::c_char;
 use core::sync::atomic::Ordering;
 use sift_host::SiftError;
@@ -42,29 +43,19 @@ const WORKER_KINDS: [KindDesc; SIFT_WK_N] = [
     KindDesc { job: 8, tier: SIFT_TIER_P0, stays: false }, // TBL_SETTLE
     KindDesc { job: 9, tier: SIFT_TIER_P0, stays: false }, // QUARANTINE
 ];
-const JOB_NAMES: [&[u8]; SIFT_NJOBS] = [
-    b"\0",
-    b"promote\0",
-    b"merge\0",
-    b"rewrite\0",
-    b"vacuum\0",
-    b"track\0",
-    b"rollup\0",
-    b"orphans\0",
-    b"table\0",
-    b"quarantine\0",
-];
-const JOB_HINTS: [&[u8]; SIFT_NJOBS] = [
-    b"\0",
-    b"The inserting sessions promote and merge instead.\0",
-    b"The inserting sessions promote and merge instead, and VACUUM merges.\0",
-    b"Run SELECT * FROM sift.maintain(index), or REINDEX INDEX CONCURRENTLY.\0",
-    b"\0",
-    b"The next read of the log asks for it again.\0",
-    b"The requests stay queued; SELECT * FROM sift.maintain(index) refreshes them now.\0",
-    b"The triggers do nothing; the next statement of their table that fires one asks again.\0",
-    b"The next write asks for it again, and VACUUM does the same work.\0",
-    b"The index stays out of service in the registry of the server only (persisted = false in sift.quarantine); the next plan that leaves it out asks again, at most every 10 seconds, and a restart before the flag is written forgets it until the damage is read again.\0",
+const JOB_NAMES: [&CStr; SIFT_NJOBS] =
+    [c"", c"promote", c"merge", c"rewrite", c"vacuum", c"track", c"rollup", c"orphans", c"table", c"quarantine"];
+const JOB_HINTS: [&CStr; SIFT_NJOBS] = [
+    c"",
+    c"The inserting sessions promote and merge instead.",
+    c"The inserting sessions promote and merge instead, and VACUUM merges.",
+    c"Run SELECT * FROM sift.maintain(index), or REINDEX INDEX CONCURRENTLY.",
+    c"",
+    c"The next read of the log asks for it again.",
+    c"The requests stay queued; SELECT * FROM sift.maintain(index) refreshes them now.",
+    c"The triggers do nothing; the next statement of their table that fires one asks again.",
+    c"The next write asks for it again, and VACUUM does the same work.",
+    c"The index stays out of service in the registry of the server only (persisted = false in sift.quarantine); the next plan that leaves it out asks again, at most every 10 seconds, and a restart before the flag is written forgets it until the damage is read again.",
 ];
 pub type CWorkerMainFn = Option<unsafe extern "C" fn(usize)>;
 struct WorkerLocal {
@@ -110,7 +101,7 @@ pub(crate) fn sift_rs_r3_worker_get_main(kind: i32) -> CWorkerMainFn {
 }
 pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
     if job > SIFT_JOB_NONE && (job as usize) < SIFT_NJOBS {
-        JOB_NAMES[job as usize].as_ptr().cast::<c_char>()
+        JOB_NAMES[job as usize].as_ptr()
     } else {
         core::ptr::null()
     }
@@ -213,16 +204,17 @@ fn emit_refused(job: i32, subject: Option<&core::ffi::CStr>) {
                 && cell.compare_exchange(seen, now, Ordering::AcqRel, Ordering::Relaxed).is_ok()
         };
         let for_index = job != SIFT_JOB_ROLLUP && job != SIFT_JOB_ORPHANS;
-        sift_r3_host_worker_log_refused(
-            is_log,
-            for_index,
-            JOB_NAMES[job as usize].as_ptr().cast::<c_char>(),
-            subject.map_or(core::ptr::null(), core::ffi::CStr::as_ptr),
-            sift_r3_host_worker_max_guc(),
-            slots_taken(),
-            sift_r3_host_worker_max_procs(),
-            JOB_HINTS[job as usize].as_ptr().cast::<c_char>(),
-        );
+        if is_log {
+            sift_r3_host_worker_log_refused(
+                for_index,
+                JOB_NAMES[job as usize],
+                subject,
+                sift_r3_host_worker_max_guc(),
+                slots_taken(),
+                sift_r3_host_worker_max_procs(),
+                JOB_HINTS[job as usize],
+            );
+        }
     }
 }
 pub(crate) unsafe fn sift_rs_r3_worker_register(
@@ -238,14 +230,8 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
             emit_refused(desc.job, subj);
             return Ok(false);
         };
-        let ok = match sift_r3_host_worker_register_bgw(
-            kind,
-            JOB_NAMES[desc.job as usize].as_ptr().cast::<c_char>(),
-            subject,
-            main_arg,
-            slot,
-            claim,
-        ) {
+        let ok = match sift_r3_host_worker_register_bgw(kind, JOB_NAMES[desc.job as usize], subj, main_arg, slot, claim)
+        {
             Ok(ok) => ok,
             Err(e) => {
                 slot_give_back(slot, claim);
@@ -312,16 +298,13 @@ pub extern "C" fn sift_worker_in_queue() -> bool {
     WORKER.with(|c| c.borrow().queue_tier != NOT_A_QUEUE_WORKER)
 }
 fn worker_job() -> i32 {
-    let ptr = sift_r3_host_worker_bgw_type();
-    if ptr.is_null() {
-        return SIFT_JOB_NONE;
-    }
-    let s = unsafe { cstr_or_empty(ptr) };
+    let Some(name) = sift_r3_host_worker_bgw_type() else { return SIFT_JOB_NONE };
+    let s = name.to_str().unwrap_or_default();
     let Some(rest) = s.strip_prefix("sift ") else {
         return SIFT_JOB_NONE;
     };
     for (j, name) in JOB_NAMES.iter().enumerate().skip(1) {
-        if rest.as_bytes() == &name[..name.len() - 1] {
+        if rest.as_bytes() == name.to_bytes() {
             return j as i32;
         }
     }

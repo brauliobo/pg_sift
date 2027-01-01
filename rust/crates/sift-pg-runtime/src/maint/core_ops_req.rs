@@ -435,7 +435,7 @@ pub fn sift_maint_busy(max_active: c_int) -> bool {
 }
 pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
     let oid = main_arg as u32;
-    unsafe { sift_maint_context(errctx.cast(), oid) };
+    unsafe { sift_maint_context(&mut *errctx.cast(), oid) };
     oid
 }
 pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step: *const c_void) {

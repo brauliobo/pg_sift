@@ -11,7 +11,7 @@ pub mod memory_transactions;
 pub mod misc;
 pub mod par;
 pub(crate) mod pg;
-mod pg_direct;
+pub(crate) mod pg_direct;
 pub mod pg_syms;
 pub(crate) mod prog_sql;
 pub mod prog_sql_emit;

@@ -13,7 +13,7 @@ use sift_pg_sys::pg::{
     XLogReaderState,
 };
 sift_pg_base::pg_extern! {
-    pub(super) fn sift_crt_pg_error_context(what: *const c_char, name: *const c_char, segmented: bool, segment: u64);
+    pub(crate) fn sift_crt_pg_error_context(what: *const c_char, name: *const c_char, segmented: bool, segment: u64);
     pub(super) fn sift_crt_pg_ctype_c(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_deterministic(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_lock_count(locks: *const LockData) -> i32;

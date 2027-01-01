@@ -23,10 +23,12 @@ use crate::crt::parbuild::{
 };
 use crate::crt::worker::sift_rs_r3_worker_register;
 use crate::crt::{progress, progress_ops};
+use crate::csys::sql_api::opt_cstr;
 use core::cell::Cell;
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem;
+use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use core::sync::atomic::{AtomicU32, AtomicU64};
@@ -54,15 +56,16 @@ unsafe fn leader<'a>(ldr: *mut HostParallelLeader) -> &'a mut CSiftParLeader {
     unsafe { &mut *ldr.cast() }
 }
 fn register_worker(
-    job_name: *const c_char,
-    subject: *const c_char,
+    job_name: &CStr,
+    subject: Option<&CStr>,
     main_arg: usize,
     extra: &CWorkerExtra,
 ) -> Result<bool, SiftError> {
-    // SAFETY: the texts are C strings of the caller, and the record is read during the call.
+    let subject = subject.map_or(ptr::null(), CStr::as_ptr);
+    // SAFETY: the texts are C strings or null, and the record is read during the call.
     let registered = unsafe {
         pg::sift_crt_pg_register_worker(
-            job_name.cast_mut().cast(),
+            job_name.as_ptr().cast_mut().cast(),
             subject.cast_mut().cast(),
             ptr::from_ref(extra).cast_mut().cast(),
             main_arg as u64,
@@ -303,31 +306,26 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 => worker_lease_ms();
     pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => unsafe { super::pg_syms::sift_max_maint_workers_val };
     pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => unsafe { super::pg_syms::max_worker_processes };
-    pub(crate) fn sift_r3_host_worker_bgw_type() -> *const c_char => unsafe { pg::sift_crt_pg_worker_type() };
+    pub(crate) fn sift_r3_host_worker_bgw_type() -> Option<&'static CStr> => unsafe { opt_cstr(pg::sift_crt_pg_worker_type()) };
 }
 
-pub(crate) unsafe fn sift_r3_host_worker_log_refused(
-    is_log: bool,
+pub(crate) fn sift_r3_host_worker_log_refused(
     for_index: bool,
-    job_name: *const c_char,
-    subject: *const c_char,
+    job_name: &CStr,
+    subject: Option<&CStr>,
     max_w: i32,
     running: i32,
     max_p: i32,
-    hint: *const c_char,
+    hint: &CStr,
 ) {
-    if is_log {
-        unsafe {
-            let name = super::super::cstr_or_empty(job_name);
-            let subject = super::super::cstr_or_empty(subject);
-            let target = if for_index { format!("index \"{subject}\"") } else { subject.to_owned() };
-            let msg = format!("sift: no background worker for {name} of {target}\0");
-            let detail = format!(
-                "sift.max_maint_workers is {max_w} and {running} are running; max_worker_processes is {max_p}.\0"
-            );
-            pg::sift_crt_pg_log(msg.as_ptr().cast(), detail.as_ptr().cast(), hint.cast());
-        }
-    }
+    let name = job_name.to_str().unwrap_or_default();
+    let subject = subject.and_then(|s| s.to_str().ok()).unwrap_or_default();
+    let target = if for_index { format!("index \"{subject}\"") } else { subject.to_owned() };
+    let msg = format!("sift: no background worker for {name} of {target}\0");
+    let detail =
+        format!("sift.max_maint_workers is {max_w} and {running} are running; max_worker_processes is {max_p}.\0");
+    // SAFETY: each text ends with a zero byte.
+    unsafe { pg::sift_crt_pg_log(msg.as_ptr().cast(), detail.as_ptr().cast(), hint.as_ptr().cast()) };
 }
 sift_pg_base::pg_backend_local! {
     static WORKER_SLOTS: Cell<Option<&'static [AtomicU64; SIFT_MAINT_MAX_WORKERS]>> = const { Cell::new(None) };
@@ -457,10 +455,10 @@ struct WorkerInfo {
     error_mqh: *mut c_void,
 }
 /// Asks the workers of `ldr` to stop, and with `wait` returns only when they have.
-unsafe fn terminate_workers(ldr: *mut HostParallelLeader, wait: bool) {
+fn terminate_workers(ldr: &mut CSiftParLeader, wait: bool) {
     // SAFETY: the caller owns the leader and its parallel context.
     unsafe {
-        let Some(pcxt) = (*ldr.cast::<CSiftParLeader>()).pcxt.cast::<ParallelContext>().as_ref() else { return };
+        let Some(pcxt) = ldr.pcxt.cast::<ParallelContext>().as_ref() else { return };
         let first = pcxt.worker.cast::<WorkerInfo>().cast_const();
         let workers = sift_pg_base::guard::opt_slice(first, pcxt.nworkers_launched.max(0) as usize);
         let handles = || workers.iter().map(|w| w.bgwhandle).filter(|h| !h.is_null());
@@ -528,12 +526,12 @@ pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
     unsafe { pg_global::result(|| par_wait(leader(ldr))) };
 }
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
-    unsafe { terminate_workers(ldr, false) };
+    unsafe { terminate_workers(leader(ldr), false) };
 }
 pub unsafe fn sift_par_stop(ldr: *mut HostParallelLeader) {
     unsafe {
         super::pg::sift_crt_pg_hold_interrupts();
-        terminate_workers(ldr, true);
+        terminate_workers(leader(ldr), true);
         super::pg::sift_crt_pg_resume_interrupts();
     }
 }
@@ -621,9 +619,11 @@ pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -
 pub(crate) fn sift_r3_host_ops_log_min_duration() -> i32 {
     unsafe { super::pg_syms::sift_log_min_duration }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_host_ops_emit_log(msg: *const c_char, hint: *const c_char) {
-    unsafe { pg::sift_crt_pg_log(msg.cast(), ptr::null(), hint.cast()) };
+/// Logs the line in `msg`, which ends with a zero byte.
+pub(crate) fn sift_r3_host_ops_emit_log(msg: &[c_char; 512], hint: Option<&CStr>) {
+    let hint = hint.map_or(ptr::null(), CStr::as_ptr);
+    // SAFETY: the buffer is zero terminated, and so is the hint.
+    unsafe { pg::sift_crt_pg_log(msg.as_ptr().cast(), ptr::null(), hint.cast()) };
 }
 pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
     // SAFETY: reads of the state of this backend.
@@ -633,11 +633,11 @@ pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
             && super::pg_syms::sift_db_has_extension()
     }
 }
-pub(crate) unsafe fn sift_r3_host_ops_file_in_pending_deletes(loc: *const CRelFileLocator) -> bool {
-    // SAFETY: the caller passes a file, and no Rust frame above it holds anything.
+pub(crate) fn sift_r3_host_ops_file_in_pending_deletes(file: &CRelFileLocator) -> bool {
+    // SAFETY: no Rust frame above holds anything that the jump of an error would leak.
     unsafe {
         pg_global::result_out(false, |found| {
-            *found = xact::files_to_delete(false)?.contains(&*loc.cast());
+            *found = xact::files_to_delete(false)?.contains(&*ptr::from_ref(file).cast());
             Ok(())
         })
     }
@@ -679,24 +679,22 @@ unsafe extern "C-unwind" fn maint_errctx_cb(arg: *mut c_void) {
         super::pg_syms::pfree(name.cast());
     }
 }
-/// Names the index in the context of the errors of a maintenance worker.
-pub unsafe fn sift_maint_context(cb: *mut u8, indexoid: u32) {
-    // SAFETY: `cb` is the storage of an `ErrorContextCallback` that outlives the worker's errors.
+/// Names the index in the context of the errors of a maintenance worker, through an entry that outlives them.
+pub unsafe fn sift_maint_context(entry: &mut MaybeUninit<ErrorContextCallback>, indexoid: u32) {
+    // SAFETY: the caller keeps the entry for as long as the process runs.
     unsafe {
-        let entry = cb.cast::<ErrorContextCallback>();
-        entry.write(ErrorContextCallback {
+        let entry = entry.write(ErrorContextCallback {
             previous: super::pg_syms::error_context_stack.cast(),
             callback: Some(maint_errctx_cb),
             arg: ptr::without_provenance_mut(indexoid as usize),
         });
-        super::pg_syms::error_context_stack = entry.cast();
+        super::pg_syms::error_context_stack = ptr::from_mut(entry).cast();
     }
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: *const c_char, subject: *const c_char, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: super::pg_syms::MyDatabaseId, kind, slot, claim });
+    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: &CStr, subject: Option<&CStr>, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: super::pg_syms::MyDatabaseId, kind, slot, claim });
     pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
-    pub(crate) fn sift_r3_host_par_wait_workers_finish(pcxt: *mut u8) -> Result<(), SiftError> => pg::sift_crt_pg_wait_workers(pcxt.cast());
     pub(crate) fn sift_r3_host_par_launch_core(ldr: *mut HostParallelLeader, what: *const c_char, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
         let ldr = leader(ldr);
         if launch_workers(ldr)? == 0 {
