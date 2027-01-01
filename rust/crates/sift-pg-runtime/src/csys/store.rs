@@ -37,46 +37,8 @@ pub struct CZoneOps {
     pub scan_run: *const c_void,
     pub scan_arms: *const c_void,
 }
-/// Exact C-ABI mirror of `SiftJsonbOps` in `src/core/store/ops.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CJsonbOps {
-    pub key_leaf: *const c_void,
-    pub member_leaf: *const c_void,
-    pub key_exists: bool,
-    pub key_presence: bool,
-    pub exact_values: bool,
-    pub array_length: bool,
-    pub unnest_keys: bool,
-    pub paths_plan_cheap: *const c_void,
-    pub paths_exact: *const c_void,
-    pub recordset_exact: *const c_void,
-    pub float8_paths_bounded: *const c_void,
-    pub int_casts: bool,
-    pub doc_presence: bool,
-    pub row_quals: bool,
-    pub path_casts: bool,
-    pub raise_after_quals: bool,
-    pub raise_after_filter: bool,
-    pub raise_in_groups: bool,
-    pub unnest_raise_rows: bool,
-    pub tests_raise_in_groups: bool,
-    pub streams: bool,
-    pub where_flags: bool,
-    pub table_elems: bool,
-    pub path_declared: *const c_void,
-    pub unnest_run: *const c_void,
-    pub unnest_arms: *const c_void,
-    pub unnest_two_level: *const c_void,
-    pub unnest_two_level_multi: *const c_void,
-    pub two_lookup_distinct_ok: *const c_void,
-    pub two_gran_set_new: *const c_void,
-    pub two_scope_eligible: *const c_void,
-    pub two_stream_specs: *const c_void,
-    pub two_scope_level: *const c_void,
-    pub unnest_par: *const c_void,
-}
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps as CHybridOps;
+use sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps;
 pub use sift_pg_agg_plan::plan::abi::scope::CSiftScopeOpsPrefix as CScopeOps;
 /// Exact C-ABI mirror of `SiftStoreOps` in `src/core/store/ops.h`.
 #[repr(C)]
@@ -102,7 +64,7 @@ pub struct CStoreOps {
     pub zone: *const CZoneOps,
     pub dict: *const c_void,
     pub par: *const c_void,
-    pub jsonb: *const CJsonbOps,
+    pub jsonb: *const CSiftJsonbOps,
     pub conn: *const c_void,
 }
 sift_pg_base::pg_backend_local! {
@@ -211,8 +173,8 @@ fn zone(a: &CZoneOps, b: &CZoneOps) -> CZoneOps {
         ..common!(CZoneOps, a, b: table_text table_star table_json scan_table scan_run scan_arms)
     }
 }
-fn jsonb(a: &CJsonbOps, b: &CJsonbOps) -> CJsonbOps {
-    common!(CJsonbOps, a, b:
+fn jsonb(a: &CSiftJsonbOps, b: &CSiftJsonbOps) -> CSiftJsonbOps {
+    common!(CSiftJsonbOps, a, b:
         key_exists key_presence exact_values array_length unnest_keys int_casts doc_presence row_quals path_casts
         raise_after_quals raise_after_filter raise_in_groups unnest_raise_rows tests_raise_in_groups streams
         where_flags table_elems paths_plan_cheap paths_exact float8_paths_bounded unnest_run unnest_arms
