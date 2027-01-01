@@ -26,6 +26,7 @@ ENC_SRC = col/schema.c \
 ENC_LIB = $(LIB_col/codec/basic) $(patsubst $(SRC)/%,%,$(ENC_SRC))
 ENC_TEST = $(B)/col/codec/enc/gen.o
 
+$(foreach t,batch chunk gen record roundtrip schema sizes wide,$(eval XFLAGS_col/codec/enc/$(t) = -DSIFT_TESTING))
 TESTS += col/codec/enc/roundtrip col/codec/enc/sizes
 AUTOSTUB += col/codec/enc/roundtrip col/codec/enc/sizes
 LIB_col/codec/enc/roundtrip = $(ENC_LIB)

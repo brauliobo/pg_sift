@@ -138,7 +138,7 @@ $(OUT)/fx/crc.o: ../unit/lib/crc.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
-$(OUT)/obj/col/f2/preagg/pg_engine_bridge.o $(OUT)/c/f2sec.o: CFLAGS += -DSIFT_TESTING
+$(OUT)/obj/col/f2/preagg/pg_engine_bridge.o $(OUT)/c/f2sec.o $(OUT)/c/colchunk.o: CFLAGS += -DSIFT_TESTING
 
 $(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
 	$(fzautolink)
