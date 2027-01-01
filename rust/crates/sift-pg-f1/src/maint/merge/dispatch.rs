@@ -113,7 +113,7 @@ pub(crate) fn segment_context() -> Result<Ptr, SiftError> {
 #[derive(Default)]
 pub(crate) struct DirectoryPartsResult {
     pub count: i64,
-    pub entries: Ptr,
+    pub entries: *mut SiftSegEntry,
     pub parts: *mut SiftDirPartC,
     pub policy: Ptr,
 }
@@ -127,7 +127,7 @@ pub(crate) fn directory_parts(
         let polc = pg::run(|eb| pg::raw::merge_policy(index_p.cast(), eb))?;
         Ok(DirectoryPartsResult {
             count: pc.0 as i64,
-            entries: pc.1,
+            entries: pc.1.cast(),
             parts: pc.2.cast(),
             policy: ptr::with_exposed_provenance_mut(polc as usize),
         })

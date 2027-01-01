@@ -273,6 +273,9 @@ pub(crate) fn inspect_foreign_key(
                     None => ptr::null_mut(),
                 }
             };
+            if pm.name.is_null() {
+                return Err(SiftError::invariant("relation without a name"));
+            }
             let spec = SiftConnSpecC {
                 fk: fk.cast(),
                 parent_schema,
