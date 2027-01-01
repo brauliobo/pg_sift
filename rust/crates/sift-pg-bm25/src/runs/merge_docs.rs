@@ -1,7 +1,7 @@
 use super::io::{attr_cols, io_put_attrs_rs, io_put_rs, io_varint_rs};
 use super::reader::reader_next_doc_rs;
 use super::*;
-use crate::host::{check_interrupts_err, pg_alloc_res, pg_mcxt_current, pg_mem_sample, repalloc_res};
+use crate::host::{check_interrupts_err, pg_alloc_res, pg_mem_sample, repalloc_res};
 use crate::views::BatchView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
@@ -94,7 +94,7 @@ pub(super) unsafe fn batch_put_rs(
                 let want = (bt.poslen + ulen).max(BLCKSZ.max(bt.poscap.saturating_mul(2)));
                 bt.poscap = bt.pos_limit.min(want);
                 bt.pos = if bt.pos.is_null() {
-                    pg_alloc_res(pg_mcxt_current(), bt.poscap, false, true)?
+                    pg_alloc_res(None, bt.poscap, false, true)?
                 } else {
                     repalloc_res(bt.pos, bt.poscap, true)?
                 };

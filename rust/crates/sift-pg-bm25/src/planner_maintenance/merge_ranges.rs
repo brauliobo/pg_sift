@@ -239,7 +239,7 @@ impl<'a> ParallelMerge<'a> {
             }
             let (list, target) = (segs.as_mut_ptr(), writer.as_ptr());
             let docs =
-                sift_segs_write_docs(list, count, shared.storage().budget, target, self.generation, score, cx.as_ptr());
+                sift_segs_write_docs(list, count, shared.storage().budget, target, self.generation, score, Some(cx));
             if fields {
                 publish(&sift_segw_score_ref(&*docs));
             }

@@ -19,19 +19,19 @@ pub unsafe fn sift_rs_r3_segw_begin(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     rf: *const CSiftScoreRef,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     positions: bool,
     budget: usize,
 ) -> Result<*mut CSiftSegmentWriter, SiftError> {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(mcxt));
         let res = (|| -> Result<*mut CSiftSegmentWriter, SiftError> {
             let raw = alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false)?;
             let w = &mut *raw;
             w.wt = wt;
             w.seg_gen = seg_gen;
             w.fmt = write_segfmt(seg_wt_bm25_f21(wt));
-            w.mcxt = mcxt;
+            w.mcxt = crate::host::context_ptr(mcxt);
             w.rf = *rf;
             w.positions = positions;
             w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
@@ -72,7 +72,7 @@ pub unsafe fn sift_rs_r3_segw_fields(w: *mut CSiftSegmentWriter, nfields: c_int)
                 w.fmt = w.fmt.min(knob as u8);
             }
             let bytes = (nfields as usize) * (w.slotcap as usize) * size_of::<u16>();
-            w.fdl = pg_alloc_res(w.mcxt, bytes, true, false)?;
+            w.fdl = pg_alloc_res(w.mcxt.as_ref(), bytes, true, false)?;
             w.pool.used += bytes;
             w.frecs = spool_pool(&raw mut w.pool)?;
             w.fdir = spool_pool(&raw mut w.pool)?;

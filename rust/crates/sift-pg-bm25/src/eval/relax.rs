@@ -33,7 +33,7 @@ pub(super) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<*mut C
         if slot.is_null() {
             let entry = eval_dir_seg(st.dir, i as i32);
             let mut seg = ptr::null_mut();
-            host_result!(sift_rs_r3_seg_open(st.index, entry, st.mcxt, false, &raw mut seg))?;
+            host_result!(sift_rs_r3_seg_open(st.index, entry, st.mcxt.as_ref(), false, &raw mut seg))?;
             seg_sr_release(&raw mut (&mut *seg).sr);
             *slot = seg;
         }
@@ -50,7 +50,7 @@ pub(super) unsafe fn en_make(
         if nchild == 1 && kind != EN_NOT {
             return Ok(*child);
         }
-        let raw = alloc_typed::<CEvalNode>(p.mcxt, 1, false, false)?;
+        let raw = alloc_typed::<CEvalNode>(p.mcxt.as_ref(), 1, false, false)?;
         *raw = CEvalNode { kind, leaf: -1, nchild, child, phrase: -1 };
         Ok(raw)
     }
@@ -65,7 +65,7 @@ unsafe fn en_leaf(
     unsafe {
         let n = en_make(p, EN_LEAF, 0, ptr::null_mut())?;
         if p.nleaves == p.maxleaves {
-            host_grow_typed(p.mcxt, &mut p.leaves, &mut p.maxleaves, 8, false)?;
+            host_grow_typed(p.mcxt.as_ref(), &mut p.leaves, &mut p.maxleaves, 8, false)?;
         }
         let idx = p.nleaves as usize;
         let slot = &mut opt_slice_mut(p.leaves, p.maxleaves as usize)[idx];
@@ -93,7 +93,7 @@ unsafe fn term_leaf(
     phrase: *const CSiftQNode,
 ) -> Result<*mut CEvalNode, SiftError> {
     unsafe {
-        let t = &mut *alloc_typed::<CSiftQNode>(p.mcxt, 1, true, false)?;
+        let t = &mut *alloc_typed::<CSiftQNode>(p.mcxt.as_ref(), 1, true, false)?;
         t.kind = SQ_TERM as i32;
         t.boost = n.boost;
         t.text = text;
@@ -106,10 +106,10 @@ fn indexed_leaf(p: &mut CSiftPlan, n: &CSiftQNode, at: Place) -> Result<*mut CEv
     unsafe {
         if n.kind == SQ_TERM as i32 {
             let word = opt_slice(n.text.cast(), n.textlen.max(0) as usize);
-            let (term, len) = field_term_in(p.mcxt, n.field, word)?;
+            let (term, len) = field_term_in(p.mcxt.as_ref(), n.field, word)?;
             return term_leaf(p, n, term, len, at, ptr::null());
         }
-        let term = pg_alloc_res::<u8>(p.mcxt, cap, false, false)?;
+        let term = pg_alloc_res::<u8>(p.mcxt.as_ref(), cap, false, false)?;
         let term_sl = opt_slice_mut(term, cap);
         let mut len = 0usize;
         if n.field != 0 {
@@ -134,8 +134,8 @@ fn relax_phrase(
 ) -> Result<*mut CEvalNode, SiftError> {
     let nt = n.nterms.max(0) as usize;
     unsafe {
-        let kids = alloc_typed::<*mut CEvalNode>(p.mcxt, nt.max(1), false, false)?;
-        let leaf = alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false)?;
+        let kids = alloc_typed::<*mut CEvalNode>(p.mcxt.as_ref(), nt.max(1), false, false)?;
+        let leaf = alloc_typed::<c_int>(p.mcxt.as_ref(), nt.max(1), false, false)?;
         let kids_sl = opt_slice_mut(kids, nt.max(1));
         let leaf_sl = opt_slice_mut(leaf, nt.max(1));
         let termlens = opt_slice(n.termlens, nt);
@@ -150,7 +150,7 @@ fn relax_phrase(
             }
             seen.insert(bytes, i);
             let k = if n.field != 0 {
-                let (term, len) = field_term_in(p.mcxt, n.field, bytes)?;
+                let (term, len) = field_term_in(p.mcxt.as_ref(), n.field, bytes)?;
                 term_leaf(p, n, term, len, at, n)?
             } else {
                 term_leaf(p, n, tptr, tlen, at, n)?
@@ -164,7 +164,7 @@ fn relax_phrase(
             return Ok(and);
         }
         if p.nphr == p.phrcap {
-            host_grow_typed(p.mcxt, &mut p.phr, &mut p.phrcap, 4, false)?;
+            host_grow_typed(p.mcxt.as_ref(), &mut p.phr, &mut p.phrcap, 4, false)?;
         }
         let ph_idx = p.nphr;
         opt_slice_mut(p.phr, p.phrcap as usize)[ph_idx as usize] = CPhraseCheck {
@@ -210,7 +210,7 @@ pub(super) unsafe fn relax(
                 } else if e_kind == EN_ALL {
                     Ok((&raw const NOTHING_NODE.0).cast_mut())
                 } else {
-                    let kid = alloc_typed::<*mut CEvalNode>(p.mcxt, 1, false, false)?;
+                    let kid = alloc_typed::<*mut CEvalNode>(p.mcxt.as_ref(), 1, false, false)?;
                     *kid = e;
                     en_make(p, EN_NOT, 1, kid)
                 }
@@ -226,7 +226,7 @@ pub(super) unsafe fn relax(
             SQ_AND | SQ_OR => {
                 let is_and = n.kind == SQ_AND as i32;
                 let nch = n.nchild.max(0) as usize;
-                let kids = alloc_typed::<*mut CEvalNode>(p.mcxt, nch.max(1), false, false)?;
+                let kids = alloc_typed::<*mut CEvalNode>(p.mcxt.as_ref(), nch.max(1), false, false)?;
                 let kids_sl = opt_slice_mut(kids, nch.max(1));
                 let (mut nk, mut any_all) = (0usize, false);
                 for &ch in opt_slice(n.child, nch) {
@@ -301,7 +301,7 @@ unsafe fn expand_add(e: &mut ExpandCtx, term: *const u8, len: c_int, info: &Sift
             let ncap = (e.cap * 2).max(4);
             let bytes = (ncap as usize) * size_of::<CLeafTerm>();
             e.terms = if e.terms.is_null() {
-                pg_alloc_res(mcxt, bytes, false, false)?
+                pg_alloc_res(mcxt.as_ref(), bytes, false, false)?
             } else {
                 repalloc_res(e.terms, bytes, false)?
             };
@@ -313,13 +313,13 @@ unsafe fn expand_add(e: &mut ExpandCtx, term: *const u8, len: c_int, info: &Sift
         sift_pg_base::zero::zero_slice(slot, 1);
         slot.len = len;
         slot.info = *info;
-        let tbuf = pg_alloc_res::<u8>(mcxt, (len.max(0) as usize).max(1), false, false)?;
+        let tbuf = pg_alloc_res::<u8>(mcxt.as_ref(), (len.max(0) as usize).max(1), false, false)?;
         if len > 0 {
             sift_pg_base::guard::copy_opt(term, tbuf, len.max(0) as usize);
         }
         slot.term = tbuf.cast();
         if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
-            let pbuf = pg_alloc_res::<u8>(mcxt, info.pos_len as usize, false, false)?;
+            let pbuf = pg_alloc_res::<u8>(mcxt.as_ref(), info.pos_len as usize, false, false)?;
             sift_pg_base::guard::copy_opt(info.inline_pos, pbuf, info.pos_len as usize);
             slot.info.inline_pos = pbuf;
         }

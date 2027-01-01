@@ -28,7 +28,7 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
         p.wbuf_fdocs = h.wbuf_fdocs;
         p.wbuf_fsum = h.wbuf_fsum;
         p.nmhit = h.nmhit;
-        p.mhit = alloc_typed::<CWbufHit>(p.mcxt, h.nmhit.max(1) as usize, false, true)?;
+        p.mhit = alloc_typed::<CWbufHit>(p.mcxt.as_ref(), h.nmhit.max(1) as usize, false, true)?;
         for slot in opt_slice_mut(p.mhit, h.nmhit.max(0) as usize) {
             let sh = ptr::read_unaligned(at.cast::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());
@@ -41,7 +41,7 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
             for _ in 0..n {
                 let ent = ptr::read_unaligned(at.cast::<CWbufTermEnt>());
                 at = at.add(size_of::<CWbufTermEnt>());
-                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt, ent.term.as_ptr(), ent.df, true);
+                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt.as_ref(), ent.term.as_ptr(), ent.df, true);
             }
         }
         bind_stats(p, h.wbuf_ndocs, h.wbuf_sum_dl);

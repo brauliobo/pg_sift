@@ -356,7 +356,7 @@ pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*
     unsafe {
         let p = &mut *plan;
         host_result!(crate::tail::sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY))?;
-        let cx = p.mcxt;
+        let cx = p.mcxt.as_ref();
         let raw = alloc_typed::<CSiftMatchIter>(cx, 1, true, false)?;
         let it = &mut *raw;
         it.plan = plan;

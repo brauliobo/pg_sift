@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_am_column_query(
         let mut config = unwrap_or_raise(index_analyzer_config((*st).index));
         config.clear_fields();
         let parsed = sift_query_parse(q, len);
-        let analyzer = analyzer_in(unwrap_or_raise(RsAnalyzer::open(config)), pg_mcxt_current());
+        let analyzer = analyzer_in(unwrap_or_raise(RsAnalyzer::open(config)), pg_mcxt_current().as_ref());
         let query = sift_query_analyze(parsed, analyzer);
         if scope_to_field((*query).root, attno as u8) { query } else { ptr::null_mut() }
     }

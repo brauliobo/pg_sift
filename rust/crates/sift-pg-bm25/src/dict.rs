@@ -74,7 +74,7 @@ impl SegDict {
         sr: *mut CSiftStreamReader,
         hdr: &CSiftSegHeaderData,
         format: DictFormat,
-        mcxt: *mut HostMemCtx,
+        mcxt: Option<&HostMemCtx>,
     ) -> Result<*mut Self, SiftError> {
         // SAFETY: the caller keeps `sr` open for the life of the dictionary.
         let mut stream = unsafe { StreamRef::new(sr) }?;
@@ -94,7 +94,7 @@ impl SegDict {
         state.fmt11 = format.fmt11;
         state.slots = format.slots;
         // SAFETY: `mcxt` is a live context.
-        unsafe { own_box(mcxt, Self { stream, mcxt, state, fst: None }) }
+        unsafe { own_box(mcxt, Self { stream, mcxt: crate::host::context_ptr(mcxt), state, fst: None }) }
     }
 
     pub(crate) fn lookup(&mut self, term: &[u8]) -> Result<Option<SiftTermInfo>, SiftError> {
@@ -194,7 +194,7 @@ impl SegDict {
         let len = self.state.fst_len as usize;
         // SAFETY: `mcxt` owns this dictionary, and the fresh zeroed allocation holds `len` bytes.
         let image = unsafe {
-            let data = pg_alloc_res::<u8>(self.mcxt, len.max(1), true, true)?;
+            let data = pg_alloc_res::<u8>(self.mcxt.as_ref(), len.max(1), true, true)?;
             sift_pg_base::guard::opt_slice_mut(data, len)
         };
         self.stream.read(self.state.fst_off, image)?;

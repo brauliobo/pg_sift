@@ -5,7 +5,6 @@ use crate::bmw128::sift_post_bmw128_ub_scan;
 use crate::chunk::sift_grp_count;
 use crate::host::{host_alloc_arr_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, sift_codec_corrupt};
 use crate::kernels::sift_kern;
-use crate::pos_driver::RsPosCache;
 use crate::post_stream::{
     sift_rs_ps_bmw128_ub, sift_rs_ps_group_all_tf1, sift_rs_ps_is_list, sift_rs_ps_list_seek, sift_rs_ps_plen,
     sift_rs_ps_rewind_list, sift_rs_ps_tf_range,
@@ -22,7 +21,7 @@ use crate::posting_api::{
 use crate::query_api::check_r3;
 use crate::walk_post::sift_rs_post_bounds_span_plan;
 use crate::{SIFT_GROUP_SHIFT, SIFT_LIST, SiftCur};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -267,7 +266,7 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor, n: *mut c_
             if mode > 0 {
                 fill_uniform_bounds_free(c, ptr::null_mut(), lo, cnt as u32);
             } else {
-                let gid = host_alloc_arr_checked::<u32>(pg_mcxt_current(), cnt, false, true);
+                let gid = host_alloc_arr_checked::<u32>(None, cnt, false, true);
                 let got = sift_cur_gids(&raw mut c.cur, gid);
                 fill_uniform_bounds_free(c, gid, 0, got);
             }
@@ -449,38 +448,5 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
         ) {
             raise_corrupt_blob(&raw const c.info);
         }
-    }
-}
-#[inline]
-pub(crate) fn pos_cursor_poslen(c: &CSiftPostingCursor) -> u64 {
-    c.poslen
-}
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn pos_cursor_view(
-    c: *mut CSiftPostingCursor,
-    post_off: &mut u64,
-    poslen: &mut u64,
-    df: &mut u32,
-    nck: &mut u32,
-    flags: &mut u8,
-    inline_pos: &mut *const u8,
-    sr: &mut *mut c_void,
-    posoff: &mut u64,
-    cache_slot: *mut *mut *mut RsPosCache,
-    mcxt: &mut *mut sift_abi::HostMemCtx,
-) {
-    unsafe {
-        let c = &mut *c;
-        *post_off = c.info.post_off;
-        *poslen = c.poslen;
-        *df = c.info.df;
-        *nck = c.nck;
-        *flags = c.info.flags;
-        *inline_pos = c.info.inline_pos;
-        *sr = c.sr.cast();
-        *posoff = c.posoff;
-        *cache_slot = &raw mut c.pos_cache;
-        *mcxt = c.mcxt;
     }
 }

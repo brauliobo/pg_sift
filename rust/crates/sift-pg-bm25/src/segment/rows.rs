@@ -68,7 +68,7 @@ pub(crate) unsafe fn expand_row_rs(dm: &mut CDocMap, page: usize) -> Result<(), 
         if (dm.xslots as usize) > dm.xcap {
             let need = (dm.xslots as usize).max(4096);
             let mut raw = dm.xdl.cast::<u8>();
-            window_grow(dm.mcxt, &mut raw, &mut dm.xcap, need, size_of::<u16>(), 0)?;
+            window_grow(dm.mcxt.as_ref(), &mut raw, &mut dm.xcap, need, size_of::<u16>(), 0)?;
             dm.xdl = raw.cast();
         }
         let ix = &*dm.ix;
@@ -174,7 +174,7 @@ unsafe fn field_rows_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, f: usize) -> R
         if need > dm.fxcap[f] {
             let cap = need.max(4096);
             let mut raw = dm.fxdl[f].cast::<u8>();
-            window_grow(seg.mcxt, &mut raw, &mut dm.fxcap[f], cap, size_of::<u16>(), 0)?;
+            window_grow(seg.mcxt.as_ref(), &mut raw, &mut dm.fxcap[f], cap, size_of::<u16>(), 0)?;
             dm.fxdl[f] = raw.cast();
         }
         let (ft, mut fref) = (&*dm.ft, CSiftFieldDlRef::default());
@@ -201,7 +201,7 @@ unsafe fn field_rows_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, f: usize) -> R
             let fneed = (fref.len as usize) + 32;
             if fneed > dm.freccap {
                 let cap = fneed.max(4096);
-                window_grow(seg.mcxt, &mut dm.frec, &mut dm.freccap, cap, 1, 0)?;
+                window_grow(seg.mcxt.as_ref(), &mut dm.frec, &mut dm.freccap, cap, 1, 0)?;
             }
             seg_read_rs(seg, fref.off, fref.len as usize, dm.frec.cast())?;
             sift_pg_base::guard::opt_slice_mut(dm.frec.add(fref.len as usize), 32).fill(0);

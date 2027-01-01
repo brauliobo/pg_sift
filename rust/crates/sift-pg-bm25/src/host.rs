@@ -11,7 +11,8 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::guard::{call_host, host_out};
-use sift_pg_base::pg::mem::palloc_as;
+pub(crate) use sift_pg_base::pg::mem::context_ptr;
+use sift_pg_base::pg::mem::{checked_array_bytes, palloc_as};
 #[cold]
 #[inline(never)]
 pub(crate) fn raise_sift_err(e: SiftError) -> ! {
@@ -26,31 +27,32 @@ pub(crate) fn unwrap_or_raise<T, E: Into<SiftError>>(res: Result<T, E>) -> T {
 }
 #[inline]
 pub(crate) unsafe fn pg_alloc_res<T>(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     bytes: usize,
     zero: bool,
     huge: bool,
 ) -> Result<*mut T, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc(cx, bytes, zero, huge, out, eb) }).map(palloc_as)
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc(context_ptr(cx), bytes, zero, huge, out, eb) })
+        .map(palloc_as)
 }
 #[inline]
 pub(crate) unsafe fn alloc_typed<T>(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     count: usize,
     zero: bool,
     huge: bool,
 ) -> Result<*mut T, SiftError> {
-    unsafe { pg_alloc_res(cx, count * core::mem::size_of::<T>(), zero, huge) }
+    unsafe { pg_alloc_res(cx, checked_array_bytes::<T>(count)?, zero, huge) }
 }
 #[inline]
 pub(crate) unsafe fn alloc_aligned<T>(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     count: usize,
     align: usize,
     zero: bool,
 ) -> Result<*mut T, SiftError> {
-    let bytes = count * core::mem::size_of::<T>();
-    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc_aligned(cx, bytes, align, zero, out, eb) })
+    let bytes = checked_array_bytes::<T>(count)?;
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc_aligned(context_ptr(cx), bytes, align, zero, out, eb) })
         .map(|p| p.cast())
 }
 #[inline]
@@ -60,15 +62,17 @@ pub(crate) unsafe fn repalloc_res<T>(ptr: *mut T, bytes: usize, huge: bool) -> R
 }
 #[inline]
 pub(crate) unsafe fn mcxt_create(
-    parent: *mut HostMemCtx,
+    parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
     small: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_mcxt_create(parent, name.as_ptr(), small, out, eb) })
+    host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        pg_mcxt_create(context_ptr(parent), name.as_ptr(), small, out, eb)
+    })
 }
 #[inline]
 pub(crate) unsafe fn alloc_cur_pair<T>(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     buf_bytes: usize,
     align: usize,
 ) -> Result<(*mut T, *mut u8), SiftError> {
@@ -110,7 +114,7 @@ pub(crate) fn check_stack_err() -> Result<(), SiftError> {
 }
 #[inline]
 pub(crate) unsafe fn host_grow_typed<T>(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     ptr: &mut *mut T,
     cap: &mut c_int,
     min_cap: c_int,
@@ -131,7 +135,7 @@ pub(crate) unsafe fn host_grow_typed<T>(
 }
 #[inline]
 pub(crate) unsafe fn host_ensure_aligned_buf(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     buf: &mut *mut u8,
     cap: &mut usize,
     need: usize,
@@ -154,30 +158,35 @@ pub(crate) unsafe fn host_ensure_aligned_buf(
 }
 #[inline]
 pub(crate) unsafe fn host_mcxt_create_checked(
-    parent: *mut HostMemCtx,
+    parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
     small: bool,
 ) -> *mut HostMemCtx {
     unwrap_or_raise(unsafe { mcxt_create(parent, name, small) })
 }
 #[inline]
-pub(crate) unsafe fn host_alloc_arr_checked<T>(mcxt: *mut HostMemCtx, count: usize, zero: bool, huge: bool) -> *mut T {
+pub(crate) unsafe fn host_alloc_arr_checked<T>(
+    mcxt: Option<&HostMemCtx>,
+    count: usize,
+    zero: bool,
+    huge: bool,
+) -> *mut T {
     unwrap_or_raise(unsafe { alloc_typed::<T>(mcxt, count.max(1), zero, huge) })
 }
 #[inline]
-pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut HostMemCtx) -> *mut T {
+pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: Option<&HostMemCtx>) -> *mut T {
     unwrap_or_raise(unsafe { alloc_typed::<T>(mcxt, 1, true, false) })
 }
 #[inline]
 pub(crate) unsafe fn host_in_temp_mcxt<R>(
     name: &'static core::ffi::CStr,
     small: bool,
-    f: impl FnOnce(*mut HostMemCtx) -> R,
+    f: impl FnOnce(&HostMemCtx) -> R,
 ) -> R {
     unsafe {
-        let cxt = host_mcxt_create_checked(pg_mcxt_current(), name, small);
+        let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), name, small);
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
-        let res = f(cxt);
+        let res = f(&*cxt);
         drop(_old_mcxt);
         pg_mcxt_delete(cxt);
         res
@@ -190,12 +199,12 @@ pub(crate) fn guarded<T>(mut f: impl FnMut() -> Result<T, SiftError>) -> Result<
     unsafe { crate::dispatch::host_try(&mut f) }?
 }
 /// Moves `value` into a box that `mcxt` drops when it is reset or deleted.
-pub(crate) unsafe fn own_box<T>(mcxt: *mut HostMemCtx, value: T) -> Result<*mut T, SiftError> {
+pub(crate) unsafe fn own_box<T>(mcxt: Option<&HostMemCtx>, value: T) -> Result<*mut T, SiftError> {
     // SAFETY: the caller keeps the contract of `own_box_early`.
     Ok(unsafe { own_box_early(mcxt, value) }?.0)
 }
 /// `own_box` for a value that can end before `mcxt`: `rs_drop_handle_now` drops it through the second pointer.
-pub(crate) unsafe fn own_box_early<T>(mcxt: *mut HostMemCtx, value: T) -> Result<(*mut T, *mut c_void), SiftError> {
+pub(crate) unsafe fn own_box_early<T>(mcxt: Option<&HostMemCtx>, value: T) -> Result<(*mut T, *mut c_void), SiftError> {
     unsafe extern "C" fn drop_box<T>(p: *mut c_void) {
         // SAFETY: `p` came from `Box::into_raw` below and the context runs this once.
         sift_pg_base::ffi_catch_or!((), unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) });
@@ -203,7 +212,7 @@ pub(crate) unsafe fn own_box_early<T>(mcxt: *mut HostMemCtx, value: T) -> Result
     let raw = Box::into_raw(Box::new(value));
     // SAFETY: the caller passes a live context; on failure the box was not registered and is still ours.
     let handle = unsafe {
-        guarded(|| Ok(rs_register_drop_handle(mcxt, raw.cast(), drop_box::<T>)))
+        guarded(|| Ok(rs_register_drop_handle(context_ptr(mcxt), raw.cast(), drop_box::<T>)))
             .inspect_err(|_| sift_pg_base::guard::drop_raw_box(raw))?
     };
     Ok((raw, handle))

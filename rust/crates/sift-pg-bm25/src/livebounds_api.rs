@@ -84,14 +84,14 @@ fn is_field_term(first: u8, nfields: c_int) -> bool {
 pub(crate) unsafe fn seg_post_open_local(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> *mut CSiftPostingCursor {
     unsafe {
         let seg = &mut *seg;
         if seg.uncached {
             sift_post_open_uncached(&raw mut seg.sr, info, mcxt)
         } else {
-            sift_post_open(&raw mut seg.sr, info, mcxt)
+            sift_post_open(&raw mut seg.sr, info, crate::host::context_ptr(mcxt))
         }
     }
 }
@@ -341,7 +341,7 @@ unsafe fn bound_term(bs: &mut BoundScan, term: &[u8], info_ref: &SiftTermInfo) -
             avgdl = 1.0;
         }
         bs.bm = SiftBm25 { k1: bs.ref_s.k1, b: bs.ref_s.b, avgdl, c0: 0.0, c1: 0.0 };
-        bs.pc = seg_post_open_local(bs.seg, info_ref, bs.termcx);
+        bs.pc = seg_post_open_local(bs.seg, info_ref, bs.termcx.as_ref());
         bs.gb = sift_post_bounds(bs.pc, &raw mut bs.ngb);
         bs.cur = sift_post_cursor(bs.pc);
         let sess = bs.sess;
@@ -366,8 +366,8 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         if !has_bh || bh.ndead == h.ndead {
             return;
         }
-        let cx = host_mcxt_create_checked(pg_mcxt_current(), c"sift live bounds refresh", false);
-        let termcx = match mcxt_create(cx, c"sift live bounds term", false) {
+        let cx = host_mcxt_create_checked(pg_mcxt_current().as_ref(), c"sift live bounds refresh", false);
+        let termcx = match mcxt_create(cx.as_ref(), c"sift live bounds term", false) {
             Ok(p) => p,
             Err(e) => {
                 pg_mcxt_delete(cx);
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         let mut entries: *mut SiftLive2BoundEntryC = ptr::null_mut();
         if nout > 0 {
             entries = match pg_alloc_res::<SiftLive2BoundEntryC>(
-                cx,
+                cx.as_ref(),
                 (nout as usize) * size_of::<SiftLive2BoundEntryC>(),
                 false,
                 false,

@@ -55,7 +55,7 @@ unsafe fn open_samples(
         io.slice_end = sift_pg_core::sys::runtime::spool::sift_spool_len(pool.cast());
         #[cfg(feature = "testing")]
         {
-            plan.peak = plan.peak.max(pg_mcxt_allocated(pg_mcxt_current()));
+            plan.peak = plan.peak.max(pg_mcxt_allocated(&*pg_mcxt_current()));
             pg_mem_sample();
         }
         runs_run_release(run);
@@ -73,8 +73,8 @@ pub unsafe fn sift_runs_cuts(
     unsafe {
         let res = host_in_temp_mcxt(c"sift run cuts", false, |cxt| -> Result<c_int, SiftError> {
             let nr = nruns.max(0) as usize;
-            let ios = alloc_typed::<CRunIO>(cxt, nr, true, false)?;
-            let wins = pg_alloc_res::<u8>(cxt, nr * 2048, false, false)?;
+            let ios = alloc_typed::<CRunIO>(Some(cxt), nr, true, false)?;
+            let wins = pg_alloc_res::<u8>(Some(cxt), nr * 2048, false, false)?;
             let pool = spool_budget(2 * BLCKSZ)?;
             let first_run = &*(*runs);
             let offsets = spool_shared_named(first_run.arena, first_run.fileset, name)?;
@@ -148,7 +148,7 @@ pub unsafe fn sift_runs_write_docs(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {

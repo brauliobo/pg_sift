@@ -83,14 +83,14 @@ pub unsafe fn sift_rs_r3_segw_begin_range(
     emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
     emit_arg: *mut c_void,
     rf: *const CSiftScoreRef,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     f21: bool,
 ) -> Result<*mut CSiftSegmentWriter, SiftError> {
     unsafe {
         let raw = alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false)?;
         let w = &mut *raw;
         w.fmt = write_segfmt(f21);
-        w.mcxt = mcxt;
+        w.mcxt = crate::host::context_ptr(mcxt);
         w.rf = *rf;
         w.termlen = -1;
         w.sw = post;

@@ -93,7 +93,7 @@ pub fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
     })
 }
 pub unsafe fn run_new(
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     fileset: *mut sift_pg_base::sys::pg::FileSet,
     arena: *mut c_void,
     worker: c_int,
@@ -113,7 +113,7 @@ pub unsafe fn run_new(
         run_ptr
     }
 }
-pub unsafe fn run_new_home(mcxt: *mut HostMemCtx, home: *mut CRunHome, fields: c_int) -> *mut CSiftRun {
+pub unsafe fn run_new_home(mcxt: Option<&HostMemCtx>, home: *mut CRunHome, fields: c_int) -> *mut CSiftRun {
     unsafe {
         let home = &mut *home;
         let id = home.nfiles;
@@ -185,8 +185,8 @@ unsafe fn merge_to_run_res(
     home: *mut CRunHome,
 ) -> Result<*mut CSiftRun, SiftError> {
     unsafe {
-        let out_ptr = run_new_home(pg_mcxt_current(), home, (&*(*runs)).nfields);
-        let cxt = mcxt_create(pg_mcxt_current(), c"sift run merge", true)?;
+        let out_ptr = run_new_home(pg_mcxt_current().as_ref(), home, (&*(*runs)).nfields);
+        let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift run merge", true)?;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> Result<*mut CSiftRun, SiftError> {
             let mut mo = CMergeOut { run: out_ptr, home, ..CMergeOut::default() };
@@ -251,7 +251,7 @@ pub unsafe fn sift_shrink_work(runs: *mut *mut CSiftRun, nruns: c_int, target: c
     }
     unsafe {
         let nr = nruns as usize;
-        let docs = unwrap_or_raise(pg_alloc_res::<u64>(pg_mcxt_current(), nr * size_of::<u64>(), false, false));
+        let docs = unwrap_or_raise(pg_alloc_res::<u64>(None, nr * size_of::<u64>(), false, false));
         let docs_sl = opt_slice_mut(docs, nr);
         for (slot, &r) in docs_sl.iter_mut().zip(opt_slice(runs, nr).iter()) {
             *slot = (&*r).ndocs;
@@ -292,7 +292,7 @@ pub unsafe fn runs_segw_begin(
     wt: *mut HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     positions: bool,
     nfields: c_int,
     attr_layout: u16,
@@ -300,9 +300,12 @@ pub unsafe fn runs_segw_begin(
     arena: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
-        let sw = sift_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget);
-        let attr_src =
-            if attr_layout == 0 { crate::host::unwrap_or_raise(pg_attr_src_try(wt, mcxt)) } else { ptr::null_mut() };
+        let sw = sift_segw_begin(wt, seg_gen, ref_p, crate::host::context_ptr(mcxt), positions, budget);
+        let attr_src = if attr_layout == 0 {
+            crate::host::unwrap_or_raise(pg_attr_src_try(wt, crate::host::context_ptr(mcxt)))
+        } else {
+            ptr::null_mut()
+        };
         sift_segw_use_arena(&mut *sw, arena);
         if !attr_src.is_null() {
             sift_segw_attrs(sw, attr_src.cast());
@@ -323,7 +326,7 @@ pub(super) unsafe fn runs_open_and_begin(
     wt: *mut HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) -> Result<(*mut CRunReader, bool, CMergeOut), SiftError> {
@@ -361,7 +364,7 @@ pub unsafe fn sift_runs_write_tracked(
     unsafe {
         let res = host_in_temp_mcxt(c"sift run merge", true, |cxt| -> Result<(), SiftError> {
             let (rd, positions, mut mo) =
-                runs_open_and_begin(runs, nruns, budget, wt, seg_gen, ref_p, cxt, progress, arg)?;
+                runs_open_and_begin(runs, nruns, budget, wt, seg_gen, ref_p, Some(cxt), progress, arg)?;
             sift_segw_spool(&mut *mo.sw.cast::<CSiftSegmentWriter>(), sift_merge_term_bytes(budget));
             sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
             sift_segw_finish(mo.sw.cast(), entry);

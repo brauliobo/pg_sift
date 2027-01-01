@@ -1,6 +1,6 @@
 use crate::bmw128::sift_live2_bounds_checksum;
 use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
-use crate::host::{host_alloc_arr_checked, pg_mcxt_current, pg_pfree, unwrap_or_raise};
+use crate::host::{host_alloc_arr_checked, pg_pfree, unwrap_or_raise};
 use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{SiftLive2BoundEntry, sift_rs_verify_live2_bounds};
 use crate::liveness::{live2_rows_rs, live2_rs, sift_rs_r3_count_dead};
@@ -42,9 +42,8 @@ pub(super) fn verify_live(w: &mut Walk) {
                 format_args!("Liveness header lists {} SBs in {} pages, expected {nsb}.", lh.nsb, h.live_npages),
             );
         }
-        let cur = pg_mcxt_current();
-        let d_raw = host_alloc_arr_checked::<u8>(cur, dlen, false, false);
-        let l_raw = host_alloc_arr_checked::<u8>(cur, llen, false, false);
+        let d_raw = host_alloc_arr_checked::<u8>(None, dlen, false, false);
+        let l_raw = host_alloc_arr_checked::<u8>(None, llen, false, false);
         crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, dlen, d_raw));
         let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
         crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, llen, l_raw));
@@ -79,7 +78,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
         crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
         let dm = &mut *unwrap_or_raise(docmap_rs(&mut *seg));
         let dbytes = (h.nsb as usize).div_ceil(8);
-        let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
+        let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false);
         unwrap_or_raise(seg_live2_dirty(&l, &h, dirty));
         let dirty_sl = opt_slice(dirty, dbytes);
         let anydirty = dirty_sl.iter().any(|&b| b != 0);
@@ -155,7 +154,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
                 + (size_of::<CSiftLive2BoundsHdr>() as u64);
             let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
-            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(pg_mcxt_current(), n as usize, false, false);
+            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(None, n as usize, false, false);
             crate::host::unwrap_or_raise(seg_live_copy(
                 &l,
                 off,
@@ -196,9 +195,8 @@ pub(super) fn verify_dead2(w: &mut Walk) {
         crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
         if h.tbl_ndead == h.ndead {
             let nslots = h.nslots.max(1) as usize;
-            let cur = pg_mcxt_current();
-            let have = host_alloc_arr_checked::<u32>(cur, nslots, false, false);
-            let want = host_alloc_arr_checked::<u32>(cur, nslots, false, false);
+            let have = host_alloc_arr_checked::<u32>(None, nslots, false, false);
+            let want = host_alloc_arr_checked::<u32>(None, nslots, false, false);
             if w.nslots != h.nslots {
                 walk_corrupt_fmt(
                     seg,

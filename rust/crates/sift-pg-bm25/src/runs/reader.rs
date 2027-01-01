@@ -4,8 +4,8 @@ use super::io::{
 };
 use super::*;
 use crate::host::{
-    alloc_typed, check_interrupts_err, pg_alloc_res, pg_lz4_bound, pg_lz4_supported, pg_mcxt_current, pg_spool_close,
-    repalloc_res, spool_budget, spool_read, spool_rewind, spool_write,
+    alloc_typed, check_interrupts_err, pg_alloc_res, pg_lz4_bound, pg_lz4_supported, pg_spool_close, repalloc_res,
+    spool_budget, spool_read, spool_rewind, spool_write,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
 ) -> Result<(*mut CRunReader, bool, u64), SiftError> {
     unsafe {
         let nr = nruns.max(0) as usize;
-        let rd = alloc_typed::<CRunReader>(ptr::null_mut(), nr.max(1), true, false)?;
+        let rd = alloc_typed::<CRunReader>(None, nr.max(1), true, false)?;
         let mut compressed: *mut u8 = ptr::null_mut();
         let mut frame_max = 0u32;
         let lz4_ok = pg_lz4_supported();
@@ -263,12 +263,12 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
                     }
                     r.io.lz4 = true;
                     r.io.cap = frame as i32;
-                    r.io.buf = pg_alloc_res(ptr::null_mut(), frame as usize, false, false)?;
+                    r.io.buf = pg_alloc_res(None, frame as usize, false, false)?;
                     if frame > frame_max {
                         frame_max = frame;
                         let bound = pg_lz4_bound(frame_max as i32).max(1) as usize;
                         compressed = if compressed.is_null() {
-                            pg_alloc_res(pg_mcxt_current(), bound, false, false)?
+                            pg_alloc_res(None, bound, false, false)?
                         } else {
                             repalloc_res(compressed, bound, false)?
                         };
@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
             }
             if !used_lz4 {
                 r.io.cap = reader_buf(budget, nruns);
-                r.io.buf = pg_alloc_res(ptr::null_mut(), r.io.cap as usize, false, false)?;
+                r.io.buf = pg_alloc_res(None, r.io.cap as usize, false, false)?;
             }
             r.dleft = io_get_varint_rs(&mut r.io)?;
             r.haspos = io_get_varint_rs(&mut r.io)? != 0;

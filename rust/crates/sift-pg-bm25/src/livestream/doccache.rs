@@ -96,13 +96,13 @@ unsafe fn sbdocs_room(dc: &mut CDocCache, size: usize) -> Result<*mut CSBDocs, S
         let set = &mut *dc.set;
         if set.used.saturating_add(align8(size)) > set.budget {
             doccache_release(dc);
-            dc.spare = pg_alloc_res(dc.mcxt, size, false, false)?;
+            dc.spare = pg_alloc_res(dc.mcxt.as_ref(), size, false, false)?;
             return Ok(dc.spare);
         }
         let e: *mut CSBDocs = if !set.share.is_null() {
             set.share.add(set.used).cast()
         } else {
-            pg_alloc_res(set.entries, size, false, false)?
+            pg_alloc_res(set.entries.as_ref(), size, false, false)?
         };
         set.used += align8(size);
         Ok(e)
@@ -204,7 +204,7 @@ pub(super) unsafe fn sbdocs_dl_rs(dc: &CDocCache, e: &CSBDocs, key: u64) -> Resu
 }
 pub(super) unsafe fn docset_init_rs(
     set: &mut CDocSet,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     budget: usize,
     reserve: bool,
 ) -> Result<(), SiftError> {
@@ -212,7 +212,7 @@ pub(super) unsafe fn docset_init_rs(
     let use_share = reserve && budget <= DOCSET_MAX_RESERVE;
     let used = align8(n * size_of::<*mut CSBDocs>());
     set.budget = budget;
-    set.entries = mcxt;
+    set.entries = crate::host::context_ptr(mcxt);
     set.nbuckets = n;
     set.used = used;
     unsafe {
@@ -231,7 +231,7 @@ pub(super) unsafe fn docset_init_rs(
 pub(super) unsafe fn doccache_init_rs(
     dc: &mut CDocCache,
     seg: *mut CSiftSegment,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     budget: usize,
     shared: *mut CDocSet,
 ) -> Result<(), SiftError> {
@@ -239,7 +239,7 @@ pub(super) unsafe fn doccache_init_rs(
         sift_pg_base::guard::opt_slice_mut((dc as *mut CDocCache).cast::<u8>(), core::mem::size_of::<CDocCache>())
             .fill(0);
         dc.seg = seg;
-        dc.mcxt = if !shared.is_null() { (&*shared).entries } else { mcxt };
+        dc.mcxt = if !shared.is_null() { (&*shared).entries } else { crate::host::context_ptr(mcxt) };
         dc.set = if !shared.is_null() { shared } else { &raw mut dc.own };
         if shared.is_null() && budget > 0 {
             docset_init_rs(&mut dc.own, mcxt, budget, false)?;
@@ -251,7 +251,7 @@ pub(super) unsafe fn doccache_init_rs(
 pub unsafe fn sift_rs_r3_doccache_init(
     dc: &mut CDocCache,
     seg: *mut CSiftSegment,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     budget: usize,
     shared: *mut CDocSet,
     err: &mut SiftErrBuf,

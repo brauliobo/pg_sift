@@ -342,7 +342,7 @@ fn search_listed(
         keys.iter().for_each(|&key| sift_tidbridge_add_tid(bridge, key));
         sift_tidbridge_finalize(bridge);
         keys.sort_unstable();
-        host_status!(sift_rs_r3_state_open_dir, index.as_ptr(), cx.as_ptr(), ptr::null(), &raw mut state)?;
+        host_status!(sift_rs_r3_state_open_dir, index.as_ptr(), Some(cx), ptr::null(), &raw mut state)?;
         let found = (|| {
             host_status!(
                 sift_rs_r3_state_query,

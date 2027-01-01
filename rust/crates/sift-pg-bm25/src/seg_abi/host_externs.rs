@@ -51,13 +51,13 @@ pub unsafe fn seg_chunk_inspect(
 pub unsafe fn seg_postw_open(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     rf: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     spool_bytes: usize,
     fmt: u8,
 ) -> *mut c_void {
     // SAFETY: `sw`, `rf`, and `mcxt` are valid for the writer lifetime.
     unsafe {
-        let pw = crate::postw_api::sift_postw_begin(sw, rf, mcxt);
+        let pw = crate::postw_api::sift_postw_begin(sw, rf, crate::host::context_ptr(mcxt));
         if spool_bytes != 0 {
             crate::postw_api::sift_postw_spool(&*pw, spool_bytes);
         }
@@ -166,7 +166,7 @@ pub unsafe fn seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
 }
 
 #[inline]
-pub unsafe fn seg_legacy_field_dl(seg: *mut CSiftSegment, nf: c_int, mcxt: *mut HostMemCtx) -> *mut u16 {
+pub unsafe fn seg_legacy_field_dl(seg: *mut CSiftSegment, nf: c_int, mcxt: Option<&HostMemCtx>) -> *mut u16 {
     // SAFETY: `seg` and `mcxt` are valid.
     unsafe { crate::fielddl_api::sift_seg_legacy_field_dl(seg, nf, mcxt) }
 }
@@ -175,7 +175,7 @@ pub unsafe fn seg_legacy_field_dl(seg: *mut CSiftSegment, nf: c_int, mcxt: *mut 
 pub unsafe fn seg_post_open(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     stream_mode: bool,
 ) -> *mut c_void {
     // SAFETY: `seg`, `info`, and `mcxt` are valid.
@@ -195,9 +195,9 @@ pub unsafe fn seg_post_group_tf(pc: *mut c_void, dst: *mut u8) {
 }
 
 #[inline]
-pub unsafe fn seg_post_pos_reader(pc: *mut c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
+pub unsafe fn seg_post_pos_reader(pc: *mut c_void, mcxt: Option<&HostMemCtx>) -> *mut c_void {
     // SAFETY: `pc` and `mcxt` are valid.
-    unsafe { crate::pos_api::sift_post_pos_reader(pc.cast(), mcxt).cast() }
+    unsafe { crate::pos_api::sift_post_pos_reader(pc.cast(), crate::host::context_ptr(mcxt)).cast() }
 }
 
 #[inline]

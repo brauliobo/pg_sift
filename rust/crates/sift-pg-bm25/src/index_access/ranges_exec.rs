@@ -67,7 +67,7 @@ unsafe fn open_range_spool(
 #[inline]
 pub(crate) unsafe fn mcxt_enter_small(name: &'static core::ffi::CStr) -> (*mut c_void, crate::dispatch::PgMcxtGuard) {
     unsafe {
-        let cx = unwrap_or_raise(crate::host::mcxt_create(pg_mcxt_current(), name, true));
+        let cx = unwrap_or_raise(crate::host::mcxt_create(pg_mcxt_current().as_ref(), name, true));
         let guard = crate::dispatch::PgMcxtGuard::switch(cx);
         (cx.cast(), guard)
     }
@@ -163,14 +163,14 @@ unsafe fn rwrite_terms(sh: &BuildShare, idx: &HostRel, i: c_int, rw: *mut CSiftS
             let off_sp = unwrap_or_raise(spool_open(arena, fs, fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref));
             let nruns = rinfo.nruns as usize;
             let nb = nruns * size_of::<u64>();
-            let st_raw = unwrap_or_raise(alloc_typed::<u64>(ptr::null_mut(), nruns, false, false));
-            let rs = unwrap_or_raise(alloc_typed::<*mut CSiftRun>(ptr::null_mut(), nruns, false, false));
+            let st_raw = unwrap_or_raise(alloc_typed::<u64>(None, nruns, false, false));
+            let rs = unwrap_or_raise(alloc_typed::<*mut CSiftRun>(None, nruns, false, false));
             unwrap_or_raise(spool_seek(off_sp, (i as u64) * (nb as u64)));
             unwrap_or_raise(spool_read(off_sp, st_raw.cast(), nb));
             pg_spool_close(off_sp);
             unwrap_or_raise(sh.test_step(TestStep::StartBytes { range: i, bytes: nb as u64 }));
             for k in 0..nruns {
-                let rr = host_alloc_zero_checked::<CSiftRun>(ptr::null_mut());
+                let rr = host_alloc_zero_checked::<CSiftRun>(None);
                 let file = unwrap_or_raise(sh.run(k));
                 let run = &mut *rr;
                 run.fileset = fs;
@@ -187,7 +187,7 @@ unsafe fn rwrite_terms(sh: &BuildShare, idx: &HostRel, i: c_int, rw: *mut CSiftS
         let seg_entries = seg_ptr.cast::<SiftSegEntry>();
         let cxt = pg_mcxt_current();
         for s in 0..(rinfo.nsegs as usize) {
-            segs[s] = sift_seg_open_once(idx.as_ptr(), seg_entries.add(s), cxt);
+            segs[s] = sift_seg_open_once(idx.as_ptr(), seg_entries.add(s), cxt.as_ref());
         }
         sift_segs_write_range(segs.as_mut_ptr(), rinfo.nsegs, budget, lo, hi, rw);
         for s in 0..(rinfo.nsegs as usize) {
@@ -208,7 +208,13 @@ pub(crate) fn ranges_write_one_rs(
             let BuildStorage { fs, arena, ref_p, f21, .. } = sh.storage();
             let post = open_range_spool(arena, fs, g, i, 'p');
             let ent = open_range_spool(arena, fs, g, i, 'e');
-            let rw = sift_segw_begin_range(sift_sw_begin_spool(post), ent, ref_p.cast(), cx.cast(), f21);
+            let rw = sift_segw_begin_range(
+                sift_sw_begin_spool(post),
+                ent,
+                ref_p.cast(),
+                cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+                f21,
+            );
             sift_segw_spool(&mut *rw, sift_merge_term_bytes(budget));
             rwrite_terms(sh, idx, i, rw, budget);
             let files = RangeFiles {
@@ -281,7 +287,7 @@ pub(crate) fn ranges_stream_worker_rs(sh: &BuildShare, idx: &HostRel, seg: &DsmS
                     Some(rsend_term),
                     (&raw mut snd).cast(),
                     ref_p.cast(),
-                    cx.cast(),
+                    cx.cast::<sift_abi::HostMemCtx>().as_ref(),
                     f21,
                 );
                 rwrite_terms(sh, idx, i, rw, rinfo.writer_mem);
@@ -443,11 +449,21 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             let BuildStorage { fs, arena, budget, npart, .. } = sh.storage();
             let cx = unwrap_or_raise(crate::index_access::create_sub_mcxt(c"sift segment write", true));
             let rs = runs.cast::<*mut CSiftRun>();
-            let sw = sift_runs_write_docs(rs, nruns, budget * (npart as usize), wt, seg_gen, sref, cx, Some(pcb), parg);
+            let sw = sift_runs_write_docs(
+                rs,
+                nruns,
+                budget * (npart as usize),
+                wt,
+                seg_gen,
+                sref,
+                cx.as_ref(),
+                Some(pcb),
+                parg,
+            );
             let rinfo;
             if !spool {
                 writers = writers.min(ncuts + 1);
-                let rv = unwrap_or_raise(alloc_typed::<RangeRecv>(cx, writers as usize, true, false));
+                let rv = unwrap_or_raise(alloc_typed::<RangeRecv>(cx.as_ref(), writers as usize, true, false));
                 for (w, receiver) in crate::guard::opt_slice_mut(rv, writers as usize).iter_mut().enumerate() {
                     receiver.mq =
                         queue_call(|| attach_queue(sh, QueueEndpoint::Receiver { context: pcxt, worker: w as c_int }));

@@ -23,14 +23,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
-pub(super) unsafe fn work_new_rs(mcxt: *mut sift_abi::HostMemCtx) -> Result<*mut CStreamWork, SiftError> {
+pub(super) unsafe fn work_new_rs(mcxt: Option<&sift_abi::HostMemCtx>) -> Result<*mut CStreamWork, SiftError> {
     unsafe {
         let cxt = mcxt_create(mcxt, c"sift stream work", true)?;
         let res = (|| -> Result<*mut CStreamWork, SiftError> {
-            let raw = alloc_typed::<CStreamWork>(cxt, 1, true, false)?;
+            let raw = alloc_typed::<CStreamWork>(cxt.as_ref(), 1, true, false)?;
             let w = &mut *raw;
             w.cxt = cxt;
-            w.tcxt = mcxt_create(cxt, c"sift stream term", false)?;
+            w.tcxt = mcxt_create(cxt.as_ref(), c"sift stream term", false)?;
             Ok(raw)
         })();
         if res.is_err() {
@@ -40,7 +40,7 @@ pub(super) unsafe fn work_new_rs(mcxt: *mut sift_abi::HostMemCtx) -> Result<*mut
     }
 }
 unsafe fn regrow_in<T>(
-    cxt: *mut sift_abi::HostMemCtx,
+    cxt: Option<&sift_abi::HostMemCtx>,
     ptr_ref: &mut *mut T,
     bytes: usize,
     huge: bool,
@@ -78,7 +78,7 @@ pub(super) unsafe fn stream_slice_add(
         let cnt = crate::chunk::sift_grp_count_mask(g, mask.as_ptr()) as u32;
         if cnt > sw.tcap {
             sw.tcap = cnt.max(256u32.max(sw.tcap.saturating_mul(2))).min(STREAM_POSTINGS);
-            regrow_in(sw.cxt, &mut sw.tids, (sw.tcap as usize) * size_of::<u64>(), false)?;
+            regrow_in(sw.cxt.as_ref(), &mut sw.tids, (sw.tcap as usize) * size_of::<u64>(), false)?;
         }
         let k = crate::chunk::sift_grp_tids(g, mask.as_ptr(), sw.tids);
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
@@ -88,10 +88,10 @@ pub(super) unsafe fn stream_slice_add(
         if s.n + k > sw.pcap {
             sw.pcap = (s.n + k).max(256u32.max(sw.pcap.saturating_mul(2))).min(STREAM_POSTINGS);
             let cap = sw.pcap as usize;
-            regrow_in(sw.cxt, &mut sw.keys, cap * size_of::<u64>(), false)?;
-            regrow_in(sw.cxt, &mut sw.tf, cap, false)?;
-            regrow_in(sw.cxt, &mut sw.dl, cap * size_of::<u16>(), false)?;
-            regrow_in(sw.cxt, &mut sw.plen, cap * size_of::<u32>(), false)?;
+            regrow_in(sw.cxt.as_ref(), &mut sw.keys, cap * size_of::<u64>(), false)?;
+            regrow_in(sw.cxt.as_ref(), &mut sw.tf, cap, false)?;
+            regrow_in(sw.cxt.as_ref(), &mut sw.dl, cap * size_of::<u16>(), false)?;
+            regrow_in(sw.cxt.as_ref(), &mut sw.plen, cap * size_of::<u32>(), false)?;
         }
         let mut fdl_row: *const u16 = ptr::null();
         let mut field_page = -1i32;
@@ -107,7 +107,7 @@ pub(super) unsafe fn stream_slice_add(
                 let ulen = rlen as usize;
                 if s.poslen + ulen > sw.poscap {
                     sw.poscap = (s.poslen + ulen).max(1024usize.max(sw.poscap.saturating_mul(2)));
-                    regrow_in(sw.cxt, &mut sw.pos, sw.poscap, true)?;
+                    regrow_in(sw.cxt.as_ref(), &mut sw.pos, sw.poscap, true)?;
                 }
                 if ulen > 0 {
                     sift_pg_base::guard::copy_opt(rec, sw.pos.add(s.poslen), ulen);
@@ -179,7 +179,7 @@ pub(super) unsafe fn stream_group_tf(s: &mut CStream, pc: *mut c_void, g: &SiftG
         let sw = &mut *s.w;
         if k > sw.gcap {
             sw.gcap = k.max(256u32.max(sw.gcap.saturating_mul(2))).min(STREAM_POSTINGS);
-            regrow_in(sw.cxt, &mut sw.gtf, (sw.gcap as usize) + SIFT_KERN_PAD, false)?;
+            regrow_in(sw.cxt.as_ref(), &mut sw.gtf, (sw.gcap as usize) + SIFT_KERN_PAD, false)?;
         }
         seg_post_group_tf(pc, sw.gtf);
     }
@@ -209,11 +209,11 @@ pub(super) unsafe fn stream_live_count(s: &mut CStream, pc: *mut c_void) -> Resu
 unsafe fn stream_term(s: &mut CStream, tbytes: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
     let (term, len) = (tbytes.as_ptr(), tbytes.len() as c_int);
     unsafe {
-        let pc = seg_post_open(s.seg, info, (*s.w).tcxt, true);
+        let pc = seg_post_open(s.seg, info, (*s.w).tcxt.as_ref(), true);
         let mut live = *info;
         let haspos = (live.flags & SIFT_TERM_POS) != 0;
         let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-        let pr = if haspos { seg_post_pos_reader(pc.cast(), (*s.w).tcxt) } else { ptr::null_mut() };
+        let pr = if haspos { seg_post_pos_reader(pc.cast(), (*s.w).tcxt.as_ref()) } else { ptr::null_mut() };
         s.field = if (*s.sink).field_posting_dl && sift_field_term(tbytes[0], s.nf.max(0) as usize) {
             c_int::from(tbytes[0] - SIFT_FIELD_BASE)
         } else {
@@ -275,12 +275,12 @@ pub unsafe fn sift_rs_r3_seg_readers(
         res_out_to_status(
             (|| -> Result<*mut CSiftSegReaders, SiftError> {
                 let cur = pg_mcxt_current();
-                let raw = alloc_typed::<CSiftSegReaders>(cur, 1, true, false)?;
+                let raw = alloc_typed::<CSiftSegReaders>(cur.as_ref(), 1, true, false)?;
                 let pool = &mut *raw;
                 pool.cxt = cur;
                 pool.want = depth;
-                let dcxt = mcxt_create(cur, c"sift doc cache", true)?;
-                docset_init_rs(&mut pool.docs, dcxt, budget, true)?;
+                let dcxt = mcxt_create(cur.as_ref(), c"sift doc cache", true)?;
+                docset_init_rs(&mut pool.docs, dcxt.as_ref(), budget, true)?;
                 Ok(raw)
             })(),
             out,
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_r3_seg_stream(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cxt = match mcxt_create(pg_mcxt_current(), c"sift stream", false) {
+        let cxt = match mcxt_create(pg_mcxt_current().as_ref(), c"sift stream", false) {
             Ok(c) => c,
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
@@ -307,12 +307,18 @@ pub unsafe fn sift_rs_r3_seg_stream(
             s.sink = sink;
             s.arg = arg;
             s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-            doccache_init_rs(&mut s.dc, seg, cxt, if (*sink).term.is_some() { budget } else { 0 }, ptr::null_mut())?;
+            doccache_init_rs(
+                &mut s.dc,
+                seg,
+                cxt.as_ref(),
+                if (*sink).term.is_some() { budget } else { 0 },
+                ptr::null_mut(),
+            )?;
             s.nf = seg_index_nfields(seg);
             if s.nf > 0 && (*seg).fmt < SIFT_SEGFMT_FIELDDL {
-                s.legacy = seg_legacy_field_dl(seg, s.nf, cxt);
+                s.legacy = seg_legacy_field_dl(seg, s.nf, cxt.as_ref());
             }
-            s.w = work_new_rs(cxt)?;
+            s.w = work_new_rs(cxt.as_ref())?;
             /* Stream live docs */
             let mut keys = [0u64; 1024];
             let mut dl = [0u16; 1024];

@@ -97,7 +97,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                 l.hash = term_hash(opt_slice(node_ref.text.cast(), node_ref.textlen.max(0) as usize));
             } else {
                 l.m = crate::host::own_box(
-                    crate::host::pg_mcxt_current(),
+                    crate::host::pg_mcxt_current().as_ref(),
                     crate::matcher::TermMatcher::new(&*node.cast())?,
                 )?;
             }
@@ -111,8 +111,8 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
         let ns = p.nsegs.max(0) as usize;
         {
             let l = &mut *l_ptr;
-            l.nterms = alloc_typed::<c_int>(p.mcxt, ns.max(1), true, false)?;
-            l.terms = alloc_typed::<*mut CLeafTerm>(p.mcxt, ns.max(1), true, false)?;
+            l.nterms = alloc_typed::<c_int>(p.mcxt.as_ref(), ns.max(1), true, false)?;
+            l.terms = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), ns.max(1), true, false)?;
             l.tail_none = 1.0;
         }
         if has_m && !p.capped && leaf_phrase_null && !over && p.nsegs > 0 {
@@ -205,7 +205,7 @@ fn phrase_prepare(p: &mut CSiftPlan) -> Result<(), SiftError> {
         let nphr = p.nphr as usize;
         let mut df = vec![0u64; nl];
         let mut seen = vec![false; nl];
-        p.pleaf = alloc_typed::<c_int>(p.mcxt, nl, false, false)?;
+        p.pleaf = alloc_typed::<c_int>(p.mcxt.as_ref(), nl, false, false)?;
         let pleaf_sl = opt_slice_mut(p.pleaf, nl);
         let leaves = opt_slice(p.leaves, nl);
         for ph in opt_slice(p.phr, nphr) {
@@ -228,13 +228,13 @@ fn phrase_prepare(p: &mut CSiftPlan) -> Result<(), SiftError> {
                 seen[lf] |= ph.required;
             }
         }
-        p.phok = pg_alloc_res(p.mcxt, (ns * nphr).max(1), false, true)?;
-        p.segheap = pg_alloc_res(p.mcxt, ns.max(1), true, false)?;
+        p.phok = pg_alloc_res(p.mcxt.as_ref(), (ns * nphr).max(1), false, true)?;
+        p.segheap = pg_alloc_res(p.mcxt.as_ref(), ns.max(1), true, false)?;
         let phok_sl = opt_slice_mut(p.phok, (ns * nphr).max(1));
         let segheap_sl = opt_slice_mut(p.segheap, ns.max(1));
         for (i, ph) in opt_slice_mut(p.phr, nphr).iter_mut().enumerate() {
             let nt = ph.nterms as usize;
-            ph.order = alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false)?;
+            ph.order = alloc_typed::<c_int>(p.mcxt.as_ref(), nt.max(1), false, false)?;
             let mut order: Vec<c_int> = (0..ph.nterms).collect();
             let ph_leaves = opt_slice(ph.leaf, nt);
             sift_host::sort::sort_by_key(&mut order[..], |&j| (df[ph_leaves[j as usize] as usize], j));
@@ -290,7 +290,7 @@ pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrT
 /* ---- Fallible C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_state_open_dir(
     index: *mut HostRel,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     dir: *const c_void,
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                     }
                 }
                 let st_ref = &*st;
-                let mcxt = st_ref.mcxt;
+                let mcxt = st_ref.mcxt.as_ref();
                 let raw_p = alloc_typed::<CSiftPlan>(mcxt, 1, true, false)?;
                 let p = &mut *raw_p;
                 let roots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?;
@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 p.queries = alloc_typed::<*mut CSiftQuery>(mcxt, nq.max(1), false, false)?;
                 copy_opt(queries, p.queries, nq);
                 p.nqueries = nqueries;
-                p.mcxt = mcxt;
+                p.mcxt = st_ref.mcxt;
                 p.nfields = st_ref.nfields;
                 let dir_nsegs = eval_dir_nsegs(st_ref.dir);
                 let n_dir = dir_nsegs.max(1) as usize;

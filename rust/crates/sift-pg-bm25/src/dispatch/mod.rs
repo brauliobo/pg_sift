@@ -220,15 +220,15 @@ pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut u8) -> *mut HostMemCtx {
 }
 #[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut HostMemCtx) -> usize {
+pub(crate) unsafe fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
     #[cfg(feature = "host-pg")]
     // SAFETY: `cx` is a live `MemoryContext` or null.
     unsafe {
-        sift_pg_base::pg::mcxt::mcxt_allocated(cx, true)
+        sift_pg_base::pg::mcxt::mcxt_allocated(cx.as_ptr(), true)
     }
     #[cfg(not(feature = "host-pg"))]
     unsafe {
-        ContextAllocated { cx, ..Default::default() }.run().bytes
+        ContextAllocated { cx: cx.as_ptr(), ..Default::default() }.run().bytes
     }
 }
 #[inline]

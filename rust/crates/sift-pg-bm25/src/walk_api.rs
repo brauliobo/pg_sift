@@ -333,11 +333,7 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
             }
             let first_b = *term.cast::<u8>();
             let field_term = w.verify && nf > 0 && first_b >= SIFT_FIELD_BASE && first_b < SIFT_FIELD_BASE + (nf as u8);
-            let bdl = if field_term {
-                host_alloc_arr_checked::<u16>(pg_mcxt_current(), k as usize, false, false)
-            } else {
-                w.gdl
-            };
+            let bdl = if field_term { host_alloc_arr_checked::<u16>(None, k as usize, false, false) } else { w.gdl };
             let avgdl = if field_term {
                 sift_seg_field_avgdl_ref(seg, c_int::from(first_b - SIFT_FIELD_BASE))
             } else {
@@ -446,7 +442,7 @@ pub unsafe fn sift_seg_walk(
             stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
         }
         let cur = pg_mcxt_current();
-        let tcxt = host_mcxt_create_checked(cur, c"sift walk term", false);
+        let tcxt = host_mcxt_create_checked(cur.as_ref(), c"sift walk term", false);
         let mut w = Walk {
             seg,
             ref_s,
@@ -458,9 +454,9 @@ pub unsafe fn sift_seg_walk(
             ndocs: 0,
             dc: FromZeros::new_zeroed(),
             tcxt,
-            tids: host_alloc_arr_checked::<u64>(cur, SIFT_GRP_MAXTIDS, false, false),
-            gtf: host_alloc_arr_checked::<u8>(cur, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false),
-            gdl: host_alloc_arr_checked::<u16>(cur, SIFT_GRP_MAXTIDS, false, false),
+            tids: host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false),
+            gtf: host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false),
+            gdl: host_alloc_arr_checked::<u16>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false),
             prev: [0u8; SIFT_MAX_TERM_BYTES],
             prevlen: -1,
             nslots: 0,
@@ -469,7 +465,7 @@ pub unsafe fn sift_seg_walk(
             sift_rs_r3_doccache_init(
                 &mut w.dc,
                 seg,
-                pg_mcxt_current(),
+                pg_mcxt_current().as_ref(),
                 seg_maint_budget() / 2,
                 ptr::null_mut(),
                 &mut eb,

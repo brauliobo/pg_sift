@@ -216,7 +216,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
             }
             return Ok(());
         }
-        let pc = seg_post_open(u.seg, info, u.tcxt, false);
+        let pc = seg_post_open(u.seg, info, u.tcxt.as_ref(), false);
         seg_sr_unlock(&raw mut (*u.seg).sr);
         let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
         let mut g_ptr = seg_cur_seek(cur, u.from);
@@ -364,7 +364,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
             u.dl[..n].fill(0);
         }
         if u.w.is_null() {
-            u.w = eval_postw_mem_begin(u.rf, u.cx, u.field - 1);
+            u.w = eval_postw_mem_begin(u.rf, u.cx.as_ref(), u.field - 1);
         }
         eval_postw_mem_add(u.w, u.keys.as_ptr(), u.mtf.as_ptr(), u.dl.as_ptr(), n as i32)?;
         u.any = true;
@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
     min_bound: c_int,
     sb_lo: u32,
     sb_hi: u32,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     info: *mut SiftTermInfo,
     left_out: *mut u8,
     nterms_out: &mut u64,
@@ -519,8 +519,8 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
     unsafe {
         res_out_to_status(
             (|| -> Result<*const u8, SiftError> {
-                let cx = mcxt_create(pg_mcxt_current(), c"sift prefix union", false)?;
-                let tcxt = match mcxt_create(cx, c"sift prefix term", false) {
+                let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)?;
+                let tcxt = match mcxt_create(cx.as_ref(), c"sift prefix term", false) {
                     Ok(t) => t,
                     Err(e) => {
                         pg_mcxt_delete(cx);

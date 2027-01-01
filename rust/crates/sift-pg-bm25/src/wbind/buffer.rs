@@ -49,7 +49,7 @@ unsafe fn node_may_match(p: &CSiftPlan, node: &CEvalNode, bloom: WbufBloom<'_>) 
 }
 unsafe fn ensure_mtab_ent(
     lf: &mut CEvalLeaf,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     key: &[u8],
     slot: &mut *mut CWbufTermEnt,
 ) {
@@ -324,7 +324,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                 }
                                 let lf = &mut leaves[ku];
                                 if lf.scoring && p.scoring {
-                                    ensure_mtab_ent(lf, p.mcxt, tslice, &mut ent[ku]);
+                                    ensure_mtab_ent(lf, p.mcxt.as_ref(), tslice, &mut ent[ku]);
                                     if best[ku] == 0 {
                                         touched.push(k);
                                     }
@@ -346,7 +346,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                             if counts {
                                 let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
                                 kbuf[..tlen].copy_from_slice(tslice);
-                                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt, kbuf.as_ptr(), 1, false);
+                                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt.as_ref(), kbuf.as_ptr(), 1, false);
                                 if best[wi_l] == 0 {
                                     touched.push(wi_l as i32);
                                 }
@@ -372,7 +372,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                             if !hit[gi] {
                                 hit[gi] = true;
                                 if counts {
-                                    ensure_mtab_ent(lf, p.mcxt, ntext, &mut ent[gi]);
+                                    ensure_mtab_ent(lf, p.mcxt.as_ref(), ntext, &mut ent[gi]);
                                 }
                             }
                             if counts {
@@ -406,7 +406,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                     let nf = doc.field_dl.len();
                     let nt = touched.len();
                     let sz = size_of::<CWbufTfs>() + nf * size_of::<u16>() + nt * (size_of::<i32>() + 1);
-                    let r = pg_alloc_res::<CWbufTfs>(p.mcxt, sz, false, false)?;
+                    let r = pg_alloc_res::<CWbufTfs>(p.mcxt.as_ref(), sz, false, false)?;
                     let leaf_dst = r.add(1).cast::<i32>();
                     let fdl_dst = leaf_dst.add(nt).cast::<u16>();
                     let tf_dst = fdl_dst.add(nf).cast::<u8>();
@@ -462,7 +462,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
             hits.truncate(k);
         }
         if !hits.is_empty() {
-            let raw_h = alloc_typed::<CWbufHit>(p.mcxt, hits.len(), false, true)?;
+            let raw_h = alloc_typed::<CWbufHit>(p.mcxt.as_ref(), hits.len(), false, true)?;
             sift_pg_base::guard::write_slice(raw_h, hits.as_ref());
             p.mhit = raw_h;
             p.nmhit = hits.len() as i64;

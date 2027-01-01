@@ -68,14 +68,14 @@ pub(crate) unsafe fn dict_writer_begin(
     arena: *mut c_void,
 ) -> Result<*mut CSiftDictWriter, SiftError> {
     unsafe {
-        let w_ptr = alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false)?;
+        let w_ptr = alloc_typed::<CSiftDictWriter>(None, 1, true, false)?;
         let w = &mut *w_ptr;
         w.sw = sw;
         w.fmt64 = fmt64;
         w.pool = pool;
         if fmt64 {
             let fsp = alloc_dict_spool(pool, arena)?;
-            let fb_ptr = match alloc_typed::<CSiftFstBuilder>(pg_mcxt_current(), 1, true, false) {
+            let fb_ptr = match alloc_typed::<CSiftFstBuilder>(None, 1, true, false) {
                 Ok(p) => p,
                 Err(e) => {
                     pg_spool_close(fsp);

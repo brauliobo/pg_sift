@@ -183,10 +183,10 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
     let pct = if pct == 0 { DEAD_PCT } else { pct };
     // SAFETY: the segment is closed and its context deleted before this returns.
     unsafe {
-        let segcx = mcxt_create(pg_mcxt_current(), c"sift merge dead check", true)?;
+        let segcx = mcxt_create(pg_mcxt_current().as_ref(), c"sift merge dead check", true)?;
         let live = (|| {
             let (mut seg, mut live) = (ptr::null_mut(), 0u64);
-            host_result!(sift_rs_r3_seg_open(ptr::from_ref(index).cast_mut(), entry, segcx, false, &mut seg))?;
+            host_result!(sift_rs_r3_seg_open(ptr::from_ref(index).cast_mut(), entry, segcx.as_ref(), false, &mut seg))?;
             let counted = host_result!(sift_rs_r3_seg_live_docs(seg, &mut live));
             sift_seg_close(seg);
             counted.map(|()| live)

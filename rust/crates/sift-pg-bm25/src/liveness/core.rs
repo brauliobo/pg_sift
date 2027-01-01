@@ -28,7 +28,7 @@ pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, Sif
     }
     unsafe {
         let l = seg_live_of(seg);
-        let raw = alloc_typed::<CLive2>(seg.mcxt, 1, true, false)?;
+        let raw = alloc_typed::<CLive2>(seg.mcxt.as_ref(), 1, true, false)?;
         let l2 = &mut *raw;
         seg_live2_header(&raw const l, &raw mut l2.h)?;
         let nfields = crate::segment::seg_nfields_rs(seg)?;
@@ -75,7 +75,7 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
                 return Err(seg_corrupt_err(seg, sift_bm25::damage::LIVE_ROWS_LENGTH));
             }
             let need = (len as usize) + 24;
-            host_ensure_aligned_buf(seg.mcxt, &mut l2.rbuf, &mut l2.rcap, need, 4096, SIFT_SIMD_ALIGN)?;
+            host_ensure_aligned_buf(seg.mcxt.as_ref(), &mut l2.rbuf, &mut l2.rcap, need, 4096, SIFT_SIMD_ALIGN)?;
             seg_live_copy(&raw const l, l2.rstart, len as usize, l2.rbuf.add(24))?;
             let r = &*l2.rbuf.add(24).cast::<CSiftLive2RegionData>();
             let mut pc_pages = 0u32;
@@ -174,7 +174,14 @@ unsafe fn live_sb_bits(seg: &mut CSiftSegment, dm: &mut CDocMap, dc: &CSiftDocCh
             let pad = (PAGE_RANK_WORDS + 1) * size_of::<u64>();
             dm.live_ok = false;
             dm.live_om_ok = false;
-            host_ensure_aligned_buf(seg.mcxt, &mut dm.live_bits, &mut dm.live_cap, len + pad, 1024, SIFT_SIMD_ALIGN)?;
+            host_ensure_aligned_buf(
+                seg.mcxt.as_ref(),
+                &mut dm.live_bits,
+                &mut dm.live_cap,
+                len + pad,
+                1024,
+                SIFT_SIMD_ALIGN,
+            )?;
             seg_live_copy(&raw const l, first, len, dm.live_bits)?;
             sift_pg_base::guard::opt_slice_mut(dm.live_bits.add(len), pad).fill(0);
             dm.live_sb = dc.sb;
@@ -223,7 +230,8 @@ unsafe fn live_sb_offsets(
             return Ok(dm.live_om);
         }
         if dm.live_om.is_null() {
-            dm.live_om = alloc_aligned::<u64>(seg.mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
+            dm.live_om =
+                alloc_aligned::<u64>(seg.mcxt.as_ref(), SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
         }
         let (nw, np, rows) = (dm.nwmax as usize, dm.np as usize, dm.live_om);
         for k in 0..np {

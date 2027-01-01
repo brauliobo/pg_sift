@@ -71,7 +71,7 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
         let a = attr_ref(seg, dm, i, col)?;
         if (a.len as usize) > dm.arecap[col] {
             let cap = (a.len as usize).max(4096);
-            window_grow(seg.mcxt, &mut dm.arec[col], &mut dm.arecap[col], cap, 1, SIFT_KERN_PAD)?;
+            window_grow(seg.mcxt.as_ref(), &mut dm.arec[col], &mut dm.arecap[col], cap, 1, SIFT_KERN_PAD)?;
         }
         seg_read_rs(seg, a.off, a.len as usize, dm.arec[col].cast())?;
         sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
@@ -82,7 +82,7 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
                 return Err(seg_corrupt_err(seg, c"INCLUDE record has invalid width."));
             }
             if dm.arow[col].is_null() {
-                dm.arow[col] = alloc_typed::<u32>(seg.mcxt, SIFT_SB_PAGES, false, false)?;
+                dm.arow[col] = alloc_typed::<u32>(seg.mcxt.as_ref(), SIFT_SB_PAGES, false, false)?;
             }
             let ix = &*dm.ix;
             let mut off = size_of::<CSiftAttrColHdr>() as u64;

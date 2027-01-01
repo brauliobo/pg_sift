@@ -6,7 +6,7 @@ use crate::caches_api::{
 };
 use crate::consts::SIFT_PREFIX_KEY_MAX;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
-use crate::host::{call_host, pg_alloc_res, pg_mcxt_current, pg_pfree, rs_register_drop, unwrap_or_raise};
+use crate::host::{call_host, pg_alloc_res, pg_pfree, rs_register_drop, unwrap_or_raise};
 use crate::liveness::seg_live_totals_rs;
 use crate::matcher::TermMatcher;
 use crate::prefix::sift_rs_r3_prefix_union_build;
@@ -55,7 +55,7 @@ fn memo_name_key(p: &CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*m
             + 2 * size_of::<i32>()
             + nsegs * size_of::<MemoPart>()
             + klen;
-        let b = pg_alloc_res::<u8>(pg_mcxt_current(), total, true, false)?;
+        let b = pg_alloc_res::<u8>(None, total, true, false)?;
         let out = sift_pg_base::guard::opt_slice_mut(b, total);
         let mut pos = 0usize;
         let mut put = |src: &[u8]| {
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(p: *mut CSiftPlan, l: *mut CEvalLeaf, d
             return false;
         }
         let nsegs = p.nsegs as usize;
-        let mb = unwrap_or_raise(pg_alloc_res::<u8>(pg_mcxt_current(), nsegs, false, false));
+        let mb = unwrap_or_raise(pg_alloc_res::<u8>(None, nsegs, false, false));
         let (name, len) = match memo_name_key(p, l.wide_key, l.wide_keylen) {
             Ok(v) => v,
             Err(e) => {
@@ -170,8 +170,8 @@ pub(crate) unsafe fn sift_wide_memo_warm(p: *mut CSiftPlan, l: *mut CEvalLeaf, d
         let hit =
             sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick()) && m.theta > f32::NEG_INFINITY;
         if hit {
-            let allocs = pg_alloc_res::<u8>(p.mcxt, nsegs, false, false)
-                .and_then(|t1| Ok((t1, pg_alloc_res::<u8>(p.mcxt, nsegs, false, false)?)));
+            let allocs = pg_alloc_res::<u8>(p.mcxt.as_ref(), nsegs, false, false)
+                .and_then(|t1| Ok((t1, pg_alloc_res::<u8>(p.mcxt.as_ref(), nsegs, false, false)?)));
             let (t1, t2) = match allocs {
                 Ok(pair) => pair,
                 Err(e) => {
@@ -274,7 +274,7 @@ pub(crate) unsafe fn prefix_union(
     min_bound: c_int,
     mut sb_lo: u32,
     mut sb_hi: u32,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     info: *mut SiftTermInfo,
     left_out: *mut u8,
 ) -> Result<(*const u8, bool), SiftError> {
@@ -296,7 +296,11 @@ pub(crate) unsafe fn prefix_union(
             let probe = make_prefix_probe(&*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen);
             let id = sift_rs_prefix_cache_pin(&probe, info, left_out, &mut cached_blob);
             if id != 0 {
-                rs_register_drop(mcxt, core::ptr::with_exposed_provenance_mut(id as usize), prefix_unpin_void);
+                rs_register_drop(
+                    crate::host::context_ptr(mcxt),
+                    core::ptr::with_exposed_provenance_mut(id as usize),
+                    prefix_unpin_void,
+                );
                 return Ok((cached_blob, true));
             }
         }

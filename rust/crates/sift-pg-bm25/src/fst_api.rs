@@ -56,7 +56,7 @@ pub(crate) unsafe fn fst_flush_chunk(b: *mut CSiftFstBuilder) -> Result<(), Sift
 }
 pub unsafe fn sift_fst_builder_stream(sw: *mut sift_pg_base::abi::engine::CStreamWriter) -> *mut CSiftFstBuilder {
     unsafe {
-        let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
+        let b = host_alloc_zero_checked::<CSiftFstBuilder>(None);
         b.write(CSiftFstBuilder { sw, ..CSiftFstBuilder::new() });
         b
     }

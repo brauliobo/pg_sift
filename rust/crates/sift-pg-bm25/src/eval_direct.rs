@@ -38,8 +38,8 @@ pub(crate) unsafe fn eval_state_query_any(
 ) -> Result<*mut CSiftQuery, SiftError> {
     unsafe {
         let cnt = n.max(0) as usize;
-        let srcs = alloc_typed::<*const c_char>(pg_mcxt_current(), cnt.max(1), false, false)?;
-        let lens = match alloc_typed::<c_int>(pg_mcxt_current(), cnt.max(1), false, false) {
+        let srcs = alloc_typed::<*const c_char>(None, cnt.max(1), false, false)?;
+        let lens = match alloc_typed::<c_int>(None, cnt.max(1), false, false) {
             Ok(p) => p,
             Err(e) => {
                 pg_pfree(srcs);
@@ -62,7 +62,7 @@ pub(crate) unsafe fn eval_state_query_any(
 /// # Safety
 /// `cx` must be a memory context.
 pub(crate) unsafe fn field_term_in(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     field: u8,
     word: &[u8],
 ) -> Result<(*mut c_char, c_int), SiftError> {
@@ -75,9 +75,13 @@ pub(crate) unsafe fn field_term_in(
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_postw_mem_begin(rf: *const CSiftScoreRef, cx: *mut HostMemCtx, field: c_int) -> *mut c_void {
+pub(crate) unsafe fn eval_postw_mem_begin(
+    rf: *const CSiftScoreRef,
+    cx: Option<&HostMemCtx>,
+    field: c_int,
+) -> *mut c_void {
     unsafe {
-        let w = sift_postw_begin(ptr::null_mut(), rf, cx);
+        let w = sift_postw_begin(ptr::null_mut(), rf, crate::host::context_ptr(cx));
         sift_postw_field(w, field);
         w.cast()
     }
@@ -97,13 +101,13 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
     blob: *const u8,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> *mut c_void {
     unsafe {
         let pc = if !blob.is_null() {
             sift_post_open_blob(info, blob, cx)
         } else {
-            sift_post_open(&raw mut (&mut *seg).sr, info, cx)
+            sift_post_open(&raw mut (&mut *seg).sr, info, crate::host::context_ptr(cx))
         };
         pc.cast()
     }
@@ -114,9 +118,12 @@ pub(crate) unsafe fn eval_post_bounds_span(
     blob: *const u8,
 ) -> Result<Option<(u32, u32)>, SiftError> {
     unsafe {
-        let tcxt = mcxt_create(pg_mcxt_current(), c"sift conj sb", false)?;
-        let pc =
-            if !blob.is_null() { sift_post_open_blob(info, blob, tcxt) } else { seg_post_open_local(seg, info, tcxt) };
+        let tcxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift conj sb", false)?;
+        let pc = if !blob.is_null() {
+            sift_post_open_blob(info, blob, tcxt.as_ref())
+        } else {
+            seg_post_open_local(seg, info, tcxt.as_ref())
+        };
         let mut ngb = 0;
         let gb = sift_post_bounds(pc, &mut ngb);
         let span = (!gb.is_null()).then(|| match opt_slice(gb, ngb.max(0) as usize) {
@@ -145,7 +152,11 @@ pub(crate) unsafe fn eval_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_i
 pub(crate) unsafe fn eval_leaf_ub_weight(p: *const CSiftPlan, l: *const CEvalLeaf, s: c_int, w: f32) -> f32 {
     unsafe { sift_leaf_ub_weight(p, l, s, w) }
 }
-unsafe fn finish_op_cursor(cs: *mut CSegCurs, cx: *mut HostMemCtx, c: *mut SiftCur) -> Result<*mut SiftCur, SiftError> {
+unsafe fn finish_op_cursor(
+    cs: *mut CSegCurs,
+    cx: Option<&HostMemCtx>,
+    c: *mut SiftCur,
+) -> Result<*mut SiftCur, SiftError> {
     if !cs.is_null() {
         unsafe { eval_cs_append(&raw mut (*cs).ops, c.cast(), cx)? };
     }
@@ -153,7 +164,7 @@ unsafe fn finish_op_cursor(cs: *mut CSegCurs, cx: *mut HostMemCtx, c: *mut SiftC
 }
 pub(crate) unsafe fn eval_op_cursor(
     cs: *mut CSegCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     kind: c_int,
     kids: *mut *mut SiftCur,
     k: c_int,
@@ -177,7 +188,7 @@ pub(crate) unsafe fn eval_op_cursor(
 }
 pub(crate) unsafe fn eval_andnot_cursor(
     cs: *mut CSegCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     keep: *mut SiftCur,
     drop_c: *mut SiftCur,
 ) -> Result<*mut SiftCur, SiftError> {

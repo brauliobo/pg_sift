@@ -83,8 +83,8 @@ unsafe fn docdir_cached(seg: &mut CSiftSegment, dm: &mut CDocMap, nsb: u32) -> R
     let (n, mut handle) = (nsb as usize, ptr::null_mut());
     unsafe {
         if (nsb as c_int) < sift_docdir_min_sb {
-            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt, n, false, false)?;
-            dm.rank_base = alloc_typed::<u64>(seg.mcxt, n + 1, false, false)?;
+            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt.as_ref(), n, false, false)?;
+            dm.rank_base = alloc_typed::<u64>(seg.mcxt.as_ref(), n + 1, false, false)?;
             return Ok((false, handle));
         }
         let mut obj = ptr::null_mut();
@@ -133,7 +133,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
     unsafe {
         let s = (*seg.hdr).sections[SIFT_SEC_DOCMAP];
         let (h_sb_lo, h_sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
-        let raw_dm = alloc_typed::<CDocMap>(seg.mcxt, 1, true, false)?;
+        let raw_dm = alloc_typed::<CDocMap>(seg.mcxt.as_ref(), 1, true, false)?;
         let dm = &mut *raw_dm;
         dm.mcxt = seg.mcxt;
         let mut nsb = 0u32;
@@ -161,7 +161,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
                 || (seg.fmt >= SIFT_SEGFMT_F21 && (raw_ncols & SIFT_ATTR_HAS_FIELDDL) != 0);
             dm.ncols = raw_ncols & !(SIFT_ATTR_ZONES | SIFT_ATTR_HAS_FIELDDL);
             if has_fielddl {
-                dm.ft = alloc_typed::<CSiftFieldDlTrailer>(seg.mcxt, 1, false, false)?;
+                dm.ft = alloc_typed::<CSiftFieldDlTrailer>(seg.mcxt.as_ref(), 1, false, false)?;
                 let ft_sz = size_of::<CSiftFieldDlTrailer>() as u64;
                 if s.len < 16 + ft_sz {
                     return Err(seg_corrupt_err(seg, sift_bm25::damage::NO_FIELD_TRAILER));
@@ -197,8 +197,8 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
         }
         dm.rank_step = 1;
         if seg.uncached {
-            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt, SIFT_DOCDIR_WINDOW as usize, false, false)?;
-            dm.rank_base = alloc_typed::<u64>(seg.mcxt, SIFT_DOCDIR_RANKS as usize, false, false)?;
+            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt.as_ref(), SIFT_DOCDIR_WINDOW as usize, false, false)?;
+            dm.rank_base = alloc_typed::<u64>(seg.mcxt.as_ref(), SIFT_DOCDIR_RANKS as usize, false, false)?;
             dm.dir_first = u32::MAX;
             dm.dirty_first = u32::MAX;
             dm.rank_step = nsb.div_ceil(SIFT_DOCDIR_RANKS);
@@ -221,7 +221,7 @@ pub(crate) unsafe fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Re
     }
     unsafe {
         if dm.ix.is_null() {
-            dm.ix = alloc_typed::<CDocIndex>(dm.mcxt, 1, false, false)?;
+            dm.ix = alloc_typed::<CDocIndex>(dm.mcxt.as_ref(), 1, false, false)?;
         }
         let ix = &mut *dm.ix;
         let mut row = dm.row0;
@@ -277,11 +277,12 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
         dm.cur = -1;
         dm.indexed = false;
         if dm.om.is_null() {
-            dm.om = alloc_aligned::<u64>(seg.mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
+            dm.om =
+                alloc_aligned::<u64>(seg.mcxt.as_ref(), SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
         }
         if (len as usize) > dm.reccap {
             let cap = (len as usize).max(4096);
-            window_grow(seg.mcxt, &mut dm.rec, &mut dm.reccap, cap, 1, 16)?;
+            window_grow(seg.mcxt.as_ref(), &mut dm.rec, &mut dm.reccap, cap, 1, 16)?;
         }
         seg_read_rs(seg, r.off, len as usize, dm.rec.cast())?;
         sift_pg_base::guard::opt_slice_mut(dm.rec.add(len as usize), 16).fill(0);
@@ -357,7 +358,7 @@ pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<boo
             return Ok(((dm.dirty[(byte - dm.dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }
         if seg.live.is_null() {
-            seg.live = pg_alloc_res(seg.mcxt, l.nsb.div_ceil(8) as usize, false, false)?;
+            seg.live = pg_alloc_res(seg.mcxt.as_ref(), l.nsb.div_ceil(8) as usize, false, false)?;
             if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let h = (*live2_rs(seg)?).h;
                 seg_live2_dirty(&raw const l, &raw const h, seg.live.cast())?;

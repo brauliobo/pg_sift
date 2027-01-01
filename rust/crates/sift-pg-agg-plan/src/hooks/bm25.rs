@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_state_open_shared(
     a1: *mut sift_abi::HostMemCtx,
     a2: *const core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
-    unsafe { sift_pg_bm25::eval_api::sift_state_open_shared(a0.cast(), a1, a2).cast() }
+    unsafe { sift_pg_bm25::eval_api::sift_state_open_shared(a0.cast(), a1.as_ref(), a2).cast() }
 }
 pub unsafe extern "C" fn sift_state_query(
     a0: *mut SiftIndexState,

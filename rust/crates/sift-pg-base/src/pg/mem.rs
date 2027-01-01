@@ -10,11 +10,16 @@ use sift_host::SiftError;
 
 use crate::zero::FromZeros;
 
-#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
 
 #[cfg(feature = "host-pg")]
 use super::gateway::{palloc_aligned_in_checked, repalloc_checked};
+
+/// A null allocation context selects the host's current context.
+#[inline]
+pub fn context_ptr(context: Option<&HostMemCtx>) -> *mut HostMemCtx {
+    context.map_or(core::ptr::null_mut(), HostMemCtx::as_ptr)
+}
 
 /// Computes `count * size_of::<T>()` with overflow and `isize::MAX` bounds checks.
 ///

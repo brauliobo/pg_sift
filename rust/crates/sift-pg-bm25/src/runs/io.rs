@@ -5,7 +5,6 @@ use crate::host::{
 };
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::zigzag;
 use sift_host::SiftError;
@@ -238,12 +237,12 @@ pub unsafe fn sift_rs_r3_io_init_write(io: *mut CRunIO, run: *mut CSiftRun, budg
         io_ref.spool = crate::runs::entry::run_open_write_res(run)?;
         let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
         io_ref.cap = cap as i32;
-        io_ref.buf = pg_alloc_res(ptr::null_mut(), cap, false, false)?;
+        io_ref.buf = pg_alloc_res(None, cap, false, false)?;
         if pg_lz4_supported() {
             let hdr: [u32; 2] = [RUN_LZ4_MAGIC, io_ref.cap as u32];
             io_ref.lz4 = true;
             let bound = pg_lz4_bound(io_ref.cap).max(1) as usize;
-            io_ref.cbuf = pg_alloc_res(ptr::null_mut(), bound, false, false)?;
+            io_ref.cbuf = pg_alloc_res(None, bound, false, false)?;
             io_write_rs(io_ref, hdr.as_ptr().cast(), size_of::<[u32; 2]>())?;
         }
     }

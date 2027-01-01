@@ -16,7 +16,7 @@ unsafe fn leaf_cursor_rs(
     leaf_idx: usize,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<*mut SiftCur, SiftError> {
     // SAFETY: caller guarantees `p`, `cs`, `ic`, and `cx` are valid.
     unsafe {
@@ -60,7 +60,7 @@ unsafe fn all_cursor_rs(
     p: &mut CSiftPlan,
     s: usize,
     cs: *mut CSegCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<*mut SiftCur, SiftError> {
     unsafe {
         let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
@@ -79,7 +79,7 @@ unsafe fn make_phrase_cursor_rs(
     kid: *mut SiftCur,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<*mut SiftCur, SiftError> {
     unsafe {
         let c = crate::phrase_api::phrase_cursor(p, s, ph, kid, ic, cx);
@@ -95,7 +95,7 @@ pub(crate) unsafe fn seg_cursor_rs(
     n: *const CEvalNode,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<*mut SiftCur, SiftError> {
     // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, and `cx` are valid.
     unsafe {
@@ -175,7 +175,7 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
     s: c_int,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

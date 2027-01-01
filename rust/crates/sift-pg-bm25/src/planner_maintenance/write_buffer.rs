@@ -382,7 +382,7 @@ pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, Sif
             if len > 0 {
                 sift_pg_base::guard::opt_slice_mut(blob_raw.cast::<u8>(), len).copy_from_slice(bytes);
             }
-            let pc = sift_post_open_blob(&info, blob_raw.cast(), mcxt);
+            let pc = sift_post_open_blob(&info, blob_raw.cast(), mcxt.as_ref());
             let cur = sift_post_cursor(pc);
             let tf = tf_raw.cast::<u8>();
             let (mut posts, mut tfsum, mut grps) = (0u64, 0u64, 0u64);

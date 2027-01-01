@@ -6,7 +6,7 @@ use crate::eval_abi::{
     CSiftTidBridge, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR,
 };
 use crate::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
-use crate::host::{host_alloc_arr_checked, host_in_temp_mcxt, pg_check_stack, pg_mcxt_current, pg_pfree};
+use crate::host::{host_alloc_arr_checked, host_in_temp_mcxt, pg_check_stack, pg_pfree};
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::seg_live_totals_rs;
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_state_open_dir(
     dir: *const SiftDirSnapshot,
 ) -> *mut CSiftIndexState {
     let mut s = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt, dir.cast(), &mut s, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt.as_ref(), dir.cast(), &mut s, eb)) };
     s
 }
 #[unsafe(no_mangle)]
@@ -220,7 +220,7 @@ pub unsafe fn sift_index_dir_export(index: *mut HostRel, len: *mut usize) -> *mu
 }
 pub unsafe fn sift_state_open_shared(
     index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
     let mut s = ptr::null_mut();
@@ -311,7 +311,7 @@ unsafe fn leaf_prob(p: &CSiftPlan, l: &CEvalLeaf, est: *mut CEstimate) -> f64 {
         let ldfs = if total <= 64 {
             stack_ldfs.as_mut_ptr()
         } else {
-            heap_raw = host_alloc_arr_checked::<u32>(pg_mcxt_current(), total, false, false);
+            heap_raw = host_alloc_arr_checked::<u32>(None, total, false, false);
             heap_raw
         };
         let ldfs_sl = opt_slice_mut(ldfs, total);
@@ -391,9 +391,9 @@ pub unsafe fn sift_eval_estimate_src(
 ) {
     unsafe {
         host_in_temp_mcxt(c"sift estimate", false, |cx| {
-            let st = sift_state_open(index, cx);
+            let st = sift_state_open(index, cx.as_ptr());
             let nq = nqueries.max(0) as usize;
-            let q = host_alloc_arr_checked::<*mut CSiftQuery>(cx, nq, false, false);
+            let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), nq, false, false);
             let q_sl = opt_slice_mut(q, nq);
             for (slot, src) in q_sl.iter_mut().zip(opt_slice(srcs, nq).iter()) {
                 *slot = if src.any {

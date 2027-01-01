@@ -45,15 +45,15 @@ unsafe fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8
             let (ks, ns, cs) =
                 ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
             if gc.cap == 0 {
-                gc.keys = pg_alloc_res(ptr::null_mut(), ks, false, false)?;
-                gc.nulls = pg_alloc_res(ptr::null_mut(), ns, false, false)?;
-                gc.counts = pg_alloc_res(ptr::null_mut(), cs, false, false)?;
+                gc.keys = pg_alloc_res(None, ks, false, false)?;
+                gc.nulls = pg_alloc_res(None, ns, false, false)?;
+                gc.counts = pg_alloc_res(None, cs, false, false)?;
             } else {
                 gc.keys = repalloc_res(gc.keys, ks, false)?;
                 gc.nulls = repalloc_res(gc.nulls, ns, false)?;
                 gc.counts = repalloc_res(gc.counts, cs, false)?;
             }
-            let slots = alloc_typed::<u32>(ptr::null_mut(), new_htcap as usize, true, false)?;
+            let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?;
             let slots_sl = opt_slice_mut(slots, new_htcap as usize);
             let ng = gc.ngroups as usize;
             let keys_sl = opt_slice(gc.keys, ng * nk);

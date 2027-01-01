@@ -87,7 +87,8 @@ pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter, need: u32) -> Res
         w.dl = repalloc_res(w.dl, (cap as usize) * size_of::<u16>(), false)?;
         sift_pg_base::guard::opt_slice_mut(w.dl.add(w.slotcap as usize), (cap - w.slotcap) as usize).fill(0);
         if w.nf > 0 {
-            let fdl = pg_alloc_res::<u16>(w.mcxt, (w.nf as usize) * (cap as usize) * size_of::<u16>(), true, false)?;
+            let fdl =
+                pg_alloc_res::<u16>(w.mcxt.as_ref(), (w.nf as usize) * (cap as usize) * size_of::<u16>(), true, false)?;
             for f in 0..(w.nf as usize) {
                 sift_pg_base::guard::copy_opt(
                     w.fdl.add(f * (w.slotcap as usize)),
@@ -104,7 +105,7 @@ pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter, need: u32) -> Res
 }
 pub(super) unsafe fn postw_open(w: &mut CSiftSegmentWriter) {
     // SAFETY: `w` holds valid writer handles.
-    w.pw = unsafe { seg_postw_open(w.sw, &raw const w.rf, w.mcxt, w.spool_bytes, w.fmt) };
+    w.pw = unsafe { seg_postw_open(w.sw, &raw const w.rf, w.mcxt.as_ref(), w.spool_bytes, w.fmt) };
 }
 unsafe fn write_trailer(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
     unsafe {

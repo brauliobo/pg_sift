@@ -186,7 +186,7 @@ fn pool_max() -> u32 {
 pub unsafe fn sift_inv_create(budget: usize, mcxt: *mut HostMemCtx, positions: bool) -> *mut CSiftInvBuf {
     // SAFETY: allocates `CSiftInvBuf` in `mcxt` and registers drop handle for `RsInvBuf`.
     unsafe {
-        let b_ptr = host_alloc_zero_checked::<CSiftInvBuf>(mcxt);
+        let b_ptr = host_alloc_zero_checked::<CSiftInvBuf>(mcxt.as_ref());
         let b = &mut *b_ptr;
         b.parent = mcxt;
         b.rs = sift_rs_ib_new(
@@ -348,15 +348,15 @@ pub unsafe fn sift_inv_add(
 }
 
 unsafe fn with_temp_mcxt<T>(
-    parent: *mut HostMemCtx,
+    parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
-    body: impl FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
+    body: impl FnOnce(&HostMemCtx) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     // SAFETY: creates a temporary child memory context, switches to it, runs `body`, and restores/deletes it.
     unsafe {
         let cx = mcxt_create(parent, name, false)?;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cx);
-        let res = body(cx);
+        let res = body(&*cx);
         drop(_old_mcxt);
         pg_mcxt_delete(cx);
         res
@@ -375,15 +375,15 @@ unsafe fn inv_write_tracked_inner(
 ) -> Result<(), SiftError> {
     // SAFETY: runs segment emission inside a scratch child memory context.
     unsafe {
-        with_temp_mcxt(b.parent, c"sift segment write", |cxt| {
+        with_temp_mcxt(b.parent.as_ref(), c"sift segment write", |cxt| {
             let rs = b.rs;
             let budget = sift_rs_ib_stat(&*rs, 2);
             let nf = sift_rs_ib_stat(&*rs, 3) as i32;
             let layout = sift_rs_ib_stat(&*rs, 4) as u16;
             let positions = sift_rs_ib_stat(&*rs, 5) != 0;
-            let sw = sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget)?;
-            let attr_src = if layout == 0 { pg_attr_src_try(wt, cxt)? } else { ptr::null_mut() };
-            let bt = alloc_typed::<CBatch>(cxt, 1, true, false)?;
+            let sw = sift_rs_r3_segw_begin(wt, seg_gen, ref_p, Some(cxt), positions, budget)?;
+            let attr_src = if layout == 0 { pg_attr_src_try(wt, cxt.as_ptr())? } else { ptr::null_mut() };
+            let bt = alloc_typed::<CBatch>(Some(cxt), 1, true, false)?;
             (&mut *bt).pos_limit = batch_pos_limit(budget);
             if !attr_src.is_null() {
                 sift_rs_r3_segw_attrs(sw, attr_src.cast())?;
@@ -431,7 +431,7 @@ pub unsafe fn sift_inv_write(
 unsafe fn spill_to_inner(b: &mut CSiftInvBuf, run_ptr: *mut CSiftRun) -> Result<(), SiftError> {
     // SAFETY: runs spill inside a scratch child memory context.
     unsafe {
-        with_temp_mcxt(b.parent, c"sift inv spill", |_cx| {
+        with_temp_mcxt(b.parent.as_ref(), c"sift inv spill", |_cx| {
             let rs = b.rs;
             let mut io = CRunIO::default();
             let budget = sift_rs_ib_stat(&*rs, 2);
@@ -464,7 +464,7 @@ pub unsafe fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
     unsafe {
         let bm = &mut *b;
         let nf = sift_rs_ib_stat(&*bm.rs, 3) as i32;
-        let run = run_new(bm.parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
+        let run = run_new(bm.parent.as_ref(), ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
         unwrap_or_raise(spill_to_inner(bm, run));
         run
     }
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_inv_spill_fileset(b: *mut CSiftInvBuf, home: *mut c_vo
     unsafe {
         let bm = &mut *b;
         let nf = sift_rs_ib_stat(&*bm.rs, 3) as i32;
-        let run = run_new_home(bm.parent, home.cast(), nf);
+        let run = run_new_home(bm.parent.as_ref(), home.cast(), nf);
         unwrap_or_raise(spill_to_inner(bm, run));
         run
     }

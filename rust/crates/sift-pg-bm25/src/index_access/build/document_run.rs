@@ -249,7 +249,7 @@ impl DocumentRun {
     fn begin(bs: &BuildCtx<'_>, doc: &PageDoc, length: u32, field_lengths: &[u16]) -> Result<Self, SiftError> {
         let fields = field_lengths.len();
         // SAFETY: the build owns the home of its runs, and a run lives in the context of the build.
-        let run = guard(|| unsafe { run_new_home(bs.cxt, bs.home.cast(), fields as c_int) })?;
+        let run = guard(|| unsafe { run_new_home(bs.cxt.as_ref(), bs.home.cast(), fields as c_int) })?;
         let mut writer = Self { io: CRunIO::new_zeroed(), run, key: pack_tid(doc.blk, doc.off_num) };
         let io = &mut writer.io;
         let run_lengths: Vec<u64> = field_lengths.iter().map(|&length| length.into()).collect();

@@ -45,7 +45,7 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
     unsafe {
         let n = &*l.node;
         let tlen = n.textlen.max(0) as usize;
-        let raw_k = pg_alloc_res::<u8>(p.mcxt, tlen + 4, false, false)?;
+        let raw_k = pg_alloc_res::<u8>(p.mcxt.as_ref(), tlen + 4, false, false)?;
         let kslice = opt_slice_mut(raw_k, tlen + 4);
         let len = wide_key_prefix(n, kslice);
         sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), kslice[len..].as_mut_ptr(), tlen);
@@ -54,7 +54,7 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
             l.wide = raw_k.cast();
             l.widelen = l.wide_keylen;
         } else {
-            let raw_w = pg_alloc_res::<u8>(p.mcxt, 2, false, false)?;
+            let raw_w = pg_alloc_res::<u8>(p.mcxt.as_ref(), 2, false, false)?;
             let wsl = opt_slice_mut(raw_w, 2);
             wsl[0] = 0xFF;
             wsl[1] = 0;
@@ -194,7 +194,7 @@ unsafe fn union_seg(
                 rf.avgdl_ref[usize::from(l.field - 1)] = fref;
             }
         }
-        let t_ptr = alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false)?;
+        let t_ptr = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?;
         let t = &mut *t_ptr;
         let (blob, pinned) = crate::wmemo_prefix_api::prefix_union(
             seg,
@@ -206,7 +206,7 @@ unsafe fn union_seg(
             min_bound,
             sb_lo,
             sb_hi,
-            p.mcxt,
+            p.mcxt.as_ref(),
             &raw mut t.info,
             left_out,
         )?;

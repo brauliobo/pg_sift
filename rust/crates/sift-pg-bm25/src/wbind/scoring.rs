@@ -41,7 +41,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let seg_n = lv.total_seg_terms();
             let wb_n = eval_mtab_count(l.mtab.cast()).max(0) as usize;
             let total = (seg_n + wb_n).max(1);
-            all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt, total, false, true)?;
+            all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?;
             let mut idx = 0usize;
             for (&nt_raw, &ts) in lv.nterms.iter().zip(lv.terms.iter()) {
                 let nt = nt_raw.max(0) as usize;
@@ -65,7 +65,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
         };
         let w = sift_kern_term_weight((*l.node).boost, sift_kern_idf(p.stats.ndocs, df_blend), p.bm.k1);
         if !l.wide.is_null() {
-            let t = alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false)?;
+            let t = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?;
             (*t).term = l.wide;
             (*t).len = l.widelen;
             (*t).w = w;
@@ -81,7 +81,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                     }
                 }
             }
-            l.uniq = alloc_typed::<*mut CLeafTerm>(p.mcxt, 1, false, false)?;
+            l.uniq = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), 1, false, false)?;
             *l.uniq = t;
             l.nuniq = 1;
             return Ok(());
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_r3_plan_export(
             let n = eval_mtab_count(leaf.mtab.cast()).max(0) as usize;
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
-        let raw = match crate::host::pg_alloc_res::<u8>(ptr::null_mut(), total, false, true) {
+        let raw = match crate::host::pg_alloc_res::<u8>(None, total, false, true) {
             Ok(p) => p,
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_r3_dir_export(
         let mut h: CSharedBind = sift_pg_base::zero::FromZeros::new_zeroed();
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
-        let dst = match crate::host::pg_alloc_res::<u8>(ptr::null_mut(), total, false, false) {
+        let dst = match crate::host::pg_alloc_res::<u8>(None, total, false, false) {
             Ok(p) => p,
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_r3_index_dir_export(
 }
 pub unsafe fn sift_rs_r3_state_open_shared(
     index: *mut HostRel,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     shared: *const c_void,
     out: &mut *mut CSiftIndexState,
     err: &mut SiftErrBuf,

@@ -50,7 +50,7 @@ unsafe fn dead_term(ds: &mut DeadScanCtx, info: &SiftTermInfo) -> Result<bool, S
         }
         let mut n = 0u32;
         if !ds.groups.is_empty() {
-            let pc = seg_post_open(seg, info, ds.termcx, false);
+            let pc = seg_post_open(seg, info, ds.termcx.as_ref(), false);
             let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
             let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
             let mut i = 0usize;
@@ -121,8 +121,8 @@ unsafe fn scan_dead_rs(
     unsafe {
         let l = seg_live_of(seg);
         let dm = &mut *docmap_rs(seg)?;
-        let cx = mcxt_create(pg_mcxt_current(), c"sift dead postings", false)?;
-        let termcx = match mcxt_create(cx, c"sift dead postings term", false) {
+        let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift dead postings", false)?;
+        let termcx = match mcxt_create(cx.as_ref(), c"sift dead postings term", false) {
             Ok(t) => t,
             Err(e) => {
                 pg_mcxt_delete(cx);

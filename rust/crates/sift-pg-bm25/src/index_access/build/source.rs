@@ -17,7 +17,7 @@ impl SourceBuffer for LongWord {
             // SAFETY: this buffer owns the allocation and initializes each extension before borrowing it.
             self.data = unsafe {
                 if self.data.is_null() {
-                    pg_alloc_res(pg_mcxt_current(), cap, true, true)?
+                    pg_alloc_res(pg_mcxt_current().as_ref(), cap, true, true)?
                 } else {
                     let data = repalloc_res(self.data, cap, true)?;
                     sift_pg_base::zero::zero_slice(data.add(self.capacity), cap - self.capacity);

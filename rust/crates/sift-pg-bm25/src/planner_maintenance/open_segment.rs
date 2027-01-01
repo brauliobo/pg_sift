@@ -50,7 +50,7 @@ impl<'cx> TextSegment<'cx> {
     ) -> Result<Self, SiftError> {
         let mut seg = ptr::null_mut();
         // SAFETY: the index and the context live for `'cx`.
-        unsafe { host_status!(sift_rs_r3_seg_open, index.as_ptr(), entry, cx.as_ptr(), once, &raw mut seg) }?;
+        unsafe { host_status!(sift_rs_r3_seg_open, index.as_ptr(), entry, Some(cx), once, &raw mut seg) }?;
         let seg = NonNull::new(seg).ok_or_else(|| SiftError::invariant("a segment did not open"))?;
         Ok(Self { seg, home: PhantomData })
     }

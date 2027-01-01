@@ -187,7 +187,7 @@ unsafe fn add_legacy_term(lf: &LegacyFields, tbytes: &[u8], info: &SiftTermInfo)
             return Ok(true);
         }
         let f = usize::from(tbytes[0] - SIFT_FIELD_BASE);
-        let c = seg_post_open_local(lf.seg, info, lf.cx);
+        let c = seg_post_open_local(lf.seg, info, lf.cx.as_ref());
         let cur = sift_post_cursor(c);
         let ndocs = (&*(&*lf.seg).hdr).ndocs as usize;
         let nf_u = lf.nf as usize;
@@ -234,7 +234,7 @@ unsafe fn add_legacy_term(lf: &LegacyFields, tbytes: &[u8], info: &SiftTermInfo)
 pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: *mut CSiftSegment,
     nf: c_int,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> *mut u16 {
     unsafe {
         let seg_ref = &*seg;
@@ -249,9 +249,9 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         ));
         let cur = pg_mcxt_current();
         let dl_ptr = host_alloc_arr_checked::<u16>(mcxt, ndocs * (nf as usize), true, true);
-        let cx = host_mcxt_create_checked(cur, c"sift legacy field lengths", false);
-        let tids_ptr = host_alloc_arr_checked::<u64>(cur, SIFT_GRP_MAXTIDS, false, false);
-        let tf_ptr = host_alloc_arr_checked::<u8>(cur, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false);
+        let cx = host_mcxt_create_checked(cur.as_ref(), c"sift legacy field lengths", false);
+        let tids_ptr = host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false);
+        let tf_ptr = host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false);
         let lf = LegacyFields { seg, nf, dl: dl_ptr, cx, tids: tids_ptr, tf: tf_ptr };
         let hi = SIFT_FIELD_BASE + (nf as u8);
         unwrap_or_raise(
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
     unsafe {
         let nf = unwrap_or_raise(seg_nfields_rs(&mut *seg));
         let nf_u = nf.max(0) as usize;
-        let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());
+        let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current().as_ref());
         let mut stored = [0u64; SIFT_MAX_FIELDS];
         unwrap_or_raise(seg_field_sums_rs(&mut *seg, stored.as_mut_ptr()));
         let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));

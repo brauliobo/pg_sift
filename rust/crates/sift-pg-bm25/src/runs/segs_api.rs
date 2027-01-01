@@ -94,7 +94,7 @@ unsafe fn open_seg_readers(
     unsafe {
         let ns = nsegs.max(0) as usize;
         let segs_sl = opt_slice(segs, ns);
-        let rd = unwrap_or_raise(alloc_typed::<CRunReader>(pg_mcxt_current(), ns, true, false));
+        let rd = unwrap_or_raise(alloc_typed::<CRunReader>(None, ns, true, false));
         let mut readers: *mut c_void = ptr::null_mut();
         if terms {
             let mut plan = CSegReadPlan::default();
@@ -141,7 +141,7 @@ struct SegSamples {
 }
 unsafe fn seg_sample(ss: &mut SegSamples, term: &[u8], post_off: u64, nterms: u64) -> Result<(), SiftError> {
     unsafe {
-        let copy_raw = pg_alloc_res::<u8>(pg_mcxt_current(), term.len().max(1), false, false)?;
+        let copy_raw = pg_alloc_res::<u8>(None, term.len().max(1), false, false)?;
         if ss.n > 0 {
             let prev = &mut opt_slice_mut(ss.all, ss.n as usize)[(ss.n - 1) as usize];
             prev.vol = post_off - prev.off + ss.terms * TERM_COST;
@@ -150,7 +150,7 @@ unsafe fn seg_sample(ss: &mut SegSamples, term: &[u8], post_off: u64, nterms: u6
             let nc = 16.max(ss.cap * 2);
             let bytes = (nc as usize) * size_of::<CRunSample>();
             ss.all = if ss.all.is_null() {
-                pg_alloc_res(pg_mcxt_current(), bytes, false, false)?
+                pg_alloc_res(None, bytes, false, false)?
             } else {
                 repalloc_res(ss.all, bytes, false)?
             };
@@ -194,7 +194,7 @@ pub unsafe fn sift_segs_cuts(
                     cap = 64.max((2 * cap).max(nall + ss.n));
                     let bytes = (cap as usize) * size_of::<CRunSample>();
                     all = unwrap_or_raise(if all.is_null() {
-                        pg_alloc_res(cxt, bytes, false, false)
+                        pg_alloc_res(Some(cxt), bytes, false, false)
                     } else {
                         repalloc_res(all, bytes, false)
                     });
@@ -219,7 +219,7 @@ pub unsafe fn sift_segs_write_docs(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
         let res = host_in_temp_mcxt(c"sift segment docs", false, |_cxt| {
@@ -272,8 +272,8 @@ pub unsafe fn sift_segs_write(
     entry: *mut SiftSegEntry,
 ) {
     unsafe {
-        let cxt = host_mcxt_create_checked(pg_mcxt_current(), c"sift segment write", true);
-        let sw = sift_segs_write_docs(segs, nsegs, budget, wt, seg_gen, ref_p, cxt);
+        let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), c"sift segment write", true);
+        let sw = sift_segs_write_docs(segs, nsegs, budget, wt, seg_gen, ref_p, cxt.as_ref());
         sift_segw_spool(&mut *sw, sift_merge_term_bytes(merge_writer_bytes(budget)));
         sift_segs_write_range(segs, nsegs, budget, ptr::null(), ptr::null(), sw);
         sift_segw_finish(sw, entry);
@@ -349,11 +349,11 @@ pub unsafe fn sift_run_from_segment(
         let nf = sift_seg_index_nfields(seg);
         let budget = seg_maint_budget();
         let mut _mcxt = Some(crate::dispatch::PgMcxtGuard::switch(mcxt));
-        let run_ptr = run_new(mcxt, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
+        let run_ptr = run_new(mcxt.as_ref(), ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
         let mut ds = DumpState { io: FromZeros::new_zeroed(), prev: 0, ndocs, nf, run: run_ptr };
         ds.io.spool = run_open_write(run_ptr);
         ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as i32;
-        let buf_raw = unwrap_or_raise(pg_alloc_res::<u8>(mcxt, ds.io.cap as usize, false, false));
+        let buf_raw = unwrap_or_raise(pg_alloc_res::<u8>(mcxt.as_ref(), ds.io.cap as usize, false, false));
         ds.io.buf = buf_raw;
         (&mut *run_ptr).ndocs = ndocs;
         let seg_flags = (&*seg).entry.flags;

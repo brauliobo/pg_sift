@@ -43,12 +43,12 @@ pub(super) unsafe fn term_open(c: &mut CSiftSegCursor) -> Result<(), SiftError> 
             if pool.made >= pool.want {
                 return Err(SiftError::invariant("sift: merge inputs exceed their planned overlap depth"));
             }
-            let nw = work_new_rs(pool.cxt)?;
+            let nw = work_new_rs(pool.cxt.as_ref())?;
             pool.made += 1;
             nw
         };
         c.s.w = w;
-        c.pc = seg_post_open(c.s.seg, &raw const c.found, (*w).tcxt, true);
+        c.pc = seg_post_open(c.s.seg, &raw const c.found, (*w).tcxt.as_ref(), true);
         c.pr = ptr::null_mut();
         c.s.n = 0;
         c.ri = 0;
@@ -66,13 +66,13 @@ pub unsafe fn sift_rs_r3_seg_cursor(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cxt = match mcxt_create(pg_mcxt_current(), c"sift cursor", true) {
+        let cxt = match mcxt_create(pg_mcxt_current().as_ref(), c"sift cursor", true) {
             Ok(c) => c,
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> Result<*mut CSiftSegCursor, SiftError> {
-            let raw = alloc_typed::<CSiftSegCursor>(cxt, 1, true, false)?;
+            let raw = alloc_typed::<CSiftSegCursor>(cxt.as_ref(), 1, true, false)?;
             let c = &mut *raw;
             c.cxt = cxt;
             c.pool = pool;
@@ -80,13 +80,13 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             c.s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
             c.s.nf = seg_index_nfields(seg);
             let shared = if !pool.is_null() { &raw mut (*pool).docs } else { ptr::null_mut() };
-            doccache_init_rs(&mut c.s.dc, seg, cxt, 0, shared)?;
+            doccache_init_rs(&mut c.s.dc, seg, cxt.as_ref(), 0, shared)?;
             c.page = SIFT_SB_PAGES as i32;
             c.wd = SIFT_OFFMASK_WORDS as i32;
             c.next_sb = (*(*seg).hdr).sb_lo;
             if !pool.is_null() {
                 let lo = (!lo.is_null()).then(|| opt_slice(lo, lolen.max(0) as usize));
-                c.dit = own_box(cxt, (*seg).dict_mut().iter(lo)?)?;
+                c.dit = own_box(cxt.as_ref(), (*seg).dict_mut().iter(lo)?)?;
             }
             Ok(raw)
         })();
@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
                 let c = &mut *c;
                 let seg = &mut *c.s.seg;
                 if c.s.nf > 0 && c.s.legacy.is_null() && seg.fmt < SIFT_SEGFMT_FIELDDL {
-                    c.s.legacy = seg_legacy_field_dl(seg, c.s.nf, c.cxt);
+                    c.s.legacy = seg_legacy_field_dl(seg, c.s.nf, c.cxt.as_ref());
                 }
                 while c.m == 0 {
                     c.wd += 1;
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
                 let c = &mut *c;
                 if c.s.w.is_null() {
                     if c.s.field >= 0 && c.s.legacy.is_null() && (*c.s.seg).fmt < SIFT_SEGFMT_FIELDDL {
-                        c.s.legacy = seg_legacy_field_dl(c.s.seg, c.s.nf, c.cxt);
+                        c.s.legacy = seg_legacy_field_dl(c.s.seg, c.s.nf, c.cxt.as_ref());
                     }
                     term_open(c)?;
                 }
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
                 *dl = *sw.dl.add(ri);
                 if (c.found.flags & SIFT_TERM_POS) != 0 {
                     if c.pr.is_null() {
-                        c.pr = seg_post_pos_reader(c.pc.cast(), sw.tcxt);
+                        c.pr = seg_post_pos_reader(c.pc.cast(), sw.tcxt.as_ref());
                     }
                     *rec = seg_post_pos_record(c.pr, *sw.plen.add(ri), len);
                 } else {

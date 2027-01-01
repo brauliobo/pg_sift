@@ -248,8 +248,16 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
             let (es, snap, qcxt, qs, key) = (a.estate, a.snapshot, a.context, a.quals, a.key.cast::<c_char>());
             let mut set = ptr::null_mut();
             let mut nset: c_int = 0;
-            let hit =
-                !key.is_null() && sift_semi_cache_get(roid, att, key, snap.cast(), qcxt.cast(), &mut set, &mut nset);
+            let hit = !key.is_null()
+                && sift_semi_cache_get(
+                    roid,
+                    att,
+                    key,
+                    snap.cast(),
+                    qcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    &mut set,
+                    &mut nset,
+                );
             if !hit {
                 McxtRef::from_raw(qcxt.cast()).switch(|| {
                     let dim = table_open(roid, ACCESS_SHARE_LOCK);

@@ -94,8 +94,8 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: *const SiftTer
             seg_term_stats_rs(s, &mut t)?;
             return Ok(t.ldf > 0);
         }
-        let cx = mcxt_create(pg_mcxt_current(), c"sift term live", true)?;
-        let pc = seg_post_open(s, info, cx, false);
+        let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift term live", true)?;
+        let pc = seg_post_open(s, info, cx.as_ref(), false);
         let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
         let res = (|| -> Result<bool, SiftError> {
             loop {

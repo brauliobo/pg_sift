@@ -123,7 +123,7 @@ impl PostwHost for CSiftPostingWriter {
         unsafe {
             let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(self.mcxt);
             let res = (|| -> Result<*mut TermSpoolHost, SiftError> {
-                let sp_ptr = alloc_typed::<TermSpoolHost>(self.mcxt, 1, true, false)?;
+                let sp_ptr = alloc_typed::<TermSpoolHost>(self.mcxt.as_ref(), 1, true, false)?;
                 let sp = &mut *sp_ptr;
                 sp.pool.budget = pool_budget;
                 sp.keys.maxoff = 1;
@@ -300,7 +300,7 @@ impl PostwHost for CSiftPostingWriter {
     }
 }
 
-unsafe fn postw_mem_alloc(mcxt: *mut HostMemCtx, len: usize) -> *mut u8 {
+unsafe fn postw_mem_alloc(mcxt: Option<&HostMemCtx>, len: usize) -> *mut u8 {
     // SAFETY: allocates `len + SIFT_KERN_PAD` aligned bytes in `mcxt` and zeroes the pad.
     unsafe {
         let blob = unwrap_or_raise(alloc_aligned::<u8>(mcxt, len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, false));
@@ -393,7 +393,7 @@ pub(crate) unsafe fn postw_emit_term(
 pub(crate) unsafe fn postw_end_term_mem(
     w: *mut CSiftPostingWriter,
     info: *mut SiftTermInfo,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
 ) -> Result<*const u8, SiftError> {
     let mut blob = ptr::null();
     // SAFETY: `w` and `w.rs` are disjoint allocations.
@@ -417,7 +417,7 @@ pub unsafe fn sift_postw_begin(
 ) -> *mut CSiftPostingWriter {
     // SAFETY: allocates `CSiftPostingWriter` in `mcxt` and registers drop callback for `RsPostw`.
     unsafe {
-        let w_ptr = host_alloc_zero_checked::<CSiftPostingWriter>(mcxt);
+        let w_ptr = host_alloc_zero_checked::<CSiftPostingWriter>(mcxt.as_ref());
         let w = &mut *w_ptr;
         w.sw = sw;
         w.mcxt = mcxt;

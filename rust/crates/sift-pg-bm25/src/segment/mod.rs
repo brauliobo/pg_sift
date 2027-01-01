@@ -40,7 +40,7 @@ pub(super) unsafe fn seg_read_rs(seg: &mut CSiftSegment, off: u64, len: usize, d
     unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst) }
 }
 pub(super) unsafe fn window_grow(
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     buf: &mut *mut u8,
     cap: &mut usize,
     need: usize,
@@ -115,20 +115,20 @@ pub unsafe fn sift_seg_close(seg: *mut CSiftSegment) {
 pub unsafe fn sift_rs_r3_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<&sift_abi::HostMemCtx>,
     once: bool,
     out: *mut *mut CSiftSegment,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(mcxt));
         let res = (|| -> Result<*mut CSiftSegment, SiftError> {
             let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?;
             let seg = &mut *raw;
             let ent = *entry;
             seg.index = index;
             seg.entry = ent;
-            seg.mcxt = mcxt;
+            seg.mcxt = crate::host::context_ptr(mcxt);
             seg.fmt = ent.format.max(SIFT_SEGFMT_RANKBITS);
             if ent.kind != SIFT_SEG_IMMUTABLE {
                 return Err(seg_corrupt_err(seg, c"The segment is not immutable."));

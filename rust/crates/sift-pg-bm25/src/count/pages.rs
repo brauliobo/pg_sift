@@ -52,7 +52,7 @@ impl CountCtx {
         verify: VerifyFn,
         arg: *mut c_void,
     ) -> Result<(Self, *mut crate::eval_abi::CSiftMatchIter), SiftError> {
-        let tmpcx = unsafe { mcxt_create(pg_mcxt_current(), name, false)? };
+        let tmpcx = unsafe { mcxt_create(pg_mcxt_current().as_ref(), name, false)? };
         let it = match unsafe { iter_begin_rs(plan, false) } {
             Ok(it) => it,
             Err(e) => {
@@ -108,11 +108,17 @@ unsafe fn recheck_page(cc: &mut CountCtx, pm: &mut CSiftPageMatch) -> Result<c_i
                 let mut tid = CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
                 let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
                 (&mut *cc.plan).stats.candidates += 1;
-                let ok =
-                    verify_candidate_in_tmpcx(cc.tmpcx, cc.verify, cc.arg, &mut tid, doc_needed, |doc, ok_ref| {
+                let ok = verify_candidate_in_tmpcx(
+                    cc.tmpcx.as_ref(),
+                    cc.verify,
+                    cc.arg,
+                    &mut tid,
+                    doc_needed,
+                    |doc, ok_ref| {
                         *ok_ref = eval_doc_pass(cc.plan, doc);
                         Ok(())
-                    })?;
+                    },
+                )?;
                 if ok {
                     n += 1;
                 } else {
@@ -132,7 +138,7 @@ unsafe fn recheck_page(cc: &mut CountCtx, pm: &mut CSiftPageMatch) -> Result<c_i
     }
 }
 pub(crate) unsafe fn verify_candidate_in_tmpcx(
-    tmpcx: *mut sift_abi::HostMemCtx,
+    tmpcx: Option<&sift_abi::HostMemCtx>,
     verify: VerifyFn,
     arg: *mut c_void,
     tid: &mut CItemPointerData,
@@ -140,7 +146,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
     on_doc: impl FnOnce(*mut c_void, &mut bool) -> Result<(), SiftError>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(tmpcx);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(tmpcx));
         let (mut doc, mut ok) = (ptr::null_mut(), false);
         let res = (|| -> Result<bool, SiftError> {
             if let Some(vcb) = verify {
@@ -152,7 +158,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
             Ok(ok)
         })();
         drop(_old_mcxt);
-        pg_mcxt_reset(tmpcx);
+        pg_mcxt_reset(crate::host::context_ptr(tmpcx));
         res
     }
 }

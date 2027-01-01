@@ -36,7 +36,7 @@ pub(crate) unsafe fn eval_mtab_count(mtab: *mut RsWbufMtab) -> c_int {
 }
 pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut RsWbufMtab,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     key: *const u8,
     delta: u32,
     set_mode: bool,
@@ -44,7 +44,7 @@ pub(crate) unsafe fn eval_mtab_inc(
     unsafe {
         if (*mtab_slot).is_null() {
             let raw = Box::into_raw(Box::new(RsWbufMtab { map: HashMap::with_capacity(64) })).cast();
-            rs_register_drop(mcxt, raw, drop_wbuf_mtab);
+            rs_register_drop(crate::host::context_ptr(mcxt), raw, drop_wbuf_mtab);
             *mtab_slot = raw.cast();
         }
         let tab = &mut **mtab_slot;
@@ -186,12 +186,12 @@ pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int) -> Result<(), Sift
 }
 pub(crate) unsafe fn eval_state_open_dir_raw(
     index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     dir: *const c_void,
 ) -> Result<*mut CSiftIndexState, SiftError> {
     unsafe {
         let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?;
-        let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
+        let _mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(mcxt));
         let dir_ptr = host_try(|| {
             #[cfg(feature = "host-pg")]
             if !dir.is_null() {
@@ -209,7 +209,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
         let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
         s.write(CSiftIndexState {
             index,
-            mcxt,
+            mcxt: crate::host::context_ptr(mcxt),
             dir: dir_ptr.cast(),
             nfields: c_int::from(cfg.nfields),
             analyzer,
@@ -252,9 +252,11 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
 pub(crate) unsafe fn eval_cs_append(
     list_ptr: *mut *mut sift_abi::PgList,
     item: *mut c_void,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 1, p0: list_ptr, p1: item, p2: cx).try_call() }
+    unsafe {
+        pg_leaf!(crate::dispatch::Bm25Query; i0: 1, p0: list_ptr, p1: item, p2: crate::host::context_ptr(cx)).try_call()
+    }
 }
 #[inline]
 pub(crate) unsafe fn eval_call_next_range(
@@ -376,7 +378,7 @@ pub(crate) unsafe fn rank_bridge_intersect_pages(
 }
 #[inline]
 pub(crate) unsafe fn rank_hitspill_begin(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
 ) -> Result<*mut c_void, SiftError> {

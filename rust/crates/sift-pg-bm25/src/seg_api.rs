@@ -24,7 +24,7 @@ pub unsafe fn sift_segw_begin(
     positions: bool,
     budget: usize,
 ) -> *mut CSiftSegmentWriter {
-    unwrap_or_raise(unsafe { sift_rs_r3_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget) })
+    unwrap_or_raise(unsafe { sift_rs_r3_segw_begin(wt, seg_gen, ref_p, mcxt.as_ref(), positions, budget) })
 }
 pub unsafe fn sift_segw_fields(w: *mut CSiftSegmentWriter, nfields: c_int) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_fields(w, nfields) });
@@ -53,7 +53,7 @@ pub unsafe fn sift_segw_begin_range(
     post: *mut sift_pg_base::abi::engine::CStreamWriter,
     ent: *mut c_void,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_begin_range(post, ent, None, ptr::null_mut(), ref_p, mcxt, f21) })
@@ -63,7 +63,7 @@ pub unsafe fn sift_segw_begin_emit(
     emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
     arg: *mut c_void,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_begin_range(sw, ptr::null_mut(), emit, arg, ref_p, mcxt, f21) })
@@ -102,13 +102,13 @@ pub unsafe fn sift_seg_open(
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftSegment {
     let mut seg = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, false, &mut seg, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt.as_ref(), false, &mut seg, eb)) };
     seg
 }
 pub unsafe fn sift_seg_open_once(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
 ) -> *mut CSiftSegment {
     let mut seg = ptr::null_mut();
     unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, true, &mut seg, eb)) };

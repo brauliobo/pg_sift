@@ -63,11 +63,11 @@ pub(crate) unsafe fn posctx_group(c: *mut CPosCtx, leaf: c_int, pc: *mut c_void,
 pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
     unsafe {
         let p_ref = &*p;
-        let (mcxt, n) = (p_ref.mcxt, p_ref.nleaves.max(1) as usize);
+        let (mcxt, n) = (p_ref.mcxt.as_ref(), p_ref.nleaves.max(1) as usize);
         let c_ptr = host_alloc_arr_checked::<CPosCtx>(mcxt, 1, true, false);
         let c = &mut *c_ptr;
         c.plan = p;
-        c.mcxt = mcxt;
+        c.mcxt = p_ref.mcxt;
         c.pc = host_alloc_arr_checked::<*mut c_void>(mcxt, n, true, false);
         c.g = host_alloc_arr_checked::<*const SiftGrp>(mcxt, n, true, false);
         c.wpage = host_alloc_arr_checked::<c_int>(mcxt, n, true, false);
@@ -76,7 +76,7 @@ pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
         c.pb = host_alloc_arr_checked::<SiftPosBuf>(mcxt, n, true, false);
         c.stamp = host_alloc_arr_checked::<u64>(mcxt, n, true, false);
         for pb in opt_slice_mut(c.pb, n) {
-            pb.mcxt = mcxt;
+            pb.mcxt = p_ref.mcxt;
         }
         c_ptr
     }
@@ -227,7 +227,7 @@ pub(crate) unsafe fn phrase_cursor(
     ph: c_int,
     kid: *mut SiftCur,
     ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> *mut SiftCur {
     unsafe {
         let p = &*p;
@@ -239,7 +239,8 @@ pub(crate) unsafe fn phrase_cursor(
         let pc = &mut *pc_ptr;
         let mut buf = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        let st = pg_alloc_aligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
+        let st =
+            pg_alloc_aligned(crate::host::context_ptr(cx), SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
         pc.c.seek = Some(phrase_seek);
         pc.c.buf = buf.cast::<u8>();

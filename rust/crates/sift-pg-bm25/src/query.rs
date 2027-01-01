@@ -82,7 +82,7 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> Result<QNode, SiftEr
     }
 }
 fn alloc_c_slice<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    Ok(unsafe { host_alloc_checked(ptr::null_mut(), n * core::mem::size_of::<T>(), zero)? }.cast::<T>())
+    Ok(unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), zero)? }.cast::<T>())
 }
 unsafe fn query_lim_from_ptr(lim: *const SiftBm25Limits) -> sift_bm25::query::QueryLimits {
     unsafe { lim.as_ref() }.copied().unwrap_or_default().to_query_limits()
@@ -94,7 +94,7 @@ unsafe fn rust_node_to_c(
     compiled_res: &mut Vec<(Vec<u8>, *mut c_void)>,
 ) -> Result<*mut SiftQNode, SiftError> {
     unsafe {
-        let raw = host_alloc_checked(ptr::null_mut(), core::mem::size_of::<SiftQNode>(), true)?.cast::<SiftQNode>();
+        let raw = host_alloc_checked(None, core::mem::size_of::<SiftQNode>(), true)?.cast::<SiftQNode>();
         let text_ptr = if !n.text.is_empty()
             || matches!(
                 n.kind,
@@ -144,7 +144,7 @@ unsafe fn rust_node_to_c(
             headlen = hl as i32;
             ntail = tw.len() as i32;
             let alloc_n = tw.len() + 1;
-            tail_ptr = host_alloc_checked(ptr::null_mut(), alloc_n * core::mem::size_of::<u32>(), true)?.cast::<u32>();
+            tail_ptr = host_alloc_checked(None, alloc_n * core::mem::size_of::<u32>(), true)?.cast::<u32>();
             sift_pg_base::guard::write_slice(tail_ptr, tw.as_ref());
         }
         let mut re_ptr = ptr::null_mut();
@@ -187,7 +187,7 @@ unsafe fn rust_query_to_c(
     compiled_res: &mut Vec<(Vec<u8>, *mut c_void)>,
 ) -> Result<*mut SiftQuery, SiftError> {
     unsafe {
-        let cq = host_alloc_checked(ptr::null_mut(), core::mem::size_of::<SiftQuery>(), true)?.cast::<SiftQuery>();
+        let cq = host_alloc_checked(None, core::mem::size_of::<SiftQuery>(), true)?.cast::<SiftQuery>();
         let root = rust_node_to_c(&q.root, q.analyzed, utf8, compiled_res)?;
         *cq = SiftQuery { root, nleaves: q.nleaves as i32, analyzed: q.analyzed, needs_recheck: q.needs_recheck };
         Ok(cq)

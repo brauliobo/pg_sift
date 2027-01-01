@@ -183,7 +183,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                     unwrap_or_raise(spool_read(mf, (&raw mut m).cast(), size_of::<CBuildRun>()));
                     let nf = (m.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
                     let r = unwrap_or_raise(pg_alloc_res::<CSiftRun>(
-                        cxt,
+                        cxt.as_ref(),
                         size_of::<CSiftRun>() + nf * size_of::<u64>(),
                         true,
                         false,

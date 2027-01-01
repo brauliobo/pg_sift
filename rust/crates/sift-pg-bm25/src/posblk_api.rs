@@ -1,8 +1,7 @@
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::consts::BLK_RAW;
 use crate::host::{
-    call_host, check_interrupts_err, pg_alloc_res, pg_mcxt_current, pg_pfree, repalloc_res, spool_write,
-    unwrap_or_raise,
+    call_host, check_interrupts_err, pg_alloc_res, pg_pfree, repalloc_res, spool_write, unwrap_or_raise,
 };
 use crate::pos_phrase::{
     sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap, sift_rs_posblk_bits_new, sift_rs_posblk_bits_preamble,
@@ -26,8 +25,7 @@ pub(crate) unsafe fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
         let cap = n.max(64).max(out.cap.saturating_mul(2));
         let bytes = (cap as usize) * core::mem::size_of::<u32>();
         let nb = unwrap_or_raise(if out.v.is_null() {
-            let cx = if out.mcxt.is_null() { pg_mcxt_current() } else { out.mcxt };
-            pg_alloc_res(cx, bytes, false, false)
+            pg_alloc_res(out.mcxt.as_ref(), bytes, false, false)
         } else {
             repalloc_res(out.v, bytes, false)
         });
@@ -42,8 +40,7 @@ unsafe fn posbytes_grow(b: &mut SiftPosBytes, need: usize) -> Result<(), SiftErr
         }
         let want = if b.cap > usize::MAX / 2 { usize::MAX } else { need.max(1024).max(b.cap * 2) };
         b.data = if b.data.is_null() {
-            let cx = if b.mcxt.is_null() { pg_mcxt_current() } else { b.mcxt };
-            pg_alloc_res(cx, want, false, true)?
+            pg_alloc_res(b.mcxt.as_ref(), want, false, true)?
         } else {
             repalloc_res(b.data, want, true)?
         };
@@ -179,7 +176,7 @@ pub(crate) unsafe fn posblk_stream(
         let file = src.cast::<HostBufFile>();
         call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
         if len <= 1024 * 1024 {
-            let raw = pg_alloc_res::<u8>(pg_mcxt_current(), len.max(1), false, false)?;
+            let raw = pg_alloc_res::<u8>(None, len.max(1), false, false)?;
             if len > 0
                 && let Err(e) = call_host(|eb| sift_host_buffile_read_exact(file, raw, len, eb))
             {

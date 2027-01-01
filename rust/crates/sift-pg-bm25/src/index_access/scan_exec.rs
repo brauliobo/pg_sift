@@ -145,7 +145,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
             if op == 0 {
                 let par = (*(*h).par_ptr).participant();
                 if let Some(par) = par.filter(|par| !par.board().filter.claim()) {
-                    let filter = unwrap_or_raise(alloc_typed::<CSiftFilter>((*h).cxt, 1, true, false));
+                    let filter = unwrap_or_raise(alloc_typed::<CSiftFilter>((*h).cxt.as_ref(), 1, true, false));
                     filter.write(unwrap_or_raise(par.filter()));
                     (*h).filter = filter.cast();
                 } else {
@@ -545,7 +545,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                 let h = pg_handles.as_ptr();
                 if op == 5 {
                     if (*h).ktie_in.is_null() {
-                        (*h).ktie_in = sift_hitspill_begin((*h).kcx, rank_work_mem_kb() / 2, false);
+                        (*h).ktie_in = sift_hitspill_begin(&*(*h).kcx, rank_work_mem_kb() / 2, false);
                     }
                     sift_hitspill_put((*h).ktie_in, *tid_io, *tid_io, 0.0);
                 } else if op == 6 && !(*h).ktie_in.is_null() {
@@ -565,7 +565,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                     if !(*h).ktie_in.is_null() {
                         sift_hitspill_end((*h).ktie_in);
                         (*h).ktie_in = ptr::null_mut();
-                        (*h).kties = sift_hitspill_begin((*h).kcx, rank_work_mem_kb() / 2, false);
+                        (*h).kties = sift_hitspill_begin(&*(*h).kcx, rank_work_mem_kb() / 2, false);
                     }
                     sift_plan_set_filter((*h).plan, (*h).kfilter.cast());
                     (*h).rank = sift_rank_begin((*h).plan, 0, Some(bm25a_csc_verify_kept), pg_handles.as_ptr().cast());
