@@ -1,6 +1,8 @@
+#[cfg(not(feature = "host-embed"))]
 use crate::consts::INDEX_MAX_KEYS;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::build::progress::doc_deconstruct_array_rs;
+#[cfg(not(feature = "host-embed"))]
 use crate::index_access::document::{Document, KeyColumns};
 use crate::index_access::host::system::*;
 use crate::index_access::pg_call;
@@ -11,6 +13,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+#[cfg(not(feature = "host-embed"))]
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 pub(crate) fn is_intlike(typid: u32) -> bool {
@@ -82,6 +85,7 @@ pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR
     Ok(numbers.fold(columns.count as u16, |layout, column| layout | 1 << (8 + column)))
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
+#[cfg(not(feature = "host-embed"))]
 fn text_of(
     index: &HostRel,
     values: &[u64],
@@ -95,6 +99,7 @@ fn text_of(
         Ok(row.document(cx)?.map_or(ptr::null_mut(), Document::as_ptr))
     }
 }
+#[cfg(not(feature = "host-embed"))]
 pub unsafe extern "C" fn sift_bm25_assemble_doc(
     index: *mut HostRel,
     values: *const u64,
@@ -105,6 +110,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
         text_of(&*index, opt_slice(values, INDEX_MAX_KEYS), opt_slice(isnull, INDEX_MAX_KEYS), McxtRef::from_raw(cx))
     })
 }
+#[cfg(not(feature = "host-embed"))]
 pub unsafe extern "C" fn sift_bm25_slot_doc(
     heap: *mut HostRel,
     index: *mut HostRel,
