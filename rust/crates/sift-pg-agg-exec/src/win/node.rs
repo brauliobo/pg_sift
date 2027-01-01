@@ -170,7 +170,7 @@ unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
             let tag = core::ptr::read_unaligned(row.cast::<u64>());
             let res = row.add(16).cast::<CSiftWinVal>();
             let flags = res.add(nf).cast::<bool>();
-            unsafe { emit_res(st, tag, res, flags, flags.add(nf)) }
+            emit_res(st, tag, res, flags, flags.add(nf))
         });
     }
 }
