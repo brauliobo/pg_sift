@@ -293,12 +293,12 @@ pub fn vstr_make(ptr: *const u8, len: u32) -> CTwoKeyValue {
     kv
 }
 #[inline]
-pub fn vstr_bytes(kv: &CTwoKeyValue) -> (*const u8, u32) {
+pub fn vstr_bytes(kv: &CTwoKeyValue) -> &[u8] {
     let base = kv.words.as_ptr().cast::<u8>();
     unsafe {
         let len = base.cast::<u32>().read();
         let ptr = if len <= 12 { base.add(4) } else { base.add(8).cast::<*const u8>().read() };
-        (ptr, len)
+        sift_pg_base::guard::opt_slice(ptr, len as usize)
     }
 }
 #[inline]

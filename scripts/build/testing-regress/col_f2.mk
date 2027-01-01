@@ -183,6 +183,7 @@ TESTING_REGRESS += col/f2/json_leaf_nulltest_prune
 TESTING_REGRESS += col/f2/json_leaf_tail_batch
 TESTING_REGRESS += col/f2/jsonb_array_overflow
 TESTING_REGRESS += col/f2/jsonb_int_recheck
+TESTING_REGRESS += col/f2/jsonb_member_short_text
 TESTING_REGRESS += col/f2/key_order
 TESTING_REGRESS += col/f2/l0_href_oltp_no_inline_flush
 TESTING_REGRESS += col/f2/lazy_granule_buffer_amp

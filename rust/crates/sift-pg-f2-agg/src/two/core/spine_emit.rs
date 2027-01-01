@@ -567,8 +567,8 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                     if ok == 0 {
                         two_slot_set_datum(ctx, att, 0, true)?;
                     } else if vt == TWO_SVEC_STRVIEW {
-                        let (bp, blen) = vstr_bytes(&val);
-                        two_slot_set_str(ctx, att, bp.cast(), blen)?;
+                        let bytes = vstr_bytes(&val);
+                        two_slot_set_str(ctx, att, bytes.as_ptr().cast(), bytes.len() as u32)?;
                     } else {
                         let datum = match vt {
                             TWO_SVEC_I32 => {
@@ -620,8 +620,8 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
                     TWO_SVEC_I32 => u64::from(vals[s].words[0] as u32),
                     TWO_SVEC_BOOL => u64::from((vals[s].words[0] as u8) != 0),
                     TWO_SVEC_STRVIEW => {
-                        let (bp, blen) = vstr_bytes(&vals[s]);
-                        sift_hash_bytes(bp.cast(), blen)
+                        let bytes = vstr_bytes(&vals[s]);
+                        sift_hash_bytes(bytes.as_ptr().cast(), bytes.len() as u32)
                     }
                     _ => vals[s].words[0],
                 };
@@ -645,11 +645,7 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
                 eq = match vt {
                     TWO_SVEC_I32 => (e.vals[s].words[0] as u32) == (vals[s].words[0] as u32),
                     TWO_SVEC_BOOL => ((e.vals[s].words[0] as u8) != 0) == ((vals[s].words[0] as u8) != 0),
-                    TWO_SVEC_STRVIEW => {
-                        let (ep, el) = vstr_bytes(&e.vals[s]);
-                        let (vp, vl) = vstr_bytes(&vals[s]);
-                        el == vl && (vl == 0 || opt_slice(ep, vl as usize) == opt_slice(vp, vl as usize))
-                    }
+                    TWO_SVEC_STRVIEW => vstr_bytes(&e.vals[s]) == vstr_bytes(&vals[s]),
                     _ => e.vals[s].words[0] == vals[s].words[0],
                 };
                 if !eq {
@@ -701,16 +697,16 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
         for s in 0..n_sk {
             em.vals[s] = vals[s];
             if ((valid >> (s as u32)) & 1) != 0 && u32::from(ctx.sp.spine_key_type[s]) == TWO_SVEC_STRVIEW {
-                let (vp, vl) = vstr_bytes(&vals[s]);
-                if vl > 0 {
+                let bytes = vstr_bytes(&vals[s]);
+                if !bytes.is_empty() {
                     let copy =
-                        call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.sp.probe_cache_cx, vl as usize, 0, false, eb))?
+                        call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.sp.probe_cache_cx, bytes.len(), 0, false, eb))?
                             .cast::<u8>();
                     if copy.is_null() {
                         return Ok(false);
                     }
-                    copy_opt(vp, copy, vl as usize);
-                    em.vals[s] = vstr_make(copy, vl);
+                    copy_opt(bytes.as_ptr(), copy, bytes.len());
+                    em.vals[s] = vstr_make(copy, bytes.len() as u32);
                 }
             }
         }

@@ -328,9 +328,10 @@ F2AS_CALL(sift_f2as_numeric_bounds, F2AsNumericBounds,
 F2AS_CALL(sift_f2as_bare_datum, F2AsBareDatum, r->datum = (uint64) sift_f2_bare_datum_of(r->type_id, r->view, r->row, r->context);)
 F2AS_CALL(sift_f2as_jsonb_datum, F2AsJsonbDatum,
 	JsonbValue	v = {.type = jbvNull};
+	SiftStrView sv;
 	if (r->is_string)
 	{
-		SiftStrView sv = sift_f2_agg_text_view(r->view, r->row, false);
+		sv = sift_f2_agg_text_view(r->view, r->row, false);
 		v = (JsonbValue) {.type = jbvString, .val.string = {.len = sv.len, .val = (char *) sift_vstr_bytes(&sv)}};
 	}
 	r->datum = (uint64) JsonbPGetDatum(JsonbValueToJsonb(&v));

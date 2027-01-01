@@ -53,13 +53,6 @@ unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
     }
 }
 #[inline]
-fn vstr_bytes_inline(sv: &CSiftStrView) -> *const u8 {
-    unsafe {
-        let base = ptr::from_ref(sv).cast::<u8>();
-        if sv.len <= 12 { base.add(4) } else { ptr::read(base.add(8).cast::<*const u8>()) }
-    }
-}
-#[inline]
 fn distinct_f64_bits(v: f64) -> u64 {
     if v.is_nan() {
         0x7ff8_0000_0000_0000
@@ -378,13 +371,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                     } else if v.ty() == SVEC_STRVIEW {
                                         let sv_p: *const CSiftStrView = v.data_mut_ptr().cast();
                                         let sv = sift_pg_base::guard::opt_slice(sv_p, r + 1)[r];
-                                        let ptr_b = vstr_bytes_inline(&sv);
-                                        let bytes = if sv.len == 0 {
-                                            &[]
-                                        } else {
-                                            sift_pg_base::guard::opt_slice(ptr_b, sv.len as usize)
-                                        };
-                                        row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
+                                        row_cells.push(InjKeyCell::Bytes(sv.as_bytes().to_vec()));
                                     } else {
                                         let val = if v.ty() == SVEC_F64 {
                                             distinct_f64_bits(core::ptr::read_unaligned(
