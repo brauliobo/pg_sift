@@ -5,22 +5,20 @@ use crate::hooks::{
 use crate::plan::abi::join::CSiftAggExistsTestDim;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
-    CSiftAggKey, JOIN_SEMI, PARAM_EXTERN, RELOPT_JOINREL, RTE_CTE, RTE_RELATION, SAGG_SRC_ATTR, SAGG_SRC_DIM,
-    SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS, col_is_flag, vatt_is_held, vatt_is_json,
+    CSiftAggKey, PARAM_EXTERN, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS, col_is_flag,
+    vatt_is_held, vatt_is_json,
 };
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_FROMEXPR as TAG_FROMEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR,
-    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
-    UNNEST_TAG_RTR as TAG_RTR, UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_PARAM as TAG_PARAM,
+    UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, requests,
 };
 use crate::plan::unnest::host::{
-    cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod, get_tle_by_resno, lappend, list_first,
-    list_len, list_make2, list_nth, make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect,
-    pg_copy, pg_equal,
+    cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod, lappend, list_len, list_make2, list_nth,
+    make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -33,7 +31,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_base::pg::{
+    borrow::{PgListRef, PgRef, PgSet},
+    planner,
+};
+use sift_pg_sys::pg;
 struct TestResCtx {
     p: *mut sift_abi::PgNode,
     td: *const CSiftAggExistsTestDim,
@@ -42,86 +44,60 @@ struct TestResCtx {
     ncols: usize,
     ok: bool,
 }
-fn semi_chained_key_rel(root: *mut sift_abi::HostPlannerInfo, relids: PgSet<'_>) -> Result<u32, SiftError> {
-    let pinfo = crate::plan::unnest::host::planner_info(root.cast())?;
-    // SAFETY: The planner snapshot holds outer_join_rels in arg4.
-    if relids.overlaps(unsafe { PgSet::from_raw(pinfo.arg4.cast()) }) {
-        return Ok(0);
+fn semi_chained_key_rel(root: PgRef<'_, pg::PlannerInfo>, relids: PgSet<'_>) -> Option<u32> {
+    if relids.overlaps(root.outer_join_rels()) {
+        return None;
     }
-    let join_info = pinfo.arg5;
-    let mut krelid = 0u32;
-    for r in relids {
-        let mut semi = false;
-        for ji in crate::plan::unnest::host::list_ptrs(join_info.cast()) {
-            let sj = node_inspect(ji)?;
-            // SAFETY: The first field of a semi join is its right-hand relation set.
-            if sj.i32s[0] == JOIN_SEMI && unsafe { PgSet::from_raw(sj.ptrs[0].cast()) }.contains(r) {
-                semi = true;
-            }
-        }
-        if !semi {
-            if krelid != 0 {
-                return Ok(0);
-            }
-            krelid = r;
-        }
-    }
-    Ok(krelid)
+    let mut keys = relids.iter().filter(|&r| {
+        !root
+            .join_info_list()
+            .of::<pg::SpecialJoinInfo>()
+            .any(|join| join.jointype() == pg::JoinType::JOIN_SEMI && join.min_righthand().contains(r))
+    });
+    let key = keys.next()?;
+    keys.next().is_none().then_some(key)
 }
-fn cte_semi_key_rtr(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    check_stack_and_interrupts()?;
-    let ni = node_inspect(n.cast())?;
-    if ni.tag == TAG_RTR {
-        return Ok(ni.i32s[0] as u32);
+fn cte_semi_key(query: PgRef<'_, pg::Query>) -> Result<Option<u32>, SiftError> {
+    if query.has_aggs()
+        || query.has_target_srfs()
+        || !query.grouping_sets().is_empty()
+        || query.set_operations().is_some()
+    {
+        return Ok(None);
     }
-    if ni.tag == TAG_FROMEXPR {
-        if list_len(ni.ptrs[0].cast())? == 1 {
-            return cte_semi_key_rtr(list_first(ni.ptrs[0].cast())?.cast());
+    let mut current = query.jointree().map(PgRef::node);
+    while let Some(n) = current {
+        check_stack_and_interrupts()?;
+        if let Some(r) = n.cast::<pg::RangeTblRef>() {
+            return Ok((r.rtindex() > 0).then_some(r.rtindex() as u32));
         }
-        return Ok(0);
+        current = if let Some(from) = n.cast::<pg::FromExpr>()
+            && from.fromlist().len() == 1
+        {
+            from.fromlist().get(0)
+        } else if let Some(join) = n.cast::<pg::JoinExpr>()
+            && join.jointype() == pg::JoinType::JOIN_SEMI
+        {
+            join.larg()
+        } else {
+            None
+        };
     }
-    if ni.tag == TAG_JOINEXPR && ni.i32s[0] == JOIN_SEMI {
-        return cte_semi_key_rtr(ni.ptrs[0].cast());
-    }
-    Ok(0)
-}
-fn test_dim_cte_source(
-    root: *mut sift_abi::HostPlannerInfo,
-    rte: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::HostPlannerInfo, SiftError> {
-    let source = cte_root_rs(root, rte.cast());
-    if source.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let parse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
-    if parse.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let qn = node_inspect(parse)?;
-    let fl = qn.u32s[0];
-    let bad = (fl & (1 | 4 | 128 | 8192)) != 0;
-    if bad {
-        return Ok(ptr::null_mut());
-    }
-    let jt = node_inspect(qn.ptrs[0].cast_const().cast())?;
-    if list_len(jt.ptrs[0].cast())? == 1 && cte_semi_key_rtr(list_first(jt.ptrs[0].cast())?.cast())? > 0 {
-        Ok(source)
-    } else {
-        Ok(ptr::null_mut())
-    }
+    Ok(None)
 }
 unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> {
     unsafe {
         let x = &*p.xseed;
-        let dlen = list_len(p.dim_rels.cast())?;
-        if md < 0 || md >= x.nmain || dlen <= md {
+        let dims = PgListRef::<pg::RelOptInfo>::from_raw(p.dim_rels.cast());
+        if md < 0 || md >= x.nmain {
             return Ok(false);
         }
+        let Some(drel) = dims.get(md as usize) else { return Ok(false) };
         let mxd = &x.dim[md as usize];
         if !sift_rs_un_test_dim_outer_hdr_ok(SiftRsUnTestDimOuterHdrOkArgs {
             md,
             nmain: x.nmain,
-            dim_rels_len: dlen,
+            dim_rels_len: dims.len() as i32,
             mode: mxd.mode,
             first_row: mxd.first_row,
             probed: mxd.probed,
@@ -130,66 +106,39 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
         }) {
             return Ok(false);
         }
-        let drel = list_nth(p.dim_rels.cast(), md)?;
-        let di = crate::plan::unnest::host::rel_paths(drel)?;
-        let drel_relid = di.i32s[0] as u32;
-        let drel_ids = PgSet::from_raw(di.arg0.cast());
-        let mut source: *mut sift_abi::HostPlannerInfo = ptr::null_mut();
-        let (brel, krelid) = if drel_relid != 0 {
-            if di.i32s[2] == RTE_CTE {
-                let mut fr = requests::PlannerRelation::default();
-                fr.arg0 = p.root.cast();
-                fr.i32s[0] = 1;
-                fr.u32s[0] = drel_relid;
-                let rte = fr.execute()?.arg0;
-                source = test_dim_cte_source(p.root, rte.cast())?;
-                if source.is_null() {
-                    return Ok(false);
-                }
-                let sparse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
-                let sjt = node_inspect(node_inspect(sparse)?.ptrs[0].cast_const().cast())?;
-                let kr = cte_semi_key_rtr(list_first(sjt.ptrs[0].cast())?.cast())?;
-                let mut br = requests::PlannerRelation::default();
-                br.arg0 = source.cast();
-                br.i32s[0] = 2;
-                br.i32s[1] = kr as i32;
-                (br.execute()?.arg0, kr)
-            } else {
-                (drel, drel_relid)
-            }
-        } else if di.i32s[1] == RELOPT_JOINREL {
-            let kr = semi_chained_key_rel(p.root, drel_ids)?;
-            let br = if kr != 0 {
-                let mut r = requests::PlannerRelation::default();
-                r.arg0 = p.root.cast();
-                r.i32s[0] = 2;
-                r.i32s[1] = kr as i32;
-                r.execute()?.arg0
-            } else {
-                ptr::null_mut()
+        let root = planner::live::<pg::PlannerInfo, _>(p.root)?;
+        let drel_relid = drel.relid();
+        let (source, query, krelid) = if drel_relid != 0 && drel.rtekind() == pg::RTEKind::RTE_CTE {
+            let Some(rte) = root.rte(drel_relid) else { return Ok(false) };
+            let Some(source) = PgRef::<pg::PlannerInfo>::from_raw(cte_root_rs(p.root, rte.as_ptr().cast()).cast())
+            else {
+                return Ok(false);
             };
-            (br, kr)
+            let Some(query) = source.parse() else { return Ok(false) };
+            let Some(kr) = cte_semi_key(query)? else { return Ok(false) };
+            (source, Some(query), kr)
+        } else if drel_relid != 0 {
+            (root, None, drel_relid)
+        } else if drel.reloptkind() == pg::RelOptKind::RELOPT_JOINREL {
+            let Some(kr) = semi_chained_key_rel(root, drel.relids()) else { return Ok(false) };
+            (root, None, kr)
         } else {
             return Ok(false);
         };
-        if brel.is_null() {
+        let brel = if drel_relid != 0 && query.is_none() {
+            drel
+        } else {
+            let Some(rel) = source.rel(krelid) else { return Ok(false) };
+            rel
+        };
+        if brel.rtekind() != pg::RTEKind::RTE_RELATION {
             return Ok(false);
         }
-        let mut bi_req = requests::RelationPaths::default();
-        bi_req.arg0 = brel;
-        if bi_req.execute()?.i32s[2] != RTE_RELATION {
-            return Ok(false);
-        }
-        let eff_root = if !source.is_null() { source } else { p.root };
-        let mut rte_req = requests::PlannerRelation::default();
-        rte_req.arg0 = eff_root.cast();
-        rte_req.i32s[0] = 1;
-        rte_req.u32s[0] = krelid;
-        let rte_node = node_inspect(rte_req.execute()?.arg0)?;
+        let Some(rte) = source.rte(krelid) else { return Ok(false) };
         let mut keys = [CSiftAggKey { expr: ptr::null(), opno: 0, collid: 0, null_safe: false }; SIFT_STAR_MAX_KEYS];
         let mut nk = 0usize;
         for k in 0..mxd.nkeys as usize {
-            let in_drel = drel_relid == 0 && drel_ids.contains(mxd.kvarno[k] as u32);
+            let in_drel = drel_relid == 0 && drel.relids().contains(mxd.kvarno[k]);
             if !sift_rs_un_test_dim_outer_key_ok(SiftRsUnTestDimOuterKeyOkArgs {
                 kx: mxd.kx[k],
                 kres: mxd.kres[k],
@@ -207,18 +156,23 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
                 continue;
             }
             let mut attno = mxd.kcol[k] as i32;
-            if !source.is_null() {
-                let sparse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
-                let tl = node_inspect(sparse)?.ptrs[2];
-                let te = node_inspect(get_tle_by_resno(tl.cast(), attno)?.cast())?;
-                let vn = node_inspect(te.ptrs[0].cast_const().cast())?;
-                if vn.tag != TAG_VAR || vn.i32s[2] != 0 || vn.i32s[0] as u32 != krelid || vn.i32s[1] <= 0 {
+            if let Some(q) = query {
+                let Some(var) = q
+                    .target_list()
+                    .of::<pg::TargetEntry>()
+                    .find(|te| i32::from(te.resno()) == attno)
+                    .and_then(|te| te.expr())
+                    .and_then(PgRef::cast::<pg::Var>)
+                else {
+                    return Ok(false);
+                };
+                if var.varlevelsup() != 0 || var.varno() as u32 != krelid || var.varattno() <= 0 {
                     return Ok(false);
                 }
-                attno = vn.i32s[1];
+                attno = i32::from(var.varattno());
             }
-            let coll = crate::plan::host::pg::attribute_layout(u64::from(rte_node.u32s[0]), i64::from(attno))?.collation
-                as u32;
+            let coll =
+                crate::plan::host::pg::attribute_layout(u64::from(rte.relid()), i64::from(attno))?.collation as u32;
             let eq_opr = crate::plan::host::pg::type_cache(u64::from(mxd.ktype[k]), 1)?.eq as u32;
             if eq_opr == 0 {
                 return Ok(false);
@@ -231,7 +185,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
             };
             nk += 1;
         }
-        Ok(nk > 0 && agg_key_unique_on(brel.cast(), &keys[..nk])?)
+        Ok(nk > 0 && agg_key_unique_on(brel.as_ptr().cast(), &keys[..nk])?)
     }
 }
 unsafe fn res_col(c: &mut TestResCtx, n: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {

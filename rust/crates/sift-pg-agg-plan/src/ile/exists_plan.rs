@@ -294,10 +294,8 @@ impl ExistsPlanHost for IleExHost<'_> {
     }
     fn init_elem_and_map(&mut self, is_td: bool, elem_id: u32, lat_ids: &[u32]) -> Result<bool, SiftError> {
         unsafe {
-            let srw = fields::planner((self.sub).cast());
-            let arr = u64_ptr::<*mut sift_abi::PgNode>(srw[6]);
-            let arr_sz = srw[7] as usize;
-            let el = *arr.add(elem_id as usize);
+            let arr_sz = self.sub_root()?.simple_rel_array_size() as usize;
+            let el = self.sub_rel(elem_id)?.as_ptr().cast();
             if native::rel_facts_raw(el)?[5] != 0 {
                 return Ok(false);
             }
@@ -307,7 +305,11 @@ impl ExistsPlanHost for IleExHost<'_> {
                 return Ok(false);
             }
             let fact = self.sh.fact;
-            if !unnest_array_ok_inner(self.root, fact.cast(), rte.array.cast())? {
+            if !unnest_array_ok_inner(
+                planner::live(self.root)?,
+                planner::live(fact)?,
+                PgRef::from_raw(rte.array.cast()),
+            )? {
                 return Ok(false);
             }
             self.map = vec![0u32; arr_sz];

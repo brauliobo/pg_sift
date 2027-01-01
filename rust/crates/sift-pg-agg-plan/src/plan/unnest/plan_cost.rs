@@ -18,7 +18,7 @@ use crate::plan::unnest::host::{UNNEST_TAG_SAOP as TAG_SAOP, lappend, list_membe
 use crate::plan::unnest::host_plan::{
     extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view, rel_info, safety_flag, simple_rel,
 };
-use crate::plan::unnest::jsonb::{unnest_rte_inner, unnest_rte_joined_inner};
+use crate::plan::unnest::jsonb::unnest_rte_joined_inner;
 use crate::plan::unnest::jsonb_seed::unnest_seed_inner;
 use crate::plan::unnest::plan::unnest_ready_inner;
 use crate::plan::unnest::plan::{SIFT_COL_ARRLEN_LANES, UNNEST_FLOOR_ROWS, join_kind};
@@ -27,7 +27,7 @@ use core::ptr;
 use sift_abi::agg::SAGG_OSA;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_base::pg::{borrow::PgSet, planner::live};
 fn quals_of(quals: *const sift_abi::PgNode, params: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = ptr::null_mut();
     for ri_ptr in crate::plan::unnest::host::list_ptrs(quals) {
@@ -323,14 +323,14 @@ unsafe fn try_fact(
             return Ok(());
         }
         let mut rte = CSiftAggElemRte::default();
-        if !unnest_rte_inner(root, fact.cast(), elem_rel.cast(), &mut rte)? {
+        let planner = live::<sift_pg_sys::pg::PlannerInfo, _>(root)?;
+        let elem = live::<sift_pg_sys::pg::RelOptInfo, _>(elem_rel)?;
+        if !elem.joininfo().is_empty() || !unnest_rte_joined_inner(planner.node(), live(fact)?, elem.node(), &mut rte)?
+        {
             return Ok(());
         }
-        let elem_id = rel_info(elem_rel.cast())?.i32s[0];
-        let (jok, left) = join_kind(root, elem_id)?;
-        if !jok {
-            return Ok(());
-        }
+
+        let Some(left) = join_kind(planner, elem.relid()) else { return Ok(()) };
         let having = extra_having(extra)?;
         let in_rows = rel_info(input_rel.cast())?.f64s[0];
         for_each_source_plan(
@@ -405,7 +405,7 @@ pub unsafe fn sift_agg_unnest_apply_rel(
                 return Ok(());
             }
             let mut erte = CSiftAggElemRte::default();
-            if !unnest_rte_joined_inner(root, fact.cast(), rel.cast(), &mut erte)?
+            if !unnest_rte_joined_inner(live(root)?, live(fact)?, live(rel)?, &mut erte)?
                 || (erte.r#fn != SAGG_E_EACH && erte.r#fn != SAGG_E_EACH_TEXT)
             {
                 return Ok(());

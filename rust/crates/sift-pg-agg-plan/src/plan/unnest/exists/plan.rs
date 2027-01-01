@@ -38,8 +38,11 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
-use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
+use sift_pg_base::pg::{
+    borrow::{PgRef, PgSet},
+    planner,
+};
 use sift_pg_sys::pg::RestrictInfo;
 
 unsafe fn tests_slice<'a>(p: &'a CAggPlan) -> Result<&'a [TestBuilt], SiftError> {
@@ -175,7 +178,7 @@ unsafe fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) ->
     let mut one = CSiftAggElemRte::default();
     // SAFETY: `c.td` (if non-null) points to a live `CSiftAggExistsTestDim` in `p.test_dims`.
     if let Some(td) = unsafe { c.td.as_ref() } {
-        if !p.has_jsonb() || !unnest_array_ok_inner(p.root, p.rel.cast(), td.rte.array.cast())? {
+        if !p.has_jsonb() {
             return Ok(false);
         }
         b.elem_rel = td.elem_rel;
@@ -190,11 +193,15 @@ unsafe fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) ->
         rter.i32s[0] = 1;
         rter.u32s[0] = relid;
         let rte = rter.execute()?.arg0;
-        if !unnest_exists_rte_inner(rte.cast(), c.sp.cast(), &mut one)?
-            || !unnest_array_ok_inner(p.root, p.rel.cast(), one.array.cast())?
-        {
+        if !unnest_exists_rte_inner(rte.cast(), c.sp.cast(), &mut one)? {
             return Ok(false);
         }
+    }
+    // SAFETY: The plan holds the planner, fact and selected range function.
+    if !unsafe {
+        unnest_array_ok_inner(planner::live(p.root)?, planner::live(p.rel)?, PgRef::from_raw(one.array.cast()))?
+    } {
+        return Ok(false);
     }
     let fn_kind = sift_rs_un_exists_norm_fn(one.r#fn);
     if reuse_fixed_stream(st, &one, fn_kind, b)? {
@@ -213,7 +220,9 @@ unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) 
     let e = b.cand.node;
     let is_table = p.is_table;
     let array = unnest_path_array_inner(e.cast(), is_table)?;
-    if array.is_null() || !unnest_array_ok_inner(p.root, p.rel.cast(), array.cast())? {
+    // SAFETY: The path array belongs to the current plan.
+    if !unsafe { unnest_array_ok_inner(planner::live(p.root)?, planner::live(p.rel)?, PgRef::from_raw(array.cast()))? }
+    {
         return Ok(false);
     }
     let pfn = unnest_path_fn_inner(e.cast())?;

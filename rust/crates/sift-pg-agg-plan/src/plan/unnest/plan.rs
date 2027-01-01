@@ -4,8 +4,8 @@ use crate::hooks::{
 };
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
-    AGG_REFUSE_NONE, CSiftAggInCol, JOIN_LEFT, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SVD_PG_EXPR, col_class,
-    col_is_flag, unnest_class, vatt_col, vatt_is_json, xdim_key_is_col,
+    AGG_REFUSE_NONE, CSiftAggInCol, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SVD_PG_EXPR, col_class, col_is_flag,
+    unnest_class, vatt_col, vatt_is_json, xdim_key_is_col,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, SAGG_E_EACH};
@@ -16,7 +16,7 @@ use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{UNNEST_TAG_VAR as TAG_VAR, requests};
 use crate::plan::unnest::host::{
     expr_type, get_base_type, lappend, list_first, list_free, list_insert_nth, list_len, list_make2, list_nth,
-    make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, pull_varnos,
+    make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -28,25 +28,19 @@ use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_base::pg::{borrow::PgRef, planner};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
 pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
-pub fn join_kind(root: *mut sift_abi::HostPlannerInfo, elem_rti: i32) -> Result<(bool, bool), SiftError> {
-    let ji = crate::plan::unnest::host::planner_info(root.cast())?.arg5;
-    let mut left = false;
-    for item in crate::plan::unnest::host::list_ptrs(ji.cast()) {
-        let sj = node_inspect(item)?;
-        // SAFETY: For a left join the first field is the live set of right-hand relations.
-        if sj.i32s[0] != JOIN_LEFT
-            || !unsafe { PgSet::from_raw(sj.ptrs[0].cast()) }.iter().eq([elem_rti as u32])
-            || left
-        {
-            return Ok((false, false));
-        }
-        left = true;
+pub(super) fn join_kind(root: PgRef<'_, pg::PlannerInfo>, elem_rti: u32) -> Option<bool> {
+    let joins = root.join_info_list();
+    if joins.is_empty() {
+        return Some(false);
     }
-    Ok((true, left))
+    let join = joins.get(0)?.cast::<pg::SpecialJoinInfo>()?;
+    (joins.len() == 1 && join.jointype() == pg::JoinType::JOIN_LEFT && join.min_righthand().iter().eq([elem_rti]))
+        .then_some(true)
 }
 pub fn quals_in_order_inner(
     root: *mut sift_abi::HostPlannerInfo,
@@ -392,9 +386,12 @@ pub(crate) unsafe fn unnest_filter_as_case_impl(
         let elem_id = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
         if node_inspect(expr.cast_const().cast())?.tag == TAG_VAR
             || expr_type(expr.cast_const().cast())? != FLOAT8OID
-            || !PgSet::from_raw(pull_varnos(p.root, list_make2(an.ptrs[1].cast(), expr.cast())?.cast())?.cast())
-                .iter()
-                .eq([elem_id as u32])
+            || !planner::varnos(
+                PgRef::from_raw(p.root.cast()),
+                planner::live(list_make2(an.ptrs[1].cast(), expr.cast())?)?,
+            )?
+            .iter()
+            .eq([elem_id as u32])
         {
             return Ok(a.cast());
         }

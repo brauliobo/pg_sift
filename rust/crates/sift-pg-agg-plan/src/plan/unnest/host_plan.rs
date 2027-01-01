@@ -59,13 +59,6 @@ pub fn simple_rel(root: *mut sift_abi::HostPlannerInfo, rti: i32) -> Result<*mut
     r.i32s[1] = rti;
     Ok(r.execute()?.arg0)
 }
-pub fn rte_fetch(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::PlannerRelation::default();
-    r.arg0 = root.cast();
-    r.i32s[0] = 1;
-    r.u32s[0] = rti;
-    Ok(r.execute()?.arg0)
-}
 pub fn extra_having(extra: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut r = requests::PathTarget::default();
     r.arg0 = extra;

@@ -501,9 +501,6 @@ pub fn make_opclause(
 pub fn make_ands_explicit(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_ands_explicit(l)
 }
-pub fn pull_varnos(root: *mut HostPlannerInfo, n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::ast_varnos(n.cast_mut(), root.cast())
-}
 pub fn pull_varnos_of_level(
     root: *mut HostPlannerInfo,
     n: *const sift_abi::PgNode,
