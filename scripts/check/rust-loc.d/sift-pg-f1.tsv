@@ -1,5 +1,6 @@
-139145
+139147
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
 +1	f1: tombstones: give the deletion record the data length of the C struct
++2	col: segments: bound reads and tombstone lookups to their owners

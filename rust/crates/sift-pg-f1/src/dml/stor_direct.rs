@@ -33,6 +33,7 @@ use crate::seg::core_exports::unit_keys;
 use crate::seg::maint::decode_unit;
 use crate::seg::maint_exports::bulkdelete;
 pub(super) use crate::seg::maint_verify::verify_segment as cseg_verify;
+#[cfg(feature = "testing")]
 use crate::seg::pagg::unit_cube;
 use crate::seg::segment::Segment;
 pub(super) use crate::seg::vers_live::version_range;
@@ -377,6 +378,7 @@ pub fn alloc_directory(count: i64) -> Result<*mut u8, SiftError> {
     pg_alloc_in(ptr::null_mut(), size, true)
 }
 
+#[cfg(feature = "testing")]
 pub(super) fn cube(seg: Segment<'_>, u: u64) -> Result<Option<crate::seg::blob::Blob<'_>>, SiftError> {
     let blob = unit_cube(seg, u as u32)?;
     Ok((!blob.is_empty()).then_some(blob))
