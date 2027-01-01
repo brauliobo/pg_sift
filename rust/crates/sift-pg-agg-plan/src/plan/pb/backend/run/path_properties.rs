@@ -191,11 +191,11 @@ pub(crate) fn specs_context() -> Result<*mut sift_abi::PgNode, SiftError> {
 }
 pub(crate) fn publish_specs(
     rel: u32,
-    context: *mut sift_abi::HostMemCtx,
+    context: sift_pg_base::pg::McxtRef<'_>,
     text: *mut sift_abi::PgNode,
     specs: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context, text, specs)).with_u(&[
+    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context.as_ptr(), text, specs)).with_u(&[
         0,
         0,
         u64::from(rel),

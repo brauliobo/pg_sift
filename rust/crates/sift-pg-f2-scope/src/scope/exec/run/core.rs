@@ -13,7 +13,7 @@ use crate::scope::leaf::call_host_init;
 use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
 use crate::scope::store::twohop_rt::live_members;
-use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
+use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostRel;
@@ -30,10 +30,10 @@ use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap, RelFields, guard};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_route_keys, scope_legs};
 use sift_pg_sys::pg::ExprState;
 
-struct UnionProbeGuard(CSiftScopeUnionProbe);
+struct UnionProbeGuard(crate::host::OpenProbe);
 impl Drop for UnionProbeGuard {
     fn drop(&mut self) {
-        unsafe { crate::host::sift_agg_scope_union_probe_close(&mut self.0) };
+        crate::host::sift_agg_scope_union_probe_close(&mut self.0);
     }
 }
 
@@ -331,35 +331,25 @@ pub unsafe fn verify_member_cover(
             Ok(live)
         };
         if sp.has_cover_probe {
-            let mut pr = CSiftScopeUnionProbe::default();
-            if !crate::host::sift_agg_scope_union_probe_open(
-                &mut pr,
-                sp.cover_scope_ix,
-                sp.cover_scope_ord,
-                sp.cover_key,
-            ) {
+            let Some(pr) =
+                crate::host::sift_agg_scope_union_probe_open(sp.cover_scope_ix, sp.cover_scope_ord, sp.cover_key)?
+            else {
                 *fallback = Some(c"covering scope probe indexes are unavailable");
                 return Ok(false);
-            }
+            };
             let mut pr = UnionProbeGuard(pr);
             let mut legs = [0u64; 16];
             let owner_p = ptr::from_ref(owner_ref).cast_mut();
             let leg_match = call_host_init(false, |matched, err| {
                 scope_legs(owner_p, (&raw mut pr.0).cast(), legs.as_mut_ptr().cast(), i64::from(sp.ord), matched, err)
             })?;
-            if leg_match && crate::host::sift_agg_scope_union_probe_has_via_key(&mut pr.0, keys[0], snap) {
+            if leg_match && crate::host::sift_agg_scope_union_probe_has_via_key(&pr.0, keys[0], snap.as_ref())? {
                 return Ok(true);
             }
             let Some(live) = load_live(fallback)? else {
                 return Ok(false);
             };
-            let ok = crate::host::sift_agg_scope_union_probe_covers_sorted(
-                &mut pr.0,
-                live.as_ptr(),
-                live.len() as i32,
-                cm.ec.map_or(ptr::null_mut(), |cx| cx.as_ptr().cast()),
-                snap,
-            );
+            let ok = crate::host::sift_agg_scope_union_probe_covers_sorted(&pr.0, &live, cm.ec, snap.as_ref())?;
             if !ok {
                 *fallback = Some(c"covering scope does not contain all live members of the scope key");
             }

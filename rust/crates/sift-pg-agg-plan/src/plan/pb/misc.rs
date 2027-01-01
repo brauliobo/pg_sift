@@ -388,8 +388,8 @@ fn oldest_memo_slot(ring_ptr: *const sift_abi::PgNode) -> Result<(*mut sift_abi:
         }
     }
 }
-pub fn scope_memo_publish_rs(slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx) -> Result<bool, SiftError> {
-    let matches = backend::run::path_properties::memo_matches(slot.cast(), cx.cast())?;
+pub fn scope_memo_publish_rs(slot: *mut sift_abi::HostSlot, cx: sift_pg_base::pg::McxtRef<'_>) -> Result<bool, SiftError> {
+    let matches = backend::run::path_properties::memo_matches(slot.cast(), cx.as_ptr().cast())?;
     Ok(matches)
 }
 pub fn scope_memo_oldest_rs(ctx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

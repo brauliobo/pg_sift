@@ -27,16 +27,19 @@ unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
 pub unsafe fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(target.cast())?).cast::<sift_abi::PgNode>();
+    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
+        .cast::<sift_abi::PgNode>();
     let sp = crate::pg::node_ptr(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
     unsafe { pg_try_call(|| sift_scope_pairs_multiset(&*target.cast(), &*sp.cast())) }.map(u64::from)
 }
 pub fn spec_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(target.cast())?).cast::<sift_abi::PgNode>();
+    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
+        .cast::<sift_abi::PgNode>();
     Ok(if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) })
 }
 pub fn spec_key_name(target: *mut sift_abi::PgNode, value0: u64) -> Result<*const core::ffi::c_char, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(target.cast())?).cast::<sift_abi::PgNode>();
+    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
+        .cast::<sift_abi::PgNode>();
     let sp = p_u64::<c_void>(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
     Ok(crate::plan::host::client::fd_ptr(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME).cast())
 }
@@ -65,7 +68,11 @@ pub fn store_ops_require(target: u64, value0: u64) -> Result<*mut sift_abi::PgNo
     unsafe { pg_try_call(|| sift_store_ops_require(target as u32, value0 != 0) as *mut sift_abi::PgNode) }
 }
 pub fn scope_legs(target: *mut sift_abi::PgNode, value0: u64, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(crate::plan::pb::core::scope_legs_rs(target.cast(), value0 as i32, value1.cast())? as i64 as u64)
+    Ok(crate::plan::pb::core::scope_legs_rs(
+        unsafe { &*target.cast::<sift_abi::HostRel>() },
+        value0 as i32,
+        value1.cast(),
+    )? as i64 as u64)
 }
 pub fn dim_cost(
     target: *mut sift_abi::PgNode,
@@ -186,7 +193,7 @@ pub fn spec_unpack(
     Ok(host_spec::spec_unpack_impl(target.cast(), value0)?.cast::<c_void>().cast())
 }
 pub fn scope_read_indexes(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { sift_scope_read_indexes(target.cast()) }.map(|p| p.cast::<sift_abi::PgNode>())
+    unsafe { sift_scope_read_indexes(&*target.cast::<sift_abi::HostRel>()) }.map(|p| p.cast::<sift_abi::PgNode>())
 }
 pub fn scope_fact_oid(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| (sift_scope_fact_oid(target.cast())) as u64) }

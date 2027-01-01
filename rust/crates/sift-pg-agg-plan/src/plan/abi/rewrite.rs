@@ -449,7 +449,7 @@ impl CAggPlan {
     }
     pub(crate) fn reset_registry(&mut self) -> Result<(), SiftError> {
         let cx = crate::plan::host::snapshot::planner_settings().current_context;
-        self.freg = crate::plan::pb::core::freg_create_rs(cx.cast())?.cast();
+        self.freg = crate::plan::pb::core::freg_create_rs(unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) })?.cast();
         self.clear_refusal();
         Ok(())
     }

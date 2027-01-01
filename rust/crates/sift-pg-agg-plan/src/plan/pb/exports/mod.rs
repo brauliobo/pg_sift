@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_card_estimate(
     })
 }
 pub unsafe extern "C" fn sift_freg_create(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    planner_entry(|| crate::plan::pb::core::freg_create_rs(cx.cast())).cast()
+    planner_entry(|| crate::plan::pb::core::freg_create_rs(unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) })).cast()
 }
 pub unsafe extern "C" fn sift_agg_plan_base_relids(
     r: *mut sift_abi::HostPlannerInfo,
@@ -74,10 +74,12 @@ pub unsafe extern "C" fn sift_scope_parse(t: *mut sift_abi::PgNode, e: *mut sift
     .cast()
 }
 pub unsafe extern "C" fn sift_scope_specs(ix: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    planner_entry(|| crate::plan::pb::core::scope_specs_rs(ix.cast())).cast()
+    planner_entry(|| crate::plan::pb::core::scope_specs_rs(unsafe { &*ix.cast::<sift_abi::HostRel>() })).cast()
 }
 pub unsafe extern "C" fn sift_scope_legs(ix: *mut sift_abi::PgNode, sc: c_int, l: *mut sift_abi::PgNode) -> c_int {
-    (planner_entry(|| crate::plan::pb::core::scope_legs_rs(ix.cast(), sc, l.cast()).map(i64::from))) as c_int
+    (planner_entry(|| {
+        crate::plan::pb::core::scope_legs_rs(unsafe { &*ix.cast::<sift_abi::HostRel>() }, sc, l.cast()).map(i64::from)
+    })) as c_int
 }
 pub unsafe extern "C" fn agg_explain_begin() {
     planner_entry(|| refuse::export_explain_begin())
@@ -161,7 +163,7 @@ pub unsafe extern "C" fn sift_text_qual_of(
     (planner_entry(|| misc_plan::export_text_qual_of(cl, q, co.cast(), ri))) != 0
 }
 pub unsafe extern "C" fn sift_scope_memo_publish(s: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| misc::scope_memo_publish_rs(s.cast(), cx.cast()))
+    planner_entry(|| misc::scope_memo_publish_rs(s.cast(), unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) }))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_oldest(ctx: *mut sift_abi::PgNode) -> u64 {

@@ -127,7 +127,7 @@ pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut sift_abi::
     Ok(best)
 }
 pub fn union_probe_pair(
-    heap: *mut HostRel,
+    heap: &HostRel,
     idx: *mut sift_abi::PgNode,
     a1: i16,
     v1: i64,
@@ -135,7 +135,7 @@ pub fn union_probe_pair(
     a2: i16,
     v2: i64,
     t2: u32,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
     if idx.is_null() {
         return Ok(false);
@@ -151,7 +151,7 @@ pub fn union_probe_pair(
         return Ok(false);
     }
     let found = crate::plan::scope::pg::exec::exec_ap_scope_exec_2_24(
-        heap.cast(),
+        heap.as_ptr().cast(),
         idx,
         plan.att0 as u64,
         u64::from(plan.eq0),
@@ -159,15 +159,15 @@ pub fn union_probe_pair(
         plan.att1 as u64,
         u64::from(plan.eq1),
         i64_to_datum(plan.val1, plan.typ1),
-        snap.cast(),
+        snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
     )?;
     Ok(found != 0)
 }
 pub fn union_probe_twohop(
     p: &CSiftScopeUnionProbe,
     member: i64,
-    econtext: *mut sift_abi::PgExprContext,
-    snap: *mut sift_abi::HostSnap,
+    econtext: Option<&sift_abi::PgExprContext>,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
     unsafe {
         if p.via_idx.is_null() {
@@ -192,13 +192,16 @@ pub fn union_probe_twohop(
             imem as u64,
             u64::from(eq_fn),
             i64_to_datum(member, p.via_mtype),
-            snap.cast(),
+            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
         )?;
         let (sc, slot) = (r.0, r.1);
         let mut found = false;
         while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 1)? != 0 {
-            if !p.via_pred_state.is_null() && !econtext.is_null() {
-                let ok = crate::plan::scope::pg::exec::exec_qual(p.via_pred_state.cast(), econtext.cast(), slot)?;
+            if !p.via_pred_state.is_null()
+                && let Some(econtext) = econtext
+            {
+                let ok =
+                    crate::plan::scope::pg::exec::exec_qual(p.via_pred_state.cast(), econtext.as_ptr().cast(), slot)?;
                 if ok == 0 {
                     continue;
                 }
@@ -211,7 +214,7 @@ pub fn union_probe_twohop(
                 continue;
             };
             if union_probe_pair(
-                p.leg1_rel.cast(),
+                &*p.leg1_rel,
                 p.leg1_idx.cast(),
                 leg.member,
                 via_val,

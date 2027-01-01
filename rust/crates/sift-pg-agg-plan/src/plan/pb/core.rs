@@ -200,11 +200,11 @@ pub(super) fn card_sample_kept_buf(
     unsafe { sift_rs_card_sample_kept(sv.as_ptr(), &q, kept.as_mut_ptr()) };
     Ok(())
 }
-pub(crate) fn freg_create_rs(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn freg_create_rs(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
     let lim = query::pivot_filters() as u32;
     let rs = sift_rs_freg_create(lim);
     backend::run::path_properties::freg_own(
-        cx.cast(),
+        cx.as_ptr().cast(),
         rs.cast(),
         (sift_rs_freg_drop as *const ()) as *mut sift_abi::PgNode,
     )
@@ -453,10 +453,10 @@ struct ScopeMemoState {
 sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO_STATE: RefCell<ScopeMemoState> = RefCell::new(ScopeMemoState::default());
 }
-pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
     use backend::run::path_properties::{ScopeText, scope_text};
     query::node_fields::count_specs();
-    let rmeta = crate::plan::host::inspect::index_relation(index.cast());
+    let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
     let relid = rmeta.oid;
     let relam = rmeta.am;
     let has_rd_index = rmeta.has_index;
@@ -466,9 +466,8 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     let col_am = cat.col_am as u32;
     let scope_am = cat.scope_am as u32;
     let tbl_am = cat.table_am as u32;
-    let index_ref = unsafe { &*index };
     let text_ptr: *const c_char = if relam == scope_am {
-        let pairs = scope_text(index_ref, ScopeText::ScopeIndex)?;
+        let pairs = scope_text(index, ScopeText::ScopeIndex)?;
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());
         }
@@ -477,9 +476,9 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
         let message = backend::run::path_properties::scope_message(qid.cast(), pairs.cast_mut().cast())?;
         message.cast()
     } else if relam == col_am {
-        scope_text(index_ref, ScopeText::ColumnIndex)?
+        scope_text(index, ScopeText::ColumnIndex)?
     } else if !has_rd_index && relam == tbl_am {
-        scope_text(index_ref, ScopeText::Table)?
+        scope_text(index, ScopeText::Table)?
     } else {
         return Ok(ptr::null_mut());
     };
@@ -507,25 +506,26 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     };
     let kept_text = pg_pstrdup(text_str)?;
     drop(_mcxt);
-    backend::run::path_properties::publish_specs(relid, cx.cast(), kept_text.cast(), specs)?;
+    backend::run::path_properties::publish_specs(
+        relid,
+        unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) },
+        kept_text.cast(),
+        specs,
+    )?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().specs_registered = true;
     });
     Ok(specs)
 }
-pub fn scope_legs_rs(
-    index: *mut sift_abi::HostRel,
-    scope: c_int,
-    legs: *mut sift_abi::PgNode,
-) -> Result<c_int, SiftError> {
+pub fn scope_legs_rs(index: &sift_abi::HostRel, scope: c_int, legs: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
     query::node_fields::count_legs();
-    let rmeta = crate::plan::host::inspect::index_relation(index.cast());
+    let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
     let relid = rmeta.oid;
     let (cached, memo_gen) = backend::run::path_properties::cached_legs(relid, scope, legs)?;
     if let Some(n) = cached {
         return Ok(n);
     }
-    let (n, valid) = backend::run::path_properties::find_legs(index.cast(), scope, memo_gen, legs)?;
+    let (n, valid) = backend::run::path_properties::find_legs(index.as_ptr().cast(), scope, memo_gen, legs)?;
     if !valid {
         return Ok(n);
     }

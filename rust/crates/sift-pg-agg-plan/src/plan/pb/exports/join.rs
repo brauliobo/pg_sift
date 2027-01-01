@@ -472,9 +472,9 @@ pub unsafe fn sift_agg_window_step(r: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| crate::plan::host::exec::bridge::window_step(r)) != 0
 }
 pub unsafe fn sift_scope_read_indexes(
-    hp: *mut sift_abi::HostRel,
+    hp: &sift_abi::HostRel,
 ) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
-    Ok((crate::plan::pb::range_win::scope_read_indexes_rs(hp.cast()))?.cast())
+    Ok((crate::plan::pb::range_win::scope_read_indexes_rs(hp))?.cast())
 }
 pub unsafe fn sift_numavg_datum(a: *mut sift_abi::PgNode) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::export_numavg_datum(a))

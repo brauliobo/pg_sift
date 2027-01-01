@@ -396,12 +396,12 @@ pub fn scope_spec_unpack_rs(packed: *const sift_abi::PgNode) -> Result<*mut sift
         Ok(s.cast())
     }
 }
-pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn scope_read_indexes_rs(heap: &sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
         return Ok(ptr::null_mut());
     }
-    backend::win_scope::range_win::find_indexes(heap.cast(), cat.col_am, cat.scope_am)
+    backend::win_scope::range_win::find_indexes(heap.as_ptr().cast(), cat.col_am, cat.scope_am)
 }
 fn scope_rw_see_table(relid: u32, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<(), SiftError> {
     if !seen.insert(relid) {

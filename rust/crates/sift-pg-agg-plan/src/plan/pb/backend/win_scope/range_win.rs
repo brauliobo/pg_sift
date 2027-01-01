@@ -87,7 +87,8 @@ pub(crate) fn compare_type(operator: u64, type_id: u64) -> Result<i64, sift_host
 }
 pub(crate) fn range_relation(oid: u64) -> Result<(*mut sift_abi::PgNode, usize), sift_host::SiftError> {
     let hp = pg::relation_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
-    let ixs = unsafe { sift_scope_read_indexes(hp.cast()) }.map(|p| p.cast::<sift_abi::PgNode>())?;
+    let ixs =
+        unsafe { sift_scope_read_indexes(&*hp.cast::<sift_abi::HostRel>()) }.map(|p| p.cast::<sift_abi::PgNode>())?;
     let buf = pg::alloc(192 * 8)?;
     let out_p: *mut [u64; 3] = buf.cast();
     let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_p, 64) };

@@ -1,11 +1,10 @@
 //! "Sift Scope Union Semi-Probe": keeps the rows whose key is in the union of two scope lists of members.
 use super::members::KeyMembers;
 use super::{datum_to_i64, union_open_scope_ix};
-use crate::plan::abi::scope::CSiftScopeUnionProbe;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::exec;
 use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
-use crate::plan::scope::union_probe::{close_probe, has_member, has_via_key, open_probe};
+use crate::plan::scope::union_probe::{OpenProbe, close_probe, has_member, has_via_key, open_probe};
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::{HostSlot, HostSnap, PgCustomScanState, PgNode};
@@ -28,7 +27,7 @@ pub(super) struct UnionSemiProbe {
     rows: Child,
     key: *mut PgNode,
     plan: UnionProbePlan,
-    probe: CSiftScopeUnionProbe,
+    probe: OpenProbe,
     scope_ix: *mut PgNode,
     members: Option<KeyMembers>,
     /// The members to ask for one by one before the whole set is read.
@@ -65,41 +64,48 @@ impl PlanPath for UnionSemiProbe {
     }
 }
 
-fn snapshot(node: &PgCustomScanState) -> Result<*mut HostSnap, SiftError> {
-    Ok(node.executor()?.snapshot().map_or(ptr::null_mut(), HostSnap::as_ptr))
-}
-
 /// Whether a set of members that was read earlier answers for this snapshot.
-pub(crate) fn sets_answer(snapshot: *mut HostSnap) -> Result<bool, SiftError> {
+pub(crate) fn sets_answer(snapshot: Option<&HostSnap>) -> Result<bool, SiftError> {
     let serializable = (cat::tail::catalog_state()?.3 >> 34) & 1 != 0;
-    Ok(!serializable && cat::tail::snapshot_is_mvcc(snapshot.cast())? != 0)
+    Ok(!serializable && cat::tail::snapshot_is_mvcc(snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast())? != 0)
 }
 
 impl UnionSemiProbe {
     fn has_member(&mut self, node: &PgCustomScanState, member: i64) -> Result<bool, SiftError> {
-        let (snapshot, memory) = (snapshot(node)?, node.executor()?.memory());
+        let executor = node.executor()?;
+        let (snapshot, memory) = (executor.snapshot(), executor.memory());
         if self.members.is_none() && sets_answer(snapshot)? {
             if !self.recalled {
                 self.recalled = true;
-                self.members = KeyMembers::recall(&self.probe, self.scope_ix, snapshot.cast(), memory)?;
+                self.members = KeyMembers::recall(
+                    &self.probe.0,
+                    self.scope_ix,
+                    snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(),
+                    memory,
+                )?;
             }
             if self.members.is_none() {
                 if self.probed == self.load_after {
-                    self.members = Some(KeyMembers::load(&self.probe, self.scope_ix, snapshot.cast(), memory)?);
+                    self.members = Some(KeyMembers::load(
+                        &self.probe.0,
+                        self.scope_ix,
+                        snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(),
+                        memory,
+                    )?);
                 }
                 self.probed += 1;
             }
         }
         match self.members.as_ref().and_then(|members| members.contains(member)) {
             Some(known) => Ok(known),
-            None => has_member(&self.probe, member, node.expressions()?.as_ptr(), snapshot),
+            None => has_member(&self.probe.0, member, Some(node.expressions()?), snapshot),
         }
     }
 
     fn matches(&mut self, node: &PgCustomScanState, member: i64) -> Result<bool, SiftError> {
         let all_match = match (self.all_match, self.plan.via_key) {
             (Some(known), _) => known,
-            (None, Some(key)) => has_via_key(&self.probe, key, snapshot(node)?)?,
+            (None, Some(key)) => has_via_key(&self.probe, key, node.executor()?.snapshot())?,
             (None, None) => false,
         };
         self.all_match = Some(all_match);
@@ -179,7 +185,7 @@ impl CustomNode for UnionSemiProbe {
     }
 
     fn end(mut self, _node: &PgCustomScanState) -> Result<(), PgError> {
-        close_probe(&mut self.probe)?;
+        close_probe(&mut self.probe.0)?;
         Ok(cat::index_close(self.scope_ix, PG_LOCK_ACCESS_SHARE)?)
     }
 }

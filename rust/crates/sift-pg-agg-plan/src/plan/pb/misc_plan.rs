@@ -6,18 +6,18 @@ use super::{
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
     PB_TAG_SORT as TAG_SORT, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
     TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG,
-    list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset,
+    list_nth, node_tag,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 use crate::plan::host::client::{list_oids, list_ptrs};
-use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
 use sift_cost::plan_tail::date_shift;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 pub fn sift_is_agg_path(cp: *const c_void) -> bool {
     is_agg_path_rs(cp.cast())
 }
@@ -117,7 +117,7 @@ fn collect_derived_scan(
 fn collect_derived_node(
     plan: *const sift_abi::PgNode,
     subplans: *const PgList,
-    scratch: *mut sift_abi::HostMemCtx,
+    scratch: &mut PgMemCtx<'_>,
     oids: &mut Vec<u32>,
     ams: &mut Vec<u32>,
 ) -> Result<(), SiftError> {
@@ -129,11 +129,8 @@ fn collect_derived_node(
     let (lefttree, righttree, init_plan) = (pi.left, pi.right, pi.init_plan);
     let mut kids: *mut sift_abi::PgNode = ptr::null_mut();
     if tag == TAG_CUSTOM_SCAN {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch) };
-        let res = collect_derived_scan(plan, oids, ams);
-        drop(_old_mcxt);
-        let _ = pg_mcxt_reset(scratch);
-        res?;
+        scratch.mcxt().switch(|| collect_derived_scan(plan, oids, ams))?;
+        scratch.reset()?;
         let pe = query::tail::plan_extra(plan);
         kids = pe.children;
     } else if tag == TAG_SUBQUERY_SCAN {
@@ -156,21 +153,14 @@ fn collect_derived_node(
     collect_derived_node(righttree, subplans, scratch, oids, ams)
 }
 pub fn stmt_collect_derived_rs(ps: *const sift_abi::PgNode) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
-    let scratch = pg::create_context(core::ptr::null_mut(), c"sift explain derived".as_ptr().cast())?;
-    let mut oids = Vec::new();
-    let mut ams = Vec::new();
-    let psi = query::tail::pstmt_info(ps);
-    let plan_tree = psi.plan;
-    let subplans = psi.subplans;
-    let res = (|| -> Result<(), SiftError> {
-        collect_derived_node(plan_tree, subplans, scratch.cast(), &mut oids, &mut ams)?;
-        for item in list_ptrs(subplans.cast()) {
-            collect_derived_node(item, subplans, scratch.cast(), &mut oids, &mut ams)?;
-        }
-        Ok(())
-    })();
-    let _ = pg_mcxt_delete(scratch.cast());
-    res?;
+    let parent = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+    let mut scratch = PgMemCtx::small(parent, c"sift explain derived")?;
+    let (mut oids, mut ams) = (Vec::new(), Vec::new());
+    let info = query::tail::pstmt_info(ps);
+    collect_derived_node(info.plan, info.subplans, &mut scratch, &mut oids, &mut ams)?;
+    for item in list_ptrs(info.subplans.cast()) {
+        collect_derived_node(item, info.subplans, &mut scratch, &mut oids, &mut ams)?;
+    }
     Ok((oids, ams))
 }
 pub(super) fn make_date_pli_rs(
