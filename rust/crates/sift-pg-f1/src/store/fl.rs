@@ -65,11 +65,12 @@ where
         Ok(())
     }
 }
-pub unsafe fn freelist_walk_rs<F>(index: &HostRel, metabuf: i32, visit: F) -> Result<(), SiftError>
+pub fn freelist_walk_rs<F>(index: &HostRel, visit: F) -> Result<(), SiftError>
 where
     F: FnMut(u32, &[CSiftFreeExtent]) -> Result<bool, SiftError>,
 {
-    try_freelist_walk(index, metabuf, visit)
+    let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
+    try_freelist_walk(index, mb.buf, visit)
 }
 #[inline]
 pub fn store_removable_rs(index: &HostRel, xid: u64) -> bool {
@@ -77,8 +78,7 @@ pub fn store_removable_rs(index: &HostRel, xid: u64) -> bool {
 }
 pub fn try_store_free_stats(index: &HostRel) -> Result<CFreeStats, SiftError> {
     let mut fs = CFreeStats::default();
-    let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-    try_freelist_walk(index, mb.buf, |_blk, exts| {
+    freelist_walk_rs(index, |_blk, exts| {
         fs.pages += 1;
         for e in exts {
             fs.records += 1;
@@ -94,8 +94,7 @@ pub fn try_store_free_stats(index: &HostRel) -> Result<CFreeStats, SiftError> {
 }
 pub(crate) fn store_free_below_rs(index: &HostRel, limit: u32, min_run: u32) -> Result<i64, SiftError> {
     let mut blocks = 0i64;
-    let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-    try_freelist_walk(index, mb.buf, |_blk, exts| {
+    freelist_walk_rs(index, |_blk, exts| {
         for e in exts {
             if e.start >= limit || e.nblocks < min_run {
                 continue;
@@ -114,8 +113,7 @@ pub(crate) fn store_free_below_rs(index: &HostRel, limit: u32, min_run: u32) -> 
 }
 pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<*mut c_void, SiftError> {
     let mut exts = Vec::<CSiftFreeExtent>::new();
-    let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-    try_freelist_walk(index, mb.buf, |_blk, sl| {
+    freelist_walk_rs(index, |_blk, sl| {
         for &e in sl {
             if e.nblocks < min_run || (e.safexid != 0 && !store_removable_rs(index, e.safexid)) {
                 continue;
