@@ -44,10 +44,10 @@ sift_pg_base::pg_try_status_fns! {
         *out = tid as usize;
     };
     pub sift_cpg_int4_array_datum(vals: *const i32, n: c_int, out: *mut usize) => {
-        *out = array_datum(vals, n, sift_abi::pg::INT4OID, sift_abi::datum::from_i32);
+        *out = array_datum(sift_pg_base::guard::opt_slice(vals,n.max(0) as usize), sift_abi::pg::INT4OID, sift_abi::datum::from_i32);
     };
     pub sift_cpg_int8_array_datum(vals: *const i64, n: c_int, out: *mut usize) => {
-        *out = array_datum(vals, n, sift_abi::pg::INT8OID, |v| v as usize);
+        *out = array_datum(sift_pg_base::guard::opt_slice(vals,n.max(0) as usize), sift_abi::pg::INT8OID, |v| v as usize);
     };
     pub sift_cpg_srf_init(fcinfo: *mut HostCallInfo, out: *mut *mut sift_pg_base::sys::pg::ReturnSetInfo) => { pg_server::InitMaterializedSRF(fcinfo, 0); *out = pg_sys::pg_fcinfo_resultinfo(fcinfo.cast()).cast(); };
     pub sift_cpg_cstr_to_text(s: *const c_char, len: c_int, out: *mut usize) => *out = pg_server::cstring_to_text_with_len(s, len) as usize;
@@ -62,22 +62,20 @@ sift_pg_base::pg_try_status_fns! {
 }
 
 #[inline]
-unsafe fn array_datum<T: Copy>(vals: *const T, n: c_int, oid: u32, to_datum: impl Fn(T) -> usize) -> usize {
-    let d = if n > 0 {
-        let slice = unsafe { sift_pg_base::guard::opt_slice(vals, n.max(0) as usize) };
+unsafe fn array_datum<T: Copy>(slice: &[T], oid: u32, to_datum: impl Fn(T) -> usize) -> usize {
+    let d = if !slice.is_empty() {
         let p = unsafe {
             pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, slice.len() * core::mem::size_of::<usize>())
                 .cast::<usize>()
         };
-        let out = unsafe { sift_pg_base::guard::opt_slice_mut(p, slice.len()) };
-        for (dst, &v) in out.iter_mut().zip(slice) {
-            *dst = to_datum(v);
+        for (i, &v) in slice.iter().enumerate() {
+            unsafe { p.add(i).write(to_datum(v)) };
         }
         p
     } else {
         core::ptr::null_mut()
     };
-    let res = unsafe { pg_externs::construct_array_builtin(d, n, oid) } as usize;
+    let res = unsafe { pg_externs::construct_array_builtin(d, slice.len() as c_int, oid) } as usize;
     if !d.is_null() {
         unsafe { sift_cpg_pfree(d.cast()) };
     }
@@ -93,24 +91,24 @@ pub unsafe fn sift_cpg_buffile_close(f: *mut sift_abi::HostBufFile, err: *mut Si
 }
 
 #[inline]
-pub unsafe fn palloc_in_res<T>(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(cx, bytes, zero, out, eb) })
-        .map(sift_pg_base::pg::mem::palloc_as)
+pub unsafe fn palloc_in_res<T>(cx: &HostMemCtx, bytes: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        sift_cpg_palloc(cx.as_ptr(), bytes, zero, out, eb)
+    })
+    .map(sift_pg_base::pg::mem::palloc_as)
 }
 #[inline]
 pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
     let bytes = n
         .checked_mul(core::mem::size_of::<T>())
         .ok_or_else(|| sift_host::SiftError::oom("allocation size overflow", ""))?;
-    unsafe { palloc_in_res::<T>(sift_cpg_mcxt_current(), bytes, zero) }
+    unsafe { palloc_in_res::<T>(&*sift_cpg_mcxt_current(), bytes, zero) }
 }
 #[inline]
-pub unsafe fn cstr_to_text_z(s: *const c_char) -> Result<usize, sift_host::SiftError> {
-    unsafe {
-        let len = if s.is_null() { 0 } else { core::ffi::CStr::from_ptr(s).to_bytes().len() as i32 };
-        let src = if s.is_null() { c"".as_ptr() } else { s };
-        sift_pg_base::guard::host_out(0usize, |out, eb| sift_cpg_cstr_to_text(src, len, out, eb))
-    }
+pub fn text_datum_bytes(bytes: &[u8]) -> Result<usize, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(0usize, |out, eb| unsafe {
+        sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as i32, out, eb)
+    })
 }
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -292,10 +290,12 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
-pub(crate) unsafe fn init_srf(
-    fcinfo: *mut HostCallInfo,
-) -> Result<*mut sift_pg_base::sys::pg::ReturnSetInfo, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe { sift_cpg_srf_init(fcinfo, output, eb) })
+pub(crate) type Rows<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_pg_base::sys::pg::ReturnSetInfo>;
+pub(crate) unsafe fn init_srf(fcinfo: &HostCallInfo) -> Result<Rows<'_>, sift_host::SiftError> {
+    let rsi = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
+        sift_cpg_srf_init(fcinfo.as_ptr(), output, eb)
+    })?;
+    unsafe { Rows::from_raw(rsi) }.ok_or_else(|| sift_host::SiftError::invalid("missing result set"))
 }
 /// # Safety
 /// `p` is null or a chunk that no owner or borrow holds.

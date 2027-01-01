@@ -66,7 +66,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             sift_rs_test_wbuf_special(index.cast(), schema.cast(), is_long, seed, rid, fa, cbs.cast())
                         }
                         125..=128 | 136 => {
-                            let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
+                            let rsi = crate::pg_prim::init_srf(fcinfo)?;
                             if id == 127 && fcinfo.args().value::<bool>(4) {
                                 sift_cwbuf_key_reads_reset();
                             }
@@ -74,7 +74,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             let mcxt = sift_cpg_mcxt_current();
                             match id {
                                 125 => sift_rs_test_wbuf_rows(
-                                    rsi.cast(),
+                                    rsi.as_ptr().cast(),
                                     index.cast(),
                                     schema.cast(),
                                     mcxt,
@@ -84,7 +84,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                                     cbs.cast(),
                                 ),
                                 126 => sift_rs_test_wbuf_batches(
-                                    rsi.cast(),
+                                    rsi.as_ptr().cast(),
                                     index.cast(),
                                     schema.cast(),
                                     mcxt,
@@ -101,7 +101,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                                     let lo = if any { fcinfo.args().value::<i64>(2) } else { 0 };
                                     let hi = if any { fcinfo.args().value::<i64>(3) } else { 0 };
                                     sift_rs_test_wbuf_keyed(
-                                        rsi.cast(),
+                                        rsi.as_ptr().cast(),
                                         index.cast(),
                                         schema.cast(),
                                         mcxt,
@@ -117,7 +117,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                                     )
                                 }
                                 _ => sift_rs_test_wbuf_inspect(
-                                    rsi.cast(),
+                                    rsi.as_ptr().cast(),
                                     index.cast(),
                                     schema.cast(),
                                     segs.cast(),

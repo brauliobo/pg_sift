@@ -57,12 +57,12 @@ fn scope_spec(idx: *mut c_void, ord: i64) -> Result<(i64, *mut c_void, i64), Sif
     }
     Ok((count, key, journals))
 }
-unsafe fn srf_put_nonnull(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, vals: &[usize]) -> Result<(), SiftError> {
+unsafe fn srf_put_nonnull(rsi: crate::pg_prim::Rows<'_>, vals: &[usize]) -> Result<(), SiftError> {
     let nulls = [false; 8];
-    unsafe { host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr())) }
+    unsafe { host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), vals.as_ptr(), nulls.as_ptr())) }
 }
 fn put_tomb_row(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: crate::pg_prim::Rows<'_>,
     key: u64,
     xid: u32,
     cid: u32,
@@ -74,7 +74,7 @@ fn put_tomb_row(
     let mut td = 0usize;
     unsafe { host_result!(sift_cpg_tid_datum(blk, off, &mut td)) }?;
     let v = [td, xid as usize, cid as usize, kind as u32 as usize, flags as u32 as usize];
-    unsafe { host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), [false; 5].as_ptr())) }
+    unsafe { host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), v.as_ptr(), [false; 5].as_ptr())) }
 }
 fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usize, SiftError> {
     let mut indexoid = 0u32;
@@ -167,7 +167,7 @@ fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usi
 }
 fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Result<(), SiftError> {
     if w == 6 || w == 7 {
-        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo.as_ptr()) }?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
@@ -320,7 +320,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                 ))
                 .map(|()| (tc_b2, tc_i1))
             }?;
-            crate::test::misc::res_row(fcinfo.as_ptr(), &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
+            crate::test::misc::res_row(fcinfo, &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
         })();
         unsafe { sift_cpg_rel_close(rel, NO_LOCK) };
         *result = r? as u64;
@@ -367,13 +367,13 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                     &mut tc_u3
                 ))
             }?;
-            crate::test::misc::res_row(fcinfo.as_ptr(), &[tc_u2 as usize, tc_u3 as usize], &[false; 2])
+            crate::test::misc::res_row(fcinfo, &[tc_u2 as usize, tc_u3 as usize], &[false; 2])
         })();
         unsafe { sift_cpg_rel_close(idx, ROW_EXCL) };
         *result = r? as u64;
         Ok(())
     } else {
-        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo.as_ptr()) }?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let hoid = unsafe { sift_cpg_rel_indrelid(idx.cast()) };
         let mut heap = ptr::null_mut();
@@ -527,9 +527,9 @@ pub(crate) fn sift_cm_scope_hash(fcinfo: &sift_abi::HostCallInfo, result_out: &m
 }
 pub(crate) fn sift_cm_scope_rows(fcinfo: &sift_abi::HostCallInfo, b0: bool) -> Result<(), SiftError> {
     unsafe {
-        let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
+        let rsi = crate::pg_prim::init_srf(fcinfo)?;
         let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
-        let r = host_result!(testing::sift_cm_test_scope_rows(idx, b0, rsi.cast()));
+        let r = host_result!(testing::sift_cm_test_scope_rows(idx, b0, rsi.as_ptr().cast()));
         sift_cpg_index_close(idx.cast(), ACCESS_SHARE);
         r
     }
@@ -582,7 +582,7 @@ pub(crate) fn sift_cm_scope_journals(
                 }
                 (*result_out) = u64::from(filled);
             } else {
-                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo.as_ptr()) }?;
+                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
                 let mut floors = [[SiftConnStampC::default(); 3]; 8];
                 let mut nj = [0i32; 8];
                 for s in 0..ns.min(8) {
@@ -597,7 +597,12 @@ pub(crate) fn sift_cm_scope_journals(
                     }?;
                 }
                 unsafe {
-                    host_result!(sift_rs_test_scope_floor_emit(rsi, ns as i32, nj.as_ptr(), floors[0].as_ptr()))
+                    host_result!(sift_rs_test_scope_floor_emit(
+                        rsi.as_ptr(),
+                        ns as i32,
+                        nj.as_ptr(),
+                        floors[0].as_ptr()
+                    ))
                 }?;
             }
             Ok(())
@@ -719,7 +724,7 @@ pub(crate) fn sift_cm_scope_buffer(
                 super::gucs::SIFT_CSEG_DICT_BLOCKS.load(core::sync::atomic::Ordering::Relaxed) as usize,
             ]
         };
-        let out = crate::test::misc::res_row(fcinfo.as_ptr(), &v, &[false; 4])?;
+        let out = crate::test::misc::res_row(fcinfo, &v, &[false; 4])?;
         (*result_out) = out as u64;
         Ok(())
     } else {

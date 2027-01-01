@@ -49,7 +49,7 @@ pub(super) use crate::test::misc::cstr_arg as f1t_cstr;
 pub(super) use crate::test::misc::res_row as f1t_result_row;
 use crate::test::store::next_stored_unit;
 pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
-    crate::test::misc::text_datum_bytes(s.as_bytes())
+    crate::pg_prim::text_datum_bytes(s.as_bytes())
 }
 pub(super) fn run_seg_srf(
     fcinfo: &HostCallInfo,
@@ -144,7 +144,7 @@ fn run_blob_damage(fcinfo: &HostCallInfo, is_run: bool) -> Result<usize, SiftErr
         d.accepted as usize,
         d.missed as usize,
     ];
-    f1t_result_row(fcinfo.as_ptr(), &vals, &[false; 12])
+    f1t_result_row(fcinfo, &vals, &[false; 12])
 }
 fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, SiftError> {
     unsafe {
@@ -207,7 +207,7 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
         crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
         work?;
         let vals = [items as usize, damaged as usize, refused as usize, unnoticed as usize];
-        f1t_result_row(fcinfo.as_ptr(), &vals, &[false; 4])
+        f1t_result_row(fcinfo, &vals, &[false; 4])
     }
 }
 #[unsafe(no_mangle)]
@@ -296,7 +296,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     r.census_cut_odd as usize,
                     r.census_odd as usize,
                 ];
-                f1t_result_row(fcinfo.as_ptr(), &vals, &[false; 10])
+                f1t_result_row(fcinfo, &vals, &[false; 10])
             }
             32 => {
                 let oid = fcinfo.args().value::<u32>(0);
@@ -346,7 +346,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     vals[i] = tally[i] as usize;
                 }
                 vals[7] = flags as usize;
-                f1t_result_row(fcinfo.as_ptr(), &vals, &[false; 8])
+                f1t_result_row(fcinfo, &vals, &[false; 8])
             }
             33 => run_blob_damage(fcinfo, false),
             34 => run_blob_damage(fcinfo, true),
@@ -435,7 +435,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                                 &mut jn,
                                 qtcbs.cast()
                             ))?;
-                            out_d = f1t_result_row(fcinfo.as_ptr(), &[u as usize, jn as usize], &[false; 2])?;
+                            out_d = f1t_result_row(fcinfo, &[u as usize, jn as usize], &[false; 2])?;
                             Ok(())
                         }
                     }
@@ -443,7 +443,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 Ok(out_d)
             }
             46 | 47 => crate::test::misc::run_col_read_or_counters(fcinfo, id == 47),
-            48..=50 => crate::test::store::leaf_stats(fcinfo.as_ptr(), i64::from(id - 48)),
+            48..=50 => crate::test::store::leaf_stats(fcinfo, i64::from(id - 48)),
             51 => {
                 let (ac_p1, ac_p2, ac_p3, ac_p4, ac_p5, ac_i1) = {
                     let mut ac_p1 = Default::default();
@@ -469,19 +469,32 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 let mut ps_len = 0u32;
                 host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 3, &mut pk, &mut pk_len))?;
                 host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 7, &mut ps, &mut ps_len))?;
-                store::json_roundtrip(
-                    fcinfo.as_ptr().cast(),
-                    ac_p5,
-                    ac_p4,
-                    (pk, pk_len),
-                    (ps, ps_len),
-                    super::shred::DynJsonbBatch {
-                        jbs: ac_p1.cast(),
-                        jblens: ac_p2.cast(),
-                        nulls: ac_p3.cast(),
-                        nelems: ac_i1 as c_int,
-                    },
-                )?;
+                let n = ac_i1 as usize;
+                let json = sift_pg_base::guard::opt_slice(ac_p1.cast::<*const u8>(), n);
+                let lengths = sift_pg_base::guard::opt_slice(ac_p2.cast::<usize>(), n);
+                let nulls = sift_pg_base::guard::opt_slice(ac_p3.cast::<bool>(), n);
+                let rows = (0..n).map(|i| (!nulls[i]).then(|| core::slice::from_raw_parts(json[i], lengths[i])));
+                let equal: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool = *(&raw const ac_p4).cast();
+                let rsi = crate::pg_prim::Rows::from_raw(ac_p5.cast())
+                    .ok_or_else(|| SiftError::invalid("missing result set"))?;
+                let args = fcinfo.args();
+                let probe = super::shred::DynJsonbProbe {
+                    key: sift_pg_base::guard::opt_slice(pk.cast(), pk_len as usize),
+                    lo: args.value(4),
+                    hi: args.value(5),
+                    val: args.value(6),
+                    text: sift_pg_base::guard::opt_slice(ps.cast(), ps_len as usize),
+                };
+                crate::guard::call_host(|eb| {
+                    super::shred::sift_rs_test_dyn_jsonb_roundtrip(
+                        rsi,
+                        (args.value(1), args.value(2)),
+                        probe,
+                        rows,
+                        |orig, got| equal(orig.as_ptr(), got.as_ptr(), got.len()),
+                        eb,
+                    )
+                })?;
                 Ok(0)
             }
             52..=56 => {
@@ -491,7 +504,10 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 let jb = host_out(Default::default(), |ac_res, eb| {
                     testing::sift_cm_test_json_arg(fcinfo.as_ptr().cast(), ac_res, eb)
                 })?;
-                let spec = f1t_cstr(fcinfo, 1)?;
+                let jb = crate::shred::host::JbContainer::from_pg_jsonb(sift_pg_base::pg::borrow::PgRef::from_raw(
+                    jb.cast(),
+                ))?;
+                let spec = core::ffi::CStr::from_ptr(f1t_cstr(fcinfo, 1)?);
                 match id {
                     52 => {
                         let me = fcinfo.args().value::<i32>(2) as u32;
@@ -499,11 +515,11 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         sift_rs_test_shred(fcinfo, jb, spec, me, mb)?;
                     }
                     54 => {
-                        let att = f1t_cstr(fcinfo, 2)?;
+                        let att = sift_pg_base::cstr::cstr_bytes(f1t_cstr(fcinfo, 2)?);
                         sift_rs_test_shred_payloads(fcinfo, jb, spec, att)?;
                     }
                     55 => {
-                        let mode = f1t_cstr(fcinfo, 2)?;
+                        let mode = sift_pg_base::guard::cstr_or_empty(f1t_cstr(fcinfo, 2)?);
                         sift_rs_test_shred_recheck(fcinfo, jb, spec, mode)?;
                     }
                     _ => sift_rs_test_shred_summary(fcinfo, jb, spec)?,

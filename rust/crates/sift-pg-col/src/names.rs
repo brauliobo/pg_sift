@@ -363,7 +363,11 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 require_names_args(fcinfo, fn_nm, &[(1, "from_name"), (2, "to_name")])?;
                 let (from, to) = (arg_cstr(1)?, arg_cstr(2)?);
                 if id == 43 {
-                    *out = crate::pg_prim::cstr_to_text_z(rewrite_expr_try(arg_cstr(0)?, from, to)?)?;
+                    *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(rewrite_expr_try(
+                        arg_cstr(0)?,
+                        from,
+                        to,
+                    )?))?;
                     return Ok(());
                 }
                 *out = host_out(0u64, |o, eb| {
@@ -379,7 +383,11 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 require_names_args(fcinfo, "sift._names_option", &[(0, "option"), (2, "from_name"), (3, "to_name")])?;
                 let (opt, val, from, to) = (arg_cstr(0)?, arg_cstr(1)?, arg_cstr(2)?, arg_cstr(3)?);
                 let written = sift_names_list_option(opt, val, from, to);
-                *out = crate::pg_prim::cstr_to_text_z(if !written.is_null() { written } else { val })?;
+                *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(if !written.is_null() {
+                    written
+                } else {
+                    val
+                }))?;
                 Ok(())
             }
             46 => {
@@ -423,7 +431,7 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 if res.is_null() {
                     *isnull = true;
                 } else {
-                    *out = crate::pg_prim::cstr_to_text_z(res)?;
+                    *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(res))?;
                 }
                 Ok(())
             }

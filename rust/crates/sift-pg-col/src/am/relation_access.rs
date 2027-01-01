@@ -111,7 +111,7 @@ pub fn cm_pstrdup(s: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
 }
 pub unsafe fn sift_r3_cache_stats_init(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     unsafe {
-        crate::pg_prim::init_srf(fcinfo.as_ptr())?;
+        crate::pg_prim::init_srf(fcinfo)?;
         host_result!(access::sift_cm_cache_stats_init(fcinfo.as_ptr().cast()))
     }
 }
@@ -125,8 +125,8 @@ pub unsafe fn put_backend_cache_stats(fcinfo: &HostCallInfo) -> Result<(), SiftE
             let used = kind.bytes.map(|bytes| bytes(kind.ctx));
             let budget = crate::host::sys::sift_cache_limit_bytes();
             let vals = [
-                crate::pg_prim::cstr_to_text_z(c"backend".as_ptr())?,
-                crate::pg_prim::cstr_to_text_z(kind.name)?,
+                crate::pg_prim::text_datum_bytes(b"backend")?,
+                crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(kind.name))?,
                 hits as usize,
                 misses as usize,
                 evicted as usize,

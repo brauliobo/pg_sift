@@ -179,7 +179,7 @@ impl<'a> CacheChunk<'a> {
     fn new(parent: McxtRef<'a>, name: &'static CStr, size: usize, zero: bool) -> Option<Self> {
         let context = PgMemCtx::small(parent, name).ok()?;
         // SAFETY: the new context owns this allocation until publication.
-        let data = unsafe { crate::pg_prim::palloc_in_res(context.mcxt().as_ptr(), size, zero) }.ok()?;
+        let data = unsafe { crate::pg_prim::palloc_in_res(context.mcxt(), size, zero) }.ok()?;
         Some(Self { size, context, data: ptr::NonNull::new(data)? })
     }
 
@@ -234,7 +234,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
             attribute_info(cm_rel_info(index.as_ptr()).desc, def.attno).name
         };
         v[0] = col_idx as usize;
-        let Ok(nm_txt) = crate::pg_prim::cstr_to_text_z(nm) else { return };
+        let Ok(nm_txt) = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(nm)) else { return };
         v[1] = nm_txt;
         v[2] = units as usize;
         if let Some(lc) = score {
@@ -255,7 +255,9 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
                     v[8] = sift_cpg_f8_datum(lc.corr);
                 }
                 nulls[9] = false;
-                let Ok(v_txt) = crate::pg_prim::cstr_to_text_z(lc.verdict) else { return };
+                let Ok(v_txt) = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(lc.verdict)) else {
+                    return;
+                };
                 v[9] = v_txt;
             }
         }

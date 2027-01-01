@@ -13,9 +13,9 @@ use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
 use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
 use crate::{
     pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_col_open_index,
-    pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create,
-    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row,
-    pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
+    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current,
+    pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init,
+    pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
     pg_prim::sift_cpg_tid_datum,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -139,17 +139,13 @@ pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: c_int) -> Result<*mut
     unsafe { host_result!(sift_cpg_arg_cstr(fcinfo.as_ptr(), i, &mut p)) }?;
     Ok(p)
 }
-pub(super) fn text_datum_bytes(b: &[u8]) -> Result<usize, SiftError> {
-    let mut d = 0usize;
-    unsafe { host_result!(sift_cpg_cstr_to_text(b.as_ptr().cast(), b.len() as i32, &mut d)) }?;
-    Ok(d)
+use crate::pg_prim::text_datum_bytes;
+pub(super) fn simd_text(level: c_int) -> Result<usize, SiftError> {
+    text_datum_bytes(unsafe { sift_pg_base::cstr::cstr_bytes(sift_simd_level_name(level)) })
 }
-pub(super) fn text_datum_cstr(p: *const c_char) -> Result<usize, SiftError> {
-    text_datum_bytes(unsafe { sift_pg_base::cstr::cstr_bytes(p) })
-}
-pub(super) fn res_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
+pub(super) fn res_row(fcinfo: &sift_abi::HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     let mut out = 0usize;
-    unsafe { host_result!(sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut out)) }?;
+    unsafe { host_result!(sift_cpg_result_row(fcinfo.as_ptr(), vals.as_ptr(), nulls.as_ptr(), &mut out)) }?;
     Ok(out)
 }
 pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
@@ -453,7 +449,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
             }
             if is_counters {
                 let cnt = &*sift_col_counters(ts.src);
-                let simd = text_datum_cstr(sift_simd_level_name(cnt.simd))?;
+                let simd = simd_text(cnt.simd)?;
                 let vals = [
                     rows as usize,
                     cnt.segments as usize,
@@ -466,7 +462,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                     simd,
                     cnt.tests_made as usize,
                 ];
-                return res_row(fcinfo.as_ptr(), &vals, &[false; 10]);
+                return res_row(fcinfo, &vals, &[false; 10]);
             }
             Ok(0)
         })();

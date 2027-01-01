@@ -85,7 +85,7 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
 pub unsafe fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr()))?;
-        crate::pg_prim::init_srf(fcinfo.as_ptr())?;
+        crate::pg_prim::init_srf(fcinfo)?;
         let mut copy = [CR3ShmNote { name: [0u8; SIFT_DSM_NAME_LEN], reason: [0u8; NOTE_REASON_LEN] }; NOTES_MAX];
         let ncopy = (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as i32) as usize;
         let mut listed = [false; NOTES_MAX];
