@@ -88,6 +88,9 @@ pub unsafe fn sift_rowbuf_cluster_compact(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, spec: *const CSiftPartSpec) -> CRows {
     unsafe {
+        if rb.is_null() || spec.is_null() {
+            return FromZeros::new_zeroed();
+        }
         let spec = &*spec;
         let n = spec.ncols.max(0) as usize;
         let mut owned = vec![CColIn::default(); n];

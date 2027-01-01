@@ -96,7 +96,10 @@ unsafe fn decode_rowbuf_cols(
         }
         if !cols_out.is_null() {
             let spec = &*layout;
-            sift_rowbuf_rows(&*rb, opt_slice_mut(cols_out, spec.ncols.max(0) as usize), spec)?;
+            let n = spec.ncols.max(0) as usize;
+            let mut cols = vec![CColIn::default(); n];
+            sift_rowbuf_rows(&*rb, &mut cols, spec)?;
+            sift_pg_base::guard::copy_opt(cols.as_ptr(), cols_out, n);
         }
         sift_pg_base::guard::write_opt(rb_out, rb);
         Ok(true)
