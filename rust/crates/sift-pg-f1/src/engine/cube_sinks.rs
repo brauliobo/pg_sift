@@ -18,6 +18,7 @@ use sift_abi::col::SIFT_COL_CMP_CONTAINS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::engine::preagg_eval::{expand_presence_chunks, rollup_collect_dims, rollup_map_dims};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[derive(Copy, Clone)]
 pub(super) enum GroupRef {
     Direct(GroupTable),
@@ -52,7 +53,7 @@ impl SegCountState {
         count: impl FnOnce() -> Result<Option<u64>, SiftError>,
     ) -> Result<bool, SiftError> {
         let group = self.group.get();
-        let segment = unit.segment().filter(|segment| !self.read.contains(segment) && group.takes_cells());
+        let segment = unit.segment()?.filter(|segment| !self.read.contains(segment) && group.takes_cells());
         let Some(segment) = segment else { return unsafe { unit.offer_to(self.next) } };
         if !self.counted.contains(&segment) {
             let Some(rows) = count()? else {
@@ -195,7 +196,7 @@ struct KtabState {
 impl KtabState {
     fn offer(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
         let cube = unsafe { &mut *self.cube };
-        let Some(segment) = unit.segment().filter(|segment| !self.read.contains(segment)) else {
+        let Some(segment) = unit.segment()?.filter(|segment| !self.read.contains(segment)) else {
             return cube.offer(unit);
         };
         if !self.answered.contains(&segment) {
@@ -270,7 +271,8 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
     next: *mut SiftF1UnitSinkC,
 ) -> Result<*mut SiftF1UnitSinkC, SiftError> {
     unsafe {
-        let bound = bind_dict_count(a, scan, cx)?.filter(|bound| bound.test.op != SIFT_COL_CMP_CONTAINS as c_int);
+        let bound = bind_dict_count(a, scan.as_ref(), McxtRef::from_raw(cx))?
+            .filter(|bound| bound.test.op != SIFT_COL_CMP_CONTAINS as c_int);
         let Some(bound) = bound else { return Ok(next) };
         let raw = register_box(
             cx,

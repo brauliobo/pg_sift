@@ -27,7 +27,9 @@ pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::SIFT_CMP_GT;
 pub(crate) use sift_pg_agg_exec::compat::agg1_exec_ffi::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::Node;
 pub(crate) const GORD_ZONE_TESTS: usize = 8;
 pub(crate) const GORD_SCAN_MIN: u64 = 4096;
 pub(crate) const GORD_SCAN_MULT: u64 = 64;
@@ -55,7 +57,7 @@ pub(crate) struct WalkShape<'a> {
     pub(crate) ties: bool,
     pub(crate) rows: u64,
     pub(crate) skip: u64,
-    pub(crate) clauses: *mut sift_abi::PgList,
+    pub(crate) clauses: PgListRef<'a, Node>,
     pub(crate) relid: u32,
 }
 /// The first rows of an order. A value that is not in its datum lies in the memory context of the walk.
@@ -126,9 +128,9 @@ pub(crate) struct RowReader {
 impl RowReader {
     /// # Safety
     /// `heap` is open and `snapshot` live, like the current context, until the reader is dropped.
-    pub(crate) unsafe fn open(heap: &HostRel, snapshot: *mut sift_abi::HostSnap) -> Result<Self, SiftError> {
+    pub(crate) unsafe fn open(heap: &HostRel, snapshot: Option<&sift_abi::HostSnap>) -> Result<Self, SiftError> {
         let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()).try_run() }?;
-        Ok(Self { fetch: fetch.p1.cast(), snapshot })
+        Ok(Self { fetch: fetch.p1.cast(), snapshot: snapshot.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr) })
     }
     /// Puts the row at `tid` into `slot`. False when the snapshot sees none there.
     pub(crate) fn read(&self, tid: &CItemPointerData, slot: &HeapRowSlot) -> Result<bool, SiftError> {
@@ -157,21 +159,21 @@ pub(crate) struct SiftF1GOrdKeepC {
     pub snapshot: *mut sift_abi::HostSnap,
 }
 #[repr(C)]
-pub(super) struct SiftStoreQualsC {
+pub(crate) struct SiftStoreQualsC {
     pub clauses: *mut sift_abi::PgList,
     pub estate: *mut sift_abi::PgExecutorState,
 }
 pub(crate) struct WalkHost<'a> {
     pub sh: WalkShape<'a>,
-    pub lay: *const SiftSrcLayoutC,
+    pub lay: &'a SiftSrcLayoutC,
     pub heap: &'a HostRel,
     pub index: &'a HostRel,
     pub heap_att: i16,
     pub typid: u32,
     pub collid: u32,
     pub bound: SiftOrdBoundC,
-    pub bounded: Vec<*mut c_void>,
-    pub pinned: Vec<*mut c_void>,
+    pub bounded: Vec<PgRef<'a, Node>>,
+    pub pinned: Vec<PgRef<'a, Node>>,
     pub zone: [SiftColZoneTestC; GORD_ZONE_TESTS],
     pub nzone: c_int,
     pub att: [i16; SIFT_AGG_MAX_KEYS],
@@ -218,13 +220,11 @@ fn bt_commute(strat: i32) -> i32 {
         _ => 0,
     }
 }
-pub(crate) unsafe fn int_leaf(lay: *const SiftSrcLayoutC, index: &HostRel, att: i16) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> Result<c_int, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
     for (c, &k) in unsafe { opt_slice(im.indkey, im.natts as usize) }.iter().enumerate() {
         if k == att {
-            if let Some((idx, _)) =
-                indexed_leaf(unsafe { &*lay }, (c + 1) as i32, false).filter(|(_, l)| int_key_type(l.typid))
-            {
+            if let Some((idx, _)) = indexed_leaf(lay, (c + 1) as i32, false).filter(|(_, l)| int_key_type(l.typid)) {
                 return Ok(idx);
             }
             return Ok(-1);
@@ -239,12 +239,12 @@ pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
     Ok(rs as i32)
 }
 pub(crate) unsafe fn cmp_clause(
-    n: *mut sift_abi::PgNode,
+    n: PgRef<'_, Node>,
     relid: u32,
     att: &mut i16,
     val: &mut i64,
 ) -> Result<i32, SiftError> {
-    let ni = unsafe { pg::inspect_node(n.cast()) }.unwrap_or_default();
+    let ni = unsafe { pg::inspect_node(n.as_ptr().cast()) }.unwrap_or_default();
     if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(0);
     }
@@ -269,13 +269,13 @@ pub(crate) unsafe fn cmp_clause(
     Ok(if strat != 0 && swap { bt_commute(strat) } else { strat })
 }
 pub(crate) unsafe fn pin_values(
-    n: *mut c_void,
+    n: PgRef<'_, Node>,
     relid: u32,
     strat: i32,
     att: &mut i16,
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
 ) -> Result<usize, SiftError> {
-    let ni = unsafe { pg::inspect_node(n.cast()) }.unwrap_or_default();
+    let ni = unsafe { pg::inspect_node(n.as_ptr().cast()) }.unwrap_or_default();
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
@@ -316,17 +316,18 @@ pub(crate) unsafe fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, Si
         Ok(Some((leaf, rtd.u32s_0)))
     })
 }
-pub(crate) unsafe fn walk_shape_init(
+pub(crate) unsafe fn walk_shape_init<'a>(
     sh: &WalkShape<'_>,
-    index: &HostRel,
-) -> Result<Option<(*const SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
+    index: &'a HostRel,
+) -> Result<Option<(&'a SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
     let lead = &sh.keys[sh.lead];
     let text = lead.typid == TEXTOID && sh.collid != 0;
     if sh.rows == 0 || sh.rows > u64::from(SIFT_CORDER_MAX_ROWS) || !(int_key_type(lead.typid) || text) {
         return Ok(None);
     }
     let rnh = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses, u32s_0: sh.relid).try_run()?
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses.as_ptr(), u32s_0: sh.relid)
+            .try_run()?
     };
     if rnh.b0 {
         return Ok(None);
@@ -345,8 +346,8 @@ pub(crate) unsafe fn walk_shape_init(
     }
     let rlay =
         unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.as_ptr(), b0: false).try_run()? };
-    let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-    let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, lead.attno, false) else { return Ok(None) };
+    let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
+    let Some((leaf, _)) = indexed_leaf(lay, lead.attno, false) else { return Ok(None) };
     let hatt = indkey_sl[(lead.attno - 1) as usize];
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
@@ -355,7 +356,7 @@ impl WalkHost<'_> {
     pub(crate) fn prepare_quals(&mut self, grouped: c_int) -> Result<(), SiftError> {
         let sh = self.sh;
         let mut rest: *mut c_void = ptr::null_mut();
-        for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.clauses.cast()) } {
+        for q in sh.clauses.iter().flatten() {
             let mut said = self.bounded.contains(&q);
             for i in 0..self.bound.npin as usize {
                 if !said && self.bound.pinleaf[i] == grouped && self.pinned[i] == q {
@@ -363,7 +364,7 @@ impl WalkHost<'_> {
                 }
             }
             if !said {
-                let ra = unsafe { pg::scan_lappend(rest.cast(), q) }?;
+                let ra = unsafe { pg::scan_lappend(rest.cast(), q.as_ptr().cast()) }?;
                 rest = ra.cast();
             }
         }

@@ -12,7 +12,7 @@ use crate::engine::cube_sinks::{
 };
 use crate::engine::pg::cal_key::{CalendarKey, SiftSrcFoldArgsC, leaf_int, leaf_plain};
 pub(crate) use crate::engine::pg::cube_rd::sift_cpg_f1_stats_add;
-use crate::engine::pg::preagg_pred::{count_only_reader_impl, heap_att_leaf_impl, preds_of};
+use crate::engine::pg::preagg_pred::{count_clauses, count_only_reader, heap_att_leaf_impl, preds_of};
 use crate::engine::preagg_orch::CubeAggregate;
 use crate::engine::pred::Pred;
 use crate::engine::stored::{GroupTable, ScanStats, UnitReader};
@@ -25,7 +25,7 @@ use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAg
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::root::pg_callbacks::{cur_mcxt, list_at, list_len, list_pair};
+use crate::root::pg_callbacks::{cur_mcxt, list_len, list_pair};
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
@@ -39,10 +39,12 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_collate_is_c;
 use sift_pg_agg_exec::cube_approx::{CSiftAggLinear, sift_agg_key_cubeable, sift_agg_spec_cube_aggs};
 use sift_pg_agg_exec::host::sift_agg_agg_linear;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::Node;
 /// The callback of a sink whose state answers units with `$offer`.
 macro_rules! unit_offer {
     ($name:ident, $offer:path) => {
@@ -95,9 +97,9 @@ fn cube_leaf_measure(l: &SiftSrcLeafC, a: &CSiftAggCall) -> bool {
 const fn rows_as_stored(scan: &SiftF1ScanC) -> bool {
     scan.keep.is_null() && scan.bridge.is_null() && scan.ntypes <= 0 && !scan.tid_range
 }
-unsafe fn layout_of(a: &SiftSrcFoldArgsC) -> Result<*const SiftSrcLayoutC, SiftError> {
+pub(super) unsafe fn layout_of(a: &SiftSrcFoldArgsC) -> Result<&SiftSrcLayoutC, SiftError> {
     let request = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
-    Ok(unsafe { request.try_run() }?.p3.cast())
+    Ok(unsafe { &*request.try_run()?.p3.cast() })
 }
 /// Binds a query to stored groups, or none when it needs the rows.
 ///
@@ -105,8 +107,8 @@ unsafe fn layout_of(a: &SiftSrcFoldArgsC) -> Result<*const SiftSrcLayoutC, SiftE
 /// `a` and `scan` are the live arguments of a scan, and `cx` lives as long as the binding is used.
 pub(crate) unsafe fn bind_cube(
     a: &SiftSrcFoldArgsC,
-    scan: *const SiftF1ScanC,
-    cx: *mut HostMemCtx,
+    scan: Option<&SiftF1ScanC>,
+    cx: McxtRef<'_>,
 ) -> Result<Option<CubeBinding>, SiftError> {
     unsafe {
         let spec = &*a.spec.cast::<CSiftAggSpec>();
@@ -116,7 +118,7 @@ pub(crate) unsafe fn bind_cube(
             || a.stats.is_null()
             || spec.keys.len() > CUBE_KEYS
             || !sift_agg_spec_cube_aggs(a.spec.cast(), true)
-            || !scan.as_ref().is_none_or(rows_as_stored)
+            || !scan.is_none_or(rows_as_stored)
         {
             return Ok(None);
         }
@@ -131,7 +133,7 @@ pub(crate) unsafe fn bind_cube(
             (key_leaf[0], cal_key) = (leaf, Some(key));
         } else {
             for (i, k) in spec.keys.iter().enumerate() {
-                let Some(l) = sift_f1_att_leaf(&*lay, k.attno) else { return Ok(None) };
+                let Some(l) = sift_f1_att_leaf(lay, k.attno) else { return Ok(None) };
                 let cls = sift_agg_class(k.typid) as u32;
                 if !sift_agg_key_cubeable(a.spec.cast(), i as i32) || !leaf_plain(l) || cls == SAGG_C_BOOL {
                     return Ok(None);
@@ -143,7 +145,7 @@ pub(crate) unsafe fn bind_cube(
                 (key_leaf[i], key_text[i]) = (l.id, text);
             }
         }
-        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let binder =
             AggregateBinder { a, spec, lay, stored: &stored, key_leaf: key_leaf[0], calendar: cal_key.is_some() };
         let (mut aggs, mut distinct) = (Vec::with_capacity(spec.calls.len()), None::<GlobalDistinct>);
@@ -159,16 +161,12 @@ pub(crate) unsafe fn bind_cube(
             aggs.push(aggregate);
         }
         let host_ref = &*a.host.cast();
-        let lay_ref = &*lay;
-        let Some(mut preds) =
-            preds_of(host_ref, lay_ref, sift_pg_base::pg::borrow::PgListRef::from_raw(a.quals.cast()))?
-        else {
+
+        let Some(mut preds) = preds_of(host_ref, lay, PgListRef::from_raw(a.quals.cast()))? else {
             return Ok(None);
         };
         let nprune = preds.len() + spec.vqual_prune_n.max(0) as usize;
-        let Some(tests) =
-            preds_of(host_ref, lay_ref, sift_pg_base::pg::borrow::PgListRef::from_raw(spec.vqual.cast()))?
-        else {
+        let Some(tests) = preds_of(host_ref, lay, PgListRef::from_raw(spec.vqual.cast()))? else {
             return Ok(None);
         };
         preds.extend(tests);
@@ -183,16 +181,17 @@ pub(crate) unsafe fn bind_cube(
 struct AggregateBinder<'s> {
     a: &'s SiftSrcFoldArgsC,
     spec: &'s CSiftAggSpec,
-    lay: *const SiftSrcLayoutC,
+    lay: &'s SiftSrcLayoutC,
     stored: &'s SiftSrcPreaggC,
     key_leaf: c_int,
     calendar: bool,
 }
 impl AggregateBinder<'_> {
     /// The tests of the FILTER clause `clause`, or none when stored groups cannot answer it.
-    unsafe fn filter(&self, clause: *mut c_void) -> Result<Option<Vec<Pred>>, SiftError> {
+    unsafe fn filter(&self, clause: PgRef<'_, Node>) -> Result<Option<Vec<Pred>>, SiftError> {
         unsafe {
             let host = self.a.host;
+            let clause = clause.as_ptr();
             let refused =
                 pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: host).try_run()?.b0;
             if refused {
@@ -200,14 +199,14 @@ impl AggregateBinder<'_> {
             }
             let quals =
                 pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: host, p1: clause, b1: true).try_run()?.p2;
-            preds_of(&*host.cast(), &*self.lay, sift_pg_base::pg::borrow::PgListRef::from_raw(quals.cast()))
+            preds_of(&*host.cast(), self.lay, PgListRef::from_raw(quals.cast()))
         }
     }
     /// The aggregate `call` on stored groups, or none when it needs the rows.
     unsafe fn bind(&self, call: &CSiftAggCall) -> Result<Option<CubeAggregate>, SiftError> {
         unsafe {
             let (spec, keyed) = (self.spec, !self.spec.keys.is_empty());
-            let l = if call.kind == SAGG_COUNT_STAR { None } else { sift_f1_att_leaf(&*self.lay, call.arg.attno) };
+            let l = if call.kind == SAGG_COUNT_STAR { None } else { sift_f1_att_leaf(self.lay, call.arg.attno) };
             let cls = sift_agg_class(call.arg.typid) as u32;
             let mut aggregate = CubeAggregate {
                 kind: call.kind as c_int,
@@ -231,8 +230,10 @@ impl AggregateBinder<'_> {
                 if call.kind == SAGG_COUNT_DISTINCT {
                     return Ok(None);
                 }
-                let clause = list_at(spec.filter.cast(), call.fclause - 1);
-                let Some(filter) = self.filter(clause.cast())? else { return Ok(None) };
+                let Some(clause) = PgListRef::from_raw(spec.filter.cast()).get((call.fclause - 1) as usize) else {
+                    return Ok(None);
+                };
+                let Some(filter) = self.filter(clause)? else { return Ok(None) };
                 aggregate.filter = filter;
             }
             if call.kind == SAGG_COUNT_STAR {
@@ -282,12 +283,12 @@ pub(crate) struct DictCountBinding {
     pub(crate) test: TextTest,
 }
 unsafe fn text_test_of(
-    host: *mut sift_abi::HostRel,
-    lay: *const SiftSrcLayoutC,
-    clause: *mut sift_abi::PgNode,
+    host: &sift_abi::HostRel,
+    lay: &SiftSrcLayoutC,
+    clause: PgRef<'_, Node>,
 ) -> Result<Option<TextTest>, SiftError> {
     unsafe {
-        let ni = pg::inspect_node(clause).unwrap_or_default();
+        let ni = pg::inspect_node(clause.as_ptr().cast()).unwrap_or_default();
         if ni.0 != TAG_OPER_EXPR || list_len(ni.3.cast()) != 2 {
             return Ok(None);
         }
@@ -310,7 +311,7 @@ unsafe fn text_test_of(
         {
             return Ok(None);
         }
-        let leaf = heap_att_leaf_impl(&*host, &*lay, vi.8)?;
+        let leaf = heap_att_leaf_impl(host, lay, vi.8)?;
         let Some(leaf) = leaf.filter(|l| !l.wide && !l.lossy && !l.astext && l.vtype == SCV_CODE) else {
             return Ok(None);
         };
@@ -341,23 +342,23 @@ unsafe fn text_test_of(
 /// `a` and `scan` are the live arguments of a scan, and `cx` lives as long as the binding is used.
 pub(crate) unsafe fn bind_dict_count(
     a: &SiftSrcFoldArgsC,
-    scan: *const SiftF1ScanC,
-    cx: *mut HostMemCtx,
+    scan: Option<&SiftF1ScanC>,
+    cx: McxtRef<'_>,
 ) -> Result<Option<DictCountBinding>, SiftError> {
     unsafe {
-        let rd = count_only_reader_impl(a, scan.as_ref());
-        if rd.is_null() || !pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut()).try_run()?.b2
+        let Some(rd) = count_only_reader(a, scan) else { return Ok(None) };
+        if !pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd).cast_mut()).try_run()?.b2
         {
             return Ok(None);
         }
-        let spec = &*a.spec.cast::<CSiftAggSpec>();
-        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let mut clauses = list_iter_ptr::<c_void>(spec.vqual.cast()).chain(list_iter_ptr::<c_void>(a.quals.cast()));
-        let Some(first) = clauses.next() else { return Ok(None) };
+        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let mut clauses = count_clauses(a);
+        let Some(Some(first)) = clauses.next() else { return Ok(None) };
         let lay = layout_of(a)?;
-        let Some(test) = text_test_of(a.host, lay, first.cast())? else { return Ok(None) };
+        let Some(test) = text_test_of(&*a.host, lay, first)? else { return Ok(None) };
         for clause in clauses {
-            let implied = text_test_of(a.host, lay, clause.cast())?
+            let Some(clause) = clause else { return Ok(None) };
+            let implied = text_test_of(&*a.host, lay, clause)?
                 .is_some_and(|o| dict_count_implies(test.leaf, test.op, &test.text, o.leaf, o.op, &o.text));
             if !implied {
                 return Ok(None);
@@ -417,26 +418,7 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
     }
     out
 }
-pub unsafe extern "C" fn sift_f1_range_count_begin(
-    a: *const SiftSrcFoldArgsC,
-    scan: *const SiftF1ScanC,
-    cx: *mut HostMemCtx,
-    next: *mut SiftF1UnitSinkC,
-) -> *mut SiftF1UnitSinkC {
-    let mut out = next.cast();
-    unsafe {
-        pg_global::result(|| {
-            crate::engine::pg::pagg_rc::sift_r3_eng_range_count_begin(
-                a.cast(),
-                scan.cast(),
-                cx.cast(),
-                next.cast(),
-                &mut out,
-            )
-        });
-    }
-    out.cast()
-}
+pub use super::pagg_rc::sift_f1_range_count_begin;
 pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
     unsafe {

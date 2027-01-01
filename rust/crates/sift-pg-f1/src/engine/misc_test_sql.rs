@@ -4,18 +4,11 @@ use crate::col::pg_prim::{
     sift_cpg_tuple_form_datum,
 };
 use crate::common::host_out;
-#[cfg(feature = "testing")]
-use crate::engine::misc_orch::page_masks;
 use core::ffi::c_int;
 #[cfg(feature = "testing")]
 use core::ptr;
 #[cfg(feature = "testing")]
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-#[cfg(feature = "testing")]
 use sift_host::SiftError;
-#[cfg(feature = "testing")]
-#[cfg(feature = "testing")]
-use sift_pg_base::host_result;
 #[derive(Debug, Default)]
 pub struct TestF1OpsInfoC {
     pub has_ops: bool,
@@ -27,11 +20,8 @@ pub struct TestF1OpsInfoC {
     pub cube_dim: c_int,
     pub cube_meas: c_int,
 }
-#[cfg(feature = "testing")]
-use crate::engine::pg::test_sql::sift_cpg_test_f1_filter_add_page;
 use crate::engine::pg::test_sql::{
-    sift_cpg_test_f1_match_extract_tids, sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info,
-    sift_cpg_test_f1_topn_exec, sift_cpg_test_f1_unnest_exec,
+    sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info, sift_cpg_test_f1_topn_exec, sift_cpg_test_f1_unnest_exec,
 };
 /* ---- SIFT_TESTING SQL harnesses (sift_test_f1_{ops,topn,unnest,match}) ---- */
 pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
@@ -90,24 +80,7 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                 _ => {
                     let rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo =
                         host_out(ptr::null_mut(), |output, err| sift_cpg_srf_init(fcinfo.as_ptr(), output, err))?;
-                    let (mut blks, mut offs, mut nt) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-                    let mut filter = ptr::null_mut();
-                    sift_cpg_test_f1_match_extract_tids(
-                        fcinfo,
-                        relid,
-                        is_table,
-                        &mut blks,
-                        &mut offs,
-                        &mut nt,
-                        &mut filter,
-                    )?;
-                    let n = nt.max(0) as usize;
-                    let mut pairs: Vec<(u32, u16)> = (0..n).map(|i| (*blks.add(i), *offs.add(i))).collect();
-                    pairs.sort_unstable();
-                    for (block, offsets) in page_masks(&pairs, SIFT_OFFMASK_WORDS) {
-                        host_result!(sift_cpg_test_f1_filter_add_page(filter, block, offsets.as_ptr()))?;
-                    }
-                    sift_cpg_test_f1_match_scan(rsi, relid, is_table, att, filter)?;
+                    sift_cpg_test_f1_match_scan(fcinfo, &mut *rsi, relid, is_table, att)?;
                 }
             }
         }

@@ -9,7 +9,7 @@ use crate::engine::pg::cube::unit_offer;
 use crate::engine::pg::preagg_pred::preds_of;
 use crate::engine::stored::UnitReader;
 use crate::engine::unnest_driver::{
-    ElementAggregate, UnCubeState, register_count, register_cube, sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer,
+    ElementAggregate, UnCubeState, register_count, register_sink, sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer,
 };
 use crate::engine::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET,
@@ -19,84 +19,76 @@ use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec}
 use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::{sift_agg_class, sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::leaf::predicate_hooks::rd_layout_try;
-use crate::root::pg_callbacks::{list_at, list_len, palloc_cur};
+use crate::root::pg_callbacks::{list_at, list_len};
 use crate::store_run::reader_for;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::handles::SiftAggElemEval;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 
 /// The run that stored cells feed. The pointers live as long as the sink.
 #[derive(Debug)]
 pub struct CellSinkSpec<'a> {
-    pub emitter: *mut c_void,
-    pub elem_eval: *mut c_void,
-    pub stats: *mut c_void,
-    pub host: *mut HostRel,
+    pub emitter: &'a mut CSiftUnEmit,
+    pub elem_eval: Option<&'a SiftAggElemEval>,
+    pub stats: &'a mut crate::execution_kernels::agg_abi::CSiftAggScanStats,
+    pub host: &'a HostRel,
     pub elems: &'a SiftF1ElemSpecC,
     pub elem_types: &'a [u32],
     pub counts: bool,
-}
-
-unsafe fn alloc_array<T>(n: usize) -> Result<*mut T, SiftError> {
-    // SAFETY: allocates zeroed memory in the current context.
-    Ok(unsafe { palloc_cur(n * size_of::<T>(), true)? }.cast())
 }
 
 /// The sink that answers units from their stored cells, or null when the query needs the rows.
 ///
 /// # Safety
 /// The pointers of `run` are live and `host` is an open Format 1 relation that stores `run.elems`.
-pub unsafe fn cell_sink(run: &CellSinkSpec<'_>) -> Result<*const c_void, SiftError> {
+pub unsafe fn cell_sink<'a>(
+    cx: McxtRef<'a>,
+    run: &mut CellSinkSpec<'_>,
+) -> Result<Option<&'a SiftF1UnitSinkC>, SiftError> {
     unsafe {
-        let emitter = &*run.emitter.cast::<CSiftUnEmit>();
-        let spec = &*emitter.spec.cast::<CSiftAggSpec>();
+        let spec = &*run.emitter.spec.cast::<CSiftAggSpec>();
         let ext = &*spec.ext;
-        let cells = cube_sink(run, spec, ext)?;
+        let pipe = run.emitter.pipe;
+        let cells = cube_sink(cx, run, spec, ext)?;
         if !run.counts {
-            return Ok(cells.cast());
+            return Ok(cells);
         }
-        let pred = counted_element(spec, ext)?;
-        if pred.is_null() {
-            return Ok(cells.cast());
-        }
-        Ok(register_count(cells, emitter.pipe.cast(), run.stats, pred, un_count_offer)?.cast())
+        let Some(pred) = counted_element(cx, spec, ext)? else { return Ok(cells) };
+        Ok(Some(register_count(cx, cells, &*pipe.cast(), run.stats, pred, un_count_offer)?))
     }
 }
-unsafe fn cube_sink(
-    run: &CellSinkSpec<'_>,
+unsafe fn cube_sink<'a>(
+    cx: McxtRef<'a>,
+    run: &mut CellSinkSpec<'_>,
     spec: &CSiftAggSpec,
     ext: &CSiftAggExt,
-) -> Result<*const SiftF1UnitSinkC, SiftError> {
+) -> Result<Option<&'a SiftF1UnitSinkC>, SiftError> {
     unsafe {
         let functions = [SAGG_E_RECORDSET, SAGG_E_ELEMS_TEXT, ELEM_MEMBERS, ELEM_EACH, ELEM_EACH_TEXT];
         if ext.ndims != 0 || run.elems.image != 0 || !functions.contains(&ext.elem.r#fn) {
-            return Ok(ptr::null());
+            return Ok(None);
         }
-        let served = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 10, p0: ptr::from_ref(spec).cast_mut(), p1: run.elem_eval, b1: false)
+        let served = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 10, p0: ptr::from_ref(spec).cast_mut(), p1: run.elem_eval.map_or(ptr::null_mut(),SiftAggElemEval::as_ptr), b1: false)
             .try_run()?;
         if !served.b0 {
-            return Ok(ptr::null());
+            return Ok(None);
         }
         let row_preds = if ext.heap_where.is_null() {
             Some(Vec::new())
         } else {
-            let layout = rd_layout_try(reader_for(spec.is_table), run.host)?;
-            preds_of(
-                &*run.host.cast(),
-                &*layout.cast(),
-                sift_pg_base::pg::borrow::PgListRef::from_raw(ext.heap_where.cast()),
-            )?
+            let layout = rd_layout_try(reader_for(spec.is_table), run.host.as_ptr())?;
+            preds_of(run.host, &*layout.cast(), sift_pg_base::pg::borrow::PgListRef::from_raw(ext.heap_where.cast()))?
         };
-        let Some(row_preds) = row_preds else { return Ok(ptr::null()) };
+        let Some(row_preds) = row_preds else { return Ok(None) };
         let aggregates = spec.calls.iter().map(|call| ElementAggregate {
             kind: call.kind as c_int,
             src: call.arg.src as c_int,
@@ -104,10 +96,14 @@ unsafe fn cube_sink(
             is_f64: sift_agg_class(call.arg.typid) as u32 == SAGG_C_F64,
         });
         let state = UnCubeState::new(run, ext, served.u64s_0, aggregates.collect(), row_preds)?;
-        register_cube(state, un_cube_offer)
+        register_sink(cx, state, un_cube_offer).map(Some)
     }
 }
-unsafe fn counted_element(spec: &CSiftAggSpec, ext: &CSiftAggExt) -> Result<*const c_void, SiftError> {
+unsafe fn counted_element<'a>(
+    cx: McxtRef<'a>,
+    spec: &CSiftAggSpec,
+    ext: &CSiftAggExt,
+) -> Result<Option<&'a SiftColPredC>, SiftError> {
     unsafe {
         let test = &ext.test[0];
         let plain = spec.keys.count() == 0
@@ -134,71 +130,70 @@ unsafe fn counted_element(spec: &CSiftAggSpec, ext: &CSiftAggExt) -> Result<*con
             && test.need == 1
             && test.ncmps == 0;
         if !plain || !one_test {
-            return Ok(ptr::null());
+            return Ok(None);
         }
         let parts = list_at(list_at(ext.test_quals.cast(), 0).cast(), 0);
         if list_len(parts.cast()) != 1 || list_len(list_at(parts.cast(), 0).cast()) != 1 {
-            return Ok(ptr::null());
+            return Ok(None);
         }
-        let (preds, _) = required_elements(ext)?;
-        Ok(if preds.len() == 1 { preds.as_ptr().cast() } else { ptr::null() })
+        let (preds, _) = required_elements(cx, ext)?;
+        Ok(if let [pred] = preds { Some(pred) } else { None })
     }
 }
 /// The element values that a row must have, and whether the query calls a function on every element.
-unsafe fn required_elements(ext: &CSiftAggExt) -> Result<(&'static [SiftColPredC], bool), SiftError> {
+unsafe fn required_elements<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<(&'a [SiftColPredC], bool), SiftError> {
     unsafe {
         let mut calls = false;
         let clauses = sift_agg_ext_required_elems(ext, 0, &mut calls);
         let most = list_len(clauses.cast()) as usize;
-        let (preds, values) = (alloc_array::<SiftColPredC>(most.max(1))?, alloc_array::<SiftColValueC>(most.max(1))?);
+        let (preds, values) =
+            (cx.alloc_zeroed_slice::<SiftColPredC>(most)?, cx.alloc_zeroed_slice::<SiftColValueC>(most)?);
         let mut n = 0;
         for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(clauses.cast()) {
             n += usize::from(sift_agg_elem_leaf_pred(
                 &ext.elem,
                 clause.cast(),
-                preds.add(n).cast(),
-                values.add(n).cast(),
+                ptr::from_mut(&mut preds[n]).cast(),
+                ptr::from_mut(&mut values[n]).cast(),
             ));
         }
-        Ok((opt_slice(preds, n), calls))
+        Ok((&preds[..n], calls))
     }
 }
 /// The test that a unit passes when one of its rows can have the required elements, or null for no test.
 ///
 /// # Safety
 /// `ext` points to the live unnest extension of an aggregate.
-pub unsafe fn required_element_test(ext: *const c_void) -> Result<*const SiftColPruneC, SiftError> {
-    unsafe {
-        let ext = &*ext.cast::<CSiftAggExt>();
-        let (preds, calls) = required_elements(ext)?;
-        if preds.is_empty() {
-            return Ok(ptr::null());
-        }
-        let held = alloc_array::<SiftColPredC>(2)?;
-        *held = SiftColPredC {
+pub unsafe fn required_element_test<'a>(
+    cx: McxtRef<'a>,
+    ext: &CSiftAggExt,
+) -> Result<Option<&'a SiftColPruneC>, SiftError> {
+    let (preds, calls) = unsafe { required_elements(cx, ext)? };
+    if preds.is_empty() {
+        return Ok(None);
+    }
+    let held = cx.alloc([
+        SiftColPredC {
             col: ext.elem.group_leaf,
             op: SIFT_COL_CMP_LT as _,
             nvals: 1,
-            vals: alloc_array::<SiftColValueC>(1)?,
+            vals: cx.alloc(SiftColValueC::new_zeroed())?,
             ..FromZeros::new_zeroed()
-        };
-        *held.add(1) =
-            SiftColPredC { col: ext.elem.group_leaf, op: SIFT_COL_CMP_ISNULL as _, ..FromZeros::new_zeroed() };
-        let all_of = |preds: *const SiftColPredC, npreds: usize| SiftColPruneC {
-            preds,
-            npreds: npreds as c_int,
-            ..FromZeros::new_zeroed()
-        };
-        let kids = alloc_array::<SiftColPruneC>(3)?;
-        *kids = all_of(preds.as_ptr(), preds.len());
-        *kids.add(1) = all_of(held, 1);
-        *kids.add(2) = all_of(held.add(1), 1);
-        let test = alloc_array::<SiftColPruneC>(1)?;
-        *test = SiftColPruneC { any: true, nkids: if calls { 3 } else { 2 }, kids, ..FromZeros::new_zeroed() };
-        Ok(test)
-    }
+        },
+        SiftColPredC { col: ext.elem.group_leaf, op: SIFT_COL_CMP_ISNULL as _, ..FromZeros::new_zeroed() },
+    ])?;
+    let all_of =
+        |p: &[SiftColPredC]| SiftColPruneC { preds: p.as_ptr(), npreds: p.len() as c_int, ..FromZeros::new_zeroed() };
+    let kids = cx.alloc([all_of(preds), all_of(&held[..1]), all_of(&held[1..])])?;
+    Ok(Some(cx.alloc(SiftColPruneC {
+        any: true,
+        nkids: if calls { 3 } else { 2 },
+        kids: kids.as_ptr(),
+        ..FromZeros::new_zeroed()
+    })?))
 }
-pub(crate) unsafe fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool {
+pub(crate) fn sift_cpg_un_cube_has_rollup(unit: &UnitReader<'_>) -> bool {
+    let (rd, _, _) = unit.raw_parts();
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
     let _ = unsafe { r.try_call() };
     r.b0
@@ -206,26 +201,24 @@ pub(crate) unsafe fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool {
 /// The way of element groups into the pipe of their aggregate, past the tests on the elements.
 #[derive(Debug)]
 pub(crate) struct ElementEmitter {
-    emitter: *mut c_void,
-    tests: *mut c_void,
+    emitter: *mut CSiftUnEmit,
+    tests: *mut SiftAggElemEval,
     keep: [u64; SIFT_VEC_WORDS + 1],
 }
 impl ElementEmitter {
     /// # Safety
     /// `emitter` is an emitter, and `tests` null or the tests of its elements; both outlive the value.
-    pub(crate) const unsafe fn new(emitter: *mut c_void, tests: *mut c_void) -> Self {
-        Self { emitter, tests, keep: [0; SIFT_VEC_WORDS + 1] }
+    pub(crate) unsafe fn new(emitter: &mut CSiftUnEmit, tests: Option<&SiftAggElemEval>) -> Self {
+        Self { emitter, tests: tests.map_or(ptr::null_mut(), SiftAggElemEval::as_ptr), keep: [0; SIFT_VEC_WORDS + 1] }
     }
-    pub(crate) fn pipe(&self) -> *const CSiftAggPipe {
-        unsafe { (*self.emitter.cast::<CSiftUnEmit>()).pipe.cast() }
+    pub(crate) fn pipe(&self) -> &CSiftAggPipe {
+        unsafe { &*(*self.emitter).pipe.cast() }
     }
     pub(crate) fn emit(&mut self, columns: &mut [SiftVecC], states: &[Acc], n: usize) -> Result<(), SiftError> {
         self.keep.fill(0);
         let (ev, states) = (columns.as_mut_ptr(), states.as_ptr().cast_mut());
         if self.tests.is_null() {
-            for i in 0..n {
-                self.keep[i >> 6] |= 1u64 << (i & 63);
-            }
+            self.keep[..SIFT_VEC_WORDS].copy_from_slice(&crate::engine::misc_orch::first_rows(n));
         } else {
             let tests = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: self.tests, p1: ev, u32s_0: n as u32, p3: self.keep.as_mut_ptr(), b1: true);
             unsafe { tests.try_run() }?;
@@ -235,13 +228,12 @@ impl ElementEmitter {
     }
 }
 pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
-    rd: *const c_void,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-    pred: *const c_void,
+    reader: &UnitReader<'_>,
+    pred: &SiftColPredC,
 ) -> Result<Option<u64>, SiftError> {
+    let (rd, src, unit) = reader.raw_parts();
     let r = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), p3: pred.cast_mut())
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), p3: ptr::from_ref(pred).cast_mut())
             .try_run()?
     };
     Ok(r.b0.then_some(r.u64s_0))

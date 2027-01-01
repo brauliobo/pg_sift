@@ -26,8 +26,10 @@ use core::ptr;
 use sift_abi::handles::SiftFilter;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::Node;
 /// Whether the row of `tag` is in the range of addresses that a scan asks for.
 unsafe fn in_tid_range(s: &mut SiftF1SrcC, tag: u64) -> bool {
     unsafe {
@@ -310,7 +312,7 @@ unsafe fn jsonb_key_leaf_impl(
     relid: u32,
     is_table: bool,
     att: c_int,
-    path: *const sift_abi::PgList,
+    path: PgListRef<'_, Node>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         if !is_table {
@@ -319,11 +321,11 @@ unsafe fn jsonb_key_leaf_impl(
                 return Ok(-1);
             }
         }
-        let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
+        with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
             let rlay =
                 pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table).try_run()?;
             let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
-            if list_len(path.cast()) != 1 {
+            if path.len() != 1 {
                 return Ok(-1);
             }
             for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize).iter().enumerate() {
@@ -334,15 +336,14 @@ unsafe fn jsonb_key_leaf_impl(
                     && l.name[0] != b'#' as c_char
                     && typed_leaf(l.typid)
                 {
-                    let req = pg::scan_equal(l.path.cast(), path.cast())?;
+                    let req = pg::scan_equal(l.path.cast(), path.as_ptr().cast())?;
                     if req {
                         return Ok(i as c_int);
                     }
                 }
             }
             Ok(-1)
-        });
-        res
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
@@ -354,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     let mut out = -1;
     unsafe {
         pg_global::result(|| {
-            out = jsonb_key_leaf_impl(relid, is_t, att, path)?;
+            out = jsonb_key_leaf_impl(relid, is_t, att, PgListRef::from_raw(path.cast()))?;
             Ok(())
         });
     }
@@ -380,7 +381,8 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(relid: u32, att: c_int, path:
                 )
             });
             let leaf = leaf_res?;
-            out = if leaf >= 0 { leaf } else { jsonb_key_leaf_impl(relid, is_t, att, path)? };
+            out =
+                if leaf >= 0 { leaf } else { jsonb_key_leaf_impl(relid, is_t, att, PgListRef::from_raw(path.cast()))? };
             Ok(())
         });
     }

@@ -180,9 +180,12 @@ fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: *const c_char, scal
             if scalar && def.kind != SIFT_COLK_SCALAR {
                 continue;
             }
-            let candidate =
-                if !def.path.is_null() && *def.path != 0 { def.path } else { sift_cpg_pagg_attname(index, def.attno) };
-            if !candidate.is_null() && core::ffi::CStr::from_ptr(candidate).to_bytes() == want {
+            let candidate = if !def.path.is_null() && *def.path != 0 {
+                Some(core::ffi::CStr::from_ptr(def.path))
+            } else {
+                sift_cpg_pagg_attname(index, def.attno)?
+            };
+            if candidate.is_some_and(|name| name.to_bytes() == want) {
                 return Ok(c as c_int);
             }
         }

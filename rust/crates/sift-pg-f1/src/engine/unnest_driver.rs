@@ -24,7 +24,6 @@ pub(crate) struct ElementAggregate {
 }
 #[allow(missing_debug_implementations)]
 pub(crate) struct UnCubeState {
-    sink: SiftF1UnitSinkC,
     emitter: ElementEmitter,
     group: GroupRef,
     stats: ScanStats,
@@ -71,7 +70,7 @@ impl UnCubeState {
     /// # Safety
     /// The pointers of `run` outlive the value, and so does the current context.
     pub(crate) unsafe fn new(
-        run: &CellSinkSpec<'_>,
+        run: &mut CellSinkSpec<'_>,
         ext: &CSiftAggExt,
         dims: u64,
         aggregates: Vec<ElementAggregate>,
@@ -80,10 +79,9 @@ impl UnCubeState {
         let columns = ext.elem.ncols.max(0) as usize;
         let emitter = unsafe { ElementEmitter::new(run.emitter, run.elem_eval) };
         Ok(Self {
-            sink: SiftF1UnitSinkC { offer: None, arg: ptr::null_mut() },
             group: GroupRef::Pipe(emitter.pipe()),
             emitter,
-            stats: unsafe { ScanStats::new(run.stats) },
+            stats: unsafe { ScanStats::new(ptr::from_mut(run.stats).cast()) },
             list: run.elems.group_leaf,
             dims,
             leaves: ext.elem.col_leaf[..columns].to_vec(),
@@ -156,43 +154,44 @@ impl UnCubeState {
 }
 #[allow(missing_debug_implementations)]
 pub(crate) struct UnCountState {
-    sink: SiftF1UnitSinkC,
     seg: SegCountState,
-    test: *const c_void,
+    test: *const crate::core::ctest::SiftColPredC,
 }
-pub(crate) fn register_cube(state: UnCubeState, offer: UnitOffer) -> Result<*const SiftF1UnitSinkC, SiftError> {
-    // SAFETY: the current context owns the boxed state, which nothing else has seen yet.
-    unsafe {
-        let raw = register_box(cur_mcxt(), state)?;
-        (*raw).sink = SiftF1UnitSinkC { offer: Some(offer), arg: raw.cast() };
-        Ok(&raw const (*raw).sink)
-    }
+pub(crate) fn register_sink<T: 'static>(
+    cx: McxtRef<'_>,
+    state: T,
+    offer: UnitOffer,
+) -> Result<&SiftF1UnitSinkC, SiftError> {
+    let arg = register_box(cx.as_ptr(), state)?.cast();
+    Ok(cx.alloc(SiftF1UnitSinkC { offer: Some(offer), arg })?)
 }
 /// # Safety
-/// `arg` is the state of a live sink of `register_cube`.
+/// `arg` is the state of a live cube sink.
 pub(crate) unsafe fn sift_rs_f1_un_cube_offer(arg: *mut c_void, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
     unsafe { &mut *arg.cast::<UnCubeState>() }.offer(unit)
 }
 /// # Safety
 /// `next` is null or a sink, `pipe` a pipe and `test` an element test; they and the counters outlive the current context.
-pub(crate) unsafe fn register_count(
-    next: *const SiftF1UnitSinkC,
-    pipe: *const CSiftAggPipe,
-    stats: *mut c_void,
-    test: *const c_void,
+pub(crate) unsafe fn register_count<'a>(
+    cx: McxtRef<'a>,
+    next: Option<&SiftF1UnitSinkC>,
+    pipe: &CSiftAggPipe,
+    stats: &mut crate::execution_kernels::agg_abi::CSiftAggScanStats,
+    test: &crate::core::ctest::SiftColPredC,
     offer: UnitOffer,
-) -> Result<*const SiftF1UnitSinkC, SiftError> {
+) -> Result<&'a SiftF1UnitSinkC, SiftError> {
     unsafe {
-        let sink = SiftF1UnitSinkC { offer: Some(offer), arg: ptr::null_mut() };
-        let seg = SegCountState::new(next, GroupRef::Pipe(pipe), ScanStats::new(stats));
-        let raw = register_box(cur_mcxt(), UnCountState { sink, seg, test })?;
-        (*raw).sink.arg = raw.cast();
-        Ok(&raw const (*raw).sink)
+        let seg = SegCountState::new(
+            next.map_or(ptr::null(), ptr::from_ref),
+            GroupRef::Pipe(pipe),
+            ScanStats::new(ptr::from_mut(stats).cast()),
+        );
+        register_sink(cx, UnCountState { seg, test }, offer)
     }
 }
 /// # Safety
 /// `arg` is the state of a live sink of `register_count`.
 pub(crate) unsafe fn sift_rs_f1_un_cnt_offer(arg: *mut c_void, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
     let UnCountState { seg, test, .. } = unsafe { &mut *arg.cast::<UnCountState>() };
-    seg.offer(unit, || unsafe { unit.segment_elements(*test) })
+    seg.offer(unit, || unsafe { unit.segment_elements(&**test) })
 }

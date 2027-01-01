@@ -15,11 +15,11 @@ use crate::engine::{
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_agg_spec_cubeable;
 use crate::leaf::pg;
+use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use crate::root::pg_callbacks::{list_at, list_len, list_pair, rel_meta_info};
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
-use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use crate::store_run::{reader_for, sift_f1_att_leaf};
+use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_abi::acc::Acc;
 use sift_abi::ffi::CSiftI128;
@@ -188,7 +188,7 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
         }
         let cx = crate::root::pg_callbacks::cur_mcxt();
         let rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: cx, p1: e, u32s_0: lr.typid).try_run()?;
-        let calendar = Some(CalendarTest::new(rop.p3, lr.typid, cells));
+        let calendar = Some(CalendarTest::new(&*rop.p3.cast(), lr.typid, cells));
         Ok(Some(Pred { kind: F1P_CAL, leaf: lr.id, calendar, ..Pred::default() }))
     }
 }
@@ -253,7 +253,10 @@ pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: 
         o.v1 = (isum >> 64) as i64;
     }
 }
-pub(crate) unsafe fn count_only_impl(a: &SiftSrcFoldArgsC, scan: Option<&SiftF1ScanC>) -> bool {
+pub(super) unsafe fn count_only_reader(
+    a: &SiftSrcFoldArgsC,
+    scan: Option<&SiftF1ScanC>,
+) -> Option<&'static SiftF1ReaderOpsC> {
     unsafe {
         let spec = &*a.spec.cast::<CSiftAggSpec>();
         if a.is_table
@@ -267,22 +270,25 @@ pub(crate) unsafe fn count_only_impl(a: &SiftSrcFoldArgsC, scan: Option<&SiftF1S
             || spec.vqual_prune_n != list_len(spec.vqual.cast())
             || spec.calls.count() != 1
         {
-            return false;
+            return None;
         }
         let a0 = &spec.calls[0];
         if a0.kind != SAGG_COUNT_STAR || a0.fclause != 0 {
-            return false;
+            return None;
         }
         if let Some(sc) = scan {
             if !sc.keep.is_null() || !sc.bridge.is_null() || sc.ntypes > 0 || sc.tid_range {
-                return false;
+                return None;
             }
         }
-        true
+        Some(reader_for(a.is_table))
     }
 }
-pub(crate) unsafe fn count_only_reader_impl(a: &SiftSrcFoldArgsC, scan: Option<&SiftF1ScanC>) -> *const c_void {
-    if unsafe { count_only_impl(a, scan) } { sift_f1_reader_of(a.is_table).cast() } else { ptr::null() }
+pub(super) unsafe fn count_clauses(a: &SiftSrcFoldArgsC) -> impl Iterator<Item = Option<PgRef<'_, Node>>> {
+    unsafe {
+        let spec = &*a.spec.cast::<CSiftAggSpec>();
+        PgListRef::from_raw(spec.vqual.cast()).iter().chain(PgListRef::from_raw(a.quals.cast()))
+    }
 }
 pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo, pg::NodeInfo) {
     let (a0, a1) = unsafe { list_pair(args.as_ptr().cast()) };

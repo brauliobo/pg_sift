@@ -6,8 +6,8 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::HybridScan;
 use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_driver::{
-    SiftAggFoldColC, SiftHybridBatchC, SiftScopePairC, sift_rs_f1_hyb_fold_batch, sift_rs_f1_hyb_fold_begin,
-    sift_rs_f1_hyb_fold_end, sift_rs_f1_hybrid_scan, sift_rs_f1_scope_key_members,
+    SiftAggFoldColC, SiftScopePairC, sift_rs_f1_hyb_fold_batch, sift_rs_f1_hyb_fold_begin, sift_rs_f1_hyb_fold_end,
+    sift_rs_f1_hybrid_scan, sift_rs_f1_scope_key_members,
 };
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::gorder::SiftStoreQualsC;
@@ -18,15 +18,17 @@ use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
 use crate::scan::point_scope::sift_rs_scope_key_pairs;
 use crate::store_run::{att_typid_impl, sift_f1_att_leaf};
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, size_of_val};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::handles::SiftSrcFold;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggScanStats;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
-use sift_pg_base::guard::{opt_slice, write_slice};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
@@ -80,7 +82,7 @@ pub(crate) struct HybridBatch<'a> {
 impl HybridSource {
     /// # Safety
     /// `s` is a live hybrid scan, and `cx`, the current context, outlives the source.
-    pub(crate) unsafe fn open(s: &HybridScan, cx: *mut HostMemCtx) -> Result<Self, SiftError> {
+    pub(crate) unsafe fn open(s: &HybridScan, cx: McxtRef<'_>) -> Result<Self, SiftError> {
         unsafe {
             let is_table = s.index.is_null();
             let host = if is_table { s.heap } else { s.index };
@@ -128,12 +130,12 @@ impl HybridSource {
                 pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: input, p1: estate).try_run()?;
             }
             let in_source = !clauses.is_null()
-                && pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: cx, p1: clauses, p2: estate, p3: input, p4: quals)
+                && pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: cx.as_ptr(), p1: clauses, p2: estate, p3: input, p4: quals)
                     .try_run()?
                     .b0;
             let quals = if in_source { quals } else { ptr::null_mut() };
             let source =
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: cx, p1: s.snap, p2: input, p3: quals)
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: cx.as_ptr(), p1: s.snap, p2: input, p3: quals)
                     .try_run()?
                     .p2
                     .cast();
@@ -178,16 +180,6 @@ impl HybridSource {
         let (live, kept, score) = (live.as_ptr(), kept.as_mut_ptr(), score.as_mut_ptr());
         Some(unsafe { sift_tidbridge_probe_vec(self.bridge.cast(), rows, live, n, kept, score) }.max(0) as usize)
     }
-    pub(crate) fn call(
-        &self,
-        sink: sift_pg_agg_exec::abi::spec::SiftHybridSink,
-        arg: *mut c_void,
-        batch: &SiftHybridBatchC,
-    ) -> Result<(), SiftError> {
-        let batch = ptr::from_ref(batch).cast_mut();
-        let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink as *mut (), p1: arg, p2: batch);
-        unsafe { r.try_call() }
-    }
     pub(crate) fn close(self) -> Result<(), SiftError> {
         unsafe {
             if !self.source.is_null() {
@@ -212,7 +204,7 @@ fn input_column(input: &mut SiftAggInputC, att: c_int, typid: u32, kind: c_int) 
 /// The fold of an aggregate that takes rows, not stored groups.
 #[derive(Debug)]
 pub(crate) struct RowFold {
-    fold: *mut c_void,
+    fold: *mut SiftSrcFold,
     stats: *mut CSiftAggScanStats,
 }
 impl RowFold {
@@ -251,37 +243,37 @@ pub(crate) struct FoldInput {
 /// # Safety
 /// The pointers are those of a live aggregate over `heap` or `index`, and outlive the fold; `cx` does too.
 pub(crate) unsafe fn open_row_fold(
-    spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
-    g: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stats: *mut CSiftAggScanStats,
-    cx: *mut HostMemCtx,
+    spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
+    g: &mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
+    heap: &HostRel,
+    index: Option<&HostRel>,
+    stats: &mut CSiftAggScanStats,
+    cx: McxtRef<'_>,
 ) -> Result<(RowFold, Vec<FoldInput>), SiftError> {
     unsafe {
-        let is_table = index.is_null();
-        let host = if is_table { heap } else { index };
-        let hm = rel_meta_info(&*host)?;
+        let is_table = index.is_none();
+        let host = index.unwrap_or(heap);
+        let hm = rel_meta_info(host)?;
         with_f1_rel(hm.oid, is_table, |rel| {
             let lay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table)
                 .try_run()?
                 .p3
                 .cast::<SiftSrcLayoutC>();
             let mut a = SiftSrcFoldArgsC {
-                spec: spec.cast(),
-                group: g.cast(),
-                stats: stats.cast(),
+                spec: ptr::from_ref(spec).cast(),
+                group: ptr::from_mut(g).cast(),
+                stats: ptr::from_mut(stats).cast(),
                 star: ptr::null_mut(),
                 rows: ptr::null_mut(),
                 gate: ptr::null(),
                 emit: None,
                 emit_arg: ptr::null_mut(),
-                host: host.cast(),
+                host: host.as_ptr(),
                 is_table,
                 quals: ptr::null_mut(),
                 estate: ptr::null_mut(),
             };
-            let fold = create_fold(cx.cast(), c"sift f1 fold", &mut a)?;
+            let fold = create_fold(cx, c"sift f1 fold", &mut a)?.as_ptr();
             let rin = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: fold).try_run()?;
             let input = &*rin.p2.cast::<SiftAggInputC>();
             let mut inputs = Vec::with_capacity(input.ncols as usize);
@@ -317,7 +309,15 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
     sink: sift_pg_agg_exec::abi::spec::SiftHybridSink,
     arg: *mut c_void,
 ) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hybrid_scan(&*s, sink, arg)) };
+    unsafe {
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_hybrid_scan(&*s, |batch| {
+                let batch = ptr::from_ref(batch).cast_mut();
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink as *mut (), p1: arg, p2: batch)
+                    .try_call()
+            })
+        })
+    };
 }
 pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> u64 {
     let mut out = 1u64;
@@ -388,28 +388,30 @@ pub(crate) fn scope_key_datum(typid: u32, code: i64) -> usize {
 /// # Safety
 /// The relations are open, `rel` has the scope, and `snap` is a live snapshot.
 pub(crate) unsafe fn scope_key_pairs<'a>(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
+    heap: &HostRel,
+    rel: &'a HostRel,
     ord: c_int,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     codes: &[i64],
 ) -> Result<&'a [SiftScopePairC], SiftError> {
     unsafe {
-        let specs = &*pg::scan_scope_specs(rel)?.cast::<SiftScopeSpecsHeadC>();
+        let specs = &*pg::scan_scope_specs(rel.as_ptr())?.cast::<SiftScopeSpecsHeadC>();
         let key = (*specs.s[ord as usize]).key_name;
         let (mut pairs, mut n): (*const SiftScopePairC, u32) = (ptr::null(), 0);
         let (first, count) = (codes.as_ptr(), codes.len() as c_int);
         let out = (&raw mut pairs).cast();
-        sift_rs_scope_key_pairs(&*heap, &*rel, key, ptr::null_mut(), snap, first, count, &mut n, out)?;
+        sift_rs_scope_key_pairs(
+            heap,
+            rel,
+            key,
+            ptr::null_mut(),
+            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            first,
+            count,
+            &mut n,
+            out,
+        )?;
         Ok(opt_slice(pairs, n as usize))
-    }
-}
-/// A copy of `values` in the current context.
-pub(crate) fn palloc_copy<T: Copy>(values: &[T]) -> Result<*mut T, SiftError> {
-    unsafe {
-        let copy = palloc_cur(size_of_val(values).max(size_of::<T>()), false)?.cast::<T>();
-        write_slice(copy, values);
-        Ok(copy)
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
@@ -485,13 +487,13 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
         });
     }
 }
-pub(super) unsafe fn create_fold(
-    cx: *mut sift_abi::HostMemCtx,
+pub(super) unsafe fn create_fold<'a>(
+    cx: McxtRef<'a>,
     name: &'static core::ffi::CStr,
     a: &mut SiftSrcFoldArgsC,
-) -> Result<*mut c_void, SiftError> {
-    let rfcx = unsafe { crate::root::pg_callbacks::mcxt_create_mem(cx, name)? };
+) -> Result<&'a SiftSrcFold, SiftError> {
+    let rfcx = unsafe { crate::root::pg_callbacks::mcxt_create_mem(cx.as_ptr(), name)? };
     let mut rfn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 0, p0: ptr::from_mut(a), p1: rfcx);
     unsafe { rfn.try_call()? };
-    Ok(rfn.p2)
+    Ok(unsafe { &*rfn.p2.cast() })
 }

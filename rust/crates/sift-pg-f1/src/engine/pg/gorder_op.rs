@@ -1,4 +1,5 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootDescriptor, RootFormat};
+use crate::abi::src::ScanKeyDataC;
 use crate::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::cube_abi::SiftF1UnitSinkC;
@@ -22,24 +23,28 @@ use crate::store_run::zone::f1_key_scan_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::{SiftAggGroup, SiftAggRows, SiftAggStarRun};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
     heap: &HostRel,
     index: &HostRel,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<*mut c_void, SiftError> {
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
+        let snap = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
         if !k.reader.is_null() && k.index == im.oid && k.snapshot == snap {
             let rcs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: k.reader).try_run()?;
             let rre = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 8, p0: rcs.p3).try_run()?;
             if rre.b1 {
-                return Ok(k.reader);
+                return Ok(());
             }
         }
         if !k.reader.is_null() {
@@ -51,7 +56,7 @@ unsafe fn keep_reader(
         let rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap, p4: k.cx)
             .try_run()?;
         k.reader = rop.p3;
-        Ok(k.reader)
+        Ok(())
     }
 }
 fn sort_desc(item: &CSiftAggTopKItem) -> Result<bool, SiftError> {
@@ -70,7 +75,7 @@ pub(crate) fn rows_shape(spec: &CSiftAggSpec) -> Result<WalkShape<'_>, SiftError
         ties: spec.keys.count() > 1 || spec.topk_ties,
         rows: u64::from(spec.topk),
         skip: spec.skip_rows,
-        clauses: ptr::null_mut(),
+        clauses: unsafe { PgListRef::from_raw(ptr::null()) },
         relid: 1,
     })
 }
@@ -156,15 +161,15 @@ unsafe extern "C" fn head_offer_tramp(
     }
     out
 }
-pub(crate) unsafe fn begin_walk<'a>(
+pub(crate) unsafe fn run_walk<'a>(
     sh: &WalkShape<'a>,
     heap: &'a HostRel,
     index: &'a HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     keep: Option<&mut SiftF1GOrdKeepC>,
-) -> Result<Option<(Box<WalkHost<'a>>, GWalkRunSpec, *mut c_void)>, SiftError> {
+) -> Result<(bool, Winners), SiftError> {
     let Some((lay, leaf, heap_att, collid)) = (unsafe { walk_shape_init(sh, index)? }) else {
-        return Ok(None);
+        return Ok((false, Winners::default()));
     };
     let im = unsafe { rel_meta_info(index)? };
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
@@ -206,10 +211,10 @@ pub(crate) unsafe fn begin_walk<'a>(
             p.ukeys &= int_key_type(k.typid) && unsafe { ucol_add(&mut p, att_i)? };
         }
     }
-    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.clauses.cast()) } {
+    for q in sh.clauses.iter().flatten() {
         let mut att = 0i16;
         let mut vals = [0i64; SIFT_GORD_PIN_MAX];
-        let strat = unsafe { cmp_clause(q.cast(), sh.relid, &mut att, &mut vals[0])? };
+        let strat = unsafe { cmp_clause(q, sh.relid, &mut att, &mut vals[0])? };
         let n = unsafe { pin_values(q, sh.relid, strat, &mut att, &mut vals)? };
         let qleaf = if strat != 0 || n > 0 { unsafe { int_leaf(lay, index, att)? } } else { -1 };
         if qleaf >= 0 && (p.nzone as usize) < GORD_ZONE_TESTS {
@@ -219,9 +224,7 @@ pub(crate) unsafe fn begin_walk<'a>(
             p.zone[idx].lo = i64::MIN;
             p.zone[idx].hi = i64::MAX;
             if strat == 0 {
-                for k in 0..n {
-                    p.zone[idx].vals[k] = vals[k];
-                }
+                p.zone[idx].vals[..n].copy_from_slice(&vals[..n]);
                 p.zone[idx].nvals = n as c_int;
                 p.nzone += 1;
             } else if sift_rs_eng_strat_range(strat, vals[0], &mut p.zone[idx].lo, &mut p.zone[idx].hi) {
@@ -251,11 +254,13 @@ pub(crate) unsafe fn begin_walk<'a>(
             }
         }
     }
+    let close_reader = keep.is_none();
     let reader = if let Some(keep) = keep {
-        unsafe { keep_reader(keep, heap, index, snap)? }
+        unsafe { keep_reader(keep, heap, index, snap)? };
+        keep.reader
     } else {
         let rop = unsafe {
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap, p4: cur_mcxt())
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap.map_or(ptr::null_mut(),sift_abi::HostSnap::as_ptr), p4: cur_mcxt())
                 .try_run()?
         };
         rop.p3
@@ -278,16 +283,12 @@ pub(crate) unsafe fn begin_walk<'a>(
         is_text: collid != 0,
         collid,
         budget: GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
-        has_clauses: !sh.clauses.is_null(),
+        has_clauses: !sh.clauses.is_empty(),
         relpages,
         vis,
         corr,
     };
-    Ok(Some((p, spec, reader)))
-}
-/// # Safety
-/// `reader` is null or the open reader of the walk, and nobody else closes it when `close_reader` is set.
-pub(crate) unsafe fn end_walk(p: Box<WalkHost<'_>>, reader: *mut c_void, close_reader: bool) {
+    let result = unsafe { crate::engine::gorder::sift_rs_f1_gwalk_run(&spec, &mut p) };
     if close_reader && !reader.is_null() {
         let _ = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader).try_run() };
     }
@@ -296,49 +297,37 @@ pub(crate) unsafe fn end_walk(p: Box<WalkHost<'_>>, reader: *mut c_void, close_r
     if !econtext.is_null() {
         let _ = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: econtext).try_run() };
     }
+    result
 }
-pub(crate) unsafe fn can_use_gorder(
-    spec_p: *const sift_abi::handles::SiftAggSpec,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    simple: bool,
-) -> bool {
-    let spec = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    if !simple || index.is_null() || spec.nderive != 0 || (spec.rows_unbounded && !spec.vqual.is_null()) {
-        return false;
-    }
-    for i in 0..nkeys {
-        let strat = unsafe { core::ptr::read_unaligned(keys.byte_add(i as usize * 72 + 6).cast::<u16>()) } as i32;
-        if strat == i32::from(COL_STRAT_JSONB_EXISTS) || strat == i32::from(COL_STRAT_JSONB_TYPE) {
-            return false;
-        }
-    }
-    true
+pub(crate) fn can_use_gorder(spec: &CSiftAggSpec, keys: &[ScanKeyDataC]) -> bool {
+    spec.nderive == 0
+        && (!spec.rows_unbounded || spec.vqual.is_null())
+        && keys.iter().all(|key| !matches!(key.sk_strategy, COL_STRAT_JSONB_EXISTS | COL_STRAT_JSONB_TYPE))
 }
-pub(crate) unsafe fn prepare_rows<'a>(
-    cx: *mut HostMemCtx,
-    spec_p: *const sift_abi::handles::SiftAggSpec,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    keep_p: *mut c_void,
-    nkeys: c_int,
-) -> Result<(WalkShape<'a>, *mut SiftF1GOrdKeepC), SiftError> {
-    let spec: &'a CSiftAggSpec = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let sh = {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let mut val = rows_shape(spec)?;
-        let rsq = unsafe {
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: index, p1: keys, i32s_3: nkeys, b0: true)
-                .try_run()?
-        };
-        val.clauses = unsafe { pg::list_concat(rsq.p2.cast(), spec.vqual.cast()) }?.cast();
-        val
-    };
-    let keep = keep_p.cast::<SiftRowsKeepC>();
-    if let Some(kr) = unsafe { keep.as_mut() }
-        && kr.state.is_null()
+fn key_clauses<'a>(
+    index: &'a HostRel,
+    keys: &[ScanKeyDataC],
+) -> Result<PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
+    unsafe {
+        let rsq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: index.as_ptr(), p1: if keys.is_empty(){ptr::null_mut()}else{keys.as_ptr().cast_mut()}, i32s_3: keys.len() as c_int, b0: true).try_run()?;
+        Ok(PgListRef::from_raw(rsq.p2.cast()))
+    }
+}
+pub(crate) unsafe fn prepare_rows<'a, 'k>(
+    cx: McxtRef<'a>,
+    spec: &'a CSiftAggSpec,
+    index: &'a HostRel,
+    keys: &[ScanKeyDataC],
+    keep: Option<&'k mut SiftRowsKeepC>,
+) -> Result<(WalkShape<'a>, Option<&'k mut SiftF1GOrdKeepC>), SiftError> {
+    let mut sh = rows_shape(spec)?;
     {
+        let _in_cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+        let quals = key_clauses(index, keys)?;
+        sh.clauses = unsafe { PgListRef::from_raw(pg::list_concat(quals.as_ptr().cast(), spec.vqual.cast())?.cast()) };
+    }
+    let Some(kr) = keep else { return Ok((sh, None)) };
+    if kr.state.is_null() {
         let kcx = kr.cx;
         let k = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(kcx) };
@@ -348,21 +337,20 @@ pub(crate) unsafe fn prepare_rows<'a>(
         };
         kr.state = k.cast();
     }
-    Ok((sh, unsafe { keep.as_ref().map_or(ptr::null_mut(), |kr| kr.state.cast()) }))
+    Ok((sh, unsafe { kr.state.cast::<SiftF1GOrdKeepC>().as_mut() }))
 }
 pub(crate) unsafe fn release_rows(
-    rows: *mut c_void,
-    stats_p: *mut sift_abi::handles::SiftAggScanStats,
+    rows: &SiftAggRows,
+    stats: &mut CSiftAggScanStats,
     w: &Winners,
     nkeys: usize,
     answered: bool,
 ) -> Result<(), SiftError> {
-    let stats = unsafe { &mut *stats_p.cast::<CSiftAggScanStats>() };
     if answered {
         for (tid, values, nulls) in w.rows(nkeys) {
             let (values, nulls) = (values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
             unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows, p1: values, p2: nulls, u64s_0: tid, b0: true).try_run()?
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows.as_ptr(), p1: values, p2: nulls, u64s_0: tid, b0: true).try_run()?
             };
         }
     }
@@ -374,52 +362,46 @@ pub(crate) unsafe fn release_rows(
     gord_answered(answered);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) enum OrderSource<'a> {
+    Table(&'a SiftStoreQualsC),
+    Index(&'a HostRel, &'a [ScanKeyDataC]),
+}
+pub(crate) struct OrderScan<'a> {
+    pub(crate) spec: &'a CSiftAggSpec,
+    pub(crate) rows: &'a SiftAggRows,
+    pub(crate) totals: Option<&'a SiftAggGroup>,
+    pub(crate) star: Option<&'a SiftAggStarRun>,
+    pub(crate) heap: &'a HostRel,
+    pub(crate) source: OrderSource<'a>,
+    pub(crate) snap: Option<&'a sift_abi::HostSnap>,
+    pub(crate) stats: &'a mut CSiftAggScanStats,
+}
 pub(crate) unsafe fn finish_order(
-    cx: *mut HostMemCtx,
-    spec_p: *const sift_abi::handles::SiftAggSpec,
-    rows: *mut c_void,
-    totals: *mut c_void,
-    star: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    quals_p: *const sift_abi::PgList,
-    snap: *mut sift_abi::HostSnap,
-    stats_p: *mut sift_abi::handles::SiftAggScanStats,
-    next_chunk_p: *const c_void,
-    chunk_arg: *mut c_void,
+    cx: McxtRef<'_>,
+    order: OrderScan<'_>,
+    next_chunk: Option<impl FnMut(&mut SiftF1ScanC) -> Result<bool, SiftError>>,
 ) -> Result<(), SiftError> {
-    let spec = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let quals = quals_p.cast::<SiftStoreQualsC>();
-    let stats = stats_p.cast::<CSiftAggScanStats>();
-    let next_chunk = next_chunk_p as usize;
-    let is_table = index.is_null();
-    let host = if is_table { heap } else { index };
-    let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
-    if !is_table {
-        scan = unsafe {
-            f1_key_scan_impl(
-                &*index,
-                opt_slice(keys.cast(), nkeys.max(0) as usize),
-                Some(spec),
-                star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
-            )?
-        };
-    }
-    let q_list = if is_table {
-        unsafe { (&*quals).clauses }
-    } else {
-        let rsq = unsafe {
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: index, p1: keys, i32s_3: nkeys, b0: true)
-                .try_run()?
-        };
-        rsq.p2.cast()
+    let OrderScan { spec, rows, totals, star, heap, source, snap, stats } = order;
+    let (mut scan, host, q_list, estate, filtered, is_table) = match source {
+        OrderSource::Table(q) => {
+            (sift_pg_base::zero::FromZeros::new_zeroed(), heap, q.clauses, q.estate, !q.clauses.is_null(), true)
+        }
+        OrderSource::Index(index, keys) => (
+            unsafe { f1_key_scan_impl(index, keys, Some(spec), star)? },
+            index,
+            key_clauses(index, keys)?.as_ptr().cast(),
+            ptr::null_mut(),
+            !keys.is_empty(),
+            false,
+        ),
     };
+    let rows = rows.as_ptr().cast();
+    let totals = totals.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
+    let star = star.map_or(ptr::null_mut(), |v| v.as_ptr().cast::<c_void>());
+    let stats = ptr::from_mut(stats);
     let mut emit = RowsFoldCtx { rows, totals, fold: core::cell::Cell::default() };
     let mut a = SiftSrcFoldArgsC {
-        spec: spec_p.cast(),
+        spec: ptr::from_ref(spec).cast(),
         group: if !star.is_null() { totals } else { ptr::null_mut() },
         stats: stats.cast(),
         star,
@@ -427,18 +409,19 @@ pub(crate) unsafe fn finish_order(
         gate: ptr::null(),
         emit: if star.is_null() { Some(rows_emit_tramp) } else { None },
         emit_arg: if star.is_null() { ptr::from_mut(&mut emit).cast() } else { ptr::null_mut() },
-        host: host.cast(),
+        host: host.as_ptr(),
         is_table,
         quals: q_list.cast(),
-        estate: if is_table { unsafe { (&*quals).estate } } else { ptr::null_mut() },
+        estate,
     };
-    let fold = unsafe { crate::engine::pg::hyb_scope::create_fold(cx, c"sift f1 rows fold", &mut a)? };
+    let fold = unsafe {
+        crate::engine::pg::hyb_scope::create_fold(cx, c"sift f1 rows fold", &mut a)?.as_ptr().cast::<c_void>()
+    };
     emit.fold.set(fold);
     let spec_keys = &*spec.keys;
     let k0 = &spec_keys[spec.topk_item[0].pos as usize];
     let mut hs_box: Option<Box<HeadSink>> = None;
-    if totals.is_null() && star.is_null() && next_chunk == 0 {
-        let filtered = if is_table { !unsafe { (&*quals).clauses.is_null() } } else { nkeys > 0 };
+    if totals.is_null() && star.is_null() && next_chunk.is_none() {
         if !filtered
             && spec.keys.count() == 1
             && k0.jleaf == 0
@@ -449,7 +432,7 @@ pub(crate) unsafe fn finish_order(
             && spec.topk <= SIFT_CRUN_HEAD_MAX
         {
             let rlay = unsafe {
-                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: is_table).try_run()?
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host.as_ptr(), b0: is_table).try_run()?
             };
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
             if let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, k0.attno, false) {
@@ -472,27 +455,24 @@ pub(crate) unsafe fn finish_order(
         scan.bound = unsafe { sift_agg_rows_bound(rows.cast()).cast() };
         scan.bound_att = k0.attno;
     }
-    let mut ropen = RowsOpenCtx { cx, snap, scan };
-    if next_chunk == 0 {
-        let _rr = unsafe {
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut u8).try_run()?
-        };
-    } else {
-        loop {
-            let rnc = unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 7, p0: next_chunk as *mut u8, p1: chunk_arg)
-                    .try_run()?
-            };
-            if !rnc.b0 {
+    let mut ropen =
+        RowsOpenCtx { cx: cx.as_ptr(), snap: snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr), scan };
+    let mut chunks = next_chunk;
+    loop {
+        if let Some(next) = &mut chunks {
+            if !next(&mut ropen.scan)? {
                 break;
             }
-            let bridge = rnc.p2;
-            let _rcc =
-                unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: stats, p1: bridge).try_run()? };
-            ropen.scan.bridge = bridge;
-            let _rr = unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut u8).try_run()?
+            unsafe {
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: stats, p1: ropen.scan.bridge.cast_mut())
+                    .try_run()?
             };
+        }
+        unsafe {
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut u8).try_run()?
+        };
+        if chunks.is_none() {
+            break;
         }
     }
     let _rfin = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 2, p0: fold, b0: true).try_run()? };

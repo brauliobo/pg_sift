@@ -2,20 +2,15 @@ use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
 use crate::engine::cube_abi::{SiftF1UnitSinkC, SiftSrcPresenceC, SiftSrcRollupNeedC};
-use crate::engine::stored::{GroupTable, Scratch, UnitReader};
+use crate::engine::stored::{GroupTable, Scratch, SegmentId, UnitReader, VectorColumn};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
 use crate::root::rel_cache_api::col_pre_stats_impl;
 use core::ffi::c_int;
-use core::marker::PhantomData;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
-
-/// Borrowed pointer to an HLL sketch blob inside an open [`UnitReader`].
-#[derive(Copy, Clone)]
-pub(crate) struct HllBlob<'a>(NonNull<u8>, PhantomData<&'a [u8]>);
 
 pub(crate) fn sift_cpg_f1_agg_takes_cells(g: GroupTable) -> bool {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 0, p0: g.as_ptr());
@@ -25,10 +20,11 @@ pub(crate) fn sift_cpg_f1_agg_takes_cells(g: GroupTable) -> bool {
 
 pub(crate) fn sift_cpg_f1_agg_merge_cells(
     g: GroupTable,
-    keys: &[*mut SiftVecC],
+    keys: &mut [VectorColumn<'_>],
     acc: &[Acc],
     n: u16,
 ) -> Result<(), SiftError> {
+    let keys: Vec<_> = keys.iter_mut().map(|key| ptr::from_mut(&mut key.vector)).collect();
     let keys_ptr = if keys.is_empty() { ptr::null_mut() } else { keys.as_ptr().cast_mut() };
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: g.as_ptr(), p1: keys_ptr, p2: acc.as_ptr().cast_mut(), u32s_0: u32::from(n));
     unsafe { r.try_call() }
@@ -36,11 +32,6 @@ pub(crate) fn sift_cpg_f1_agg_merge_cells(
 
 pub(crate) fn sift_cpg_f1_agg_merge_dist(g: GroupTable, agg: c_int, v: &mut SiftVecC, n: u16) -> Result<(), SiftError> {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g.as_ptr(), p1: ptr::from_mut(v), i32s_3: agg, u32s_0: u32::from(n));
-    unsafe { r.try_call() }
-}
-
-pub(crate) fn sift_cpg_f1_agg_sketch_acc(blob: HllBlob<'_>, scratch: &Scratch, out: &mut Acc) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: blob.0.as_ptr(), p1: scratch.as_ptr(), p2: ptr::from_mut(out));
     unsafe { r.try_call() }
 }
 
@@ -111,9 +102,17 @@ pub(crate) fn sift_cpg_f1rd_unit_presence(
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) fn sift_cpg_f1rd_unit_hll<'a>(u: &UnitReader<'a>, leaf: c_int) -> Result<Option<HllBlob<'a>>, SiftError> {
-    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(5, u) };
-    unsafe { run_rd(r, |r| r.b0.then(|| NonNull::new(r.p3.cast::<u8>()).map(|p| HllBlob(p, PhantomData))).flatten()) }
+pub(crate) fn sketch_acc(u: &UnitReader<'_>, leaf: c_int, scratch: &Scratch) -> Result<Option<Acc>, SiftError> {
+    let mut r = ParallelPlanner { i32s_3: leaf, ..unit_req(5, u) };
+    unsafe {
+        r.try_call()?;
+        if !r.b0 || r.p3.is_null() {
+            return Ok(None);
+        }
+        let mut acc = Acc::default();
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: r.p3, p1: scratch.as_ptr(), p2: ptr::from_mut(&mut acc)).try_run()?;
+        Ok(Some(acc))
+    }
 }
 
 pub(crate) fn sift_cpg_f1rd_unit_except(u: &UnitReader<'_>, leaf: c_int) -> Result<bool, SiftError> {
@@ -126,10 +125,18 @@ pub(crate) fn sift_cpg_f1rd_unit_keeps_except(u: &UnitReader<'_>, leaf: c_int) -
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) fn sift_cpg_f1rd_unit_seg(u: &UnitReader<'_>) -> Option<usize> {
-    let mut r = unit_req(8, u);
-    let _ = unsafe { r.try_call() };
-    (!r.p3.is_null()).then(|| r.p3.addr())
+pub(crate) fn sift_cpg_f1rd_unit_seg(u: &UnitReader<'_>) -> Result<Option<SegmentId>, SiftError> {
+    unsafe {
+        let r = unit_req(8, u).try_run()?;
+        if r.p3.is_null() {
+            return Ok(None);
+        }
+        let seg = crate::seg::segment::Segment::from_raw(r.p3.cast());
+        Ok(Some(SegmentId {
+            locator: crate::leaf::segment_callbacks::sift_r3_rel_locator(seg),
+            generation: seg.entry.seg_gen,
+        }))
+    }
 }
 
 pub(crate) fn sift_cpg_f1rd_seg_hist(u: &UnitReader<'_>, leaf: c_int, h: &mut SiftSrcHistC) -> Result<bool, SiftError> {

@@ -18,6 +18,7 @@ use sift_f1_col::engine::preagg_eval::{
     CubeAggMeta, cube_bind_hist_slots, cube_seg_leaf_select, eval_cube_unit_verdict,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[allow(missing_debug_implementations)]
 pub struct CubeState {
     sink: SiftF1UnitSinkC,
@@ -345,7 +346,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
 ) -> Result<*mut SiftF1UnitSinkC, SiftError> {
     unsafe {
         let Some(CubeBinding { offer, group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }) =
-            bind_cube(a, scan, cx)?
+            bind_cube(a, scan.as_ref(), McxtRef::from_raw(cx))?
         else {
             return Ok(ptr::null_mut());
         };

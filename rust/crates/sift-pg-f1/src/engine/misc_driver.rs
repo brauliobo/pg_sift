@@ -4,8 +4,7 @@ use crate::consts::SIFT_AGG_SCORE_ATTNO;
 use crate::engine::cube_abi::zero_vec;
 use crate::engine::misc_orch::{first_rows, fold_mask, nulls_from_valid, text_parts, valid_from_nulls};
 use crate::engine::pg::hyb_scope::{
-    HybridBatch, HybridSource, RowFold, open_row_fold, palloc_copy, scaled_numeric, scope_key_code, scope_key_datum,
-    scope_key_pairs,
+    HybridBatch, HybridSource, RowFold, open_row_fold, scaled_numeric, scope_key_code, scope_key_datum, scope_key_pairs,
 };
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::stored::Scratch;
@@ -20,7 +19,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
 /// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -135,8 +134,7 @@ impl HybridViews {
         &mut self,
         source: &HybridSource,
         batch: &HybridBatch<'_>,
-        sink: sift_pg_agg_exec::abi::spec::SiftHybridSink,
-        arg: *mut c_void,
+        sink: &mut impl FnMut(&SiftHybridBatchC) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         let mut live = first_rows(batch.n);
         for (word, &given) in live.iter_mut().zip(batch.mask.unwrap_or_default()) {
@@ -164,27 +162,26 @@ impl HybridViews {
             self.views[column.leaf as usize] = buffer.view(vector, batch.n);
         }
         hb.cols = self.views.as_ptr().cast();
-        source.call(sink, arg, &hb)
+        sink(&hb)
     }
 }
 /// # Safety
-/// `s` is a live hybrid scan, and `sink` takes its batches with `arg`.
+/// `s` is a live hybrid scan, and `sink` takes its batches.
 pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     s: &sift_pg_agg_exec::abi::spec::CSiftHybridScan,
-    sink: sift_pg_agg_exec::abi::spec::SiftHybridSink,
-    arg: *mut c_void,
+    mut sink: impl FnMut(&SiftHybridBatchC) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let cx = create_context(ptr::null_mut(), c"sift f1 hybrid scan", false)?;
         let scanned = (|| {
             let mut batch_cx = Scratch::new(cx, c"sift f1 hybrid batch")?;
             let _in_cx = PgMcxtGuard::switch(cx);
-            let source = HybridSource::open(s, cx)?;
+            let source = HybridSource::open(s, McxtRef::from_raw(cx))?;
             let (mut views, mut roots) = (HybridViews::new(&source), Box::new([0; SIFT_VEC_LEN]));
             let read = (|| {
                 while let Some(batch) = source.next(&mut roots)? {
                     let in_batch = PgMcxtGuard::switch(batch_cx.as_ptr());
-                    views.offer(&source, &batch, sink, arg)?;
+                    views.offer(&source, &batch, &mut sink)?;
                     drop(in_batch);
                     batch_cx.reset()?;
                 }
@@ -298,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     unsafe {
         let cx = create_context(ptr::null_mut(), c"sift f1 hybrid fold", false)?;
         let in_cx = PgMcxtGuard::switch(cx);
-        let opened = open_row_fold(spec, g, heap, index, stats, cx);
+        let opened = open_row_fold(&*spec, &mut *g, &*heap, index.as_ref(), &mut *stats, McxtRef::from_raw(cx));
         drop(in_cx);
         let (fold, inputs) = opened?;
         let wanted = inputs.iter().filter_map(|input| input.wanted).collect();
@@ -394,12 +391,14 @@ pub unsafe fn sift_rs_f1_scope_key_members(
         let groups: Vec<&[i64]> = if by_key { codes.chunks(1).collect() } else { vec![&codes] };
         let slots = opt_slice_mut(out, groups.len()).iter_mut().zip(opt_slice_mut(router, groups.len()));
         for (group, (slot, router)) in groups.into_iter().zip(slots) {
-            let pairs = scope_key_pairs(heap, rel, ord, snap, group)?;
+            let pairs = scope_key_pairs(&*heap, &*rel, ord, snap.as_ref(), group)?;
             let runs = || pairs.chunk_by(|a, b| a.member == b.member);
             let members: Vec<usize> = runs().map(|run| scope_key_datum(member_type, run[0].member)).collect();
             let counts: Vec<u32> = runs().map(|run| run.len() as u32).collect();
             slot.n = members.len() as u32;
-            (slot.member, slot.nkeys) = (palloc_copy(&members)?, palloc_copy(&counts)?);
+            let cx = McxtRef::from_raw(crate::root::pg_callbacks::cur_mcxt());
+            slot.member = cx.alloc_slice(&members)?.as_mut_ptr();
+            slot.nkeys = cx.alloc_slice(&counts)?.as_mut_ptr();
             *router = ptr::null();
         }
         Ok(())
