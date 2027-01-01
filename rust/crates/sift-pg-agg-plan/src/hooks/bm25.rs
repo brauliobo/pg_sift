@@ -4,27 +4,10 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_state_close(a0: *mut SiftIndexState) {
     unsafe { sift_pg_bm25::eval::sift_state_close(a0.cast()) }
 }
-use sift_pg_bm25::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery, CSiftTidBridge};
 pub use sift_pg_bm25::eval_api::{
-    sift_dir_export, sift_index_dir_export, sift_iter_begin, sift_iter_next, sift_plan_bind, sift_plan_dir_version,
-    sift_plan_docs, sift_plan_est_postings, sift_state_query,
+    sift_dir_export, sift_index_dir_export, sift_iter_begin, sift_iter_next, sift_plan_bind, sift_plan_bind_bridge,
+    sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_state_query,
 };
-pub unsafe extern "C" fn sift_plan_bind_bridge(
-    state: *mut CSiftIndexState,
-    queries: *mut *mut CSiftQuery,
-    count: i32,
-    flags: i32,
-    bridge: *const CSiftTidBridge,
-) -> *mut CSiftPlan {
-    use sift_pg_base::pg::entry::{CallScope, FromPgSlice, run};
-    unsafe {
-        run(core::ptr::null_mut(), || {
-            let scope = CallScope::default();
-            let queries = <&[_]>::from_pg(queries.cast::<&CSiftQuery>(), count, &scope)?;
-            Ok(sift_pg_bm25::eval_api::sift_plan_bind_bridge(&mut *state, queries, flags, bridge.as_ref())?)
-        })
-    }
-}
 pub unsafe extern "C" fn sift_state_open(
     a0: *mut sift_abi::HostRel,
     a1: *mut sift_abi::HostMemCtx,

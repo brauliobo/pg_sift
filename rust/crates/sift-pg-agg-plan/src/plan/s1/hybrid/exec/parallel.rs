@@ -206,20 +206,17 @@ pub fn plan_bind_bridge<'pg>(
     bridge: NodeOpt<'_>,
     flags: i64,
 ) -> Result<Option<PgRef<'pg, sift_abi::handles::SiftPlan>>, SiftError> {
+    use sift_pg_base::pg::entry::{CallScope, FromPgSlice};
+    use sift_pg_bm25::eval_abi::{CSiftIndexState, CSiftQuery, CSiftTidBridge};
     let Some(bridge) = bridge else { return plan_bind(state, queries, count, flags) };
+    let state = state.ok_or_else(|| SiftError::invariant("missing text index state"))?;
     unsafe {
-        pg_try_call(|| {
-            PgRef::from_raw(
-                sift_plan_bind_bridge(
-                    state.as_ptr().cast(),
-                    queries.as_ptr().cast(),
-                    count as i32,
-                    flags as i32,
-                    bridge.as_ptr().cast(),
-                )
-                .cast(),
-            )
-        })
+        let scope = CallScope::default();
+        let queries = <&[_]>::from_pg(queries.as_ptr().cast::<&CSiftQuery>(), count as i32, &scope)?;
+        let state = &mut *state.as_ptr().cast::<CSiftIndexState>();
+        let bridge = &*bridge.as_ptr().cast::<CSiftTidBridge>();
+        let plan = pg_try_call(|| sift_plan_bind_bridge(state, queries, flags as i32, Some(bridge)))??;
+        Ok(PgRef::from_raw(core::ptr::from_mut(plan).cast()))
     }
 }
 pub fn or_rows_end(a0: HybShell<'_>, a2: NodeOpt<'_>) -> Result<(), SiftError> {

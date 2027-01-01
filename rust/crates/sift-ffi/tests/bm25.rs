@@ -25,9 +25,8 @@ use sift_pg_bm25::query::{
     sift_rs_query_analyze, sift_rs_query_deparse, sift_rs_query_parse, sift_rs_query_parse_any, sift_rs_query_weigh,
 };
 use sift_pg_bm25::query_match::{
-    sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_leaf_tf, sift_rs_doc_match, sift_rs_doc_open,
-    sift_rs_doc_recheck, sift_rs_doc_term_tf, sift_rs_query_leaf_dead_prefix, sift_rs_query_leaf_match,
-    sift_rs_query_match_doc,
+    sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_leaf_tf, sift_rs_doc_match, sift_rs_doc_open, sift_rs_doc_recheck,
+    sift_rs_doc_term_tf, sift_rs_query_leaf_dead_prefix, sift_rs_query_leaf_match, sift_rs_query_match_doc,
 };
 use sift_pg_bm25::{SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, SiftQNode};
 use sift_pg_runtime::sift_rs_cpu_rebind;

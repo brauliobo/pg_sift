@@ -1,32 +1,29 @@
 //! C entry points that tools/codec and the bm25 fuzzer still call. Product code uses the safe Rust APIs.
 
-use crate::chunk::{
-    ctype_from_c, sift_grp_and_count as grp_and_count, sift_grp_count as grp_count,
-    sift_grp_count_mask as grp_count_mask, sift_grp_tids as grp_tids, sift_offmask_and as off_and,
-};
+use crate::chunk::{ctype_from_c, sift_grp_count as grp_count};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::{active_kernels, ld32};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::bitmap::{chunk_check_cstr, chunk_encode_with_scan, chunk_offsets, chunk_pagemask, pages_count};
-use sift_pg_core::bm25::simd::SiftGrp;
+use sift_pg_core::bm25::simd::{SIFT_VEC_PRED_AND, SiftGrp};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_grp_count(g: *const SiftGrp) -> u64 {
-    unsafe { grp_count(g) }
+    unsafe { grp_count(&*g) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_grp_count_mask(g: *const SiftGrp, mask: *const u64) -> u64 {
-    unsafe { grp_count_mask(g, mask) }
+    unsafe { (active_kernels().count_mask)(g, mask) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_grp_tids(g: *const SiftGrp, mask: *const u64, out: *mut u64) -> u32 {
-    unsafe { grp_tids(g, mask, out) }
+    unsafe { (active_kernels().tids)(g, mask, out) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_grp_and_count(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    unsafe { grp_and_count(a, b) }
+    unsafe { (active_kernels().and_count)(a, b) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_grp_ranks(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32 {
@@ -34,7 +31,7 @@ pub unsafe extern "C" fn sift_grp_ranks(src: *const SiftGrp, sub: *const SiftGrp
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_offmask_and(o: *mut u64, a: *const u64, b: *const u64, np: usize) {
-    unsafe { off_and(o, a, b, np) }
+    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_AND) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_offmask_popcount(a: *const u64, np: usize) -> u64 {
@@ -62,7 +59,7 @@ pub unsafe extern "C" fn sift_chunk_encode(pm: *const u64, om: *const u64, ctype
 }
 unsafe fn chunk_bytes(chunk: *const u8) -> usize {
     unsafe {
-        let h = ld32(chunk);
+        let h = ld32(opt_slice(chunk, 4));
         let (n, w) = ((h >> 8) as usize, (h & 0x7f) as usize);
         if (h & 0x80) == 0 {
             36 + (pages_count(&chunk_pagemask(opt_slice(chunk, 36))) as usize) * w
