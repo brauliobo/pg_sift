@@ -66,15 +66,14 @@ fn sink_leaves_patched(
     if want_bloom == 0 {
         return Ok(false);
     }
-    let tv_ptr = tv.map_or(ptr::null(), from_ref);
-    if tv.is_some_and(|t| t.has_col_delta) {
+    if let Some(tv) = tv.filter(|t| t.has_col_delta) {
         let mut d = sift_pg_table::cd::api_io::CSiftColDeltaDiskReader {
             rel: rel.as_ptr(),
             part_id: e.part_id as u32,
             snap_manifest_ver: ver,
             head_mask: ptr::null_mut(),
         };
-        let head_mask = unsafe { sift_pg_table::cd::io::sift_rs_col_delta_head_mask(&mut d, &*tv_ptr.cast())? };
+        let head_mask = unsafe { sift_pg_table::cd::io::sift_rs_col_delta_head_mask(&mut d, &*from_ref(tv).cast())? };
         if (head_mask & ((want_bloom | (want_bloom >> 32)) as u32)) == 0 {
             return Ok(false);
         }

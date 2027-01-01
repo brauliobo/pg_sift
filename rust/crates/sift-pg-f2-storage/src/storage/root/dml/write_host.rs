@@ -226,8 +226,12 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             env.probe =
                 Some(HeapVisibilityProbe::new(heap, !probe_all, WrApplyCtx { rel, spec, stats, slots: Vec::new() })?);
         }
+        // use_probe holds whenever there is no callback, so one of the two dirty sets exists.
         let dirty_vm =
-            if !cb.function.is_null() { vm_ptr } else { env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const()) };
+            if !cb.function.is_null() { vm_ptr } else { env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const()) }
+                .cast::<CVmDirtySet>()
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("missing vacuum dirty set"))?;
         let mr = read_range_guarded(
             rel,
             ptr::null(),
@@ -303,7 +307,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     cb,
                     &mut dead,
                     env.probe.as_mut(),
-                    dirty_vm.cast::<CVmDirtySet>().as_ref(),
+                    dirty_vm,
                     rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
                     opt_slice(sparse_tids, sparse_ntids.max(0) as usize),
                     use_sparse,
@@ -355,7 +359,7 @@ unsafe fn wr_offer_part_rs(
     cb: crate::storage::root::HostCallback,
     dead: &mut WrDeadBuf<'_>,
     mut probe: Option<&mut HeapVisibilityProbe<'_>>,
-    dirty_vm: Option<&CVmDirtySet>,
+    dirty_vm: &CVmDirtySet,
     rm: Option<&crate::manifest::col_delta_idx::CSiftCdRemapMap>,
     sparse: &[u64],
     use_sparse: bool,
@@ -365,21 +369,20 @@ unsafe fn wr_offer_part_rs(
     unsafe {
         let probe_part = sift_f2s3_write_should_probe_part_rs(dead.use_probe, probe_all, d.level, d.flags);
         host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
-        let vm_all_dirty = dirty_vm.is_none_or(|vm| vm.all_dirty);
-        let dirty_vm = dirty_vm.map_or(ptr::null(), ptr::from_ref);
+        let vm_all_dirty = dirty_vm.all_dirty;
         let rm = rm.map_or(ptr::null_mut(), |map| ptr::from_ref(map).cast_mut().cast::<c_void>());
         let sparse_tids = sparse.as_ptr();
         let sparse_ntids = sparse.len() as i32;
         if d.tid_max != 0
             && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps(
-                dirty_vm.cast(),
+                dirty_vm,
                 (d.tid_min >> 16) as u32,
                 (d.tid_max >> 16) as u32,
             )
             && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_part_in_dirty(
                 rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
                 d.part_gen,
-                &*dirty_vm.cast::<crate::storage::compact::vacuum_vm::CVmDirtySet>(),
+                dirty_vm,
             )
         {
             sift_f2s3_vac_stat_bump_rs(0, 1);
@@ -493,7 +496,7 @@ unsafe fn wr_offer_part_rs(
             let clean = !tg.is_null()
                 && !vm_all_dirty
                 && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps_bloom(
-                    dirty_vm.cast(),
+                    dirty_vm,
                     ((*tg).tid_min >> 16) as u32,
                     ((*tg).tid_max >> 16) as u32,
                     (*tg).blk_bloom,
@@ -502,13 +505,13 @@ unsafe fn wr_offer_part_rs(
                     rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
                     d.part_gen,
                     g as u32,
-                    &*dirty_vm.cast::<crate::storage::compact::vacuum_vm::CVmDirtySet>(),
+                    dirty_vm,
                 );
             let sparse_miss = use_sparse
                 && d.tid_max != 0
                 && !crate::f2::manifest::col_vac_sparse::sift_vac_sparse_granule_hits(
                     rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
-                    dirty_vm.cast::<crate::storage::compact::vacuum_vm::CVmDirtySet>().as_ref(),
+                    Some(dirty_vm),
                     d.part_gen,
                     tg.as_ref(),
                     g as u32,

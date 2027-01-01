@@ -430,7 +430,7 @@ pub unsafe fn sift_lookup_plan_part(
         let mut covered = 0u32;
         let mut plan_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut payload_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-        let mut pcache: *mut PlanPayloadCache = ptr::null_mut();
+        let mut pcache: Option<core::ptr::NonNull<PlanPayloadCache>> = None;
         let (mut all_stamps_current, mut bail) = (true, false);
         let mut at = ledger.lower(pgen)?;
         while let Some(rec) = ledger.next_of(pgen, &mut at)? {
@@ -482,20 +482,24 @@ pub unsafe fn sift_lookup_plan_part(
                     continue;
                 }
             }
-            if plan_cx.is_null() {
-                plan_cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
-                    (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
-                    c"sift lookup impact plan".as_ptr(),
-                )
-                .cast();
-                payload_cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
-                    plan_cx,
-                    c"sift lookup impact payload".as_ptr(),
-                )
-                .cast();
-                pcache = sift_pg_base::pg::mcxt::pg_own_box(plan_cx, PlanPayloadCache::new())?.0;
-            }
-            let pc_ref = &mut *pcache;
+            let pc_ref = match pcache {
+                Some(pc) => &mut *pc.as_ptr(),
+                None => {
+                    plan_cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+                        (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+                        c"sift lookup impact plan".as_ptr(),
+                    )
+                    .cast();
+                    payload_cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+                        plan_cx,
+                        c"sift lookup impact payload".as_ptr(),
+                    )
+                    .cast();
+                    let pc = sift_pg_base::pg::mcxt::pg_own_box(plan_cx, PlanPayloadCache::new())?.0;
+                    pcache = core::ptr::NonNull::new(pc);
+                    &mut *pc
+                }
+            };
             let (found, mut view_ok, rdep_ready, mut phys_ng, mut base_es, mut base_ls) =
                 match pc_ref.get(range.payload_id) {
                     Some(e) => (

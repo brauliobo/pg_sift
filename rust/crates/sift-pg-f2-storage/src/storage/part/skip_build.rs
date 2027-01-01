@@ -454,18 +454,21 @@ pub unsafe fn sift_rs_skip_build(
                 core::ptr::null()
             };
             let dcode = if dcode_ptr.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(dcode_ptr, nrows) };
-            let lookup_fn = |s: &[u8]| {
-                sift_pg_col::gran::tramps::gran_result_out(None, 0, |out| {
-                    *out = crate::storage::granule::enc_str::dict::dict_code_impl(
-                        &*dict.cast(),
-                        s.as_ptr().cast(),
-                        s.len() as u32,
-                    )?;
-                    Ok(())
+            let lookup_fn = dictionary.map(|d| {
+                let d = &*core::ptr::from_ref(d).cast::<crate::f2::storage::abi::granule_gp::CR3DictEnc>();
+                (d.n as usize, move |s: &[u8]| {
+                    sift_pg_col::gran::tramps::gran_result_out(None, 0, |out| {
+                        *out = crate::storage::granule::enc_str::dict::dict_code_impl(
+                            d,
+                            s.as_ptr().cast(),
+                            s.len() as u32,
+                        )?;
+                        Ok(())
+                    })
                 })
-            };
+            });
             let dict_lookup: Option<(usize, &dyn Fn(&[u8]) -> u32)> =
-                dictionary.map(|d| (d.n as usize, &lookup_fn as &dyn Fn(&[u8]) -> u32));
+                lookup_fn.as_ref().map(|(n, f)| (*n, f as &dyn Fn(&[u8]) -> u32));
             let prev_ns = b.streams.len();
             let mut wide = vec![false; ng];
             let mut text = vec![false; ng];

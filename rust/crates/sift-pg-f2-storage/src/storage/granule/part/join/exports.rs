@@ -71,7 +71,7 @@ pub unsafe fn sift_r3_part_write_joined(
             let pe_bytes = read_sec(&*rel, p, SEC_VARIANT_EXC)?;
             let pe = pe_bytes.map_or(ptr::null(), |b| b.as_ptr().cast::<CVariantExcSummary>());
             let nexc = pe_bytes.map_or(0, |b| b.len() as u64 / core::mem::size_of::<CVariantExcSummary>() as u64);
-            let pts: *const c_char = if has_tstride { join_tstride(&*rel, p)?.as_ptr().cast() } else { ptr::null() };
+            let pts = if has_tstride { Some(join_tstride(&*rel, p)?.as_ptr().cast::<c_char>()) } else { None };
             let pdir = part_granule_dir(&*rel, p)?;
             crate::f2::storage::granule::put::sift_rs_range_zone_join(&mut range_zones, &*rel, &*p.as_ptr(), goff)?;
             first.push(goff);
@@ -105,7 +105,7 @@ pub unsafe fn sift_r3_part_write_joined(
                 es.granule += goff;
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut excs, core::slice::from_ref(&es)))?;
             }
-            if has_tstride {
+            if let Some(pts) = pts {
                 let h = &*pts.cast::<CTStrideHeader>();
                 let off_arr = pts.add(core::mem::size_of::<CTStrideHeader>()).cast::<u32>();
                 let first_off =
@@ -140,7 +140,7 @@ pub unsafe fn sift_r3_part_write_joined(
             if !pe.is_null() {
                 scope_free(pe.cast_mut());
             }
-            if !pts.is_null() {
+            if let Some(pts) = pts {
                 scope_free(pts.cast_mut());
             }
             scope_free(pdir.cast::<CGranuleDesc>());
