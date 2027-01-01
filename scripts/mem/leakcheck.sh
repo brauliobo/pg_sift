@@ -184,9 +184,13 @@ leak_children() {
 		echo "$t"
 	done
 }
-leak_launchers() { leak_children "$1" | grep -c 'sift maintenance launcher'; }
+leak_mapping_owners() {
+	awk '/sift maintenance launcher/ { launchers++ }
+		/^postgres: ([^:]+: )?sift gpu worker *$/ { gpu=1 }
+		END { print launchers+0, gpu+0 }'
+}
 leak_shared_tables() {
-	local out mode fn=sift._test_dsm_entries make=()
+	local out mode launchers gpu fn=sift._test_dsm_entries make=()
 	[[ -n ${SIFT_TESTING-1} ]] || return 0
 	for _ in $(seq 100); do   # a session that is only leaving (the last of a test) ends with its exit callbacks: busy while one is left, for up to 5 s
 		mode=$(leak_psql -c "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_sift_test') THEN 'none'
@@ -199,8 +203,10 @@ leak_shared_tables() {
 	[[ $mode != primary ]] || make=(-c "$LEAK_DSM_FN") fn=pg_temp.leak_dsm_entries
 	leak_psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'" >/dev/null
 	for _ in $(seq 100); do
+		read -r launchers gpu < <(leak_children "$1" | leak_mapping_owners)
 		out=$(leak_psql ${make[@]+"${make[@]}"} -c "SELECT format('shared table %s is mapped by %s backend(s) with no session left', name, users)
-			FROM $fn(true) WHERE users > CASE WHEN name = ANY ('$LEAK_LAUNCHER_TABLES') THEN $(leak_launchers "$1") ELSE 0 END")
+			FROM $fn(true) WHERE users > CASE WHEN name = ANY ('$LEAK_LAUNCHER_TABLES') THEN $launchers
+				WHEN name = 'sift_gpu_shm' THEN $gpu ELSE 0 END")
 		[[ -n $out ]] || break
 		sleep 0.05
 	done
@@ -346,6 +352,8 @@ leak_test_watch_pids() { if [[ -f $d/watch ]]; then echo ready; else echo missin
 
 leak_selftest() {
 	local d dirty rc=0 rule re sample ready
+	[[ $(leak_mapping_owners <<<"postgres: client sift gpu worker") == "0 0" ]] || return 1
+	[[ $(printf '%s\n' 'postgres: sift maintenance launcher' 'postgres: sift gpu worker ' | leak_mapping_owners) == "1 1" ]] || return 1
 	d=$(mktemp -d); trap "rm -rf '$d'; trap - RETURN" RETURN
 	printf '%s\n' '2026-10-16 12:00:00.000 UTC [1] LOG:  database system is ready to accept connections' \
 		'2026-10-16 12:00:01.000 UTC [1] LOG:  background worker "logical replication launcher" (PID 7) exited with exit code 1' \

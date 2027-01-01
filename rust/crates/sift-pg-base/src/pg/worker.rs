@@ -19,7 +19,6 @@ use pg::pqsignal as set_signal_handler;
 use pg::pqsignal_be as set_signal_handler;
 
 const SIGHUP: c_int = 1;
-const SIGTERM: c_int = 15;
 
 /// Bytes at the end of `bgw_extra` that hold the build of the library which started the worker.
 const BUILD_BYTES: usize = 16;
@@ -189,7 +188,7 @@ impl Worker {
         guard(|| {
             // SAFETY: both are handlers of the server for such a process.
             unsafe {
-                set_signal_handler(SIGTERM, Some(pg::die));
+                set_signal_handler(super::externs::SIGTERM, Some(pg::die));
                 set_signal_handler(SIGHUP, Some(pg::SignalHandlerForConfigReload));
                 pg::BackgroundWorkerUnblockSignals();
             }
