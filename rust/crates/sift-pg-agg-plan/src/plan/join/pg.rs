@@ -1,4 +1,5 @@
 use crate::guard::run_ffi;
+use crate::pg::{node_ptr, opt_abi, planner_node, planner_oids};
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
@@ -9,8 +10,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::borrow::{PgOidList, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::raw_enum;
@@ -95,8 +95,7 @@ where
             let slot = slot.as_ptr();
             join_host::set_exprcontext_ecxt_scantuple(ecxt, PgRef::from_raw(slot))?;
             if ps1[1].is_some()
-                && crate::plan::host::pg::exec_qual(ps1[1].as_ptr(), crate::pg::node_ptr(ecxt), core::ptr::null_mut())?
-                    == 0
+                && crate::plan::host::pg::exec_qual(ps1[1].as_ptr(), node_ptr(ecxt), core::ptr::null_mut())? == 0
             {
                 continue;
             }
@@ -138,7 +137,7 @@ pub use join_host::bms_singleton;
 pub(crate) use join_host::list_append_unique_ptr;
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = items.iter().map(|&x| x as i64 as u64).collect();
-    join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
+    join_host::complex::make_ints(&vals).map(|v| u64_p(v.as_ptr()))
 }
 pub(crate) fn bms_members(bms: client::Bitmap) -> Vec<u32> {
     core::iter::successors(Some(bms.next(-1)), |&i| (i >= 0).then(|| bms.next(i)))
@@ -148,10 +147,10 @@ pub(crate) fn bms_members(bms: client::Bitmap) -> Vec<u32> {
 }
 pub fn bms_from_u32s(ids: &[u32]) -> Result<Option<PgRef<'_, sift_abi::PgBitmapset>>, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
-    join_host::complex::make_bitmap(&vals).map(|v| unsafe { PgRef::from_raw(v[0].cast()) })
+    join_host::complex::make_bitmap(&vals).map(|v| unsafe { PgRef::from_raw(v.as_ptr().cast()) })
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
-    let p = join_host::node_string(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) })?;
+    let p = join_host::node_string(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(n))))?;
     if p.is_null() {
         return Ok(String::new());
     }
@@ -206,12 +205,16 @@ pub(super) fn start_child<'pg>(
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
     let child = crate::plan::host::pg::init_node(
         client::list_node(plans.as_ptr().cast(), 0).cast(),
-        crate::pg::opt_abi(estate).as_ptr(),
+        opt_abi(estate).as_ptr(),
         i64::from(flags),
     )?;
     let child = unsafe { PgRef::from_raw(child) }.ok_or_else(|| SiftError::invariant("missing join child state"))?;
-    let states = join_host::complex::make_list(&[u64_p(child.as_ptr())])?[0];
-    join_host::structs::tail::update_state(node.as_ptr().cast(), states, 1)?;
+    let states = join_host::complex::make_list(&[u64_p(child.as_ptr())])?.as_ptr().cast::<PgNode>();
+    join_host::structs::tail::update_state(
+        planner_node(&node.as_ptr().cast()),
+        unsafe { PgRef::from_raw(states.cast()) },
+        1,
+    )?;
     Ok(child)
 }
 pub fn pg_drop_owned_slot(slot: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
@@ -239,11 +242,11 @@ where
     F: FnOnce(Option<PgRef<'pg, sift_pg_sys::pg::Node>>, &mut T) -> Result<Option<PgRef<'pg, PgNode>>, SiftError>,
 {
     let node: *mut PgNode = node_r.as_ptr().cast();
-    let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
+    let cs = join_host::structs::tail::update_state(planner_node(&node.cast()), None, 0)?;
     let (st, scan_slot) = unsafe { (cs[2].cast::<T>().as_mut(), PgRef::from_raw(cs[0].cast())) };
     if let Some(st) = st {
         let slot = cleanup(scan_slot, st)?;
-        join_host::structs::tail::update_state(node, ptr::null_mut(), 2)?[0];
+        join_host::structs::tail::update_state(planner_node(&node.cast()), None, 2)?[0];
         pg_drop_owned_slot(slot)?;
     }
     Ok(ScanOutput::Done)
@@ -276,9 +279,9 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 PgRef<'pg, sift_pg_sys::pg::Node>,
                 Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
                 PgRef<'pg, sift_pg_sys::pg::Node>,
-                sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
-                sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
-                sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
+                PgListRef<'pg, sift_pg_sys::pg::Node>,
+                PgListRef<'pg, sift_pg_sys::pg::Node>,
+                PgListRef<'pg, sift_pg_sys::pg::Node>,
             ) -> Result<Option<PgRef<'pg, PgNode>>, SiftError>;
             let f: Option<PlanPathFn> = match JoinScan::from_raw(kind) {
                 Some(JoinScan::Hash) => Some(hash_exec::join_plan_path),
@@ -292,9 +295,9 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                     rr,
                     PgRef::from_raw(rl.cast()),
                     br,
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(tl.cast()),
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(cl.cast()),
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()),
+                    PgListRef::from_raw(tl.cast()),
+                    PgListRef::from_raw(cl.cast()),
+                    PgListRef::from_raw(cp.cast()),
                 )?,
                 _ => None,
             };
@@ -385,9 +388,7 @@ pub(crate) enum ExprCallback<'a> {
     Mutate(&'a mut dyn ExprMutate),
 }
 pub(crate) unsafe extern "C" fn mutate_node(n: *mut PgNode, ctx: *mut PgNode) -> *mut PgNode {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        (*ctx.cast::<ExprCallback<'_>>()).step(u64_p(n)).map(crate::pg::node_ptr)
-    })
+    pg_call_ret(ptr::null_mut(), || unsafe { (*ctx.cast::<ExprCallback<'_>>()).step(u64_p(n)).map(node_ptr) })
 }
 impl ExprCallback<'_> {
     fn step(&mut self, n: u64) -> Result<u64, SiftError> {
@@ -401,5 +402,5 @@ pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
     Ok(unsafe { sift_pg_base::pg::ast::strip_relabel(crate::pg::u64_ptr(n)) } as u64)
 }
 pub fn list_nth_oid(l: PgOidList<'_>, idx: usize) -> Result<u32, SiftError> {
-    Ok(client::list_oid(l.as_ptr().cast(), idx as i64) as u32)
+    Ok(client::list_oid(planner_oids(&(l.as_ptr() as *mut PgNode)), idx as i64) as u32)
 }

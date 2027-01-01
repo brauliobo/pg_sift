@@ -1,9 +1,10 @@
 #![cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgListRef;
 
 mod plan_fields;
 use super::*;
 use crate::ile::safety;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, planner_operator, required_node};
 use crate::plan::bridge::ir::pg_ptr;
 
 use crate::plan::host::inlines::host_op;
@@ -57,11 +58,8 @@ pub fn planned_query_may_raise(a: Root<'_>) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u = [6, u64_p(a), 41], i = [6], p = [a, pb])?;
     Ok(ap.action)
 }
-pub fn planned_rinfos_may_raise(
-    a: NodeOpt<'_>,
-    b: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::planned_clauses_raise(crate::pg::required_node(&a.as_ptr().cast())?, b)?))
+pub fn planned_rinfos_may_raise(a: NodeOpt<'_>, b: PgListRef<'_, sift_pg_sys::Node>) -> Result<u64, SiftError> {
+    Ok(u64::from(safety::planned_clauses_raise(required_node(&a.as_ptr().cast())?, b)?))
 }
 pub fn rel_has_placeholder(a: Root<'_>, b: u64) -> Result<u64, SiftError> {
     let a = a.as_ptr().cast::<PgNode>();
@@ -90,11 +88,7 @@ pub fn agg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     if ca != 0 { Ok(1) } else { pg::ast_window(pa) }
 }
 pub fn planned_raises(a: Root<'_>, b: Option<PgRef<'_, pg_type::Node>>) -> Result<u64, SiftError> {
-    if a.is_some() {
-        checks::planned_raises(crate::pg::opt_abi(a), crate::pg::opt_abi(b))
-    } else {
-        checks::may_raise(crate::pg::opt_abi(b))
-    }
+    if a.is_some() { checks::planned_raises(opt_abi(a), opt_abi(b)) } else { checks::may_raise(opt_abi(b)) }
 }
 pub fn operator_strict(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
@@ -182,7 +176,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
         23 => pg::operator_strategy(a, b),
         24 => pg::btree_family(a as u32),
         25 => pg::family_proc(a, b, b, 1),
-        26 => checks::plain_var(crate::pg::node_ptr(a)),
+        26 => checks::plain_var(planner_node(&node_ptr(a).cast())),
         27 => default_operator_strategy(a, b),
         28 => {
             let ap = pg::function_info(a)?;
@@ -272,11 +266,13 @@ pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     Ok((cl, u64::from(pc != 0), rr, sl))
 }
 pub fn string_value(node: PgRef<'_, sift_abi::PgNode>) -> &str {
-    unsafe { crate::guard::cstr_or_empty(inspect::string_value(node.as_ptr()).cast()) }
+    unsafe {
+        crate::guard::cstr_or_empty(inspect::string_value(crate::pg::planner_node(&node.as_ptr())).as_ptr().cast())
+    }
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(crate::pg::planner_operator(&n).map_or((0, 0, 0, 0), |v| {
+    Ok(planner_operator(&n).map_or((0, 0, 0, 0), |v| {
         (
             u64_p(v.args().as_ptr()),
             v.opno().into(),
@@ -348,7 +344,7 @@ pub fn joinexpr_jointype_fields(a: u64) -> (u64, u64, u64, u64) {
     let rti = node.map_or(0, |v| v.rtindex() as u64);
     let l = node.and_then(|v| v.larg()).map_or(0, |item| u64_p(item.as_ptr()));
     let r = node.and_then(|v| v.rarg()).map_or(0, |item| u64_p(item.as_ptr()));
-    let q = node.and_then(|v| v.quals()).as_ptr().cast::<sift_abi::PgNode>();
+    let q = node.and_then(|v| v.quals()).as_ptr().cast::<PgNode>();
     let jc = match jt {
         0 => 0,
         1 => 1,
@@ -364,7 +360,7 @@ pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let ec = node.and_then(|v| v.pk_eclass()).map_or(0, |item| u64_p(item.as_ptr()));
     let opf = node.map_or(0, |v| v.pk_opfamily() as u64);
     let nf = u64::from(node.is_some_and(|v| v.pk_nulls_first()));
-    let desc = inspect::descending(n.cast());
+    let desc = inspect::descending(required_node(&n.cast())?);
     Ok((ec, opf, u64::from(nf != 0) | (u64::from(desc != 0) << 1)))
 }
 pub fn param_paramkind_fields(a: Option<PgRef<'_, pg_type::Param>>) -> Result<u64, SiftError> {
@@ -380,11 +376,11 @@ pub fn sortgroupclause_sortop_fields(a: u64) -> Result<(u64, u64), SiftError> {
 }
 pub fn integer_value(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(inspect::integer_value(n.cast()))
+    Ok(inspect::integer_value(planner_node(&n.cast())))
 }
 pub fn boolean_value(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(inspect::boolean_value(n.cast()))
+    Ok(inspect::boolean_value(planner_node(&n.cast())))
 }
 pub fn scope_node(n: NodeOpt<'_>, kind: i32) -> Result<[u64; 4], SiftError> {
     use crate::plan::pb::typed;
@@ -507,7 +503,7 @@ pub fn planned_dim_may_raise(a: Root<'_>, b: u64) -> Result<u64, SiftError> {
     expression_operation(a, b, 40)
 }
 pub fn has_param(a: Option<PgRef<'_, pg_type::Node>>) -> Result<u64, SiftError> {
-    checks::has_param(crate::pg::opt_abi(a))
+    checks::has_param(opt_abi(a))
 }
 pub fn check_stack() -> Result<(), SiftError> {
     pg::ast_check_stack()?;
@@ -519,7 +515,5 @@ pub fn set_targetentry_resno(a: NodeOpt<'_>, b: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
-use crate::pg::planner_node;
 
 use sift_pg_sys::pg as pg_type;

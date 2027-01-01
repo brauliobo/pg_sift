@@ -1,15 +1,14 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_set, field_pointer};
-use crate::plan::host::fields::*;
+use crate::plan::host::client::arr_rw;
+use crate::plan::host::invoke::caught;
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::scope::col_keys::sift_keymap_type;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{FunctionCall1Coll, FunctionCall2Coll};
-use sift_pg_base::pg::pg_try_call;
 pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> Result<bool, SiftError> {
     let sub = a.action;
     let v0 = a.lookup;
@@ -20,23 +19,20 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
     };
     if sub == 3 && (a.kind == 7 || a.kind == 8) {
         a.action = if a.kind == 7 {
-            unsafe {
-                pg_try_call(|| {
-                    (FunctionCall1Coll((in_u(0)).cast(), ((in_u(1)) as usize as u64) as u32, (in_u(2)) as usize as u64))
-                        as u64
-                })
-            }?
+            (caught!(
+                FunctionCall1Coll,
+                (in_u(0)).cast(),
+                ((in_u(1)) as usize as u64) as u32,
+                (in_u(2)) as usize as u64
+            )?) as u64
         } else {
-            unsafe {
-                pg_try_call(|| {
-                    (FunctionCall2Coll(
-                        (in_u(0)).cast(),
-                        ((in_u(1)) as usize as u64) as u32,
-                        (in_u(2)) as usize as u64,
-                        (in_u(3)) as usize as u64,
-                    )) as u64
-                })
-            }?
+            (caught!(
+                FunctionCall2Coll,
+                (in_u(0)).cast(),
+                ((in_u(1)) as usize as u64) as u32,
+                (in_u(2)) as usize as u64,
+                (in_u(3)) as usize as u64,
+            )?) as u64
         };
         return Ok(true);
     }
@@ -70,28 +66,31 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
         } else {
             a.plan.cast()
         };
+        let split = unsafe { &mut *a.relation.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals>() };
         let ok = a.input.is_null()
-            || unsafe {
-                pg_try_call(|| {
-                    u64::from(sift_agg_vexpr_quals(
-                        cx.cast(),
-                        a.input.cast(),
-                        (a.value) as u32,
-                        a.target.cast(),
-                        a.expression.cast(),
-                        (fd_addr(a.relation.cast(), FD_SIFTAGGSPLITQUALS_MACHINE)).cast(),
-                    ))
-                })
-            }? != 0;
-        fd_set(a.relation.cast(), FD_SIFTAGGSPLITQUALS_HAS_MACHINE, u64::from(!a.input.is_null()));
+            || u64::from(caught!(
+                sift_agg_vexpr_quals,
+                cx.cast(),
+                a.input.cast(),
+                (a.value) as u32,
+                a.target.cast(),
+                a.expression.cast(),
+                split.machine.as_mut_ptr().cast(),
+            )?) != 0;
+        split.has_machine = !a.input.is_null();
         a.action = u64::from(ok);
         return Ok(true);
     }
     if a.action == 4 && a.kind >= 0 && !a.plan.is_null() {
-        let opf =
-            arr_rw(field_pointer(a.plan.cast_const().cast(), FD_RELATIONDATA_RD_OPFAMILY), 4, a.kind as u64, false, 0);
+        let opf = arr_rw(
+            unsafe { (*a.plan.cast::<sift_pg_sys::pg::RelationData>()).rd_opfamily.cast() },
+            4,
+            a.kind as u64,
+            false,
+            0,
+        );
         let s = pg::operator_strategy(a.value, opf)?;
-        let relation_attr = inspect::relation_attr(a.plan.cast_const().cast(), a.kind + 1);
+        let relation_attr = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(a.plan)? }, a.kind + 1);
         let bt = pg::type_base(relation_attr.ty as u32)?;
         a.action = (s & 0xFFFF) | ((bt & 0xFFFF_FFFF) << 32);
         return Ok(true);

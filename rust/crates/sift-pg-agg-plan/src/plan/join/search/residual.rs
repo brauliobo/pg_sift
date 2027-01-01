@@ -2,8 +2,10 @@ use super::ext::pairs::pair_expr;
 use crate::plan::abi::{join::CSiftAggJoinShape, rewrite::CAggPlan, unnest::CSiftAggExistsSplit};
 use crate::plan::host::join;
 use crate::plan::join::pg::{INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, list_append, p_u64, u64_p};
+use sift_abi::PgNode;
 use sift_col_api::agg_join::host::star_preserves_dim;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef, PgSet},
     exprs, planner,
@@ -40,7 +42,7 @@ fn conditions(p: &mut CAggPlan, infos: List<'_>, dim: Option<usize>) -> Found {
 fn split(p: &mut CAggPlan, sx: &CSiftAggExistsSplit) -> Found {
     // SAFETY: split construction stores its subplan, CASE and values in this planner context.
     unsafe {
-        let cx = join::complex::build_expr_copy(PgRef::from_raw(sx.cx.cast()), 0)?;
+        let cx = join::complex::build_expr_copy(PgRef::from_raw(sx.cx.cast()), 0)?.as_ptr().cast::<PgNode>();
         let case = planner::live::<sys::CaseExpr, _>(cx)?;
         let flag = |value| {
             let i = crate::plan::unnest::exists::plan::unnest_split_flag_impl(p, PgRef::from_raw(sx.sp), value)?;
@@ -59,11 +61,15 @@ fn split(p: &mut CAggPlan, sx: &CSiftAggExistsSplit) -> Found {
         };
         for arm in case.args().of::<sys::CaseWhen>() {
             let Some(var) = flag(arm.result())? else { return Ok(false) };
-            join::update_expression(arm.as_ptr().cast(), p_u64(var), 0)?;
+            join::update_expression(
+                crate::pg::opt_abi(Some(arm)),
+                { PgRef::from_raw(crate::pg::node_ptr(var).cast()) },
+                0,
+            )?;
         }
         let default = crate::ile::exists_split::split_else_impl(sx)?;
         let Some(var) = flag(default)? else { return Ok(false) };
-        let result = join::complex::build_expr_copy(PgRef::from_raw(cx), var)?;
+        let result = join::complex::build_expr_copy(PgRef::from_raw(cx), var)?.as_ptr().cast::<PgNode>();
         append(p, planner::live(result)?, None)
     }
 }

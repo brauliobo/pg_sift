@@ -2,7 +2,7 @@ use crate::hooks::{
     SiftRsUnTestDimOuterHdrOkArgs, SiftRsUnTestDimOuterKeyOkArgs, sift_rs_un_test_dim_direct_key_status,
     sift_rs_un_test_dim_outer_hdr_ok, sift_rs_un_test_dim_outer_key_ok, sift_rs_un_test_dim_rcol_attr_ok,
 };
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_list, planner_node};
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -31,7 +31,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BOOLOID;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -284,7 +284,7 @@ unsafe fn run_res_mutator<'un>(mut n: NodeOpt<'un>, c: &mut TestResCtx<'un>) -> 
             let pres = doc_present_var(plan, ni.child(0))?.as_ptr();
             if !pres.is_null() {
                 let nt = pg_copy(n)?.as_ptr();
-                set_null_test_arg(sift_pg_base::pg::planner::live(nt)?, pres);
+                set_null_test_arg(sift_pg_base::pg::planner::live(nt)?, planner_node(&pres.cast()));
                 return run_res_mutator(PgRef::from_raw(nt), c);
             }
         }
@@ -407,7 +407,7 @@ unsafe fn compile_test_clauses<'un>(
         for (_, clause) in quals_in_order_inner(p.inputs().planner, rinfos)? {
             // SAFETY: the plan stays live while its restriction is rewritten.
             let plan = unsafe { crate::pg::borrow_node(ptr::from_mut(p)) };
-            let jc = json_expression(plan, crate::pg::opt_abi(Some(clause)), false, true)?.as_ptr();
+            let jc = json_expression(plan, opt_abi(Some(clause)), false, true)?.as_ptr();
             // SAFETY: `jc` and `ctx` hold live planner state for the duration of the walk.
             let e = unsafe { run_res_mutator(PgRef::from_raw(jc), &mut ctx)?.as_ptr() };
             if !ctx.ok {
@@ -457,7 +457,7 @@ pub(crate) unsafe fn unnest_seed_test_dims_impl(
                 };
 
                 seeded += 1;
-                let compiled_res: *mut sift_abi::PgList = if test_dim_keys_ok(p, td)? {
+                let compiled_res: *mut PgList = if test_dim_keys_ok(p, td)? {
                     compile_test_clauses(p, td, PgListRef::from_raw(td.resid.cast()))?.as_ptr().cast()
                 } else {
                     ptr::null_mut()
@@ -475,7 +475,7 @@ pub(crate) unsafe fn unnest_seed_test_dims_impl(
                 let mut on_list = ptr::null_mut();
                 if on_clauses.iter().any(|r| !r.is_null()) {
                     for on_rinfos in on_clauses {
-                        let compiled: *mut sift_abi::PgList = if !on_rinfos.is_null() {
+                        let compiled: *mut PgList = if !on_rinfos.is_null() {
                             compile_test_clauses(p, td, PgListRef::from_raw(on_rinfos.cast()))?.as_ptr().cast()
                         } else {
                             ptr::null_mut()
@@ -496,7 +496,11 @@ pub(crate) unsafe fn unnest_seed_test_dims_impl(
                 if !on_list.is_null() {
                     tests = lappend(tests, on_list)?;
                 }
-                crate::plan::host::client::list_replace(quals, info.index.into(), tests);
+                crate::plan::host::client::list_replace(
+                    planner_list(&(quals as *mut PgNode)),
+                    info.index.into(),
+                    planner_node(&(tests as *mut PgNode)),
+                )?;
             }
             Ok(ok && seeded == list_len(PgRef::from_raw(p.test_dims.cast()))?)
         })()

@@ -1,9 +1,9 @@
 use super::*;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::fields::{Child, child, field, set_fields};
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, read};
+use crate::plan::host::client::{fd_batch, fd_ptr, read};
 use crate::plan::host::{inspect, invoke, pg, snapshot};
 use core::ptr;
 use sift_abi::PgNode;
@@ -76,19 +76,19 @@ pub fn join_path(a: Option<PgRef<'_, sys::JoinPath>>) -> Result<[u64; 4], SiftEr
 pub fn hash_path(a: Option<PgRef<'_, sys::HashPath>>) -> Result<[u64; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
     let hc = a.and_then(|v| Child::node_opt(v.path_hashclauses())).as_ptr() as u64;
-    let ap = u64::from(crate::plan::host::inlines::sift_agg_join_hash_outer_first(p));
+    let ap = u64::from(crate::plan::host::inlines::sift_agg_join_hash_outer_first(planner_node(&p.cast())));
     Ok([hc, ap, 0, 0])
 }
 pub fn merge_path(a: Option<PgRef<'_, sys::MergePath>>) -> Result<[u64; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
     let mc = a.and_then(|v| Child::node_opt(v.path_mergeclauses())).as_ptr() as u64;
     let isk = a.and_then(|v| Child::node_opt(v.innersortkeys())).as_ptr() as u64;
-    let ap = u64::from(crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(p)?);
+    let ap = u64::from(crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(planner_node(&p.cast()))?);
     Ok([mc, ap, u64::from(isk != 0), 0])
 }
 pub fn path_params(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
-    let p_param_path_info = crate::pg::required_node::<sys::ParamPathInfo>(&p)?;
+    let p_param_path_info = required_node::<sys::ParamPathInfo>(&p)?;
     let ro = Child::node_opt(p_param_path_info.ppi_req_outer()).as_ptr() as u64;
     let cl = Child::node_opt(p_param_path_info.ppi_clauses()).as_ptr() as u64;
     Ok([ro, cl, 0, 0])
@@ -121,10 +121,9 @@ pub fn disabled(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     Ok([ap.more, ap.less, 0, 0])
 }
 pub fn join_extra(a: Option<PgRef<'_, sys::JoinPathExtraData>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let rl = fd_get(p, FD_JOINPATHEXTRADATA_RESTRICTLIST);
-    let iu = fd_get(p, FD_JOINPATHEXTRADATA_INNER_UNIQUE);
-    let ap = pg::allow_materialize(unsafe { PgRef::from_raw(p) })?;
+    let extra = invoke::need(invoke::live!(a.as_ptr()), "missing join data")?;
+    let (rl, iu) = (extra.restrictlist as u64, u64::from(extra.inner_unique));
+    let ap = pg::allow_materialize(opt_abi(a))?;
     Ok([rl, iu, ap, 0])
 }
 pub fn plan(a: Option<PgRef<'_, sys::Plan>>) -> Result<(u64, NodeOpt<'_>, NodeOpt<'_>, NodeOpt<'_>), SiftError> {
@@ -150,12 +149,12 @@ pub fn scan(a: Option<PgRef<'_, sys::Plan>>) -> Result<(NodeOpt<'_>, u64, NodeOp
     let aprm = a.and_then(|v| Child::node_opt(v.all_param()));
     let rid = field!(&p, Scan, scanrelid) as u64;
     let ch = match pt {
-        20 => child!(crate::pg::opt_abi(a), CustomScan, custom_plans),
-        21 => child!(crate::pg::opt_abi(a), Append, appendplans),
-        22 => child!(crate::pg::opt_abi(a), MergeAppend, mergeplans),
+        20 => child!(opt_abi(a), CustomScan, custom_plans),
+        21 => child!(opt_abi(a), Append, appendplans),
+        22 => child!(opt_abi(a), MergeAppend, mergeplans),
         _ => None,
     };
-    let cp = if pt == 20 { child!(crate::pg::opt_abi(a), CustomScan, custom_private) } else { None };
+    let cp = if pt == 20 { child!(opt_abi(a), CustomScan, custom_private) } else { None };
     Ok((aprm, rid, ch, cp))
 }
 pub fn custom_scan(a: Option<PgRef<'_, sys::Plan>>) -> Result<(u64, u64, u64, NodeOpt<'_>), SiftError> {
@@ -166,11 +165,11 @@ pub fn custom_scan(a: Option<PgRef<'_, sys::Plan>>) -> Result<(u64, u64, u64, No
     let fl = cs.map_or(0, |v| v.flags() as u64);
     let g5 = snapshot::plan_methods();
     let is_agg_m = cs.is_some_and(|v| v.methods().cast::<PgNode>() == g5.scan.cast());
-    let is_fam = if is_cs { (inspect::scan_flags(p) >> 4) & 1 } else { 0 };
+    let is_fam = if is_cs { (inspect::scan_flags(required_node(&p.cast())?) >> 4) & 1 } else { 0 };
     let o3 = match pt {
-        7 => child!(crate::pg::opt_abi(a), SubqueryScan, subplan),
-        32 => child!(crate::pg::opt_abi(a), ValuesScan, values_lists),
-        4 => child!(crate::pg::opt_abi(a), Hash, hashkeys),
+        7 => child!(opt_abi(a), SubqueryScan, subplan),
+        32 => child!(opt_abi(a), ValuesScan, values_lists),
+        4 => child!(opt_abi(a), Hash, hashkeys),
         _ => None,
     };
     Ok((fl, u64::from(is_agg_m), is_fam, o3))
@@ -206,7 +205,7 @@ pub fn state_children(a: Option<PgRef<'_, sys::PlanState>>) -> Result<[NodeOpt<'
     let (_, _, pt, _, _) = node_tags(p, false);
     let lt = a.and_then(|v| Child::node_opt(v.lefttree()));
     let rt = a.and_then(|v| Child::node_opt(v.righttree()));
-    let sq = if pt == 34 { child!(crate::pg::opt_abi(a), SubqueryScanState, subplan) } else { None };
+    let sq = if pt == 34 { child!(opt_abi(a), SubqueryScanState, subplan) } else { None };
     let cs = if pt == 46 { unsafe { PgRef::from_raw(fd_ptr(p, FD_CTESCANSTATE_CTEPLANSTATE)) } } else { None };
     Ok([lt, rt, sq, cs])
 }
@@ -232,18 +231,19 @@ pub fn executor(
 }
 pub fn relation_info(a: Option<PgRef<'_, sys::RelationData>>) -> Result<[u64; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
-    let relation_info = inspect::relation_info(p);
-    let (relid, td) = (relation_info.oid, inspect::relation_desc(p));
+    let a = invoke::need(a, "missing relation")?;
+    let relation_info = inspect::relation_info(a);
+    let (relid, td) = (relation_info.oid, inspect::relation_desc(a).as_ptr().cast::<PgNode>());
     let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ra, scope_catalog, u = [1], i = [1], p = [p])?;
     Ok([relid, (td) as usize as u64, ra.type_id, 0])
 }
 pub fn aggregate_state(a: NodeOpt<'_>) -> Result<[*mut PgNode; 4], SiftError> {
     let p = a.as_ptr();
-    let sp = fd_ptr(p, FD_SIFTAGGSTATE_SPEC);
-    let fb = fd_ptr(p, FD_SIFTAGGSTATE_PG_FALLBACK);
-    let cps = fd_ptr(p, FD_SIFTAGGSTATE_CSS_CUSTOM_PS);
-    let sl = fd_ptr(p, FD_SIFTAGGSTATE_CSS_SS_SS_SCANTUPLESLOT);
+    let tail = unsafe { sift_pg_agg_exec::abi::state::agg_state_tail(p.cast()) };
+    let (sp, fb) = (tail.spec.cast(), tail.pg_fallback.cast());
+    let css = unsafe { &*p.cast::<sys::CustomScanState>() };
+    let (cps, sl) = (css.custom_ps.cast(), css.ss.ss_ScanTupleSlot.cast::<PgNode>());
     let td = if !sl.is_null() {
         let ap = pg::slot_info(sl, 0)?;
         ap.desc
@@ -265,7 +265,9 @@ pub struct ElementPlan {
 }
 pub fn aggregate_flags(a: Option<PgRef<'_, CAggPlan>>) -> Result<[u64; 4], SiftError> {
     let Some(plan) = invoke::live!(a.as_ptr()) else { return Ok([0; 4]) };
-    let features = inspect::features(plan.ops.cast());
+    let features = inspect::features(crate::plan::host::invoke::live!(
+        plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+    ));
     let mors = (features.order & 2) != 0; // SIFT_ROWS_MORSELS == 2
     let urr = ((features.json >> 3) & 1) != 0;
     let f8b = features.zone != 0 && ((features.json >> 13) & 1) != 0;
@@ -281,12 +283,16 @@ pub fn aggregate_flags(a: Option<PgRef<'_, CAggPlan>>) -> Result<[u64; 4], SiftE
         plan.dead_dim_idx as u64,
     ])
 }
-pub fn update_state(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[*mut PgNode; 4], SiftError> {
-    let p = a;
+pub fn update_state(
+    a: Option<PgRef<'_, sys::CustomScanState>>,
+    b: NodeOpt<'_>,
+    c: u64,
+) -> Result<[*mut PgNode; 4], SiftError> {
+    let p = a.as_ptr().cast::<PgNode>();
     if c == 1 {
-        set_fields!(p, CustomScanState, custom_ps = b.cast());
+        set_fields!(p, CustomScanState, custom_ps = b.as_ptr().cast());
     } else if c == 2 {
-        pg::scope_shell(p, b, 1)?;
+        pg::scope_shell(p, b.as_ptr(), 1)?;
     }
     let sl = child!(&p, ScanState, ss_scan_tuple_slot).as_ptr();
     let cps = child!(&p, CustomScanState, custom_ps).as_ptr();
@@ -318,7 +324,7 @@ pub fn index_only_scan_info(a: Option<PgRef<'_, sys::IndexOnlyScan>>) -> Result<
 pub fn join_plan_info(a: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let p = a.as_ptr();
     let (_, _, pt, _, _) = node_tags(p, false);
-    let p_join = crate::pg::required_node::<sys::Join>(&p)?;
+    let p_join = required_node::<sys::Join>(&p)?;
     let jt = p_join.jointype().0 as u64;
     let iu = u64::from(p_join.inner_unique());
     let jq = Child::node_opt(p_join.joinqual()).as_ptr() as u64;
@@ -333,18 +339,18 @@ pub fn join_plan_info(a: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError>
 }
 pub fn cte_scan_info(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let p = a.as_ptr();
-    let p_cte_scan = crate::pg::required_node::<sys::CteScan>(&p)?;
+    let p_cte_scan = required_node::<sys::CteScan>(&p)?;
     let pid = p_cte_scan.cte_plan_id() as u64;
     let prm = p_cte_scan.cte_param() as u64;
     Ok((pid, prm))
 }
 pub fn limit_info(a: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let p = a.as_ptr();
-    let p_limit = crate::pg::required_node::<sys::Limit>(&p)?;
-    let lc = Child::node_opt(p_limit.limit_count()).as_ptr() as u64;
-    let lo = Child::node_opt(p_limit.limit_offset()).as_ptr() as u64;
-    let lopt = p_limit.limit_option().0 as u64;
-    Ok((lc, lo, u64::from(lopt == LIMIT_OPTION_COUNT)))
+    let limit = crate::plan::fields::required::<sys::Limit>(a)?;
+    Ok((
+        limit.limit_count().as_ptr() as u64,
+        limit.limit_offset().as_ptr() as u64,
+        u64::from(limit.limit_option().0 as u64 == LIMIT_OPTION_COUNT),
+    ))
 }
 pub fn nestloop_param(a: Option<PgRef<'_, sys::NestLoopParam>>) -> Result<(u64, u64), SiftError> {
     let Some(a) = a else { return Ok(Default::default()) };
@@ -363,7 +369,7 @@ pub fn indexonlyscan_indexorderby(a: Option<PgRef<'_, sys::IndexOnlyScan>>) -> R
 }
 pub fn hash_join_keys(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let p = a.as_ptr();
-    let p_hash_join = crate::pg::required_node::<sys::HashJoin>(&p)?;
+    let p_hash_join = required_node::<sys::HashJoin>(&p)?;
     let hc = Child::node_opt(p_hash_join.hashclauses()).as_ptr() as u64;
     let hk = Child::node_opt(p_hash_join.hashkeys()).as_ptr() as u64;
     Ok((hc, hk))
@@ -372,12 +378,8 @@ pub fn materialpath_subpath(a: Option<PgRef<'_, sys::MaterialPath>>) -> Result<N
     Ok(a.and_then(|v| Child::node_opt(v.subpath())))
 }
 pub fn limitpath_limitoffset_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let p = a.as_ptr();
-    let p_limit_path = crate::pg::required_node::<sys::LimitPath>(&p)?;
-    let lo = Child::node_opt(p_limit_path.limit_offset()).as_ptr() as u64;
-    let lc = Child::node_opt(p_limit_path.limit_count()).as_ptr() as u64;
-    let sp = Child::node_opt(p_limit_path.subpath()).as_ptr() as u64;
-    Ok((lo, lc, sp))
+    let path = crate::plan::fields::required::<sys::LimitPath>(a)?;
+    Ok((path.limit_offset().as_ptr() as u64, path.limit_count().as_ptr() as u64, path.subpath().as_ptr() as u64))
 }
 const APPEND_STATE_FIELDS: [u16; 4] =
     [FD_APPENDSTATE_AS_NPLANS, FD_APPENDSTATE_AS_SYNCDONE, FD_APPENDSTATE_AS_PSTATE, FD_APPENDSTATE_APPENDPLANS];
@@ -390,7 +392,6 @@ pub fn element_plan(plan: &CAggPlan) -> ElementPlan {
     }
 }
 pub fn attribute(a: Option<PgRef<'_, sys::TupleDescData>>, b: u64) -> Result<[u64; 4], SiftError> {
-    let a = a.as_ptr().cast::<PgNode>();
-    let attr = inspect::tuple_attr(a, b as i64);
+    let attr = inspect::tuple_attr(invoke::need(a, "missing tuple descriptor")?, b as i64);
     Ok([attr.ty, attr.typmod, attr.collation, attr.flags])
 }

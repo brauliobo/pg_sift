@@ -18,7 +18,7 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::leaf::node_list;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{list_replace, read};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::pg::RelationPaths;
@@ -59,9 +59,9 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, i| {
         order_ext(
             &mut ob.borrow_mut(),
-            unsafe { PgRef::from_raw(node_ptr(a)) },
+            unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) },
             b,
-            unsafe { PgRef::from_raw(node_ptr(c)) },
+            unsafe { PgRef::from_raw(crate::pg::node_ptr(c)) },
             d,
             u,
             i,
@@ -140,7 +140,7 @@ fn make_ordered_copy<'pg>(
     paid: bool,
 ) -> Result<PathCandidate<'pg>, SiftError> {
     let top = catalog::copy_custom(cp.as_ptr())?;
-    set::path_keys(required_node(&top)?, crate::pg::planner_list(&pathkeys.as_ptr()), 0);
+    set::path_keys(required_node(&top)?, planner_list(&pathkeys.as_ptr()), 0);
     if !paid {
         let parent = read::path_parent(typed(cp));
         let sort =
@@ -162,9 +162,9 @@ fn make_ordered_copy<'pg>(
         set::path_cost(required_node(&top)?, st.to_bits(), tot.to_bits());
     }
     let priv_l = list_copy(node_ptr(nodes::path_children(tagged(cp).and_then(PgRef::cast))[2]))?.cast::<PgList>();
-    let packed = host_spec::pack_spec(s)?.as_ptr().cast::<sift_abi::PgNode>();
-    crate::plan::host::client::list_replace(priv_l, 0, packed);
-    set::custom_private(required_node(&top)?, crate::pg::planner_list(&priv_l.cast()));
+    let packed = host_spec::pack_spec(s)?.as_ptr().cast::<PgNode>();
+    list_replace(planner_list(&(priv_l as *mut PgNode)), 0, planner_node(&(packed as *mut PgNode)))?;
+    set::custom_private(required_node(&top)?, planner_list(&priv_l.cast()));
     // SAFETY: copy_custom allocated a distinct custom path.
     unsafe { PathCandidate::new(top) }
 }

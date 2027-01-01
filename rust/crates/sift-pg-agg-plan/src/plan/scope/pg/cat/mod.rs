@@ -5,7 +5,7 @@ pub mod tail;
 pub use super::cat_walk::Rewrite;
 use super::cat_walk::match_lax_jsonpath_filter;
 use super::{cat_ops, u2p};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi};
 
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
@@ -29,7 +29,7 @@ pub fn make_var<'p>(
 }
 pub fn not_null(arg: PgRef<'_, sys::Node>) -> Result<PgRef<'_, sys::Node>, SiftError> {
     let test = new_node(9, [(FD_NULLTEST_ARG, crate::pg::p2u(arg.as_ptr())), (FD_NULLTEST_NULLTESTTYPE, 1)])?;
-    unsafe { planner::live(test) }
+    unsafe { planner::live(test.as_ptr()) }
 }
 pub fn set_path_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64, parallel_safe: bool) {
     unsafe {
@@ -67,7 +67,8 @@ pub fn set_plan_targetlist_fields<'p>(
             (FD_CUSTOMSCAN_FLAGS, a & 0xFFFF_FFFF),
             (FD_PLAN_PARALLEL_SAFE, u64::from(value8 != 0)),
         ],
-    )?;
+    )?
+    .as_ptr();
     if let Some(dest) = unsafe { cs.cast::<pg_type::CustomScan>().as_mut() } {
         dest.custom_plans = value1.as_ptr().cast();
         dest.custom_private = crate::pg::u64_ptr(value2);
@@ -182,6 +183,5 @@ pub fn sort_path<'p>(
     let path = pg::sort_path(root.as_ptr().cast(), output.as_ptr(), path.as_ptr().cast(), keys.as_ptr().cast(), -1.0)?;
     unsafe { planner::live(path) }
 }
-use crate::pg::opt_abi;
 
 use sift_pg_sys::pg as pg_type;

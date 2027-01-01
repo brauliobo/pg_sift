@@ -1,5 +1,6 @@
 use super::{choices, errors, reads::ids};
 use crate::ile::safety;
+use crate::pg::planner_node;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{inlines, join};
 use sift_host::SiftError;
@@ -44,7 +45,9 @@ fn nest(root: Root<'_>, jp: PgRef<'_, sys::JoinPath>, mut inner: Path<'_>, fact:
     }
     let scan = inner.cast::<sys::MaterialPath>().and_then(|m| m.subpath()).unwrap_or(inner);
     let clauses = jp.joinrestrictinfo();
-    Ok(clauses.len() == 1 && join::complex::jpg_path_tag_and_sub(scan.as_ptr().cast()).2 && raising_op(root, clauses)?)
+    Ok(clauses.len() == 1
+        && join::complex::jpg_path_tag_and_sub(planner_node(&scan.as_ptr().cast())).2
+        && raising_op(root, clauses)?)
 }
 fn first(root: Root<'_>, p: Path<'_>, fact: u32, dim: PgSet<'_>) -> Found {
     if p.param_info().is_some() {
@@ -69,7 +72,7 @@ fn first(root: Root<'_>, p: Path<'_>, fact: u32, dim: PgSet<'_>) -> Found {
     let (kind, hash_first, sort_outer, sort_inner, raises) = if let Some(hash) = p.cast::<sys::HashPath>() {
         (
             JOIN_KIND_HASH,
-            inlines::sift_agg_join_hash_outer_first(hash.as_ptr().cast()),
+            inlines::sift_agg_join_hash_outer_first(planner_node(&hash.as_ptr().cast())),
             false,
             false,
             raising_op(root, hash.path_hashclauses())?,
@@ -78,7 +81,7 @@ fn first(root: Root<'_>, p: Path<'_>, fact: u32, dim: PgSet<'_>) -> Found {
         (
             JOIN_KIND_MERGE,
             false,
-            inlines::sift_agg_join_merge_sorts_outer(merge.as_ptr().cast())?,
+            inlines::sift_agg_join_merge_sorts_outer(planner_node(&merge.as_ptr().cast()))?,
             !merge.innersortkeys().is_empty(),
             raising_op(root, merge.path_mergeclauses())?,
         )

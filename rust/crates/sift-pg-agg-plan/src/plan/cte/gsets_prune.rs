@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::node_list;
-use crate::pg::{NodeOpt, opt_abi, planner_node, planner_operator, required_node};
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, planner_operator, required_node};
 use crate::plan::bridge::pg_ast::{node_kind, pg_contain_volatile, pg_equal};
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
@@ -16,7 +16,7 @@ use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgIntList, PgRef};
+use sift_pg_base::pg::borrow::{PgIntList, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
@@ -301,7 +301,7 @@ impl GsetHost for PlannerTree<'_> {
         }
         let expr = child!(Some(te), TargetEntry, expr);
         if want_plain {
-            let v = crate::pg::node_ptr(checks::plain_var(expr.as_ptr())?);
+            let v = node_ptr(checks::plain_var(planner_node(&expr.as_ptr().cast()))?);
             if !v.is_null() {
                 let att = read::var_attno(v) as i16;
                 if att > 0 {
@@ -337,7 +337,7 @@ impl GsetHost for PlannerTree<'_> {
     fn window_plain_var(&mut self, q: Self::Node, sgc: Self::Node) -> Result<(u32, i16), SiftError> {
         let ex =
             expressions::sort_expression(Some(sgc), child!(Some(q), Query, target_list))?.as_ptr().cast::<PgNode>();
-        let v = crate::pg::node_ptr(checks::plain_var(ex)?);
+        let v = node_ptr(checks::plain_var(planner_node(&ex.cast()))?);
         if !v.is_null() {
             let att = read::var_attno(v) as i16;
             if att > 0 {
@@ -391,5 +391,3 @@ impl GsetHost for PlannerTree<'_> {
         Ok(())
     }
 }
-
-use sift_pg_base::pg::borrow::PgRefOpt;

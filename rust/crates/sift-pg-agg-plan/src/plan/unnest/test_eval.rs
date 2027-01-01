@@ -1,6 +1,6 @@
 use crate::hooks::sift_col_eq_pred;
 use crate::hooks::{eval_keep_cmps, sift_clause_eval, sift_gather_width};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_ints};
 use crate::plan::abi::unnest::{
     BOOLEAN_EQUAL_OPERATOR, CSiftAggPgIn, OR_EXPR, SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_XFLAG_VATT, SPK_STR,
     batch_sel_zero, sift_vec_zero,
@@ -181,7 +181,8 @@ fn elem_eval_open_exec(
         };
         if qn.tag == TAG_LIST {
             let ints = list_nth(unsafe { PgRef::from_raw(q.cast()) }, 1)?.as_ptr();
-            let mut ints_iter = crate::plan::unnest::host::list_ints(ints.cast());
+            let raw = ints as *mut PgNode;
+            let mut ints_iter = planner_ints(&raw).iter();
             let nin = (ints_iter.len() / 2) as c_int;
             let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
             for i in 0..nin as usize {

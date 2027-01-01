@@ -584,7 +584,7 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     if already {
         return Ok(false);
     }
-    let mcxt = expressions::current_context()?;
+    let mcxt = expressions::current_context()?.as_ptr().cast::<PgNode>();
     let prev = host_pg::swap_relation_stats_hook(Some(probe_once_relation_stats))?;
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
@@ -642,27 +642,22 @@ fn shadow_rel_for_rs(
             .find(|(id, _)| *id == relid)
             .and_then(|(_, pr)| pr.shadows.iter().find(|(k, _)| *k == key).map(|&(_, sh)| sh))
     });
-    let sizes = expressions::plan_sizes()?;
-    let rel_sz = sizes & 0xffff;
-    let idx_sz = (sizes >> 16) & 0xffff;
     if let Some(shadow) = existing {
         let sh = shadow.as_ptr().cast::<PgNode>();
         let il = required_node::<sys::RelOptInfo>(&sh)?.indexlist().as_ptr();
-        expressions::copy_bytes(sh, rel_p, rel_sz)?;
+        unsafe { core::ptr::copy(rel.as_ptr(), shadow.as_ptr(), 1) };
         set_fields!(sh, RelOptInfo, indexlist = il.cast());
         return Ok(shadow);
     }
     let shadow = mcxt.switch(|| -> Result<_, SiftError> {
-        let sh = expressions::alloc_zero(rel_sz)?;
-        expressions::copy_bytes(sh, rel_p, rel_sz)?;
+        let sh = expressions::shallow_copy(rel)?;
         set_fields!(sh, RelOptInfo, indexlist = core::ptr::null_mut());
         let mut il = ptr::null_mut();
         let idxs = read::relopt_indexlist(planner_node(&rel_p));
-        for &idx in crate::plan::host::client::ptr_list_ptrs(idxs.cast_const()) {
+        for &idx in crate::plan::host::client::ptr_list_ptrs(crate::pg::planner_list(&(idxs as *mut PgNode))) {
             let index = required_node::<sys::IndexOptInfo>(&idx)?;
             if index.unique() && index.nkeycolumns() as u64 == 1 && index.indpred().is_empty() {
-                let u = expressions::alloc_zero(idx_sz)?;
-                expressions::copy_bytes(u, idx, idx_sz)?;
+                let u = expressions::shallow_copy(index)?;
                 let key = expressions::alloc_zero(4)?;
                 let k0 = arr_get(index.indexkeys().cast(), 4, 0, true);
                 arr_set(key, 4, 0, k0)?;

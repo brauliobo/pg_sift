@@ -1,5 +1,4 @@
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, planner_ints, planner_node, planner_oids};
 use crate::plan::cte::leaf::{self, child};
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG,
@@ -13,6 +12,7 @@ use crate::plan::cte::tree::{WalkCtrl, visit_nodes};
 use crate::plan::host::client::read;
 use crate::plan::host::{client, pg};
 use core::ffi::c_void;
+use sift_abi::PgNode;
 
 use crate::plan::cte::leaf::small_cstr_ref;
 use sift_host::SiftError;
@@ -184,7 +184,7 @@ pub(super) fn cte_fields(cte: NodeOpt<'_>) -> PgCteInfo<NodeOpt<'_>> {
 pub fn var_fields(var: NodeOpt<'_>) -> PgVarInfo {
     var.map(var_snapshot).unwrap_or_default()
 }
-pub(crate) fn var_snapshot(var: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>) -> PgVarInfo {
+pub(crate) fn var_snapshot(var: PgRef<'_, PgNode>) -> PgVarInfo {
     let p = var.as_ptr();
     PgVarInfo {
         varno: read::var_no(p) as u32,
@@ -227,9 +227,9 @@ pub fn bms_members(bms: NodeOpt<'_>) -> Vec<u32> {
     members
 }
 #[derive(Debug, Default)]
-pub struct PgCteHost<'pg>(pub(crate) core::marker::PhantomData<&'pg sift_abi::PgNode>);
+pub struct PgCteHost<'pg>(pub(crate) core::marker::PhantomData<&'pg PgNode>);
 impl<'pg> PgAstRead for PgCteHost<'pg> {
-    type Node = sift_pg_base::pg::borrow::PgRef<'pg, sift_abi::PgNode>;
+    type Node = PgRef<'pg, PgNode>;
     type Error = SiftError;
     fn cte_inlined(&mut self, cte: NodeOpt<'pg>) -> Result<bool, SiftError> {
         sift_plan_ir::cte::read_eval_driver::run_cte_inlined(self, cte)
@@ -262,10 +262,10 @@ impl<'pg> PgAstRead for PgCteHost<'pg> {
         leaf::node_list(list).get(idx)
     }
     fn list_nth_int(&self, list: NodeOpt<'pg>, idx: usize) -> i32 {
-        client::list_int(list.as_ptr().cast(), idx as i64) as i32
+        client::list_int(planner_ints(&(list.as_ptr() as *mut PgNode)), idx as i64) as i32
     }
     fn list_nth_oid(&self, list: NodeOpt<'pg>, idx: usize) -> u32 {
-        client::list_oid(list.as_ptr().cast(), idx as i64) as u32
+        client::list_oid(planner_oids(&(list.as_ptr() as *mut PgNode)), idx as i64) as u32
     }
     fn bms_member(&self, bms: NodeOpt<'pg>, x: i32) -> bool {
         bms_member(bms, x)
@@ -317,4 +317,4 @@ pub fn check_stack_and_int() -> Result<(), SiftError> {
     pg::ast_check_stack()
 }
 
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};

@@ -1,3 +1,4 @@
+use crate::pg::{node_ptr, planner_list, planner_node, planner_oids};
 use crate::plan::host::client;
 use crate::plan::join::search::ext::{dg, rels, ro};
 mod arms;
@@ -41,11 +42,11 @@ impl JoinHost for PgJoinHost {
     }
     #[inline]
     fn list_ptrs(&self, list_ptr: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
-        Ok(sift_host::StackVec::from_slice(client::ptr_list_slice(pc_u64(list_ptr))))
+        Ok(sift_host::StackVec::from_slice(client::ptr_list_slice(planner_list(&node_ptr(list_ptr)))))
     }
     #[inline]
     fn list_oids(&self, list_ptr: u64) -> Result<Vec<u32>, Self::Error> {
-        Ok(client::list_oids(pc_u64(list_ptr)).collect())
+        Ok(planner_oids(&node_ptr(list_ptr)).iter().collect())
     }
     #[inline]
     fn pg_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
@@ -62,7 +63,7 @@ impl JoinHost for PgJoinHost {
         if node == 0 {
             return Ok(0);
         }
-        Ok(crate::plan::host::join::jpg_node_tag(p_u64(node))? as u32)
+        Ok(crate::plan::host::join::jpg_node_tag(planner_node(&node_ptr(node).cast()))? as u32)
     }
     #[inline]
     fn path_rels(&self, path: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
@@ -80,7 +81,7 @@ impl JoinHost for PgJoinHost {
         if path == 0 {
             return Ok(0);
         }
-        Ok(crate::plan::host::join::structs::path_whole_sub(crate::pg::planner_node(&crate::pg::node_ptr(path)), 0)?)
+        Ok(crate::plan::host::join::structs::path_whole_sub(planner_node(&node_ptr(path)), 0)?)
     }
     #[inline]
     fn path_info(&self, path: u64) -> Result<sift_col_api::agg_join::host::PathInfo, Self::Error> {
@@ -89,7 +90,8 @@ impl JoinHost for PgJoinHost {
         }
         // SAFETY: the host callback supplies a live path.
         let p = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::Path, _>(pc_u64::<u8>(path))? };
-        let (code, sub, scan) = crate::plan::host::join::complex::jpg_path_tag_and_sub(p.as_ptr().cast());
+        let (code, sub, scan) =
+            crate::plan::host::join::complex::jpg_path_tag_and_sub(planner_node(&p.as_ptr().cast()));
         let rok = p.parent().map_or(99, |r| r.reloptkind().0);
         let pi = p.param_info().map_or(0, |info| u64_p(info.as_ptr()));
         Ok(sift_col_api::agg_join::host::PathInfo {

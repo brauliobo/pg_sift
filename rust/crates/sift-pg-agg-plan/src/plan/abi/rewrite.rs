@@ -11,7 +11,7 @@ pub use crate::abi::consts::{
     SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
     SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
 };
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_node};
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 pub use crate::plan::consts::F_COUNT_ANY;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
@@ -40,6 +40,7 @@ pub use crate::plan::consts::{
 pub use crate::plan::consts::{
     SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT, SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
 };
+use crate::plan::host::invoke::live;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
@@ -49,7 +50,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
 };
-use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList};
+use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList, PgNode};
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS, SIFT_STAR_MAX_DIMS,
@@ -93,7 +94,7 @@ pub struct CAggPlan {
     pub in_filter_case: bool,
     pub pg_derive: bool,
     pub why: u32,
-    pub why_at: *mut sift_abi::PgNode,
+    pub why_at: *mut PgNode,
     pub batch_ok: bool,
     pub xseed: *mut CSiftAggExt,
     pub pair_src: [*mut c_void; SIFT_AGG_RESID_COLS],
@@ -201,11 +202,13 @@ pub struct CSiftAggCompileSnap {
     pub heap_rows: bool,
 }
 sift_pg_base::from_zeros!(CSiftAggCompileSnap);
+pub type ResolveColumn =
+    unsafe extern "C" fn(*mut c_void, *const sift_pg_sys::pg::Expr, bool, *mut CSiftAggCol) -> bool;
 /// C-ABI mirror of `SiftAggResolver` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggResolver {
-    pub column: *const c_void,
+    pub column: Option<ResolveColumn>,
     pub ctx: *mut c_void,
     pub arith_ok: bool,
     pub elem_relid: u32,
@@ -411,8 +414,8 @@ impl CAggPlan {
                 let cp = crate::plan::host::pg::make_or_copy(25, ix.as_ptr().cast())?;
                 set::index_expressions(
                     PgRef::from_raw(cp),
-                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(ix.indpred().as_ptr().cast()))?,
-                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(ix.indexprs().as_ptr().cast()))?,
+                    copy_object(PgRef::from_raw(ix.indpred().as_ptr().cast()))?,
+                    copy_object(PgRef::from_raw(ix.indexprs().as_ptr().cast()))?,
                 );
                 let keys = ix.key_columns();
                 let dst = cx.alloc_zeroed_slice::<i32>(keys.len())?;
@@ -486,10 +489,10 @@ impl CAggPlan {
     }
 
     pub(crate) fn append_target(&mut self, expr: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
-        let mut list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(self.scan_tlist.cast()) };
+        let mut list = unsafe { PgListRef::from_raw(self.scan_tlist.cast()) };
         tlist_add(
             &mut list,
-            copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(expr.as_ptr().cast()) })?,
+            copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&expr.as_ptr().cast())))?,
             None,
             false,
         )?;
@@ -531,8 +534,9 @@ impl CAggPlan {
         let relid = self.inputs().base.map_or(0, |r| r.relid() & 0xffff);
         let notnull = cols_api::plan_rows_notnull_rs(ptr::from_ref(self).cast_mut().cast())?;
         let int_casts = if !self.ops.is_null() {
-            let jbits = nodes::features(self.ops.cast())[2];
-            let has_j = nodes::store_ops(self.ops.cast())[2] != 0;
+            let jbits = nodes::features(live!(self.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()))[2];
+            let has_j =
+                nodes::store_ops(live!(self.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()))[2] != 0;
             has_j && ((jbits >> 2) & 1) != 0 && (self.members || (jbits & 1) != 0)
         } else {
             false

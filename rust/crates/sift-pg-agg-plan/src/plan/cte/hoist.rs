@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
 use sift_plan_ir::cte::hoist_driver::{CteHoistHost, run_hoistable_cte_ref, run_parents_top_first};
@@ -94,9 +94,12 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
         inFromCl = true,
     );
     let mut tlist = ptr::null_mut();
-    let types = crate::plan::host::client::list_oids(coltypes);
-    let mods = crate::plan::host::client::list_ints(coltypmods);
-    let colls = crate::plan::host::client::list_oids(colcolls);
+    let raw = coltypes as *mut PgNode;
+    let types = crate::pg::planner_oids(&raw).iter();
+    let raw = coltypmods as *mut PgNode;
+    let mods = crate::pg::planner_ints(&raw).iter();
+    let raw = colcolls as *mut PgNode;
+    let colls = crate::pg::planner_oids(&raw).iter();
     for (i, ((&nm_node, ty), (typmod, coll))) in
         p_list_slice(colnames).iter().zip(types).zip(mods.zip(colls)).enumerate()
     {
@@ -111,7 +114,8 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
         .as_ptr();
         tlist = p_lappend(tlist, te)?;
     }
-    let sub = checks::single_rel_query(inner, ptr::null_mut(), u64_p(tlist))?;
+    let sub =
+        checks::single_rel_query(crate::pg::planner_node(&inner.cast()), None, u64_p(tlist))?.as_ptr().cast::<PgNode>();
     set_fields!(sub, Query, limitOffset = make_int_const(INT8OID, false, 0)?.cast());
     write_fields!(
         range_entry_ref,
@@ -297,7 +301,9 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
             coltypmods = cmods.as_ptr().cast(),
             colcollations = ccolls.as_ptr().cast(),
         );
-        let wrap = checks::single_rel_query(rte, ptr::null_mut(), u64_p(tlist))?;
+        let wrap = checks::single_rel_query(crate::pg::planner_node(&rte.cast()), None, u64_p(tlist))?
+            .as_ptr()
+            .cast::<PgNode>();
         set_fields!(sl.as_ptr(), SubLink, subselect = wrap.cast());
         Ok(cte_node)
     }
@@ -375,5 +381,3 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
         wrap_rte_offset_zero_rs(rte)
     }
 }
-
-use sift_pg_base::pg::borrow::PgRefOpt;

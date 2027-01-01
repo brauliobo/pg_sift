@@ -1,10 +1,8 @@
 use crate::hooks::sift_scope_fact_oid;
 use crate::ile::util::sift_agg_force_price;
-use crate::pg::NodeOpt;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr};
-use crate::plan::host::fields::*;
-use crate::plan::host::pg;
-use crate::plan::join::pg::p_u64;
+use crate::pg::{NodeOpt, opt_abi, required_node};
+use crate::plan::host::invoke::{caught, live};
+use sift_pg_sys::pg as sys;
 
 use crate::plan::pb::exports::card::{
     sift_agg_card_group_estimate, sift_agg_scope_index_advice, sift_agg_scope_join_cost,
@@ -12,57 +10,41 @@ use crate::plan::pb::exports::card::{
 use crate::plan::pb::exports::join::{sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_union_key_col};
 
 use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
-use crate::plan::scope::route_cache::sift_agg_scope_route_free;
-use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
-pub fn spec_count(target: *mut PgNode) -> Result<u64, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
-        .as_ptr()
-        .cast::<PgNode>();
-    Ok(if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) })
+pub fn spec_count(target: &sift_abi::HostRel) -> Result<u64, SiftError> {
+    let specs = crate::plan::pb::core::scope_specs_rs(target)?;
+    Ok(live!(specs.as_ptr().cast::<crate::plan::fuse::scope::CScopeSpecsHead>()).map_or(0, |s| s.n as u64))
 }
-pub fn spec_key_name(target: *mut PgNode, value0: u64) -> Result<*const core::ffi::c_char, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
-        .as_ptr()
-        .cast::<PgNode>();
-    let sp = p_u64::<c_void>(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
-    Ok(crate::plan::host::client::fd_ptr(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME).cast())
+pub fn spec_key_name<'pg>(
+    target: &sift_abi::HostRel,
+    value0: u64,
+) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
+    let specs = crate::plan::pb::core::scope_specs_rs(target)?;
+    let specs = super::super::invoke::need(
+        live!(specs.as_ptr().cast::<crate::plan::fuse::scope::CScopeSpecsHead>()),
+        "missing scope specifications",
+    )?;
+    Ok(unsafe { PgRef::from_raw(({ (*specs.s[value0 as usize]).key_name }).cast()) })
 }
-pub fn free_spec(target: *mut PgNode) -> Result<(), SiftError> {
-    if !target.is_null() {
-        let ext = fd_ptr(target, FD_SIFTAGGSPEC_EXT);
-        let rt = fd_ptr(target, FD_SIFTAGGSPEC_ROUTE);
-        if !ext.is_null() {
-            let _ = pg::free(ext)?;
-        }
-        if !rt.is_null() {
-            unsafe {
-                pg_try_call(|| {
-                    sift_agg_scope_route_free(rt.cast());
-                })
-            }?;
-        }
-        let _ = pg::free(target)?;
-    }
-    Ok(())
-}
+pub use crate::plan::host::inlines::sift_agg_spec_free as free_spec;
 pub fn why_subselect() -> &'static str {
     unsafe { crate::guard::cstr_or_empty(sift_agg_scope_why_subselect) }
 }
-pub fn scope_legs(target: *mut PgNode, value0: u64, value1: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(crate::plan::pb::core::scope_legs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() }, value0 as i32, unsafe {
-        &mut *value1.cast()
-    })? as i64 as u64)
+pub fn scope_legs(
+    target: &sift_abi::HostRel,
+    value0: u64,
+    value1: &mut [crate::plan::abi::scope::CSiftScopeLeg; 2],
+) -> Result<u64, SiftError> {
+    Ok(crate::plan::pb::core::scope_legs_rs(target, value0 as i32, value1)? as i64 as u64)
 }
-pub fn scope_union_key_col(target: *mut PgNode, value0: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_union_key_col(PgRef::from_raw(target.cast()), PgRef::from_raw(value0.cast())) }
-        .map(|v| i64::from(v) as u64)
+pub fn scope_union_key_col(target: Option<PgRef<'_, sys::Query>>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    unsafe { sift_agg_scope_union_key_col(opt_abi(target), value0) }.map(|v| i64::from(v) as u64)
 }
 pub fn card_group_estimate(
     target: NodeOpt<'_>,
@@ -87,49 +69,43 @@ pub fn quals_sel(target: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftEr
     Ok(crate::plan::pb::cost_scan::quals_sel_rs(root, quals, 0)?.to_bits())
 }
 pub(crate) use crate::plan::pb::range_win::scope_spec_pack;
-pub fn force_price(target: *mut PgNode) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            sift_agg_force_price(target.cast());
-        })
-    }?;
+pub fn force_price(target: Option<PgRef<'_, sys::Path>>) -> Result<(), SiftError> {
+    caught!(sift_agg_force_price, target.as_ptr().cast())?;
     Ok(())
 }
-pub fn vn_rewrite_tlist_opts(
-    target: NodeOpt<'_>,
-) -> Result<sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
+pub fn vn_rewrite_tlist_opts(target: NodeOpt<'_>) -> Result<PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
     let list = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target.as_ptr().cast(), true)?;
     // SAFETY: the rewritten target list lives in the planner context.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) })
+    Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
 pub fn vn_rewrite_aggs_opts(target: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     let node = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target.as_ptr().cast(), true)?;
     // SAFETY: the rewritten expression lives in the planner context.
     Ok(unsafe { crate::pg::borrow_node(node) })
 }
-pub fn scope_out_float_sum_has_nan(target: *mut PgNode, value0: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_out_float_sum_has_nan(PgRef::from_raw(target.cast()), PgRef::from_raw(value0.cast())) }
-        .map(u64::from)
+pub fn scope_out_float_sum_has_nan(
+    target: Option<PgRef<'_, sys::PlannerInfo>>,
+    value0: Option<PgRef<'_, sys::RelOptInfo>>,
+) -> Result<u64, SiftError> {
+    unsafe { sift_agg_scope_out_float_sum_has_nan(opt_abi(target), crate::plan::pb::host_ref(value0)) }.map(u64::from)
 }
-pub fn scope_join_cost(target: *mut PgNode, value0: u64) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_join_cost(PgRef::from_raw(target.cast()), (value0) as u32) }.map(f64::to_bits)
+pub fn scope_join_cost(target: Option<PgRef<'_, sys::Path>>, value0: u64) -> Result<u64, SiftError> {
+    unsafe { sift_agg_scope_join_cost(opt_abi(target), value0 as u32) }.map(f64::to_bits)
 }
-pub fn top_attno_of(target: *mut PgNode, value0: *mut PgNode, value1: u64, value2: u64) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        crate::plan::rewrites::partition::top_attno_of_impl(
-            PgRef::from_raw(target.cast()),
-            PgRef::from_raw(value0.cast()),
-            value1 as u32,
-            value2 as i16,
-        )
-    }? as i64 as u64)
+pub fn top_attno_of(
+    target: Option<PgRef<'_, sys::PlannerInfo>>,
+    value0: Option<PgRef<'_, sys::RelOptInfo>>,
+    value1: u64,
+    value2: u64,
+) -> Result<u64, SiftError> {
+    Ok(crate::plan::rewrites::partition::top_attno_of_impl(target, value0, value1 as u32, value2 as i16)? as i64 as u64)
 }
 pub fn scope_index_advice(target: NodeOpt<'_>, value0: NodeOpt<'_>, value1: u64, value2: u64) -> Result<(), SiftError> {
     unsafe { sift_agg_scope_index_advice(target, value0, (value1) as i16, (value2) as i16) }?;
     Ok(())
 }
-pub fn scope_fact_oid(target: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| (sift_scope_fact_oid(target.cast())) as u64) }
+pub fn scope_fact_oid(target: Option<PgRef<'_, sift_abi::HostRel>>) -> Result<u64, SiftError> {
+    unsafe { pg_try_call(|| (sift_scope_fact_oid(target.as_ptr().cast())) as u64) }
 }
 pub fn distinct_key_of_row(target: NodeOpt<'_>, row: NodeOpt<'_>) -> Result<u64, SiftError> {
     match unsafe { (PgRef::from_raw(target.as_ptr().cast()), PgRef::from_raw(row.as_ptr().cast())) } {
@@ -138,6 +114,6 @@ pub fn distinct_key_of_row(target: NodeOpt<'_>, row: NodeOpt<'_>) -> Result<u64,
     }
 }
 pub fn deparse_planning(target: *mut PgNode, context: *mut PgNode, pretty: bool) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::plan::node::ca::deparse(pretty, crate::pg::required_node(&target)?, crate::pg::required_node(&context)?)?
+    Ok(crate::plan::node::ca::deparse(pretty, required_node(&target)?, required_node(&context)?)?
         .map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()))
 }

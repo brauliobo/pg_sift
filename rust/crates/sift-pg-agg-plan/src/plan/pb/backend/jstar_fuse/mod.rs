@@ -1,6 +1,7 @@
-use crate::pg::planner_node;
+use crate::pg::{node_ptr, planner_list, planner_node, planner_oids, required_node};
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
@@ -43,7 +44,7 @@ pub fn make_null_test(arg: PgRef<'_, sys::Node>, ntt: u64) -> Result<PgRef<'_, s
 fn member_flags<'a>(
     p: crate::pg::NodeOpt<'a>,
     c: crate::pg::NodeOpt<'a>,
-) -> Result<(sift_pg_base::pg::borrow::PgListRef<'a, sys::Expr>, crate::pg::NodeOpt<'a>), SiftError> {
+) -> Result<(PgListRef<'a, sys::Expr>, crate::pg::NodeOpt<'a>), SiftError> {
     use sift_pg_base::pg::{borrow::PgListRef, borrow::PgRefOpt, build::PgListBuf};
     if !join_inputs::has_tests(p) {
         return Ok((PgListRef::NIL, None));
@@ -66,7 +67,7 @@ pub fn rel_opf(rel: PgRef<'_, sift_abi::HostRel>, tb: bool, att: i64, ty: u64) -
         host_op!(r2, star_exec, u = [2], p = [rel], i = [2])?;
         return Ok(arr_rw(r2.output.cast(), 4, (att - 1) as u64, false, 0));
     }
-    let relation_info = inspect::relation_info(rel);
+    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(rel)? });
     let rid = relation_info.oid;
     let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>();
     if !ops.is_null() {
@@ -89,7 +90,7 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
 }
 pub(crate) fn series_column(p: &crate::plan::abi::rewrite::CAggPlan, v: PgRef<'_, sys::Var>) -> Option<CSiftAggCol> {
     let srel = p.series_rel.cast();
-    let rel = crate::pg::planner_node::<sys::RelOptInfo>(&srel)?;
+    let rel = planner_node::<sys::RelOptInfo>(&srel)?;
     (v.varno() as u32 == rel.relid() && v.varlevelsup() == 0 && v.varattno() == 1).then(|| CSiftAggCol {
         typid: v.vartype(),
         src: SAGG_SRC_DIM,
@@ -279,17 +280,21 @@ pub(crate) fn equivalences(
     let mut exprs: sift_host::StackVec<*mut PgNode, 32> = sift_host::StackVec::new();
     let mut rz = false;
     let rl_bms = crate::plan::host::client::bitmap(relation.cast());
-    for &ec_u in crate::plan::host::client::ptr_list_slice(ecs.cast()) {
-        let ec = crate::pg::node_ptr(ec_u);
+    for &ec_u in crate::plan::host::client::ptr_list_slice(planner_list(&(ecs as *mut PgNode))) {
+        let ec = node_ptr(ec_u);
         let ec_equivalence_class = crate::pg::planner_node::<pg_type::EquivalenceClass>(&ec);
         let srcs = ec_equivalence_class.and_then(|v| Child::node_opt(v.ec_sources())).as_ptr();
         let hc = u64::from(ec_equivalence_class.map(|v| v.ec_has_const()).unwrap_or_default());
         let opfs = ec_equivalence_class.and_then(|v| Child::node_opt(v.ec_opfamilies())).as_ptr();
-        let ms = if !srcs.is_null() { u2p(inspect::parent_members(ec)?) } else { ptr::null_mut() };
-        let ms_slice = crate::plan::host::client::ptr_list_slice(ms.cast());
+        let ms = if !srcs.is_null() {
+            u2p(inspect::parent_members(crate::pg::required_node(&ec.cast())?)?)
+        } else {
+            ptr::null_mut()
+        };
+        let ms_slice = crate::plan::host::client::ptr_list_slice(planner_list(&ms));
         let mut inn = 0i32;
         for &em_u in ms_slice {
-            let em = crate::pg::node_ptr(em_u);
+            let em = node_ptr(em_u);
             let em_equivalence_member = crate::pg::planner_node::<pg_type::EquivalenceMember>(&em);
             let er = em_equivalence_member.and_then(|v| Child::node_opt(v.em_relids())).as_ptr();
             let ex = em_equivalence_member.and_then(|v| Child::node_opt(v.em_expr())).as_ptr();
@@ -300,8 +305,8 @@ pub(crate) fn equivalences(
                 inn += 1;
             }
         }
-        for &ri_u in crate::plan::host::client::ptr_list_slice(srcs.cast()) {
-            let ri = crate::pg::node_ptr(ri_u);
+        for &ri_u in crate::plan::host::client::ptr_list_slice(planner_list(&(srcs as *mut PgNode))) {
+            let ri = node_ptr(ri_u);
             let ri_restrict_info = crate::pg::planner_node::<pg_type::RestrictInfo>(&ri);
             let cr = ri_restrict_info.and_then(|v| Child::node_opt(v.clause_relids())).as_ptr();
             let pc = u64::from(ri_restrict_info.map(|v| v.pseudoconstant()).unwrap_or_default());
@@ -315,7 +320,7 @@ pub(crate) fn equivalences(
             }
         }
         if inn >= 2 || (inn > 0 && hc != 0) {
-            for opf in crate::plan::host::client::list_oids((opfs).cast()) {
+            for opf in planner_oids(&((opfs) as *mut PgNode)).iter() {
                 if rz {
                     break;
                 }
@@ -352,7 +357,7 @@ pub(crate) fn equivalences(
     }
     if !rz {
         for &ex in exprs.as_slice() {
-            if safety::planned_dim_may_raise_impl(required_node(&rt.cast())?, crate::pg::planner_node(&ex))? {
+            if safety::planned_dim_may_raise_impl(required_node(&rt.cast())?, planner_node(&ex))? {
                 rz = true;
                 break;
             }
@@ -360,7 +365,7 @@ pub(crate) fn equivalences(
     }
     Ok(rz)
 }
-use crate::pg::required_node;
+
 use crate::plan::fields::Child;
 use crate::plan::fields::child;
 use crate::plan::fields::set_fields;

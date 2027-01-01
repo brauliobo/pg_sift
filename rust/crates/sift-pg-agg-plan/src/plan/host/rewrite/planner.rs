@@ -1,9 +1,9 @@
 use crate::plan::fields::{Child, child};
 
 use super::*;
-use crate::pg::{NodeOpt, p2u};
+use crate::pg::{opt_abi, p2u};
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{Path, PlannerInfo, Query, RelOptInfo};
 
@@ -91,11 +91,11 @@ pub(crate) fn rte_source(entry: Entry<'_>) -> [u64; 4] {
 }
 pub(crate) fn rte_join(entry: Entry<'_>) -> [u64; 4] {
     let Some(r) = entry else { return [0; 4] };
-    let groups = crate::plan::fields::group_expressions(crate::pg::opt_abi(entry));
+    let groups = crate::plan::fields::group_expressions(opt_abi(entry));
     let [aliases, functions, groups] = child_words!(r.joinaliasvars(), r.functions(), groups);
     [aliases, functions, groups, pl_jc(u64::from(r.jointype().0))]
 }
-pub(crate) fn column_names(entry: Entry<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node> {
+pub(crate) fn column_names(entry: Entry<'_>) -> PgListRef<'_, sift_pg_sys::pg::Node> {
     entry.and_then(|r| r.eref()).map(|a| a.colnames()).unwrap_or_default()
 }
 pub(crate) fn planner(node: Option<PgRef<'_, PlannerInfo>>) -> [u64; 4] {
@@ -189,8 +189,8 @@ pub(crate) fn path_children(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
     }
 }
 
-pub(crate) fn attribute(root: NodeOpt<'_>, index: u64) -> u64 {
-    let attr = inspect::relation_attr(root.as_ptr(), index as i64);
+pub(crate) fn attribute(root: PgRef<'_, pg_type::RelationData>, index: u64) -> u64 {
+    let attr = inspect::relation_attr(root, index as i64);
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
 }
 pub(crate) fn grouping(node: Option<PgRef<'_, Query>>) -> [u64; 4] {

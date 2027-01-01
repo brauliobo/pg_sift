@@ -1,5 +1,6 @@
 use super::{join_role, place_other};
 use crate::ile::safety;
+use crate::pg::{node_ptr, planner_list};
 use crate::plan::abi::join::{CSiftAggJoinDim as Dim, CSiftAggJoinShape as Shape, SIFT_STAR_MAX_DIMS};
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::{join as host, pg};
@@ -11,6 +12,7 @@ use sift_col_api::agg_join::period::{
 };
 use sift_cost::join_plan::ROLE_FACT;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef, PgSet},
     exprs,
@@ -172,9 +174,9 @@ impl<'a> DimensionPeriods<'a> {
             }
         }
         if reordered {
-            shape.resid = reorder(unsafe { PgListRef::from_raw(shape.resid.cast()) }, seen)?.as_ptr().cast();
+            shape.resid = reorder(planner_list(&shape.resid.cast()), seen)?.as_ptr().cast();
             for d in shape.dim.iter_mut().take(count) {
-                d.on = reorder(unsafe { PgListRef::from_raw(d.on.cast()) }, seen)?.as_ptr().cast()
+                d.on = reorder(planner_list(&d.on.cast()), seen)?.as_ptr().cast()
             }
         }
         Ok(true)
@@ -194,7 +196,7 @@ fn pair(d: &mut Dim, lo: JoinPeriodBound<'_>, hi: JoinPeriodBound<'_>) -> Found 
     let first = unsafe { PgSet::from_raw(d.rels.cast()) }.iter().next().unwrap_or(0);
     let key = host::complex::make_var(first.into(), 0, exprs::type_of(Some(expr))?.into(), u32::MAX.into(), 0)?[0];
     // SAFETY: make_var allocated the new key in the same planner context.
-    set_period(d, lo.column, unsafe { planner::live(crate::pg::node_ptr(key))? }, Some(expr));
+    set_period(d, lo.column, unsafe { planner::live(node_ptr(key))? }, Some(expr));
     Ok(true)
 }
 fn reorder<'a>(old: PgListRef<'a, sys::Node>, seen: &[Clause<'_>]) -> Result<PgListRef<'a, sys::Node>, SiftError> {
@@ -204,7 +206,7 @@ fn reorder<'a>(old: PgListRef<'a, sys::Node>, seen: &[Clause<'_>]) -> Result<PgL
             .filter(|ri| old.of::<sys::RestrictInfo>().any(|n| n == **ri))
             .map(|ri| u64_p(ri.as_ptr()))
             .collect();
-        let replacement = crate::plan::host::join::complex::make_list(&ordered)?[0];
+        let replacement = crate::plan::host::join::complex::make_list(&ordered)?.as_ptr().cast::<sift_abi::PgNode>();
         list_free(u64_p(old.as_ptr()))?;
         return Ok(unsafe { PgListRef::from_raw(replacement.cast()) });
     }

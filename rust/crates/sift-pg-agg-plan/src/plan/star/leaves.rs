@@ -2,7 +2,7 @@
 //! `agg_plan_star_leaves.c` (586 LOC) and backed by safe `sift_cost::star_leaves`.
 
 use crate::hooks::pg_fields;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, planner_oids};
 use crate::plan::cte::tree;
 use crate::plan::host::join::ext::{source_close, source_next, source_raise};
 use crate::plan::host::pg;
@@ -80,7 +80,7 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     if n == 0 || !c.ok {
         return Ok(0);
     }
-    tree::mutate_expr(crate::pg::node_ptr(n), &mut |x| {
+    tree::mutate_expr(node_ptr(n), &mut |x| {
         if !c.ok {
             return Ok(Some(ptr::null_mut()));
         }
@@ -92,7 +92,7 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
             let itl_len = pg_fields::length(c.indextlist.cast_const()) as i32;
             let (_, _, index_v) = s1_special_vars()?;
             match leaves_ios_var_action(vno, vatt, vls, index_v & 0xffff, c.relid, itl_len) {
-                1 => return Ok(Some(crate::pg::node_ptr(native_ast::copy(x.cast_const())?))),
+                1 => return Ok(Some(node_ptr(native_ast::copy(x.cast_const())?))),
                 2 => {
                     let ite = pg_fields::nth(c.indextlist.cast_const(), i64::from(vatt - 1)).cast::<PgNode>();
                     let te = pg_fields::target_expr(ite.cast_const());
@@ -102,7 +102,7 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
                         let tvatt = ((tvp >> 16) & 0xffff) as i16;
                         let tvls = ((tvp >> 32) & 0xffff) as u32;
                         if leaves_ios_target_var_ok(tvno, tvls, tvatt, c.relid) {
-                            return Ok(Some(crate::pg::node_ptr(native_ast::copy(te.cast_const())?)));
+                            return Ok(Some(node_ptr(native_ast::copy(te.cast_const())?)));
                         }
                     }
                 }
@@ -121,17 +121,17 @@ fn ios_rw_list<'pg>(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<O
         return Ok(None);
     }
     let mut ctx = IosRwCtx { indextlist: crate::pg::u64_ptr::<PgList>(itl), relid, ok: true };
-    let out = crate::pg::node_ptr(ios_rw_step(exprs, &mut ctx)?);
+    let out = node_ptr(ios_rw_step(exprs, &mut ctx)?);
     *ok &= ctx.ok;
     Ok(unsafe { PgRef::from_raw(out) })
 }
 
 fn ix_pred<'pg>(ix: u64, varno: u32) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
-    let pred = star_leaves::index_predicate(crate::pg::node_ptr(ix))?.cast::<PgNode>();
+    let pred = star_leaves::index_predicate(node_ptr(ix))?.cast::<PgNode>();
     if pred.is_null() {
         return Ok(None);
     }
-    let cp = crate::pg::node_ptr(native_ast::copy(pred.cast_const())?);
+    let cp = node_ptr(native_ast::copy(pred.cast_const())?);
     if varno != 1 {
         let _ = crate::plan::s1::qual::change_vars(unsafe { PgRef::from_raw(cp) }, 1, u64::from(varno))?;
     }
@@ -139,7 +139,7 @@ fn ix_pred<'pg>(ix: u64, varno: u32) -> Result<Option<PgRef<'pg, PgNode>>, SiftE
 }
 
 fn bm_preds(bm: u64, varno: u32, preds: &mut Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
-    let info = star_leaves::bitmap_node_info(unsafe { PgRef::from_raw(crate::pg::node_ptr(bm)) })?;
+    let info = star_leaves::bitmap_node_info(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(bm))))?;
     match info.0 {
         1 => {
             if info.1 == 0 {
@@ -319,7 +319,9 @@ impl LeavesHost for S1LeavesHost<'_> {
                 self.l.src = opened.1.as_ptr();
             }
             cur_row = 0;
-            self.l.done = !source_next(self.l.src, (&raw mut self.l.batch).cast())?;
+            self.l.done = !unsafe {
+                source_next(PgRef::from_raw(self.l.src.cast()), PgRef::from_raw((&raw mut self.l.batch).cast()))
+            }?;
             if !self.l.done {
                 self.l.reads += 1;
             } else {
@@ -349,7 +351,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                         let w = opt_slice(rp, nwords as usize);
                         if leaves_bit_set(w, row) {
                             let tag = *self.l.batch.tag.add(usize::from(row));
-                            source_raise(self.l.src, c as u64, tag)?;
+                            source_raise({ PgRef::from_raw(self.l.src.cast()) }, c as u64, tag)?;
                         }
                     }
                 }
@@ -399,7 +401,7 @@ pub(crate) unsafe fn dim_leaves_open<'pg>(
     let is_seq = kind == 1;
     let sc = star_leaves::star_leaves_planstate_plan_fields(ps, kind)?;
     if kind == 1 {
-        quals = ast::copy_list(crate::pg::node_ptr(sc.0))?;
+        quals = ast::copy_list(node_ptr(sc.0))?;
     } else if kind == 2 || kind == 3 {
         let head = if kind == 2 {
             if sc.0 == 0 {
@@ -416,7 +418,7 @@ pub(crate) unsafe fn dim_leaves_open<'pg>(
             }
             preds
         };
-        let q1 = ast::concat(ast::copy_list(crate::pg::node_ptr(sc.1))?, ast::copy_list(crate::pg::node_ptr(sc.2))?)?;
+        let q1 = ast::concat(ast::copy_list(node_ptr(sc.1))?, ast::copy_list(node_ptr(sc.2))?)?;
         quals = ast::concat(head.as_ptr(), q1)?;
     } else {
         if sc.0 == 0 {
@@ -450,7 +452,7 @@ pub(crate) unsafe fn dim_leaves_open<'pg>(
     let ixl = star_leaves::relation_indexes(heap.cast())?.cast::<PgList>();
     let mut oids = [0u32; 128];
     let mut nix = 0usize;
-    for oid in crate::plan::host::client::list_oids(ixl.cast()).take(127) {
+    for oid in planner_oids(&(ixl as *mut PgNode)).iter().take(127) {
         oids[nix] = oid;
         nix += 1;
     }
@@ -567,7 +569,7 @@ pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<NodeOpt<'_>, Sift
 
 pub(crate) fn dim_leaves_close(l: &mut RustDimLeaves) -> Result<(), SiftError> {
     if !l.src.is_null() {
-        source_close(l.src)?;
+        source_close(unsafe { PgRef::from_raw(l.src.cast()) })?;
         star_leaves::close_source(unsafe { PgRef::from_raw(l.rel) }, l.cur_in.is_table)?;
     }
     l.src = ptr::null_mut();

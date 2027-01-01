@@ -10,7 +10,7 @@ use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 
@@ -57,7 +57,7 @@ fn col_use_walk(
     if !*ok {
         return Ok(false);
     }
-    if throwing::is_const_list(n) {
+    if throwing::is_const_list(planner_node(&n.cast())) {
         return Ok(false);
     }
     let t = tag_of(planner_node(&n));
@@ -113,7 +113,7 @@ fn replace_var_mut(
 ) -> Result<u64, SiftError> {
     let Some(n) = n else { return Ok(0) };
     let n = n.as_ptr().cast::<PgNode>();
-    if throwing::is_const_list(n) {
+    if throwing::is_const_list(planner_node(&n.cast())) {
         return Ok(u64_p(n));
     }
     crate::plan::bridge::ast_helpers::mut_tree_with_depth(unsafe { PgRef::from_raw(n) }, depth, &|nd, d| {
@@ -132,7 +132,7 @@ fn replace_var_mut(
                 planner_list(&read::query_rtable(planner_node(&opt_abi(top_q).as_ptr().cast())).cast()),
             )
             .as_ptr()
-            .cast::<sift_abi::PgList>()
+            .cast::<PgList>()
             .cast::<PgNode>();
             let jvars = read::rte_joinaliasvars(planner_node(&jr)).cast();
             let r = copy_object(opt_abi(list_nth(planner_list(&jvars), i32::from(vatt) - 1)))?;
@@ -168,7 +168,7 @@ fn cte_read_query(
 ) -> Result<(), SiftError> {
     let Some(query) = n.and_then(PgRef::cast::<sys::Query>) else { return Ok(()) };
     let scope = QueryLevel::new(query.rtable(), parent);
-    let n = n.as_ptr().cast::<sift_abi::PgNode>();
+    let n = n.as_ptr().cast::<PgNode>();
     crate::plan::cte::tree_walk::deep_walk(n, Some(QTW_IGNORE_JOINALIASES), TAG_VAR, true, &mut |p| {
         let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
         cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, &scope, read, all)
@@ -188,7 +188,7 @@ fn cte_read_visit(
         return Ok(WalkCtrl::Stop);
     }
     if ast == 6 {
-        let n = n.as_ptr().cast::<sift_abi::PgNode>();
+        let n = n.as_ptr().cast::<PgNode>();
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
         let lvl = read::var_levelsup(n);
@@ -202,8 +202,8 @@ fn cte_read_visit(
         if rk == layout.rte_join {
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
-                let jvars =
-                    crate::plan::host::client::ptr_list_ptrs(read::rte_joinaliasvars(planner_node(&rte.cast())));
+                let vars = read::rte_joinaliasvars(planner_node(&rte.cast())).cast();
+                let jvars = crate::plan::host::client::ptr_list_ptrs(planner_list(&vars));
                 let idx = (i32::from(vatt) - 1) as usize;
                 let target = jvars.get(idx).copied().unwrap_or(ptr::null_mut());
                 crate::plan::cte::tree_walk::deep_walk(target, None, TAG_VAR, true, &mut |p| {
@@ -237,8 +237,8 @@ fn cte_rte_walk<'a>(
     pairs: &mut impl FnMut(PgRef<'a, sys::Node>, u32) -> Result<(), SiftError>,
 ) -> Result<bool, SiftError> {
     let Some(node) = n else { return Ok(false) };
-    let n = node.as_ptr().cast();
-    if throwing::is_const_list(n) {
+    let n: *mut PgNode = node.as_ptr().cast();
+    if throwing::is_const_list(planner_node(&n.cast())) {
         return Ok(false);
     }
     let t = tag_of(planner_node(&n));

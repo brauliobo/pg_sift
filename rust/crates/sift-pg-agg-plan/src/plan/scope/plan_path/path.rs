@@ -1,5 +1,5 @@
 use super::*;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_node};
 use crate::plan::host::scope::summary;
 use crate::plan::pb::typed;
 use crate::plan::scope::costs::{SourcePrice, cold_share};
@@ -34,7 +34,7 @@ pub fn scan_price(
     let fid = scope_pg::relation_base(Some(pl.fact)).0;
     let input = unsafe { PgRef::<sys::Path>::from_raw(u2p(in_ch)) };
     let fallback = unsafe { PgRef::<sys::Path>::from_raw(u2p(fallback)) };
-    let join_c = f64::from_bits(summary::scope_join_cost(crate::pg::node_ptr(in_ch), fid)?)
+    let join_c = f64::from_bits(summary::scope_join_cost(planner_node(&node_ptr(in_ch).cast()), fid)?)
         + fallback.map_or(0.0, |p| p.total_cost())
         - input.map_or(0.0, |p| p.total_cost());
     let cached = match ix {

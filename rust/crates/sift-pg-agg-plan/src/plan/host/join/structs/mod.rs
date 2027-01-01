@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::u2p;
-use crate::pg::{NodeOpt, planner_node};
+use crate::pg::{NodeOpt, planner_node, required_node};
 use crate::plan::fields::Child;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{node_tags, read};
@@ -127,12 +127,8 @@ pub fn case_when(a: Option<PgRef<'_, sys::CaseWhen>>, b: NodeOpt<'_>) -> Result<
 }
 #[inline]
 pub fn target(a: Option<PgRef<'_, sys::TargetEntry>>) -> Result<[u64; 4], SiftError> {
-    Ok([
-        a.and_then(|v| Child::node_opt(v.expr())).as_ptr() as u64,
-        read::tle_resno(a),
-        read::tle_resjunk(a),
-        read::tle_sortgroupref(a),
-    ])
+    let (expr, resno, junk, sort) = target_fields(a);
+    Ok([expr.as_ptr() as u64, resno, junk, sort])
 }
 #[inline]
 pub(crate) fn target_fields(a: Option<PgRef<'_, sys::TargetEntry>>) -> (NodeOpt<'_>, u64, u64, u64) {
@@ -202,11 +198,14 @@ pub fn set_operation(a: Option<PgRef<'_, sys::SetOperationStmt>>) -> Result<[u64
     let r = a.and_then(|v| Child::node_opt(v.rarg())).as_ptr() as u64;
     Ok([u64::from(sop == 1 && all != 0), l, r, 0])
 }
-pub fn cte(a: Option<PgRef<'_, sys::CommonTableExpr>>, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
+pub fn cte(
+    a: Option<PgRef<'_, sys::CommonTableExpr>>,
+    b: Option<PgRef<'_, core::ffi::c_char>>,
+) -> Result<[u64; 4], SiftError> {
     let cq = a.and_then(|v| Child::node_opt(v.ctequery())).as_ptr() as u64;
     let cn = a.and_then(|v| Child::node_opt(v.ctename())).as_ptr();
-    let eq = if !b.is_null() && !cn.is_null() {
-        unsafe { CStr::from_ptr(cn.cast::<c_char>()) == CStr::from_ptr(b.cast::<c_char>()) }
+    let eq = if b.is_some() && !cn.is_null() {
+        unsafe { CStr::from_ptr(cn.cast::<c_char>()) == CStr::from_ptr(b.as_ptr().cast::<c_char>()) }
     } else {
         false
     };
@@ -278,7 +277,7 @@ pub fn planner(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftE
     let pr = u64_p(read::planner_parse(planner_node(&p)));
     let par = u64_p(read::planner_parent(planner_node(&p)));
     let sz = if p.is_null() { 0 } else { unsafe { sift_pg_sys::pg_planner_rel_count(p.cast()) as u64 } };
-    let p_planner_info = crate::pg::required_node::<sys::PlannerInfo>(&p)?;
+    let p_planner_info = required_node::<sys::PlannerInfo>(&p)?;
     let hl = u64::from(p_planner_info.has_lateral_rtes());
     let hpc = u64::from(p_planner_info.has_pseudo_constant_quals());
     let qsl = p_planner_info.qual_security_level() as u64;

@@ -1,7 +1,6 @@
-use crate::pg::{NodeOpt, planner_node};
+use crate::pg::{NodeOpt, planner_node, required_node};
 
 use super::*;
-use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::{inspect, invoke, pg, snapshot};
 use crate::plan::node::datum;
@@ -10,28 +9,42 @@ use sift_abi::PgNode;
 use sift_pg_agg_abi::{agg::CSiftAggXDim, plan_star::CSiftStarDim};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::get_array_type;
+#[repr(C)]
+pub(crate) struct CSiftAggMarker {
+    ord: i32,
+    member_col: i32,
+    keys: *mut pg_type::Const,
+    why: *const core::ffi::c_char,
+    left: *const core::ffi::c_char,
+    pub(crate) qual: *mut pg_type::Expr,
+    router: *mut PgNode,
+    members: i64,
+    units_skipped: i64,
+}
 pub fn bind_marker(
     spec: NodeOpt<'_>,
     estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
     flags: i64,
 ) -> Result<(), SiftError> {
-    let s = spec.as_ptr();
-    let es = estate.as_ptr();
-    let m = field_pointer(s, FD_SIFTAGGSPEC_MARKER);
-    if m.is_null() || (fd_get(m, FD_SIFTAGGMARKER_ORD) as i64) < 0 || (flags & 1) != 0 {
+    let Some(spec) = (unsafe { spec.as_ptr().cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_mut() }) else {
+        return Ok(());
+    };
+    let Some(m) = (unsafe { spec.marker.cast::<CSiftAggMarker>().as_mut() }) else { return Ok(()) };
+    if m.ord < 0 || flags & 1 != 0 {
         return Ok(());
     }
-    let relid = fd_get(s, FD_SIFTAGGSPEC_RELID);
+    let es = estate.as_ptr();
+    let relid = u64::from(spec.relid);
     let ix = pg::index_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let indrelid = fd_get(field_pointer(ix, FD_RELATIONDATA_RD_INDEX), FD_FORMDATA_PG_INDEX_INDRELID);
-    let hp = pg::table_open(indrelid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
-    let mcol = fd_get(m, FD_SIFTAGGMARKER_MEMBER_COL);
-    let mks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
-    let relation_attr = inspect::relation_attr(ix, mcol as i64);
+    let indrelid = unsafe { (*(*ix.cast::<pg_type::RelationData>()).rd_index).indrelid };
+    let hp = pg::table_open(u64::from(indrelid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+    let ord = m.ord;
+    let mcol = m.member_col;
+    let mks = m.keys.cast();
+    let relation_attr = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(ix)? }, mcol as i64);
     let (at_ty, at_tm, at_coll) = (relation_attr.ty, relation_attr.typmod, relation_attr.collation);
     let mks_const = planner_node::<pg_type::Const>(&mks);
     let kty = mks_const.map(|v| v.consttype()).unwrap_or_default() as u64;
@@ -47,9 +60,9 @@ pub fn bind_marker(
         }
     };
     let ops = pg::store_ops(relid, false)?;
-    let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
+    let sc = unsafe { (*ops.cast::<CSiftStoreOps>()).scope.cast_mut().cast() };
     let estate = es.cast();
-    let estate = crate::pg::required_node::<pg_type::EState>(&estate)?;
+    let estate = required_node::<pg_type::EState>(&estate)?;
     let snap = estate.es_snapshot();
     let qcx = estate.es_query_cxt();
     let mut mm = SiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
@@ -68,22 +81,16 @@ pub fn bind_marker(
         qcx.cast(),
         false,
         (&raw mut mm).cast(),
-        fd_addr(m, FD_SIFTAGGMARKER_ROUTER),
+        ptr::from_mut(&mut m.router).cast(),
     )?;
     let g0 = snapshot::planner_settings();
     let wm = g0.work_mem;
     let nd = (mm.n as usize) * 12;
     let chk = if mm.n > 0 && mm.member.is_null() { nd.max((wm as usize) * 1024 + 1) } else { nd };
     if chk > (wm as usize) * 1024 {
-        crate::plan::host::inlines::sift_budget_check(
-            chk as u64,
-            wm,
-            c"the members of the scope keys".as_ptr(),
-            c"work_mem".as_ptr(),
-            ptr::null(),
-        )?;
+        crate::plan::host::inlines::sift_budget_check(chk as u64, wm, c"the members of the scope keys", c"work_mem")?;
     }
-    fd_set(m, FD_SIFTAGGMARKER_MEMBERS, u64::from(mm.n));
+    m.members = i64::from(mm.n);
     let tc = pg::type_cache(at_ty, 1)?;
     let eq = tc.eq;
     let oc = pg::operator_info(eq)?;
@@ -100,15 +107,16 @@ pub fn bind_marker(
     )?;
     let arr_ty = invoke::caught!(get_array_type, at_ty as u32)? as u64;
     let cn = pg::make_const(arr_ty, -1, 0, -1, (ca) as usize as u64, 0, 0)?;
-    let sa = scalar_array(vr, cn, eq, oc.function, at_coll)?;
-    fd_set_ptr(m, FD_SIFTAGGMARKER_QUAL, sa);
-    let iq = pg::append(field_pointer(s, FD_SIFTAGGSPEC_INDEXQUAL), sa)?;
-    fd_set_ptr(s, FD_SIFTAGGSPEC_INDEXQUAL, iq);
-    let rtr = fd_ptr(m, FD_SIFTAGGMARKER_ROUTER);
+    let sa = scalar_array(planner_node(&vr.cast()), planner_node(&cn.cast()), eq, oc.function, at_coll)?
+        .as_ptr()
+        .cast::<PgNode>();
+    m.qual = sa.cast();
+    spec.indexqual = pg::append(spec.indexqual.cast(), sa)?.cast();
+    let rtr = m.router;
     if !rtr.is_null() {
         let (mut kp, mut tt) = (0i64, 0i64);
         crate::plan::host::pg::router_counts(sc, rtr, (&raw mut kp).cast(), (&raw mut tt).cast())?;
-        fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
+        m.units_skipped = tt - kp;
     }
     pg::table_close(hp, sift_pg_base::pg::LockMode::NO_LOCK)?;
     pg::index_close(ix, sift_pg_base::pg::LockMode::NO_LOCK)
@@ -121,13 +129,13 @@ pub fn set_key_spans(arm: &mut CSiftAggFuseArm, spans: &[(i64, i64)]) {
         slot.hi = hi;
     }
 }
-pub fn star_keys(
+pub fn star_keys<'pg>(
     state: &mut CSiftAggStarRun,
     index: &pg_type::RelationData,
     keys: &[pg_type::ScanKeyData],
     count: &mut i32,
     limit: u64,
-) -> Result<*mut pg_type::ScanKeyData, SiftError> {
+) -> Result<Option<PgRef<'pg, pg_type::ScanKeyData>>, SiftError> {
     const CAP: usize = 128; // SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS
     let mut att = [0i32; CAP];
     let mut key = [0i32; CAP];
@@ -249,7 +257,7 @@ pub fn star_keys(
     }
     *count = no as i32;
     state.key_filters = crate::plan::host::client::bitmap(fl.cast()).count() as u32;
-    Ok(out)
+    Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
 pub fn prune_fraction(store: NodeOpt<'_>, quals: NodeOpt<'_>, index_id: u64) -> Result<f64, SiftError> {
     let ops = store.as_ptr();
@@ -266,7 +274,7 @@ pub fn preagg_flags(store: Option<&CSiftStoreOps>) -> u64 {
 pub fn answer_fraction(
     store: Option<&CSiftStoreOps>,
     spec: NodeOpt<'_>,
-    clauses: sift_pg_base::pg::borrow::PgListRef<'_, pg_type::Node>,
+    clauses: PgListRef<'_, pg_type::Node>,
     index_id: u64,
 ) -> Result<f64, SiftError> {
     let pa = store.map_or(ptr::null_mut(), |s| s.preagg.cast_mut().cast());

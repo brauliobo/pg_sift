@@ -28,8 +28,8 @@ use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
@@ -52,7 +52,7 @@ fn lu_tag_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
         TAG_OPER_EXPR => [
             3,
             read::op_no(a.as_ptr()),
-            planner_operator(&a.as_ptr()).map_or(0, |v| v.args().as_ptr().cast::<sift_abi::PgNode>() as u64),
+            planner_operator(&a.as_ptr()).map_or(0, |v| v.args().as_ptr().cast::<PgNode>() as u64),
             0,
         ],
         TAG_DISTINCT_EXPR => {
@@ -211,7 +211,8 @@ fn lu_ext_dispatch(
                     failed = true;
                     break;
                 }
-                let e = copy_node(unsafe { PgRef::from_raw(node_ptr(t[0])) })?;
+                let source = crate::pg::node_ptr(t[0]);
+                let e = copy_node(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&source)))?;
                 let e_u = u64_p((e).as_ptr());
                 let _ = crate::plan::host::pg::ast_increment_levels(node_ptr(e_u), ((-1i64) as u64) as i64, 1)?;
                 let et = expr_type_mod_coll(e)?.0;
@@ -281,7 +282,9 @@ fn lu_ext_dispatch(
             let mut names = Vec::new();
             if c == 1 {
                 let cn = nodes::column_names(unsafe { PgRef::from_raw(node_ptr(b).cast()) }).as_ptr().cast();
-                names.push(nodes::string_value(planner_node(&list_first(planner_list(&cn)).as_ptr().cast()))[0]);
+                names.push(
+                    nodes::string_value(list_first(planner_list(&cn)).and_then(|n| n.cast())).as_ptr().cast::<PgNode>(),
+                );
             } else {
                 for te in list_ptrs(read::query_target_list(planner_node(&a)).cast()) {
                     let t = nodes::target_entry(u64_p(te));
@@ -311,7 +314,7 @@ fn lu_ext_dispatch(
             let funcs = node_ptr(nodes::rte_join(entry)[1]);
             let cn = nodes::column_names(entry);
             let fe = if list_len(planner_node(&funcs)) == 1 {
-                nodes::range_function(planner_node(&list_first(planner_list(&funcs)).as_ptr().cast()))[0]
+                nodes::range_function(list_first(planner_list(&funcs)).and_then(|n| n.cast())).as_ptr()
             } else {
                 ptr::null_mut()
             };
@@ -357,9 +360,7 @@ fn lu_ext_dispatch(
         }
         212 => {
             if c == 1 {
-                out[0] = nodes::restriction(
-                    list_first(planner_list(&a)).as_ptr().cast::<sift_abi::PgList>() as usize as u64
-                )[0];
+                out[0] = nodes::restriction(list_first(planner_list(&a)).as_ptr().cast::<PgList>() as usize as u64)[0];
             } else {
                 let root = crate::plan::pb::typed::<sift_pg_sys::pg::PlannerInfo>(a_opt);
                 if let Some(root) = root
@@ -435,7 +436,7 @@ fn lu_ext_dispatch(
                         out = [6, rc[2], rc[3], 0];
                     }
                     TAG_JSON_EXPR => {
-                        let j = nodes::json_expr(planner_node(&a));
+                        let j = nodes::json_expr(planner_node(&a)).map(|v| v.as_ptr());
                         out = [7, (j[0]) as usize as u64, (j[1]) as usize as u64, (j[2]) as usize as u64];
                     }
                     TAG_PARAM => out[0] = 8,
@@ -479,7 +480,7 @@ fn lu_ext_dispatch(
 fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, SiftError> {
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
         // SAFETY: `a` is 0 or a live PG node from the dispatch entry.
-        let a_r = unsafe { PgRef::from_raw(node_ptr(a)) };
+        let a_r = unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) };
         lu_ext_dispatch(None, None, None, op, a_r, b, c, u, i)
     });
     let mut out = [0u64; 1];

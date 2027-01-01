@@ -65,7 +65,7 @@ fn has_non_zero_cost(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if matches!(node_tag(tagged(n)), TAG_SUBLINK | TAG_SUBPLAN | TAG_FUNCEXPR | TAG_COERCE_VIA_IO | TAG_OPEXPR) {
         return Ok(true);
     }
-    if crate::plan::host::rewrite::throwing::is_const_list(n.as_ptr()) {
+    if crate::plan::host::rewrite::throwing::is_const_list(crate::pg::planner_node(&n.as_ptr().cast())) {
         return Ok(false);
     }
     for ch in crate::plan::cte::tree::walk_children(n, false, 0)? {
@@ -269,7 +269,7 @@ pub fn rel_exact_bounded_impl(
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = native::relation_ptr(2, heap, 0)?;
-        for i_item in crate::plan::host::client::list_oids(ixs.cast()) {
+        for i_item in crate::pg::planner_oids(&(ixs as *mut sift_abi::PgNode)).iter() {
             let ix = u64::from(i_item) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am || native::relation_bool(10, u64::from(ix), 0)? {
                 continue;
@@ -295,7 +295,7 @@ pub fn rel_exact_bounded_impl(
 }
 
 struct BodyWalk<'a> {
-    top: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>,
+    top: PgRef<'a, sift_pg_sys::pg::Node>,
     stack: Vec<u64>,
     seen: Vec<u64>,
     saw_raising: bool,
@@ -505,7 +505,13 @@ fn shallow_call_raises(n: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
         for (i, a) in crate::plan::host::client::list_ptrs(args.cast()).enumerate() {
             if node_tag(crate::pg::planner_node(&a)) != TAG_CONST {
                 let prm = quiet_param_impl(crate::pg::planner_node(&a))?;
-                client::list_replace(args.cast(), i as i64, sift_pg_base::pg::borrow::PgRefOpt::as_ptr(prm).cast());
+                client::list_replace(
+                    crate::pg::planner_list(&(args as *mut sift_abi::PgNode)),
+                    i as i64,
+                    crate::pg::planner_node(
+                        &(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(prm) as *mut sift_abi::PgNode),
+                    ),
+                )?;
             }
         }
         return node_may_raise_impl(crate::pg::planner_node(&copy));
@@ -549,7 +555,7 @@ impl JsonbExactHost for IleExactBridge<'_> {
         Ok((w[0], w[1] as i64 as i16))
     }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
-        let expr = unsafe { sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::Node>::from_raw(u64_ptr(const_node)) };
+        let expr = unsafe { PgRef::<sift_pg_sys::Node>::from_raw(u64_ptr(const_node)) };
         let Some(value) = expr.and_then(|expr| expr.cast::<sift_pg_sys::pg::Const>()) else { return Ok(0) };
         let Some(path) = sift_pg_base::pg::exprs::text_node(value)? else { return Ok(0) };
         Ok(u64_p(list_append(PgListRef::NIL, Some(path.node()))?.as_ptr()))
@@ -647,7 +653,7 @@ fn exact_expr_walk(n: NodeOpt<'_>, cx: &mut ExactQuery<'_>) -> Result<(), SiftEr
         ExactWalkAction::SafeSkipChildren => return Ok(()),
         ExactWalkAction::SafeRecurse => {}
     }
-    if crate::plan::host::rewrite::throwing::is_const_list(n.as_ptr()) {
+    if crate::plan::host::rewrite::throwing::is_const_list(crate::pg::planner_node(&n.as_ptr().cast())) {
         return Ok(());
     }
     for ch in crate::plan::cte::tree::walk_children(n, false, 0)? {

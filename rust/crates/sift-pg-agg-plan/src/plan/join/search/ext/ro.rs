@@ -1,4 +1,5 @@
 use crate::ile::safety;
+use crate::pg::{node_ptr, opt_abi, planner_list, planner_node, required_node};
 use crate::plan::abi::{join::CSiftAggJoinShape, rewrite::CAggPlan};
 use crate::plan::expr::jsonb_check;
 use crate::plan::host::client;
@@ -22,7 +23,9 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 fn pk_ec_in(pks: PgListRef<'_, sys::Node>, ec: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     for pk in pks.iter().flatten() {
-        if join_host::pathkey_pk_eclass(pk.as_ptr().cast())? == ec.as_ptr().cast() {
+        if join_host::pathkey_pk_eclass(planner_node(&pk.as_ptr().cast()))?.as_ptr().cast::<PgNode>()
+            == ec.as_ptr().cast()
+        {
             return Ok(true);
         }
     }
@@ -52,11 +55,11 @@ impl PgExprFactMap<'_> {
 impl ExprMutate for PgExprFactMap<'_> {
     fn step(&mut self, node: u64) -> Result<u64, SiftError> {
         // SAFETY: the PostgreSQL expression mutator supplies a live node or NIL.
-        let raw = crate::pg::node_ptr(node);
-        let Some(n) = crate::pg::planner_node::<sys::Node>(&raw) else { return Ok(0) };
+        let raw = node_ptr(node);
+        let Some(n) = planner_node::<sys::Node>(&raw) else { return Ok(0) };
         let Some(var) = n.cast::<sys::Var>() else { return join_host::mutate_expr(node, self) };
         use crate::plan::host::rewrite::set;
-        let copy = crate::plan::bridge::pg::copy_object(crate::pg::opt_abi(Some(n)))?;
+        let copy = crate::plan::bridge::pg::copy_object(opt_abi(Some(n)))?;
         if let Some(attno) = self.attribute(var) {
             let rel = u64::from(self.fact.relid());
             set::var_source(copy, rel, attno as u64);
@@ -74,11 +77,7 @@ fn virtual_expr_may_raise_after(
         return Ok(false);
     };
     Ok(if !plan.root.is_null() {
-        safety::planned_virtual_expr_may_raise_after_impl(
-            crate::pg::planner_node(&plan.root.cast()),
-            crate::pg::opt_abi(Some(expr)),
-            quals,
-        )?
+        safety::planned_virtual_expr_may_raise_after_impl(planner_node(&plan.root.cast()), opt_abi(Some(expr)), quals)?
     } else {
         crate::ile::safety::node_may_raise_impl(Some(expr))?
     })
@@ -107,7 +106,7 @@ fn pre_derive_raises(
             }
             // SAFETY: the expression and its rewritten copy share the planner context.
             let raw = expr.cast();
-            let node = crate::pg::planner_node(&raw);
+            let node = planner_node(&raw);
             if virtual_expr_may_raise_after(plan, node, quals)? {
                 return Ok(true);
             }
@@ -139,7 +138,7 @@ fn piped_raises(
     let dims = &shape.dim[..shape.nd as usize];
     // SAFETY: the seed retains its expression trees until planning ends.
     let raw = seed.jexpr.cast();
-    let join = crate::pg::planner_node(&raw);
+    let join = planner_node(&raw);
     let generated = spec_gen_raises(&plan.spec)?;
     let join_raises = virtual_expr_may_raise_after(plan, join, None)?;
     if generated && join_raises {
@@ -148,13 +147,10 @@ fn piped_raises(
     if let Some(first) = (0..dims.len()).find(|&d| star_keeps_fact(seed.dim[d].mode) && !seed.on[d].is_null()) {
         // SAFETY: the residual belongs to the same seed.
         let raw = seed.resid.cast();
-        let residual = crate::pg::planner_node(&raw);
+        let residual = planner_node(&raw);
         if generated
             || join_raises
-            || safety::planned_clauses_raise(
-                crate::pg::required_node(&plan.root.cast())?,
-                crate::pg::planner_list(&shape.resid.cast()),
-            )?
+            || safety::planned_clauses_raise(required_node(&plan.root.cast())?, planner_list(&shape.resid.cast()))?
             || virtual_expr_may_raise_after(plan, residual, None)?
         {
             return Ok(true);
@@ -162,7 +158,7 @@ fn piped_raises(
         for (j, dim) in dims.iter().enumerate().skip(first + 1) {
             // SAFETY: each ON expression belongs to the corresponding live dimension.
             let raw = seed.on[j].cast();
-            let on = crate::pg::planner_node(&raw);
+            let on = planner_node(&raw);
             if crate::plan::pb::backend::jstar_fuse::join_inputs::dimension_quals(root, dim, quals)?
                 || virtual_expr_may_raise_after(plan, on, None)?
             {
@@ -191,8 +187,8 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             241 => {
                 let (r0, r2) = (
-                    join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?,
-                    join_host::structs::relation_paths(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?,
+                    join_host::structs::relation(PgRef::from_raw(a.cast()))?,
+                    join_host::structs::relation_paths(PgRef::from_raw(a.cast()))?,
                 );
                 out = [r2[0], r2[1], (r0[0] >> 19) & 1, 0];
             }
@@ -210,7 +206,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 }
             }
             243 => {
-                let p0 = join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                let p0 = join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?;
                 if c == 0 {
                     if p0[3] == 0 {
                         return Ok(out);
@@ -253,13 +249,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             244 => {
                 let pks3 = join_host::structs::planner_keys(PgRef::from_raw(a.cast()))?;
-                let qpk = join_host::structs::planner_params(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[0];
+                let qpk = join_host::structs::planner_params(PgRef::from_raw(a.cast()))?[0];
                 if c == 0 {
-                    let spk = p_u64::<u8>(
-                        join_host::structs::tail::path_keys(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(b)))?[3],
-                    );
+                    let spk = p_u64::<u8>(join_host::structs::tail::path_keys(PgRef::from_raw(p_u64(b)))?[3]);
                     let ec = if let Some(pk) = client::list_ptrs(spk.cast()).next() {
-                        join_host::pathkey_pk_eclass(pk.cast())?
+                        join_host::pathkey_pk_eclass(planner_node(&pk.cast()))?.as_ptr().cast::<PgNode>()
                     } else {
                         ptr::null_mut::<c_void>().cast()
                     };
@@ -277,14 +271,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     let s: *mut u8 = p_u64(in_u64[0]);
                     let q: *mut u8 = p_u64(in_u64[1]);
                     let unused = c == 2;
-                    let s_pk =
-                        join_host::structs::tail::path_keys(sift_pg_base::pg::borrow::PgRef::from_raw(s.cast()))?[3];
-                    let q_pk = p_u64::<u8>(
-                        join_host::structs::tail::path_keys(sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()))?[3],
-                    );
+                    let s_pk = join_host::structs::tail::path_keys(PgRef::from_raw(s.cast()))?[3];
+                    let q_pk = p_u64::<u8>(join_host::structs::tail::path_keys(PgRef::from_raw(q.cast()))?[3]);
                     let same_or_better = join_host::pathkeys_contained(s_pk, PgRef::from_raw(q_pk.cast()))? != 0;
-                    let s1 = join_host::structs::tail::path_costs(sift_pg_base::pg::borrow::PgRef::from_raw(s.cast()))?;
-                    let q1 = join_host::structs::tail::path_costs(sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()))?;
+                    let s1 = join_host::structs::tail::path_costs(PgRef::from_raw(s.cast()))?;
+                    let q1 = join_host::structs::tail::path_costs(PgRef::from_raw(q.cast()))?;
                     let sc = f64::from_bits(s1[2]);
                     let qc = f64::from_bits(q1[2]);
                     let gucs = pg_cost_gucs()?;
@@ -298,29 +289,25 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         let _ = gucs.disable_cost;
                         if same_or_better { qc < sc } else { qc * 1.02 <= sc }
                     };
-                    let q0 = join_host::complex::tail::path_info(q.cast())?;
-                    let s0 = join_host::complex::tail::path_info(s.cast())?;
-                    let o0 = join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(b)))?;
+                    let q0 = join_host::complex::tail::path_info(planner_node(&q.cast()))?;
+                    let s0 = join_host::complex::tail::path_info(planner_node(&s.cast()))?;
+                    let o0 = join_host::structs::relation(PgRef::from_raw(p_u64(b)))?;
                     let par_ok = ((q0[0] >> 11) & 1) != 0 || ((s0[0] >> 11) & 1) == 0 || ((o0[0] >> 19) & 1) == 0;
                     let mut order_ok = unused || same_or_better;
                     if !order_ok && matches!(o0[0] & 0xff, 4 | 5) {
-                        let par_r = p_u64::<u8>(
-                            join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[1],
-                        );
+                        let par_r = p_u64::<u8>(join_host::structs::planner(PgRef::from_raw(a.cast()))?[1]);
                         let par_ok_lim = par_r.is_null() || {
-                            let pp =
-                                join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(par_r.cast()))?
-                                    [0];
+                            let pp = join_host::structs::planner(PgRef::from_raw(par_r.cast()))?[0];
                             join_host::structs::query_limits(pp)?[1] == 0
-                                && f64::from_bits(
-                                    join_host::structs::planner_costs(sift_pg_base::pg::borrow::PgRef::from_raw(
-                                        par_r.cast(),
-                                    ))?[0],
-                                ) <= 0.0
+                                && f64::from_bits(join_host::structs::planner_costs(PgRef::from_raw(par_r.cast()))?[0])
+                                    <= 0.0
                         };
                         if par_ok_lim {
                             let sp = crate::plan::host::pg::sort_path(a.cast(), p_u64(b), q.cast(), p_u64(s_pk), -1.0)?;
-                            if (join_host::compare_paths(sp, s.cast(), 0, &[])?[0] as i64) < 0 {
+                            if (join_host::compare_paths(planner_node(&sp.cast()), planner_node(&s.cast()), 0, &[])?[0]
+                                as i64)
+                                < 0
+                            {
                                 order_ok = true;
                             }
                         }
@@ -340,18 +327,16 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 }
             }
             245 => {
-                let r0 = join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                let r0 = join_host::structs::planner(PgRef::from_raw(a.cast()))?;
                 let pks3 = join_host::structs::planner_keys(PgRef::from_raw(a.cast()))?;
-                let qpk = join_host::structs::planner_params(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[0];
+                let qpk = join_host::structs::planner_params(PgRef::from_raw(a.cast()))?[0];
                 if c == 0 {
                     let q1 = join_host::structs::query_clauses(r0[0])?;
                     out[0] = u64::from(
                         q1[0] != 0 && pks3[2] != 0 && pks3[0] == 0 && pks3[1] == 0 && pks3[3] == 0 && r0[1] == 0,
                     );
                 } else if c == 1 {
-                    let pk = p_u64::<u8>(
-                        join_host::structs::tail::path_keys(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(b)))?[3],
-                    );
+                    let pk = p_u64::<u8>(join_host::structs::tail::path_keys(PgRef::from_raw(p_u64(b)))?[3]);
                     let res = join_host::complex::tail::pathkeys_prefix(
                         PgRef::from_raw(p_u64(pks3[2])),
                         PgRef::from_raw(pk.cast()),
@@ -359,9 +344,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     out[0] = u64::from(res.0 != 0 || (res.1 as i64) > 0);
                 } else {
                     let q2 = join_host::structs::query_limits(r0[0])?;
-                    let tf = f64::from_bits(
-                        join_host::structs::planner_costs(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[0],
-                    );
+                    let tf = f64::from_bits(join_host::structs::planner_costs(PgRef::from_raw(a.cast()))?[0]);
                     out[0] = u64::from(q2[1] != 0 || tf > 0.0);
                     out[1] = u64::from(pks3[0] != 0 || pks3[1] != 0 || pks3[2] != 0 || pks3[3] != 0 || qpk != 0);
                 }
@@ -393,34 +376,30 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             248 => {
                 let sh = &*pc_u64::<CSiftAggJoinShape>(b);
-                let erelid =
-                    join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(sh.elem.cast()))?[0] >> 32;
-                let frelid =
-                    join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(sh.fact.cast()))?[0] >> 32;
+                let erelid = join_host::structs::relation(PgRef::from_raw(sh.elem.cast()))?[0] >> 32;
+                let frelid = join_host::structs::relation(PgRef::from_raw(sh.fact.cast()))?[0] >> 32;
                 let fns = join_host::complex::tail::planner_entry(PgRef::from_raw(a.cast()), erelid)
                     .map(|r| r.functions())
                     .unwrap_or_default();
                 for rtf in fns.of::<sift_pg_sys::pg::RangeTblFunction>() {
-                    let expr = rtf.funcexpr().as_ptr().cast();
-                    let is_fe = (join_host::jpg_node_tag(expr)? as u32) == 5;
+                    let expr: *mut PgNode = rtf.funcexpr().as_ptr().cast();
+                    let is_fe = (join_host::jpg_node_tag(planner_node(&expr.cast()))? as u32) == 5;
                     let (kind, arg0) = if is_fe {
-                        let fe = join_host::structs::function(sift_pg_base::pg::borrow::PgRef::from_raw(expr.cast()))?;
+                        let fe = join_host::structs::function(PgRef::from_raw(expr.cast()))?;
                         let kp = jsonb_check::sift_agg_jsonb_srf_want_type(fe[0] as u32);
                         (kp.cast::<c_void>().cast_mut(), fe[3])
                     } else {
                         (ptr::null_mut::<c_void>(), 0)
                     };
-                    if crate::ile::safety::planned_expression_raises(
-                        crate::pg::required_node(&a.cast())?,
-                        crate::pg::planner_node(&expr),
-                    )? && (kind.is_null()
-                        || !crate::ile::jsonb::planned_expr_typeof_checked(
-                            PgRef::from_raw(a.cast()),
-                            PgRef::from_raw(sh.fact.cast()),
-                            frelid as u32,
-                            arg0,
-                            crate::guard::cstr_or_empty(kind.cast()),
-                        )?)
+                    if crate::ile::safety::planned_expression_raises(required_node(&a.cast())?, planner_node(&expr))?
+                        && (kind.is_null()
+                            || !crate::ile::jsonb::planned_expr_typeof_checked(
+                                PgRef::from_raw(a.cast()),
+                                PgRef::from_raw(sh.fact.cast()),
+                                frelid as u32,
+                                arg0,
+                                crate::guard::cstr_or_empty(kind.cast()),
+                            )?)
                     {
                         out[0] = 1;
                         break;
@@ -429,30 +408,23 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             249 => {
                 if c == 0 {
-                    let p0 =
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                    let p0 = join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?;
                     let p1 = join_host::structs::tail::element_plan(&*a.cast());
-                    let p3 =
-                        join_host::structs::tail::aggregate_flags(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                    let p3 = join_host::structs::tail::aggregate_flags(PgRef::from_raw(a.cast()))?;
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);
                     let sp = &*p1.spec.cast::<CSiftAggSpec>();
                     let fact = sh.fact;
-                    let fbri = p_u64::<u8>(
-                        join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(fact.cast()))?[2],
-                    );
+                    let fbri = p_u64::<u8>(join_host::structs::relation(PgRef::from_raw(fact.cast()))?[2]);
                     let pe = !sh.sub_qual.is_null()
                         && (client::bitmap(p_u64(
-                            join_host::structs::restriction_relids(
-                                sift_pg_base::pg::borrow::PgRef::from_raw(sh.sub_qual.cast_mut().cast()),
-                                0,
-                            )?[0],
+                            join_host::structs::restriction_relids(PgRef::from_raw(sh.sub_qual.cast_mut().cast()), 0)?
+                                [0],
                         ))
                         .count() as usize)
                             > 0;
                     let (mut nontest, mut tests, mut guarded) = (false, false, false);
                     for ri in client::list_ptrs(fbri.cast()) {
-                        let r0 =
-                            join_host::structs::restriction(sift_pg_base::pg::borrow::PgRef::from_raw(ri.cast()), 0)?;
+                        let r0 = join_host::structs::restriction(PgRef::from_raw(ri.cast()), 0)?;
                         guarded |= u64_p(
                             crate::plan::qual::filter::guarded_qual_impl(
                                 PgRef::from_raw(p_u64(p0[0])),
@@ -468,17 +440,17 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                             &*a.cast(),
                             PgRef::from_raw(ri.cast()),
                         )? {
-                            tests |= crate::plan::host::pg::ast_subplans(crate::pg::node_ptr(r0[0]))? != 0
+                            tests |= crate::plan::host::pg::ast_subplans(node_ptr(r0[0]))? != 0
                                 || crate::ile::safety::planned_expr_may_raise_after_impl(
-                                    crate::pg::required_node(&p_u64(p0[0]))?,
-                                    crate::pg::planner_node(&crate::pg::node_ptr(r0[0])),
+                                    required_node(&p_u64(p0[0]))?,
+                                    planner_node(&node_ptr(r0[0])),
                                     None,
                                 )?;
                         } else if crate::ile::safety::planned_expr_may_raise_after_impl(
-                            crate::pg::required_node(&p_u64(p0[0]))?,
+                            required_node(&p_u64(p0[0]))?,
                             crate::ile::jsonb::strip_safe_json_casts(
                                 a.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref(),
-                                sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(r0[0])),
+                                PgRef::from_raw(p_u64(r0[0])),
                             )?,
                             None,
                         )? {
@@ -490,10 +462,10 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     }
                     let iq_safe = sp.indexqual.is_null()
                         || !crate::ile::safety::planned_expr_may_raise_after_impl(
-                            crate::pg::required_node(&p_u64(p0[0]))?,
+                            required_node(&p_u64(p0[0]))?,
                             crate::ile::jsonb::strip_safe_json_casts(
                                 a.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref(),
-                                sift_pg_base::pg::borrow::PgRef::from_raw(sp.indexqual.cast()),
+                                PgRef::from_raw(sp.indexqual.cast()),
                             )?,
                             None,
                         )?;
@@ -522,23 +494,17 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         | (u64::from(iq_safe) << 5)
                         | (u64::from(dns_ok) << 6);
                     out[1] = if !sh.elem.is_null() {
-                        join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(sh.elem.cast()))?[1]
+                        join_host::structs::relation(PgRef::from_raw(sh.elem.cast()))?[1]
                     } else {
                         0
                     };
                 } else if c == 1 {
                     out[0] = u64::from(td_order::preserved_exists_reads(&HOST, u64_p(a), b, in_u64[0] != 0)?);
                 } else if c == 2 {
-                    let x = p_u64::<u8>(
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?
-                            [3],
-                    );
+                    let x = p_u64::<u8>(join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?[3]);
                     out[0] = (&*x.cast::<CSiftAggExt>()).nmain as u64;
                 } else if (3..100).contains(&c) {
-                    let x = p_u64::<u8>(
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?
-                            [3],
-                    );
+                    let x = p_u64::<u8>(join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?[3]);
                     out[0] = u64::from((&*x.cast::<CSiftAggExt>()).dim[(c - 3) as usize].mode);
                 } else if c < 0 {
                     let d = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[((-c) - 1) as usize];
@@ -582,7 +548,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 }
             }
             250 => {
-                let p0 = join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                let p0 = join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?;
                 let x = &mut *p_u64::<CSiftAggExt>(p0[3]);
                 if c == 0 {
                     x.cut_equi_only = false;
@@ -616,8 +582,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             251 => {
                 if c >= 0 {
-                    let p0 =
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                    let p0 = join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?;
                     let ov = {
                         let (ok, g, ar) =
                             dim_guard_tree::shape_dim_guards(&HOST, p0[0], p0[2], b, (c as u64) as usize)?;
@@ -659,25 +624,21 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 0 => out[0] = u64_p((&*a.cast::<CSiftAggJoinShape>()).elem_nest),
                 1 => {
                     out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
-                        crate::pg::required_node(&a.cast())?,
-                        crate::pg::planner_node(&p_u64(b)),
-                        crate::pg::planner_node(&p_u64(in_u64[0])),
+                        required_node(&a.cast())?,
+                        planner_node(&p_u64(b)),
+                        planner_node(&p_u64(in_u64[0])),
                     )?)
                 }
                 2 => {
                     out[0] = u64::from(crate::ile::safety::query_expr_may_raise_impl(
-                        crate::pg::required_node(
-                            &p_u64::<sift_abi::PgNode>(
-                                join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[0],
-                            )
-                            .cast(),
+                        required_node(
+                            &p_u64::<PgNode>(join_host::structs::planner(PgRef::from_raw(a.cast()))?[0]).cast(),
                         )?,
-                        crate::pg::planner_node(&p_u64(b)),
+                        planner_node(&p_u64(b)),
                     )?)
                 }
                 3 => {
-                    let p0 =
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                    let p0 = join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?;
                     let pe_unk = (&*pc_u64::<CSiftAggExt>(p0[3])).probe_empty == 4;
                     let shape = &*pc_u64::<CSiftAggJoinShape>(b);
                     let mem_r = crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(
@@ -688,12 +649,8 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     out[0] = u64::from(pe_unk) | (u64::from(mem_r) << 1) | (u64::from(td_reord) << 2);
                 }
                 4 => {
-                    let rel = p_u64::<u8>(
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?
-                            [1],
-                    );
-                    let tuples_bits =
-                        join_host::structs::relation_size(sift_pg_base::pg::borrow::PgRef::from_raw(rel.cast()))?[1];
+                    let rel = p_u64::<u8>(join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?[1]);
+                    let tuples_bits = join_host::structs::relation_size(PgRef::from_raw(rel.cast()))?[1];
                     crate::plan::pb::exports::sift_agg_arm_refused_rows(
                         PgRef::from_raw(SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast()),
                         12,
@@ -708,25 +665,18 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             },
             255 => {
                 if c == 0 {
-                    let p0 =
-                        join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
+                    let p0 = join_host::structs::tail::aggregate_plan(PgRef::from_raw(a.cast()))?;
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);
-                    let has_pc =
-                        ((join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(p0[0])))?[3]
-                            >> 1)
-                            & 1)
-                            != 0;
-                    let fbri = p_u64::<u8>(
-                        join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(sh.fact.cast()))?[2],
-                    );
+                    let has_pc = ((join_host::structs::planner(PgRef::from_raw(p_u64(p0[0])))?[3] >> 1) & 1) != 0;
+                    let fbri = p_u64::<u8>(join_host::structs::relation(PgRef::from_raw(sh.fact.cast()))?[2]);
                     let fr = crate::ile::safety::planned_clauses_raise(
-                        crate::pg::required_node(&crate::pg::u64_ptr(p0[0]))?,
-                        crate::pg::planner_list(&fbri.cast()),
+                        required_node(&crate::pg::u64_ptr(p0[0]))?,
+                        planner_list(&fbri.cast()),
                     )?;
                     let lat_safe = super::super::arms::post_join_safe(&*a.cast(), sh)?;
                     out[0] = u64::from(has_pc) | (u64::from(fr) << 1) | (u64::from(lat_safe) << 2);
                     out[1] = if !sh.elem.is_null() {
-                        join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(sh.elem.cast()))?[1]
+                        join_host::structs::relation(PgRef::from_raw(sh.elem.cast()))?[1]
                     } else {
                         0
                     };

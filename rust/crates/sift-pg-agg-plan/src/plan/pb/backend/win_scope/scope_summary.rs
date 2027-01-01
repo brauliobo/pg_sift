@@ -1,5 +1,5 @@
 use super::*;
-use crate::pg::planner_node;
+use crate::pg::{planner_ints, planner_node, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::CSiftScopeLayout;
 use crate::plan::host::client::list_node;
@@ -9,7 +9,7 @@ use crate::plan::pb::backend::abi::{ScopeDeclarations, ScopeMarker};
 use core::ffi::c_void;
 use sift_abi::{PgExecutorState, PgExplainState, PgNode};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 
 use sift_pg_sys::pg as sys;
 
@@ -164,11 +164,11 @@ pub(crate) fn new_marker<'a>(l: PgListRef<'a, sys::Node>) -> Result<NodeOpt<'a>,
         if sub.is_null() {
             return ptr::null_mut();
         }
-        inspect::string_value(list_node(sub.cast(), 0).cast())
+        inspect::string_value(planner_node(&(list_node(sub.cast(), 0)).cast())).as_ptr().cast::<PgNode>()
     };
     let marker = unsafe { &mut *m.cast::<ScopeMarker>() };
-    marker.ord = crate::plan::host::client::list_int(l0.cast(), 0) as i32;
-    marker.member_col = crate::plan::host::client::list_int(l0.cast(), 1) as i32;
+    marker.ord = crate::plan::host::client::list_int(planner_ints(&(l0 as *mut PgNode)), 0) as i32;
+    marker.member_col = crate::plan::host::client::list_int(planner_ints(&(l0 as *mut PgNode)), 1) as i32;
     marker.keys = list_ptr(l, 1).cast();
     marker.why = s_of(2).cast();
     marker.left = s_of(3).cast();
@@ -228,7 +228,9 @@ pub(crate) fn explain_scope_marker(
         );
         exp_int(c"Scope Key Count", ck)?;
         exp_txt(c"Scope Row Matching", c"Once per member".as_ptr() as *mut PgNode)?;
-        if crate::plan::host::join::explainstate_analyze(es)? != 0 && !marker.qual.is_null() {
+        if crate::plan::host::join::explainstate_analyze(unsafe { PgRef::from_raw(es.cast()) })? != 0
+            && !marker.qual.is_null()
+        {
             exp_int(c"Scope Members", marker.members)?;
             exp_int(c"Scope Storage Units Skipped", marker.units_skipped)?;
         }
@@ -314,6 +316,5 @@ pub(crate) fn join_keys(root: PgRef<'_, sys::PlannerInfo>, count: i64, index: i6
     }
     false
 }
-use crate::pg::required_node;
 
 use sift_pg_sys::pg as pg_type;

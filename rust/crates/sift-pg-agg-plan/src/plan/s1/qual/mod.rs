@@ -1,12 +1,13 @@
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_node};
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 use super::{op_d, u2p};
-use crate::plan::host::client::{arr_rw, fd_get, fd_set, list_ptr, node_tags, read, struct_size};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
+use crate::plan::host::client::{
+    arr_rw, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, list_ptr, node_tags, read, struct_size,
+};
 use crate::plan::host::exec::hybrid;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
@@ -54,7 +55,9 @@ pub fn store_ops_for_oid(a0: NodeOpt<'_>, a1: u64, a2: u64, i1: i64) -> Result<u
             false
         } else {
             let ops = crate::hooks::store_ops_for_oid(idx_oid as u32, true)?.cast_mut().cast::<PgNode>();
-            let features = inspect::features(ops);
+            let features = inspect::features(crate::plan::host::invoke::live!(
+                ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+            ));
             (features.json & 1) != 0
         };
         if !ok_jb || !sift_store_ops_any() {
@@ -172,7 +175,7 @@ pub fn op_args(
         fd_set(k, FD_SCANKEYDATA_SK_SUBTYPE, aty.ty);
         fd_set(k, FD_SCANKEYDATA_SK_COLLATION, coll);
         if node_tags(arg.cast(), false).1 == 7 {
-            fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(crate::pg::planner_node(&arg)));
+            fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(planner_node(&arg)));
             Ok(0)
         } else {
             let ei = pg::init_expr(arg.cast(), u2p(a0))?;
@@ -186,7 +189,7 @@ pub fn op_args(
     }
 }
 pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let relation_info = inspect::relation_info(a0.as_ptr());
+    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(a0.as_ptr())? });
     Ok(relation_info.oid)
 }
 pub fn set_aggsplitquals_text_fields(a0: NodeOpt<'_>) -> Result<(), SiftError> {
@@ -228,8 +231,7 @@ pub fn compile_machine(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<u64, SiftErr
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(
         ap,
-        p = [a0.as_ptr(), crate::pg::node_ptr(a1), crate::pg::node_ptr(a2), ptr::null_mut(), ptr::null_mut()]
-            .map(|p| p.cast::<c_void>()),
+        p = [a0.as_ptr(), node_ptr(a1), node_ptr(a2), ptr::null_mut(), ptr::null_mut()].map(|p| p.cast::<c_void>()),
         u[1] = [0],
         i = [1]
     );
@@ -328,7 +330,7 @@ pub fn compile_split_quals(
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(
         ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), crate::pg::node_ptr(a3), a5.as_ptr()].map(|p| p.cast::<c_void>()),
+        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), node_ptr(a3), a5.as_ptr()].map(|p| p.cast::<c_void>()),
         u[1] = [a4],
         i = [3]
     );
@@ -362,10 +364,10 @@ pub fn filter_batch(
     Ok(op_d(10, ap)?.action as u16)
 }
 pub fn node_has_param(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::has_any_param_impl(crate::pg::planner_node(&a0.as_ptr().cast()))?))
+    Ok(u64::from(crate::ile::safety::has_any_param_impl(planner_node(&a0.as_ptr().cast()))?))
 }
-pub fn aggsplitquals_text(sq: NodeOpt<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, PgNode> {
-    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(fd_ptr(sq.as_ptr(), FD_SIFTAGGSPLITQUALS_TEXT).cast()) }
+pub fn aggsplitquals_text(sq: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
+    unsafe { PgListRef::from_raw(fd_ptr(sq.as_ptr(), FD_SIFTAGGSPLITQUALS_TEXT).cast()) }
 }
 crate::plan::host::pg::pg_direct!(pub input_add_text(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> u64 => sift_agg_input_add_text(a0.as_ptr().cast(), a1.as_ptr().cast()) as u64);
 pub fn context_zero(cx: PgRef<'_, PgNode>) -> Result<PgRef<'_, PgNode>, SiftError> {

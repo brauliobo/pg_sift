@@ -1,6 +1,6 @@
 use super::backend::query;
 use super::{backend, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_list, planner_node};
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::host::pg;
 use core::ptr;
@@ -20,7 +20,7 @@ fn int_of_const(e: Option<PgRef<'_, sys::Node>>) -> Option<i64> {
     if c.constisnull() {
         return None;
     }
-    let ci = query::const_info(crate::pg::planner_node(&c.as_ptr().cast()));
+    let ci = query::const_info(planner_node(&c.as_ptr().cast()));
     match c.consttype() {
         INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => Some(ci.integer),
         _ => None,
@@ -112,7 +112,7 @@ impl<'a> QualSet<'a> {
     fn has(&self, hash: u64, q: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
         let lo = self.ents.partition_point(|&(h, _)| h < hash);
         for &(_, node) in self.ents[lo..].iter().take_while(|&&(h, _)| h == hash) {
-            if pg_equal(crate::pg::planner_node(&node.as_ptr().cast()), crate::pg::planner_node(&q.as_ptr().cast()))? {
+            if pg_equal(planner_node(&node.as_ptr().cast()), planner_node(&q.as_ptr().cast()))? {
                 return Ok(true);
             }
         }
@@ -124,10 +124,9 @@ pub fn may_union_rs(a: &CSiftAggFuseArm, b: &CSiftAggFuseArm) -> Result<bool, Si
         return Ok(true);
     }
     let [sa, sb] = [a, b].map(|arm| unsafe { arm.spec.cast::<CSiftAggSpec>().as_ref() });
-    if [sa, sb]
-        .into_iter()
-        .all(|spec| spec.is_some_and(|s| crate::plan::host::inlines::sift_agg_ext_piped(s.ext.cast())))
-    {
+    if [sa, sb].into_iter().all(|spec| {
+        spec.is_some_and(|s| crate::plan::host::inlines::sift_agg_ext_piped(unsafe { PgRef::from_raw(s.ext.cast()) }))
+    }) {
         return Ok(true);
     }
     let [qa, qb] = [sa, sb].map(|s| s.map_or(PgListRef::NIL, |s| unsafe { PgListRef::from_raw(s.indexqual.cast()) }));
@@ -214,8 +213,11 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         let shared = QualSet::build(common)?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
-            if crate::plan::host::exec::bridge::make_clause(cx.as_ptr().cast(), own.as_ptr().cast(), specs[i].as_ptr())?
-                == 0
+            if crate::plan::host::exec::bridge::make_clause(
+                unsafe { PgRef::from_raw(cx.as_ptr().cast()) },
+                planner_list(&own.as_ptr().cast()),
+                unsafe { PgRef::from_raw((specs[i].as_ptr()).cast()) },
+            )? == 0
             {
                 return Ok(false);
             }
@@ -259,9 +261,9 @@ pub fn fuse_prep_pass_rs<'a>(
     for i in 0..narms {
         let own = if let Some(ref sh) = shared { own_quals_from_sets(&qsets[i], sh)? } else { PgListRef::NIL };
         crate::plan::host::exec::bridge::set_arm_gate(
-            cx.as_ptr().cast(),
-            arms.as_ptr(),
-            own.as_ptr().cast(),
+            unsafe { PgRef::from_raw(cx.as_ptr().cast()) },
+            unsafe { PgRef::from_raw(arms.as_ptr().cast()) },
+            planner_list(&own.as_ptr().cast()),
             i as i64,
         )?;
     }

@@ -1,12 +1,12 @@
 use super::{op_d, u2p};
 use crate::hooks::sift_agg_osa_eligible;
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_ints, planner_node, required_node};
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::cte::exports::sift_agg_plan_read_column;
-use crate::plan::host::client::{fd_get, fd_set, list_length, node_tags, read};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node, node_tags, read,
+};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, new_node, pack};
 use crate::plan::host::{inspect, pg, snapshot};
@@ -23,12 +23,13 @@ unsafe extern "C" {
 }
 pub fn make_boolean_test(a0: u64, a1: u64) -> Result<u64, SiftError> {
     new_node(9, [(FD_NULLTEST_ARG, a0), (FD_NULLTEST_NULLTESTTYPE, a1), (FD_NULLTEST_LOCATION, (-1i64) as u64)])
+        .map(|n| n.as_ptr())
         .map(|n| n as usize as u64)
 }
 pub fn make_null_test(a0: u64, a1: u64, fl: i64) -> Result<u64, SiftError> {
     let (tag, arg, kind, location, offset) =
         { (10, FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE, FD_BOOLEANTEST_LOCATION, fl) };
-    new_node(tag, [(arg, a0), (kind, a1), (location, offset as u64)]).map(|node| (node) as usize as u64)
+    new_node(tag, [(arg, a0), (kind, a1), (location, offset as u64)]).map(|node| node.as_ptr() as usize as u64)
 }
 pub fn make_case<'pg>(
     memory: McxtRef<'pg>,
@@ -47,7 +48,8 @@ pub fn make_case<'pg>(
                 (FD_CASEEXPR_ARGS, a2),
                 (FD_CASEEXPR_DEFRESULT, a3),
             ],
-        )?;
+        )?
+        .as_ptr();
         fd_set(n, FD_CASEEXPR_ARG, a4);
         fd_set(n, FD_CASEEXPR_LOCATION, (-1i64) as u64);
         unsafe { sift_pg_base::pg::planner::live(n) }
@@ -85,7 +87,7 @@ pub fn ast_u2p(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64
     if !pg::resolve_column(a0.as_ptr(), a1.as_ptr(), true, a2.as_ptr())? {
         return Ok((0, 0));
     }
-    Ok((1, crate::plan::host::inlines::sift_agg_col_input_attno(a2.as_ptr()) as u64))
+    Ok((1, crate::plan::host::inlines::sift_agg_col_input_attno(unsafe { PgRef::from_raw(a2.as_ptr().cast()) }) as u64))
 }
 pub fn append_int<'pg>(
     memory: McxtRef<'pg>,
@@ -201,11 +203,7 @@ pub fn packed_bytes(a0: u64, a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     Ok((crate::pg::p2u(dst), u64::from(len)))
 }
 pub fn op_strategies<'pg>(memory: McxtRef<'pg>, a0: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    memory.switch(|| {
-        let ap = crate::plan::host::inlines::sift_op_strategies(a0)?;
-        let result: *mut PgNode = ap;
-        Ok(unsafe { PgRef::from_raw(result) })
-    })
+    memory.switch(|| crate::plan::host::inlines::sift_op_strategies(a0).map(crate::plan::fields::list_node))
 }
 pub fn widen(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::widen(a0)?;
@@ -240,7 +238,7 @@ pub fn bms_free(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(0)
 }
 pub(crate) fn subplan_paramids(node: NodeOpt<'_>) -> sift_pg_base::pg::ast::PgListIntIter {
-    crate::plan::host::client::list_ints(field_pointer(node.as_ptr(), FD_SUBPLAN_PARAMIDS))
+    unsafe { sift_pg_base::pg::ast::list_iter_int(field_pointer(node.as_ptr(), FD_SUBPLAN_PARAMIDS).cast()) }
 }
 pub fn volatile(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     if pg::ast_volatile(node.as_ptr())? != 0 {
@@ -265,14 +263,13 @@ pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
     let dd = fd_ptr(u2p(a1), FD_AGGREF_AGGDISTINCT);
     let lvl = fd_get(u2p(a1), FD_AGGREF_AGGLEVELSUP);
     let spl = fd_get(u2p(a1), FD_AGGREF_AGGSPLIT);
-    let ffs =
-        unsafe { sift_agg_float_factor_sum(PgRef::from_raw(crate::pg::node_ptr(a1).cast())) }.map(u64::from)? != 0;
-    let osa = u64::from(unsafe { pg_try_call(|| sift_agg_osa_eligible(crate::pg::node_ptr(a1).cast())) }?);
+    let ffs = unsafe { sift_agg_float_factor_sum(PgRef::from_raw(node_ptr(a1).cast())) }.map(u64::from)? != 0;
+    let osa = u64::from(unsafe { pg_try_call(|| sift_agg_osa_eligible(node_ptr(a1).cast())) }?);
     Ok((u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1), da, list_length(dd.cast())))
 }
 pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
-        let jv = crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(crate::pg::node_ptr(a0), a2, true, false)?);
+        let jv = node_ptr(cols_api::plan_json_vars_or_test_rs(node_ptr(a0), a2, true, false)?);
         let st = placeholder_strip_strict(unsafe { crate::pg::borrow_node(jv) })?;
         fd_set_ptr(u2p(a1), FD_TARGETENTRY_EXPR, st.as_ptr());
         Ok(st.as_ptr())
@@ -284,10 +281,10 @@ crate::plan::host::pg::pg_direct!(pub record_function_dependency(a0: u64, a1: u6
 pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
         let dep = {
-            use sift_pg_base::pg::borrow::PgRef;
-            let root = unsafe { PgRef::from_raw(crate::pg::node_ptr(a0).cast()) }
+            use PgRef;
+            let root = unsafe { PgRef::from_raw(node_ptr(a0).cast()) }
                 .ok_or_else(|| SiftError::invariant("missing planner root"))?;
-            let expr = unsafe { PgRef::from_raw(crate::pg::node_ptr(a1).cast()) }
+            let expr = unsafe { PgRef::from_raw(node_ptr(a1).cast()) }
                 .ok_or_else(|| SiftError::invariant("missing expression"))?;
             crate::plan::node::ca::deparse(true, root, expr)?
         };
@@ -392,7 +389,7 @@ pub fn interval_constant(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     if nl != 0 || ty != 1186 {
         return Ok(0);
     }
-    let interval = inspect::interval(a0.as_ptr());
+    let interval = inspect::interval(crate::plan::fields::required(a0)?);
     Ok(u64::from(interval.month == 0 && interval.day == 0 && interval.time == 0))
 }
 pub fn subplan_param_count(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -401,7 +398,11 @@ pub fn subplan_param_count(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
 }
 pub fn subplan_param(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
     let pids = field_pointer(a0.as_ptr(), FD_SUBPLAN_PARAMIDS);
-    Ok(if i1 < 0 { list_length(pids.cast()) } else { crate::plan::host::client::list_int(pids.cast(), i1) })
+    Ok(if i1 < 0 {
+        list_length(pids.cast())
+    } else {
+        crate::plan::host::client::list_int(planner_ints(&(pids as *mut PgNode)), i1)
+    })
 }
 pub fn init_expression_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     if a0.is_none() {
@@ -446,6 +447,7 @@ pub fn constant_text(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
 }
 pub fn make_case_when(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok((new_node(12, [(FD_CASEWHEN_EXPR, a0), (FD_CASEWHEN_RESULT, a1), (FD_CASEWHEN_LOCATION, (-1i64) as u64)])
+        .map(|n| n.as_ptr())
         .map(|node| node)?) as usize as u64)
 }
 pub fn make_coalesce<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64, a2: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
@@ -459,6 +461,7 @@ pub fn make_coalesce<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64, a2: u64) -> Re
                 (FD_COALESCEEXPR_LOCATION, (-1i64) as u64),
             ],
         )
+        .map(|n| n.as_ptr())
         .map(|node| node)?;
         unsafe { sift_pg_base::pg::planner::live(result) }
     })
@@ -482,10 +485,10 @@ pub fn plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     // SAFETY: `a0`/`a1` are 0 or live PG nodes, and `a2` is a live writable `CSiftAggCol`.
     unsafe {
         sift_agg_plan_read_column(
-            PgRef::from_raw(crate::pg::node_ptr(a0)),
-            PgRef::from_raw(crate::pg::node_ptr(a1)),
+            PgRef::from_raw(node_ptr(a0)),
+            PgRef::from_raw(node_ptr(a1)),
             true,
-            &mut *crate::pg::node_ptr(a2).cast(),
+            &mut *node_ptr(a2).cast(),
         )
     }
     .map(u64::from)
@@ -500,7 +503,7 @@ pub fn make_target<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, fl: i64) -> Resul
     })
 }
 pub fn list_int(a0: NodeOpt<'_>, i0: i64) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::client::list_int(a0.as_ptr().cast(), i0))
+    Ok(crate::plan::host::client::list_int(planner_ints(&(a0.as_ptr() as *mut PgNode)), i0))
 }
 pub fn parallel_safe(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::parallel_safe(a0.as_ptr(), a1.as_ptr())
@@ -522,7 +525,7 @@ pub fn const_value(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(read::const_value(planner_node(&a0.as_ptr())))
 }
 pub fn bytes_put(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_bytes_put(a0.as_ptr(), a1.as_ptr(), a2 as u32)?;
+    crate::plan::host::inlines::sift_bytes_put(a0, a1, a2 as u32)?;
     Ok(())
 }
 pub fn col_same(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -532,8 +535,7 @@ pub fn next(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).next((i1) as i32) as u64)
 }
 pub fn plan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    crate::ile::safety::initplan_ok_impl(crate::pg::required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr()))
-        .map(u64::from)
+    crate::ile::safety::initplan_ok_impl(required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr())).map(u64::from)
 }
 pub fn membership(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).membership())
@@ -542,7 +544,7 @@ pub fn count(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).count())
 }
 pub fn plain_var(node: NodeOpt<'_>) -> NodeOpt<'_> {
-    crate::pg::opt_abi(crate::pg::tagged(node).and_then(ast_helpers::plain_var))
+    opt_abi(crate::pg::tagged(node).and_then(ast_helpers::plain_var))
 }
 pub fn overlaps(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     Ok(u64::from(
@@ -551,7 +553,7 @@ pub fn overlaps(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     ))
 }
 pub fn set_target_expression(a0: u64, a1: u64) -> Result<(), SiftError> {
-    fd_set_ptr(u2p(a0), FD_TARGETENTRY_EXPR, crate::pg::node_ptr(a1));
+    fd_set_ptr(u2p(a0), FD_TARGETENTRY_EXPR, node_ptr(a1));
     Ok(())
 }
 pub fn set_generated_variables(a0: u64, a1: u64) -> Result<(), SiftError> {
@@ -571,6 +573,5 @@ pub fn relabel_type(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(fd_get(a0.as_ptr(), FD_RELABELTYPE_RESULTTYPE))
 }
 pub fn subplan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    crate::ile::safety::subplan_ok_impl(crate::pg::required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr()))
-        .map(u64::from)
+    crate::ile::safety::subplan_ok_impl(required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr())).map(u64::from)
 }

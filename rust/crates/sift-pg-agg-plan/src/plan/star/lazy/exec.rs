@@ -732,7 +732,7 @@ pub unsafe fn star_lazy_try(
             }
         }
         lazy_shared_bind(PgRef::from_raw(lz), estate, PgRef::from_raw(heap), budget)?;
-        let sh_ptr = crate::plan::host::exec::leaf::lazy::initialize(PgRef::from_raw(lz), ps, u64::from(xd.probed))?;
+        let sh_ptr = crate::plan::host::exec::leaf::lazy::initialize(&mut *lz.cast(), ps, u64::from(xd.probed))?;
         drop(mcxt_lz);
         let _mcxt_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
         {

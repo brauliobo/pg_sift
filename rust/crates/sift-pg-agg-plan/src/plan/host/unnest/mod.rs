@@ -3,7 +3,7 @@ pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
 pub use crate::pg::p2u;
-use crate::pg::{planner_node, planner_operator, required_node};
+use crate::pg::{opt_abi, planner_node, planner_operator, required_node};
 use crate::plan::fields::{Child, child, field};
 
 use crate::plan::host::client::{fd_batch, fd_get, field_pointer, list_length, list_node, node_tags, read};
@@ -12,12 +12,11 @@ use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
 use crate::plan::unnest::host::SiftUnPgNode;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys::pg as pg_type;
-fn inspect_plan_or_state(n: *mut PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
-    let field_ptr = |id| field_pointer(n, id);
+fn inspect_plan_or_state(n: crate::pg::NodeOpt<'_>, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
+    let field_ptr = |id| field_pointer(n.as_ptr(), id);
     let plan_sk = match plan_tag {
         17 => 1,
         18 => 2,
@@ -41,20 +40,20 @@ fn inspect_plan_or_state(n: *mut PgNode, hint: u32, plan_tag: u8, out: &mut Sift
         _ => 0,
     };
     if hint == 1 || plan_sk != 0 {
-        let cost = crate::pg::planner_node::<pg_type::Plan>(&n).map_or(0, |v| v.total_cost().to_bits() as u64);
-        let n_plan = crate::pg::planner_node::<pg_type::Plan>(&n);
+        let cost = crate::plan::fields::typed::<pg_type::Plan>(n).map_or(0, |v| v.total_cost().to_bits() as u64);
+        let n_plan = crate::plan::fields::typed::<pg_type::Plan>(n);
         let tl = n_plan.and_then(|v| Child::node_opt(v.targetlist())).as_ptr();
         let ql = n_plan.and_then(|v| Child::node_opt(v.qual())).as_ptr();
         let a1 = match plan_sk {
-            1..=4 | 8 => field!(&n, Scan, scanrelid) as i32,
-            5 => field!(&n, Join, jointype.0) as i32,
-            6 => field!(&n, Limit, limit_option.0) as i32,
+            1..=4 | 8 => field!(&n.as_ptr(), Scan, scanrelid) as i32,
+            5 => field!(&n.as_ptr(), Join, jointype.0) as i32,
+            6 => field!(&n.as_ptr(), Limit, limit_option.0) as i32,
             _ => 0,
         };
         let p2 = match plan_sk {
             2 => field_ptr(FD_INDEXSCAN_INDEXQUALORIG),
             3 => {
-                let n_index_only_scan = crate::pg::planner_node::<pg_type::IndexOnlyScan>(&n);
+                let n_index_only_scan = crate::plan::fields::typed::<pg_type::IndexOnlyScan>(n);
                 let rc = n_index_only_scan.and_then(|v| Child::node_opt(v.recheckqual())).as_ptr() as u64;
                 let iq = n_index_only_scan.and_then(|v| Child::node_opt(v.indexqual())).as_ptr() as u64;
                 u2p(if rc != 0 { rc } else { iq })
@@ -76,7 +75,7 @@ fn inspect_plan_or_state(n: *mut PgNode, hint: u32, plan_tag: u8, out: &mut Sift
         pack!(out, i32s = [plan_sk, a1]);
         pack!(out, ptrs = [tl, ql, p2, p3]);
     } else if hint == 2 || state_sk != 0 {
-        let n_plan_state = crate::pg::planner_node::<pg_type::PlanState>(&n);
+        let n_plan_state = crate::plan::fields::typed::<pg_type::PlanState>(n);
         let pl = n_plan_state.and_then(|v| Child::node_opt(v.plan())).as_ptr();
         let lt = n_plan_state.and_then(|v| Child::node_opt(v.lefttree())).as_ptr();
         let rt = n_plan_state.and_then(|v| Child::node_opt(v.righttree())).as_ptr();
@@ -110,17 +109,17 @@ fn inspect_plan_or_state(n: *mut PgNode, hint: u32, plan_tag: u8, out: &mut Sift
         out.tag = 44;
     }
 }
-pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, SiftError> {
+pub fn node_inspect_hint(n: crate::pg::NodeOpt<'_>, hint: u32) -> Result<SiftUnPgNode, SiftError> {
     let mut out = SiftUnPgNode::default();
-    if n.is_null() {
+    if n.is_none() {
         return Ok(out);
     }
-    let (_, ast_tag, plan_tag, _, _) = node_tags(n, false);
+    let (_, ast_tag, plan_tag, _, _) = node_tags(n.as_ptr().cast_const(), false);
     if hint != 0 {
-        inspect_plan_or_state(n.cast_mut(), hint, plan_tag, &mut out);
+        inspect_plan_or_state(opt_abi(n), hint, plan_tag, &mut out);
         return Ok(out);
     }
-    let nu = n.cast_mut();
+    let nu = n.as_ptr();
     match ast_tag {
         6 => {
             out.tag = 1;
@@ -143,7 +142,7 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.u32s[1] = read::const_collid(node) as u32;
             out.u64s[0] = read::const_value(node);
         }
-        8 => decode(n, &mut out, 3, PARAM_NODE),
+        8 => decode(opt_abi(n), &mut out, 3, PARAM_NODE),
         9 => {
             out.tag = 4;
             out.i32s[0] = planner_operator(&nu).map_or(0, |v| v.location() as i32);
@@ -189,16 +188,16 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             }
             out.ptrs[0] = arg;
         }
-        30 => decode(n, &mut out, 9, CASEEXPR_NODE),
+        30 => decode(opt_abi(n), &mut out, 9, CASEEXPR_NODE),
         31 => {
-            decode(n, &mut out, 10, [Ptr(FD_CASEWHEN_EXPR), Ptr(FD_CASEWHEN_RESULT)]);
+            decode(opt_abi(n), &mut out, 10, [Ptr(FD_CASEWHEN_EXPR), Ptr(FD_CASEWHEN_RESULT)]);
         }
         32 => out.tag = 11,
-        14 => decode(n, &mut out, 12, SCALARARRAYOPEXPR_NODE),
-        38 => decode(n, &mut out, 13, DISTINCTEXPR_NODE),
-        16 => decode(n, &mut out, 14, RELABELTYPE_NODE),
-        33 => decode(n, &mut out, 15, COERCEVIAIO_NODE),
-        21 => decode(n, &mut out, 16, PLACEHOLDERVAR_NODE),
+        14 => decode(opt_abi(n), &mut out, 12, SCALARARRAYOPEXPR_NODE),
+        38 => decode(opt_abi(n), &mut out, 13, DISTINCTEXPR_NODE),
+        16 => decode(opt_abi(n), &mut out, 14, RELABELTYPE_NODE),
+        33 => decode(opt_abi(n), &mut out, 15, COERCEVIAIO_NODE),
+        21 => decode(opt_abi(n), &mut out, 16, PLACEHOLDERVAR_NODE),
         15 => {
             let node = planner_node(&nu);
             out.tag = 17;
@@ -207,7 +206,7 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.ptrs[0] = read::sublink_test(node);
             out.ptrs[1] = read::sublink_select(node);
         }
-        27 => decode(n, &mut out, 18, SUBPLAN_NODE),
+        27 => decode(opt_abi(n), &mut out, 18, SUBPLAN_NODE),
         28 => out.tag = 19,
         17 => {
             let node = planner_node(&nu);
@@ -310,18 +309,19 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             out.ptrs[4] = read::rte_alias(node);
             out.ptrs[5] = read::rte_eref(node);
         }
-        26 => decode(n, &mut out, 28, RANGETBLFUNCTION_NODE),
+        26 => decode(opt_abi(n), &mut out, 28, RANGETBLFUNCTION_NODE),
         2 => {
             out.tag = 29;
             out.i32s[0] = read::range_index(planner_node(&nu)) as i32;
         }
         20 => {
             out.tag = 30;
-            out.i32s[0] = list_length(n.cast()) as i32;
+            out.i32s[0] = list_length(n.as_ptr().cast()) as i32;
         }
         43 => {
             out.tag = 31;
-            out.cstr = inspect::string_value(n).cast();
+            out.cstr =
+                inspect::string_value(planner_node(&n.as_ptr().cast())).as_ptr().cast::<sift_abi::PgNode>().cast();
         }
         18 => {
             out.tag = 32;
@@ -329,10 +329,10 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         }
         44 => out.tag = 33,
         40 => {
-            decode(n, &mut out, 34, [Ptr(FD_ROWCOMPAREEXPR_LARGS), Ptr(FD_ROWCOMPAREEXPR_RARGS)]);
+            decode(opt_abi(n), &mut out, 34, [Ptr(FD_ROWCOMPAREEXPR_LARGS), Ptr(FD_ROWCOMPAREEXPR_RARGS)]);
         }
         45 => {
-            let json = crate::pg::required_node::<pg_type::JsonExpr>(&nu)?;
+            let json = required_node::<pg_type::JsonExpr>(&nu)?;
             let fe = json.formatted_expr().as_ptr();
             let ps = json.path_spec().as_ptr();
             let pv = json.passing_values().as_ptr().cast();
@@ -357,7 +357,7 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         }
         37 => out.tag = 37,
         47 => {
-            let n_special_join_info = crate::pg::planner_node::<pg_type::SpecialJoinInfo>(&nu);
+            let n_special_join_info = planner_node::<pg_type::SpecialJoinInfo>(&nu);
             let jt = n_special_join_info.map(|v| v.jointype().0).unwrap_or_default() as u64;
             let mr = n_special_join_info.and_then(|v| Child::node_opt(v.min_righthand())).as_ptr();
             out.tag = 38;
@@ -370,17 +370,17 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         }
         48 => {
             out.tag = 40;
-            out.i32s[0] = fd_get(n, FD_PLANNERPARAMITEM_PARAMID) as i32;
+            out.i32s[0] = fd_get(n.as_ptr().cast_const(), FD_PLANNERPARAMITEM_PARAMID) as i32;
         }
         49 => {
-            let n_nest_loop_param = crate::pg::planner_node::<pg_type::NestLoopParam>(&nu);
+            let n_nest_loop_param = planner_node::<pg_type::NestLoopParam>(&nu);
             let no = n_nest_loop_param.map(|v| v.paramno()).unwrap_or_default() as u64;
             let val = n_nest_loop_param.and_then(|v| Child::node_opt(v.paramval())).as_ptr();
             out.tag = 41;
             out.i32s[0] = no as i32;
             out.ptrs[0] = val.cast();
         }
-        _ => inspect_plan_or_state(n.cast_mut(), 0, plan_tag, &mut out),
+        _ => inspect_plan_or_state(opt_abi(n), 0, plan_tag, &mut out),
     }
     Ok(out)
 }
@@ -389,7 +389,7 @@ enum NodeField {
     Oid(u16),
     Ptr(u16),
 }
-fn decode<const N: usize>(n: *const PgNode, out: &mut SiftUnPgNode, tag: u16, fields: [NodeField; N]) {
+fn decode<const N: usize>(n: crate::pg::NodeOpt<'_>, out: &mut SiftUnPgNode, tag: u16, fields: [NodeField; N]) {
     const {
         assert!(N <= 8);
     }
@@ -400,7 +400,7 @@ fn decode<const N: usize>(n: *const PgNode, out: &mut SiftUnPgNode, tag: u16, fi
     let mut ints = out.i32s.iter_mut();
     let mut oids = out.u32s.iter_mut();
     let mut pointers = out.ptrs.iter_mut();
-    for (field, value) in fields.into_iter().zip(fd_batch(n, ids)) {
+    for (field, value) in fields.into_iter().zip(fd_batch(n.as_ptr().cast_const(), ids)) {
         match field {
             Int(_) => {
                 if let Some(slot) = ints.next() {

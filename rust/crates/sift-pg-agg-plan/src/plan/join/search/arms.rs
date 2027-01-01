@@ -1,5 +1,6 @@
 use super::ext::ro::spec_gen_raises;
 use crate::ile::safety;
+use crate::pg::{opt_abi, planner_node, required_node};
 use crate::plan::{
     abi::{join::CSiftAggJoinShape, rewrite::CAggPlan},
     host::join,
@@ -7,6 +8,7 @@ use crate::plan::{
     tail::lateral_arms::sift_agg_is_lateral_arm_case,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
     exprs, tree,
@@ -45,7 +47,7 @@ struct CoveredArms<'a> {
 impl CoveredArms<'_> {
     fn covers(&self, case: Case<'_>) -> Found {
         let root = self.root;
-        if !sift_agg_is_lateral_arm_case(crate::pg::opt_abi(Some(root)), crate::pg::opt_abi(Some(case)))?
+        if !sift_agg_is_lateral_arm_case(opt_abi(Some(root)), opt_abi(Some(case)))?
             || case.args().is_empty()
             || case.args().len() != self.filter.args().len()
         {
@@ -77,9 +79,9 @@ impl ExprMutate for CoveredArms<'_> {
         if let Some(case) = node.cast::<sys::CaseExpr>()
             && self.covers(case)?
         {
-            let (ty, typmod, coll) = pg_expr_type_mod_coll(crate::pg::planner_node(&node.as_ptr().cast()))?;
+            let (ty, typmod, coll) = pg_expr_type_mod_coll(planner_node(&node.as_ptr().cast()))?;
             return join::complex::set_param_paramkind_fields(ty.into(), typmod as u32 as u64, coll.into())
-                .map(|out| u64_p(out[0]));
+                .map(|out| u64_p(out.as_ptr()));
         }
         join::mutate_expr(n, self)
     }
@@ -99,7 +101,7 @@ pub(super) fn post_join_safe(plan: &CAggPlan, sh: &CSiftAggJoinShape) -> Found {
         return Ok(false);
     };
     let root = plan.inputs().planner.ok_or_else(|| SiftError::invariant("missing join planner"))?;
-    if !sift_agg_is_lateral_arm_case(crate::pg::opt_abi(Some(root)), crate::pg::opt_abi(Some(filter)))? {
+    if !sift_agg_is_lateral_arm_case(opt_abi(Some(root)), opt_abi(Some(filter)))? {
         return Ok(false);
     }
     let Some(query) = root.parse() else { return Ok(false) };
@@ -108,18 +110,12 @@ pub(super) fn post_join_safe(plan: &CAggPlan, sh: &CSiftAggJoinShape) -> Found {
     if safety::planned_expression_raises(root, first)?
         || spec_gen_raises(sp)?
         || plan.derive_raises
-        || safety::planned_expression_raises(
-            crate::pg::required_node(&plan.root.cast())?,
-            crate::pg::planner_node(&sp.filter.cast()),
-        )?
+        || safety::planned_expression_raises(required_node(&plan.root.cast())?, planner_node(&sp.filter.cast()))?
         || safety::planned_expression_raises(root, query.having_qual())?
         || sp.derive.iter().take(sp.nderive as usize).any(|d| matches!(d.kind, SVD_ARITH | SVD_NUM_EXPR))
     {
         return Ok(false);
     }
     let stripped = CoveredArms { root, filter }.step(u64_p(query.target_list().as_ptr()))?;
-    Ok(!safety::planned_expression_raises(
-        crate::pg::required_node(&plan.root.cast())?,
-        crate::pg::planner_node(&p_u64(stripped)),
-    )?)
+    Ok(!safety::planned_expression_raises(required_node(&plan.root.cast())?, planner_node(&p_u64(stripped)))?)
 }

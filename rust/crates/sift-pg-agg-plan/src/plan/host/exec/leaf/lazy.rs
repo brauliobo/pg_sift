@@ -1,5 +1,6 @@
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, required_node};
 use crate::plan::fields::{child, set_fields};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use super::*;
 use crate::plan::host::client::{fd_get, fd_set};
@@ -10,7 +11,6 @@ use crate::plan::star::lazy_probe::CLazyMemoEntry;
 use sift_abi::PgNode;
 use sift_cost::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
 use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
 #[repr(C)]
@@ -95,12 +95,11 @@ pub(crate) fn sort_support(
         Ok(())
     }
 }
-pub(crate) unsafe fn initialize<'pg>(
-    lz: NodeOpt<'pg>,
+pub(crate) fn initialize<'pg>(
+    lz: &'pg mut LazyScan,
     state: NodeOpt<'_>,
     detach: u64,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
-    let lz = unsafe { &mut *lz.as_ptr().cast::<LazyScan>() };
     lz.slot = pg::table_slot(lz.heap.cast())?.cast();
     lz.best_slot = if lz.spec.ntb > 0 { pg::table_slot(lz.heap.cast())?.cast() } else { ptr::null_mut() };
     lz.memo_cap = 64;
@@ -108,14 +107,14 @@ pub(crate) unsafe fn initialize<'pg>(
     if !lz.qual.is_null() {
         let ec = pg::standalone_context()?;
         let es = child!(&state.as_ptr(), PlanState, state).as_ptr();
-        let pli = crate::pg::required_node::<pg_type::EState>(&es)?.es_param_list_info();
+        let pli = required_node::<pg_type::EState>(&es)?.es_param_list_info();
         set_fields!(ec, ExprContext, ecxt_scantuple = lz.slot, ecxt_param_list_info = pli as _);
         lz.econtext = ec.cast();
     }
     lz.memo = pg::alloc_zero(u64::from(lz.memo_cap) * size_of::<CLazyMemoEntry>() as u64)?.cast();
     lz.memo_arena = pg::alloc(lz.memo_arena_cap)?.cast();
     if detach != 0 {
-        sift_agg_exec_detach_bypassed(unsafe { PgRef::from_raw(state.as_ptr().cast()) })?;
+        sift_agg_exec_detach_bypassed(crate::plan::fields::typed(state))?;
     }
     unsafe { sift_pg_base::pg::planner::live(ptr::addr_of_mut!(lz.rd.shape)) }
 }
@@ -156,7 +155,7 @@ pub(crate) fn rescan(lz: NodeOpt<'_>, keys: NodeOpt<'_>, count: u64, range: i64)
     drop(mcxt);
     for ps in [lz.iss_ps, lz.limit_ps] {
         if !ps.is_null() {
-            let ins = crate::pg::required_node::<pg_type::PlanState>(&ps.cast())?.instrument().cast::<PgNode>();
+            let ins = required_node::<pg_type::PlanState>(&ps.cast())?.instrument().cast::<PgNode>();
             if !ins.is_null() {
                 let nl = f64::from_bits(fd_get(ins, FD_INSTRUMENTATION_NLOOPS)) + 1.0;
                 fd_set(ins, FD_INSTRUMENTATION_NLOOPS, nl.to_bits());
@@ -275,7 +274,7 @@ pub(crate) fn first_row<'pg>(
     let ps = first.ps.cast::<PgNode>();
     let hp = first.heap.cast::<PgNode>();
     let es = child!(&ps, PlanState, state).as_ptr();
-    let estate = crate::pg::required_node::<pg_type::EState>(&es)?;
+    let estate = required_node::<pg_type::EState>(&es)?;
     let qcx = estate.es_query_cxt();
     let snap = estate.es_snapshot();
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast()) };
@@ -284,7 +283,10 @@ pub(crate) fn first_row<'pg>(
     }
     let ec = pg::expr_context(es.cast())?;
     let s1 = pg::table_slot(hp.cast())?;
-    let s2a = pg::single_slot(inspect::relation_desc(hp), 0)?;
+    let s2a = pg::single_slot(
+        inspect::relation_desc(unsafe { sift_pg_base::pg::planner::live(hp)? }).as_ptr().cast::<PgNode>(),
+        0,
+    )?;
     let mut scan = ptr::null_mut();
     unsafe {
         sift_pg_base::host_result!(inlines::sift_ap_table_beginscan(

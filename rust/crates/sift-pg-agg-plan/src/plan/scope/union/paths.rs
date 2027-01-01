@@ -162,7 +162,7 @@ fn fixed_via_key<'p>(
     }
     let Some(index) = union_open_scope_ix(scope.scope_ix)? else { return Ok(None) };
     let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-    let count = summary::scope_legs(index.as_ptr().cast(), scope.scope_ord as u64, legs.as_mut_ptr().cast())?;
+    let count = summary::scope_legs(&index, scope.scope_ord as u64, &mut legs)?;
     drop(index);
     let via = legs[1];
     if count != 2 || via.via_rel != scope.via_rel {

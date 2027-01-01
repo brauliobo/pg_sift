@@ -49,7 +49,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
         let query = planner_info.and_then(|r| r.parse());
         let sets = query.is_some_and(|q| !q.grouping_sets().is_empty());
         let grouped = query.is_some_and(|q| !q.group_clause().is_empty());
-        let root = planner_info.as_ptr().cast::<sift_abi::PgNode>();
+        let root = planner_info.as_ptr().cast::<PgNode>();
 
         let mut bits = planner.zeroed_slice::<i32>(group_exprs.len().max(1))?;
         bits.fill(-1);
@@ -184,7 +184,7 @@ pub fn compile_head_impl(
         let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
         let target = inputs.output.and_then(|r| r.reltarget());
         let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
-        let h_in = opt_abi(extra).and_then(nodes::group_having).as_ptr().cast::<sift_abi::PgNode>();
+        let h_in = opt_abi(extra).and_then(nodes::group_having).as_ptr().cast::<PgNode>();
         let having = if h_in.is_null() {
             ptr::null_mut()
         } else {
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let path = query.given(best.cast());
                 let b0 = nodes::path(path);
                 let b2 = nodes::path_children(path);
-                let spec_l = list_first(planner_list(&node_ptr(b2[2]))).as_ptr().cast::<sift_abi::PgList>();
+                let spec_l = list_first(planner_list(&node_ptr(b2[2]))).as_ptr().cast::<PgList>();
                 let Some(mut sp) = OwnedAggSpec::unpack(planner_list(&spec_l.cast()))? else {
                     return Err(SiftError::invariant("null unpacked agg spec"));
                 };
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     let _ = sift_agg_ext_resolve(&mut *sp.ext, plans)?;
                     let _ = sift_agg_lateral_adopt(root, paths, plans)?;
                     dim_keys_filter_impl(root, sp.relid, &*sp.ext, plans)?;
-                    cpriv = crate::ile::host_spec::pack_spec(&sp)?.as_ptr().cast::<sift_abi::PgNode>().cast();
+                    cpriv = crate::ile::host_spec::pack_spec(&sp)?.as_ptr().cast();
                 }
                 let scan_tlist = list_nth(planner_list(&node_ptr(b2[2])), 1).as_ptr().cast::<c_void>();
                 scan.data(
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 }
                 let mut r = sp.route;
                 while !r.is_null() {
-                    let ri = nodes::scope_route(r.cast());
+                    let ri = nodes::scope_route({ PgRef::from_raw(r.cast()) });
                     if ri[2] != 0 {
                         set::add_relation(root, ri[2] as u32)?;
                     }

@@ -6,14 +6,13 @@ use super::{
     PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, pg_check_interrupts, pg_equal, pg_expr_mut, pg_lappend_ref,
     walk_query_tree,
 };
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, opt_abi, planner_node, planner_oids, required_node};
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS, QFEAT_EX_MULTI_REL,
     QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY_WORD as RTE_SUBQUERY, TAG_SUBLINK,
 };
 use crate::plan::cte::leaf::{PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR};
-use crate::plan::host::client::{list_oids, read};
+use crate::plan::host::client::read;
 use crate::plan::host::pg;
 use crate::plan::host::rewrite::throwing;
 use crate::plan::tail::order_push;
@@ -38,7 +37,7 @@ struct QueryFeatState {
     scalar: bool,
 }
 fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Result<WalkCtrl, SiftError> {
-    if throwing::is_const_list(node.as_ptr()) {
+    if throwing::is_const_list(planner_node(&node.as_ptr().cast())) {
         return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_QUERY {
@@ -67,8 +66,7 @@ fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Resul
                 st.extra |= QFEAT_EX_HAVING_AGGS;
             }
         }
-        let table =
-            unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::RangeTblEntry>::from_raw(qi.rtable.cast()) };
+        let table = unsafe { PgListRef::<sift_pg_sys::RangeTblEntry>::from_raw(qi.rtable.cast()) };
         let group = sift_pg_sys::pg_layout().sift_rte_group;
         if table.iter().filter(|entry| entry.is_none_or(|r| r.rtekind().0 as i32 != group)).nth(1).is_some() {
             st.extra |= QFEAT_EX_MULTI_REL;
@@ -153,7 +151,7 @@ pub fn cte_rewrite_rs(
             if dirty {
                 feats = QueryFeatState::default();
                 walk_query_tree(q.map(PgRef::node), QTW_EXAMINE_RTES_BEFORE, &mut |n, tag| {
-                    query_features(crate::pg::opt_abi(n), tag, &mut feats)
+                    query_features(opt_abi(n), tag, &mut feats)
                 })?;
                 dirty = false;
             }
@@ -222,7 +220,7 @@ fn output_grouping<'a>(
     Ok(call.filter(|_| !target.is_null()))
 }
 fn grouping_call<'a>(key: PgRef<'a, sys::Const>, ref_id: u32) -> Result<Expr<'a>, SiftError> {
-    backend::run::grouping_func(crate::pg::opt_abi(Some(key)), ref_id)
+    backend::run::grouping_func(opt_abi(Some(key)), ref_id)
 }
 pub fn const_keys_as_written_rs(plan: &CAggPlan) -> Result<bool, SiftError> {
     if plan.spec.sets.count() == 0 {
@@ -291,7 +289,7 @@ pub fn const_key_groupings_rs(plan: &mut CAggPlan) -> Result<bool, SiftError> {
             let seen_ref = seen.refs().get(0).unwrap_or(0) as u32;
             let bit = plan.key_index(seen_ref).unwrap_or(-1);
             if !const_key_same_set_presence(&plan.spec.sets, bit, kb) {
-                return Ok(agg_refused_at(plan, AGG_REFUSE_KEY as u32, crate::pg::opt_abi(call)));
+                return Ok(agg_refused_at(plan, AGG_REFUSE_KEY as u32, opt_abi(call)));
             }
             duplicate = true;
             break;
@@ -340,7 +338,7 @@ pub(crate) fn const_keys_output_rs<'a>(
             phvs.push(copy);
             out_expr = Some(copy);
         }
-        query::node_fields::set_target_expr(crate::pg::required_node(&te.as_ptr().cast())?, out_expr);
+        query::node_fields::set_target_expr(required_node(&te.as_ptr().cast())?, out_expr);
     }
     let qual = phv_mut(qual, &phvs)?;
     Ok((phv_mut(tlist.node(), &phvs)?, qual))
@@ -362,7 +360,7 @@ fn rel_att_notnull(rte: Option<PgRef<'_, sys::RangeTblEntry>>, att: i16) -> Resu
     } else {
         pg::oid_list(relid as u64)?
     };
-    for oid in list_oids(rels) {
+    for oid in planner_oids(&rels.cast()).iter() {
         let relkind = pg::relation_kind(oid as u64)? as c_char;
         let catt = if oid == relid {
             att
@@ -384,7 +382,10 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let att = i64::from(attno);
     if attno <= 0
         || attno as usize > table.column_count()
-        || crate::plan::host::inspect::relation_attr(table.as_ptr().cast(), att).flags & 2 == 0
+        || crate::plan::host::inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(table.as_ptr())? }, att)
+            .flags
+            & 2
+            == 0
         || pg::lookup_not_null(relid.into(), att)? == 0
     {
         return Ok(false);

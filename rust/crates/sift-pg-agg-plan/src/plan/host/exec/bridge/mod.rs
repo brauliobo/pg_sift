@@ -1,16 +1,16 @@
 use crate::pg::NodeOpt;
 use crate::plan::fields::child;
-use sift_abi::PgNode;
+use crate::plan::host::invoke::caught;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::pnstrdup;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::u2p;
-use crate::plan::host::client::{arr_rw, fd_get, fd_ptr, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{arr_rw, struct_size};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -85,19 +85,16 @@ fn jb_exc_text(payload: &[u8]) -> Result<*mut PgNode, SiftError> {
         return Ok(scalar.data);
     }
     match scalar.kind {
-        1 => Ok(unsafe { pg_try_call(|| (pnstrdup((scalar.data).cast(), scalar.length as usize)).cast::<PgNode>()) }?),
+        1 => Ok((caught!(pnstrdup, (scalar.data).cast(), scalar.length as usize)?).cast::<PgNode>()),
         2 => Ok(u2p(pg::direct_function(numeric_out, scalar.data as usize as u64)?)),
         3 => {
             let s = if scalar.boolean { c"true".as_ptr() } else { c"false".as_ptr() };
-            Ok(unsafe {
-                pg_try_call(|| {
-                    sift_pg_base::pg::externs::MemoryContextStrdup(
-                        sift_pg_base::pg::externs::CurrentMemoryContext,
-                        s.cast_mut(),
-                    )
-                    .cast::<PgNode>()
-                })
-            }?)
+            Ok(caught!(
+                sift_pg_base::pg::externs::MemoryContextStrdup,
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                s.cast_mut(),
+            )?
+            .cast::<PgNode>())
         }
         _ => Ok(ptr::null_mut()),
     }
@@ -168,7 +165,8 @@ pub fn extract_json(payload: &[u8], ty: u32, jc: bool) -> Result<(u32, SiftAggJs
             out.value = u64::from(scalar.boolean);
             return Ok((1, out));
         } else {
-            let (v, err) = crate::plan::host::inlines::sift_numeric_int8(scalar.data)?;
+            let (v, err) =
+                crate::plan::host::inlines::sift_numeric_int8(unsafe { PgRef::from_raw(scalar.data.cast()) })?;
             if err
                 || (ty == 23 && (v < i64::from(i32::MIN) || v > i64::from(i32::MAX)))
                 || (ty == 21 && (v < i64::from(i16::MIN) || v > i64::from(i16::MAX)))
@@ -245,19 +243,19 @@ pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn make_clause(
-    context: *mut sift_abi::HostMemCtx,
-    clause: *mut PgNode,
-    spec: *mut PgNode,
+    context: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+    clause: PgListRef<'_, sift_pg_sys::Node>,
+    spec: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggSpec>>,
 ) -> Result<u64, SiftError> {
     let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
     let sp = pg::alloc(ssz as u64)?;
-    unsafe { sift_pg_base::guard::copy_opt(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
+    unsafe { sift_pg_base::guard::copy_opt(spec.as_ptr().cast::<u8>(), sp.cast::<u8>(), ssz) };
     let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
     unsafe {
         crate::plan::qual::clause::bind_clause(
             crate::plan::qual::clause::ParamSource::None { canon: None },
-            sift_pg_base::pg::McxtRef::from_raw(context.cast()),
-            sift_pg_base::pg::borrow::PgListRef::from_raw(clause.cast()),
+            sift_pg_base::pg::McxtRef::from_raw(context.as_ptr().cast()),
+            PgListRef::from_raw(clause.as_ptr().cast()),
             &mut *sp.cast(),
             &mut *gt.cast(),
         )
@@ -268,93 +266,85 @@ pub fn scan_keys(
     state: *mut PgNode,
     context: *mut PgNode,
     source: *mut PgNode,
-    quals: *mut sift_abi::PgList,
+    quals: *mut PgList,
     count: *mut PgNode,
     reuse: u64,
 ) -> Result<*mut PgNode, SiftError> {
     unsafe {
-        let (ps, sr) = (state, source);
+        let ps = state;
+        let sr = &*source.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc>();
         let nk_p = count.cast::<c_int>();
-        let ix = fd_ptr(sr, FD_SIFTAGGSCANSRC_INDEX);
-        let hp = fd_ptr(sr, FD_SIFTAGGSCANSRC_HEAP);
-        let ops = fd_ptr(sr, FD_SIFTAGGSCANSRC_OPS);
-        let sp = fd_ptr(sr, FD_SIFTAGGSCANSRC_SPEC);
-        let ks_cur = fd_ptr(sr, FD_SIFTAGGSCANSRC_KEYS);
-        let nk_cur = fd_get(sr, FD_SIFTAGGSCANSRC_NKEYS);
-        let sq_cur = fd_ptr(sr, FD_SIFTAGGSCANSRC_QUALS);
+        let ix = sr.index;
         let mut ks: *mut PgNode = ptr::null_mut();
-        if reuse != 0 {
-            if !ix.is_null() {
-                *nk_p = nk_cur as i32;
-                ks = ks_cur;
-            } else {
-                let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
-                if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
-                    *nk_p = 0;
-                } else if !crate::plan::host::pg::quals_keys(zn, sq_cur, (&raw mut ks).cast(), count)? {
-                    *nk_p = -1;
-                }
+        if !ix.is_null() {
+            if reuse != 0 {
+                *nk_p = sr.nkeys;
+                return Ok(sr.keys.cast());
             }
-        } else if !ix.is_null() {
-            let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
             let mut rt: *mut PgNode = ptr::null_mut();
             let mut nrt: c_int = 0;
             pg_try_call(|| {
                 sift_agg_qual_scankeys(
                     ps.cast(),
-                    jq.cast(),
+                    (*sr.spec).jsonqual.cast(),
                     ix.cast(),
                     quals.cast(),
-                    (0) as i32,
+                    0,
                     (&raw mut ks).cast(),
                     count.cast(),
                     (&raw mut rt).cast(),
                     (&raw mut nrt).cast(),
-                );
+                )
             })?;
             if nrt > 0 {
                 let ec = child!(&ps, PlanState, ps_expr_context).as_ptr();
-                pg_try_call(|| {
-                    ExecIndexEvalRuntimeKeys(ec.cast(), rt.cast(), (nrt as u64) as i32);
-                })?;
+                pg_try_call(|| ExecIndexEvalRuntimeKeys(ec.cast(), rt.cast(), nrt))?;
             }
         } else {
-            let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
-            if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
+            let Some(zone) = sr.ops.as_ref().and_then(|ops| ops.zone.as_ref()).filter(|zone| zone.table_json) else {
                 *nk_p = 0;
+                return Ok(ks);
+            };
+            let zn = ptr::from_ref(zone).cast_mut().cast();
+            let sq = if reuse != 0 {
+                sr.quals.cast()
             } else {
-                let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
-                let sq = crate::plan::host::pg::zone_compile(zn, hp, quals.cast(), jq, context)?;
-                let ec = child!(&ps, PlanState, ps_expr_context).as_ptr();
-                crate::plan::host::pg::zone_bind(zn, hp, sq, ec)?;
-                if !crate::plan::host::pg::quals_keys(zn, sq, (&raw mut ks).cast(), count)? {
-                    *nk_p = -1;
-                }
+                let sq = pg::zone_compile(zn, sr.heap.cast(), quals.cast(), (*sr.spec).jsonqual.cast(), context)?;
+                pg::zone_bind(zn, sr.heap.cast(), sq, child!(&ps, PlanState, ps_expr_context).as_ptr())?;
+                sq
+            };
+            if !pg::quals_keys(zn, sq, (&raw mut ks).cast(), count)? {
+                *nk_p = -1;
             }
         }
         Ok(ks)
     }
 }
-pub fn set_arm_gate(context: *mut PgNode, arms: *mut PgNode, clause: *mut PgNode, index: i64) -> Result<(), SiftError> {
-    let ar = arms.wrapping_byte_add(((index as u64) * struct_size(SZ_SIFTAGGSCANARM)) as usize);
-    fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, ptr::null_mut::<PgNode>());
-    if !clause.is_null() {
+pub fn set_arm_gate(
+    context: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+    arms: Option<PgRef<'_, sift_pg_agg_exec::abi::spec::CSiftAggScanArm>>,
+    clause: PgListRef<'_, sift_pg_sys::Node>,
+    index: i64,
+) -> Result<(), SiftError> {
+    let ar = unsafe { &mut *arms.as_ptr().cast::<sift_pg_agg_exec::abi::spec::CSiftAggScanArm>().add(index as usize) };
+    ar.gate = ptr::null();
+    if !clause.as_ptr().is_null() {
         let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-        let ps = pg::context_alloc(context, ssz as u64)?;
-        let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
-        let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
+        let ps = pg::context_alloc(context.as_ptr().cast::<PgNode>(), ssz as u64)?;
+        let gt = pg::context_alloc(context.as_ptr().cast::<PgNode>(), struct_size(SZ_SIFTCLAUSE))?;
+        let old_sp = ar.spec;
         unsafe { sift_pg_base::guard::copy_opt(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
         unsafe {
             crate::plan::qual::clause::bind_clause(
                 crate::plan::qual::clause::ParamSource::None { canon: None },
-                sift_pg_base::pg::McxtRef::from_raw(context.cast()),
-                sift_pg_base::pg::borrow::PgListRef::from_raw(clause.cast()),
+                sift_pg_base::pg::McxtRef::from_raw(context.as_ptr().cast()),
+                PgListRef::from_raw(clause.as_ptr().cast()),
                 &mut *ps.cast(),
                 &mut *gt.cast(),
             )
         }?;
-        fd_set_ptr(ar, FD_SIFTAGGSCANARM_SPEC, ps);
-        fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, gt);
+        ar.spec = ps.cast();
+        ar.gate = gt.cast();
     }
     Ok(())
 }
@@ -365,44 +355,41 @@ pub fn set_frame(frame: NodeOpt<'_>, range: i64, start: i64, end: i64, rows: u64
     Ok(())
 }
 pub fn allocate_window(spec: NodeOpt<'_>, partitions: i64, orders: i64, functions: i64) -> Result<(), SiftError> {
-    let s = spec.as_ptr();
+    let s = unsafe { &mut *spec.as_ptr().cast::<sift_pg_agg_exec::unnest::leaf::CSiftAggWindowSpec>() };
     let (np, no, nf) = (partitions as usize, orders as usize, functions as usize);
     let pa = |n: usize| pg::alloc(n as u64);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_PART_SLOT, pa(np.max(1) * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ORD_SLOT, pa(no * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_PART_COLLID, pa(np * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ORD_COLLID, pa(no * 4)?);
-    if fd_get(s, FD_SIFTAGGWINDOWSPEC_PARTSORT) != 0 {
+    s.part_slot = pa(np.max(1) * 4)?.cast();
+    s.ord_slot = pa(no * 4)?.cast();
+    s.part_collid = pa(np * 4)?.cast();
+    s.ord_collid = pa(no * 4)?.cast();
+    if s.partsort {
         let ord_p = pa(no * struct_size(SZ_SIFTWINPSKEY) as usize)?;
         let ps_p = pa(np * 4)?;
-        set_pointers(s, [(FD_SIFTAGGWINDOWSPEC_PS_ORD, ord_p), (FD_SIFTAGGWINDOWSPEC_PS_PART_SLOT, ps_p)]);
+        s.ps.ord = ord_p.cast();
+        s.ps.part_slot = ps_p.cast();
     }
-    if fd_get(s, FD_SIFTAGGWINDOWSPEC_WINX) != 0 {
+    if !s.winx.is_null() {
         return Ok(());
     }
-    let funcs = unsafe {
-        pg_try_call(|| {
-            sift_pg_base::pg::server::MemoryContextAllocAligned(
-                sift_pg_base::pg::mcxt_current(),
-                ((nf as u64) * struct_size(SZ_SIFTWINFUNCSPEC)) as usize,
-                16,
-                0,
-            )
-            .cast::<PgNode>()
-        })
-    }?;
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_WIN_FUNCS, funcs);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG_SLOT, pa(nf * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG2_SLOT, pa(nf * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG_TYPID, pa(nf * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_RES_TYPID, pa(nf * 4)?);
-    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG_SCALE, pa(nf * 2)?);
+    let funcs = caught!(
+        sift_pg_base::pg::server::MemoryContextAllocAligned,
+        sift_pg_base::pg::mcxt_current(),
+        ((nf as u64) * struct_size(SZ_SIFTWINFUNCSPEC)) as usize,
+        16,
+        0,
+    )?
+    .cast::<PgNode>();
+    s.win.funcs = funcs.cast();
+    s.arg_slot = pa(nf * 4)?.cast();
+    s.arg2_slot = pa(nf * 4)?.cast();
+    s.arg_typid = pa(nf * 4)?.cast();
+    s.res_typid = pa(nf * 4)?.cast();
+    s.arg_scale = pa(nf * 2)?.cast();
     Ok(())
 }
 pub fn scaled_numeric(low: u64, high: i64, scale: i64) -> Result<u64, SiftError> {
-    let result = unsafe {
-        pg_try_call(|| (sift_agg_scaled_numeric(sift_abi::ffi::CSiftI128 { lo: low, hi: high }, scale as i32)) as u64)
-    }?;
+    let result =
+        (caught!(sift_agg_scaled_numeric, sift_abi::ffi::CSiftI128 { lo: low, hi: high }, scale as i32)?) as u64;
     Ok(result)
 }
 pub fn window_step(run: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -411,7 +398,10 @@ pub fn window_step(run: NodeOpt<'_>) -> Result<u64, SiftError> {
     }
 }
 pub fn average_numeric(average: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let na = unsafe { &*average.as_ptr().cast::<SiftNumAvg>() };
+    let na = crate::plan::host::invoke::need(
+        crate::plan::host::invoke::live!(average.as_ptr().cast::<SiftNumAvg>()),
+        "missing SiftNumAvg",
+    )?;
     Ok(crate::plan::node::datum::numeric_from_words(&na.mag, na.neg, na.scale)? as u64)
 }
 pub fn init_equal_key(
@@ -421,19 +411,16 @@ pub fn init_equal_key(
     procedure: u64,
     datum: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            ScanKeyEntryInitialize(
-                key.as_ptr().cast(),
-                (0) as i32,
-                (attribute as u64) as i16,
-                (3) as u16,
-                (0) as u32,
-                (collation) as u32,
-                (procedure) as u32,
-                datum,
-            );
-        })
-    }?;
+    caught!(
+        ScanKeyEntryInitialize,
+        key.as_ptr().cast(),
+        (0) as i32,
+        (attribute as u64) as i16,
+        (3) as u16,
+        (0) as u32,
+        (collation) as u32,
+        (procedure) as u32,
+        datum,
+    )?;
     Ok(())
 }

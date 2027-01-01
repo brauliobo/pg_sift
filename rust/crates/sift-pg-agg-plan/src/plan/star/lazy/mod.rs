@@ -2,7 +2,7 @@
 pub mod exec;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::pg_fields;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_oids};
 use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 use crate::plan::s1::exec::{star_lazy, star_leaves};
@@ -142,11 +142,11 @@ fn collect_chain(mut ps: NodeOpt<'_>, probed: bool) -> Result<(Vec<PgRef<'_, PgN
         }
         ps = unsafe {
             PgRef::from_raw(if probed && tag == 5 {
-                crate::pg::node_ptr(info.2)
+                node_ptr(info.2)
             } else if info.3 != 0 {
-                crate::pg::node_ptr(info.3)
+                node_ptr(info.3)
             } else {
-                crate::pg::node_ptr(info.1)
+                node_ptr(info.1)
             })
         };
     }
@@ -183,11 +183,11 @@ fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Resul
             if vno != srel {
                 return Ok(None);
             }
-            ps = crate::pg::node_ptr(info.3);
+            ps = node_ptr(info.3);
         } else if vno == outer16 && info.1 != 0 {
-            ps = crate::pg::node_ptr(info.1);
+            ps = node_ptr(info.1);
         } else if vno == inner16 && info.2 != 0 {
-            ps = crate::pg::node_ptr(info.2);
+            ps = node_ptr(info.2);
         } else {
             return Ok(None);
         }
@@ -239,9 +239,7 @@ fn match_ix(
             if eidx >= pg_fields::length(ixe.cast_const()) as i64 {
                 break;
             }
-            ie = unsafe {
-                PgRef::from_raw(crate::pg::node_ptr(native_ast::copy(pg_fields::nth(ixe.cast_const(), eidx).cast())?))
-            };
+            ie = unsafe { PgRef::from_raw(node_ptr(native_ast::copy(pg_fields::nth(ixe.cast_const(), eidx).cast())?)) };
             eidx += 1;
             if srel != 1 {
                 let _ = qual::change_vars(ie, 1, u64::from(srel))?;
@@ -419,7 +417,7 @@ fn pick_ix(
             spec.dir = FORWARD_SCAN;
         }
         let ixl = star_leaves::relation_indexes(heap.as_ptr())?.cast::<PgList>();
-        for ioid in crate::plan::host::client::list_oids(ixl.cast()) {
+        for ioid in planner_oids(&(ixl as *mut PgNode)).iter() {
             if pix.is_some() && ioid == scix {
                 continue;
             }
@@ -428,7 +426,7 @@ fn pick_ix(
             let pred0 = star_leaves::index_predicate(ix.node().as_ptr())?.cast::<PgNode>();
             let mut pok = pred0.is_null() || (scix != 0 && star_leaves::relation_info(ix.node())? as u32 == scix);
             if !pok && quals.is_some() {
-                let pred = unsafe { PgRef::from_raw(crate::pg::node_ptr(native_ast::copy(pred0.cast_const())?)) };
+                let pred = unsafe { PgRef::from_raw(node_ptr(native_ast::copy(pred0.cast_const())?)) };
                 if srel != 1 {
                     let _ = qual::change_vars(pred, 1, u64::from(srel))?;
                 }
@@ -474,7 +472,7 @@ fn pick_ix(
             return Ok(false);
         }
     }
-    let qn = crate::pg::node_ptr(native_ast::copy(quals.as_ptr().cast_const())?);
+    let qn = node_ptr(native_ast::copy(quals.as_ptr().cast_const())?);
     if srel != 1 && !qn.is_null() {
         let _ = qual::change_vars(unsafe { PgRef::from_raw(qn) }, u64::from(srel), 1)?;
     }

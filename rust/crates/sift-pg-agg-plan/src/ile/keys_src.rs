@@ -49,7 +49,7 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     let mut found = false;
     if rm[0] != 0 && col_am != 0 {
         let ixs = native::relation_ptr(2, rel, 0)?;
-        for ix in crate::plan::host::client::list_oids(ixs.cast()) {
+        for ix in crate::pg::planner_oids(&(ixs as *mut sift_abi::PgNode)).iter() {
             if leaf::access_method(u64::from(ix))? as u32 == col_am && !native::relation_bool(10, u64::from(ix), 0)? {
                 found = true;
                 break;
@@ -58,7 +58,7 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     }
     if !found && rm[1] == RELKIND_PARTITIONED_TABLE {
         let chs = native::relation_ptr(5, u64::from(relid), 0)?;
-        for ch in crate::plan::host::client::list_oids(chs.cast()) {
+        for ch in crate::pg::planner_oids(&(chs as *mut sift_abi::PgNode)).iter() {
             if rel_scannable_impl(ch)? {
                 found = true;
                 break;

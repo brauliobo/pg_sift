@@ -1,6 +1,6 @@
 use super::*;
-use crate::pg::NodeOpt;
 use crate::pg::externs::hash_destroy;
+use crate::pg::{NodeOpt, planner_list, planner_node};
 use crate::plan::cte::scan;
 
 use crate::plan::host::pg;
@@ -8,8 +8,7 @@ use crate::plan::host::scope::run::CteKey;
 use crate::plan::host::scope::run::hash_search;
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgNode};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
@@ -154,7 +153,7 @@ pub(crate) fn values_relation(
         eref = pg::ast_copy(entry.eref().as_ptr().cast())?.cast(),
         inFromCl = entry.in_from_cl()
     );
-    crate::plan::host::client::list_replace(table.as_ptr().cast(), index, vr);
+    crate::plan::host::client::list_replace(planner_list(&table.as_ptr().cast()), index, planner_node(&vr.cast()))?;
     Ok(())
 }
 pub(crate) fn copy_values<'a>(
@@ -214,7 +213,10 @@ pub(crate) fn prepare_proof(
 ) -> Result<bool, sift_host::SiftError> {
     let cte_p = cte.as_ptr();
     if !cte_was_read(state, ow, cte)?
-        || crate::plan::host::client::contains_ptr(state.keep_materialized.cast(), cte_p) != 0
+        || crate::plan::host::client::contains_ptr(
+            crate::pg::planner_list(&state.keep_materialized.cast()),
+            crate::pg::planner_node(&cte_p.cast()),
+        ) != 0
     {
         return Ok(false);
     }

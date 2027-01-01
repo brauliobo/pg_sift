@@ -1,5 +1,6 @@
 use super::{HOST, choices, errors};
 use crate::ile::safety;
+use crate::pg::planner_node;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::{
     abi::join::CSiftAggJoinShape,
@@ -155,11 +156,11 @@ impl FactReads<'_> {
         let mut clauses = PgListRef::NIL;
         if let Some(hash) = path.cast::<sys::HashPath>() {
             st.join_kind = JOIN_KIND_HASH;
-            st.outer_first = inlines::sift_agg_join_hash_outer_first(hash.as_ptr().cast());
+            st.outer_first = inlines::sift_agg_join_hash_outer_first(planner_node(&hash.as_ptr().cast()));
             clauses = hash.path_hashclauses();
         } else if let Some(merge) = path.cast::<sys::MergePath>() {
             st.join_kind = JOIN_KIND_MERGE;
-            st.merge_sorts_outer = inlines::sift_agg_join_merge_sorts_outer(merge.as_ptr().cast())?;
+            st.merge_sorts_outer = inlines::sift_agg_join_merge_sorts_outer(planner_node(&merge.as_ptr().cast()))?;
             st.merge_has_innersort = !merge.innersortkeys().is_empty();
             clauses = merge.path_mergeclauses();
             st.merge_has_clauses = !clauses.is_empty();
@@ -229,7 +230,7 @@ impl FactReads<'_> {
                     continue;
                 }
             }
-            let scan = join::complex::jpg_path_tag_and_sub(path.as_ptr().cast()).2;
+            let scan = join::complex::jpg_path_tag_and_sub(planner_node(&path.as_ptr().cast())).2;
             steps.push(EmptyPathStep { step_kind: if scan { STEP_SCAN } else { 1 }, ..Default::default() });
             return Ok(steps);
         }

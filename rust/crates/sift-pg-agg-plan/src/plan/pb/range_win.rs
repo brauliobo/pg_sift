@@ -6,14 +6,13 @@ use crate::hooks::{
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok, sift_rs_win_validate_rolling_frame,
 };
-use crate::pg::planner_node;
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, node_ptr, planner_node, planner_oids, required_node};
 use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::abi::scope::{CScopeKeyGroup, CScopeLookupGroup, CScopeLookupJoin};
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
 };
-use crate::plan::host::client::list_oids;
+
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
@@ -28,7 +27,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, build::PgListBuf};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::PgInterval;
@@ -246,11 +245,11 @@ pub fn win_compat_order_rs(
         let wi = query::node_fields::window(planner_node(&w));
         (wi.options as i32, wi.order, wi.partition, wi.reference as u32) // (frameOptions, orderClause, partitionClause, winref)
     };
-    let mut best_ord_len = list_len(crate::pg::planner_node(&get_wc(first.as_ptr().cast()).1));
+    let mut best_ord_len = list_len(planner_node(&get_wc(first.as_ptr().cast()).1));
     for (index, wc) in wcs.iter().enumerate().skip(1) {
         let Some(wc) = wc else { continue };
         let wc = wc.as_ptr().cast();
-        let olen = list_len(crate::pg::planner_node(&get_wc(wc).1));
+        let olen = list_len(planner_node(&get_wc(wc).1));
         if olen > best_ord_len {
             best = index;
             best_ord_len = olen;
@@ -261,9 +260,7 @@ pub fn win_compat_order_rs(
     for wc in wcs.iter().flatten() {
         let (fopts, ord, part, winref) = get_wc(wc.as_ptr().cast());
         let ord_l = unsafe { PgListRef::from_raw(ord.cast()) };
-        if !pg_equal(crate::pg::planner_node(&part), crate::pg::planner_node(&best_part))?
-            || !win_clause_prefix_of(ord_l, best_ord_l)?
-        {
+        if !pg_equal(planner_node(&part), planner_node(&best_part))? || !win_clause_prefix_of(ord_l, best_ord_l)? {
             return Ok(None);
         }
         if ord_l.len() < best_ord_len as usize {
@@ -373,7 +370,7 @@ pub(crate) fn scope_spec_unpack_rs(packed: PgListRef<'_, sys::Node>) -> Result<C
         Ok(s)
     }
 }
-pub fn scope_read_indexes_rs(heap: &sift_abi::HostRel) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
+pub fn scope_read_indexes_rs(heap: &sift_abi::HostRel) -> Result<PgOidList<'_>, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
         return Ok(Default::default());
@@ -412,7 +409,7 @@ fn scope_rw_table(
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
         let fa = pg::inheritors(rti.relid, i64::from(sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
-        for leaf in list_oids(fa) {
+        for leaf in planner_oids(&fa.cast()).iter() {
             if pg::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, keys)?;
             }
@@ -442,7 +439,7 @@ impl ScopeRewrite for PgOnlyHost {
         Ok(queries)
     }
     fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, SiftError> {
-        scope_rw_tables(planner_node(&crate::pg::node_ptr(query)), &mut |n| {
+        scope_rw_tables(planner_node(&node_ptr(query)), &mut |n| {
             let rte = query::rte_info(Some(n));
             Ok(rte.kind == RTE_RELATION && relations.contains(&(rte.relid as u32)))
         })
@@ -450,8 +447,8 @@ impl ScopeRewrite for PgOnlyHost {
     fn make_in(&self, clause: u64, target: u64) -> Result<u64, SiftError> {
         Ok(u64_p(
             backend::win_scope::range_win::window_target(
-                crate::pg::required_node(&crate::pg::node_ptr(clause))?,
-                crate::pg::required_node(&crate::pg::node_ptr(target))?,
+                required_node(&node_ptr(clause))?,
+                required_node(&node_ptr(target))?,
             )?
             .as_ptr(),
         ))
@@ -459,15 +456,15 @@ impl ScopeRewrite for PgOnlyHost {
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, SiftError> {
         Ok(u64_p(
             backend::win_scope::range_win::window_expr(
-                crate::pg::required_node(&crate::pg::node_ptr(clause))?,
-                crate::pg::required_node(&crate::pg::node_ptr(var))?,
+                required_node(&node_ptr(clause))?,
+                required_node(&node_ptr(var))?,
             )?
             .as_ptr(),
         ))
     }
     fn set_quals(&self, jointree: u64, quals: u64) {
-        if let Some(tree) = planner_node(&crate::pg::node_ptr(jointree)) {
-            query::node_fields::set_quals(tree, crate::pg::planner_node(&(quals as *mut _)));
+        if let Some(tree) = planner_node(&node_ptr(jointree)) {
+            query::node_fields::set_quals(tree, planner_node(&(quals as *mut _)));
         }
     }
 }

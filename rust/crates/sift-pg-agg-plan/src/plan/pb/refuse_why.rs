@@ -378,7 +378,7 @@ fn emit_arm(
             Some(base_text.to_string())
         };
         if !why_store.is_null() {
-            let natts = query::node_fields::why_desc_natts(PgRef::from_raw(why_desc)) as i32;
+            let natts = query::node_fields::why_desc_natts(sift_pg_base::pg::planner::live(why_desc)?) as i32;
             let (cost_col, index_col) = match natts {
                 6 => (4, -1),
                 7 => (5, -1),

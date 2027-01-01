@@ -582,7 +582,9 @@ pub unsafe fn sift_agg_text_open<'cx>(
             leaf::count_scan(index)?;
             let ist = native::rank_ptr(0, index, cx, 0, 0)?;
             let narms = list_len(crate::pg::planner_node(&sp.text_queries.cast())).max(0) as usize;
-            let scored = crate::plan::host::inlines::sift_agg_spec_reads_score(ptr::from_ref(spec).cast());
+            let scored = crate::plan::host::inlines::sift_agg_spec_reads_score({
+                PgRef::from_raw((ptr::from_ref(spec)).cast())
+            });
             let t = RsAggText {
                 cx: NonNull::new(cx.cast()).ok_or_else(|| SiftError::invariant("missing text context"))?,
                 index: NonNull::new(index.cast()).ok_or_else(|| SiftError::invariant("missing text index"))?,

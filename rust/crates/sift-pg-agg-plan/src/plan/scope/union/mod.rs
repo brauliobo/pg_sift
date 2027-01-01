@@ -1,6 +1,6 @@
 use crate::abi::consts::BTREE_AM_OID;
 use crate::guard;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_oids};
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::host::scope::summary;
@@ -86,7 +86,7 @@ pub fn union_find_rev_idx(
     let rel = rel.as_ptr().cast::<PgNode>();
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut best = 0u32;
-    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(idxlist)) {
+    for i_item in planner_oids(&node_ptr(idxlist)).iter() {
         let ixoid = i_item;
         let ix = OpenRel::<IndexRel>::open(ixoid, PG_LOCK_ACCESS_SHARE)?;
         let meta = cat::tail::relation_shape(&ix)?;
@@ -217,7 +217,7 @@ fn union_match_precheck(subq: Query<'_>) -> Result<Option<u32>, SiftError> {
 }
 fn depend_refs_step(drel: NodeOpt<'_>, ref_class: u64, in_list: u64, obj_class: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(in_list)) {
+    for i_item in planner_oids(&node_ptr(in_list)).iter() {
         out = cat::tail::dependent_objects(drel, ref_class, u64::from(i_item), obj_class, out)?;
     }
     Ok(out)
@@ -229,7 +229,7 @@ pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     let opcls = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
     let cands = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
     let mut verified = Vec::new();
-    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(cands)) {
+    for i_item in planner_oids(&node_ptr(cands)).iter() {
         let oid = i_item;
         if cat::tail::lookup_class(u64::from(oid))? as u32 == scope_am {
             verified.push(oid);
@@ -262,14 +262,14 @@ pub fn union_try_match_ix(
     let Some(open) = OpenRel::<HostRel>::existing(ix_oid, PG_LOCK_ACCESS_SHARE)? else {
         return Ok(None);
     };
-    let ix = open.as_ptr().cast();
+
     let meta = cat::tail::relation_shape(&open)?;
     let mut out = None;
     if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
-        let nspecs = summary::spec_count(ix)? as i32;
+        let nspecs = summary::spec_count(&open)? as i32;
         let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
         for ord in 0..nspecs {
-            let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
+            let nlegs = summary::scope_legs(&open, ord as u64, &mut legs)? as i32;
             if nlegs != 2 {
                 continue;
             }

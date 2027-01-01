@@ -1,8 +1,7 @@
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::hooks::pg_fields;
 use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, planner_list, planner_node, required_node};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
     SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_VAR,
@@ -67,7 +66,7 @@ impl Hoist {
     }
 
     fn subplan(&mut self, sp: Node) -> Result<Option<Node>, SiftError> {
-        if !subplan_ok_impl(crate::pg::required_node(&self.root.cast())?, planner_node(&sp))? {
+        if !subplan_ok_impl(required_node(&self.root.cast())?, planner_node(&sp))? {
             return Ok(self.refuse());
         }
         let outer = self.subparams.len();
@@ -82,7 +81,7 @@ impl Hoist {
         let info = native_ast::param(n);
         let kind = info & 0xff;
         let id = i32::from(((info >> 8) & 0xffff) as i16);
-        let initplan = kind == 1 && initplan_ok_impl(crate::pg::required_node(&self.root.cast())?, planner_node(&n))?;
+        let initplan = kind == 1 && initplan_ok_impl(required_node(&self.root.cast())?, planner_node(&n))?;
         Ok(star_hoist_param_ok(kind == 0, kind == 1, self.subparams.contains(&id), initplan))
     }
 
@@ -93,7 +92,7 @@ impl Hoist {
         match pg_fields::tag(n) {
             TAG_ALT_SUBPLAN => {
                 for sp in list_ptrs(fd_ptr(n, FD_ALTERNATIVESUBPLAN_SUBPLANS)) {
-                    if subplan_ok_impl(crate::pg::required_node(&self.root.cast())?, planner_node(&sp))? {
+                    if subplan_ok_impl(required_node(&self.root.cast())?, planner_node(&sp))? {
                         return self.subplan(pg::ast_copy(sp)?);
                     }
                 }
@@ -172,7 +171,7 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
     let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?.as_ptr())? else {
         return Ok(None);
     };
-    if safety::planned_expression_raises(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&resolved))? {
+    if safety::planned_expression_raises(required_node(&root.cast())?, planner_node(&resolved))? {
         return Ok(None);
     }
     // SAFETY: hoist returns an expression in the planner context.
@@ -241,9 +240,9 @@ fn add_payload(p: &mut CAggPlan, d: usize, attno: i16, typid: u32, varno: u32, e
 
 fn joined_expr_may_raise(p: &CAggPlan, e: Node) -> Result<bool, SiftError> {
     if p.root.is_null() {
-        safety::node_may_raise_impl(crate::pg::planner_node(&e))
+        safety::node_may_raise_impl(planner_node(&e))
     } else {
-        safety::planned_virtual_opt_impl(crate::pg::planner_node(&p.root.cast()), crate::pg::planner_node(&e), false)
+        safety::planned_virtual_opt_impl(planner_node(&p.root.cast()), planner_node(&e), false)
     }
 }
 
@@ -255,7 +254,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
     let raises = joined_expr_may_raise(p, e.as_ptr())?;
     let (joined, joined_row) = ext_mut(p).map_or((ptr::null_mut(), false), |x| (x.jexpr.cast::<PgNode>(), x.jexpr_row));
     let (ok, unordered, last_order, joined_row, scale) = star_joined_col_plan(
-        inlines::sift_agg_ext_piped(p.spec.ext.cast()),
+        inlines::sift_agg_ext_piped(unsafe { PgRef::from_raw(p.spec.ext.cast()) }),
         p.derive_raises,
         cols_api::gen_raises_rs(p.spec.gen_written.cast())?,
         raises,
@@ -295,7 +294,7 @@ pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, S
     if v.is_null() {
         return Ok(None);
     }
-    if let Some(col) = series_column(p, crate::pg::required_node(&v)?) {
+    if let Some(col) = series_column(p, required_node(&v)?) {
         return Ok(Some(col));
     }
     let typid = read::var_type(v) as u32;
@@ -420,7 +419,11 @@ impl CSiftAggCompileSnap {
         let names = x.stream_names.cast::<PgList>();
         for i in 0..n.min((pg_fields::length(names.cast()) as i32).max(0) as usize) {
             let list = pg_fields::nth(names, i as i64);
-            list_replace(names, i as i64, pg::truncate(list.cast(), i64::from(self.stream_nnames[i]))?.cast());
+            list_replace(
+                planner_list(&names.cast()),
+                i as i64,
+                planner_node(&pg::truncate(list.cast(), i64::from(self.stream_nnames[i]))?.cast()),
+            )?;
         }
         let ndims = x.ndims.max(0) as usize;
         let mut dropped = [(0, 0); sift_pg_agg_abi::agg::SIFT_STAR_MAX_DIMS];

@@ -1,7 +1,7 @@
 use super::*;
 use crate::pg::NodeOpt;
 use core::ffi::c_void;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub(crate) use sift_plan_ir::pg_ext_types::{
     ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled, ApDouble,
     ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex, ApInteger, ApJoinSupport, ApJsonSizes,
@@ -304,7 +304,7 @@ pg_call!(target_member, sift_ap_target_member, (expr:Ptr, targets:Ptr), Ptr);
 #[inline]
 pub(crate) fn nonjunk_count(targets: Ptr) -> Result<u64, SiftError> {
     // SAFETY: targets is NIL or a live list of target entries.
-    let entries = unsafe { sift_pg_base::pg::borrow::PgListRef::<sys::TargetEntry>::from_raw(targets.cast()) };
+    let entries = unsafe { PgListRef::<sys::TargetEntry>::from_raw(targets.cast()) };
     Ok(entries.iter().flatten().filter(|e| !e.resjunk()).count() as u64)
 }
 pg_call!(group_sets, sift_ap_group_sets, (sets:Ptr, distinct:u64, limit:i64), Ptr);
@@ -331,7 +331,7 @@ pg_call!(sort_operator, sift_ap_sort_operator, (key:Ptr, ty:u64), u64);
 pg_call!(outer_nulling, sift_ap_outer_nulling, (root:Ptr, var:Ptr), Ptr);
 pg_call!(copy_custom, sift_ap_copy_custom, (path:Ptr), Ptr);
 pg_call!(hashjoin_path, sift_ap_hashjoin_path, (root:Ptr, rel:Ptr, kind:u64, outer:Ptr, inner:Ptr, extra:Ptr, clauses:Ptr, parallel:i64, aware:u64, restricts:Ptr, required:Ptr), Ptr);
-pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Option<sift_pg_base::pg::borrow::PgRef<'_, sys::pg::PathTarget>> => sift_pg_base::pg::borrow::PgRef::from_raw(externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast()));
+pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Option<PgRef<'_, sys::pg::PathTarget>> => PgRef::from_raw(externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast()));
 pg_call!(postgres_path, sift_ap_postgres_path, (root: Borrowed, rel: Borrowed, input: Borrowed, target: Borrowed, keys: Borrowed, rows:f64), Ptr);
 pg_call!(copy_path, sift_ap_copy_path, (path: Borrowed), Ptr);
 pg_call!(sort_tle, sift_ap_sort_tle, (clause:Ptr, targets:Ptr), Ptr);
@@ -523,7 +523,7 @@ pub(crate) type RelationStatsHook = unsafe extern "C" fn(*mut sift_abi::HostPlan
 type StatsHook = Option<RelationStatsHook>;
 pg_call!(swap_relation_stats_hook, sift_ap_cte_swap_relation_stats_hook, (hook: StatsHook), StatsHook);
 pg_action!(cte_member_col, sift_ap_cte_member_col, (plan: Borrowed, attno: i32, column: Ptr));
-pg_call!(cte_datum_resolver, sift_ap_cte_datum_resolver, (), Ptr);
+pg_call!(cte_datum_resolver, sift_ap_cte_datum_resolver, (), Option<crate::plan::abi::rewrite::ResolveColumn>);
 pg_call!(cte_unnest_elems, sift_ap_cte_unnest_elems, (plan: Borrowed, node: Borrowed), Ptr);
 pg_action!(cte_copy_att, sift_ap_cte_copy_att, (dst: Ptr, index: i64, src: Ptr, attribute: i64));
 pg_action!(cte_test_inval, sift_ap_cte_test_inval, (relid: u32, index: Ptr));

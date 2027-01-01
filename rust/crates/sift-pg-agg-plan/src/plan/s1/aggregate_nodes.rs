@@ -1,4 +1,4 @@
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::host::client::{fd_set, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{new_node, sift_agg_arg_list};
@@ -7,8 +7,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[derive(Clone, Copy, Debug)]
 pub enum AggregateArgument<'pg> {
@@ -38,7 +37,7 @@ pub fn case_when<'pg>(
     result: NodeOpt<'_>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let node = new_node(12, [(FD_CASEWHEN_LOCATION, (-1i64) as u64)])?;
+        let node = new_node(12, [(FD_CASEWHEN_LOCATION, (-1i64) as u64)])?.as_ptr();
         fd_set_ptr(node, FD_CASEWHEN_EXPR, condition.as_ptr());
         fd_set_ptr(node, FD_CASEWHEN_RESULT, result.as_ptr());
         unsafe { sift_pg_base::pg::planner::live(node) }
@@ -59,7 +58,8 @@ pub fn case_expression<'pg>(
                 (FD_CASEEXPR_CASECOLLID, u64::from(collation)),
                 (FD_CASEEXPR_LOCATION, (-1i64) as u64),
             ],
-        )?;
+        )?
+        .as_ptr();
         fd_set_ptr(node, FD_CASEEXPR_ARGS, branches.as_ptr());
         fd_set_ptr(node, FD_CASEEXPR_DEFRESULT, default.as_ptr());
         unsafe { sift_pg_base::pg::planner::live(node) }
@@ -67,21 +67,22 @@ pub fn case_expression<'pg>(
 }
 pub fn coalesce<'pg>(memory: McxtRef<'pg>, typid: u32, args: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let node = new_node(13, [(FD_COALESCEEXPR_COALESCETYPE, u64::from(typid))])?;
+        let node = new_node(13, [(FD_COALESCEEXPR_COALESCETYPE, u64::from(typid))])?.as_ptr();
         fd_set_ptr(node, FD_COALESCEEXPR_ARGS, args.as_ptr());
         unsafe { sift_pg_base::pg::planner::live(node) }
     })
 }
 pub fn boolean_test<'pg>(memory: McxtRef<'pg>, arg: NodeOpt<'_>, test: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let node = new_node(10, [(FD_BOOLEANTEST_BOOLTESTTYPE, test), (FD_BOOLEANTEST_LOCATION, (-1i64) as u64)])?;
+        let node =
+            new_node(10, [(FD_BOOLEANTEST_BOOLTESTTYPE, test), (FD_BOOLEANTEST_LOCATION, (-1i64) as u64)])?.as_ptr();
         fd_set_ptr(node, FD_BOOLEANTEST_ARG, arg.as_ptr());
         unsafe { sift_pg_base::pg::planner::live(node) }
     })
 }
 fn first_argument(aggregate: NodeOpt<'_>) -> NodeOpt<'_> {
     let agg = crate::pg::tagged(aggregate).and_then(PgRef::cast::<sift_pg_sys::pg::Aggref>);
-    crate::pg::opt_abi(agg.and_then(|a| a.args().get(0)))
+    opt_abi(agg.and_then(|a| a.args().get(0)))
 }
 pub fn copy_aggregate<'pg>(
     memory: McxtRef<'pg>,

@@ -1,5 +1,5 @@
 //! Reads the query of a scope plan as a scan of its facts, for the periods that no summary answers.
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::cte::cols_api;
@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 
@@ -45,7 +45,9 @@ pub fn compile_facts(
         start();
         let irel = plan.base_relation()?.as_ptr();
         let mut found = guard(|| sift_agg_compile_fact_source(facts.cast(), extra.as_ptr().cast(), irel.cast()))?;
-        let member_type = inspect::relation_attr(irel.cast(), i64::from(plan.spec.member_col)).ty as u32;
+        let member_type =
+            inspect::relation_attr({ sift_pg_base::pg::planner::live(irel)? }, i64::from(plan.spec.member_col)).ty
+                as u32;
         if !found && !plan.spec.by_key && unnest_match_type_impl(member_type)? {
             start();
             let bound = if plan.index.is_some() {
@@ -57,18 +59,18 @@ pub fn compile_facts(
             let documents = (*facts).ops.cast::<CSiftStoreOps>().as_ref().and_then(|ops| ops.jsonb.as_ref());
             found = bound
                 && documents.is_some_and(|documents| documents.unnest_run.is_some())
-                && unnest_exists_seed_inner(&mut *facts, crate::pg::opt_abi(extra))?
+                && unnest_exists_seed_inner(&mut *facts, opt_abi(extra))?
                 && (*facts).spec.ext.as_ref().is_none_or(|ext| ext.test_inits.is_null())
                 && {
                     let groups = group_exprs_of_rs(crate::plan::pb::host_ref(Some(plan.root)))?.as_ptr().cast();
-                    unnest_exists_compile_inner(&mut *facts, crate::pg::opt_abi(extra), PgRef::from_raw(groups))?
+                    unnest_exists_compile_inner(&mut *facts, opt_abi(extra), PgRef::from_raw(groups))?
                 };
         }
         let spec = &mut (*facts).spec;
         if !found || (part.is_some() && !crate::ile::host_spec::sift_agg_spec_renames(spec)?) {
             return Ok(false);
         }
-        plan.fact_tlist = sift_pg_base::pg::borrow::PgListRef::from_raw((*facts).scan_tlist.cast());
+        plan.fact_tlist = PgListRef::from_raw((*facts).scan_tlist.cast());
         plan.scan_top = *ptr::from_ref(spec).cast();
         plan.scan_spec = plan.scan_top;
         if part.is_some() {

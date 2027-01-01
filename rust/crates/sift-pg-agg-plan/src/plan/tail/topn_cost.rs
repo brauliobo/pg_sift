@@ -63,7 +63,15 @@ fn rows_sorted<'a>(
         topn_incremental_sort_first_input(input.startup_cost(), input.total_cost(), input.rows(), tie_rows);
     let width = input.pathtarget().map_or(0, |t| t.width() as u32 as u64);
     let wm = snapshot::planner_settings().work_mem as u64;
-    let fc = catalog::sort_cost(root, first_input.to_bits(), first_rows.to_bits(), width, 0.0f64.to_bits(), wm, lim)?;
+    let fc = catalog::sort_cost(
+        planner_node(&root.cast()),
+        first_input.to_bits(),
+        first_rows.to_bits(),
+        width,
+        0.0f64.to_bits(),
+        wm,
+        lim,
+    )?;
     let s1 = nodes::path_cost(unsafe { PgRef::from_raw(sort.cast()) });
     let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
     let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);
@@ -91,7 +99,11 @@ fn fetch_cost(p: &CAggPlan, rows: f64) -> Result<f64, SiftError> {
 }
 pub(super) fn leading_attribute(p: &CAggPlan, table: bool) -> Result<i32, SiftError> {
     let Some(store) = p.inputs().store else { return Ok(0) };
-    let ord = node_ptr(nodes::store_ops(store.as_ptr().cast())[1]);
+    let ord = node_ptr(
+        nodes::store_ops(crate::plan::host::invoke::live!(
+            store.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+        ))[1],
+    );
     if ord.is_null() {
         return Ok(0);
     }
@@ -152,7 +164,9 @@ fn rows_order_cost(p: &CAggPlan, bound: f64, kept: f64, fed: f64, page: f64) -> 
     let budget = snapshot::planner_settings().work_budget as f64;
     if kept * (sift_gtopk_row_bytes(p.spec.keys.count() + 1, copied) as f64) > budget {
         let s = catalog::sort_cost(
-            p.inputs().planner.ok_or_else(|| SiftError::invariant("missing row planner"))?.as_ptr().cast(),
+            planner_node(
+                &(p.inputs().planner.ok_or_else(|| SiftError::invariant("missing row planner"))?.as_ptr()).cast(),
+            ),
             0.0f64.to_bits(),
             fed.to_bits(),
             width as u64,
@@ -244,10 +258,13 @@ pub fn rows_path<'a>(
             PgListRef::from_raw(dims.as_ptr()),
         )?;
         let path: *mut PgNode = custom.path().as_ptr().cast();
-        let has_morsels = ap
-            .inputs()
-            .store
-            .is_some_and(|store| (nodes::features(store.as_ptr().cast())[1] as u8) & SIFT_ROWS_MORSELS != 0);
+        let has_morsels = ap.inputs().store.is_some_and(|store| {
+            (nodes::features(crate::plan::host::invoke::live!(
+                store.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+            ))[1] as u8)
+                & SIFT_ROWS_MORSELS
+                != 0
+        });
         let not_unnest = ap.spec.ext.is_null() || !((*ap.spec.ext).unnest);
         ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
             let bscan: *mut PgNode =
@@ -270,10 +287,10 @@ pub fn rows_path<'a>(
             pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_empty()))?.cast()
         };
         crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(path)?)?;
-        let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<sift_abi::PgNode>();
+        let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<PgNode>();
         set::custom_private(
             sift_pg_base::pg::planner::live(path)?,
-            crate::pg::planner_list(&list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?),
+            planner_list(&list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?),
         );
         rows_sorted(planner, output, custom, sz3)
     }

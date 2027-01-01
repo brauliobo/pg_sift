@@ -2,7 +2,10 @@
 use crate::ile::jsonb_exact::rel_exact_bounded_impl;
 use crate::ile::keys_src;
 use crate::ile::safety::query_aggregates_raise;
-use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, required_node, tagged};
+use crate::pg::{
+    NodeOpt, borrow_node, node_ptr, opt_abi, planner_ints, planner_list, planner_node, planner_operator, required_node,
+    tagged,
+};
 use crate::plan::abi::rewrite::{
     F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR, TAG_FUNC_EXPR,
@@ -40,7 +43,7 @@ use sift_plan_ir::union_collapse::{
 };
 use sift_plan_ir::union_collapse_driver::{UcKeyInfo, UnionCollapseHost, run_union_cte_collapse};
 pub fn date_shift_op<'pg>(expr_r: PgRef<'pg, sys::Node>) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
-    let expr: *mut sift_abi::PgNode = expr_r.as_ptr().cast();
+    let expr: *mut PgNode = expr_r.as_ptr().cast();
     if tag_of(Some(expr_r)) != TAG_FUNC_EXPR {
         return Ok(None);
     }
@@ -69,9 +72,9 @@ pub fn with_shift<'pg>(
     let cast = node_ptr(copy_object(opt_abi(Some(wrapper)))?);
     let op = list_first(planner_list(&(read::func_args(planner_node(&cast))).cast())).as_ptr().cast::<c_void>();
     set::operator_args(
-        crate::pg::planner_operator(&crate::pg::node_ptr(op as usize as u64))
+        planner_operator(&node_ptr(op as usize as u64))
             .ok_or_else(|| sift_host::SiftError::invariant("expected operator"))?,
-        crate::pg::planner_list(&list_make2(base.as_ptr() as usize as u64, shift)?.as_ptr()),
+        planner_list(&list_make2(base.as_ptr() as usize as u64, shift)?.as_ptr()),
         0,
     );
     Ok(unsafe { borrow_node(cast) })
@@ -81,7 +84,7 @@ pub fn column_type_matches(e: PgRef<'_, sys::Node>, setop: PgRef<'_, sys::Node>,
     let s0 = nodes::set_operation(setop.cast());
     let s1 = nodes::set_columns(setop.cast());
     Ok(et == list_nth_oid(s0[3], col)?
-        && etm == list_nth_int(crate::pg::planner_ints(&node_ptr(s1[0])), col)
+        && etm == list_nth_int(planner_ints(&node_ptr(s1[0])), col)
         && ec == list_nth_oid(s1[1], col)?)
 }
 use super::union_emit::{build_const_range_node, emit_collapsed_body_impl};
@@ -179,7 +182,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
         if tag_of(planner_node(&q.cast())) != TAG_OPER_EXPR {
             return Ok((out_q, None));
         }
-        let eo = nodes::operator(crate::pg::planner_operator(&q.cast()));
+        let eo = nodes::operator(planner_operator(&q.cast()));
         if list_len(planner_node(&node_ptr(eo[3]))) != 2 || !coll_det((eo[2] >> 32) as u32)? {
             return Ok((out_q, None));
         }
@@ -422,7 +425,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
             for (i, &arm) in arms.iter().enumerate() {
                 let te = list_nth(planner_list(&(read::query_target_list(typed(arm))).cast()), col as i32)
                     .as_ptr()
-                    .cast::<sift_abi::PgList>()
+                    .cast::<PgList>()
                     .cast::<c_void>();
                 let t = nodes::target_entry(te as usize as u64);
                 let mut e = node_ptr(t[0]);
@@ -633,9 +636,8 @@ fn check_unsafe_union_scan(
 }
 /// Whether `parse` changed, the relations whose conditions may raise, and whether every bound is exact.
 pub fn union_cte_collapse(parse: NodeOpt<'_>) -> Result<(bool, PgOidList<'_>, bool), SiftError> {
-    let (changed, rels, exact) = run_union_cte_collapse(&mut PgCteHost::default(), unsafe {
-        borrow_node(parse.as_ptr().cast::<sift_abi::PgNode>())
-    })?;
+    let (changed, rels, exact) =
+        run_union_cte_collapse(&mut PgCteHost::default(), unsafe { borrow_node(parse.as_ptr().cast::<PgNode>()) })?;
     // The driver collects relation OIDs in the query context.
     Ok((changed, unsafe { PgOidList::from_raw(rels.as_ptr().cast()) }, exact))
 }
@@ -648,13 +650,14 @@ pub fn sift_agg_union_scans_safe(stmt: Option<PgRef<'_, sys::Node>>, relations: 
     }
     unsafe {
         run_pg(false, || {
-            let s = nodes::planned_statement(PgRef::from_raw(stmt.as_ptr().cast()));
-            let rtable = PgListRef::from_raw(s[2].cast());
-            if check_unsafe_union_scan(PgRef::from_raw(s[0].cast()), rtable, relations, baseline)? {
+            let raw = stmt.as_ptr().cast();
+            let stmt = required_node::<sift_pg_sys::pg::PlannedStmt>(&raw)?;
+            let rtable = stmt.rtable();
+            if check_unsafe_union_scan(crate::pg::tagged(opt_abi(stmt.plan_tree())), rtable, relations, baseline)? {
                 return Ok(false);
             }
-            for sp in list_to_vec(PgListRef::from_raw((s[1]).cast()))? {
-                if check_unsafe_union_scan(PgRef::from_raw(node_ptr(sp).cast()), rtable, relations, baseline)? {
+            for sp in stmt.subplans().iter() {
+                if check_unsafe_union_scan(sp, rtable, relations, baseline)? {
                     return Ok(false);
                 }
             }

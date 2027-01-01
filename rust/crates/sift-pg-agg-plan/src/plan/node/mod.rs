@@ -1,9 +1,9 @@
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_oids};
 
 use sift_pg_agg_abi::pwt_pg_leaves;
 use sift_pg_agg_exec::abi::pg_sys;
 
-use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[cfg(feature = "host-pg")]
@@ -101,12 +101,12 @@ pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
 pub fn pg_list_len(list: Option<PgRef<'_, sift_pg_sys::Node>>) -> Result<usize, SiftError> {
     Ok(crate::pg::list_len(list) as usize)
 }
-pub fn pg_list_nth_int(list: sift_pg_base::pg::borrow::PgIntList<'_>, idx: usize) -> Result<i32, SiftError> {
+pub fn pg_list_nth_int(list: PgIntList<'_>, idx: usize) -> Result<i32, SiftError> {
     Ok(list.get(idx).unwrap_or_default())
 }
 #[inline]
 pub fn pg_list_nth_oid(list: PgOidList<'_>, idx: usize) -> Result<u32, SiftError> {
-    Ok(crate::plan::host::client::list_oid(list.as_ptr().cast(), idx as i64) as u32)
+    Ok(crate::plan::host::client::list_oid(planner_oids(&(list.as_ptr() as *mut sift_abi::PgNode)), idx as i64) as u32)
 }
 use sift_pg_sys::pg::{Plan, PlanState};
 
@@ -135,7 +135,7 @@ pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
     Ok(native_ast::byte_equal(u32::from(collid))? != 0)
 }
 pub fn pg_list_nth(
-    list: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+    list: PgListRef<'_, sift_pg_sys::Node>,
     idx: usize,
 ) -> Result<Option<PgRef<'_, sift_pg_sys::Node>>, SiftError> {
     Ok(list.get(idx))

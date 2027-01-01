@@ -10,7 +10,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::fields::{list_node, typed};
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt as _};
 
-use crate::plan::host::client::read;
+use crate::plan::host::client::{list_replace, read};
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
@@ -32,7 +32,7 @@ fn cte_columns(
     targets: PgListRef<'_, sift_pg_sys::pg::Node>,
     visible_only: bool,
 ) -> Result<(), SiftError> {
-    let (mut names, mut types, mut mods, mut collations) = (ptr::null_mut::<sift_abi::PgNode>(), 0, PgIntList::NIL, 0);
+    let (mut names, mut types, mut mods, mut collations) = (ptr::null_mut::<PgNode>(), 0, PgIntList::NIL, 0);
     for te in targets.of::<sys::TargetEntry>() {
         if visible_only && te.resjunk() {
             continue;
@@ -60,16 +60,27 @@ fn make_sgc(sref: u32, typid: u32) -> Result<u64, SiftError> {
     crate::plan::bridge::pg::make_sgc_node(sref, ops)
 }
 fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftError> {
-    let mut rhs = copy_object(unsafe { PgRef::from_raw(node_ptr(copies_var)) })?;
+    let mut rhs = copy_object(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(
+        copies_var,
+    ))))?;
     let cast_fn = copies_cast_func_oid(val_type);
     if cast_fn != 0 {
-        rhs = throwing::make_func(u64::from(cast_fn), u64::from(val_type), list_make1(node_ptr(rhs))?)?;
+        rhs = throwing::make_func(
+            u64::from(cast_fn),
+            u64::from(val_type),
+            crate::pg::planner_list(&(list_make1(node_ptr(rhs))?).cast()),
+        )?;
     }
-    let rt = expr_type_mod_coll(unsafe { PgRef::from_raw(node_ptr(rhs)) })?.0;
+    let rt = expr_type_mod_coll(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
+        &crate::pg::node_ptr(rhs),
+    )))?
+    .0;
     crate::plan::bridge::pg::make_named_binop(false, b"*\0", val_type, rt, val_type, val, rhs)
 }
 fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
-    let t = expr_type_mod_coll(unsafe { PgRef::from_raw(node_ptr(e)) })?.0;
+    let t =
+        expr_type_mod_coll(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(e))))?
+            .0;
     let sumfn = crate::plan::host::pg::lookup_function(u64::from(t), b"sum\0".as_ptr().cast_mut().cast())? as u32;
     make_simple_agg(sumfn, t, e, 0, false)
 }
@@ -171,7 +182,11 @@ pub(crate) fn shared_reduce_build_impl(
             let dummy_entry = required_node(&dummy)?;
             set::rte_kind(dummy_entry, RTEKind::RTE_RESULT);
             set::eref(required_node(&dummy)?, make_alias(b"_unused", None)?);
-            crate::plan::host::client::list_replace(entries.as_ptr().cast(), (in_i32[0] - 1) as u64 as i64, dummy);
+            list_replace(
+                crate::pg::planner_list(&(entries.as_ptr() as *mut PgNode)),
+                (in_i32[0] - 1) as u64 as i64,
+                crate::pg::planner_node(&(dummy as *mut PgNode)),
+            )?;
             for jrte_entry in entries.of::<sys::RangeTblEntry>() {
                 if jrte_entry.rtekind() == RTEKind::RTE_JOIN {
                     set::join_alias_vars(jrte_entry, PgListRef::NIL, Some(PgIntList::NIL));
@@ -187,11 +202,11 @@ pub(crate) fn shared_reduce_build_impl(
                             PgRef::from_raw(bp),
                         )?))?)
                     },
-                    copy_object(unsafe { PgRef::from_raw(cp) })?,
+                    copy_object(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&cp)))?,
                 )?),
             );
             let (mut tl, mut gc, mut resno) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 1i16);
-            let in0 = unsafe { PgRef::from_raw(node_ptr(in_u64[0])) };
+            let in0 = unsafe { PgRef::from_raw(crate::pg::node_ptr(in_u64[0])) };
             let te0 = make_tlist_entry(copy_object(in0)?, resno, pstrdup_bytes(b"_k\0")?, false)?;
             let sgc0 = make_sgc(resno as u32, expr_type_mod_coll(in0)?.0)?;
             if sgc0 == 0 {
@@ -339,20 +354,26 @@ pub(crate) fn shared_reduce_build_impl(
             let nat = (nodes::aggregate(planner_node(&num_agg_p))[0] >> 32) as u32;
             let plan = plan_avg_outer_coercion(nat, out_t);
             let num_e = match plan.num_cast {
-                AvgNumCast::Float4ToFloat8 => {
-                    throwing::make_func(u64::from(F_FLOAT8_FLOAT4), u64::from(FLOAT8OID), list_make1(num_agg_p)?)?
-                }
+                AvgNumCast::Float4ToFloat8 => throwing::make_func(
+                    u64::from(F_FLOAT8_FLOAT4),
+                    u64::from(FLOAT8OID),
+                    crate::pg::planner_list(&(list_make1(num_agg_p)?).cast()),
+                )?,
                 AvgNumCast::CoerceToNumeric => {
                     throwing::coerce(num_agg, u64::from(nat), u64::from(NUMERICOID), (-1i64) as u64, 1)?
                 }
                 AvgNumCast::None => num_agg,
             };
             let den_e = if plan.den_to_float8 {
-                throwing::make_func(u64::from(F_FLOAT8_NUMERIC), u64::from(FLOAT8OID), list_make1(node_ptr(den_agg))?)?
+                throwing::make_func(
+                    u64::from(F_FLOAT8_NUMERIC),
+                    u64::from(FLOAT8OID),
+                    crate::pg::planner_list(&(list_make1(node_ptr(den_agg))?).cast()),
+                )?
             } else {
                 den_agg
             };
-            let denominator = unsafe { PgRef::from_raw(node_ptr(den_e)) };
+            let denominator = unsafe { PgRef::from_raw(crate::pg::node_ptr(den_e)) };
             let dt = expr_type_mod_coll(denominator)?.0;
             let eq_op = crate::plan::host::pg::lookup_operator(
                 u64::from(dt),
@@ -366,7 +387,7 @@ pub(crate) fn shared_reduce_build_impl(
                 throwing::make_func(
                     u64::from(F_NUMERIC_INT4),
                     u64::from(NUMERICOID),
-                    list_make1(node_ptr(make_int4_const(0)?))?,
+                    crate::pg::planner_list(&(list_make1(node_ptr(make_int4_const(0)?))?).cast()),
                 )?
             };
             let eq0 = make_opclause(eq_op, BOOLOID, copy_object(denominator)?, zero, 0)?;
@@ -394,7 +415,12 @@ pub(crate) fn shared_reduce_build_impl(
             let mut names = ptr::null_mut::<PgNode>();
             for te in list_ptrs(read::query_target_list(planner_node(&node_ptr(in_u64[0]))).cast()) {
                 let nm = crate::plan::host::pg::duplicate((read::tle_resname(planner_node(&te))).cast())?;
-                names = lappend(planner_list(&names.cast()), throwing::make_string(nm)?)?.as_ptr().cast();
+                names = lappend(
+                    planner_list(&names.cast()),
+                    throwing::make_string(unsafe { PgRef::from_raw(nm.cast()) })?,
+                )?
+                .as_ptr()
+                .cast();
             }
             let query = required_node::<sys::Query>(&ap)?;
             let setop_entry = rt_fetch(in_i32[1] as u32, query.rtable())

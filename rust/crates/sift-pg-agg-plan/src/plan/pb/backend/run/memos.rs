@@ -113,7 +113,7 @@ pub(crate) fn cached_specs<'a>(
     // SAFETY: the option is a string, and the memo has eight slots whose texts live in their memory.
     unsafe {
         let target = text.to_bytes();
-        let rel = crate::plan::host::inspect::index_relation(index.as_ptr().cast()).oid;
+        let rel = crate::plan::host::inspect::index_relation({ sift_pg_base::pg::planner::live(index.as_ptr())? }).oid;
         for i in 0..8 {
             let s = &mut *slots.add(i);
             if !s.cx.is_null()

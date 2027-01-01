@@ -1,7 +1,8 @@
 use super::*;
 use crate::ile::{host_spec, safety, util};
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, opt_abi, planner_node};
 use crate::plan::consts;
+use crate::plan::host::invoke::live;
 use crate::plan::host::{inspect, operations, pg, snapshot};
 use crate::plan::pb::{Expr, core::AggSpecRef};
 use crate::plan::s1::exports::sift_agg_pgexpr_item;
@@ -10,6 +11,7 @@ use core::ffi::c_void;
 use sift_abi::{PgList, PgNode};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgSet};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
@@ -25,9 +27,7 @@ pub fn can_use_index(
         Some(ix) if !ix.hypothetical() => store_ops_for_oid(ix.indexoid(), false)?.cast_mut().cast::<PgNode>(),
         _ => ptr::null_mut(),
     };
-    let flags = bridge::tail::preagg_flags(crate::plan::host::invoke::live!(
-        ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
-    ));
+    let flags = bridge::tail::preagg_flags(live!(ops.cast::<CSiftStoreOps>()));
     if flags & 1 == 0 {
         return Ok(0);
     }
@@ -49,12 +49,7 @@ pub fn index_selectivity(
 ) -> Result<f64, SiftError> {
     let ioid = planner_node::<pg_type::IndexOptInfo>(&index.as_ptr().cast()).map_or(0, |v| v.indexoid() as u64);
     let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
-    bridge::tail::answer_fraction(
-        crate::plan::host::invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()),
-        spec,
-        clauses,
-        ioid,
-    )
+    bridge::tail::answer_fraction(live!(ops.cast::<CSiftStoreOps>()), spec, clauses, ioid)
 }
 pub fn range_prune(quals: NodeOpt<'_>, index_id: u64) -> Result<f64, SiftError> {
     let ops = store_ops_for_oid(index_id as u32, false)?.cast_mut().cast::<PgNode>();
@@ -91,12 +86,9 @@ pub fn open_flags(root: crate::pg::PlanRootOpt<'_>, spec: &CSiftAggSpec) -> Resu
 }
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
     let ops = store_ops_for_oid(relid as u32, is_table != 0)?.cast_mut().cast::<PgNode>();
-    let features = inspect::features(ops);
+    let features = inspect::features(live!(ops.cast::<CSiftStoreOps>()));
     Ok(if (features.scope & 4) != 0 {
-        u64::from(store::cached_open(
-            unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
-            relid,
-        )?)
+        u64::from(store::cached_open(unsafe { ops.cast::<CSiftStoreOps>().as_ref() }, relid)?)
     } else {
         0
     })
@@ -128,7 +120,7 @@ pub fn dimension_paths(path: NodeOpt<'_>) -> Result<DimensionPathsResult<'_>, Si
             count,
         });
     }
-    crate::plan::host::inlines::sift_agg_spec_free(spec.as_ptr().cast())?;
+    crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(spec.as_ptr().cast()) })?;
     Ok(DimensionPathsResult::default())
 }
 impl DimensionPathsResult<'_> {
@@ -145,7 +137,7 @@ impl DimensionPathsResult<'_> {
             .filter(|(_, xd)| !xd.probed && xd.nkeys > 0)
     }
     pub fn release(self) -> Result<(), SiftError> {
-        crate::plan::host::inlines::sift_agg_spec_free(self.spec.as_ptr().cast())
+        crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(self.spec.as_ptr().cast()) })
     }
 }
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
@@ -161,14 +153,10 @@ pub fn leading_attribute(index: PlanIndexOpt<'_>) -> Result<i64, SiftError> {
     let ik = planner_node::<pg_type::IndexOptInfo>(&index.cast())
         .map_or(core::ptr::null_mut(), |v| v.indexkeys().cast::<sift_abi::PgNode>());
     let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
-    let features = inspect::features(ops);
+    let features = inspect::features(live!(ops.cast::<CSiftStoreOps>()));
     let mut res = 0i64;
     if (features.order & (1 << 10)) != 0 {
-        let l = store::lead_att(
-            unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
-            ioid,
-            false,
-        )? as i64;
+        let l = store::lead_att(unsafe { ops.cast::<CSiftStoreOps>().as_ref() }, ioid, false)? as i64;
         if l > 0 && l <= nc as i64 {
             res = arr_rw(ik, 4, (l - 1) as u64, false, 1) as i64;
         }
@@ -348,8 +336,7 @@ pub fn base_clauses<'a>(
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     crate::plan::qual::batch::bq_pg_clauses(opt_abi(index), quals)
 }
-use crate::pg::opt_abi;
-use crate::pg::planner_node;
+
 use crate::plan::fields::field;
 use crate::plan::fields::required;
 

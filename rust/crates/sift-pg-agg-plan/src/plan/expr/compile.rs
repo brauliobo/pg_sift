@@ -2,7 +2,7 @@
 //! `agg_plan_expr_eval.c` (676 LOC) and `agg_plan_expr_num.c` (387 LOC).
 
 use crate::hooks::{pg_fields, pg_node_list};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_ints};
 use crate::plan::cte::tree;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
@@ -85,7 +85,8 @@ pub fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> 
     let item = pg_fields::nth(s.pgexpr as *const _, i64::from(at)).cast::<PgList>();
     out.expr = pg_fields::nth(item.cast_const(), 0).cast();
     let ints = pg_fields::nth(item.cast_const(), 1).cast::<PgList>();
-    let mut it = crate::plan::host::client::list_ints(ints.cast());
+    let raw = ints as *mut PgNode;
+    let mut it = planner_ints(&raw).iter();
     out.restype = it.next().unwrap_or(0) as u32;
     let nin = it.len() / (SIFT_AGG_PGX_INTS as usize);
     out.nin = nin as c_int;
@@ -287,7 +288,7 @@ pub fn spec_expr_serial_why(root: NodeOpt<'_>, s: &CSiftAggSpec) -> Result<*cons
     if !s.ext.is_null() {
         // SAFETY: `s.ext` is valid when non-null.
         let ext = unsafe { &*s.ext };
-        if !ext.test_inits.is_null() || leader_only(root_u, crate::pg::node_ptr(ext_exprs(ext)?))? {
+        if !ext.test_inits.is_null() || leader_only(root_u, node_ptr(ext_exprs(ext)?))? {
             return Ok(WHY_COND_UNSAFE.as_ptr());
         }
     }
@@ -368,7 +369,7 @@ fn num_mut_step(n: *mut PgNode, rewrite: fn(u64) -> Result<u64, SiftError>) -> R
                 rewrite(crate::plan::join::pg::u64_p(x))?
             };
             if r != 0 {
-                return Ok(Some(crate::pg::node_ptr(r)));
+                return Ok(Some(node_ptr(r)));
             }
         }
         Ok(None)
@@ -387,11 +388,11 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut PgNode, Sift
     {
         return Ok(expr.cast());
     }
-    let m3 = crate::pg::node_ptr(num_mut_step(expr.cast(), expr_case_aggregate)?);
-    let m4 = crate::pg::node_ptr(num_mut_step(m3, expr_null_aggregate)?);
+    let m3 = node_ptr(num_mut_step(expr.cast(), expr_case_aggregate)?);
+    let m4 = node_ptr(num_mut_step(m3, expr_null_aggregate)?);
     // SAFETY: both mutation passes return nodes owned by this expression context.
     crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(unsafe { PgRef::from_raw(m4.cast()) })
-        .map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr)
+        .map(PgRefOpt::as_ptr)
 }
 
 pub fn derive_vec_type(spec: &CSiftAggSpec, derive: &CSiftAggDerive) -> Result<u32, SiftError> {
@@ -454,7 +455,7 @@ pub fn pgexpr_derive_of(
             .map(|node| node.as_ptr())
         })?;
     }
-    let renum = pgexpr_renumber(e, u64::from(relid), elem_relid, crate::pg::node_ptr(vars))?;
+    let renum = pgexpr_renumber(e, u64::from(relid), elem_relid, node_ptr(vars))?;
     let item =
         with_current(|memory| ast::list2(memory, renum, unsafe { PgRef::from_raw(ints) }).map(|node| node.as_ptr()))?
             .cast::<PgNode>();
@@ -598,14 +599,14 @@ pub fn sift_vn_filter_to_case_rs(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftErro
     if a.is_none() || pg_fields::agg_filter(a.as_ptr()).is_null() {
         Ok(ptr::null_mut())
     } else {
-        Ok(crate::pg::node_ptr(expr_filter_to_case(u64_p(a.as_ptr()))?))
+        Ok(node_ptr(expr_filter_to_case(u64_p(a.as_ptr()))?))
     }
 }
 pub fn sift_vn_bind_agg_rs(a: NodeOpt<'_>, nonempty_groups: bool) -> Result<*mut PgNode, SiftError> {
     if aggref_is_plain_var_or_star(a)? {
         Ok(ptr::null_mut())
     } else {
-        Ok(crate::pg::node_ptr(expr_bind_aggregate(u64_p(a.as_ptr()), nonempty_groups)?))
+        Ok(node_ptr(expr_bind_aggregate(u64_p(a.as_ptr()), nonempty_groups)?))
     }
 }
 fn pg_list_from_ptrs(nodes: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {

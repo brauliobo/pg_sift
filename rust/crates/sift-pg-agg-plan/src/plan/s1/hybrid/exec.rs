@@ -1,8 +1,9 @@
 #![cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgRef;
 pub(crate) mod parallel;
 use super::*;
 use crate::ile::host_spec;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_list, planner_node};
 use crate::plan::host::client::{fd_get, fd_ptr, field_pointer};
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
@@ -12,7 +13,7 @@ use crate::plan::s1::{RelationKind, ScanRelation};
 use core::ffi::c_void;
 use core::ptr;
 pub use parallel::*;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 pub fn store_open<'pg>(
@@ -30,13 +31,13 @@ pub fn table_open(oid: u64) -> Result<ScanRelation, SiftError> {
 }
 pub fn integer_value(
     a0: HybShell<'_>,
-    a2: Option<PgRef<'_, sift_abi::PgList>>,
+    a2: Option<PgRef<'_, PgList>>,
     a3: NodeOpt<'_>,
 ) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let ng = inspect::integer_value(a3.as_ptr());
+        let ng = inspect::integer_value(planner_node(&a3.as_ptr().cast()));
         // SAFETY: the group keys are the leading attributes of the scan slot.
         let td = unsafe {
             pg_try_call(|| {
@@ -52,12 +53,11 @@ pub fn integer_value(
         out[1] = (td) as usize as u64;
         let es = fd_ptr(a0.node().as_ptr(), FD_PLANSTATE_STATE);
         let pl = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
-        let sp = host_spec::unpack_spec(crate::pg::planner_list(&a2.as_ptr().cast()), unsafe {
-            PgRef::from_raw(pl.cast())
-        })?
-        .as_ptr()
-        .cast::<c_void>();
-        let rs = u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(sp.cast_const().cast()));
+        let sp = host_spec::unpack_spec(planner_list(&a2.as_ptr().cast()), unsafe { PgRef::from_raw(pl.cast()) })?
+            .as_ptr()
+            .cast::<c_void>();
+        let rs =
+            u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(unsafe { PgRef::from_raw(sp.cast()) }));
         let pw = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_PAR_WORKERS);
         let ps = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_PAR_STRATEGY);
         out[2] = rs | ((ng as u32 as u64) << 32);
@@ -144,7 +144,7 @@ pub fn emit_chunk(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Resul
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.node().as_ptr(), crate::pg::node_ptr(a1), crate::pg::node_ptr(a3)].map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), node_ptr(a1), node_ptr(a3)].map(|p| p.cast::<c_void>()),
         u[1] = [6, a2, a3, a4],
         i = [10, a4 as i64]
     );
@@ -158,7 +158,7 @@ pub fn bind_store_host(a0: HybShell<'_>, a2: u64, a3: u64, a4: u64) -> Result<()
 }
 pub fn hybrid_fields(shell: HybShell<'_>, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
     let snap = fd_ptr(field_pointer(shell.node().as_ptr(), FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
-    let [heap, index] = [a2, a3].map(|rel| crate::pg::node_ptr(rel).cast());
+    let [heap, index] = [a2, a3].map(|rel| node_ptr(rel).cast());
     unsafe { vis_begin(shell.fields().vis.as_ptr().cast(), heap, snap.cast(), index, a4 as u32) }
 }
 /// # Safety
@@ -188,7 +188,7 @@ pub fn worker_count(a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
 
     let value: Result<u64, SiftError> = {
         out[1] = if a3.is_some() { fd_get(a3.as_ptr(), FD_PARALLELCONTEXT_NWORKERS) } else { 0 };
-        unsafe { pg_try_call(|| sift_vis_nblocks(crate::pg::node_ptr(a2).cast())) }.map(u64::from)
+        unsafe { pg_try_call(|| sift_vis_nblocks(node_ptr(a2).cast())) }.map(u64::from)
     };
     out[0] = value?;
     Ok((out[0], out[1]))
@@ -220,7 +220,7 @@ pub fn scan_column_type(a0: HybShell<'_>, a2: u64) -> Result<u64, SiftError> {
     };
     let hs = op_e(operations::star_exec, 4, ap)?.state;
     let sa = pg::slot_info(hs.cast(), 0)?;
-    let tuple_attr = inspect::tuple_attr(sa.desc, a2 as i64 - 1);
+    let tuple_attr = inspect::tuple_attr(unsafe { sift_pg_base::pg::planner::live(sa.desc)? }, a2 as i64 - 1);
     Ok(tuple_attr.ty)
 }
 pub fn fetch_visible(a0: HybShell<'_>, a1: u64) -> Result<(u64, u64), SiftError> {
@@ -380,7 +380,7 @@ pub fn scan_key_info(
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.node().as_ptr(), crate::pg::node_ptr(a1), a3.as_ptr()].map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), node_ptr(a1), a3.as_ptr()].map(|p| p.cast::<c_void>()),
         u[1] = [a2],
         u[3] = [a4],
         i = [5]
@@ -392,7 +392,7 @@ pub fn copy_scan_key(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: u64, a4: u64, a5: u6
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.node().as_ptr(), a2.as_ptr(), crate::pg::node_ptr(a4)].map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), a2.as_ptr(), node_ptr(a4)].map(|p| p.cast::<c_void>()),
         u[1] = [8, 10, 8, a3, a5],
         i = [10]
     );
@@ -545,8 +545,7 @@ pub fn recheck_row(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64)
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.node().as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2), crate::pg::node_ptr(a3)]
-            .map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), a1.as_ptr(), node_ptr(a2), node_ptr(a3)].map(|p| p.cast::<c_void>()),
         u[1] = [1, a4, a3],
         i = [10]
     );
@@ -580,10 +579,10 @@ pub fn scan_store(
     Ok(())
 }
 pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(invoke::caught!(sift_iter_next, crate::pg::node_ptr(a2).cast(), crate::pg::node_ptr(a3).cast(),)?))
+    Ok(u64::from(invoke::caught!(sift_iter_next, node_ptr(a2).cast(), node_ptr(a3).cast(),)?))
 }
 pub fn plan_dir_version(a2: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(invoke::caught!(sift_plan_dir_version, crate::pg::node_ptr(a2).cast())?))
+    Ok(u64::from(invoke::caught!(sift_plan_dir_version, node_ptr(a2).cast())?))
 }
 pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(!crate::plan::host::inlines::sift_ctype_is_c(a2)?))

@@ -2,10 +2,11 @@ use super::card::const_array_len_rs;
 use super::cost::{cte_root_rs, lookup_keys_guess_rs, relation_subroot};
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{Expr, RelOpt, backend, pg_lappend_ref, sys_ref, typed};
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_list, planner_node};
 use crate::plan::consts::{F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL};
 use crate::plan::host::pg;
 use crate::plan::pb::range::range_join_strip_var;
+use sift_abi::PgNode;
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgBox;
@@ -86,7 +87,11 @@ fn cte_keys_clause<'a>(
                 None => node.cast::<sys::ScalarArrayOpExpr>().map_or(PgListRef::NIL, |op| op.args()),
             };
             let fcopy = super::pg_copy_ref(fvar)?.as_ptr();
-            crate::plan::host::client::list_replace(args.as_ptr().cast(), 0, fcopy);
+            crate::plan::host::client::list_replace(
+                planner_list(&(args.as_ptr() as *mut PgNode)),
+                0,
+                planner_node(&(fcopy as *mut PgNode)),
+            )?;
             let copy = Some(copy.share());
             return Ok(copy.map(|copy| (copy, keys)));
         }
@@ -226,7 +231,7 @@ pub fn stat_int_span_rs(
     v: NodeOpt<'_>,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
-    let stats = pg::variable_range(crate::pg::opt_abi(root), v, u64::from(require_unique))?;
+    let stats = pg::variable_range(opt_abi(root), v, u64::from(require_unique))?;
     if stats.found != 0 {
         Ok(Some((stats.lo, stats.hi, stats.distinct_count, stats.default_estimate != 0)))
     } else {

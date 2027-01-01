@@ -8,12 +8,12 @@ use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
 use core::ffi::c_int;
 use core::ptr::NonNull;
 use sift_abi::ffi::CSiftConnStamp;
-use sift_abi::{HostMemCtx, HostSnap, PgNode};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSnap, PgNode, SiftErrBuf, SiftStatus};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::OpenRel;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call};
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::union_probe::{Membership, member_lookup, sorted_subset_with_dirty};
@@ -123,11 +123,11 @@ impl KeyMembers {
         let scratch = PgMemCtx::growing(memory, c"sift scope union member read")?;
         scratch.mcxt().switch(|| {
             let heap = OpenRel::<sift_abi::HostRel>::open(
-                summary::scope_fact_oid(scope_ix.as_ptr().cast())? as u32,
+                summary::scope_fact_oid(unsafe { PgRef::from_raw(scope_ix.as_ptr().cast()) })? as u32,
                 PG_LOCK_ACCESS_SHARE,
             )?;
             let heap = heap.as_ptr().cast::<PgNode>();
-            let key_name = summary::spec_key_name(scope_ix.as_ptr().cast(), probe.scope_ord as u64)?;
+            let key_name = summary::spec_key_name(scope_ix, probe.scope_ord as u64)?.as_ptr().cast::<PgNode>();
             let mut stamp = [CSiftConnStamp::default(); SIFT_SCOPE_JOURNALS];
             let wrote = (cat::tail::catalog_state()?.3 >> 33) & 1 != 0;
             // SAFETY: the relation and snapshot are live during both reads.
@@ -144,7 +144,7 @@ impl KeyMembers {
                     sift_scope_members(
                         heap.cast(),
                         scope_ix.as_ptr().cast(),
-                        key_name,
+                        key_name.cast(),
                         core::ptr::null_mut(),
                         snapshot.cast(),
                         &probe.target_key,

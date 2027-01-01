@@ -1,9 +1,9 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
-use crate::pg::planner_node;
+use crate::pg::{node_ptr, opt_abi, planner_list, planner_node, required_node};
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::root::host_alloc_in;
 
 use crate::plan::consts::OID_BOOL;
@@ -17,7 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CSiftConnStamp;
-use sift_abi::{HostMemCtx, PgNode};
+use sift_abi::{HostMemCtx, PgList, PgNode};
 use sift_col_api::agg_join::host_ops::{
     accum_lookup_reads, found_collect_probes, found_filter_present, found_pay_cols_match, found_serves,
 };
@@ -26,7 +26,6 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::zero::FromZeros;
 use sift_planner::runtime_layout::found_shape_eligible;
@@ -184,10 +183,7 @@ pub fn sift_agg_found_apply(found: &CSiftAggFound, fv: &CSiftVec, kv: &CSiftVec,
     }
 }
 fn columns_of(quals: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<u64, SiftError> {
-    let vars = crate::plan::host::pg::ast_varattnos(
-        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::pg::opt_abi(Some(quals))),
-        1,
-    )?;
+    let vars = crate::plan::host::pg::ast_varattnos(PgRefOpt::as_ptr(opt_abi(Some(quals))), 1)?;
     let mut cols = 0u64;
     for a in bms_members(client::bitmap(vars.cast())) {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
@@ -196,7 +192,8 @@ fn columns_of(quals: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<u64, SiftError>
 }
 fn prepare_resid_qual(estate: u64, quals: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<ResidQual, SiftError> {
     Ok(ResidQual {
-        qual: (join_host::prepare_qual(quals.as_ptr().cast(), crate::pg::node_ptr(estate))?) as usize as u64,
+        qual: join_host::prepare_qual(planner_list(&quals.as_ptr().cast()), required_node(&node_ptr(estate))?)?.as_ptr()
+            as u64,
         used: columns_of(quals)?,
     })
 }
@@ -219,12 +216,7 @@ pub fn sift_agg_resid_new<'pg>(cx_r: PgRef<'pg, HostMemCtx>, ext: &CSiftAggExt) 
             let qcx = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 r.estate = u64_p(join_host::create_estate()?);
-                join_host::structs::tail::executor(
-                    sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(r.estate).cast()),
-                    0,
-                )?
-                .0
-                .as_ptr()
+                join_host::structs::tail::executor(PgRef::from_raw(node_ptr(r.estate).cast()), 0)?.0.as_ptr()
             };
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
             r.quals[0] = u64_p(ext.resid);
@@ -232,11 +224,11 @@ pub fn sift_agg_resid_new<'pg>(cx_r: PgRef<'pg, HostMemCtx>, ext: &CSiftAggExt) 
                 r.quals[1 + d] = u64_p(ext.on[d]);
             }
             for i in 0..=ndims {
-                if let Some(qr) = PgRef::from_raw(crate::pg::node_ptr(r.quals[i]).cast()) {
+                if let Some(qr) = PgRef::from_raw(node_ptr(r.quals[i]).cast()) {
                     r.all[i] = prepare_resid_qual(r.estate, qr)?;
                 }
             }
-            r.econtext = u64_p(crate::plan::host::pg::expr_context(crate::pg::node_ptr(r.estate))?);
+            r.econtext = u64_p(crate::plan::host::pg::expr_context(node_ptr(r.estate))?);
             let columns = crate::guard::opt_slice(r.col, r.ncols as usize);
             let desc = sift_pg_base::pg::guard(|| {
                 sift_pg_sys::pg::tuple_desc(r.ncols, |desc| {
@@ -246,19 +238,19 @@ pub fn sift_agg_resid_new<'pg>(cx_r: PgRef<'pg, HostMemCtx>, ext: &CSiftAggExt) 
                 })
             })?;
             r.slot = u64_p(crate::plan::host::pg::single_slot(desc.cast(), 0)?);
-            let sl = crate::plan::host::pg::slot_info(crate::pg::node_ptr(r.slot), 0)?;
+            let sl = crate::plan::host::pg::slot_info(node_ptr(r.slot), 0)?;
             if r.ncols > 0 && !sl.nulls.is_null() {
                 sift_pg_base::guard::opt_slice_mut(sl.nulls.cast::<bool>(), r.ncols.max(0) as usize).fill(true);
             }
-            join_host::set_exprcontext_ecxt_scantuple(r.econtext, PgRef::from_raw(crate::pg::node_ptr(r.slot)))?;
+            join_host::set_exprcontext_ecxt_scantuple(r.econtext, PgRef::from_raw(node_ptr(r.slot)))?;
             Ok(PgRef::from_raw(r))
         })
     }
 }
 pub fn sift_agg_resid_free(res: &CSiftAggResid) {
     pg_call(|| {
-        crate::plan::host::pg::drop_slot(crate::pg::node_ptr(res.slot))?;
-        crate::plan::host::pg::free_estate(crate::pg::node_ptr(res.estate))?;
+        crate::plan::host::pg::drop_slot(node_ptr(res.slot))?;
+        crate::plan::host::pg::free_estate(node_ptr(res.estate))?;
         Ok(())
     });
 }
@@ -269,12 +261,12 @@ fn run_resid_filter(
     bs: &mut CSiftBatchSel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let used_cols = bms_members(client::bitmap(crate::pg::node_ptr(q.used).cast()));
+        let used_cols = bms_members(client::bitmap(node_ptr(q.used).cast()));
         let len = r.ncols.max(0) as usize;
         let metadata = opt_slice(r.col, len);
         let nwords = usize::from(bs.n_raw).div_ceil(64);
-        let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(r.econtext)?;
-        let sl = crate::plan::host::pg::slot_info(crate::pg::node_ptr(r.slot), 0)?;
+        let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(r.econtext)?.as_ptr().cast::<PgNode>();
+        let sl = crate::plan::host::pg::slot_info(node_ptr(r.slot), 0)?;
         let vals = sl.values.cast::<usize>();
         let nulls = sl.nulls.cast::<bool>();
         for w in 0..nwords {
@@ -286,7 +278,7 @@ fn run_resid_filter(
                 join_host::reset_expr_context(r.econtext)?;
                 let keep = {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
-                    crate::plan::host::pg::clear_tuple(crate::pg::node_ptr(r.slot))?;
+                    crate::plan::host::pg::clear_tuple(node_ptr(r.slot))?;
                     let vals = opt_slice_mut(vals, len);
                     let nulls = opt_slice_mut(nulls, len);
                     for &ci in &used_cols {
@@ -301,12 +293,9 @@ fn run_resid_filter(
                         vals[idx] = value as usize;
                         nulls[idx] = is_null;
                     }
-                    crate::plan::host::pg::store_virtual(crate::pg::node_ptr(r.slot))?;
-                    crate::plan::host::pg::exec_qual(
-                        crate::pg::node_ptr(q.qual),
-                        crate::pg::node_ptr(r.econtext),
-                        core::ptr::null_mut(),
-                    )? != 0
+                    crate::plan::host::pg::store_virtual(node_ptr(r.slot))?;
+                    crate::plan::host::pg::exec_qual(node_ptr(q.qual), node_ptr(r.econtext), core::ptr::null_mut())?
+                        != 0
                 };
                 if !keep {
                     bs.mask[w] &= !(1u64 << (row & 63));
@@ -341,20 +330,15 @@ pub fn sift_agg_resid_filter_head(
     unsafe {
         pg_call(|| {
             let idx = (1 + dim) as usize;
-            let qcx = join_host::structs::tail::executor(
-                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(res.estate).cast()),
-                0,
-            )?
-            .0
-            .as_ptr();
+            let qcx = join_host::structs::tail::executor(PgRef::from_raw(node_ptr(res.estate).cast()), 0)?.0.as_ptr();
             if res.head[idx].is_null() {
-                let len = client::list_length(crate::pg::u64_ptr::<sift_abi::PgList>(res.quals[idx])) as usize;
+                let len = client::list_length(crate::pg::u64_ptr::<PgList>(res.quals[idx])) as usize;
                 res.head[idx] = join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
             }
             let slot_q = &mut crate::guard::opt_slice_mut(res.head[idx], n as usize)[(n - 1) as usize];
             if slot_q.qual == 0 {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
-                let head_l = crate::plan::host::pg::copy_head(crate::pg::node_ptr(res.quals[idx]), n as i64)?;
+                let head_l = crate::plan::host::pg::copy_head(node_ptr(res.quals[idx]), n as i64)?;
                 if let Some(hr) = PgRef::from_raw(head_l.cast()) {
                     *slot_q = prepare_resid_qual(res.estate, hr)?;
                 }
@@ -395,7 +379,7 @@ pub unsafe extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupR
     pg_call_ret(false, || Ok(cb_lookup_reads_walk(r, ps_r)? != 0))
 }
 pub fn explain_lookup_reads(
-    dims: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    dims: PgListRef<'_, sift_pg_sys::pg::Node>,
     es_r: PgRef<'_, sift_abi::PgExplainState>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -452,11 +436,11 @@ pub fn sift_agg_found_planned(
     child: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<bool, SiftError> {
     let di = d as usize;
-    if join_host::complex::tail::storeops_conn(crate::pg::opt_abi(Some(ops)))? == 0 || !found_shape(ext, di) {
+    if join_host::complex::tail::storeops_conn(opt_abi(Some(ops)))? == 0 || !found_shape(ext, di) {
         return Ok(false);
     }
     let xd = &ext.dim[di];
-    let parent = crate::pg::node_ptr(join_host::complex::tail::path_info(child.as_ptr().cast())?[2]);
+    let parent = node_ptr(join_host::complex::tail::path_info(planner_node(&child.as_ptr().cast()))?[2]);
     let r0 = join_host::structs::relation(planner_node(&parent))?;
     let npay = (xd.npay.max(0) as usize).min(xd.pcol.len());
     if (r0[0] & 0xff) != 0
@@ -467,17 +451,16 @@ pub fn sift_agg_found_planned(
         return Ok(false);
     }
     let index = crate::plan::host::pg::index_open(u64::from(fact_index), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let heap_oid =
-        join_host::structs::tail::relation_info(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(index.cast()) })?[2];
+    let heap_oid = join_host::structs::tail::relation_info(unsafe { PgRef::from_raw(index.cast()) })?[2];
     let heap = crate::plan::host::pg::table_open(heap_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let child_relid = r0[0] >> 32;
     let parent_oid =
         join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, child_relid)
             .map_or(0, |r| u64::from(r.relid()));
     let conn = join_host::complex::tail::dimension_cache_open(
-        crate::pg::opt_abi(Some(ops)),
-        heap,
-        index,
+        opt_abi(Some(ops)),
+        unsafe { PgRef::from_raw(heap.cast()) },
+        unsafe { PgRef::from_raw(index.cast()) },
         i64::from(xd.fatt[0]) as u64,
         parent_oid,
         i64::from(xd.kcol[0]) as u64,
@@ -513,12 +496,11 @@ pub fn sift_agg_found_open<'pg>(
                 return Ok(None);
             }
         }
-        let parent_oid =
-            join_host::structs::tail::relation_info(sift_pg_base::pg::borrow::PgRef::from_raw(parent.cast()))?[0];
+        let parent_oid = join_host::structs::tail::relation_info(PgRef::from_raw(parent.cast()))?[0];
         let cr = join_host::complex::tail::dimension_cache_open(
             PgRef::from_raw(f_in.ops as *mut PgNode),
-            f_in.heap.cast(),
-            f_in.index.cast(),
+            { PgRef::from_raw(f_in.heap.cast()) },
+            { PgRef::from_raw(f_in.index.cast()) },
             i64::from(xd.fatt[0]) as u64,
             parent_oid,
             i64::from(key) as u64,
@@ -621,7 +603,7 @@ pub unsafe extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es
             join_host::explain_count(es, c"Parent Heap Fetches", st.probes)?;
         }
         if !st.why.is_null() {
-            join_host::explain_text(es, c"Lookup Proof Fallback", st.why)?;
+            join_host::explain_text(es, c"Lookup Proof Fallback", unsafe { PgRef::from_raw(st.why.cast()) })?;
         }
         Ok(())
     });

@@ -116,7 +116,7 @@ pub(crate) fn unique_index_on(
     let rel = native::close_ptr(0, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
     let ixs = native::relation_ptr(2, rel, 0)?;
     let mut found = false;
-    for i_item in crate::plan::host::client::list_oids(ixs.cast()) {
+    for i_item in crate::pg::planner_oids(&(ixs as *mut sift_abi::PgNode)).iter() {
         let ioid = u64::from(i_item);
         let idx = native::close_ptr(2, ioid, ACCESS_SHARE_LOCK as u64)?;
         let im = native::relation_raw(15, idx, 0)?;

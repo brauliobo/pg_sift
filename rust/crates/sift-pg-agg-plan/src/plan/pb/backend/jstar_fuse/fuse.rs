@@ -5,6 +5,7 @@ use crate::plan::host::{inlines, inspect, pg};
 use crate::plan::scope::pg::store;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_agg_exec::abi::{spec::CSiftAggScanArm, win_topn::CSiftAggScanSrc};
 use sift_pg_agg_exec::shared::plan::fuse_scope::{CSiftAggFuseArm, CSiftAggFuseCohort};
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggStep;
@@ -20,22 +21,23 @@ pub(crate) fn arm_keys<'a>(
     spec: &'a CSiftAggSpec,
     tb: bool,
 ) -> Result<(i32, PgListRef<'a, sys::Node>, u32), SiftError> {
-    let rl = rel.as_ptr().cast();
-    let rid = inspect::relation_info(rl).oid;
+    let rl = rel.as_ptr().cast::<PgNode>();
+    let rid = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(rl)? }).oid;
     let ops = store_ops_for_oid(rid as u32, tb)?.cast_mut().cast::<PgNode>();
     let iq_list = unsafe { PgListRef::from_raw(spec.indexqual.cast()) };
     let la = if spec.parts.count() > 0 {
         0
-    } else if (inspect::features(ops).order & (1 << 10)) != 0 {
-        store::lead_att(
-            unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
-            rid.into(),
-            tb,
-        )? as i64
+    } else if (inspect::features(crate::plan::host::invoke::live!(ops.cast::<CSiftStoreOps>())).order & (1 << 10)) != 0
+    {
+        store::lead_att(unsafe { ops.cast::<CSiftStoreOps>().as_ref() }, rid.into(), tb)? as i64
     } else {
         0
     };
-    let opf = if la > 0 { rel_opf(rel, tb, la, inspect::relation_attr(rl, la).ty)? } else { 0 };
+    let opf = if la > 0 {
+        rel_opf(rel, tb, la, inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(rl)? }, la).ty)?
+    } else {
+        0
+    };
     arm.spec = ptr::from_ref(spec).cast();
     arm.lead_att = la as i32;
     arm.quals = spec.indexqual.cast();
@@ -68,7 +70,7 @@ pub(crate) fn gate_context<'a>(cohort: NodeOpt<'a>) -> Result<(CxOpt<'a>, bool, 
 pub(crate) fn cohort_arm<'a>(cohort: NodeOpt<'a>, index: usize) -> (NodeOpt<'a>, PgListRef<'a, sys::Node>, bool) {
     let arms = cohort_arms(unsafe { &*cohort.as_ptr().cast() });
     let spec = unsafe { &*(*arms[index].as_ptr()).spec.cast::<CSiftAggSpec>() };
-    let piped = inlines::sift_agg_ext_piped(spec.ext.cast());
+    let piped = inlines::sift_agg_ext_piped(unsafe { PgRef::from_raw(spec.ext.cast()) });
     (
         unsafe { PgRef::from_raw(ptr::from_ref(spec).cast()) },
         unsafe { PgListRef::from_raw(spec.indexqual.cast()) },
@@ -105,8 +107,8 @@ pub(crate) fn arm_quals<'a>(
     }
     let source = unsafe { &*sr.as_ptr().cast::<CSiftAggScanSrc>() };
     let s_ix = source.index;
-    let rl = if s_ix.is_null() { source.heap } else { s_ix }.cast();
-    let ty = inspect::relation_attr(rl, la).ty;
+    let rl = if s_ix.is_null() { source.heap } else { s_ix }.cast::<PgNode>();
+    let ty = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(rl)? }, la).ty;
     let mut el = [0u64; 64];
     for (slot, span) in el.iter_mut().zip(&cohort.union_keys.span[..un]) {
         let (lo, hi) = (span.lo, span.hi);

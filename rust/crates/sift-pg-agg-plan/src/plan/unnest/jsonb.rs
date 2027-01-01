@@ -1,6 +1,6 @@
 use crate::hooks::{sift_agg_leaf_holds, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf};
 use crate::ile::pg::{MutAction, tree_mutate};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_ints, planner_oids};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -24,6 +24,7 @@ pub use crate::plan::unnest::jsonb_seed::{
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
 use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
@@ -45,7 +46,7 @@ fn unwrap_unnulled_phv(mut expr: Option<PgRef<'_, Node>>) -> PlanResult<Option<P
 }
 fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> PlanResult<()> {
     if expr.tag() == pg::NodeTag::T_SubscriptingRef {
-        if let Some((base, key)) = json_member(crate::pg::opt_abi(Some(expr)), false)? {
+        if let Some((base, key)) = json_member(opt_abi(Some(expr)), false)? {
             out.base = base.as_ptr().cast();
             out.key = key.as_ptr().cast()
         }
@@ -75,8 +76,9 @@ pub unsafe fn unnest_rte_col_inner(
         let target = name.to_bytes();
         let names = list_ptrs(rte.names.cast());
         let n = names.len() as c_int;
-        let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
-        for (at, (nm, typ)) in names.zip(crate::plan::unnest::host::list_oids(rte.types.cast())).enumerate() {
+        let raw = rte.kinds as *mut PgNode;
+        let mut kinds = planner_ints(&raw).iter();
+        for (at, (nm, typ)) in names.zip(planner_oids(&(rte.types as *mut PgNode)).iter()).enumerate() {
             let ns = node_inspect(PgRef::from_raw(nm))?.cstr;
             let cur = sift_pg_base::cstr::cstr_bytes(ns);
             let k = kinds.next().is_some_and(|v| v != 0);
@@ -255,8 +257,9 @@ pub unsafe fn seed_recordset<'un>(
         }
         let names_iter = list_ptrs(rte.names.cast());
         let n = names_iter.len() as c_int;
-        let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
-        for (c, (nm, t)) in names_iter.zip(crate::plan::unnest::host::list_oids(rte.types.cast())).enumerate() {
+        let raw = rte.kinds as *mut PgNode;
+        let mut kinds = planner_ints(&raw).iter();
+        for (c, (nm, t)) in names_iter.zip(planner_oids(&(rte.types as *mut PgNode)).iter()).enumerate() {
             let s = node_inspect(PgRef::from_raw(nm))?.cstr;
             let leaf = if s.is_null() {
                 -1

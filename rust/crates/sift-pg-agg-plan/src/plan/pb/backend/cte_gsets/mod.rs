@@ -1,8 +1,9 @@
+use crate::pg::planner_node;
 use crate::plan::cte::fields::CteRead;
 use crate::plan::host::scope::run::CteCopies;
 use crate::plan::ir::emit::CCteWalk;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 
 #[cfg(feature = "host-pg")]
@@ -112,7 +113,7 @@ pub(crate) fn retry_members(plan: &crate::plan::abi::rewrite::CAggPlan, ok: bool
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
     for m in crate::plan::host::client::list_ptrs(sp.jmembers.cast()) {
-        let ty = inspect::integer_value(list_node(m.cast(), 2).cast());
+        let ty = inspect::integer_value(planner_node(&(list_node(m.cast(), 2)).cast()));
         let len = list_length(m.cast()) as i64;
         let last = list_node(m.cast(), len - 1).cast();
         let bc = ty == 16 && node_tags(last, false).1 == 7;
@@ -175,7 +176,7 @@ pub(crate) fn init_walk<'a>(
     query: Option<PgRef<'a, PgNode>>,
     state: &mut CCteWalk,
     scope_only: bool,
-) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
+) -> Result<PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
     state.top = query.as_ptr();
     state.scope_only = scope_only;
     state.proof_cx = ptr::null_mut();
@@ -188,7 +189,7 @@ pub(crate) fn init_walk<'a>(
     // SAFETY: the walk was just set up for the query.
     unsafe { host_result!(sift_ap_cte_mark_scannable(query.as_ptr().cast(), state, &mut out)) }?;
     // SAFETY: `out` is NIL or a live PG `List` of `Query` nodes.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(out) })
+    Ok(unsafe { PgListRef::from_raw(out) })
 }
 pub(crate) struct ReadCteResult<'a> {
     pub(crate) bc: Vec<i32>,
@@ -202,7 +203,11 @@ pub(crate) fn read_cte<'a>(
     state: &mut CCteWalk,
 ) -> Result<Option<ReadCteResult<'a>>, SiftError> {
     let top = unsafe { PgRef::from_raw(state.top) };
-    if crate::plan::host::client::contains_ptr(state.keep_materialized.cast(), cte.as_ptr()) != 0 {
+    if crate::plan::host::client::contains_ptr(
+        crate::pg::planner_list(&state.keep_materialized.cast()),
+        planner_node(&cte.as_ptr().cast()),
+    ) != 0
+    {
         return Ok(None);
     }
     let keep = if let Some(top) = top {
@@ -424,4 +429,3 @@ pub(crate) fn inline_cte(
 }
 
 use crate::plan::fields::Child;
-use sift_pg_base::pg::borrow::PgRefOpt;

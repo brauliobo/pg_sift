@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, opt_abi};
 use crate::plan::abi::rewrite::CSiftStoreSchema;
 use crate::plan::abi::star::CSiftStarPush;
 use crate::plan::host::exec::bridge;
@@ -150,6 +150,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
             &mut *n,
             im.into(),
         )
+        .map(|n| n.as_ptr())
     })
 }
 pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -165,14 +166,7 @@ pub fn sift_agg_semi_paths(
 ) {
     let mut paths = crate::plan::host::pg::RelationPaths::new(join);
     planner_entry(|| {
-        crate::plan::pb::join_star::semi_paths_rs(
-            root,
-            &mut paths,
-            outer,
-            inner,
-            kind as u64,
-            crate::pg::opt_abi(extra),
-        )
+        crate::plan::pb::join_star::semi_paths_rs(root, &mut paths, outer, inner, kind as u64, opt_abi(extra))
     })
 }
 pub unsafe fn sift_agg_card_group_estimate(

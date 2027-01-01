@@ -1,8 +1,6 @@
 //! A summarized table whose scope key is joined to other tables on their unique columns.
 
-use crate::pg::PlanRootOpt;
-use crate::pg::opt_abi;
-use crate::pg::planner_node;
+use crate::pg::{PlanRootOpt, node_ptr, opt_abi, planner_node};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::pb::sys_ref;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
@@ -23,7 +21,7 @@ use crate::plan::scope::plan_path::fact_ok;
 use core::slice;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planner;
 use sift_scope_plan::join_graph::{KeyEdge, is_key_tree};
 use sift_vec::scope_plan::{ST_AGGREF, ST_LIST};
@@ -172,7 +170,7 @@ fn is_quiet_table(root: PlanRootOpt<'_>, rti: i32) -> Result<bool, SiftError> {
     let rel = opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))).as_ptr();
     if !plain_relation(root, opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))))
         || scope_pg::relation_shape(planner_node(&rel)).3 == 0
-        || nodes::rel_security_ok(crate::plan::pb::sys_ref(root), crate::pg::planner_node(&rel))? == 0
+        || nodes::rel_security_ok(crate::plan::pb::sys_ref(root), planner_node(&rel))? == 0
     {
         return Ok(false);
     }
@@ -186,7 +184,7 @@ fn is_quiet_table(root: PlanRootOpt<'_>, rti: i32) -> Result<bool, SiftError> {
 }
 
 fn column(expr: u64) -> Result<Option<KeyColumn>, SiftError> {
-    let var = nodes::plain_var(u2p(expr))?;
+    let var = nodes::plain_var(planner_node(&node_ptr(expr).cast()))?;
     if var == 0 {
         return Ok(None);
     }
@@ -258,9 +256,9 @@ fn compile(
     let target = planner::empty_target()?;
     planner::add_to_target(target, cat::make_var(rel, key_type, typmod, collation, att)?)?;
     for group in list_ptrs(side.groups) {
-        planner::add_to_target(target, unsafe { planner::live(crate::pg::node_ptr(copy_obj(group)?))? })?;
+        planner::add_to_target(target, unsafe { planner::live(node_ptr(copy_obj(group)?))? })?;
     }
-    plan.key_rel_group_exprs = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(side.groups)) };
+    plan.key_rel_group_exprs = unsafe { PgListRef::from_raw(u2p(side.groups)) };
     plan.key_path = Some(cat::project_path(plan.root, key_rel, target)?);
     if !compile_summary(plan, extra, out_rel)? {
         return Ok(false);

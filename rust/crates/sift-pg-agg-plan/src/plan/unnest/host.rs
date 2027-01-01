@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRootOpt, planner_ints, planner_list, planner_node, planner_oids};
 use crate::plan::abi::unnest::CLit;
 pub use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::host::{client, pg};
@@ -61,7 +61,7 @@ pub(crate) mod requests {
     request!(PipeExec { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, i32s: [i32;8] });
 }
 /* ---- List & Bitmapset convenience wrappers ---- */
-pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
+pub(crate) use crate::plan::host::client::list_ptrs;
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
 #[inline]
@@ -192,7 +192,7 @@ pub fn jb_lit(jbv: NodeOpt<'_>) -> PlanResult<Option<CLit>> {
     Ok((pg::json_literal(jbv.as_ptr(), (&raw mut lit).cast())? != 0).then_some(lit))
 }
 pub fn node_inspect(n: NodeOpt<'_>) -> PlanResult<SiftUnPgNode> {
-    node_inspect_hint(n.as_ptr().cast_const(), 0)
+    node_inspect_hint(unsafe { PgRef::from_raw((n.as_ptr().cast_const()).cast()) }, 0)
 }
 pub fn list_len(l: NodeOpt<'_>) -> PlanResult<i32> {
     Ok(client::list_length(l.as_ptr().cast()) as i32)
@@ -209,10 +209,10 @@ pub fn list_pair<'un>(l: NodeOpt<'un>) -> PlanResult<(NodeOpt<'un>, NodeOpt<'un>
     Ok((list_nth(l, 0)?, list_nth(l, 1)?))
 }
 pub fn list_nth_int(l: NodeOpt<'_>, i: i32) -> PlanResult<i32> {
-    Ok(crate::plan::host::client::list_int(l.as_ptr().cast(), i.into()) as i32)
+    Ok(crate::plan::host::client::list_int(planner_ints(&(l.as_ptr() as *mut PgNode)), i.into()) as i32)
 }
 pub fn list_nth_oid(l: NodeOpt<'_>, i: i32) -> PlanResult<u32> {
-    Ok(crate::plan::host::client::list_oid(l.as_ptr().cast(), i.into()) as u32)
+    Ok(crate::plan::host::client::list_oid(planner_oids(&(l.as_ptr() as *mut PgNode)), i.into()) as u32)
 }
 pub fn list_copy<'un>(l: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     pg::copy_list(l.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
@@ -224,10 +224,13 @@ pub fn list_member(l: NodeOpt<'_>, x: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(pg::list_member(l.as_ptr(), x.as_ptr())? != 0)
 }
 pub fn list_member_ptr(l: NodeOpt<'_>, x: NodeOpt<'_>) -> PlanResult<bool> {
-    Ok(crate::plan::host::client::contains_ptr(l.as_ptr().cast(), x.as_ptr()) != 0)
+    Ok(crate::plan::host::client::contains_ptr(
+        planner_list(&(l.as_ptr() as *mut PgNode)),
+        planner_node(&(x.as_ptr() as *mut PgNode)),
+    ) != 0)
 }
 pub fn list_member_int(l: NodeOpt<'_>, x: i32) -> PlanResult<bool> {
-    Ok(crate::plan::host::client::contains_int(l.as_ptr().cast(), x.into()) != 0)
+    Ok(crate::plan::host::client::contains_int(planner_ints(&(l.as_ptr() as *mut PgNode)), x.into()) != 0)
 }
 pub fn pg_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(pg::ast_equal(a.as_ptr(), b.as_ptr())? != 0)
@@ -320,7 +323,11 @@ pub fn get_negator(opno: u32) -> PlanResult<u32> {
     Ok(pg::operator_info(u64::from(opno))?.negator as u32)
 }
 pub fn list_set_nth(l: NodeOpt<'_>, i: i32, val: NodeOpt<'_>) -> PlanResult<()> {
-    crate::plan::host::client::list_replace(l.as_ptr().cast(), i.into(), val.as_ptr());
+    crate::plan::host::client::list_replace(
+        planner_list(&(l.as_ptr() as *mut PgNode)),
+        i.into(),
+        planner_node(&(val.as_ptr() as *mut PgNode)),
+    )?;
     Ok(())
 }
 pub fn lappend_int<'un>(l: NodeOpt<'un>, x: i32) -> PlanResult<NodeOpt<'un>> {

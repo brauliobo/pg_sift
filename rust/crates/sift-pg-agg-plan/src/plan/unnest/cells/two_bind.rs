@@ -1,5 +1,5 @@
 use crate::ile::safety::node_quiet_impl;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_ints};
 use crate::plan::abi::unnest::{
     CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, F_JSONB_BUILD_OBJECT_ANY, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
     JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN, SIFT_AGG_ELEM_VATT, SIFT_STAR_MAX_PAY,
@@ -19,7 +19,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggScanSrc;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -220,8 +220,8 @@ fn inspect_dead_dim_plan(
     let mut distinct = None;
     let mut inner = dim_ps.as_ptr();
     let (ips, pl) = loop {
-        let ips = node_inspect_hint(inner.cast(), 2)?;
-        let pl = node_inspect_hint(ips.ptrs[0].cast_const().cast(), 1)?;
+        let ips = node_inspect_hint(unsafe { PgRef::from_raw(inner.cast()) }, 2)?;
+        let pl = node_inspect_hint(unsafe { PgRef::from_raw((ips.ptrs[0].cast_const()).cast()) }, 1)?;
         path.push(pl);
         if matches!(pl.i32s[0], 1..=4) {
             break (ips, pl);
@@ -272,7 +272,7 @@ fn inspect_dead_dim_plan(
         }
     };
     out.parameterized = join.is_some();
-    if lookup_skip_unsafe(crate::pg::opt_abi(Some(dim_ps)), out.parameterized, crate::pg::opt_abi(fact))? {
+    if lookup_skip_unsafe(opt_abi(Some(dim_ps)), out.parameterized, opt_abi(fact))? {
         return Ok(false);
     }
     let (index_quals, index_pred) = match pl.i32s[0] {
@@ -282,7 +282,7 @@ fn inspect_dead_dim_plan(
             if outer_ps.is_null() {
                 return Ok(false);
             }
-            let ops = node_inspect_hint(outer_ps.cast_const().cast(), 2)?;
+            let ops = node_inspect_hint(unsafe { PgRef::from_raw(outer_ps.cast_const().cast()) }, 2)?;
             if ops.i32s[0] != 5 {
                 return Ok(false);
             }
@@ -354,7 +354,8 @@ fn inspect_dead_dim_plan(
         out.out_attnum[npay] = vn.i32s[1] as i16;
         npay += 1;
     }
-    out.lookup_relid = crate::plan::host::inspect::relation_info(ips.ptrs[4].cast()).oid as u32;
+    out.lookup_relid =
+        crate::plan::host::inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(ips.ptrs[4])? }).oid as u32;
     Ok(true)
 }
 pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
@@ -379,7 +380,7 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
         if !ok {
             return Ok(());
         }
-        let uks: Vec<i32> = crate::plan::unnest::host::list_ints(scan.unique_keys.cast()).collect();
+        let uks: Vec<i32> = planner_ints(&(scan.unique_keys as *mut PgNode)).iter().collect();
         let mut bound = CSiftTwoDeadLookupPlan {
             lookup_relid: 0,
             out_attnum: [0; SIFT_STAR_MAX_PAY],

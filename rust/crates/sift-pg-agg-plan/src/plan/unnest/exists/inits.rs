@@ -4,7 +4,7 @@ use crate::ile::safety::{
 };
 use crate::ile::unique_key::unique_key;
 use crate::ile::{init_plan_of, planned_as};
-use crate::pg::{NodeOpt, PlanRootOpt, required_node};
+use crate::pg::{NodeOpt, PlanRootOpt, opt_abi, planner_list, planner_node, required_node};
 use crate::plan::abi::unnest::{
     CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
@@ -76,10 +76,10 @@ fn rewrite_in_sublink<'un>(
         return Ok(None);
     }
     let q = query.as_ptr().cast();
-    if query_outer_refs_impl(crate::pg::opt_abi(Some(query)))?
+    if query_outer_refs_impl(opt_abi(Some(query)))?
         || contain_volatile(unsafe { PgRef::from_raw(q) })?
-        || query_expr_may_raise_impl(sub, crate::pg::planner_node(&q))?
-        || query_reads_rls_impl(crate::pg::planner_node(&q))?
+        || query_expr_may_raise_impl(sub, planner_node(&q))?
+        || query_reads_rls_impl(planner_node(&q))?
         || query_has_tablesample(query, None)?
     {
         return Ok(None);
@@ -122,9 +122,9 @@ fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Pla
         }
     }
     if changed {
-        let quals = make_ands_explicit(out.cast())?.cast();
+        let quals: *mut PgNode = make_ands_explicit(out.cast())?.cast();
         set_query_has_sublinks(required_node(&sub.as_ptr().cast())?, true);
-        set_query_where(required_node(&sub.as_ptr().cast())?, quals);
+        set_query_where(required_node(&sub.as_ptr().cast())?, unsafe { PgRef::from_raw(quals.cast()) });
     }
     Ok(changed)
 }
@@ -183,10 +183,10 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let filter = jt.quals().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let on = join.quals().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     if !lk_rte_ok(q, rte)?
-        || query_qual_may_raise_impl(q, crate::pg::planner_node(&filter))?
+        || query_qual_may_raise_impl(q, planner_node(&filter))?
         || i32::from(rte.relkind() as u8) == RELKIND_PARTITIONED_TABLE
         || (rte.inh() && crate::plan::host::pg::has_subclass(u64::from(rte.relid()))? != 0)
-        || !node_quiet_impl(crate::pg::planner_node(&on))?
+        || !node_quiet_impl(planner_node(&on))?
         || f.funcid() != F_JSONB_ARRAY_ELEMENTS
     {
         return Ok(false);
@@ -270,19 +270,22 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
         unsafe { PgRef::from_raw(inner) },
         unsafe { PgRef::from_raw(perms) },
         probe_q as u64,
-        crate::pg::planner_list(&tlist),
+        planner_list(&tlist),
     )?
     .as_ptr()
     .cast();
     let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?.as_ptr();
-    set_query_limit(required_node(&subq)?, lim1);
-    let alias = rte.alias().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
-    let eref = rte.eref().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
-    let lateral = make_lateral_rte(alias, eref, subq)?;
+    set_query_limit(required_node(&subq)?, planner_node(&lim1.cast()));
+    let alias: *mut PgNode = rte.alias().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+    let eref: *mut PgNode = rte.eref().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+    let lateral =
+        make_lateral_rte(planner_node(&alias.cast()), planner_node(&eref.cast()), planner_node(&subq.cast()))?
+            .as_ptr()
+            .cast::<PgNode>();
     list_set_nth(unsafe { PgRef::from_raw(q.rtable().as_ptr().cast()) }, (lookup - 1) as i32, unsafe {
         PgRef::from_raw(lateral.cast())
     })?;
-    set_join_quals(required_node(&join.as_ptr().cast())?, ptr::null_mut());
+    set_join_quals(required_node(&join.as_ptr().cast())?, None);
     Ok(true)
 }
 fn select_ok(q: PgRef<'_, pg::Query>) -> bool {
@@ -308,9 +311,9 @@ fn rewrite_exists_sublink(query: PgRef<'_, pg::Query>) -> PlanResult<bool> {
     }
     let tl = query.target_list().as_ptr().cast();
     if crate::plan::host::pg::ast_sublink(tl)? != 0
-        || outer_refs_node_impl(crate::pg::planner_node(&tl), 1)?
+        || outer_refs_node_impl(planner_node(&tl), 1)?
         || contain_volatile(unsafe { PgRef::from_raw(tl) })?
-        || query_expr_may_raise_impl(query, crate::pg::planner_node(&tl))?
+        || query_expr_may_raise_impl(query, planner_node(&tl))?
     {
         return Ok(false);
     }
@@ -390,7 +393,7 @@ fn adopt_initplan_ok(
     plan: PgRef<'_, pg::SubPlan>,
 ) -> PlanResult<bool> {
     let Some((sub, query)) = planned_as(root, plan) else { return Ok(false) };
-    Ok(initplan_ok_impl(root, crate::pg::planner_node(&param.as_ptr().cast()))?
+    Ok(initplan_ok_impl(root, planner_node(&param.as_ptr().cast()))?
         && plan.sub_link_type() == pg::SubLinkType::ARRAY_SUBLINK
         && !query_reads_rls_impl(Some(query))?
         && !query_has_tablesample(query, Some(sub))?)
@@ -442,7 +445,7 @@ pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRe
         if let Some(ip) =
             usize::try_from(plan.plan_id()).ok().and_then(|id| id.checked_sub(1)).and_then(|at| glob.subplans().get(at))
         {
-            cost += node_inspect_hint(ip.as_ptr().cast(), 1)?.f64;
+            cost += node_inspect_hint(unsafe { PgRef::from_raw(ip.as_ptr().cast()) }, 1)?.f64;
         }
     }
     Ok(cost)

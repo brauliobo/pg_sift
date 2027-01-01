@@ -1,8 +1,9 @@
 use super::*;
 use crate::hooks;
-use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
-use crate::plan::fields::{Child, child, set_fields, write_fields};
-use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, read};
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, required_node};
+use crate::plan::fields::{child, set_fields, write_fields};
+use crate::plan::host::client::{fd_get, fd_ptr, read};
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 
 use crate::plan::host::scope::summary;
 use crate::plan::host::{invoke, pg, snapshot};
@@ -29,17 +30,16 @@ pub(crate) fn planner_entry(root: Option<PgRef<'_, PlannerInfo>>, index: u64) ->
 pub(crate) fn table_entry(table: PgListRef<'_, Node>, index: u64) -> Entry<'_> {
     table.get(index.checked_sub(1)? as usize)?.cast()
 }
-pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let node = planner_node(&a);
-    let p = a;
-    let (code, sub, scan) = jpg_path_tag_and_sub(p);
+pub fn path_info(a: Option<PgRef<'_, sys::Path>>) -> Result<[u64; 4], SiftError> {
+    let node = a;
+    let (code, sub, scan) = jpg_path_tag_and_sub(a);
     let pi = crate::plan::join::pg::u64_p(read::path_param(node));
     let par = crate::plan::join::pg::u64_p(read::path_parent(node));
     let ps = read::path_safe(node);
     let pa = read::path_aware(node);
     let pk = crate::plan::join::pg::u64_p(read::path_keys(node));
     let ptype = read::path_type(node);
-    let rok = if par != 0 { read::relopt_reloptkind(planner_node(&crate::pg::node_ptr(par))) } else { 99 };
+    let rok = if par != 0 { read::relopt_reloptkind(planner_node(&node_ptr(par))) } else { 99 };
     let g6 = snapshot::immutable_tags();
     let is_upper = par != 0 && (rok == 4 || rok == 5); // RELOPT_UPPER_REL / OTHER_UPPER_REL
     Ok([
@@ -59,56 +59,40 @@ pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
         pi,
     ])
 }
-pub fn register_relation_oid(root: *mut PgNode, relid: u64) -> Result<*mut PgNode, SiftError> {
-    let global = child!(&root, PlannerInfo, glob).as_ptr();
-    if relid != 0 && !global.is_null() {
-        let global_planner_global = required_node::<sys::PlannerGlobal>(&global)?;
-        let relations = Child::node_opt(global_planner_global.relation_oids()).as_ptr();
-        write_fields!(global_planner_global, relationOids = pg::append_oid(relations, relid)?.cast());
+pub fn register_relation_oid(root: Option<PgRef<'_, sys::PlannerInfo>>, relid: u64) -> Result<(), SiftError> {
+    if let Some(global) = root.and_then(|r| r.glob()).filter(|_| relid != 0) {
+        let relations = global.relation_oids().as_ptr().cast();
+        write_fields!(global, relationOids = pg::append_oid(relations, relid)?.cast());
     }
-    Ok(planned_subplans(root)?.0)
+    Ok(())
 }
-pub fn planned_subplans(root: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let global = child!(&root, PlannerInfo, glob).as_ptr();
-    let global_planner_global = crate::pg::planner_node::<sys::PlannerGlobal>(&global);
-    Ok((
-        global_planner_global.and_then(|v| Child::node_opt(v.subroots())).as_ptr(),
-        global_planner_global.and_then(|v| Child::node_opt(v.subplans())).as_ptr(),
-    ))
-}
-pub fn path_children(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
+pub fn path_children(a: Option<PgRef<'_, sys::Path>>) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let p = a;
+    let p = a.as_ptr().cast::<PgNode>();
     match node_tags(p, false).3 {
         14 => out[0] = child!(&p, AppendPath, subpaths).as_ptr() as u64,
         15 => out[0] = child!(&p, MergeAppendPath, subpaths).as_ptr() as u64,
         8 => out[0] = child!(&p, SubqueryScanPath, subpath).as_ptr() as u64,
         33 => {
-            let path = crate::pg::required_node::<sys::RecursiveUnionPath>(&p)?;
+            let path = required_node::<sys::RecursiveUnionPath>(&p)?;
             out = [path.leftpath().as_ptr() as u64, path.rightpath().as_ptr() as u64, 0, 0];
         }
         32 => {
-            let [left, right] = crate::pg::required_node::<sys::SetOpPath>(&p)?.inputs();
+            let [left, right] = required_node::<sys::SetOpPath>(&p)?.inputs();
             out = [left.as_ptr() as u64, right.as_ptr() as u64, 0, 0];
         }
         _ => {}
     }
     Ok(out)
 }
-pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
-    let a_index_path = crate::pg::planner_node::<sys::IndexPath>(&a);
-    let ic_list = a_index_path.and_then(|v| Child::node_opt(v.indexclauses())).as_ptr();
-    let ix = a_index_path.and_then(|v| Child::node_opt(v.indexinfo())).as_ptr();
+pub fn index_path_clauses(a: Option<PgRef<'_, sys::IndexPath>>) -> Result<NodeOpt<'_>, SiftError> {
     let mut rinfos = ptr::null_mut();
-    let mut first_ri = core::ptr::null_mut::<PgNode>();
-    for (idx, ic) in crate::plan::host::client::list_ptrs(ic_list).enumerate() {
-        let ri = fd_ptr(ic, FD_INDEXCLAUSE_RINFO);
-        if idx == 0 {
-            first_ri = ri.cast();
+    if let Some(path) = a {
+        for ic in path.indexclauses().iter() {
+            rinfos = pg::append(rinfos, fd_ptr(ic.as_ptr().cast(), FD_INDEXCLAUSE_RINFO))?;
         }
-        rinfos = pg::append(rinfos, ri)?;
     }
-    Ok((rinfos, ix, first_ri.cast()))
+    Ok(unsafe { PgRef::from_raw(rinfos) })
 }
 pub(crate) fn join_custom_path<'a>(
     kind: u64,
@@ -137,35 +121,32 @@ pub(crate) fn join_custom_path<'a>(
     if disabled >= 0 {
         pg::set_disabled(path.path().as_ptr().cast(), i64::from(disabled))?;
     }
-    summary::force_price(path.path().as_ptr().cast())?;
+    summary::force_price(planner_node(&(path.path().as_ptr()).cast()))?;
     Ok(path)
 }
-pub fn custom_scan_plan(
+pub fn custom_scan_plan<'pg>(
     b: u64,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
+    value0: PgListRef<'_, sift_pg_sys::Node>,
+    value1: PgListRef<'_, sift_pg_sys::Node>,
     value2: u64,
-    value3: *mut PgNode,
-    value4: *mut PgNode,
-    value5: *mut PgNode,
+    value3: PgListRef<'_, sift_pg_sys::Node>,
+    value4: PgListRef<'_, sift_pg_sys::Node>,
+    value5: PgListRef<'_, sift_pg_sys::Node>,
     value6: u64,
-) -> Result<[*mut PgNode; 4], SiftError> {
-    let mut out = [core::ptr::null_mut(); 4];
+) -> Result<Option<PgRef<'pg, sys::CustomScan>>, SiftError> {
     let m = join_cb(21 + b)?;
-    let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
-    set_fields!(cs, Plan, targetlist = value0.cast(), qual = value1.cast());
-    set_fields!(
+    let cs = pg::make_node::<sys::CustomScan>(22)?;
+    set_fields!(cs.as_ptr().cast(), Plan, targetlist = value0.as_ptr().cast(), qual = value1.as_ptr().cast());
+    crate::plan::fields::write_fields!(
         cs,
-        CustomScan,
         flags = value2 as _,
-        custom_plans = value3.cast(),
-        custom_scan_tlist = value4.cast(),
-        custom_private = value5.cast(),
+        custom_plans = value3.as_ptr().cast(),
+        custom_scan_tlist = value4.as_ptr().cast(),
+        custom_private = value5.as_ptr().cast(),
         custom_exprs = u2p(value6).cast(),
         methods = m.cast()
     );
-    out[0] = cs.cast();
-    Ok(out)
+    Ok(Some(cs))
 }
 pub fn page_costs(a: u64) -> Result<u64, SiftError> {
     let ap = pg::page_costs(a)?;
@@ -237,18 +218,19 @@ pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Resu
 /// The connection of the parent key and the OID of the parent's index.
 pub fn dimension_cache_open(
     ops: NodeOpt<'_>,
-    heap: *mut PgNode,
-    index: *mut PgNode,
+    heap: Option<PgRef<'_, sys::RelationData>>,
+    index: Option<PgRef<'_, sys::RelationData>>,
     fact_att: u64,
     parent_oid: u64,
     key_col: u64,
 ) -> Result<(i32, u64), SiftError> {
     let mut parent_index = 0u32;
-    let connect = field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN);
+    let connect =
+        invoke::live!(ops.as_ptr().cast::<CSiftStoreOps>()).map_or(ptr::null_mut(), |o| o.conn.cast_mut().cast());
     let conn = crate::plan::host::pg::connection(
         connect,
-        heap,
-        index,
+        heap.as_ptr().cast::<PgNode>(),
+        index.as_ptr().cast::<PgNode>(),
         fact_att as i16,
         parent_oid as u32,
         key_col as i16,
@@ -264,7 +246,8 @@ pub fn dimension_cache_find(
     stamp: &mut CSiftConnStamp,
 ) -> Result<(*const c_char, bool), SiftError> {
     let mut clean = false;
-    let proof = field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN);
+    let proof =
+        invoke::live!(ops.as_ptr().cast::<CSiftStoreOps>()).map_or(ptr::null_mut(), |o| o.conn.cast_mut().cast());
     let why = crate::plan::host::pg::connection_proof(
         proof,
         index.as_ptr(),
@@ -275,21 +258,11 @@ pub fn dimension_cache_find(
     Ok((why.cast(), clean))
 }
 pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let ops = { hooks::store_ops_for_oid(a as u32, b != 0)?.cast_mut().cast::<PgNode>() };
-    if !ops.is_null() {
-        let z = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
-        let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
-        let has_rk = ((crate::plan::scope::pg::store::capabilities(unsafe {
-            ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref()
-        }) >> 6)
-            & 1)
-            != 0;
-        let has_conn = fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0;
-        let _ = sc;
-        out = [(ops) as usize as u64, u64::from(z != 0), u64::from(has_conn), u64::from(has_rk)];
-    }
-    Ok((out[0], out[1], out[3]))
+    let ops = hooks::store_ops_for_oid(a as u32, b != 0)?.cast::<CSiftStoreOps>();
+    let store = invoke::live!(ops);
+    let zone = store.is_some_and(|o| !o.zone.is_null());
+    let rk = crate::plan::scope::pg::store::capabilities(store) >> 6 & 1;
+    Ok((ops as u64, u64::from(zone), rk))
 }
 pub fn lead_heap_att(
     a: NodeOpt<'_>,
@@ -300,7 +273,7 @@ pub fn lead_heap_att(
     value6: NodeOpt<'_>,
 ) -> Result<(u64, u64), SiftError> {
     let lead = i64::from(unsafe { ext::sift_agg_lead_heap_att(PgRef::from_raw(value3.as_ptr().cast())) }?) as u64;
-    join_key_share(a, b, lead, [value0.as_ptr(), value1.as_ptr(), value6.as_ptr()])
+    join_key_share(a, b, lead, value0, host_ref(typed::<sys::RelOptInfo>(value1)), value6)
 }
 pub fn agg_cost(
     a: NodeOpt<'_>,
@@ -344,24 +317,21 @@ pub fn group_spill_cost(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, Sift
     Ok(crate::plan::pb::cost::group_spill_cost_rs(spec, f64::from_bits(b), f64::from_bits(value0))?.0.to_bits())
 }
 pub fn base_lead_att(
-    a: NodeOpt<'_>,
-    b: NodeOpt<'_>,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value3: u64,
-    value4: u64,
-    value5: *mut PgNode,
-    value6: *mut PgNode,
+    root: NodeOpt<'_>,
+    base: NodeOpt<'_>,
+    fact: Option<PgRef<'_, sys::Var>>,
+    dimension: Option<PgRef<'_, sys::RelOptInfo>>,
+    relid: u32,
+    table: bool,
+    index: crate::pg::PlanIndexOpt<'_>,
+    distinct: Option<PgRef<'_, sys::Var>>,
 ) -> Result<(u64, u64), SiftError> {
-    let lead = crate::plan::pb::cost_share::base_lead_att(value3 as u32, value4 != 0, unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(value5.cast())
-    })? as i64 as u64;
-    join_key_share(a, b, lead, [value0, value1, value6])
+    let lead = crate::plan::pb::cost_share::base_lead_att(relid, table, index)?;
+    join_key_share(root, base, lead as u64, opt_abi(fact), host_ref(dimension), opt_abi(distinct))
 }
-pub fn cte_fold_consts(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    // SAFETY: `a` is 0 or a live PG expression node.
-    let (ok, f) = ext::sift_cte_fold_consts(unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) })?;
-    Ok((crate::pg::node_ptr(u64::from(ok)), f))
+pub fn cte_fold_consts<'pg>(a: u64) -> Result<Option<PgRef<'pg, sys::Const>>, SiftError> {
+    let (ok, f) = ext::sift_cte_fold_consts(crate::plan::bridge::ir::pg_ptr(a))?;
+    if ok { Ok(typed(unsafe { PgRef::from_raw(f) })) } else { Ok(None) }
 }
 pub fn doc_present_var<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
     let Some(plan) = a else { return Ok(None) };
@@ -372,7 +342,9 @@ fn join_key_share(
     root: NodeOpt<'_>,
     rel: NodeOpt<'_>,
     lead: u64,
-    [fact, dimension, distinct]: [*mut PgNode; 3],
+    fact: NodeOpt<'_>,
+    dimension: crate::pg::PlanRelOpt<'_>,
+    distinct: NodeOpt<'_>,
 ) -> Result<(u64, u64), SiftError> {
     let mut rows = 0.0f64;
     let share = invoke::caught!(
@@ -380,14 +352,14 @@ fn join_key_share(
         root,
         host_ref(typed::<sys::RelOptInfo>(rel)),
         lead as i16,
-        PgRef::from_raw(fact.cast()),
-        PgRef::from_raw(dimension.cast()),
-        PgRef::from_raw(distinct.cast()),
+        fact,
+        dimension,
+        distinct,
         PgRef::from_raw((&raw mut rows).cast())
     )?
     .to_bits();
     Ok((share, rows.to_bits()))
 }
 pub fn storeops_conn(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(a.is_some() && fd_get(a.as_ptr(), FD_SIFTSTOREOPS_CONN) != 0))
+    Ok(u64::from(invoke::live!(a.as_ptr().cast::<CSiftStoreOps>()).is_some_and(|o| !o.conn.is_null())))
 }

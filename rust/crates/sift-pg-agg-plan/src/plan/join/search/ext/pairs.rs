@@ -1,3 +1,4 @@
+use crate::pg::{node_ptr, opt_abi, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::sift_shape_build_bytes;
@@ -5,6 +6,7 @@ use crate::plan::join::pg::{
     ExprMutate, INDEX_VAR, OID_BOOL, list_make_ints, p_u64, pg_cost_gucs, pg_expr_type_mod_coll, u64_p,
 };
 use core::ptr;
+use sift_abi::PgNode;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
@@ -26,7 +28,7 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
     let mut col = CSiftAggCol::default();
     let raw = n.as_ptr().cast();
     let p = ptr::from_mut(plan).cast();
-    if crate::plan::tail::rows_out::ph_below_join(crate::pg::opt_abi(Some(n))) {
+    if crate::plan::tail::rows_out::ph_below_join(opt_abi(Some(n))) {
         return Ok(crate::plan::cte::cols_api::pg_derived_col_rs(p, raw, false, &mut col)?.then_some(col));
     }
     let var = n.cast::<sys::Var>();
@@ -45,7 +47,7 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
         let rels = planner::varnos(inputs.planner, n)?;
         if inputs.element.is_some_and(|r| rels.words().eq(r.relids().words())) {
             // SAFETY: the current plan owns the element mapping.
-            return unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(plan, crate::pg::opt_abi(Some(n))) };
+            return unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(plan, opt_abi(Some(n))) };
         }
         if var.is_none() {
             return Ok((inputs.base.is_some_and(|r| rels.words().eq(r.relids().words()))
@@ -62,8 +64,8 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
     .then_some(col))
 }
 pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
-    if n != 0 && (join_host::jpg_node_tag(p_u64(n))? as u32) == 1 {
-        return join_host::complex::ast_copy(p_u64(n)).map(|out| u64_p(out[0]));
+    if n != 0 && (join_host::jpg_node_tag(planner_node(&node_ptr(n).cast()))? as u32) == 1 {
+        return join_host::complex::ast_copy(planner_node(&node_ptr(n).cast())).map(|out| u64_p(out.as_ptr()));
     }
     struct Unnulled;
     impl ExprMutate for Unnulled {
@@ -79,13 +81,9 @@ impl PairCtx<'_> {
         let raw = cb_mutate_unnulled(u64_p(n.as_ptr()))?;
         // SAFETY: the mutator returns a node in the current expression context.
         let Some(src) = (unsafe { PgRef::<sys::Node>::from_raw(p_u64(raw)) }) else { return Ok(None) };
-        if src.tag() != sys::NodeTag::T_Var
-            && !crate::plan::tail::rows_out::ph_below_join(crate::pg::opt_abi(Some(src)))
-        {
+        if src.tag() != sys::NodeTag::T_Var && !crate::plan::tail::rows_out::ph_below_join(opt_abi(Some(src))) {
             // SAFETY: the expression and element mapping belong to the current plan.
-            let each = unsafe {
-                crate::plan::unnest::jsonb_seed::each_value_read_impl(self.plan, crate::pg::opt_abi(Some(src)))?
-            };
+            let each = unsafe { crate::plan::unnest::jsonb_seed::each_value_read_impl(self.plan, opt_abi(Some(src)))? };
             if !each
                 && (!matches!(
                     src.tag(),
@@ -114,10 +112,12 @@ impl PairCtx<'_> {
             seed.rcol[i] = col;
             seed.nrcol += 1;
         }
-        let (_, typmod, coll) = pg_expr_type_mod_coll(crate::pg::planner_node(&n.as_ptr().cast()))?;
+        let (_, typmod, coll) = pg_expr_type_mod_coll(planner_node(&n.as_ptr().cast()))?;
         let typid = self.plan.seed_mut()?.rcol[i].typid;
         Ok(Some(u64_p(
-            join_host::complex::ast_make_var((i + 1) as u64, typid.into(), typmod as u32 as u64, coll.into())?[0],
+            join_host::complex::ast_make_var((i + 1) as u64, typid.into(), typmod as u32 as u64, coll.into())?
+                .as_ptr()
+                .cast::<PgNode>(),
         )))
     }
     fn short(&mut self, n: u64) -> Result<u64, SiftError> {
@@ -162,7 +162,7 @@ impl ExprMutate for PairCtx<'_> {
             if super::super::placeholder::placeholder_is_expr(self.plan.inputs().planner, ph)? {
                 return self.step(ph.phexpr().map_or(0, |expr| u64_p(expr.as_ptr())));
             }
-            if crate::plan::tail::rows_out::ph_below_join(crate::pg::opt_abi(Some(node)))
+            if crate::plan::tail::rows_out::ph_below_join(opt_abi(Some(node)))
                 && let Some(var) = self.column(node)?
             {
                 return Ok(var);
@@ -180,9 +180,9 @@ impl ExprMutate for PairCtx<'_> {
         {
             // SAFETY: doc_present_var only inspects the current aggregate plan.
             let plan = unsafe { PgRef::from_raw(ptr::from_mut(self.plan).cast()) };
-            let present = join_host::complex::tail::doc_present_var(plan, crate::pg::opt_abi(test.arg()))?;
+            let present = join_host::complex::tail::doc_present_var(plan, opt_abi(test.arg()))?;
             if present.is_some() {
-                let copy = join_host::complex::copy_null_test(crate::pg::opt_abi(Some(node)), present)?;
+                let copy = join_host::complex::copy_null_test(opt_abi(Some(node)), present)?;
                 return self.step(u64_p(copy.as_ptr()));
             }
         }
@@ -214,7 +214,7 @@ pub(crate) fn pair_expr<'a>(
     let start = if crate::plan::cte::cols::plan_unnest_keys_rs(p)? {
         // SAFETY: the plan stays live while its join expression is rewritten.
         let plan = unsafe { crate::pg::borrow_node(p) };
-        crate::plan::cte::cols_api::json_expression(plan, crate::pg::opt_abi(Some(expr)), false, false)?.as_ptr()
+        crate::plan::cte::cols_api::json_expression(plan, opt_abi(Some(expr)), false, false)?.as_ptr()
     } else {
         e
     };
@@ -231,7 +231,7 @@ pub(crate) fn rel_index_key(
     if rel.indexlist().is_empty() {
         return Ok(false);
     }
-    let mut operand = crate::pg::opt_abi(Some(expr));
+    let mut operand = opt_abi(Some(expr));
     if rel.reloptkind() == sys::RelOptKind::RELOPT_OTHER_MEMBER_REL {
         let adjusted = crate::plan::host::pg::ast_adjust_appendrel(
             operand.as_ptr(),
@@ -244,7 +244,7 @@ pub(crate) fn rel_index_key(
     }
     for index in rel.indexlist().of::<sys::IndexOptInfo>() {
         for key in 0..index.nkeycolumns() {
-            if crate::plan::host::pg::index_operand(crate::pg::opt_abi(Some(index)), operand, key.into())? != 0 {
+            if crate::plan::host::pg::index_operand(opt_abi(Some(index)), operand, key.into())? != 0 {
                 return Ok(true);
             }
         }
@@ -303,8 +303,10 @@ pub(in crate::plan::join::search) fn make_join_path<'a>(
     let jt_node = join_host::make_integer(jointype as i64 as u64)?;
     let [okeys, ikeys, resid, post] = lists.map(|l| u64_p(l.as_ptr()));
     let priv_list =
-        join_host::complex::make_list(&[hdr, okeys, ikeys, resid, post, jt_node, u64_p(restrictlist.as_ptr())])?[0];
-    let cpaths = join_host::complex::make_list(&[u64_p(op.as_ptr()), u64_p(ip.as_ptr())])?[0];
+        join_host::complex::make_list(&[hdr, okeys, ikeys, resid, post, jt_node, u64_p(restrictlist.as_ptr())])?
+            .as_ptr()
+            .cast::<PgNode>();
+    let cpaths = join_host::complex::make_list(&[u64_p(op.as_ptr()), u64_p(ip.as_ptr())])?.as_ptr().cast::<PgNode>();
     // SAFETY: the fresh lists contain private nodes and the two live input paths respectively.
     let (private, children) = unsafe { (PgListRef::from_raw(priv_list.cast()), PgListRef::from_raw(cpaths.cast())) };
     join_host::complex::tail::join_custom_path(

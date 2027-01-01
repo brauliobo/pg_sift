@@ -7,9 +7,8 @@ use super::{
     TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG, backend, opt_abi,
     pg_mcxt_delete, pg_mcxt_reset, tag_of,
 };
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_list, planner_node, planner_oids};
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::host::client::list_oids;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
@@ -110,7 +109,7 @@ fn collect_derived_scan(scan: NodeOpt<'_>, oids: &mut Vec<u32>, ams: &mut Vec<u3
         push_unique_u32(oids, proj_oid);
         push_unique_u32(ams, proj_am);
     }
-    for oid in list_oids(scope_oids_list) {
+    for oid in planner_oids(&scope_oids_list.cast()).iter() {
         if oid != 0 {
             push_unique_u32(oids, oid);
             push_unique_u32(ams, scope_am);
@@ -223,10 +222,10 @@ pub(crate) fn place_date_shift_key_rs(
         }
         2 => Ok([
             backend::run::path_properties::in_date_range(
-                crate::pg::planner_node(&crate::pg::node_ptr(a)),
+                planner_node(&node_ptr(a)),
                 ints,
-                crate::pg::planner_node(&crate::pg::node_ptr(b)),
-                crate::pg::planner_list(&crate::pg::node_ptr(c)),
+                planner_node(&node_ptr(b)),
+                planner_list(&node_ptr(c)),
             )?,
             0,
             0,
@@ -234,11 +233,8 @@ pub(crate) fn place_date_shift_key_rs(
         ]),
         3 => Ok([
             u64_p(
-                backend::run::path_properties::append_quals(
-                    crate::pg::planner_list(&crate::pg::node_ptr(a)),
-                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
-                )?
-                .as_ptr(),
+                backend::run::path_properties::append_quals(planner_list(&node_ptr(a)), planner_node(&node_ptr(b)))?
+                    .as_ptr(),
             ),
             0,
             0,
@@ -248,8 +244,8 @@ pub(crate) fn place_date_shift_key_rs(
             u64::from(unsafe {
                 backend::run::path_properties::place_keys(
                     &mut context.borrow_mut(),
-                    sift_pg_base::pg::planner::live(crate::pg::node_ptr(a))?,
-                    PgRef::from_raw(crate::pg::node_ptr(b).cast()),
+                    sift_pg_base::pg::planner::live(node_ptr(a))?,
+                    PgRef::from_raw(node_ptr(b).cast()),
                 )?
             }),
             0,
@@ -262,10 +258,10 @@ pub(crate) fn place_date_shift_key_rs(
     date_shift::run_place_date_shift_key(&host, u64_p(out_e.as_ptr()), u64_p::<PgList>(group_exprs.as_ptr().cast()))
 }
 fn method_flag<T: PgNodeType>(node: Option<PgRef<'_, T>>, bit: u32) -> bool {
-    (inspect::method_flags(opt_abi(node).as_ptr()) >> bit) & 1 != 0
+    crate::plan::fields::typed(opt_abi(node)).is_some_and(|cs| inspect::method_flags(cs) & (1 << bit) != 0)
 }
 pub fn is_agg_path_rs<T: PgNodeType>(path: Option<PgRef<'_, T>>) -> bool {
-    inspect::agg_path(opt_abi(path)) != 0
+    crate::plan::fields::typed(opt_abi(path)).map_or(0, |n| inspect::agg_path(n)) != 0
 }
 pub fn is_scope_scan_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> bool {
     method_flag(cs, 1)
@@ -283,5 +279,5 @@ pub fn is_agg_scan_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> bool {
     method_flag(cs, 5)
 }
 pub fn plan_arm_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> u32 {
-    inspect::scan_order(opt_abi(cs)) as u32
+    crate::plan::fields::typed(opt_abi(cs)).map_or(0, |n| inspect::scan_order(n)) as u32
 }

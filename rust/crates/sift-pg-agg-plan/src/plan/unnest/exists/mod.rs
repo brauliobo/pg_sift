@@ -1,7 +1,7 @@
 use crate::ile::exists_split::{exists_test_dim_of_impl, test_dim_of_sp_impl};
 use crate::ile::exists_split::{sift_agg_exists_filters_late, sift_agg_exists_split_values};
 use crate::ile::safety::planned_clauses_raise;
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_ints, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::cte::cols_api::plan_column_rs;
 use crate::plan::pb::core::group_exprs_of_rs;
@@ -15,7 +15,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::extra_having;
 use crate::plan::unnest::{NodeList, PlanResult};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
@@ -146,15 +146,15 @@ pub fn test_node<'un>(
     table: bool,
     negated: &mut bool,
 ) -> PlanResult<NodeOpt<'un>> {
-    let mut c = placeholder_unwrap_impl(crate::pg::opt_abi(root), c_in)?.as_ptr();
+    let mut c = placeholder_unwrap_impl(opt_abi(root), c_in)?.as_ptr();
     let mut cn = node_inspect(unsafe { PgRef::from_raw(c) })?;
     if cn.tag == TAG_BOOLEANTEST && cn.i32s[0] == IS_TRUE {
-        c = placeholder_unwrap_impl(crate::pg::opt_abi(root), cn.child(0))?.as_ptr();
+        c = placeholder_unwrap_impl(opt_abi(root), cn.child(0))?.as_ptr();
         cn = node_inspect(unsafe { PgRef::from_raw(c) })?;
     }
     *negated = cn.tag == TAG_BOOLEXPR && cn.i32s[0] == NOT_EXPR;
     if *negated {
-        c = placeholder_unwrap_impl(crate::pg::opt_abi(root), list_first(cn.child(0))?)?.as_ptr();
+        c = placeholder_unwrap_impl(opt_abi(root), list_first(cn.child(0))?)?.as_ptr();
         cn = node_inspect(unsafe { PgRef::from_raw(c) })?;
     }
     if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(unsafe { PgRef::from_raw(c) }, table)? {
@@ -387,11 +387,8 @@ fn exists_unnest(
         return Ok(false);
     }
     if node_inspect(unsafe { PgRef::from_raw(n.cast()) })?.tag == TAG_SUBPLAN {
-        let td = test_dim_of_sp_impl(
-            unsafe { PgListRef::from_raw(test_dims.as_ptr()) },
-            crate::pg::required_node(&n.cast())?,
-        )
-        .as_ptr();
+        let td =
+            test_dim_of_sp_impl(unsafe { PgListRef::from_raw(test_dims.as_ptr()) }, required_node(&n.cast())?).as_ptr();
         // SAFETY: `td` returned by the dim lookup points to a live `CSiftAggExistsTestDim`.
         if let Some(td_ref) = unsafe { td.as_ref() } {
             *one = td_ref.rte;
@@ -535,7 +532,7 @@ pub(super) fn collect_cands(
         }
         let out_exprs = crate::plan::unnest::host::rel_paths(PgRef::from_raw(out.as_ptr().cast()))?.arg5;
         collect_filters_walk(PgRef::from_raw(out_exprs.cast()), &mut filters)?;
-        let parse = crate::plan::unnest::host::planner_info(crate::pg::opt_abi(root))?.arg0;
+        let parse = crate::plan::unnest::host::planner_info(opt_abi(root))?.arg0;
         if (node_inspect(PgRef::from_raw(parse))?.u32s[0] & 64) != 0 {
             collect_filters_walk(PgRef::from_raw(group_exprs_of_rs(root)?.as_ptr().cast()), &mut filters)?;
         }
@@ -569,14 +566,14 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> PlanResult<bool> {
     let (mut os, mut ns) = ([0i32; 16], [0i32; 16]);
     let l1 = crate::plan::host::inlines::sift_op_strategies(u64::from(opno))?;
     let mut no = 0usize;
-    for s in crate::plan::unnest::host::list_ints(l1.cast()).take(16) {
+    for s in l1.iter().take(16) {
         os[no] = s;
         no += 1;
     }
     let mut nn = 0usize;
     if neg != 0 {
         let l2 = crate::plan::host::inlines::sift_op_strategies(u64::from(neg))?;
-        for s in crate::plan::unnest::host::list_ints(l2.cast()).take(16) {
+        for s in l2.iter().take(16) {
             ns[nn] = s;
             nn += 1;
         }
@@ -611,7 +608,7 @@ fn outer_cmp(
     {
         return Ok(false);
     }
-    let pids: Vec<i32> = crate::plan::unnest::host::list_ints(sp.ptrs[1].cast()).collect();
+    let pids: Vec<i32> = planner_ints(&(sp.ptrs[1] as *mut PgNode)).iter().collect();
     let k = sift_rs_un_exists_find_param(&pids, rn.i32s[1]);
     if k < 0 {
         return Ok(false);

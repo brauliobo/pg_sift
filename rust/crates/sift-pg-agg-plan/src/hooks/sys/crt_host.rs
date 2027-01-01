@@ -90,7 +90,7 @@ pub fn pg_children_iter(
         let ptr = crate::pg::node_ptr(node);
         if skip_const_list
             && crate::plan::host::client::node_tags(ptr, false).1 == 46
-            && crate::plan::host::rewrite::throwing::is_const_list(ptr)
+            && crate::plan::host::rewrite::throwing::is_const_list(crate::pg::planner_node(&ptr.cast()))
         {
             return Ok(FastChildrenIter { fast: sift_host::StackVec::new(), idx: 0, slow: None });
         }

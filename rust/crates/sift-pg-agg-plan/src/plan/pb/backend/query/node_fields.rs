@@ -1,12 +1,11 @@
 use super::*;
-use crate::pg::PlanRootOpt;
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::host::client::{list_node, read};
 use crate::plan::host::{inspect, snapshot};
 use crate::plan::pb::backend::abi::{MemoRing, ScopeMemoHeader, TextQual};
 use crate::plan::pb::{Expr, sys_ref};
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 #[derive(Clone, Copy, Debug)]
 pub struct Cte {
@@ -85,11 +84,11 @@ pub fn string_width(p0: PlanRelOpt<'_>, p1: PlanIndexOpt<'_>, i0: i64) -> f64 {
 }
 pub fn sift_id_check(p0: NodeOpt<'_>, u0: u64) -> u64 {
     match u0 {
-        0 => inspect::agg_path(p0),
+        0 => crate::plan::fields::typed(p0).map_or(0, |n| inspect::agg_path(n)),
         8 => crate::pg::tagged(p0).and_then(|n| n.cast()).map_or(0, |p| inspect::group_path(p)),
-        6 => inspect::scan_order(p0),
-        1..=5 => (inspect::method_flags(p0.as_ptr()) >> u0) & 1,
-        _ => (inspect::method_flags(p0.as_ptr()) >> 7) & 1,
+        6 => crate::plan::fields::typed(p0).map_or(0, |n| inspect::scan_order(n)),
+        1..=5 => (crate::plan::fields::typed(p0).map_or(0, |cs| inspect::method_flags(cs)) >> u0) & 1,
+        _ => (crate::plan::fields::typed(p0).map_or(0, |cs| inspect::method_flags(cs)) >> 7) & 1,
     }
 }
 pub(crate) struct ScopeMemoEntry<'a> {
@@ -105,8 +104,8 @@ pub(crate) unsafe fn memo_ring(ring: &mut MemoRing) -> impl ExactSizeIterator<It
         ScopeMemoEntry { context: unsafe { PgRef::from_raw(slot.cx) }, used: slot.used, bytes }
     })
 }
-pub fn why_desc_natts(p0: NodeOpt<'_>) -> u64 {
-    let tuple_attr = inspect::tuple_attr(p0.as_ptr(), 0);
+pub fn why_desc_natts(p0: PgRef<'_, sift_pg_sys::pg::TupleDescData>) -> u64 {
+    let tuple_attr = inspect::tuple_attr(p0, 0);
     tuple_attr.flags >> 32
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -172,17 +171,15 @@ pub fn join_type(p0: NodeOpt<'_>) -> u64 {
 pub fn placeholder_expr(p0: Option<PgRef<'_, sys::PlaceHolderVar>>) -> Expr<'_> {
     p0.and_then(|v| v.phexpr()).map(|v| v.node())
 }
-pub fn grouping_refs(p0: Option<PgRef<'_, sys::GroupingFunc>>) -> sift_pg_base::pg::borrow::PgIntList<'_> {
+pub fn grouping_refs(p0: Option<PgRef<'_, sys::GroupingFunc>>) -> PgIntList<'_> {
     p0.map(|g| g.refs()).unwrap_or_default()
 }
 pub(crate) use read::param_kind;
 pub fn stats_kind(stats: Expr<'_>) -> u64 {
     stats.map_or(0, |s| unsafe { (*s.as_ptr().cast::<super::super::abi::StatisticExtInfo>()).kind.into() })
 }
-pub fn aggregate_infos(p0: PlanRootOpt<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, PgNode> {
-    unsafe {
-        sift_pg_base::pg::borrow::PgListRef::from_raw(sys_ref(p0).map(|r| r.agginfos()).unwrap_or_default().as_ptr())
-    }
+pub fn aggregate_infos(p0: PlanRootOpt<'_>) -> PgListRef<'_, PgNode> {
+    unsafe { PgListRef::from_raw(sys_ref(p0).map(|r| r.agginfos()).unwrap_or_default().as_ptr()) }
 }
 pub fn opfamily(p0: Option<PgRef<'_, sys::IndexOptInfo>>, i0: i64) -> u64 {
     let p0 = p0.as_ptr().cast::<PgNode>();

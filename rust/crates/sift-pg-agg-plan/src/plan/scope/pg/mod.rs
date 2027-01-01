@@ -13,7 +13,7 @@ pub mod nodes;
 #[cfg(feature = "host-pg")]
 pub mod store;
 pub use crate::pg::p2u;
-use crate::pg::planner_node;
+use crate::pg::{node_ptr, opt_abi, planner_ints, planner_node, planner_oids};
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{list_length, list_ptr, node_tags, read};
@@ -136,7 +136,7 @@ pub fn bms_free(b: u64) -> Result<(), SiftError> {
 }
 #[inline]
 pub fn variable(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = crate::pg::node_ptr(a);
+    let p = node_ptr(a);
     Ok(if c == 0 {
         [read::var_no(p), read::var_attno(p), read::var_levelsup(p), u64_p(read::var_nulling(p))]
     } else {
@@ -145,7 +145,7 @@ pub fn variable(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
 }
 #[inline]
 pub fn constant(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = crate::pg::node_ptr(a);
+    let p = node_ptr(a);
     let typed_p = planner_node(&p);
     Ok([
         if c == 1 { read::const_collid(typed_p) } else { read::const_isnull(typed_p) },
@@ -187,7 +187,7 @@ pub fn query_shape(query: Query<'_>) -> [u64; 4] {
     ]
 }
 pub fn query_fields(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = crate::pg::node_ptr(a);
+    let p = node_ptr(a);
     let query = planner_node(&p);
     Ok(match c {
         0 => query_shape(query),
@@ -223,7 +223,7 @@ pub fn range_entry(entry: Option<PgRef<'_, pg_type::RangeTblEntry>>) -> (u64, u6
     )
 }
 pub fn range_table(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = crate::pg::node_ptr(a);
+    let p = node_ptr(a);
     let entry = planner_node(&p);
     Ok(match c {
         0 => {
@@ -282,7 +282,7 @@ pub fn equivalence(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let out;
     let p = u2p(a);
     if c == 0 {
-        let node = crate::pg::planner_node::<pg_type::EquivalenceClass>(&p);
+        let node = planner_node::<pg_type::EquivalenceClass>(&p);
         let bk = u64::from(node.is_some_and(|v| v.ec_broken()));
         let hc = u64::from(node.is_some_and(|v| v.ec_has_const()));
         let hv = u64::from(node.is_some_and(|v| v.ec_has_volatile()));
@@ -290,17 +290,16 @@ pub fn equivalence(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
         let co = node.map_or(0, |v| v.ec_collation() as u64);
         out = [
             u64::from(bk != 0) | (u64::from(hc != 0) << 1) | (u64::from(hv != 0) << 2),
-            inspect::parent_members(p)?,
+            inspect::parent_members(crate::pg::required_node(&p.cast())?)?,
             rids,
             co,
         ];
     } else if c == 1 {
-        let opf =
-            crate::pg::planner_node::<pg_type::EquivalenceClass>(&p).map_or(0, |v| u64_p(v.ec_opfamilies().as_ptr()));
-        let ms = crate::pg::planner_node::<pg_type::EquivalenceClass>(&p).map_or(0, |v| u64_p(v.ec_members().as_ptr()));
+        let opf = planner_node::<pg_type::EquivalenceClass>(&p).map_or(0, |v| u64_p(v.ec_opfamilies().as_ptr()));
+        let ms = planner_node::<pg_type::EquivalenceClass>(&p).map_or(0, |v| u64_p(v.ec_members().as_ptr()));
         out = [opf, ms, 0, 0];
     } else {
-        let node = crate::pg::planner_node::<pg_type::EquivalenceMember>(&p);
+        let node = planner_node::<pg_type::EquivalenceMember>(&p);
         let ex = node.map_or(0, |v| v.em_expr().map_or(0, |item| u64_p(item.as_ptr())));
         let ic = u64::from(node.is_some_and(|v| v.em_is_const()));
         let ich = u64::from(node.is_some_and(|v| v.em_is_child()));
@@ -321,10 +320,10 @@ pub fn list_first(l: u64) -> Result<u64, SiftError> {
     list_nth(l, 0)
 }
 pub fn list_nth_int(l: u64, i: i32) -> Result<i32, SiftError> {
-    Ok(ap_host::list_int(l as *const _, i.into()) as i32)
+    Ok(ap_host::list_int(planner_ints(&(l as *mut PgNode)), i.into()) as i32)
 }
 pub fn list_nth_oid(l: u64, i: i32) -> Result<u32, SiftError> {
-    Ok(ap_host::list_oid(l as *const _, i.into()) as u32)
+    Ok(ap_host::list_oid(planner_oids(&(l as *mut PgNode)), i.into()) as u32)
 }
 pub fn lappend(l: u64, v: u64) -> Result<u64, SiftError> {
     Ok((pg::append(u2p(l), u2p(v))?) as usize as u64)
@@ -342,7 +341,7 @@ pub fn lappend_oid(l: u64, v: u32) -> Result<u64, SiftError> {
     Ok((pg::append_oid(u2p(l), u64::from(v))?) as usize as u64)
 }
 pub fn list_member_oid(l: u64, v: u32) -> Result<bool, SiftError> {
-    Ok(l != 0 && ap_host::contains_oid(l as *const _, u64::from(v)) != 0)
+    Ok(l != 0 && ap_host::contains_oid(planner_oids(&(l as *mut PgNode)), u64::from(v)) != 0)
 }
 pub fn bms_is_member(x: i32, b: u64) -> Result<bool, SiftError> {
     Ok(b != 0 && ap_host::bitmap(b as *const _).member(x))
@@ -378,7 +377,7 @@ pub fn list_concat_copy(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok(u64_p(pg::concat_copy(u2p(a), u2p(b))?))
 }
 pub fn list_member_int(l: u64, x: i32) -> Result<bool, SiftError> {
-    Ok(l != 0 && ap_host::contains_int(l as *const _, i64::from(x)) != 0)
+    Ok(l != 0 && ap_host::contains_int(planner_ints(&(l as *mut PgNode)), i64::from(x)) != 0)
 }
 pub fn list_make1_int(x: i32) -> Result<u64, SiftError> {
     Ok(u64_p(pg::int_list(i64::from(x))?))
@@ -408,9 +407,9 @@ pub fn query_features(query: Query<'_>) -> (u64, u64, u64, u64) {
 }
 pub fn query_clauses(query: Query<'_>) -> (crate::pg::NodeOpt<'_>, List<'_>, crate::pg::NodeOpt<'_>, List<'_>) {
     (
-        crate::pg::opt_abi(query.and_then(|q| q.set_operations())),
+        opt_abi(query.and_then(|q| q.set_operations())),
         query.map_or(PgListRef::NIL, |q| q.cte_list()),
-        crate::pg::opt_abi(query.and_then(|q| q.having_qual())),
+        opt_abi(query.and_then(|q| q.having_qual())),
         query.map_or(PgListRef::NIL, |q| q.sort_clause()),
     )
 }

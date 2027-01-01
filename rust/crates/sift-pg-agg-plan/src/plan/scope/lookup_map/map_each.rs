@@ -2,6 +2,7 @@ use super::document::{document_rel, is_isolated};
 use super::*;
 use crate::pg::NodeOpt;
 use crate::pg::opt_abi;
+use crate::pg::{node_ptr, planner_oids};
 use crate::plan::scope::columns::column_path;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
@@ -95,7 +96,7 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
             return Ok(bad);
         }
         16 => {
-            let coll = nodes::casetestexpr_collation(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) })?;
+            let coll = nodes::casetestexpr_collation(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(n))))?;
             return Ok(*case_depth <= 0 || nodes::collation_deterministic(coll)? == 0);
         }
         10 | 44 => {
@@ -138,7 +139,7 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
             }
         }
         39 => {
-            let mm = nodes::minmaxexpr_minmaxcollid_fields(crate::pg::planner_node(&crate::pg::node_ptr(n)))?;
+            let mm = nodes::minmaxexpr_minmaxcollid_fields(planner_node(&node_ptr(n)))?;
             if nodes::collation_deterministic(mm as u32 as u64)? == 0
                 || nodes::collation_deterministic((mm >> 32) as u32 as u64)? == 0
             {
@@ -146,8 +147,8 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
             }
         }
         40 => {
-            let colls = nodes::rowcompareexpr_inputcollids(crate::pg::planner_node(&crate::pg::node_ptr(n)))?;
-            for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(colls)) {
+            let colls = nodes::rowcompareexpr_inputcollids(planner_node(&node_ptr(n)))?;
+            for i_item in planner_oids(&node_ptr(colls)).iter() {
                 if nodes::collation_deterministic(u64::from(i_item))? == 0 {
                     return Ok(true);
                 }
@@ -184,8 +185,8 @@ pub fn map_key_safe(pl: &ScopePlan<'_>, n: NodeOpt<'_>, require_var: bool) -> Re
         || matches!(t, 28 | 29 | 11 | 49)
         || nodes::mutable(unsafe { PgRef::from_raw(nd) })? != 0
         || nodes::subplans(nd)? != 0
-        || nodes::has_param(crate::pg::planner_node(&nd.cast()))? != 0
-        || nodes::planned_raises(Some(pl.root), crate::pg::planner_node(&nd.cast()))? != 0
+        || nodes::has_param(planner_node(&nd.cast()))? != 0
+        || nodes::planned_raises(Some(pl.root), planner_node(&nd.cast()))? != 0
     {
         return Ok(false);
     }
@@ -195,7 +196,7 @@ pub fn map_key_safe(pl: &ScopePlan<'_>, n: NodeOpt<'_>, require_var: bool) -> Re
     Ok(!bad && (!require_var || saw_var))
 }
 pub fn eval_map_key_expr(map_relid: u32, key: &core::ffi::CStr, expr: u64) -> Result<u64, SiftError> {
-    let node = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(expr))? };
+    let node = unsafe { sift_pg_base::pg::planner::live(node_ptr(expr))? };
     let sub = replace_map_key(node, map_relid, key)?;
     cat::eval_const(opt_abi(Some(sub)), expr)
 }

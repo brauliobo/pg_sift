@@ -1,8 +1,9 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::required_node;
+use crate::plan::host::invoke::caught;
 
 use super::u2p;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, invoke, operations, pg};
 use core::ffi::{c_int, c_void};
@@ -214,7 +215,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let n_a = invoke::caught!(get_aggregate_argtypes, ref_p.cast(), in_t.as_mut_ptr())? as i64;
             let nargs = agg.args().len() as i64;
             let ndirect = agg.aggdirectargs().len() as i64;
-            let spec = unsafe { &*gn.cast::<CAggGen>() }.spec();
+            let spec = crate::plan::host::invoke::need(
+                crate::plan::host::invoke::live!(gn.cast::<CAggGen>()),
+                "missing CAggGen",
+            )?
+            .spec();
             let arg_arr = pg::alloc_zero((nargs.max(1) as u64) * size_of::<CAggGenArg>() as u64)?;
             let ordered = agg.aggkind() as u8 != b'n';
             let hyp = agg.aggkind() as u8 == b'h';
@@ -327,7 +332,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             }
             let acc = a.input;
             let fc = if a.kind == 2 { functions(a).tfc } else { functions(a).cfc };
-            let ov = fd_get(acc.cast_const().cast(), FD_AGGACC_V0);
+            let acc = acc.cast::<sift_abi::acc::Acc>();
+            let ov = unsafe { (*acc).v0 };
             let f = a.index;
             fc_set_arg(fc.cast(), 0, ov, (f & 2) != 0);
             if a.kind == 3 {
@@ -362,28 +368,31 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     };
                     operations::pg_star_build(&mut ea)?;
                     if ea.final_fn != 0 {
-                        unsafe {
-                            pg_try_call(|| {
-                                DeleteExpandedObject(ov);
-                            })
-                        }?;
+                        caught!(DeleteExpandedObject, ov)?;
                     } else {
                         let _ = pg::free(u2p(ov))?;
                     }
                 }
             }
-            fd_set(acc.cast(), FD_AGGACC_V0, nv);
-            fd_set(acc.cast(), FD_AGGACC_N, ((f & !6) | if nl { 2 } else { 0 }) as u64);
+            unsafe {
+                (*acc).v0 = nv;
+                (*acc).n = ((f & !6) | if nl { 2 } else { 0 }) as i64;
+            }
             if a.kind == 3 {
-                inlines::reset_expr_context(field_pointer(gn.cast_const().cast(), FD_AGGGEN_TMP))?;
+                inlines::reset_expr_context(unsafe {
+                    (*gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>()).tmp.cast()
+                })?;
             }
             Ok(true)
         }
         2 if a.kind == 1 || a.kind == 2 || (a.kind == 0 && !functions(a).has_final) => {
             if a.kind == 0 {
                 let base = a.input;
-                let v0 = fd_get(base.cast_const().cast(), FD_AGGACC_V0);
-                let n = fd_get(base.cast_const().cast(), FD_AGGACC_N);
+                let acc = crate::plan::host::invoke::need(
+                    crate::plan::host::invoke::live!(base.cast::<sift_abi::acc::Acc>()),
+                    "missing Acc",
+                )?;
+                let (v0, n) = (acc.v0, acc.n as u64);
                 *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[v0, u64::from((n & 2) != 0)]);
                 return Ok(true);
             }
@@ -411,7 +420,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             Ok(true)
         }
         3 => {
-            let tmp = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_TMP);
+            let tmp = unsafe { (*gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>()).tmp.cast() };
             let ptm = crate::pg::required_node::<pg_type::ExprContext>(&tmp)?.ecxt_per_tuple_memory();
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
             if a.kind == 0 {

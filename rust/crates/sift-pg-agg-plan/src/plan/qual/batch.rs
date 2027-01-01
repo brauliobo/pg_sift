@@ -1,6 +1,6 @@
 use crate::abi::consts::{SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT};
 use crate::hooks::{pg_children_iter, pg_fields, pg_list};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node};
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
@@ -152,15 +152,8 @@ fn pgqual_open_expr<'pg>(
         *slot = CSiftAggPgIn { typid: vt, scale: sc };
     }
     let renum = pgexpr_renumber(e.as_ptr(), SIFT_AGG_BQ_RELID, 0, vars.as_ptr().cast())?;
-    unsafe {
-        PgRef::from_raw(crate::plan::expr::compile::pgexpr_open(
-            cx,
-            ps,
-            crate::pg::node_ptr(renum),
-            &pin[..vars.len()],
-        )?)
-    }
-    .ok_or_else(|| SiftError::invariant("missing batch expression"))
+    unsafe { PgRef::from_raw(crate::plan::expr::compile::pgexpr_open(cx, ps, node_ptr(renum), &pin[..vars.len()])?) }
+        .ok_or_else(|| SiftError::invariant("missing batch expression"))
 }
 fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, PgListRef<'a, sys::Var>), SiftError> {
     let cp = ast::copy_list(quals.as_ptr().cast())?.cast::<PgList>();
@@ -170,8 +163,7 @@ fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, P
         return Err(SiftError::invalid("the batch quals of the aggregate scan read too many columns"));
     }
     // SAFETY: `explicit` just made the conjunction and `expr_collect_vars` the list of its `Var` nodes.
-    let (expr, vars) =
-        unsafe { (PgRef::from_raw(crate::pg::node_ptr(e)), PgListRef::from_raw(crate::pg::u64_const(vars))) };
+    let (expr, vars) = unsafe { (PgRef::from_raw(node_ptr(e)), PgListRef::from_raw(crate::pg::u64_const(vars))) };
     Ok((expr.ok_or_else(|| SiftError::invariant("no batch qual conjunction"))?, vars))
 }
 pub fn pgqual_open<'pg>(
@@ -284,7 +276,7 @@ pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     if pgexpr_exec(clause)? {
         return Ok(0);
     }
-    crate::plan::s1::qual::qual_text_qual_of(unsafe { PgRef::from_raw(crate::pg::node_ptr(clause)) })
+    crate::plan::s1::qual::qual_text_qual_of(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(clause))))
 }
 pub fn bq_plan_ok(root: NodeOpt<'_>, inp: &CSiftAggInput, clause: u64) -> Result<bool, SiftError> {
     let mut sc = *inp;
@@ -363,7 +355,7 @@ pub fn bq_uncast<'a>(quals: PgListRef<'a, Node>) -> Result<NodeOpt<'a>, SiftErro
     }
     let words = pg_list(&kept)?;
     // SAFETY: the list was just made of the quals, in the context of the planner.
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(words)) })
+    Ok(unsafe { PgRef::from_raw(node_ptr(words)) })
 }
 pub fn pgqual_prepare<'pg>(
     cx: PgRef<'pg, PgNode>,
@@ -382,7 +374,7 @@ pub fn pgqual_prepare<'pg>(
     }
     let mut x = None;
     if !xq.is_empty() {
-        let target = if ordered { quals.as_ptr().cast() } else { crate::pg::node_ptr(pg_list(&xq)?) };
+        let target = if ordered { quals.as_ptr().cast() } else { node_ptr(pg_list(&xq)?) };
         // SAFETY: the quals of the caller, or the list just made of them.
         let target = unsafe { PgListRef::from_raw(target.cast()) };
         let (e, vars) = pgqual_conj(target)?;
@@ -532,7 +524,7 @@ pub fn qual_scankeys<'a>(
             let a0 = pg_fields::nth(pg_fields::op_args(q.cast_const()).cast_const(), 0);
             let vatt = ((pg_fields::var_info(a0.cast_const()) >> 16) & 0xffff) as i16;
             if crate::plan::s1::qual::operator_strategy(index, u64::from(opno), i64::from(vatt))? == 0 {
-                own_l.push(crate::pg::opt_abi(clause));
+                own_l.push(opt_abi(clause));
                 continue;
             }
         }
@@ -543,7 +535,7 @@ pub fn qual_scankeys<'a>(
     let built = crate::plan::s1::qual::build_scan_keys(
         ps,
         index,
-        unsafe { PgRef::from_raw(crate::pg::node_ptr(pg_list(&std_l)?)) },
+        unsafe { PgRef::from_raw(node_ptr(pg_list(&std_l)?)) },
         cap_extra as u64,
         own_l.len() as u64,
     )?;
@@ -561,8 +553,7 @@ pub fn qual_scankeys<'a>(
             nrt += 1;
         }
     }
-    let (keys, rt) =
-        unsafe { (PgRef::from_raw(crate::pg::node_ptr(dst_keys)), PgRef::from_raw(crate::pg::node_ptr(dst_rt))) };
+    let (keys, rt) = unsafe { (PgRef::from_raw(node_ptr(dst_keys)), PgRef::from_raw(node_ptr(dst_rt))) };
     let reloid = crate::plan::s1::qual::relation_info(index)?;
     eval::json_append_scankeys(jsonqual, reloid as u32, false, keys, &mut at)?;
     Ok((keys, at, rt, nrt))
@@ -606,8 +597,8 @@ pub fn qual_plan_optional<'a>(
         return Ok(None);
     };
     let cp = ast::copy_list(spec.indexqual.cast())?;
-    let iq = ast::concat(cp, crate::pg::node_ptr(pg_list(&extra)?))?;
-    let vq = crate::pg::node_ptr(pg_list(&out)?);
+    let iq = ast::concat(cp, node_ptr(pg_list(&extra)?))?;
+    let vq = node_ptr(pg_list(&out)?);
     // SAFETY: both lists were just made in the context of the planner.
     let (iq, vq) = unsafe { (PgRef::from_raw(iq), PgRef::from_raw(vq)) };
     Ok(Some((iq, vq, pn as c_int)))
@@ -620,7 +611,7 @@ pub fn qual_specialize_optional(
     let (vqual_u, prune_n) = (u64_p(spec.vqual), spec.vqual_prune_n);
     let host = S1QualPipeHost { index, spec: spec as *mut CSiftAggSpec, allow_ext_where, ..S1QualPipeHost::new(None) };
     if let Some((out, pn)) = run_specialize_optional(&host, vqual_u, prune_n, index.is_some())? {
-        spec.vqual = crate::pg::node_ptr(pg_list(&out)?).cast();
+        spec.vqual = node_ptr(pg_list(&out)?).cast();
         spec.vqual_prune_n = pn;
         return Ok(true);
     }
@@ -686,7 +677,9 @@ pub fn source_over_quals<'a>(
 pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
     // SAFETY: `S1Io` pointers are live filtered-source handles passed from the C scan driver.
     unsafe {
-        if !source_next(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.context))? {
+        if !{
+            source_next(PgRef::from_raw(crate::pg::u64_ptr(r.subject)), PgRef::from_raw(crate::pg::u64_ptr(r.context)))
+        }? {
             r.out[0] = 0;
             return Ok(());
         }
@@ -724,5 +717,5 @@ pub fn bq_machine_eligible(clause: u64) -> Result<bool, SiftError> {
     Ok(!(native_ast::mutable(clause as *const _)? != 0) && !pgexpr_exec(clause)? && !tree_reads_numeric(clause)?)
 }
 pub fn bq_text_slot(inp: &mut CSiftAggInput, clause: u64, tq_out: NodeOpt<'_>) -> Result<c_int, SiftError> {
-    crate::plan::s1::qual::text_qual_of(inp, unsafe { PgRef::from_raw(crate::pg::node_ptr(clause)) }, tq_out)
+    crate::plan::s1::qual::text_qual_of(inp, opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(clause))), tq_out)
 }

@@ -58,13 +58,17 @@ pub fn pfree(p: NodeOpt<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
+fn terminated(s: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(s.len() + 1);
+    bytes.extend_from_slice(s);
+    if bytes.last() != Some(&0) {
+        bytes.push(0);
+    }
+    bytes
+}
 #[inline]
 pub fn pstrdup_bytes<'pg>(s: &[u8]) -> Result<NodeOpt<'pg>, SiftError> {
-    let mut v = Vec::with_capacity(s.len() + 1);
-    v.extend_from_slice(s);
-    if v.last() != Some(&0) {
-        v.push(0);
-    }
+    let v = terminated(s);
     Ok(unsafe { PgRef::from_raw(pg::duplicate(v.as_ptr().cast())?) })
 }
 #[inline]
@@ -92,16 +96,15 @@ pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
 #[inline]
 pub fn make_string_node(s: &[u8]) -> Result<u64, SiftError> {
     let ps = pstrdup_bytes(s)?;
-    Ok(throwing::make_string(ps.as_ptr())?)
+    Ok(throwing::make_string(unsafe { PgRef::from_raw(ps.as_ptr().cast()) })?)
 }
 #[inline]
 pub fn make_alias(name: &[u8], colnames: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut v = Vec::with_capacity(name.len() + 1);
-    v.extend_from_slice(name);
-    if v.last() != Some(&0) {
-        v.push(0);
-    }
-    Ok(throwing::make_alias(v.as_ptr() as *mut PgNode, colnames.as_ptr())?)
+    let v = terminated(name);
+    Ok(throwing::make_alias(
+        unsafe { PgRef::from_raw((v.as_ptr() as *mut PgNode).cast()) },
+        crate::pg::planner_list(&colnames.as_ptr().cast()),
+    )?)
 }
 #[inline]
 pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, SiftError> {
@@ -203,7 +206,7 @@ pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
     Ok(p_list_nth_oid(crate::pg::node_ptr(l), idx as usize))
 }
 pub fn list_member_int(l: u64, v: i32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_int(l as *mut _, i64::from(v)) != 0)
+    Ok(crate::plan::host::client::contains_int(crate::pg::planner_ints(&(l as *mut PgNode)), i64::from(v)) != 0)
 }
 pub fn lappend_oid(l: u64, oid: u32) -> Result<u64, SiftError> {
     Ok((pg::append_oid(l as *mut _, u64::from(oid))?) as usize as u64)
@@ -369,5 +372,5 @@ pub(crate) fn copy_node(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
 }
 pub(crate) use crate::plan::host::client::list_ptrs;
 pub fn list_to_vec(l: PgListRef<'_, sys::Node>) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
-    Ok(sift_host::StackVec::from_slice(ap_host::ptr_list_slice(l.as_ptr().cast())))
+    Ok(sift_host::StackVec::from_slice(ap_host::ptr_list_slice(crate::pg::planner_list(&(l.as_ptr() as *mut PgNode)))))
 }

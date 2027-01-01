@@ -21,7 +21,7 @@ use crate::plan::unnest::host::list_set_nth;
 use crate::plan::unnest::jsonb;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_vec::cte_plan::lateral_engine::{
     InlineSite, LateralExt, UnnestMove, run_drop_level, run_inline_laterals, run_inline_mappings,
@@ -344,8 +344,10 @@ fn range_entry(query: NodeOpt<'_>, rti: u32) -> NodeOpt<'_> {
 /// Replaces `query` in place with its rewrite under `spec`.
 fn inline_into<'pg>(query: NodeOpt<'pg>, spec: &InlineSpec<'pg>, qtw_flags: u64) -> Result<(), SiftError> {
     let rewritten = inline_mut_rec(query, spec, -1, qtw_flags)?;
-    let size = (expressions::plan_sizes()? >> 32) & 0xffff;
-    expressions::copy_bytes(query.as_ptr(), rewritten.as_ptr(), size)?;
+    crate::plan::host::rewrite::set::replace_query(
+        crate::plan::fields::required(query)?,
+        crate::plan::fields::required(rewritten)?,
+    );
     Ok(())
 }
 
@@ -676,5 +678,3 @@ pub fn lateral_drop_unused_rs(q: NodeOpt<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
-use sift_pg_base::pg::borrow::PgRefOpt;

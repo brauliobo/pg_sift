@@ -4,7 +4,8 @@ use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 use std::ffi::CString;
 pub fn deterministic(value3: u64) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
@@ -174,7 +175,7 @@ pub fn constraint_info(
     out[0..3].copy_from_slice(&[a.ok, a.family, a.collation]);
     Ok((out[0], out[1], out[2]))
 }
-pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut PgNode, SiftError> {
+pub fn hash_limit<'pg>(value0: u64, value1: u64) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
     let mut out = ptr::null_mut::<PgNode>();
     let a = pg::hash_limit()?;
     let lim_kb = a / 1024;
@@ -186,23 +187,25 @@ pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut PgNode, SiftError> {
     if let Ok(cs) = CString::new(msg) {
         out = pg::duplicate(cs.as_ptr().cast())?.cast();
     }
-    Ok(out.cast())
+    Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
 pub fn type_layout(value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let a = pg::type_layout(value0 as u32)?;
     Ok((a.len as u64, a.byval, a.align, a.width as u64))
 }
-pub fn pg_try_cat_format_string(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn pg_try_cat_format_string<'pg>(
+    value1: Option<PgRef<'_, core::ffi::c_char>>,
+) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
     let msg =
         { c"%s OVER () is not an aggregate the scan computes over its arguments and filter".as_ptr() as *mut PgNode };
-    pg::format_string(msg, value1)
+    pg::format_string(msg, value1.as_ptr().cast::<PgNode>()).map(|p| unsafe { PgRef::from_raw(p.cast()) })
 }
 pub fn pathkeys_prefix(value0: NodeOpt<'_>, value1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let a = pg::pathkeys_prefix(value0, value1)?;
     Ok((a.contained, a.prefix as u64))
 }
 pub fn sort_cost(
-    value0: *mut PgNode,
+    value0: Option<PgRef<'_, sys::PlannerInfo>>,
     value1: u64,
     value2: u64,
     value3: u64,
@@ -211,7 +214,7 @@ pub fn sort_cost(
     value6: u64,
 ) -> Result<(u64, u64), SiftError> {
     let a = pg::sort_cost(
-        value0,
+        value0.as_ptr().cast::<PgNode>(),
         f64::from_bits(value1),
         f64::from_bits(value2),
         value3 as i64,
@@ -225,8 +228,11 @@ pub fn equality_operator(value0: u64) -> Result<(u64, u64), SiftError> {
     let a = pg::equality_operator(value0)?;
     Ok((a.eq, a.reverse))
 }
-pub fn qual_cost(value0: *mut PgNode, value1: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let a = pg::qual_cost(value0, value1, 0)?;
+pub fn qual_cost(
+    value0: Option<PgRef<'_, sys::PlannerInfo>>,
+    value1: PgListRef<'_, sift_pg_sys::Node>,
+) -> Result<(u64, u64), SiftError> {
+    let a = pg::qual_cost(value0.as_ptr().cast::<PgNode>(), value1.as_ptr().cast::<PgNode>(), 0)?;
     Ok((a.startup.to_bits(), a.per_tuple.to_bits()))
 }
 pub(crate) use pg::call_binary_bool;
@@ -257,7 +263,7 @@ pub fn page_costs(value0: u64) -> Result<u64, SiftError> {
 pub(crate) use pg::copy_target;
 pub(crate) use pg::group_hashable;
 pub(crate) use pg::grouping_path;
-pub fn aggregate_path(
+pub fn aggregate_path<'pg>(
     value0: NodeOpt<'_>,
     value1: NodeOpt<'_>,
     value2: NodeOpt<'_>,
@@ -266,8 +272,13 @@ pub fn aggregate_path(
     value5: NodeOpt<'_>,
     value6: NodeOpt<'_>,
     value7: u64,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::aggregate_path(value0, value1, value2, value3, value4, value5, value6, f64::from_bits(value7))?)
+) -> Result<Option<PgRef<'pg, sys::AggPath>>, SiftError> {
+    Ok(unsafe {
+        PgRef::from_raw(
+            (pg::aggregate_path(value0, value1, value2, value3, value4, value5, value6, f64::from_bits(value7))?)
+                .cast(),
+        )
+    })
 }
 pub fn explain_text(value1: NodeOpt<'_>, value2: NodeOpt<'_>, value3: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::explain_text(value3.as_ptr(), value1.as_ptr(), value2.as_ptr())?;
@@ -284,12 +295,15 @@ pub(crate) use pg::copy_custom;
 pub(crate) use pg::make_range;
 pub(crate) use pg::sort_operator;
 pub(crate) use pg::sort_pathkeys;
-pub fn format_string(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn format_string<'pg>(
+    value1: Option<PgRef<'_, core::ffi::c_char>>,
+) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
     pg::format_string(
         c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr()
             as *mut PgNode,
-        value1,
+        value1.as_ptr().cast::<PgNode>(),
     )
+    .map(|p| unsafe { PgRef::from_raw(p.cast()) })
 }
 pub(crate) use pg::ast_add_nulling as add_nulling;
 pub(crate) use pg::outer_nulling;

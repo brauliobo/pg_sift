@@ -2,7 +2,7 @@ use crate::hooks::{
     agg_class_of_oid, sift_agg_two_fact_probe, sift_rs_two_is_mapped_pres_rcol, sift_rs_two_mapping_entity_dim,
 };
 use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
-use crate::pg::{NodeOpt, required_node};
+use crate::pg::{NodeOpt, planner_node, required_node};
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE, NOT_EXPR,
     SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
@@ -23,8 +23,8 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host_plan::agg_node_may_raise;
 use core::ffi::c_int;
 
-use sift_abi::PgNode;
 use sift_abi::pg::TEXTOID;
+use sift_abi::{PgList, PgNode};
 use sift_agg_exec::unnest::dead::{
     TwoFilterDimMeta, classify_two_filter_dims, find_dead_left_dim, find_unused_left_dim,
 };
@@ -96,7 +96,7 @@ unsafe fn expr_false_when_mapped(
             return expr_true_when_mapped(ni.child(0), x, mapped_rcol_io);
         }
         if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-            if agg_node_may_raise(crate::pg::planner_node(&s.as_ptr().cast()))? || contain_volatile(s)? {
+            if agg_node_may_raise(planner_node(&s.as_ptr().cast()))? || contain_volatile(s)? {
                 return Ok(false);
             }
             for item in list_ptrs(ni.ptrs[0].cast()) {
@@ -147,7 +147,7 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> PlanRe
     if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
         return Ok(false);
     }
-    if agg_node_may_raise(crate::pg::planner_node(&x.on[d].cast()))?
+    if agg_node_may_raise(planner_node(&x.on[d].cast()))?
         || contain_volatile(unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) })?
     {
         return Ok(false);
@@ -156,9 +156,7 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> PlanRe
     for k in 0..xd.nkeys as usize {
         if xd.kx[k] > 0 && xd.kx[k] <= klen {
             let ke = list_nth(unsafe { PgRef::from_raw(x.kexpr.cast()) }, xd.kx[k] - 1)?.as_ptr();
-            if agg_node_may_raise(crate::pg::planner_node(&ke.cast()))?
-                || contain_volatile(unsafe { PgRef::from_raw(ke) })?
-            {
+            if agg_node_may_raise(planner_node(&ke.cast()))? || contain_volatile(unsafe { PgRef::from_raw(ke) })? {
                 return Ok(false);
             }
         }
@@ -199,7 +197,7 @@ pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -
     // SAFETY: C caller passes null or a live `CSiftAggExt`.
     pg_call_ret(-1, || two_dead_left_dim_impl(unsafe { x_ptr.as_ref() }))
 }
-pub unsafe extern "C" fn sift_two_unused_left_dim(x_ptr: *const CSiftAggExt, states: *const sift_abi::PgList) -> c_int {
+pub unsafe extern "C" fn sift_two_unused_left_dim(x_ptr: *const CSiftAggExt, states: *const PgList) -> c_int {
     pg_call_ret(-1, || unsafe {
         let x = &*x_ptr;
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
@@ -312,7 +310,7 @@ fn build_dead_lookup(x: &CSiftAggExt, d: c_int, mut mapped_rcol: c_int, ext: &mu
             return Ok(());
         }
         for i_item in list_iter_ptr::<PgNode>((x.on[d as usize]).cast()) {
-            if !expr_false_when_mapped(PgRef::from_raw((i_item).cast()), x, &mut mapped_rcol, true)? {
+            if !expr_false_when_mapped(PgRef::from_raw(i_item.cast()), x, &mut mapped_rcol, true)? {
                 return Ok(());
             }
         }
@@ -398,9 +396,9 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
             let v =
                 make_var(INDEX_VAR as u32, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, expr_collation(arg)?, 0)?.as_ptr();
             if is_op {
-                set_op_lhs(required_node(&copy)?, v.cast());
+                set_op_lhs(required_node(&copy)?, planner_node(&v.cast()))?;
             } else {
-                set_saop_lhs(required_node(&copy)?, v.cast());
+                set_saop_lhs(required_node(&copy)?, planner_node(&v.cast()))?;
             }
             ext.mapped_elem_quals = lappend(ext.mapped_elem_quals.cast(), copy)?.cast();
             ext.mapped_elem_where_cols |= 1u64 << (slot as u32);

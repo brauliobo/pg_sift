@@ -9,8 +9,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 fn push_cstr(s: &mut Vec<u8>, bytes: Option<&[u8]>) {
@@ -21,25 +20,30 @@ fn push_cstr(s: &mut Vec<u8>, bytes: Option<&[u8]>) {
     s.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
     s.extend_from_slice(bytes);
 }
-pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Result<Vec<u8>, SiftError> {
+pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::RelationData>) -> Result<Vec<u8>, SiftError> {
     let rel = rel_ref.as_ptr().cast::<PgNode>();
     unsafe {
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = nodes::schema(p.sch.leaves as *mut PgNode);
+        let sch_info = nodes::schema({ PgRef::from_raw((p.sch.leaves as *mut PgNode).cast()) });
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
-        let d0 = nodes::table(PgRef::from_raw(rel));
+        let d0 = nodes::table(rel_ref);
         let natts = d0[0] as i32;
         let has_gen = d0[1] != 0;
         if connected || (p.is_table && has_gen) {
             return Ok(Vec::new());
         }
         let inputs = p.inputs();
-        let store = inputs.store.as_ptr().cast::<sift_abi::PgNode>();
-        let sc =
-            inputs.store.map_or(core::ptr::null_mut(), |ops| crate::pg::node_ptr(nodes::store_ops(ops.as_ptr())[3]));
+        let store = inputs.store.as_ptr().cast::<PgNode>();
+        let sc = inputs.store.map_or(core::ptr::null_mut(), |ops| {
+            crate::pg::node_ptr(
+                nodes::store_ops(crate::plan::host::invoke::live!(
+                    ops.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+                ))[3],
+            )
+        });
         let mut s = Vec::with_capacity(512);
         s.extend_from_slice(&p2u(store).to_le_bytes());
         s.push(u8::from(p.is_table));
@@ -71,7 +75,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             }
         }
         for i in 0..natts {
-            let a = nodes::attribute(PgRef::from_raw(rel), (i + 1) as u64);
+            let a = nodes::attribute(rel_ref, (i + 1) as u64);
             s.extend_from_slice(&a.to_le_bytes());
         }
         s.extend_from_slice(&cschema_serialize_vec(Some(&*p.sch.leaves.cast())));

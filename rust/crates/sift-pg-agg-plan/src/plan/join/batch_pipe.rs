@@ -1,4 +1,4 @@
-use crate::pg::planner_node;
+use crate::pg::{node_ptr, opt_abi, planner_node};
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
@@ -16,8 +16,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSi
 use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::guard;
 use sift_pg_base::pg::McxtOps as _;
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
 type BatchNext = unsafe extern "C" fn(*mut c_void, *mut CSiftPipeBatch) -> bool;
@@ -142,7 +141,7 @@ pub(crate) fn register_batches(
     context: PgRef<'_, sys::Node>,
 ) -> Result<(), SiftError> {
     batch_register(estate, state, Some(kind), source, Some(context))?;
-    join_host::structs::tail::update_state(state.as_ptr().cast(), context.as_ptr().cast(), 2)?;
+    join_host::structs::tail::update_state(planner_node(&state.as_ptr().cast()), opt_abi(Some(context)), 2)?;
     Ok(())
 }
 fn batch_register(
@@ -228,8 +227,7 @@ pub fn pipe_batch_init(
     let desc: *mut PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
     let natts = if !desc.is_null() {
-        (join_host::structs::tail::attribute(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(desc.cast()) }, 0)?[3]
-            >> 32) as usize
+        (join_host::structs::tail::attribute(unsafe { PgRef::from_raw(desc.cast()) }, 0)?[3] >> 32) as usize
     } else {
         0
     };
@@ -242,10 +240,7 @@ pub fn pipe_batch_init(
     }
     b.valid = join_host::context_zero(cx, (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
     for c in 0..b.ncols as usize {
-        let a = join_host::structs::tail::attribute(
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(desc.cast()) },
-            c as u64,
-        )?;
+        let a = join_host::structs::tail::attribute(unsafe { PgRef::from_raw(desc.cast()) }, c as u64)?;
         let typid = a[0] as u32;
         let attlen = (a[3] & 0xffff) as u16 as i16;
         let attbyval = ((a[3] >> 16) & 1) != 0;
@@ -428,8 +423,8 @@ impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
         if node.is_null() {
             return Ok(false);
         }
-        if (join_host::jpg_node_tag(node)? as u32) == 1 {
-            let (varno, varattno, _, _, _, _, _) = pg_var_info(crate::pg::planner_node(&node))?;
+        if (join_host::jpg_node_tag(planner_node(&node.cast()))? as u32) == 1 {
+            let (varno, varattno, _, _, _, _, _) = pg_var_info(planner_node(&node))?;
             if varno == OUTER_VAR && varattno > 0 {
                 self.cols = bms_add(self.cols, i32::from(varattno) - 1)?;
             }
@@ -460,7 +455,7 @@ pub fn pipe_batch_eval_filters(
         }
     }
     let sel = unsafe { &*b.sel };
-    let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;
+    let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?.as_ptr().cast::<PgNode>();
     for w in 0..nwords {
         let mut bits = batch_active_word(sel.all_active, sel.mask[w], w as u32, nwords as u32, n);
         while bits != 0 {
@@ -470,9 +465,9 @@ pub fn pipe_batch_eval_filters(
             join_host::reset_expr_context(ecxt)?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
             pipe_batch_slot_cols(b, r, cols, slot)?;
-            join_host::set_exprcontext_ecxt_outertuple(ecxt, slot.as_ptr().cast())?;
+            join_host::set_exprcontext_ecxt_outertuple(ecxt, unsafe { PgRef::from_raw(slot.as_ptr().cast()) })?;
             for f in filters.iter_mut() {
-                let d = crate::plan::host::pg::eval_expr(f.state.cast(), crate::pg::node_ptr(ecxt))?;
+                let d = crate::plan::host::pg::eval_expr(f.state.cast(), node_ptr(ecxt))?;
                 if d.is_null == 0 && d.value != 0 {
                     f.mask[w] |= 1u64 << (r & 63);
                 }

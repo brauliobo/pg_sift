@@ -1,6 +1,5 @@
 use crate::guard;
-use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
+use crate::pg::{NodeOpt, borrow_node, opt_abi};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::adaptive_keys::{
@@ -65,10 +64,15 @@ pub fn sift_agg_plan_read_column(
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut PgNode, r: u32) -> bool {
     planner_entry(|| plan_table_rs(p, r))
 }
-pub unsafe extern "C" fn sift_agg_resolve_column(c: *mut PgNode, e: *mut PgNode, n: bool, o: *mut PgNode) -> bool {
+pub unsafe extern "C" fn sift_agg_resolve_column(
+    c: *mut core::ffi::c_void,
+    e: *const sift_pg_sys::pg::Expr,
+    n: bool,
+    o: *mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
+) -> bool {
     // SAFETY: caller passes a live `CSiftAggCol` out pointer.
     planner_entry(|| {
-        let (plan, expr, out) = unsafe { (PgRef::from_raw(c), PgRef::from_raw(e), &mut *o.cast()) };
+        let (plan, expr, out) = unsafe { (PgRef::from_raw(c.cast()), PgRef::from_raw(e.cast_mut().cast()), &mut *o) };
         resolve_column_rs(plan, expr, n, false, out)
     })
 }
@@ -128,7 +132,7 @@ pub fn sift_cte_fold_consts(n: NodeOpt<'_>) -> Result<(bool, *mut PgNode), SiftE
     Ok((ok, value.as_ptr()))
 }
 pub unsafe extern "C" fn sift_cte_folded_cache() -> *mut PgNode {
-    planner_entry(|| folded_cache_new().map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr))
+    planner_entry(|| folded_cache_new().map(PgRefOpt::as_ptr))
 }
 pub fn func_series_nonempty(series: NodeOpt<'_>) -> Result<bool, SiftError> {
     run_func_series_nonempty(&mut PgCteHost::default(), series)
@@ -147,8 +151,7 @@ pub unsafe fn sift_cte_join_needs_deferred_fence(r: *mut PgNode) -> bool {
 }
 pub unsafe extern "C" fn sift_cte_mark_join_origins(q: *mut PgNode) -> *mut PgNode {
     planner_entry(|| {
-        run_mark_join_origins(&mut PgCteHost::default(), unsafe { PgRef::from_raw(q) })
-            .map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr)
+        run_mark_join_origins(&mut PgCteHost::default(), unsafe { PgRef::from_raw(q) }).map(PgRefOpt::as_ptr)
     })
 }
 pub fn sift_cte_needs_materialization(b: NodeOpt<'_>, d: NodeOpt<'_>, sm: bool) -> Result<bool, SiftError> {
@@ -165,7 +168,7 @@ pub fn sift_cte_planner_replaces(n: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 pub(crate) fn prepare_filters_impl(q: NodeOpt<'_>, pr: bool) -> Result<*mut PgNode, SiftError> {
     let filters = run_prepare_filters(&mut PgCteHost::default(), q, pr)?;
-    pg_list_from(filters).map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr)
+    pg_list_from(filters).map(PgRefOpt::as_ptr)
 }
 pub unsafe extern "C" fn sift_cte_probe_once_end(ob: bool) {
     planner_entry(|| probe_once_end_rs(ob))
@@ -234,7 +237,7 @@ pub fn sift_cte_resolve_rte_values_rows(
     oq: PgListRef<'_, Node>,
     d: c_int,
 ) -> Result<Option<*mut PgList>, SiftError> {
-    let outer: Vec<NodeOpt<'_>> = oq.iter().map(crate::pg::opt_abi).collect();
+    let outer: Vec<NodeOpt<'_>> = oq.iter().map(opt_abi).collect();
     Ok(run_resolve_rte_values_rows_rs(q, r, &outer, d)?.map(|rows| rows.as_ptr().cast()))
 }
 pub fn sift_cte_restore_deferred_fences(f: &[DeferredFence<crate::pg::NodeOpt<'_>>]) {

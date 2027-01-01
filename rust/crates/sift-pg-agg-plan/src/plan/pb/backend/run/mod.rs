@@ -1,8 +1,8 @@
-use crate::pg::{NodeOpt, PlanIndexOpt};
+use crate::pg::{NodeOpt, PlanIndexOpt, planner_node};
 
 use crate::plan::host::{inspect, pg};
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{exprs, pg_try_call};
 #[cfg(feature = "host-pg")]
 pub mod memos;
@@ -171,9 +171,7 @@ pub(crate) fn grouped_key<'a>(grouping: Expr<'a>, key: Expr<'a>) -> Result<Expr<
         let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
         let h = pg::make_op(96, 16, 0, grouping.as_ptr().cast(), zero, 0, 0, 1)?;
         let cp = pg::ast_copy(key.as_ptr().cast())?;
-        u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, unsafe {
-            sift_pg_base::pg::borrow::PgRef::from_raw(cp)
-        })?)
+        u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, unsafe { PgRef::from_raw(cp) })?)
     };
     // SAFETY: the new expression lives in the planner context, as its parts.
     Ok(unsafe { PgRef::from_raw(keyed.cast()) })
@@ -248,7 +246,7 @@ pub(crate) fn any_index(
     mut matches: impl FnMut(u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let indexes = pg::relation_indexes(table.as_ptr().cast())?;
-    let found = unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(indexes.cast()) }
+    let found = unsafe { PgOidList::from_raw(indexes.cast()) }
         .iter()
         .try_fold(false, |found, oid| Ok::<_, SiftError>(found || matches(oid)?));
     pg::free_list(indexes)?;
@@ -275,7 +273,7 @@ pub(crate) fn interval_origin(
     let (onl, oty) = (origin.constisnull(), origin.consttype());
     let ov = origin.constvalue() as u64;
     if !cnl && !onl && cty == 1186 && (oty == 1114 || oty == 1184) {
-        let interval = inspect::interval(stride.as_ptr().cast());
+        let interval = inspect::interval(stride);
         Ok(Some((interval.month as i32, interval.day as i32, interval.time as i64, ov as i64)))
     } else {
         Ok(None)
@@ -447,7 +445,7 @@ pub(crate) fn constant_text<'a>(value: PgRef<'a, sys::Const>) -> Result<&'a str,
     // SAFETY: the new string ends in NUL and lives in the planner context, as the constant.
     Ok(unsafe { sift_pg_base::guard::cstr_or_empty(text.cast()) })
 }
-use crate::pg::planner_node;
+
 use crate::plan::fields::child;
 use crate::plan::fields::set_fields;
 

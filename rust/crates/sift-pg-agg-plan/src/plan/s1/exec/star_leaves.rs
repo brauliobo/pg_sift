@@ -1,5 +1,5 @@
 use super::*;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::pack;
@@ -14,7 +14,7 @@ pub fn index_open(a0: u64) -> Result<(ScanRelation, bool), SiftError> {
     Ok((ix, op_e(operations::star_exec, 2, args)?.flags != 0))
 }
 pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let relation_info = inspect::relation_info(a0.as_ptr());
+    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(a0.as_ptr())? });
     Ok(relation_info.oid)
 }
 pub fn store_ops_for_oid(a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
@@ -40,7 +40,7 @@ pub fn tuple_attr(
     a1: NodeOpt<'_>,
     i1: i64,
 ) -> Result<u64, SiftError> {
-    let tuple_attr = inspect::tuple_attr(a1.as_ptr(), i1 - 1);
+    let tuple_attr = inspect::tuple_attr(unsafe { sift_pg_base::pg::planner::live(a1.as_ptr())? }, i1 - 1);
     let v = pg::make_var(1, i1, tuple_attr.ty, tuple_attr.typmod as i64, tuple_attr.collation, 0)?;
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_value(input, v.cast())) }.map(|v| v as u64)
 }
@@ -55,7 +55,7 @@ pub fn table_open<'pg>(
     let snap = fd_ptr(a2.as_ptr(), FD_ESTATE_ES_SNAPSHOT);
     unsafe { source_enter_impl(&*relation.node().as_ptr().cast(), a1 != 0, &*snap.cast())? };
     let reader = unsafe {
-        crate::pg::opt_abi(rel_open_impl(
+        opt_abi(rel_open_impl(
             sift_pg_base::pg::planner::live(a2.as_ptr())?,
             &*a3.as_ptr().cast(),
             PgRef::from_raw(a4.as_ptr().cast()),
@@ -174,7 +174,7 @@ pub fn aggstarrun_ps_fields(a0: NodeOpt<'_>, a1: u64) -> Result<(u64, u64), Sift
 
     out[0] = {
         let pss = fd_addr(a0.as_ptr(), FD_SIFTAGGSTARRUN_PS);
-        let ps = crate::pg::node_ptr(arr_rw(pss, 8, a1, false, 0));
+        let ps = node_ptr(arr_rw(pss, 8, a1, false, 0));
         if ps.is_null() {
             return {
                 out[0] = 0;
@@ -218,7 +218,7 @@ pub fn star_run_aggstarrun_ps_fields_2_2(a0: NodeOpt<'_>, a1: u64) -> Result<u64
 
     out[0] = {
         let pss = fd_addr(a0.as_ptr(), FD_SIFTAGGSTARRUN_PS);
-        let ps = crate::pg::node_ptr(arr_rw(pss, 8, a1, false, 0));
+        let ps = node_ptr(arr_rw(pss, 8, a1, false, 0));
         if ps.is_null() {
             return {
                 out[0] = 0;
@@ -276,7 +276,7 @@ pub fn intersect_pushes(
                     a3,
                     a4,
                     a5,
-                    PgRef::from_raw(crate::pg::node_ptr(i2 as u64)),
+                    PgRef::from_raw(node_ptr(i2 as u64)),
                 )
             })
         }
@@ -326,13 +326,11 @@ pub fn star_dim_peak_extra(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_star_dim_peak_extra(a0))
 }
 pub fn budget_update(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_agg_budget_update(a0.as_ptr(), 2, a1.as_ptr().cast(), a2);
+    crate::plan::host::inlines::sift_agg_budget_update(a0, 2, unsafe { &mut *a1.as_ptr().cast() }, a2);
     Ok(())
 }
 fn dimension_state<'pg>(run: NodeOpt<'pg>, dim: u64) -> NodeOpt<'pg> {
-    unsafe {
-        PgRef::from_raw(crate::pg::node_ptr(arr_rw(fd_addr(run.as_ptr(), FD_SIFTAGGSTARRUN_PS), 8, dim, false, 0)))
-    }
+    unsafe { PgRef::from_raw(node_ptr(arr_rw(fd_addr(run.as_ptr(), FD_SIFTAGGSTARRUN_PS), 8, dim, false, 0))) }
 }
 pub fn star_run_aggstarrun_ps_fields(run: NodeOpt<'_>, dim: u64) -> Result<u64, SiftError> {
     Ok(fd_get(fd_ptr(dimension_state(run, dim).as_ptr(), FD_PLANSTATE_PLAN), FD_PLAN_TOTAL_COST))

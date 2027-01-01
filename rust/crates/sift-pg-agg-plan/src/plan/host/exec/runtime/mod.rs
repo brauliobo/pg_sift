@@ -2,8 +2,7 @@ use crate::hooks::{sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run, si
 use crate::plan::bridge::shells::sift_star_probe;
 use crate::plan::fields::set_fields;
 use crate::plan::group::node::sift_agg_group_update;
-use crate::plan::host::client::{fd_addr, fd_get, fd_set, field_pointer};
-use crate::plan::host::fields::*;
+use crate::plan::host::invoke::caught;
 use crate::plan::host::pg;
 use crate::plan::s1::exports::{
     sift_agg_pgexpr_derive, sift_agg_pgexpr_eval, sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open,
@@ -13,7 +12,7 @@ use crate::plan::star::run_exports::{sift_agg_star_attach, star_dim};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     pub(crate) fn sift_agg_pipe_gated(
@@ -37,11 +36,8 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
             crate::plan::host::invoke::caught!(sift_agg_pgexpr_item, p0.cast(), p1.cast(), p2.cast())?;
         }
         2 => {
-            a.arg0 = unsafe {
-                pg_try_call(|| {
-                    (sift_agg_pgexpr_of(p0.cast(), p1.cast(), p2.cast(), p3.cast(), p4.cast())).cast::<PgNode>()
-                })
-            }?
+            a.arg0 =
+                (caught!(sift_agg_pgexpr_of, p0.cast(), p1.cast(), p2.cast(), p3.cast(), p4.cast())?).cast::<PgNode>()
         }
         3 => {
             let n = a.i32s[1];
@@ -58,31 +54,25 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         6 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p0.cast(), p1.cast())?),
         7 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(p0.cast())?),
         8 => {
-            a.u64s[0] = unsafe {
-                pg_try_call(|| {
-                    u64::from(sift_agg_pgexpr_vars(p0.cast(), a.u64s[0] as u32, a.i32s[1] as u32, p1.cast()))
-                })
-            }?
+            a.u64s[0] =
+                u64::from(caught!(sift_agg_pgexpr_vars, p0.cast(), a.u64s[0] as u32, a.i32s[1] as u32, p1.cast())?)
         }
         9 => {
-            a.arg0 = unsafe {
-                pg_try_call(|| {
-                    (sift_agg_pgexpr_renumber(p0.cast(), a.u64s[0] as u32, a.i32s[1] as u32, p1.cast()))
-                        .cast::<PgNode>()
-                })
-            }?
+            a.arg0 = (caught!(sift_agg_pgexpr_renumber, p0.cast(), a.u64s[0] as u32, a.i32s[1] as u32, p1.cast())?)
+                .cast::<PgNode>()
         }
         _ => {
+            let expr = unsafe { &mut *a.arg0.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>() };
             if !a.arg2.is_null() {
-                let ec = field_pointer(a.arg0, FD_SIFTAGGPGEXPR_ECONTEXT);
+                let ec = expr.econtext.cast();
                 set_fields!(ec, ExprContext, ecxt_param_list_info = p2 as _);
             }
             if a.u64s[0] != 0 {
-                fd_set(a.arg0, FD_SIFTAGGPGEXPR_RESTYPE, a.u64s[0]);
+                expr.restype = a.u64s[0] as u32;
             }
-            let nl = fd_addr(a.arg0, FD_SIFTAGGPGEXPR_ISNULL);
-            let vl = fd_addr(a.arg0, FD_SIFTAGGPGEXPR_VALS);
-            let nin = fd_get(a.arg0, FD_SIFTAGGPGEXPR_NIN);
+            let nl = expr.isnull.as_mut_ptr().cast();
+            let vl = expr.vals.as_mut_ptr().cast();
+            let nin = expr.nin;
             *a = requests::VectorExpr::default();
             [a.arg0, a.arg1] = [nl, vl];
             a.i32s[0] = nin as i32;
@@ -124,6 +114,9 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn prepare_qual(expr: *mut PgNode, estate: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| (ExecPrepareQual(expr.cast(), estate.cast())).cast::<PgNode>()) }
+pub fn prepare_qual<'pg>(
+    expr: PgListRef<'pg, sift_pg_sys::Node>,
+    estate: PgRef<'pg, sift_pg_sys::pg::EState>,
+) -> Result<Option<PgRef<'pg, sift_pg_sys::pg::ExprState>>, SiftError> {
+    unsafe { pg_try_call(|| PgRef::from_raw(ExecPrepareQual(expr.as_ptr().cast(), estate.as_ptr().cast()).cast())) }
 }

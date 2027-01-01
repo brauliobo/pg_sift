@@ -1,16 +1,16 @@
 use super::*;
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
 
-use crate::plan::host::client::{list_node, list_oids};
+use crate::plan::host::client::list_node;
 use crate::plan::host::pg;
 
 use crate::plan::abi::scope::CScopeSpec;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
 pub(crate) fn periods<'a>(
     s: &CScopeSpec,
-    keys: sift_pg_base::pg::borrow::PgIntList<'a>,
-    extra: sift_pg_base::pg::borrow::PgIntList<'a>,
-) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sys::Node>, SiftError> {
+    keys: PgIntList<'a>,
+    extra: PgIntList<'a>,
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let mut ex = ptr::null_mut();
     if !extra.is_empty() {
         let extra = extra.as_ptr().cast();
@@ -33,17 +33,17 @@ pub(crate) fn periods<'a>(
         s.period_labels.cast(),
         ex,
     )?;
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) })
+    Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
 pub(crate) fn find_indexes(
     relation: &sift_abi::HostRel,
     first_am: u64,
     second_am: u64,
-) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
+) -> Result<PgOidList<'_>, SiftError> {
     let il = pg::relation_indexes(relation.as_ptr().cast())?;
     let mut ixs =
         sift_pg_base::pg::build::PgListBuf::<sys::Oid>::new_in(unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
-    for ix in list_oids(il) {
+    for ix in crate::pg::planner_oids(&il.cast()).iter() {
         let ix = u64::from(ix);
         let am = pg::relation_am(ix)?;
         if am == first_am || am == second_am {

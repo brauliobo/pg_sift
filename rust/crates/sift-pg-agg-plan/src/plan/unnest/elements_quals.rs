@@ -1,7 +1,7 @@
 use crate::hooks::{
     agg_class_of_oid, sift_col_numeric_key_exact, sift_rs_un_input_of_joins, sift_rs_un_numeric_cmp_op,
 };
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_list, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     F_JSONB_NE, INDEX_VAR, IS_NOT_NULL, JBV_NULL, SAGG_V_NONE, SAGG_V_NUMERIC, SIFT_AGG_ELEM_VATT,
@@ -123,7 +123,7 @@ pub unsafe fn elem_qual_inner<'un>(
             }
         }
         if cn.tag == TAG_DISTINCTEXPR {
-            let tests = sift_agg_distinct_tests(crate::pg::opt_abi(clause))?;
+            let tests = sift_agg_distinct_tests(opt_abi(clause))?;
             if let Some(tests) = tests {
                 return elem_qual_inner(p, PgRef::from_raw(tests.as_ptr().cast()), allow_param);
             }
@@ -138,7 +138,7 @@ pub unsafe fn elem_qual_inner<'un>(
                 }
                 args = lappend(args, t)?;
             }
-            set_bool_args(sift_pg_base::pg::planner::live(q)?, args);
+            set_bool_args(sift_pg_base::pg::planner::live(q)?, planner_list(&args.cast()));
             return Ok(PgRef::from_raw(q));
         }
         if cn.tag == TAG_OPEXPR && list_len(cn.child(0))? == 2 {
@@ -164,7 +164,12 @@ pub unsafe fn elem_qual_inner<'un>(
             {
                 return Ok(None);
             }
-            set_operator(sift_pg_base::pg::planner::live(q)?, opno, opfuncid, list_make2(var.cast(), r)?);
+            set_operator(
+                sift_pg_base::pg::planner::live(q)?,
+                opno,
+                opfuncid,
+                planner_list(&(list_make2(var.cast(), r)?).cast()),
+            );
             return Ok(PgRef::from_raw(q));
         }
         if cn.tag == TAG_SAOP && list_len(cn.child(0))? == 2 {
@@ -180,7 +185,7 @@ pub unsafe fn elem_qual_inner<'un>(
             if rn.tag != TAG_CONST && !(allow_param && qn.i32s[0] != 0 && rn.tag == TAG_PARAM) {
                 return Ok(None);
             }
-            set_saop_lhs(sift_pg_base::pg::planner::live(q)?, var.cast());
+            set_saop_lhs(sift_pg_base::pg::planner::live(q)?, planner_node(&var.cast()))?;
             return Ok(PgRef::from_raw(q));
         }
         if cn.tag == TAG_NULLTEST && cn.i32s[1] == 0 {
@@ -198,7 +203,7 @@ pub unsafe fn elem_qual_inner<'un>(
             if var.is_null() {
                 return Ok(None);
             }
-            set_null_test_arg(sift_pg_base::pg::planner::live(q)?, var.cast());
+            set_null_test_arg(sift_pg_base::pg::planner::live(q)?, planner_node(&var.cast()));
             return Ok(PgRef::from_raw(q));
         }
         Ok(None)

@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::cols::{self, ColumnKind, column_plan};
-use crate::pg::{NodeOpt, borrow_node, opt_abi};
+use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggLeaves};
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, zero_col};
 use crate::plan::cte::leaf::{NK_VAR, PL_MAX_TUPLE_ATTR, arr_get, arr_set, node_tags, p_bms_add};
@@ -20,7 +20,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
 fn fast_plain_var_col(p: NodeOpt<'_>, e: NodeOpt<'_>, dst: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let owner = p.as_ptr();
@@ -56,7 +56,7 @@ fn fast_plain_var_col(p: NodeOpt<'_>, e: NodeOpt<'_>, dst: &mut CSiftAggCol) -> 
     let att = host_att(p.as_ptr(), attno);
     let cls = checks::type_class(u64::from(typid))?;
     let satt = if att > 0 { store_att(p.as_ptr(), att) } else { 0 };
-    if att <= 0 || satt <= 0 || run::leaf_holds(p.as_ptr(), satt as u64, cls)? == 0 {
+    if att <= 0 || satt <= 0 || run::leaf_holds(unsafe { PgRef::from_raw(p.as_ptr().cast()) }, satt as u64, cls)? == 0 {
         return Ok(false);
     }
     *dst = CSiftAggCol { attno: att, typid, scale: 0, ..zero_col() };
@@ -94,10 +94,14 @@ pub fn member_vatt_rs(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<(i32, u32)
     if !cols::member(plan, expr, &mut col)? {
         return Ok((0, 0));
     }
-    Ok((crate::plan::host::inlines::sift_agg_col_input_attno(ptr::from_ref(&col).cast()) as i32, col.typid))
+    Ok((
+        crate::plan::host::inlines::sift_agg_col_input_attno(unsafe { PgRef::from_raw((ptr::from_ref(&col)).cast()) })
+            as i32,
+        col.typid,
+    ))
 }
 fn column_inputs(p: &*mut PgNode, e: u64) -> (NodeOpt<'_>, NodeOpt<'_>) {
-    unsafe { (borrow_node(*p), borrow_node(crate::pg::node_ptr(e))) }
+    unsafe { (borrow_node(*p), borrow_node(node_ptr(e))) }
 }
 pub fn plan_json_vars_or_test_rs(p: *mut PgNode, e: u64, values: bool, is_test: bool) -> Result<u64, SiftError> {
     let (plan, expr) = column_inputs(&p, e);
@@ -163,7 +167,7 @@ pub fn plan_opfamily_rs(p: *mut PgNode, att: i32) -> u32 {
     }
 }
 pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
-    let ops = checks::store_ops(u64::from(relid), 1)?;
+    let ops = checks::store_ops(u64::from(relid), 1)?.as_ptr().cast::<PgNode>();
     let plan = p.cast::<CAggPlan>();
     unsafe { (*plan).ops = ops.cast() };
     let is_tab = !ops.is_null() && run::load_schema(unsafe { &mut *plan }, u64::from(relid), 1)? != 0;
@@ -246,9 +250,12 @@ pub fn plan_index_rs(p: *mut PgNode, irel: *mut PgNode) -> Result<(), SiftError>
             }
         };
     }
-    let irid = crate::plan::host::inspect::relation_info(irel).oid;
-    let ops =
-        if colrel.is_some_and(|cr| cr.stale) { ptr::null_mut::<PgNode>() } else { checks::store_ops(irid, 0)?.cast() };
+    let irid = crate::plan::host::inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(irel)? }).oid;
+    let ops = if colrel.is_some_and(|cr| cr.stale) {
+        ptr::null_mut::<PgNode>()
+    } else {
+        checks::store_ops(irid, 0)?.as_ptr().cast()
+    };
     unsafe { (*plan).ops = ops.cast() };
     if !ops.is_null() && run::load_schema(unsafe { &mut *plan }, irid, 0)? == 0 {
         unsafe { (*plan).ops = ptr::null() };
@@ -323,5 +330,3 @@ pub fn pg_derived_col_rs(p: *mut PgNode, e: *mut PgNode, key: bool, co: &mut CSi
 pub fn single_refused_rs(p: *mut PgNode) -> Result<(), SiftError> {
     cols::refused(unsafe { borrow_node(p) })
 }
-
-use sift_pg_base::pg::borrow::PgRefOpt;

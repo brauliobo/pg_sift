@@ -3,7 +3,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
+use crate::pg::{borrow_node, opt_abi, planner_node};
 
 use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
@@ -106,7 +106,10 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
         return false;
     }
     let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node.as_ptr(), false);
-    if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node.as_ptr()) {
+    if ast == 46
+        && cx.skip_const_list
+        && crate::plan::host::rewrite::throwing::is_const_list(planner_node(&node.as_ptr().cast()))
+    {
         return false;
     }
     let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
@@ -177,7 +180,7 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
     }
     let rte_group = sift_pg_sys::pg_layout().sift_rte_group;
     for rte in q.rtable().of::<RangeTblEntry>() {
-        let entry = crate::pg::opt_abi(Some(rte));
+        let entry = opt_abi(Some(rte));
         if flags & QTW_EXAMINE_RTES_BEFORE != 0 && visit_entry(cx, entry) {
             return Some(true);
         }

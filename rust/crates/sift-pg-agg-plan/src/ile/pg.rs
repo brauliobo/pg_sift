@@ -230,7 +230,7 @@ pub(super) fn reset_subquery(rte: &mut sys::RangeTblEntry) {
     rte.lateral = false;
 }
 pub fn list_nth_oid(l: PgOidList<'_>, idx: i32) -> u32 {
-    client::list_oid(l.as_ptr().cast(), i64::from(idx)) as u32
+    client::list_oid(crate::pg::planner_oids(&(l.as_ptr() as *mut sift_abi::PgNode)), i64::from(idx)) as u32
 }
 pub fn list_copy<C: PgCell>(l: PgCells<'_, C>) -> Result<PgCells<'_, C>, SiftError> {
     let copy = native::copy_list_ptr(unsafe { PgRef::from_raw(l.as_ptr().cast()) })?;

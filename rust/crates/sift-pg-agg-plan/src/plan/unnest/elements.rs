@@ -3,7 +3,7 @@ use crate::hooks::{
     sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
     sift_rs_un_array_elem_type_ok, sift_rs_un_elem_null_cast_raises, sift_rs_un_members_cast_type_ok,
 };
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRootOpt, opt_abi, planner_list, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     INDEX_VAR, MCXT_ALLOC_ZERO, OID_ARRAY_CONTAINED_OP, OID_ARRAY_CONTAINS_OP, OID_ARRAY_OVERLAP_OP, SAGG_SRC_ELEM,
@@ -233,7 +233,7 @@ fn null_reads_walk(n: NodeOpt<'_>, e: NodeOpt<'_>, nulls: &mut i32, values: &mut
     Ok(false)
 }
 fn reads_nulls_only(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> PlanResult<bool> {
-    let parse = crate::plan::unnest::host::planner_info(crate::pg::opt_abi(root))?.arg0;
+    let parse = crate::plan::unnest::host::planner_info(opt_abi(root))?.arg0;
     let qn = node_inspect(unsafe { PgRef::from_raw(parse) })?;
     let mut nulls = 0;
     let mut values = 0;
@@ -317,7 +317,11 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> PlanResult<O
             if stream == 0 {
                 x.elem_names = names.cast();
             } else {
-                crate::plan::host::client::list_replace(x.stream_names.cast(), (stream - 1).into(), names);
+                crate::plan::host::client::list_replace(
+                    planner_list(&(x.stream_names as *mut PgNode)),
+                    (stream - 1).into(),
+                    planner_node(&(names as *mut PgNode)),
+                )?;
             }
         }
         Ok(Some(crate::plan::unnest::host::elem_col(attno, typ, at as i32)))
@@ -394,8 +398,7 @@ unsafe fn elem_reads_mut_node<'un>(n: NodeOpt<'un>, c: &mut ElemReadsCtx<'un>) -
     if n.is_none() || node_inspect(n)?.tag == TAG_VAR {
         return Ok(n);
     }
-    let skip =
-        c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(crate::pg::planner_node(&n.as_ptr().cast()))?;
+    let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(planner_node(&n.as_ptr().cast()))?;
     // SAFETY: `c.p` is a live `CAggPlan` during unnest planning.
     if !skip
         && let Some(col) = unsafe { unnest_column_inner(c.p, n)? }

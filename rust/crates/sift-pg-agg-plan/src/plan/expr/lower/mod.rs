@@ -15,7 +15,7 @@ pub use sift_abi::pg::{
     BOOLOID as PG_BOOLOID, JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID, TEXTOID as PG_TEXTOID,
     VARCHAROID as PG_VARCHAROID,
 };
-use sift_abi::{HostMemCtx, HostRel, PgNode, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgList, PgNode, SiftStatus};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
     SAGG_C_DATUM, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_DATUM, SVEC_STRVIEW, cmp_op_of, decode_const_datum,
@@ -108,6 +108,7 @@ pub fn vx_inspect(expr: PgRef<'_, PgNode>) -> Result<VxInspect, SiftError> {
                 u64::from(sys::pg_op_no(e.cast())),
                 u64::from(sys::pg_op_funcid(e.cast())),
             )?
+            .as_ptr()
             .cast();
             args = al.cast();
             typid = if detail >= 1 {
@@ -584,7 +585,7 @@ pub unsafe fn sift_rs_vexpr_compile(
 }
 pub unsafe fn sift_rs_vexpr_quals(
     keep: *mut HostMemCtx,
-    clauses: *const sift_abi::PgList,
+    clauses: *const PgList,
     nclauses: c_int,
     relid: u32,
     params: NodeOpt<'_>,
@@ -690,7 +691,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_quals(
     cxt: *mut HostMemCtx,
-    clauses: *const sift_abi::PgList,
+    clauses: *const PgList,
     relid: u32,
     params: *mut sift_pg_sys::pg::ParamListInfoData,
     inp: *mut CSiftAggInput,

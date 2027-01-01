@@ -5,8 +5,7 @@ use super::{
     PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, backend, is_widening_int_cast,
     list_first, list_len, list_nth, node_tag, opt_abi, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
 };
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, planner_list, planner_node, required_node};
 use crate::plan::consts::{
     AGGKIND_NORMAL, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2,
     F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
@@ -53,10 +52,7 @@ fn having_disallowed_walk(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftE
     pg_check_interrupts()?;
     let np = n.as_ptr().cast();
     let tag = node_tag(Some(n));
-    if tag == TAG_LIST
-        && list_len(crate::pg::planner_node(&np)) > 0
-        && node_tag(list_first(crate::pg::planner_list(&np))) == TAG_CONST
-    {
+    if tag == TAG_LIST && list_len(planner_node(&np)) > 0 && node_tag(list_first(planner_list(&np))) == TAG_CONST {
         return Ok(false);
     }
     if matches!(tag, TAG_SUBLINK | TAG_SUBPLAN | TAG_WINDOWFUNC) {
@@ -288,7 +284,7 @@ pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Op
         if !sp.ext.is_null() {
             return Ok(None);
         }
-        let rmeta = crate::plan::host::inspect::index_relation(base.as_ptr());
+        let rmeta = crate::plan::host::inspect::index_relation({ sift_pg_base::pg::planner::live(base.as_ptr())? });
         let base_oid = rmeta.oid;
         let is_index = rmeta.has_index;
         let heapoid = if is_index { rmeta.index_relid } else { base_oid };
@@ -360,9 +356,7 @@ pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Op
             push_item(&mut measures, &format!("{fn_name}({dist_pref}{col_str})"));
             if agg.fclause > 0 {
                 let fqual = PgRef::from_raw(
-                    list_nth(crate::pg::planner_list(&sp.filter.cast()), agg.fclause - 1)
-                        .as_ptr()
-                        .cast::<sift_abi::PgNode>(),
+                    list_nth(planner_list(&sp.filter.cast()), agg.fclause - 1).as_ptr().cast::<sift_abi::PgNode>(),
                 );
                 let (Some(filter), _) = group::deparse_quals(base, fqual, ctx, 1, true)? else {
                     return Ok(None);
@@ -426,15 +420,12 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
     if tag == TAG_QUERY {
         return Ok(false);
     }
-    if tag == TAG_LIST
-        && list_len(crate::pg::planner_node(&np)) > 0
-        && node_tag(list_first(crate::pg::planner_list(&np))) == TAG_CONST
-    {
+    if tag == TAG_LIST && list_len(planner_node(&np)) > 0 && node_tag(list_first(planner_list(&np))) == TAG_CONST {
         return Ok(false);
     }
     if let Some(link) = n.cast::<sys::SubLink>() {
         if link.sub_link_type() != sys::SubLinkType::EXPR_SUBLINK
-            || !crate::ile::safety::query_one_row_impl(crate::pg::required_node(&link.subselect().as_ptr().cast())?)?
+            || !crate::ile::safety::query_one_row_impl(required_node(&link.subselect().as_ptr().cast())?)?
         {
             return Ok(true);
         }
@@ -454,7 +445,7 @@ fn same_for_every_row(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError
     if (pg::ast_vars_at_level(np, 0)? != 0) || (pg::ast_aggs_at_level(np, 0)? != 0) || (pg::ast_volatile(np)? != 0) {
         return Ok(false);
     }
-    Ok(!crate::ile::safety::node_may_raise_impl(crate::pg::planner_node(&np))?)
+    Ok(!crate::ile::safety::node_may_raise_impl(planner_node(&np))?)
 }
 fn bounded_column(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let Some(v) = n.and_then(PgRef::cast::<sys::Var>) else {

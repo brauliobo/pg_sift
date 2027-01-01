@@ -1,6 +1,6 @@
 use crate::abi::consts::{SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use crate::hooks::{pg_fields, sift_in_set_build, sift_like_parse};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, planner_ints};
 use crate::plan::consts::{
     BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR, SIFT_LIKE_OTHER, SPO_EQ,
     TAG_BOOLEXPR, TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
@@ -98,7 +98,7 @@ impl FBuild<'_> {
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
         let list = with_current(|memory| ast::op_strategies(memory, u64::from(opno)).map(|node| node.as_ptr()))?
             .cast::<PgList>();
-        for st in crate::plan::host::client::list_ints(list.cast()) {
+        for st in planner_ints(&(list as *mut PgNode)).iter() {
             if let Some(op) = filter_op_of(st) {
                 return Ok(Some(op));
             }
@@ -471,7 +471,7 @@ impl FBuild<'_> {
                 let nf = native_ast::null_test(q_p.cast_const());
                 let ntt = (nf & 0xff) as u32;
                 let isrow = ((nf >> 8) & 1) != 0;
-                let arg = crate::pg::node_ptr(native_ast::null_arg(q_p.cast_const()));
+                let arg = node_ptr(native_ast::null_arg(q_p.cast_const()));
                 if !isrow
                     && let Some(arg_ref) = PgRef::from_raw(arg)
                     && pg_fields::tag(arg.cast_const()) == TAG_VAR
@@ -485,7 +485,7 @@ impl FBuild<'_> {
             } else if tag == TAG_BOOLTEST {
                 let bi = ast::booleantest_arg_fields(PgRef::from_raw(q_p.cast()))?;
                 let btt = bi.0 as u32;
-                let arg = crate::pg::node_ptr(bi.1);
+                let arg = node_ptr(bi.1);
                 if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
                     let cval = ast::const_value(PgRef::from_raw(arg.cast()))?;
                     let vec = (cval as i32) - 1;
@@ -611,7 +611,7 @@ pub fn filter_as_case<'a>(a: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
         return Ok(None);
     }
     let arg = if is_star {
-        crate::pg::node_ptr(pg_make_i32_const(1)?)
+        node_ptr(pg_make_i32_const(1)?)
     } else {
         pg_fields::target_expr((pg_fields::nth(args.cast_const(), 0)).cast())
     };

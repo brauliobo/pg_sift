@@ -7,7 +7,7 @@ use crate::hooks::{
 };
 use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
-use crate::pg::{node_ptr, planner_list, planner_node};
+use crate::pg::{node_ptr, node_raw, planner_list, planner_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
     SAGG_SRC_ELEM, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
@@ -36,7 +36,7 @@ use crate::plan::unnest::exists::plan::unnest_exists_paths_impl;
 use crate::plan::unnest::plan_cost::{UnnestStats, unnest_upper_paths_impl};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
 use sift_planner::analytical_plan::{single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm};
@@ -57,8 +57,8 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
         let store = p.inputs().store;
         let ho = store.is_some();
         let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if let Some(store) = store {
-            let o0 = nodes::store_ops(store.as_ptr().cast());
-            let o1 = nodes::features(store.as_ptr().cast());
+            let o0 = nodes::store_ops(crate::plan::host::invoke::live!(store.as_ptr().cast::<CSiftStoreOps>()));
+            let o1 = nodes::features(crate::plan::host::invoke::live!(store.as_ptr().cast::<CSiftStoreOps>()));
             (o0[0] != 0, o0[1] != 0, o0[2] != 0, o1[0], o1[1], o1[2], o1[3])
         } else {
             (false, false, false, 0, 0, 0, 0)
@@ -123,7 +123,7 @@ pub fn add_join_path_impl(
         let root = planner.as_ptr().cast::<PgNode>();
         let rel = base.as_ptr();
         let out_rel = output.as_ptr();
-        let parse = planner.parse().as_ptr().cast::<sift_abi::PgNode>();
+        let parse = planner.parse().as_ptr().cast::<PgNode>();
         let tuples = base.tuples();
         let base_rows = base.rows();
         let has_element = inputs.element.is_some();
@@ -227,7 +227,7 @@ pub fn add_join_path_impl(
         let mut agg_rows = input_rows;
         let (cp_st, cp_tot) = crate::plan::ir::emit_cost::plan_scan_cost_impl(ap, groups)?;
         sift_pg_base::pg::planner::set_costs(custom.path(), cp_st, cp_tot);
-        let scan = ap.inputs().price.as_ptr().cast::<sift_abi::PgNode>();
+        let scan = ap.inputs().price.as_ptr().cast::<PgNode>();
         ap.spec.prune_share_ppm = if !scan.is_null() {
             single_prune_share_ppm(f64::from_bits(nodes::range_prune(PgRef::from_raw(scan))[0]))
         } else {
@@ -397,10 +397,10 @@ pub fn add_join_path_impl(
             ap.spec.date_range_raises = dr;
             ap.spec.may_raise = !fuse_ok;
         }
-        let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<sift_abi::PgNode>();
+        let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<PgNode>();
         set::custom_private(
             sift_pg_base::pg::planner::live(cp)?,
-            crate::pg::planner_list(&list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?),
+            planner_list(&list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?),
         );
         ap.spec.serial_because = ptr::null();
         ap.spec.lock_k = 0;
@@ -415,7 +415,7 @@ pub fn add_join_path_impl(
         if arms_noted {
             let norm_c = crate::plan::pb::rules::normal_cost_rs(PgRef::from_raw(out_rel.cast()), -1.0);
             let detail = if spill > 0.0 {
-                catalog::hash_limit(held.to_bits(), (need / 1024.0).to_bits())?
+                catalog::hash_limit(held.to_bits(), (need / 1024.0).to_bits())?.as_ptr().cast::<PgNode>()
             } else {
                 ptr::null_mut()
             };
@@ -425,7 +425,7 @@ pub fn add_join_path_impl(
                 cp_tot_fin,
                 norm_c,
                 spill,
-                PgRef::from_raw((detail).cast()),
+                PgRef::from_raw(detail.cast()),
             )?;
             let _ = sift_agg_arm_plan_note(
                 PgRef::from_raw((SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast()),
@@ -552,7 +552,7 @@ pub fn upper_paths_impl(
     )? {
         let mut group_exprs = ptr::null_mut::<c_void>();
         let raw_ge = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
-        for e in list_to_vec(unsafe { PgListRef::from_raw((raw_ge.as_ptr().cast::<sift_abi::PgList>()).cast()) })? {
+        for e in list_to_vec(unsafe { PgListRef::from_raw((raw_ge.as_ptr().cast::<PgList>()).cast()) })? {
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {
@@ -560,7 +560,7 @@ pub fn upper_paths_impl(
                 let top_rel = crate::plan::host::pg::base_rel(root, top_id as i64)?;
                 (crate::plan::host::pg::ast_adjust_appendrel(node_ptr(e), root, input_rel, top_rel)?) as usize as u64
             };
-            group_exprs = crate::pg::node_raw(lappend(planner_list(&group_exprs.cast()), adj)?).cast();
+            group_exprs = node_raw(lappend(planner_list(&group_exprs.cast()), adj)?).cast();
         }
         let ps = read::relopt_scheme(planner_node(&input_rel));
         let inh = !ps.is_null() && root_r.rte(input_rel_r.relid()).is_some_and(|entry| entry.inh());

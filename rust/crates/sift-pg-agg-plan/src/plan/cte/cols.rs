@@ -27,7 +27,7 @@ use sift_abi::PgNode;
 use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 
@@ -104,7 +104,7 @@ fn index_expression_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, json_only: bool
             continue;
         }
         let Some(key) = entries.next() else { return Err(SiftError::invalid("missing index expression")) };
-        if !pg_equal(expr, crate::pg::opt_abi(key))? {
+        if !pg_equal(expr, opt_abi(key))? {
             continue;
         }
         if json_only {
@@ -163,7 +163,7 @@ pub fn col_mut_rs<'pg>(p: NodeOpt<'pg>, node: NodeOpt<'pg>, mode: i32) -> Result
                 }
             }
         } else if mode == 2 && k == NK_NULLTEST && !planner_node::<sys::NullTest>(&n).is_some_and(|v| v.argisrow()) {
-            let pr = shape::doc_present_var(p, child!(current, NullTest, arg))?;
+            let pr = shape::doc_present_var(p, child!(current, NullTest, arg))?.as_ptr().cast::<PgNode>();
             if !pr.is_null() {
                 let nt = expressions::copy_node(current)?;
                 set_fields!(nt.as_ptr(), NullTest, arg = pr.cast());
@@ -230,9 +230,9 @@ pub fn load_generated_cols_rs<'pg>(p: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Sift
     let relid = u64::from(ap.relid);
     let rel = expressions::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
     let res = (|| -> Result<NodeOpt<'_>, SiftError> {
-        let natts = inspect::relation_info(rel.cast_const()).natts as usize;
+        let natts = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(rel)? }).natts as usize;
         let mp = expressions::attrmap(natts as u64)?;
-        let attnums = run::attr_numbers(unsafe { PgRef::from_raw(mp) })?;
+        let attnums = run::attr_numbers(unsafe { PgRef::from_raw(mp) })?.as_ptr().cast::<PgNode>();
         let tab_att = ap.tab_att.cast_mut().cast::<PgNode>();
         for i in 1..=natts {
             arr_set(attnums, 2, (i - 1) as u64, if !tab_att.is_null() { 0 } else { i as u64 })?;
@@ -254,7 +254,7 @@ pub fn load_generated_cols_rs<'pg>(p: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Sift
             if mapped_att == 0 {
                 continue;
             }
-            let ai = inspect::relation_attr(rel.cast_const(), i as i64);
+            let ai = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(rel)? }, i as i64);
             if ai.flags & 4 == 0 {
                 continue;
             }
@@ -327,7 +327,7 @@ fn holds(p: *mut PgNode, att: i32, class: u32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let physical = store_att(p, att);
-    Ok(physical > 0 && run::leaf_holds(p, physical as u64, class.into())? != 0)
+    Ok(physical > 0 && run::leaf_holds(unsafe { PgRef::from_raw(p.cast()) }, physical as u64, class.into())? != 0)
 }
 #[derive(Clone, Copy)]
 pub(super) enum ColumnKind {
@@ -480,8 +480,9 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
         path = doc_path;
         if !doc.is_null() && p_list_len(path.cast()) <= 1 {
             let s0 = if !path.is_null() { p_list_nth(path.cast(), 0) } else { ptr::null_mut() };
-            if let Some((att, grp)) = shape::doc_unnest_group(plan, doc, s0)?
-                && grp >= 0
+            if let Some((att, grp)) = shape::doc_unnest_group(plan, unsafe { PgRef::from_raw(doc.cast()) }, unsafe {
+                PgRef::from_raw(s0.cast())
+            })? && grp >= 0
             {
                 *dst = CSiftAggCol { attno: att, typid: INT4OID, jleaf: grp + 1, ..zero_col() };
                 len = true;
@@ -633,7 +634,7 @@ pub(super) fn derive(
     }
     if expressions::planner_enabled()? == 0 || !doc_check_rs(plan, e, 1)? {
         let sp = checks::tests_split(plan, e)?;
-        let jv = shape::json_vars(plan, sp, true, false)?;
+        let jv = shape::json_vars(plan, sp, true, false)?.as_ptr();
         let ev = checks::elem_reads(plan, unsafe { borrow_node(jv) })?;
         e = col_mut_rs(plan, ev, 2)?;
         if doc_check_rs(plan, e, 0)? {
@@ -692,6 +693,8 @@ pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
         })?;
         if unheld > 0 {
             dt = run::missing_column(inputs.base_entry().map_or(0, |r| r.relid()), unheld as i16)?
+                .as_ptr()
+                .cast::<PgNode>()
         } else if expressions::volatile(wa)? != 0 {
             dt = with_cstr("the condition calls a volatile function, which PostgreSQL evaluates for every row", |s| {
                 expressions::copy_string(s.as_ptr().cast_mut().cast())
@@ -704,7 +707,7 @@ pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
 
         let relids = ap.inputs().base.and_then(|r| set_node(r.relids()));
         if expressions::bitmap_subset(vn_node, relids)? != 0 {
-            dt = shape::why_text(plan)?;
+            dt = shape::why_text(plan)?.as_ptr().cast::<PgNode>();
         }
     }
     // SAFETY: `dt` is null or one of the NUL-terminated texts made above.
@@ -739,8 +742,6 @@ pub(super) fn json_vars<'pg>(
     if !unnest && !ap.colrel.is_null() {
         e = col_mut_rs(plan, e, 0)?
     }
-    shape::json_vars(plan, e, values, truth)
+    shape::json_vars(plan, e, values, truth).map(|n| n.as_ptr())
 }
 pub use crate::plan::cte::cols_api::*;
-
-use sift_pg_base::pg::borrow::PgRefOpt;

@@ -266,7 +266,7 @@ pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
 #[inline]
 pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
     // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL `IntList`.
-    crate::plan::host::client::list_ints(crate::pg::u64_const::<sift_pg_sys::List>(l).cast())
+    unsafe { sift_pg_base::pg::ast::list_iter_int(crate::pg::u64_const(l)) }
 }
 #[inline]
 pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {

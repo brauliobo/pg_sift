@@ -1,6 +1,7 @@
 use super::{SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_list_len, pg_list_nth_int, pg_strdup_cx, rs_void};
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::hooks::{pg_fields, sift_agg_spec_fold_set};
+use crate::pg::planner_ints;
 use crate::plan::consts::{RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT};
 use crate::plan::node::ca::{self, DeparseContext, Request, RewriteSrc};
 use crate::plan::node::snapshot;
@@ -198,22 +199,16 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             let spec = &*spec_ptr;
             let (es_ref, heap_ref, idx_ref) = (&*es, &*heap, index.as_ref());
             let dpctx = ca::context(DeparseContext::Relation(es_ref, heap_ref))?;
-            #[repr(C)]
-            struct MarkerPrefix {
-                _ord: i32,
-                _member_col: i32,
-                _keys: *mut c_void,
-                _why: *const c_char,
-                _left: *const c_char,
-                qual: *mut c_void,
-            }
-            let mqual =
-                if spec.marker.is_null() { ptr::null_mut() } else { (*spec.marker.cast::<MarkerPrefix>()).qual };
+            let mqual = if spec.marker.is_null() {
+                ptr::null_mut()
+            } else {
+                (*spec.marker.cast::<crate::plan::host::exec::bridge::tail::CSiftAggMarker>()).qual
+            };
             let mut buf = String::new();
             for (list, is_vqual) in [(spec.indexqual, false), (spec.vqual, true)] {
                 for q_ref in PgListRef::<Node>::from_raw(list.cast()).iter().flatten() {
                     let q = q_ref.as_ptr().cast::<c_void>();
-                    if reads_json_type(q_ref)? || (!mqual.is_null() && q == mqual) {
+                    if reads_json_type(q_ref)? || (!mqual.is_null() && q == mqual.cast()) {
                         continue;
                     }
                     let step_txt = if is_vqual {
@@ -475,9 +470,9 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
     unsafe {
         rs_void(|| {
             let es_ref = &*es;
-            let relid = pg_list_nth_int(crate::pg::planner_ints(&ints.cast_mut().cast()), 0)? as u32;
-            let varno = pg_list_nth_int(crate::pg::planner_ints(&ints.cast_mut().cast()), 1)?;
-            let is_table = pg_list_nth_int(crate::pg::planner_ints(&ints.cast_mut().cast()), 2)? != 0;
+            let relid = pg_list_nth_int(planner_ints(&ints.cast_mut().cast()), 0)? as u32;
+            let varno = pg_list_nth_int(planner_ints(&ints.cast_mut().cast()), 1)?;
+            let is_table = pg_list_nth_int(planner_ints(&ints.cast_mut().cast()), 2)? != 0;
             let heapoid = if is_table { relid } else { ca::column_op(1, 0, 0, 0, 0, relid)?.oid4 };
             let dpctx = ca::context(DeparseContext::Oid(es_ref, heapoid))?;
             let mut labels = PgListBuf::<PgRef<'_, c_char>>::new_in(context(ptr::null_mut()));

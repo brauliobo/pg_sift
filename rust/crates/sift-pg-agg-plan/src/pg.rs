@@ -119,6 +119,11 @@ pub(crate) fn planner_ints(node: &*mut sift_abi::PgNode) -> borrow::PgIntList<'_
 }
 
 #[cfg(feature = "host-pg")]
+pub(crate) fn planner_oids(node: &*mut sift_abi::PgNode) -> borrow::PgOidList<'_> {
+    planner_node::<sift_pg_sys::Node>(node).and_then(borrow::PgRef::cells).unwrap_or_default()
+}
+
+#[cfg(feature = "host-pg")]
 pub fn list_len(list: Option<borrow::PgRef<'_, sift_pg_sys::Node>>) -> i32 {
     list.map_or(0, |node| crate::plan::host::client::list_length(node.as_ptr().cast()) as i32)
 }

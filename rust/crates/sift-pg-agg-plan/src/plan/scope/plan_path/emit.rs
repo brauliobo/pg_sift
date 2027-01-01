@@ -3,7 +3,8 @@ use crate::guard;
 use crate::hooks::{
     sift_agg_part_prune_pack, sift_agg_part_prune_packed, sift_agg_part_prune_plan, sift_agg_part_prune_start_share,
 };
-use crate::pg::planner_node;
+use crate::pg::{node_ptr, opt_abi, planner_list, planner_node};
+use crate::plan::host::client::list_replace;
 use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::scope::summary;
@@ -135,7 +136,7 @@ fn scope_sift_fallback<'a>(
         }
     }
     let Some(best) = best else { return Ok(None) };
-    let copy = cat::copy_path(crate::pg::opt_abi(Some(best)))?;
+    let copy = cat::copy_path(opt_abi(Some(best)))?;
     Ok(unsafe { PgRef::from_raw(copy.cast()) })
 }
 
@@ -181,8 +182,9 @@ pub(crate) fn with_summary_paths_detached(
     let mut detached = to_detach.into_iter().rev().map(|index| lists.detach(index)).collect::<Result<Vec<_>, _>>()?;
     detached.reverse();
     plan_others()?;
-    let root = planner.as_ptr().cast();
-    let nan_float_sum = !detached.is_empty() && summary::scope_out_float_sum_has_nan(root, out)? != 0;
+    let root: *mut PgNode = planner.as_ptr().cast();
+    let nan_float_sum = !detached.is_empty()
+        && summary::scope_out_float_sum_has_nan(planner_node(&root.cast()), planner_node(&out.cast()))? != 0;
     for candidate in detached {
         let path = candidate.path();
         let custom = path.node().cast::<sys::CustomPath>().ok_or_else(|| SiftError::invariant("missing scope path"))?;
@@ -200,7 +202,11 @@ pub(crate) fn with_summary_paths_detached(
             } else {
                 candidate
             };
-            crate::plan::host::client::list_replace(children.as_ptr().cast(), 0, replacement.as_ptr().cast());
+            crate::plan::host::client::list_replace(
+                crate::pg::planner_list(&children.as_ptr().cast()),
+                0,
+                Some(replacement.node()),
+            )?;
             let psafe = path.parallel_safe() && replacement.parallel_safe() && replacement.param_info().is_none();
             cat::set_path_costs(path, path.startup_cost(), path.total_cost(), psafe);
             let mut scopes = ptr::null_mut();
@@ -215,7 +221,11 @@ pub(crate) fn with_summary_paths_detached(
                         .cast(),
                 )?;
             }
-            crate::plan::host::client::list_replace(custom.custom_private().as_ptr().cast(), 0, scopes);
+            list_replace(
+                planner_list(&(custom.custom_private().as_ptr() as *mut PgNode)),
+                0,
+                planner_node(&(scopes as *mut PgNode)),
+            )?;
         }
         candidate.publish(&mut lists)?;
     }
@@ -231,7 +241,7 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
         let r6 = scope_pg::planner_query(Some(p.root));
         let frows = scope_pg::relation_size(Some(p.fact))[0];
         let prows = if p.pairs.is_some() { scope_pg::relation_size(p.pairs)[0] } else { 1.0f64.to_bits() };
-        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(r6.2.as_ptr().cast::<sift_abi::PgNode>().cast()) {
+        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(r6.2.as_ptr().cast()) {
             let node = cat::sort_expression(sgc as usize as u64, r6.0)?;
             let expr = node.as_ptr();
             if node.is_some_and(|expr| is_key(p, expr)) {
@@ -258,7 +268,7 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
                         PgRef::from_raw(p.root.as_ptr().cast()),
                         PgRef::from_raw(p.fact.as_ptr().cast()),
                         crate::pg::opt_abi(p.index),
-                        PgRef::from_raw(crate::pg::node_ptr(list_make1(expr as usize as u64)?)),
+                        PgRef::from_raw(node_ptr(list_make1(expr as usize as u64)?)),
                         frows,
                     )?);
                     dim = (dim * est).min(4096.0);
@@ -288,7 +298,7 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
                     PgRef::from_raw(p.root.as_ptr().cast()),
                     PgRef::from_raw(p.fact.as_ptr().cast()),
                     crate::pg::opt_abi(p.index),
-                    PgRef::from_raw(crate::pg::node_ptr(others)),
+                    PgRef::from_raw(node_ptr(others)),
                     frows,
                 )?)
             };
@@ -345,9 +355,7 @@ pub fn add_path_parts(
             if gexprs == 0 {
                 1.0
             } else {
-                f64::from_bits(tail::estimate_groups(crate::pg::planner_node(&root.cast()), gexprs, in_rows)?)
-                    .max(1.0)
-                    .round()
+                f64::from_bits(tail::estimate_groups(planner_node(&root.cast()), gexprs, in_rows)?).max(1.0).round()
             }
         } else {
             summary_groups(p)?
@@ -356,7 +364,7 @@ pub fn add_path_parts(
         let hv_sel = if hv == 0 {
             1.0
         } else {
-            f64::from_bits(summary::quals_sel(PgRef::from_raw(root.cast()), PgRef::from_raw(crate::pg::node_ptr(hv)))?)
+            f64::from_bits(summary::quals_sel(PgRef::from_raw(root.cast()), PgRef::from_raw(node_ptr(hv)))?)
         };
         let custom = crate::plan::rewrites::path_build::make_path_impl(
             PgRef::from_raw(out_rel.as_ptr().cast()),
@@ -370,14 +378,8 @@ pub fn add_path_parts(
         )?;
         let fb_tlist = if p.spec.scan { p.fact_tlist } else { p.scan_tlist }.as_ptr();
         let fb_pt = cat::target_from_list(PgRef::from_raw(fb_tlist.cast()))?;
-        let mut fb = cat::postgres_path(
-            p.root,
-            input_rel,
-            out_rel,
-            crate::pg::opt_abi(fb_pt),
-            PgRef::from_raw(crate::pg::node_ptr(hv)),
-            groups,
-        )?;
+        let mut fb =
+            cat::postgres_path(p.root, input_rel, out_rel, opt_abi(fb_pt), PgRef::from_raw(node_ptr(hv)), groups)?;
         let mut cp_pks = core::ptr::null_mut::<PgNode>();
         let keys_bound = p.spec.key_given || p.spec.key_rel;
         let keys_listed = p.spec.key_given && p.spec.key_array;
@@ -468,14 +470,13 @@ pub fn add_path_parts(
                         js,
                     )?
                 };
-                let (ps, pt, sp) = scan_price(part, kept, crate::pg::opt_abi(Some(input_rel)), groups, i == 0, fb)?;
+                let (ps, pt, sp) = scan_price(part, kept, opt_abi(Some(input_rel)), groups, i == 0, fb)?;
                 st_cost += ps;
                 tot_cost += pt;
                 scans = lappend(
                     scans,
-                    crate::ile::host_spec::pack_spec(&*(&raw const part.scan_spec).cast())?
-                        .as_ptr()
-                        .cast::<sift_abi::PgNode>() as usize as u64,
+                    crate::ile::host_spec::pack_spec(&*(&raw const part.scan_spec).cast())?.as_ptr().cast::<PgNode>()
+                        as usize as u64,
                 )?;
                 prices = lappend(prices, sp)?;
             } else {
@@ -519,7 +520,7 @@ pub fn add_path_parts(
         let cp = custom.path().as_ptr().cast();
         cat::set_path_costs(custom.path(), st_cost, tot_cost, psafe);
         let _ = cat::set_path_pathkeys_fields(PgRef::from_raw(cp), cp_pks as usize as u64, cpaths, cpriv)?;
-        let _ = summary::force_price(cp)?;
+        let _ = summary::force_price(planner_node(&cp.cast()))?;
         let final_tot = custom.path().total_cost().to_bits();
         let norm = crate::plan::pb::rules::normal_cost_rs(PgRef::from_raw(out_rel.as_ptr().cast()), -1.0).to_bits();
         if p.spec.summary_oid != 0 {
@@ -565,14 +566,11 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             } else {
                 tlist.cast()
             };
-            let cpriv = list_concat(
-                list_make1(scopes)?,
-                p2u(crate::plan::host::pg::copy_tail(crate::pg::node_ptr(private), 4)?),
-            )?;
+            let cpriv = list_concat(list_make1(scopes)?, p2u(crate::plan::host::pg::copy_tail(node_ptr(private), 4)?))?;
             let scan_tlist = list_nth(private, 1)?;
             let qual_raw = list_nth(private, 2)?;
             let qual = if spec.scan {
-                summary::vn_rewrite_aggs_opts(PgRef::from_raw(crate::pg::node_ptr(qual_raw)))?.as_ptr() as usize as u64
+                summary::vn_rewrite_aggs_opts(PgRef::from_raw(node_ptr(qual_raw)))?.as_ptr() as usize as u64
             } else {
                 qual_raw
             };

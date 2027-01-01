@@ -1,13 +1,13 @@
 #![cfg(feature = "host-pg")]
 use super::*;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_node};
 use crate::plan::abi::rewrite::CSiftAggRel;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub fn set_op(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
     fd_set(a0.as_ptr(), FD_OPEXPR_OPNO, a1);
@@ -26,7 +26,10 @@ pub fn features(rel: Option<&CSiftAggRel>) -> Result<(u64, u64, u64, u64), SiftE
     let table = rel.table.cast::<PgNode>();
     let col = rel.colrel.cast::<PgNode>();
     let jsonb = !fd_ptr(ops, FD_SIFTSTOREOPS_JSONB).is_null();
-    let flags = inspect::features(ops).json;
+    let flags = inspect::features(crate::plan::host::invoke::live!(
+        ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+    ))
+    .json;
     let schema =
         if table.is_null() { fd_get(col, FD_SIFTCOLREL_SCHEMA) } else { fd_get(table, FD_SIFTSTORESCHEMA_LEAVES) };
     let id = u64::from(rel.relid);
@@ -99,11 +102,11 @@ impl<'pg> JsonMembers<'pg> {
     }
 }
 pub fn json_root(node: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let ap = pg::json_root(read::const_value(crate::pg::planner_node(&node.as_ptr())), None)?;
+    let ap = pg::json_root(read::const_value(planner_node(&node.as_ptr())), None)?;
     Ok((crate::pg::p2u(ap.root), u64::from(ap.flags & 2 != 0), ap.count as u64))
 }
 pub fn jsonb_json_root(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let ap = pg::json_root(read::const_value(crate::pg::planner_node(&a0.as_ptr().cast())), a1)?;
+    let ap = pg::json_root(read::const_value(planner_node(&a0.as_ptr().cast())), a1)?;
     Ok(u64::from((ap.flags & 8) != 0))
 }
 pub fn path_vars<'pg>(
@@ -120,7 +123,7 @@ pub fn path_vars<'pg>(
     } else {
         None
     };
-    let jp = pg::json_path(read::const_value(crate::pg::planner_node(&node.as_ptr())))?;
+    let jp = pg::json_path(read::const_value(planner_node(&node.as_ptr())))?;
     if jp.header & 0x8000_0000 != 0 {
         return Ok(None);
     }
@@ -224,7 +227,7 @@ pub fn string_value<'pg>(
     payload: &'pg [u8],
     key: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<Option<&'pg [u8]>, SiftError> {
-    let ks = inspect::string_value(key.as_ptr().cast());
+    let ks = inspect::string_value(planner_node(&key.as_ptr().cast())).as_ptr().cast::<PgNode>();
     let ap = pg::json_find(payload.as_ptr().cast_mut().cast(), ks)?;
     Ok((!ap.value.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(ap.value.cast(), ap.size as usize) }))
 }
@@ -233,7 +236,7 @@ pub fn jsonb_string_value(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
         let mut out = [0u64; 4];
 
         out[0] = {
-            let s = inspect::string_value(a0.as_ptr());
+            let s = inspect::string_value(planner_node(&a0.as_ptr().cast())).as_ptr().cast::<PgNode>();
             let len = if s.is_null() { 0 } else { CStr::from_ptr(s.cast()).to_bytes().len() };
             out[1] = len as u64;
             (s) as usize as u64
@@ -364,7 +367,7 @@ pub fn const_value(a0: NodeOpt<'_>, i1: i64) -> Result<(u64, u64, u64), SiftErro
         let mut out = [0u64; 4];
 
         out[0] = {
-            let cv = read::const_value(crate::pg::planner_node(&a0.as_ptr()));
+            let cv = read::const_value(planner_node(&a0.as_ptr()));
             let da = sift_pg_base::pg::planner::array_values(cv as usize)?;
             let n = i64::from(da.count);
             if i1 < 0 || i1 >= n {

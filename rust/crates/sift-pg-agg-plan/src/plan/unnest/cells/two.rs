@@ -3,7 +3,7 @@ use crate::hooks::{
     sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok,
 };
 use crate::ile::safety::node_alone_impl;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_ints, planner_node};
 use crate::plan::abi::unnest::{
     AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
     OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR,
@@ -146,7 +146,7 @@ fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Plan
         }
         if node_inspect(unsafe { PgRef::from_raw(q) })?.tag == TAG_LIST {
             let ints = list_nth(unsafe { PgRef::from_raw(q.cast()) }, 1)?.as_ptr();
-            for c in crate::plan::unnest::host::list_ints(ints.cast()).step_by(2) {
+            for c in planner_ints(&(ints as *mut PgNode)).iter().step_by(2) {
                 if c >= 0 && (c as usize) < SIFT_AGG_XELEM_COLS {
                     other_cols |= 1u64 << (c as u32);
                 }
@@ -551,9 +551,7 @@ pub unsafe fn two_inner_ok(
                 && !covered_jexprs.contains(&c.slot)
             {
                 let e = list_nth(PgRef::from_raw(x.jexpr.cast()), c.slot)?.as_ptr();
-                if node_alone_impl(crate::pg::planner_node(&e))?
-                    && !agg_node_may_raise(crate::pg::planner_node(&e.cast()))?
-                {
+                if node_alone_impl(planner_node(&e))? && !agg_node_may_raise(planner_node(&e.cast()))? {
                     covered_jexprs.insert(c.slot);
                 }
             }

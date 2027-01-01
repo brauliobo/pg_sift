@@ -1,8 +1,8 @@
 #![cfg(feature = "host-pg")]
 use super::*;
 use crate::ile::safety;
-use crate::pg::NodeOpt;
 use crate::pg::tagged;
+use crate::pg::{NodeOpt, planner_node, required_node};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftStoreSchema};
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
@@ -35,7 +35,7 @@ pub(crate) fn deparse_context<'a>(oid: u64) -> Result<NodeOpt<'a>, SiftError> {
 }
 pub(crate) fn advice_column<'a>(b: NodeOpt<'a>, at: i64) -> Result<(NodeOpt<'a>, u64), SiftError> {
     let b = b.as_ptr();
-    let relation_info = inspect::relation_info(b);
+    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(b)? });
     let mut r1 = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(r1, scope_catalog, u = [1], p = [b], i = [1])?;
     let is_ix = !r1.object.is_null();
@@ -51,7 +51,7 @@ pub(crate) fn advice_column<'a>(b: NodeOpt<'a>, at: i64) -> Result<(NodeOpt<'a>,
         return Ok((None, 0));
     }
     let an = pg::attribute_name(ho, hat, 1)?;
-    let relation_attr = inspect::relation_attr(b, at);
+    let relation_attr = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(b)? }, at);
     // SAFETY: `an` is null or a live palloc'd C string.
     Ok((unsafe { PgRef::from_raw(an) }, relation_attr.ty))
 }
@@ -63,7 +63,7 @@ pub(crate) fn deparse_quals<'a>(
     remap: bool,
 ) -> Result<(NodeOpt<'a>, NodeOpt<'a>), SiftError> {
     let (base, quals, context) = (base.as_ptr(), quals.as_ptr(), context.as_ptr());
-    let relation_info = inspect::relation_info(base);
+    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(base)? });
     let mut r1 = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(r1, scope_catalog, u = [1], p = [base], i = [1])?;
     let mut cx = AdviceCtx { natts: relation_info.natts as i64, indkeys: r1.object.cast(), remap, valid: true };
@@ -150,10 +150,10 @@ pub(crate) fn scope_advice(p: NodeOpt<'_>, dm: RelOpt<'_>, fa: i64, mb: i64) -> 
             if let Some(parse) = rt.parse() {
                 for clause in parse.group_clause().iter().flatten() {
                     let ga = pg::sort_expression(clause.as_ptr().cast(), ptl)?;
-                    let Some(v) = PgRef::<sys::Node>::from_raw(
-                        ast_helpers::plain_var_impl(sift_pg_base::pg::borrow::PgRef::from_raw(ga)).as_ptr().cast(),
-                    )
-                    .and_then(PgRef::cast::<sys::Var>) else {
+                    let Some(v) =
+                        PgRef::<sys::Node>::from_raw(ast_helpers::plain_var_impl(PgRef::from_raw(ga)).as_ptr().cast())
+                            .and_then(PgRef::cast::<sys::Var>)
+                    else {
                         continue;
                     };
                     let va = i64::from(v.varattno());
@@ -234,7 +234,7 @@ pub(crate) fn compile_path<'a>(
     if !plan_bind_impl(unsafe { PgRef::from_raw(ptr::from_mut(ap).cast()) }, source, relation)? {
         return Ok(None);
     }
-    let features = inspect::features(ap.ops.cast_mut().cast());
+    let features = inspect::features(unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() });
     ap.check_path_avg = unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() }.is_some_and(|ops| !ops.zone.is_null())
         && features.json & (1 << 13) != 0;
     let ok = crate::plan::rewrites::plan::compile_on_impl(ap, tagged(group.extra), group.expressions)?;
@@ -334,7 +334,9 @@ pub(crate) fn text_qual(plan: &mut CAggPlan, ri: PgRef<'_, sys::RestrictInfo>, l
 }
 pub fn compile_text(plan: &mut CAggPlan) -> Result<bool, SiftError> {
     let text = unsafe { PgRef::<sys::IndexOptInfo>::from_raw(plan.text.cast()) };
-    let score = crate::plan::host::inlines::sift_agg_spec_reads_score(ptr::from_ref(&plan.spec).cast());
+    let score = crate::plan::host::inlines::sift_agg_spec_reads_score(unsafe {
+        PgRef::from_raw(ptr::from_mut(&mut plan.spec))
+    });
     if (score && (text.is_none() || list_length(plan.text_queries.cast()) != 1))
         || (text.is_some() && plan.seed().is_some_and(|seed| seed.unnest))
     {
@@ -391,6 +393,5 @@ pub(crate) fn is_score(expr: NodeOpt<'_>, relation: u64) -> Result<bool, SiftErr
         pg_try_call(|| u64::from(sift_is_score_expr(expr.as_ptr().cast(), relation as u32, ptr::null_mut())))
     }? != 0)
 }
-use crate::pg::planner_node;
-use crate::pg::required_node;
+
 use crate::plan::fields::set_fields;

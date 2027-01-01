@@ -1,14 +1,16 @@
-use crate::pg::planner_node;
+use crate::pg::{planner_list, planner_node};
 use crate::plan::fields::{child, field};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use crate::plan::host::invoke::caught;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 
-use crate::plan::abi::star;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer, list_node};
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::scope::run::*;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use crate::plan::order::osa::osa_shippable;
 use sift_abi::PgNode;
+use sift_pg_agg_exec::abi::win_topn::{CSiftStoreOps, CSiftStoreSchema};
+use sift_pg_base::abi::shared_types::CSiftColSchema;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{GetDefaultOpClass, func_parallel, func_volatile, get_func_name};
@@ -21,16 +23,13 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 return Ok(true);
             }
             let (mut ad, mut an) = (0u64, false);
-            if unsafe {
-                pg_try_call(|| {
-                    u64::from(sift_agg_param_value(
-                        a.expression.cast(),
-                        a.plan.cast(),
-                        (&raw mut ad).cast(),
-                        (&raw mut an).cast(),
-                    ))
-                })
-            }? == 0
+            if u64::from(caught!(
+                sift_agg_param_value,
+                a.expression.cast(),
+                a.plan.cast(),
+                (&raw mut ad).cast(),
+                (&raw mut an).cast(),
+            )?) == 0
             {
                 a.action = 0;
             } else {
@@ -71,7 +70,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 | (u64::from(!bv && tl <= 0) << 8)
                 | (u64::from(osa) << 9);
             a.plan = if pgcat {
-                (unsafe { pg_try_call(|| (get_func_name((agg_oid) as u32)).cast::<PgNode>()) }?).cast()
+                ((caught!(get_func_name, (agg_oid) as u32)?).cast::<PgNode>()).cast()
             } else {
                 ptr::null_mut()
             };
@@ -79,77 +78,53 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
         }
         8 => {
             let rel = a.plan;
-            let tbl = fd_ptr(rel.cast_const().cast(), FD_SIFTAGGREL_TABLE);
-            let rid = fd_get(rel.cast_const().cast(), FD_SIFTAGGREL_RELOID);
-            let ix = fd_ptr(rel.cast_const().cast(), FD_SIFTAGGREL_INDEX);
-            let ops = fd_ptr(rel.cast_const().cast(), FD_SIFTAGGREL_OPS);
-            let np = fd_get(rel.cast_const().cast(), FD_SIFTAGGREL_NUMERIC_PATHS);
-            let ic = fd_get(rel.cast_const().cast(), FD_SIFTAGGREL_INT_CASTS);
-            let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
-            let leaf: i64 = if jb.is_null() {
-                -1
-            } else if a.value != 0 {
-                match invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>())
-                    .and_then(|j| j.member_leaf)
-                {
-                    Some(ml) => i64::from(invoke::caught!(ml, rid as u32, a.kind as i32, a.input.cast())?),
+            let r = invoke::need(
+                invoke::live!(rel.cast::<crate::plan::abi::rewrite::CSiftAggRel>()),
+                "missing aggregate relation",
+            )?;
+            let table = !r.table.is_null();
+            let jb = invoke::live!(r.ops.cast::<CSiftStoreOps>()).and_then(|ops| invoke::live!(ops.jsonb));
+            let leaf = match jb {
+                None => -1,
+                Some(j) if a.value != 0 => match j.member_leaf {
+                    Some(ml) => invoke::caught!(ml, r.reloid, a.kind as i32, a.input.cast())?,
                     None => -1,
+                },
+                Some(j) => {
+                    let kl = invoke::need(j.key_leaf, "jsonb ops have no key leaf")?;
+                    let oid = if table { r.reloid } else { field!(&r.index.cast_mut().cast(), IndexOptInfo, indexoid) };
+                    invoke::caught!(kl, oid, table, a.kind as i32, a.input.cast())?
                 }
-            } else {
-                let kl = invoke::need(
-                    invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>()).and_then(|j| j.key_leaf),
-                    "jsonb ops have no key leaf",
-                )?;
-                let oid = if !tbl.is_null() { rid } else { field!(&ix, IndexOptInfo, indexoid) as u64 };
-                i64::from(invoke::caught!(kl, oid as u32, !tbl.is_null(), a.kind as i32, a.input.cast())?)
             };
-            let d = if leaf >= 0 {
-                let lvs = unsafe { pg_try_call(|| (sift_agg_rel_leaves(rel.cast())).cast::<PgNode>()) }?;
-                u2p(fd_get(lvs, FD_SIFTCOLSCHEMA_COLS) + (leaf as u64) * struct_size(SZ_SIFTCOLDEF))
-            } else {
-                ptr::null_mut()
-            };
-            let [ev, pc, ke, kp] = if !jb.is_null() {
-                fd_batch(
-                    jb,
-                    [
-                        FD_SIFTJSONBOPS_EXACT_VALUES,
-                        FD_SIFTJSONBOPS_PATH_CASTS,
-                        FD_SIFTJSONBOPS_KEY_EXISTS,
-                        FD_SIFTJSONBOPS_KEY_PRESENCE,
-                    ],
+            let (dpar, has_k, dpack) = if leaf >= 0 {
+                let leaves = invoke::caught!(sift_agg_rel_leaves, rel.cast())?
+                    .cast::<CSiftColSchema<sift_abi::ffi::CSiftColDef>>();
+                let d =
+                    invoke::need(invoke::live!(leaves).and_then(|s| s.col(leaf as usize)), "missing aggregate leaf")?;
+                let key = d.store != 5
+                    && invoke::live!(d.path).is_some_and(|p| *p != 0)
+                    && d.lane == 0
+                    && d.flags & 0x60 == 0;
+                (
+                    d.parent as u16,
+                    key,
+                    u64::from(d.kind)
+                        | (u64::from(d.store) << 8)
+                        | (u64::from(d.col_type) << 16)
+                        | (u64::from(d.flags) << 32),
                 )
             } else {
-                [0; 4]
+                (u16::MAX, false, 0)
             };
-            let (dpar, dkind, dstore, dtype, dflags, has_k) = if !d.is_null() {
-                let pa = fd_get(d, FD_SIFTCOLDEF_PARENT);
-                let k = fd_get(d, FD_SIFTCOLDEF_KIND);
-                let st = fd_get(d, FD_SIFTCOLDEF_STORE);
-                let ty = fd_get(d, FD_SIFTCOLDEF_TYPE);
-                let fl = fd_get(d, FD_SIFTCOLDEF_FLAGS);
-                let ln = fd_get(d, FD_SIFTCOLDEF_LANE);
-                let pth = fd_ptr(d, FD_SIFTCOLDEF_PATH);
-                let has_p = !pth.is_null() && unsafe { *pth.cast::<u8>() } != 0;
-                let hk = st != 5 && has_p && ln == 0 && (fl & 0x60) == 0;
-                (pa as i16 as u16, k, st, ty, fl, hk)
-            } else {
-                ((-1i16) as u16, 0, 0, 0, 0, false)
-            };
-            let b = u64::from(!tbl.is_null())
-                | (u64::from(!jb.is_null()) << 1)
-                | (u64::from(ev != 0) << 2)
-                | (u64::from(pc != 0) << 3)
-                | (u64::from(ke != 0) << 4)
-                | (u64::from(kp != 0) << 5)
-                | (u64::from(np != 0) << 6)
-                | (u64::from(ic != 0) << 7)
+            let b = u64::from(table)
+                | (u64::from(jb.is_some()) << 1)
+                | (u64::from(jb.is_some_and(|j| j.exact_values)) << 2)
+                | (u64::from(jb.is_some_and(|j| j.path_casts)) << 3)
+                | (u64::from(jb.is_some_and(|j| j.key_exists)) << 4)
+                | (u64::from(jb.is_some_and(|j| j.key_presence)) << 5)
+                | (u64::from(r.numeric_paths) << 6)
+                | (u64::from(r.int_casts) << 7)
                 | (u64::from(has_k) << 8);
-            let dpack = if !d.is_null() {
-                (dkind & 0xFF) | ((dstore & 0xFF) << 8) | ((dtype & 0xFFFF) << 16) | ((dflags & 0xFFFF_FFFF) << 32)
-            } else {
-                0
-            };
             *a = crate::plan::host::operations::ApStarPlan::default().with_u(&[
                 (leaf as u32 as u64) | (u64::from(dpar) << 32),
                 b,
@@ -159,20 +134,20 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
         }
         9 => {
             let q = a.plan;
-            let kind = int_val(q.cast(), 0);
-            let att = int_val(q.cast(), 1);
+            let kind = int_val(planner_list(&q.cast()), 0);
+            let att = int_val(planner_list(&q.cast()), 1);
             let ops = pg::store_ops(a.value, a.flags != 0)?;
-            let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
+            let jb = invoke::live!(ops.cast::<CSiftStoreOps>()).and_then(|ops| invoke::live!(ops.jsonb));
             let key = if kind == 3 { ptr::null_mut() } else { child!(&list_node(q.cast(), 2), String, sval).as_ptr() };
             let leaf: i64 = if !key.is_null() {
                 let dup = copy_string(key.cast())?;
                 let snode = pg::make_string(dup, 0)?;
                 let l1 = pg::list1(snode)?;
-                let ops = invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>());
+                let ops = jb;
                 let leaf = invoke::need(ops.and_then(|j| j.key_leaf), "missing jsonb key leaf")?;
                 i64::from(invoke::caught!(leaf, a.value as u32, a.flags != 0, att as i32, l1.cast())?)
             } else {
-                int_val(q.cast(), 2)
+                int_val(planner_list(&q.cast()), 2)
             };
             let nk_ptr = a.expression.cast::<c_int>();
             let idx = unsafe {
@@ -185,27 +160,27 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), struct_size(SZ_SCANKEYDATA) as usize).fill(0);
             }
             let (strat, arg) = if key.is_null() {
-                let st = int_val(q.cast(), 3) as u64;
-                let nn = u64::from(int_val(q.cast(), 4) as u32);
+                let st = int_val(planner_list(&q.cast()), 3) as u64;
+                let nn = u64::from(int_val(planner_list(&q.cast()), 4) as u32);
                 (33u64, ((leaf as u64) << 36) | ((st & 0xF) << 32) | nn)
             } else if kind == 1 {
                 (30u64, (cstr_to_text(unsafe { PgRef::from_raw(key.cast()) })?) as usize as u64)
             } else {
-                let mask = int_val(q.cast(), 3) as u32 as u64;
+                let mask = int_val(planner_list(&q.cast()), 3) as u32 as u64;
                 (32u64, ((leaf as u64) << 16) | mask)
             };
-            fd_set(sk.cast(), FD_SCANKEYDATA_SK_ATTNO, att as u64);
-            fd_set(sk.cast(), FD_SCANKEYDATA_SK_STRATEGY, strat);
-            fd_set(sk.cast(), FD_SCANKEYDATA_SK_ARGUMENT, arg);
+            let key = unsafe { &mut *sk.cast::<pg_type::ScanKeyData>() };
+            key.sk_attno = att as _;
+            key.sk_strategy = strat as _;
+            key.sk_argument = arg as _;
             Ok(true)
         }
         10 if a.kind == 6 || a.kind == 7 => {
-            let idx = a.value * star::SIFT_STAR_MAX_PAY as u64 + a.flags;
-            let base = fd_addr(a.plan.cast(), FD_AGGPLAN_DIM_PEXPR);
+            let entry = unsafe { &mut (*a.plan.cast::<CAggPlan>()).dim_pexpr[a.value as usize][a.flags as usize] };
             if a.kind == 6 {
-                a.plan = u2p(arr_rw(base, 8, idx, false, 0)).cast();
+                a.plan = (*entry).cast();
             } else {
-                arr_rw(base, 8, idx, true, (a.input) as usize as u64);
+                *entry = a.input.cast();
             }
             Ok(true)
         }
@@ -217,31 +192,27 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
         11 if a.kind == 3 => {
             let cr = a.input;
             if a.attribute == 3 {
-                let opc = unsafe { pg_try_call(|| (GetDefaultOpClass((23) as u32, (403) as u32)) as u64) }?;
+                let opc = (caught!(GetDefaultOpClass, (23) as u32, (403) as u32)?) as u64;
                 let fam = pg::opclass_family(opc as u32)?;
                 let oa = pg::operator_strategy(a.value, fam)?;
                 a.action = oa;
                 return Ok(true);
             }
             if cr.is_null() && a.attribute == 0 {
-                let natts = fd_get(a.plan.cast_const().cast(), FD_SIFTSTORESCHEMA_NATTS) as i64;
+                let schema = invoke::need(invoke::live!(a.plan.cast::<CSiftStoreSchema>()), "missing store schema")?;
+                let natts = i64::from(schema.natts);
                 let att = a.flags as i64;
-                let af = fd_ptr(a.plan.cast_const().cast(), FD_SIFTSTORESCHEMA_ATT_FIRST);
+                let af = schema.att_first.cast_mut().cast();
                 let in_st = att > 0 && att <= natts && (arr_rw(af, 4, att as u64, false, 1) as i64) >= 0;
                 let ex = in_st && unsafe { store_table_col_exact(a.plan.cast(), att as i16) }?;
                 a.action = u64::from(in_st) | (u64::from(ex) << 1);
                 return Ok(true);
             }
-            let _ = (
-                sift_col_rel as *const PgNode,
-                sift_col_numeric_key_fits as *const PgNode,
-                sift_store_ops_require as *const PgNode,
-            );
             Ok(false)
         }
         _ => Ok(false),
     }
 }
-fn int_val(q: *mut PgNode, i: i64) -> i64 {
-    inspect::integer_value(list_node(q.cast(), i).cast()) as i64
+fn int_val(q: PgListRef<'_, sift_pg_sys::Node>, i: i64) -> i64 {
+    inspect::integer_value(planner_node(&(list_node(q.as_ptr().cast(), i)).cast())) as i64
 }

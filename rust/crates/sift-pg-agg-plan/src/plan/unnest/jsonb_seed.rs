@@ -4,7 +4,7 @@ use crate::hooks::{
     sift_rs_un_present_leaf, sift_rs_un_seed_each, sift_rs_un_seed_object_keys, sift_rs_un_seed_unnest_array,
 };
 use crate::ile::host_spec::ext_new_impl;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_list, planner_node};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -32,6 +32,7 @@ use crate::plan::unnest::{NodeList, PlanResult};
 use crate::plan::views::UnnestLeavesView;
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
@@ -316,7 +317,11 @@ fn present_column(p: &CAggPlan) -> PlanResult<Option<CSiftAggCol>> {
             if stream == 0 {
                 x.elem_names = names.cast();
             } else {
-                crate::plan::host::client::list_replace(x.stream_names.cast(), (stream - 1).into(), names);
+                crate::plan::host::client::list_replace(
+                    planner_list(&(x.stream_names as *mut PgNode)),
+                    (stream - 1).into(),
+                    planner_node(&(names as *mut PgNode)),
+                )?;
             }
         }
         Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, at as i32)))

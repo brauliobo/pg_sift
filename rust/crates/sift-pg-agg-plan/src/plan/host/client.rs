@@ -1,8 +1,9 @@
+use crate::pg::planner_list;
 use crate::plan::fields::child;
 use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_sys as pg;
 pub(crate) mod read {
     use sift_abi::{PgList, PgNode};
@@ -112,7 +113,6 @@ pub(crate) mod read {
         relopt_relid: RelOptInfo => pg_relopt_relid;
         node_tag => pg_node_tag;
         rte_ctelevelsup: RangeTblEntry => pg_rte_ctelevelsup;
-        array_multidims: ArrayExpr => pg_array_multidims;
         rte_kind: RangeTblEntry => pg_rte_kind;
         rte_relid: RangeTblEntry => pg_rte_relid;
         tle_resjunk: TargetEntry => pg_tle_resjunk;
@@ -160,7 +160,6 @@ pub(crate) mod read {
         query_rtable: Query => pg_query_rtable;
         query_target_list: Query => pg_query_target_list;
         rte_joinaliasvars: RangeTblEntry => pg_rte_joinaliasvars;
-        array_elements: ArrayExpr => pg_array_elements;
     }
     pointers! { PgNode;
         query_having_qual: Query => pg_query_having_qual;
@@ -263,35 +262,18 @@ pub(crate) fn list_ptrs(l: *const PgNode) -> sift_pg_base::pg::ast::PgListPtrIte
     unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
 }
 #[inline]
-pub(crate) fn list_ints(l: *const PgNode) -> sift_pg_base::pg::ast::PgListIntIter {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `IntList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_int(l.cast()) }
-}
-#[inline]
-pub(crate) fn list_oids(l: *const PgNode) -> sift_pg_base::pg::ast::PgListOidIter {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `OidList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_oid(l.cast()) }
-}
-#[inline]
-pub(crate) fn ptr_list_ptrs<'a>(l: *const PgList) -> &'a [*mut PgNode] {
-    let n = list_length(l) as usize;
-    if n == 0 {
+pub(crate) fn ptr_list_ptrs(l: PgListRef<'_, pg::Node>) -> &[*mut PgNode] {
+    if l.is_empty() {
         return &[];
     }
-    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.cast()).cast::<*mut PgNode>(), n) }
+    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.as_ptr()).cast(), l.len()) }
 }
 #[inline]
-pub(crate) fn ptr_list_slice<'a>(l: *const PgList) -> &'a [u64] {
-    let n = list_length(l) as usize;
-    if n == 0 {
+pub(crate) fn ptr_list_slice(l: PgListRef<'_, pg::Node>) -> &[u64] {
+    if l.is_empty() {
         return &[];
     }
-    unsafe {
-        {
-            let ptr: *const u64 = pg::pg_list_elements(l.cast()).cast();
-            crate::guard::opt_slice(ptr, n)
-        }
-    }
+    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.as_ptr()).cast(), l.len()) }
 }
 #[inline]
 fn emit_node<E>(
@@ -313,7 +295,7 @@ fn emit_list<E>(
     if mutate {
         return emit_node(list.cast(), true, visit);
     }
-    for &item in ptr_list_ptrs(list) {
+    for &item in ptr_list_ptrs(planner_list(&list.cast())) {
         if !item.is_null() && visit(item)? {
             return Ok(true);
         }
@@ -356,7 +338,7 @@ pub(crate) fn try_visit_expr_children<E>(
         2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => false,
         20 => {
             let mut hit = false;
-            for &item in ptr_list_ptrs(node.cast()) {
+            for &item in ptr_list_ptrs(planner_list(&node)) {
                 if (mutate || !item.is_null()) && visit(item)? {
                     hit = true;
                     break;
@@ -524,11 +506,11 @@ pub use super::inspect::struct_size;
 pub fn fd_ptr(p: *const PgNode, id: u16) -> *mut PgNode {
     field_pointer(p, id)
 }
-pub(crate) fn contains_int(l: *const PgList, v: i64) -> u64 {
-    u64::from((0..list_length(l)).any(|i| list_int(l, i as i64) as i32 == v as i32))
+pub(crate) fn contains_int(l: PgIntList<'_>, v: i64) -> u64 {
+    u64::from(l.iter().any(|i| i == v as i32))
 }
-pub(crate) fn contains_oid(l: *const PgList, v: u64) -> u64 {
-    u64::from((0..list_length(l)).any(|i| list_oid(l, i as i64) == v))
+pub(crate) fn contains_oid(l: PgOidList<'_>, v: u64) -> u64 {
+    u64::from(l.iter().any(|i| u64::from(i) == v))
 }
 pub(crate) fn list_ptr(l: *const PgList, idx: i64) -> *mut PgList {
     (list_node(l, idx)).cast::<PgList>()
@@ -536,17 +518,14 @@ pub(crate) fn list_ptr(l: *const PgList, idx: i64) -> *mut PgList {
 pub fn fd_get(p: *const PgNode, id: u16) -> u64 {
     unsafe { pg::pg_ap_field(id).read(p.cast()) }
 }
-fn list_cell(l: *const PgList, idx: i64) -> Option<*mut sift_pg_sys::ListCell> {
-    usize::try_from(idx).ok().and_then(|i| unsafe { pg::pg_list_nth_cell(l.cast(), i) })
+pub(crate) fn list_int(l: PgIntList<'_>, idx: i64) -> u64 {
+    l.get(idx as usize).unwrap_or_default() as u64
 }
-pub(crate) fn list_int(l: *const PgList, idx: i64) -> u64 {
-    list_cell(l, idx).map_or(0, |c| unsafe { pg::pg_cell_int(c) as u64 })
+pub(crate) fn list_oid(l: PgOidList<'_>, idx: i64) -> u64 {
+    u64::from(l.get(idx as usize).unwrap_or_default())
 }
-pub(crate) fn list_oid(l: *const PgList, idx: i64) -> u64 {
-    list_cell(l, idx).map_or(0, |c| unsafe { pg::pg_cell_oid(c) as u64 })
-}
-pub(crate) fn list_slot(l: *const PgList, idx: i64) -> *mut PgNode {
-    list_cell(l, idx).map_or(core::ptr::null_mut(), |c| unsafe { c.byte_add(pg::pg_layout().cell_ptr).cast() })
+pub(crate) fn list_slot(l: PgListRef<'_, pg::Node>, idx: i64) -> Option<PgRef<'_, pg::ListCell>> {
+    unsafe { PgRef::from_raw(pg::pg_list_nth_cell(l.as_ptr(), idx as usize)?) }
 }
 pub(crate) fn list_length(l: *const PgList) -> u64 {
     unsafe { pg::pg_list_len(l.cast()) as u64 }
@@ -566,11 +545,17 @@ pub fn fd_set(p: *mut PgNode, id: u16, val: u64) {
 pub fn fd_addr(p: *const PgNode, id: u16) -> *mut PgNode {
     pg::pg_ap_field(id).addr(p as *mut u8).cast()
 }
-pub fn list_replace(l: *const PgList, idx: i64, value: *mut PgNode) {
-    unsafe { list_slot(l, idx).cast::<*mut PgNode>().write(value) }
+pub fn list_replace(
+    l: PgListRef<'_, pg::Node>,
+    idx: i64,
+    value: Option<PgRef<'_, pg::Node>>,
+) -> Result<(), sift_host::SiftError> {
+    let cell = super::invoke::need(list_slot(l, idx), "invalid planner list index")?;
+    unsafe { (*cell.as_ptr()).ptr_value = value.as_ptr().cast() }
+    Ok(())
 }
-pub(crate) fn contains_ptr(l: *const PgList, v: *const PgNode) -> u64 {
-    u64::from(ptr_list_ptrs(l).contains(&v.cast_mut()))
+pub(crate) fn contains_ptr(l: PgListRef<'_, pg::Node>, v: Option<PgRef<'_, pg::Node>>) -> u64 {
+    u64::from(l.iter().any(|item| item == v))
 }
 
 pub fn child(node: crate::pg::NodeOpt<'_>, field: u16) -> crate::pg::NodeOpt<'_> {

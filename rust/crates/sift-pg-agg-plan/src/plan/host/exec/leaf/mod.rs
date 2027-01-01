@@ -1,10 +1,9 @@
-use crate::pg::planner_node;
+use crate::pg::{planner_node, required_node};
 use crate::plan::fields::{child, field};
+use crate::plan::host::client::{arr_rw, fd_get, fd_set_ptr, field_pointer, list_node, node_tags, read, struct_size};
+use crate::plan::host::invoke::{caught, live};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
-use crate::plan::host::client::{
-    arr_rw, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, node_tags, read, struct_size,
-};
 use crate::plan::host::{inlines, inspect, operations, pg};
 use crate::plan::order::bsort::OwnedBlockSort;
 use crate::plan::pb::misc::cut_of_rs;
@@ -56,14 +55,14 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
         1 if a.kind == 0 => {
             let cx = unsafe { (*ga.cast::<sift_pg_agg_exec::generic::eval::CAggGenAggHead>()).cx.cast::<PgNode>() };
             let f = super::aggregate::functions(a);
-            let ptm = crate::pg::required_node::<pg_type::ExprContext>(&cx)?.ecxt_per_tuple_memory();
+            let ptm = required_node::<pg_type::ExprContext>(&cx)?.ecxt_per_tuple_memory();
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
             let cp = pg::copy_datum(a.final_fn, i64::from(f.tbyval), i64::from(f.tlen))?;
             a.action = cp;
             Ok(true)
         }
         5 if a.kind < 0 => {
-            a.action = fd_get(a.aggregate.cast_const().cast(), FD_SIFTAGGGROUP_NSETS);
+            a.action = unsafe { (*a.aggregate.cast::<sift_pg_agg_exec::group::abi::CSiftAggGroup>()).nsets() as u64 };
             Ok(true)
         }
         6 if a.kind == 1 => {
@@ -85,19 +84,24 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
                 return Ok(true);
             }
             let pl = child!(&st.cast(), PlanState, plan).as_ptr();
-            let has_sp = ((inspect::method_flags(pl) >> 2) & 1) != 0;
-            let sp = fd_ptr(st.cast_const().cast(), FD_SIFTAGGSTATE_SPEC);
-            let nsrc = fd_get(st.cast_const().cast(), FD_SIFTAGGSTATE_NSOURCES);
-            let srcs = fd_ptr(st.cast_const().cast(), FD_SIFTAGGSTATE_SOURCES);
-            if !has_sp || sp.is_null() || (fd_get(sp, FD_SIFTAGGSPEC_NORD) as i64) <= 0 || nsrc != 1 || srcs.is_null() {
+            let has_sp = ((inspect::method_flags(required_node(&pl.cast())?) >> 2) & 1) != 0;
+            if !has_sp {
                 a.action = 0;
                 return Ok(true);
             }
-            let ops = fd_ptr(srcs, FD_SIFTAGGSCANSRC_OPS);
-            let pa = fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG);
-            let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
-            let it = fd_get(sp, FD_SIFTAGGSPEC_IS_TABLE);
-            a.action = u64::from(pg::keeps_cubes(pa, rid as u32, it != 0)?);
+            let state = unsafe { sift_pg_agg_exec::abi::state::agg_state_tail(st.cast()) };
+            if state.spec.is_null() || state.nsources != 1 || state.sources.is_null() {
+                a.action = 0;
+                return Ok(true);
+            }
+            let spec = unsafe { &*state.spec };
+            if spec.nord <= 0 {
+                a.action = 0;
+                return Ok(true);
+            }
+            let pa =
+                unsafe { (*state.sources).ops.as_ref() }.map_or(ptr::null_mut(), |ops| ops.preagg.cast_mut().cast());
+            a.action = u64::from(pg::keeps_cubes(pa, spec.relid, spec.is_table)?);
             Ok(true)
         }
         _ => Ok(false),
@@ -154,11 +158,7 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                 }
                 8 => {
                     let fi = pg::context_zero(a.state.cast(), struct_size(SZ_FMGRINFO))?;
-                    unsafe {
-                        pg_try_call(|| {
-                            fmgr_info_cxt((a.value) as u32, fi.cast(), p0.cast());
-                        })
-                    }?;
+                    caught!(fmgr_info_cxt, (a.value) as u32, fi.cast(), p0.cast())?;
                     a.state = fi.cast();
                 }
                 10 => a.action = u64::from(direct::fn_call2_coll(p0.cast(), a.value as u32, a.flags, a.count)?),
@@ -173,20 +173,21 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                     }
                 },
                 15 => {
-                    let base = a.context;
-                    let rcx = fd_ptr(base.cast_const().cast(), FD_SIFTAGGPGEXPR_RESULT_CX);
-                    let ec = fd_ptr(base.cast_const().cast(), FD_SIFTAGGPGEXPR_ECONTEXT);
+                    let expr = crate::plan::host::invoke::need(
+                        crate::plan::host::invoke::live!(
+                            a.context.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>()
+                        ),
+                        "missing CSiftAggPgExpr",
+                    )?;
+                    let rcx = expr.result_cx;
+                    let ec = expr.econtext.cast();
                     let cx = if !rcx.is_null() {
                         rcx
                     } else {
-                        crate::pg::required_node::<pg_type::ExprContext>(&ec)?.ecxt_per_tuple_memory().cast()
+                        required_node::<pg_type::ExprContext>(&ec)?.ecxt_per_tuple_memory().cast()
                     };
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-                    unsafe {
-                        pg_try_call(|| {
-                            sift_agg_result_put(a.value as u32, p0.cast(), a.flags as u16, a.count as usize);
-                        })
-                    }?;
+                    caught!(sift_agg_result_put, a.value as u32, p0.cast(), a.flags as u16, a.count as usize)?;
                 }
                 16 => {
                     a.state = unsafe {
@@ -254,7 +255,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         a.action = 0;
                         return Ok(true);
                     }
-                    let heap = crate::pg::required_node::<pg_type::ScanState>(&ps.cast())?.ss_current_relation();
+                    let heap = required_node::<pg_type::ScanState>(&ps.cast())?.ss_current_relation();
                     let scanrelid = field!(&pl.cast(), Scan, scanrelid) as u64;
                     let es = child!(&ps.cast(), PlanState, state).as_ptr();
                     let rte = if !heap.is_null() {
@@ -265,15 +266,12 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     };
                     let vo = if !rte.is_null() && field!(&rte.cast(), RangeTblEntry, perminfoindex) as u64 > 0 {
                         let perms = child!(&es.cast(), EState, es_rteperminfos).as_ptr();
-                        let pi = unsafe {
-                            pg_try_call(|| (getRTEPermissionInfo(perms.cast(), rte.cast())).cast::<PgNode>())
-                        }?;
+                        let pi = (caught!(getRTEPermissionInfo, perms.cast(), rte.cast())?).cast::<PgNode>();
                         field!(&pi, RTEPermissionInfo, check_as_user) as u64
                     } else {
                         0
                     };
-                    let relid =
-                        if !heap.is_null() { fd_get(heap.cast_const().cast(), FD_RELATIONDATA_RD_ID) } else { 0 };
+                    let relid = live!(heap.cast::<pg_type::RelationData>()).map_or(0, |r| u64::from(r.rd_id));
                     let bad = heap.is_null()
                         || read::rte_kind(planner_node(&rte)) != 0
                         || field!(&rte.cast(), RangeTblEntry, security_barrier)
@@ -287,7 +285,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     if bad {
                         a.action = 0;
                     } else {
-                        let td = field_pointer(heap, FD_RELATIONDATA_RD_ATT);
+                        let td = unsafe { (*heap.cast::<pg_type::RelationData>()).rd_att };
                         let tl = child!(&pl.cast(), Plan, targetlist).as_ptr();
                         *a = crate::plan::host::operations::ApStarExec::default()
                             .ptrs((heap, td, tl))
@@ -323,16 +321,16 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                 }
                 2 => {
                     let ix = a.state;
-                    let rrel = fd_ptr(ix.cast_const().cast(), FD_RELATIONDATA_RD_REL);
-                    let rix = fd_ptr(ix.cast_const().cast(), FD_RELATIONDATA_RD_INDEX);
-                    let iopt = fd_ptr(ix.cast_const().cast(), FD_RELATIONDATA_RD_INDOPTION);
-                    let icoll = fd_ptr(ix.cast_const().cast(), FD_RELATIONDATA_RD_INDCOLLATION);
-                    let opf = fd_ptr(ix.cast_const().cast(), FD_RELATIONDATA_RD_OPFAMILY);
-                    let am = fd_get(rrel, FD_FORMDATA_PG_CLASS_RELAM);
-                    let tups = fd_get(rrel, FD_FORMDATA_PG_CLASS_RELTUPLES);
-                    let nka = fd_get(rix, FD_FORMDATA_PG_INDEX_INDNKEYATTS);
-                    let val = fd_get(rix, FD_FORMDATA_PG_INDEX_INDISVALID);
-                    let rdy = fd_get(rix, FD_FORMDATA_PG_INDEX_INDISREADY);
+                    let rel = crate::plan::host::invoke::need(
+                        crate::plan::host::invoke::live!(ix.cast::<pg_type::RelationData>()),
+                        "missing RelationData",
+                    )?;
+                    let (class, index) = unsafe { (&*rel.rd_rel, &*rel.rd_index) };
+                    let (iopt, icoll, opf) = (
+                        rel.rd_indoption.cast::<PgNode>(),
+                        rel.rd_indcollation.cast::<PgNode>(),
+                        rel.rd_opfamily.cast::<PgNode>(),
+                    );
                     let mut r1 = crate::plan::host::operations::ApScopeCatalog {
                         action: 1,
                         object: ix.cast(),
@@ -353,28 +351,21 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     *a = crate::plan::host::operations::ApStarExec::default()
                         .ptrs((r1.object, iopt, icoll, opf, ex))
                         .with_u(&[
-                            (nka as u32 as u64) | (u64::from(am == 403 && val != 0 && rdy != 0) << 32),
+                            (index.indnkeyatts as u32 as u64)
+                                | (u64::from(class.relam == 403 && index.indisvalid && index.indisready) << 32),
                             nblk,
-                            u64::from(val != 0 && pr.is_null()),
+                            u64::from(index.indisvalid && pr.is_null()),
                         ])
-                        .with_d(&[f64::from(f32::from_bits(tups as u32))]);
+                        .with_d(&[f64::from(class.reltuples)]);
                 }
                 3 => {
                     let ix = a.state;
-                    let opf = arr_rw(
-                        field_pointer(ix.cast_const().cast(), FD_RELATIONDATA_RD_OPFAMILY),
-                        4,
-                        a.value,
-                        false,
-                        0,
-                    );
-                    let opc = arr_rw(
-                        field_pointer(ix.cast_const().cast(), FD_RELATIONDATA_RD_OPCINTYPE),
-                        4,
-                        a.value,
-                        false,
-                        0,
-                    );
+                    let rel = crate::plan::host::invoke::need(
+                        crate::plan::host::invoke::live!(ix.cast::<pg_type::RelationData>()),
+                        "missing RelationData",
+                    )?;
+                    let opf = arr_rw(rel.rd_opfamily.cast(), 4, a.value, false, 0);
+                    let opc = arr_rw(rel.rd_opcintype.cast(), 4, a.value, false, 0);
                     let oa = pg::family_member(opf, opc, a.flags, a.count as i64)?;
                     let mut opr = oa;
                     if opr == 0 {
@@ -389,26 +380,19 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     }
                 }
                 _ => {
-                    let fs = a.state;
-                    let (f_ix, ops) = if !fs.is_null() {
-                        let i = fd_ptr(fs.cast_const().cast(), FD_SIFTAGGSCANSRC_INDEX);
-                        let o = fd_ptr(fs.cast_const().cast(), FD_SIFTAGGSCANSRC_OPS);
-                        (i, o)
-                    } else {
-                        (core::ptr::null_mut(), core::ptr::null_mut())
-                    };
-                    let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
-                    let can_probe = fd_get(sc, FD_SIFTSCOPEOPS_PROBE_MEMBERS) != 0;
-                    let sm = if !f_ix.is_null()
-                        && can_probe
-                        && unsafe { pg_try_call(|| u64::from(ActiveSnapshotSet())) }? != 0
-                    {
-                        unsafe {
-                            pg_try_call(|| {
-                                (try_index_open(a.value as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))
-                                    .cast::<PgNode>()
-                            })
-                        }?
+                    let fs = crate::plan::host::invoke::live!(
+                        a.state.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc>()
+                    );
+                    let f_ix = fs.map_or(ptr::null_mut(), |s| s.index.cast::<PgNode>());
+                    let sc = fs
+                        .and_then(|s| crate::plan::host::invoke::live!(s.ops))
+                        .map_or(ptr::null_mut(), |o| o.scope.cast_mut().cast::<PgNode>());
+                    let can_probe =
+                        crate::plan::host::invoke::live!(sc.cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>())
+                            .is_some_and(|s| !s.probe_members.is_null());
+                    let sm = if !f_ix.is_null() && can_probe && u64::from(caught!(ActiveSnapshotSet)?) != 0 {
+                        (caught!(try_index_open, a.value as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())?)
+                            .cast::<PgNode>()
                     } else {
                         ptr::null_mut()
                     };
@@ -421,17 +405,14 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     let base = a.input;
                     let cty = planner_node::<pg_type::Const>(&base.cast()).map_or(0, |v| v.consttype() as u64);
                     let cv = planner_node::<pg_type::Const>(&base.cast()).map_or(0, |v| v.constvalue() as u64);
-                    let nk = unsafe {
-                        pg_try_call(|| {
-                            (sift_agg_route_keys(
-                                (cty) as u32,
-                                cv,
-                                kbuf.as_mut_ptr().cast(),
-                                (64) as i32,
-                                (&raw mut skeys).cast(),
-                            )) as i64 as u64
-                        })
-                    }? as i64;
+                    let nk = (caught!(
+                        sift_agg_route_keys,
+                        (cty) as u32,
+                        cv,
+                        kbuf.as_mut_ptr().cast(),
+                        (64) as i32,
+                        (&raw mut skeys).cast(),
+                    )?) as i64 as u64 as i64;
                     let ok = if nk > 0 {
                         let snap = unsafe {
                             pg_try_call(|| {
@@ -458,13 +439,9 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         false
                     };
                     if ok {
-                        inlines::pgstat_count_index_scan(sm)?;
+                        inlines::pgstat_count_index_scan(unsafe { PgRef::from_raw(sm.cast()) })?;
                     }
-                    unsafe {
-                        pg_try_call(|| {
-                            index_close(sm.cast(), 0);
-                        })
-                    }?;
+                    caught!(index_close, sm.cast(), 0)?;
                     if !skeys.is_null() && skeys != kbuf.as_mut_ptr() {
                         let _ = pg::free(skeys.cast())?;
                     }

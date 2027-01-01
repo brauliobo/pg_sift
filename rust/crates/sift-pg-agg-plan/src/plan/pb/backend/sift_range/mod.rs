@@ -1,8 +1,11 @@
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{planner_list, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use sift_abi::PgNode;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
@@ -52,7 +55,7 @@ pub struct TextOperatorResult {
 pub fn text_operator(operator: u64, function: u64, collation: u64) -> Result<TextOperatorResult, SiftError> {
     let name = crate::plan::host::inlines::sift_pg_catalog_opname(operator, function)?;
     let bytes_equal = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((collation) as u32))) }?;
-    Ok(TextOperatorResult { name, bytes_equal })
+    Ok(TextOperatorResult { name: name.as_ptr().cast(), bytes_equal })
 }
 pub use crate::plan::host::inlines::sift_base_type as base_type;
 #[derive(Debug, Default)]
@@ -68,12 +71,12 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
     let po = u64::from(crate::hooks::projection_of_scan(unsafe { &*cs.cast() })?);
     let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
     let mut so = ptr::null_mut();
-    let flags = inspect::scan_flags(cs);
+    let flags = inspect::scan_flags(required_node(&cs.cast())?);
     let cp = child!(&cs, CustomScan, custom_private).as_ptr();
     if (flags & 8) != 0 && !cp.is_null() {
         let scopes = list_node(cp.cast(), 0);
         for i_item in crate::plan::host::client::list_ptrs((scopes).cast()) {
-            let packed = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(i_item.cast()) };
+            let packed = unsafe { PgListRef::from_raw(i_item.cast()) };
             let soid = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.summary_oid;
             if soid != 0 {
                 so = pg::append_oid(so, soid.into())?;
@@ -86,7 +89,7 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
         dp = u64::from(spec.derived_preagg);
         dl = u64::from(spec.derived_list_preagg);
         ss = unsafe { spec.route.cast::<CSiftAggScopeRoute>().as_ref() }.map_or(0, |r| u64::from(r.summary_oid));
-        crate::plan::host::inlines::sift_agg_spec_free(sp.as_ptr().cast())?;
+        crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(sp.as_ptr().cast()) })?;
     }
     Ok(DerivedSourcesResult { summaries: so, projection: po, preagg: dp, list_preagg: dl, summary: ss })
 }
@@ -120,7 +123,7 @@ pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
             Ok(-1.0)
         })?;
     }
-    crate::plan::host::inlines::sift_agg_spec_free(sp.as_ptr().cast())?;
+    crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(sp.as_ptr().cast()) })?;
     Ok(f)
 }
 #[derive(Debug, Default)]
@@ -134,8 +137,8 @@ pub fn compare_paths(
     left: crate::plan::pb::PlanOpt<'_>,
     right: crate::plan::pb::PlanOpt<'_>,
 ) -> Result<ComparePathsResult, SiftError> {
-    let (da, ca) = crate::plan::host::inlines::sift_plan_disabled(left.as_ptr().cast());
-    let (db, cb) = crate::plan::host::inlines::sift_plan_disabled(right.as_ptr().cast());
+    let (da, ca) = crate::plan::host::inlines::sift_plan_disabled(planner_node(&left.as_ptr().cast()));
+    let (db, cb) = crate::plan::host::inlines::sift_plan_disabled(planner_node(&right.as_ptr().cast()));
     Ok(ComparePathsResult { left_disabled: da, right_disabled: db, left_cost: ca, right_cost: cb })
 }
 #[derive(Debug, Default)]
@@ -321,16 +324,16 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
             if cl >= 0 {
                 let ioid = field!(&ix.cast(), IndexOptInfo, indexoid) as u64;
                 let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
-                let features = inspect::features(ops);
+                let features = inspect::features(crate::plan::host::invoke::live!(ops.cast::<CSiftStoreOps>()));
                 if (features.json & (1 << 14)) != 0 {
                     let ks = pg::make_string(ky, 1)?;
                     let kl = pg::list1(ks)?;
                     lf = store::key_leaf(
-                        unsafe { ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() },
+                        unsafe { ops.cast::<CSiftStoreOps>().as_ref() },
                         ioid as u32,
                         false,
                         (cl + 1) as i32,
-                        crate::pg::planner_list(&kl.cast()),
+                        planner_list(&kl.cast()),
                     )? as i64;
                 }
             }

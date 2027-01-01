@@ -2,7 +2,7 @@ use crate::hooks::sift_rs_un_exists_types_compat;
 use crate::ile::safety::op_strategy_impl;
 use crate::ile::safety::{node_quiet_impl, outer_refs_node_impl, query_qual_may_raise_impl, rte_has_rls_impl};
 use crate::ile::{init_plan_of, planned_as};
-use crate::pg::{NodeOpt, required_node};
+use crate::pg::{NodeOpt, planner_list, planner_node, required_node};
 use crate::plan::abi::unnest::{
     F_JSONB_TO_RECORDSET, IS_NOT_NULL, JOIN_INNER, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
 };
@@ -122,7 +122,7 @@ pub fn fn_rte_ok(rte: PgRef<'_, pg::RangeTblEntry>) -> PlanResult<bool> {
     };
     let Some(arg) = f.args().get(0) else { return Ok(false) };
     let arg = arg.as_ptr().cast();
-    if crate::plan::host::pg::ast_sublink(arg)? != 0 || outer_refs_node_impl(crate::pg::planner_node(&arg), 1)? {
+    if crate::plan::host::pg::ast_sublink(arg)? != 0 || outer_refs_node_impl(planner_node(&arg), 1)? {
         return Ok(false);
     }
     Ok(pull_varnos_of_level(None, unsafe { PgRef::from_raw(arg.cast()) }, 0)?.as_ptr().is_null())
@@ -158,7 +158,7 @@ fn run_strip_nulling<'un>(n: NodeOpt<'un>, c: &mut StripNullingCtx) -> PlanResul
         if c.join_rti > 0 && ni.i32s[0] == c.depth {
             drop_placeholder_nulling(required_node(&phv)?, c.join_rti)?;
         }
-        set_placeholder_expr(required_node(&phv)?, inner);
+        set_placeholder_expr(required_node(&phv)?, planner_node(&inner.cast()));
         return Ok(unsafe { PgRef::from_raw(phv) });
     }
     if ni.tag == TAG_QUERY {
@@ -272,12 +272,14 @@ pub fn make_array_saop<'un>(
     Ok(unsafe {
         PgRef::from_raw(
             make_any_sublink(
-                e_var.as_ptr().cast_const() as *mut PgNode,
-                arr_q.as_ptr().cast(),
+                planner_node(&(e_var.as_ptr().cast_const() as *mut PgNode).cast()),
+                planner_node(&arr_q.as_ptr().cast()),
                 eq_opno,
                 inputcollid,
                 location,
             )?
+            .as_ptr()
+            .cast::<PgNode>()
             .cast(),
         )
     })
@@ -302,7 +304,10 @@ fn build_array_saop<'un>(
     let mut quals =
         remap_lk_node(pg_copy(unsafe { PgRef::from_raw(lk_quals.as_ptr().cast()) })?, lk_rti, &mut sn)?.as_ptr();
     let target = remap_lk_node(pg_copy(lk_expr)?, lk_rti, &mut sn)?.as_ptr();
-    let nonnull = make_null_test(pg_copy(unsafe { PgRef::from_raw(target) })?.as_ptr(), IS_NOT_NULL)?;
+    let nonnull =
+        make_null_test(planner_node(&(pg_copy(unsafe { PgRef::from_raw(target) })?.as_ptr()).cast()), IS_NOT_NULL)?
+            .as_ptr()
+            .cast::<PgNode>();
     quals = lappend(quals, nonnull)?;
     let perm_idx = lk_rte.perminfoindex();
     set_rte_in_from(required_node(&lk_copy)?, true);
@@ -435,7 +440,7 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
         }
         let mut used = RelUse::default();
         used.walk(clause, fn_rti, lk_rti, join_rti)?;
-        if used.join || outer_refs_node_impl(crate::pg::planner_node(&c), 1)? {
+        if used.join || outer_refs_node_impl(planner_node(&c), 1)? {
             return Ok(false);
         }
         if used.lookup {
@@ -448,9 +453,9 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
                     return Ok(false);
                 }
             } else {
-                if outer_refs_node_impl(crate::pg::planner_node(&c), 0)?
+                if outer_refs_node_impl(planner_node(&c), 0)?
                     || contain_volatile(unsafe { PgRef::from_raw(c) })?
-                    || query_qual_may_raise_impl(sub, crate::pg::planner_node(&c))?
+                    || query_qual_may_raise_impl(sub, planner_node(&c))?
                 {
                     return Ok(false);
                 }
@@ -470,7 +475,7 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
             return Ok(false);
         }
     }
-    let fn_rtr = make_range_table_ref(fn_rti)?;
+    let fn_rtr = make_range_table_ref(fn_rti)?.as_ptr().cast::<PgNode>();
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
     let saop = build_array_saop(
         unsafe { PgRef::from_raw(eq.element.as_ptr()) },
@@ -498,9 +503,9 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
     let c1 = make_const(INT4OID, -1, 0, 4, 1, false, true)?.as_ptr();
     let te = crate::plan::host::pg::target_entry(c1, 1, ptr::null_mut(), 0, 0)?;
     let targets = list_make1(te)?;
-    set_query_jointree(sub, new_jt);
+    set_query_jointree(sub, planner_node(&new_jt.cast()));
     set_query_has_sublinks(sub, true);
-    set_query_targets(sub, targets);
+    set_query_targets(sub, planner_list(&targets.cast()));
     Ok(true)
 }
 pub fn is_text_type(t: u32) -> bool {

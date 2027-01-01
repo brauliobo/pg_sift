@@ -16,7 +16,7 @@ use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{pg, snapshot};
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_driver::run_sublink_hoistable;
 use sift_plan_ir::cte::scan_driver::{
@@ -29,7 +29,7 @@ pub(crate) fn enter_proof_cx_rs(
 ) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     let pcx = state.proof_cx;
     if pcx.is_null() {
-        let old_cx = expressions::current_context()?;
+        let old_cx = expressions::current_context()?.as_ptr().cast::<PgNode>();
         let new_cx = expressions::proof_context(old_cx)?;
         state.proof_cx = new_cx.cast();
         let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(new_cx.cast()) };
@@ -72,7 +72,7 @@ pub fn plan_has_repeated_lateral_work_rs(
 }
 pub fn tuplestore_cost_rs(
     stmt: PgRef<'_, PgNode>,
-    shared_names: sift_pg_base::pg::borrow::PgListRef<'_, core::ffi::c_char>,
+    shared_names: PgListRef<'_, core::ffi::c_char>,
 ) -> Result<f64, SiftError> {
     let stmt_p = stmt.as_ptr();
     let statement = required_node::<sys::PlannedStmt>(&stmt_p)?;

@@ -1,5 +1,5 @@
 use crate::ile::safety::{query_has_rls_root_impl, rel_security_ok_impl};
-use crate::pg::{PlanRelOpt, PlanRootOpt};
+use crate::pg::{PlanRelOpt, PlanRootOpt, planner_node, required_node};
 use crate::plan::cost::model::{
     SiftCardEst, SiftCardPred, SiftCardStatsView, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs,
     SiftRsAggEstimateCostArgs, SiftRsPbCostParams, SiftSampleGranule, sift_rs_agg_choose_workers,
@@ -55,7 +55,10 @@ impl<'a> CardStatsExt<'a> for CardStatsView<'a> {
     }
     #[inline]
     fn leaf_stats(self, leaf: i32) -> Result<Option<&'a SiftColCardStats>, SiftError> {
-        let col = crate::plan::host::inlines::sift_card_col(self.as_ptr().cast(), leaf as u64)?;
+        let col =
+            crate::plan::host::inlines::sift_card_col(unsafe { PgRef::from_raw(self.as_ptr().cast()) }, leaf as u64)?
+                .as_ptr()
+                .cast::<PgNode>();
         Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
     }
 }
@@ -237,11 +240,8 @@ pub fn plan_fact_ok_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<boo
     if fact.reloptkind() != sys::RelOptKind::RELOPT_BASEREL || !fact.lateral_relids().is_empty() {
         return Ok(false);
     }
-    if query_has_rls_root_impl(crate::pg::planner_node(&root.as_ptr().cast()))?
-        || !rel_security_ok_impl(
-            crate::pg::required_node(&root.as_ptr().cast())?,
-            crate::pg::planner_node(&rel.as_ptr().cast()),
-        )?
+    if query_has_rls_root_impl(planner_node(&root.as_ptr().cast()))?
+        || !rel_security_ok_impl(required_node(&root.as_ptr().cast())?, planner_node(&rel.as_ptr().cast()))?
         || reads_other_score_rs(sys_ref(root), fact.relid())?
     {
         return Ok(false);
@@ -293,10 +293,7 @@ pub fn plan_shape_rs(
     if entry.rtekind() != sys::RTEKind::RTE_RELATION || entry.tablesample().is_some() {
         return Ok(false);
     }
-    if !rel_security_ok_impl(
-        crate::pg::required_node(&root.as_ptr().cast())?,
-        crate::pg::planner_node(&input_rel.as_ptr().cast()),
-    )? {
+    if !rel_security_ok_impl(required_node(&root.as_ptr().cast())?, planner_node(&input_rel.as_ptr().cast()))? {
         return Ok(false);
     }
     let partitioned = u64::from(entry.relkind() as u8) == RELKIND_PARTITIONED_TABLE;
@@ -393,7 +390,7 @@ sift_pg_base::pg_backend_local! {
 pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<Option<PgRef<'_, SiftScopeSpecs>>, SiftError> {
     use backend::run::path_properties::{ScopeText, scope_text};
     query::node_fields::count_specs();
-    let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
+    let rmeta = crate::plan::host::inspect::index_relation(unsafe { sift_pg_base::pg::planner::live(index.as_ptr())? });
     let relid = rmeta.oid;
     let relam = rmeta.am;
     let has_rd_index = rmeta.has_index;
@@ -450,7 +447,7 @@ pub fn scope_legs_rs(
     legs: &mut [crate::plan::abi::scope::CSiftScopeLeg; 2],
 ) -> Result<c_int, SiftError> {
     query::node_fields::count_legs();
-    let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
+    let rmeta = crate::plan::host::inspect::index_relation(unsafe { sift_pg_base::pg::planner::live(index.as_ptr())? });
     let relid = rmeta.oid;
     let (cached, memo_gen) = backend::run::memos::cached_legs(relid, scope, legs)?;
     if let Some(n) = cached {

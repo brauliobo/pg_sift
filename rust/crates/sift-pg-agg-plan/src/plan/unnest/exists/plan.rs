@@ -2,7 +2,7 @@ use crate::hooks::{
     SiftRsUnExistsReuseFixedStreamArgs, sift_rs_un_exists_cost, sift_rs_un_exists_find_test_idx,
     sift_rs_un_exists_norm_fn, sift_rs_un_exists_reuse_fixed_stream, sift_rs_un_exists_test_need,
 };
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_oids};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, INDEX_VAR, SAGG_E_RECORDSET, SIFT_AGG_XFLAG_VATT};
@@ -31,6 +31,7 @@ use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
@@ -101,7 +102,7 @@ fn merge_declared(rte: &mut CSiftAggElemRte, one: &CSiftAggElemRte, b: &mut Test
         rte.key = one.key;
     }
     for (c, (name_node, typ)) in
-        list_ptrs(one.names.cast()).zip(crate::plan::unnest::host::list_oids(one.types.cast())).enumerate()
+        list_ptrs(one.names.cast()).zip(planner_oids(&(one.types as *mut PgNode)).iter()).enumerate()
     {
         let s = node_inspect(unsafe { PgRef::from_raw(name_node) })?.cstr;
         if s.is_null() {
@@ -136,13 +137,13 @@ fn reuse_fixed_stream(st: &TestStreams, one: &CSiftAggElemRte, fn_kind: u32, b: 
     let mut one_types = [0u32; SIFT_AGG_XELEM_COLS];
     if fn_kind == SAGG_E_RECORDSET {
         for (j, (nm, typ)) in
-            list_ptrs(own.names.cast()).zip(crate::plan::unnest::host::list_oids(own.types.cast())).enumerate()
+            list_ptrs(own.names.cast()).zip(planner_oids(&(own.types as *mut PgNode)).iter()).enumerate()
         {
             own_names[j] = node_inspect(unsafe { PgRef::from_raw(nm) })?.cstr;
             own_types[j] = typ;
         }
         for (c, (nm, typ)) in
-            list_ptrs(one.names.cast()).zip(crate::plan::unnest::host::list_oids(one.types.cast())).enumerate()
+            list_ptrs(one.names.cast()).zip(planner_oids(&(one.types as *mut PgNode)).iter()).enumerate()
         {
             one_names[c] = node_inspect(unsafe { PgRef::from_raw(nm) })?.cstr;
             one_types[c] = typ;
@@ -695,7 +696,7 @@ pub(crate) fn unnest_exists_paths_impl(
         root,
         unsafe { PgRef::from_raw(rel.as_ptr().cast()) },
         None,
-        crate::pg::opt_abi(out),
+        opt_abi(out),
         |s_i| {
             let is_table = s_i.is_table;
             Ok(!collect_cands(root, rel, out, extra, true, is_table, PgListRef::NIL, None, PgListRef::NIL)?.is_empty())

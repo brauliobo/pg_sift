@@ -4,7 +4,7 @@ use crate::plan::unnest::host::{TAG_LIST, list_first, list_len, list_ptrs, mcxt_
 use crate::plan::unnest::{NodeList, PlanResult};
 use sift_host::SiftError;
 
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
@@ -28,7 +28,11 @@ impl CAggPlan {
         unsafe { self.ops.cast::<CSiftStoreOps>().as_ref() }
     }
     fn json_feature(&self, bit: u32) -> bool {
-        (crate::plan::host::inspect::features(self.ops.cast()).json as u32 >> bit) & 1 != 0
+        (crate::plan::host::inspect::features(crate::plan::host::invoke::live!(self.ops.cast::<CSiftStoreOps>())).json
+            as u32
+            >> bit)
+            & 1
+            != 0
     }
     pub fn has_jsonb(&self) -> bool {
         self.store_ops().is_some_and(|ops| !ops.jsonb.is_null())
@@ -56,7 +60,7 @@ impl CAggPlan {
     }
 }
 pub(crate) fn root_info(root: PlanRootOpt<'_>) -> PlanResult<requests::PlannerInfo> {
-    super::host::planner_info(crate::pg::opt_abi(root))
+    super::host::planner_info(opt_abi(root))
 }
 pub fn extra_having<'un>(extra: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     Ok(extra
@@ -121,7 +125,7 @@ where
         let source: *mut PgNode = pg::open_scan_source(info.relid, info.is_table)?;
         let step = (|| -> PlanResult<bool> {
             // SAFETY: `p`, the entry of `sources` and the opened `source` are live for this step.
-            let bound = unsafe { plan_bind_impl(crate::pg::opt_abi(Some(p)), entry, PgRef::from_raw(source)) }?;
+            let bound = unsafe { plan_bind_impl(opt_abi(Some(p)), entry, PgRef::from_raw(source)) }?;
             if bound {
                 // SAFETY: `p` is the plan allocated above, used by nothing else here.
                 return f(unsafe { &mut *p.as_ptr() }, &info, unsafe { PgRef::from_raw(source) });
@@ -148,7 +152,7 @@ pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> PlanRes
         } else {
             q
         };
-        if agg_node_may_raise(crate::pg::planner_node(&target.cast()))? {
+        if agg_node_may_raise(planner_node(&target.cast()))? {
             return Ok(true);
         }
     }

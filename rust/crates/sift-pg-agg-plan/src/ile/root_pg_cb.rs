@@ -36,8 +36,8 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[0] =
                     u64_p(sift_pg_sys::pg_list_nth_ptr::<PgNode>(a as *const _, b as usize).unwrap_or(ptr::null_mut()))
             }
-            12 => out[0] = client::list_int(u64_ptr(a), b as i64),
-            13 => out[0] = client::list_oid(u64_ptr(a), b as i64),
+            12 => out[0] = client::list_int(crate::pg::planner_ints(&(u64_ptr(a) as *mut sift_abi::PgNode)), b as i64),
+            13 => out[0] = client::list_oid(crate::pg::planner_oids(&(u64_ptr(a) as *mut sift_abi::PgNode)), b as i64),
             14 => out[0] = u64_p(pg::append(u64_ptr(a), u64_ptr(b))?),
             17 => out[0] = u64_p(pg::concat(u64_ptr(a), u64_ptr(b))?),
             18 => out[0] = u64_p(pg::copy_list(u64_ptr(a))?),

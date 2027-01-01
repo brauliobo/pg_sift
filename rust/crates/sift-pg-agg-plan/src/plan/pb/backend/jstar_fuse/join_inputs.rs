@@ -1,7 +1,7 @@
 use super::*;
 use crate::ile::safety;
 use crate::ile::safety::rinfos_may_raise_impl;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_list, planner_node, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::host_op;
@@ -38,8 +38,8 @@ pub(crate) fn blocking_path<'a>(
     if let Some(child) = wi {
         return Ok(BlockingStep::Recurse(Some(child), join_whole_input_block(root, p, nb)?));
     }
-    if crate::plan::host::join::complex::tail::path_info(pp)?[0] & 0x100 != 0 {
-        let pr = crate::plan::host::inlines::sift_agg_join_rels_of(pp);
+    if crate::plan::host::join::complex::tail::path_info(planner_node(&pp.cast()))?[0] & 0x100 != 0 {
+        let pr = crate::plan::host::inlines::sift_agg_join_rels_of(planner_node(&pp.cast())).as_ptr().cast::<PgNode>();
         let ok = crate::plan::host::client::bitmap(pr.cast())
             .equals(crate::plan::host::client::bitmap(dr.as_ptr().cast()))
             && (!nb || join_subquery_blocking(root, p)?);
@@ -52,7 +52,7 @@ pub(crate) fn blocking_path<'a>(
         let inn = jp.innerjoinpath();
         let jri = jp.joinrestrictinfo();
         let jt = u64::from(jp.jointype().0);
-        if pt == 13 && !crate::plan::host::inlines::sift_agg_join_hash_outer_first(pp) {
+        if pt == 13 && !crate::plan::host::inlines::sift_agg_join_hash_outer_first(planner_node(&pp.cast())) {
             return Ok(BlockingStep::Recurse(inn, false));
         }
         let blk = (pt == 13 && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
@@ -63,7 +63,7 @@ pub(crate) fn blocking_path<'a>(
     if pt == 12
         && let Some(jp) = p.cast::<sys::JoinPath>()
     {
-        let blk = !crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(pp)?;
+        let blk = !crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(planner_node(&pp.cast()))?;
         return Ok(BlockingStep::Recurse(jp.outerjoinpath(), blk));
     }
     Ok(BlockingStep::No)
@@ -111,8 +111,8 @@ pub(crate) fn dimension_quals(
     dim: &crate::plan::abi::join::CSiftAggJoinDim,
     quals: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
-    Ok((rinfos_may_raise_impl(crate::pg::planner_list(&dim.on.cast()))?
-        && safety::planned_clauses_raise(root, crate::pg::planner_list(&dim.on.cast()))?)
+    Ok((rinfos_may_raise_impl(planner_list(&dim.on.cast()))?
+        && safety::planned_clauses_raise(root, planner_list(&dim.on.cast()))?)
         || probes_raise(root, dim, quals)?)
 }
 pub(crate) fn element_column(shape: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -323,10 +323,9 @@ pub(crate) fn lazy_index(
 pub(crate) fn has_tests(plan: NodeOpt<'_>) -> bool {
     plan.is_some_and(|p| unsafe { !(*p.as_ptr().cast::<CAggPlan>()).tests.is_null() })
 }
-use crate::pg::opt_abi;
-use crate::pg::planner_node;
+
 use crate::pg::planner_operator;
-use crate::pg::required_node;
+
 use crate::plan::fields::child;
 use crate::plan::fields::field;
 use crate::plan::fields::set_fields;

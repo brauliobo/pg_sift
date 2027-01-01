@@ -29,7 +29,7 @@ use core::ffi::c_char;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_planner::plan_rewrites;
 use sift_planner::plan_tail::{pt_date_op_kind, pt_func_name_code, pt_is_plain_count_agg};
 pub type PlanExtFn<'a> = &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
@@ -56,7 +56,7 @@ impl<'a> PlanRestHost<'a> {
     pub fn run_query_entry(
         entry: u32,
         ext_fn: PlanExtFn<'a>,
-        q: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Query>,
+        q: PgRef<'_, sift_pg_sys::pg::Query>,
     ) -> Result<bool, SiftError> {
         let host = Self::new(ext_fn);
         let mut out = [0u64; 1];
@@ -110,8 +110,9 @@ pub fn plan_bridge_dispatch(
     match op {
         500 => match b {
             0 => {
-                let (tp, tm, cl) =
-                    expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?;
+                let (tp, tm, cl) = expr_type_mod_coll(crate::pg::opt_abi(
+                    crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(a)),
+                ))?;
                 out = [
                     u64::from(tp),
                     tm as u32 as u64,
@@ -119,7 +120,11 @@ pub fn plan_bridge_dispatch(
                     tag_of(crate::pg::planner_node(&crate::pg::node_ptr(a))),
                 ];
             }
-            1 => out[0] = copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?,
+            1 => {
+                out[0] = copy_object(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
+                    &crate::pg::node_ptr(a),
+                )))?
+            }
             3 => {
                 let d = in_i32.first().copied().unwrap_or(0);
                 let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(a), c as i64, d as i64)?;
@@ -129,9 +134,7 @@ pub fn plan_bridge_dispatch(
             16 => {
                 out[0] = u64_p(
                     crate::plan::host::pg::ast_negate(unsafe {
-                        sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(copy_object(
-                            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)),
-                        )?))
+                        PgRef::from_raw(crate::pg::node_ptr(copy_object(PgRef::from_raw(crate::pg::node_ptr(a)))?))
                     })?
                     .as_ptr(),
                 )
@@ -140,22 +143,18 @@ pub fn plan_bridge_dispatch(
         },
         501 => {
             use crate::plan::bridge::ast_helpers::collect_node_tag;
-            let mut acc = sift_pg_base::pg::borrow::PgListRef::NIL;
+            let mut acc = PgListRef::NIL;
             let input = crate::pg::node_ptr(a);
             let node = crate::pg::planner_node::<sift_pg_sys::Node>(&input);
             if b == 0 {
                 let fl = if c != 0 { QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES } else { 0 };
                 collect_node_tag(crate::pg::opt_abi(node), TAG_QUERY, Some(fl), &mut acc)?;
             } else if b == 3 {
-                acc = unsafe {
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(
-                        throwing::walk_expr_children(crate::pg::node_ptr(a))?.cast(),
-                    )
-                };
+                acc = unsafe { PgListRef::from_raw(throwing::walk_expr_children(crate::pg::node_ptr(a))?.cast()) };
             } else if b == 4 {
                 let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
                 acc = unsafe {
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(
+                    PgListRef::from_raw(
                         crate::plan::host::pg::ast_var_clause(crate::pg::node_ptr(a), flags as i64)?.cast(),
                     )
                 };
@@ -239,9 +238,9 @@ pub fn plan_bridge_dispatch(
                 set::coalesce_type(
                     crate::pg::required_node(&co)?,
                     u64::from(
-                        expr_type_mod_coll(unsafe {
-                            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a))
-                        })?
+                        expr_type_mod_coll(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
+                            &crate::pg::node_ptr(a),
+                        )))?
                         .0,
                     ),
                     0,
@@ -256,21 +255,16 @@ pub fn plan_bridge_dispatch(
                 let oe = make_opclause(in_u64[0] as u32, in_u64[1] as u32, a, in_u64[2], in_u64[3] as u32)?;
                 set::operator_function(oe, catalog::operator_info(in_u64[0])?[0]);
                 if c == 1 {
-                    set::distinct_tag(crate::pg::node_ptr(oe));
+                    set::distinct_tag(crate::pg::required_node(&crate::pg::node_ptr(oe))?);
                 }
                 out[0] = oe;
             }
             4 => {
                 let mut al = core::ptr::null_mut::<PgNode>();
                 for &arg in &in_u64[2..] {
-                    al = crate::pg::node_raw(lappend(
-                        unsafe {
-                            sift_pg_base::pg::borrow::PgListRef::from_raw((al.cast::<sift_abi::PgList>()).cast())
-                        },
-                        arg,
-                    )?);
+                    al = crate::pg::node_raw(lappend(crate::pg::planner_list(&al.cast()), arg)?);
                 }
-                out[0] = throwing::make_func(in_u64[0], in_u64[1], al.cast())?;
+                out[0] = throwing::make_func(in_u64[0], in_u64[1], crate::pg::planner_list(&al.cast()))?;
             }
             5 => {
                 let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())?;
@@ -286,10 +280,7 @@ pub fn plan_bridge_dispatch(
                     let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())?;
                     set::when_results(crate::pg::required_node(&w)?, in_u64[i], in_u64[i + 1]);
                     set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
-                    args = crate::pg::node_raw(lappend(
-                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(args.cast()) },
-                        u64_p(w),
-                    )?);
+                    args = crate::pg::node_raw(lappend(crate::pg::planner_list(&args.cast()), u64_p(w))?);
                     i += 2;
                 }
                 set::case_args(crate::pg::required_node(&cx)?, crate::pg::planner_list(&args.cast()));
@@ -297,8 +288,10 @@ pub fn plan_bridge_dispatch(
             }
             6 => out[0] = make_null_test(a, c == 0, -1)?,
             7 => {
-                let et =
-                    expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?.0;
+                let et = expr_type_mod_coll(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
+                    &crate::pg::node_ptr(a),
+                )))?
+                .0;
                 out[0] = throwing::coerce(a, u64::from(et), in_u64[0], in_i32[0] as i64 as u64, u64::from(c != 0))?;
             }
             _ => {}

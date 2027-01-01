@@ -182,7 +182,8 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
         let list = list.as_ptr();
         unsafe {
             let jt_node = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5).unwrap_or(ptr::null_mut());
-            let jt = crate::plan::host::inspect::integer_value(jt_node.cast()) as i64 as c_int;
+            let jt =
+                crate::plan::host::inspect::integer_value(crate::pg::planner_node(&jt_node.cast())) as i64 as c_int;
             let rl = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6).unwrap_or(ptr::null_mut());
             *jointype = jt;
             *restrictlist = rl;

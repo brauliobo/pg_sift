@@ -1,6 +1,6 @@
 use super::super::Root;
 use super::*;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node};
 use crate::plan::cost::model::sift_card_scope_rows;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::host_op;
@@ -10,7 +10,7 @@ use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub fn aggregate_kind(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
@@ -194,15 +194,8 @@ pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_ptr() as *mut PgNode])?;
     Ok(ap.action)
 }
-pub fn target_list_add(
-    list: &mut sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::TargetEntry>,
-    expr: u64,
-) -> Result<(), SiftError> {
-    let mut head = list.as_ptr().cast();
-    crate::plan::host::inlines::sift_agg_tlist_add(&mut head, crate::pg::node_ptr(expr), core::ptr::null_mut(), false)?;
-    // SAFETY: the host appended one target entry in the planner context.
-    *list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(head.cast()) };
-    Ok(())
+pub fn target_list_add(list: &mut PgListRef<'_, sift_pg_sys::pg::TargetEntry>, expr: u64) -> Result<(), SiftError> {
+    crate::plan::host::inlines::sift_agg_tlist_add(list, opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(expr))))
 }
 pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u64) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -214,7 +207,7 @@ pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u
 pub fn planner_parse(a: Root<'_>, value1: u64) -> Result<(), SiftError> {
     let q = read::planner_parse(a).cast::<c_void>();
     if let Some(dest) = unsafe { q.cast::<pg_type::Query>().as_mut() } {
-        dest.targetList = crate::pg::node_ptr(value1).cast();
+        dest.targetList = node_ptr(value1).cast();
     }
     Ok(())
 }
@@ -267,7 +260,7 @@ pub fn array_sort_keys(elem: u64, datum: u64) -> Result<sift_host::StackVec<i64,
     if !data.nulls.is_null() {
         pg::free(data.nulls.cast())?;
     }
-    if array.array != crate::pg::node_ptr(datum) {
+    if array.array != node_ptr(datum) {
         pg::free(array.array)?;
     }
     let unique = sift_abi::sorted::sort_dedup(&mut keys);
@@ -298,8 +291,8 @@ pub fn relation_name_of(oid: u64) -> Result<String, SiftError> {
     Ok(unsafe { crate::guard::cstr_or_empty(name.cast()) }.to_owned())
 }
 pub fn relation_attr(rel: &sift_abi::HostRel, value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let a = rel.as_ptr().cast();
-    let relation_attr = inspect::relation_attr(a, value0 as i64);
+    let a: *mut PgNode = rel.as_ptr().cast();
+    let relation_attr = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(a)? }, value0 as i64);
     let tid = relation_attr.ty;
     let ta = pg::type_layout(tid as u32)?;
     let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
@@ -328,7 +321,7 @@ pub fn member_array_bytes(rel: &sift_abi::HostRel, members: &[usize], value2: u6
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     let mut args = [core::ptr::null_mut::<PgNode>(); 9];
-    args[..3].copy_from_slice(&[value0.cast(), crate::pg::node_ptr(value1).cast(), crate::pg::node_ptr(value2).cast()]);
+    args[..3].copy_from_slice(&[value0.cast(), node_ptr(value1).cast(), node_ptr(value2).cast()]);
     ap.action = 3;
     ap.kind = 1;
     ap.object = a.cast();
@@ -443,7 +436,7 @@ pub fn set_grouppathextradata_havingqual(
     value2: u64,
 ) -> Result<(), SiftError> {
     if let Some(extra) = value1 {
-        unsafe { sift_pg_sys::pg_set_group_extra_having(extra.as_ptr().cast(), crate::pg::node_ptr(value2).cast()) };
+        unsafe { sift_pg_sys::pg_set_group_extra_having(extra.as_ptr().cast(), node_ptr(value2).cast()) };
     }
     Ok(())
 }

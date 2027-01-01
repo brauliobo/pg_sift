@@ -1,4 +1,4 @@
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, required_node};
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -121,12 +121,7 @@ pub fn fact_attno(pl: &ScopePlan<'_>, col: i32) -> Result<i16, SiftError> {
         return Ok(col as i16);
     }
     let fid = scope_pg::relation_base(Some(pl.fact)).0;
-    Ok(crate::plan::host::scope::summary::top_attno_of(
-        pl.root.as_ptr().cast(),
-        pl.leaf.as_ptr().cast(),
-        fid,
-        col as u64,
-    )? as i64 as i16)
+    Ok(crate::plan::host::scope::summary::top_attno_of(pl.root.cast(), pl.leaf, fid, col as u64)? as i64 as i16)
 }
 pub fn opfamily(pl: &ScopePlan<'_>, col: i32) -> Result<u32, SiftError> {
     let Some(index) = pl.index else { return Ok(pl.table_opfamily_at(col as usize)) };
@@ -162,7 +157,7 @@ pub fn fact_ok(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptInfo
 /* ---- Plan compile helpers (`agg_plan_scope_plan.c`) ---- */
 pub fn member_var(p: &ScopePlan<'_>, n: NodeOpt<'_>) -> Result<bool, SiftError> {
     let (t, bare) = strip_relabel((n.as_ptr()) as usize as u64)?;
-    Ok(t == 1 && index_col(p, crate::pg::planner_node(&crate::pg::node_ptr(bare)))? == p.layout.member_col)
+    Ok(t == 1 && index_col(p, planner_node(&node_ptr(bare)))? == p.layout.member_col)
 }
 fn compile_walk(node: NodeOpt<'_>, pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     unsafe {
@@ -175,7 +170,7 @@ fn compile_walk(node: NodeOpt<'_>, pl: &mut ScopePlan<'_>) -> Result<bool, SiftE
             return Ok(true);
         }
         if t == 21 {
-            return Ok(!compile_agg(pl, crate::pg::required_node(&n)?)?);
+            return Ok(!compile_agg(pl, required_node(&n)?)?);
         }
         if (pl.spec.by_key || pl.spec.key_given) && is_key(pl, expr) {
             sift_rs_scope_plan_add_col(pl, node, -1)?;
@@ -256,7 +251,7 @@ fn compile_walk(node: NodeOpt<'_>, pl: &mut ScopePlan<'_>) -> Result<bool, SiftE
         }
         let kids = cat::walk_expr_children((n) as usize as u64)?;
         for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-            if compile_walk(PgRef::from_raw(crate::pg::node_ptr(item)), pl)? {
+            if compile_walk(PgRef::from_raw(node_ptr(item)), pl)? {
                 return Ok(true);
             }
         }
@@ -297,7 +292,7 @@ pub fn plan_inspect_qual(p: &ScopePlan<'_>, clause: u64) -> Result<(bool, bool, 
         let nt = nodes::nulltest_arg_fields(clause)?;
         is_null_op = nt.1 == 0;
         if tag(nt.0)? == 1 && nt.2 == 0 {
-            null_col = index_col(p, crate::pg::planner_node(&crate::pg::node_ptr(nt.0)))?;
+            null_col = index_col(p, planner_node(&node_ptr(nt.0)))?;
         }
     }
     Ok((is_nt, is_null_op, null_col, is_op))
@@ -310,8 +305,8 @@ pub fn plan_out_walk_and_exprs<'a>(
     let exprs = crate::plan::pb::typed::<sys::RelOptInfo>(out)
         .and_then(|r| r.reltarget())
         .map_or(PgListRef::NIL, |t| t.exprs());
-    let hv = crate::pg::node_ptr(nodes::grouppathextradata_havingqual(extra)?);
-    let ok = !compile_walk(crate::pg::opt_abi(exprs.node()), p)? && !compile_walk(unsafe { PgRef::from_raw(hv) }, p)?;
+    let hv = node_ptr(nodes::grouppathextradata_havingqual(extra)?);
+    let ok = !compile_walk(opt_abi(exprs.node()), p)? && !compile_walk(unsafe { PgRef::from_raw(hv) }, p)?;
     Ok((ok, exprs))
 }
 pub fn rows_counted(pl: &ScopePlan<'_>, written: NodeOpt<'_>, arg: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -325,12 +320,12 @@ pub fn rows_counted(pl: &ScopePlan<'_>, written: NodeOpt<'_>, arg: NodeOpt<'_>) 
             && v0[2] == 0
             && att > 0
             && (bms_is_member(i32::from(att), fnn)?
-                || index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(single_arg)))? == pl.layout.member_col)
+                || index_col(pl, planner_node(&node_ptr(single_arg)))? == pl.layout.member_col)
         {
             let kr = tail::unfiltered_aggregate_kind(written)?;
             if kr.0 != 0 {
                 let kind = kr.1 as u32;
-                let dist_row = kind == 6 && tail::distinct_key_of_row(written, crate::pg::opt_abi(Some(pl.fact)))? != 0;
+                let dist_row = kind == 6 && tail::distinct_key_of_row(written, opt_abi(Some(pl.fact)))? != 0;
                 if rows_counted_ok(kind, pl.spec.by_key, pl.spec.key_given, pl.spec.key_array, pl.once, dist_row) {
                     return Ok(true);
                 }
@@ -348,7 +343,7 @@ pub fn plan_pairs_groups_ok(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
             }
         }
         let r6 = scope_pg::planner_query(Some(pl.root));
-        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(r6.2.as_ptr().cast::<sift_abi::PgNode>().cast()) {
+        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(r6.2.as_ptr().cast()) {
             let g = cat::sort_expression(sgc as usize as u64, r6.0)?;
             if !g.is_some_and(|group| is_key(pl, group))
                 && bms_is_member(pid, nodes::varnos(Some(pl.root), p2u(g.as_ptr()))?)?
@@ -408,10 +403,8 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     if limit == 0 {
         return Ok(false);
     }
-    let b = nodes::strip_coercions(unsafe { PgRef::from_raw(crate::pg::node_ptr(limit)) })?;
-    Ok(!b.is_null()
-        && tag((b) as usize as u64)? == 9
-        && nodes::param_paramkind_fields(crate::pg::planner_node(&b))? == 0)
+    let b = nodes::strip_coercions(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(limit))))?;
+    Ok(!b.is_null() && tag((b) as usize as u64)? == 9 && nodes::param_paramkind_fields(planner_node(&b))? == 0)
 }
 pub fn plan_topk_precheck<'p>(
     root: PgRef<'p, sys::PlannerInfo>,
@@ -495,7 +488,7 @@ fn topk_tie(pl: &mut ScopePlan<'_>, sgc: u64) -> Result<bool, SiftError> {
     if tag(v)? != 1 {
         return Ok(false);
     }
-    let col = index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(v)))?;
+    let col = index_col(pl, planner_node(&node_ptr(v)))?;
     let sgi = nodes::sortgroupclause_sortop_fields(sgc)?;
     let strat = if col > 0 { nodes::operator_strategy(sgi.0, u64::from(opfamily(pl, col)?))? as i32 } else { 0 };
     let fnn = scope_pg::relation_paths(Some(pl.fact)).2;
@@ -551,8 +544,7 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
         for e in exprs_iter {
             let is_key = PgRef::from_raw(u2p(e)).is_some_and(|expr| is_key(pl, expr));
             let is_var = tag(e)? == 1;
-            let col =
-                if is_key || !is_var { -1 } else { index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(e)))? };
+            let col = if is_key || !is_var { -1 } else { index_col(pl, planner_node(&node_ptr(e)))? };
             let mut what = if is_key { -1 } else { col };
             let vty = if is_var { scope_pg::variable(e, 1)?[0] as u32 } else { 0 };
             let holds = !is_key
@@ -630,7 +622,7 @@ pub fn plan_topk_emit<'p>(
         return Ok(false);
     }
     let root = plan.root().as_ptr();
-    let lim_tup = f64::from_bits(scope_pg::planner_limits(crate::pg::planner_node(&root.cast())).1);
+    let lim_tup = f64::from_bits(scope_pg::planner_limits(planner_node(&root.cast())).1);
     let mut lists = RelationPaths::new(out);
     let Some(join) = take_child(&mut lists, lim_tup)? else { return Ok(false) };
     let join_rows = join.path().rows();
@@ -644,10 +636,9 @@ pub fn plan_topk_emit<'p>(
     tot += otot;
     pl.spec.once = pl.once;
     let packed = crate::plan::host::scope::summary::scope_spec_pack(plan.memory(), &pl.spec)?;
-    let expressions = crate::pg::node_ptr(scope_exprs(pl)?);
-    let scan = crate::ile::host_spec::pack_spec(unsafe { &*(&raw const pl.scan_spec).cast() })?
-        .as_ptr()
-        .cast::<sift_abi::PgNode>();
+    let expressions = node_ptr(scope_exprs(pl)?);
+    let scan =
+        crate::ile::host_spec::pack_spec(unsafe { &*(&raw const pl.scan_spec).cast() })?.as_ptr().cast::<PgNode>();
     let list = PgListBuf::<PgRef<'_, sys::Node>>::list_in;
     // SAFETY: packed specs, lists and path keys belong to this planning context.
     let (private, keys) = unsafe {
@@ -676,9 +667,9 @@ pub fn plan_topk_emit<'p>(
             private,
             inputs,
         )?;
-        let cp = custom.path().as_ptr().cast();
+        let cp: *mut PgNode = custom.path().as_ptr().cast();
         unsafe { (*custom.path().as_ptr()).pathtarget = target.as_ptr() };
-        crate::plan::host::scope::summary::force_price(cp)?;
+        crate::plan::host::scope::summary::force_price(planner_node(&cp.cast()))?;
         let cp_tot = custom.path().total_cost();
         if pl.spec.summary_oid != 0 {
             let scope_am = tail::catalog_state()?.0;

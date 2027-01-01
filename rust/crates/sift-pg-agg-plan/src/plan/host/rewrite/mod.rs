@@ -1,13 +1,12 @@
 use crate::abi::consts;
-use crate::pg::{NodeOpt, planner_node, planner_operator};
+use crate::pg::{NodeOpt, node_ptr, planner_node, planner_operator};
 use crate::plan::fields::{Child, child, field};
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, node_tags, read};
 use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
 use core::ffi::c_void;
-use core::ptr;
-use sift_abi::{PgList, PgNode};
-use sift_pg_agg_exec::abi::win_topn;
+use sift_abi::PgNode;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 #[cfg(feature = "host-pg")]
@@ -131,7 +130,7 @@ pub(crate) fn sort_group_fields(p: Option<PgRef<'_, sys::SortGroupClause>>) -> [
 
 pub(crate) fn cte(a: u64) -> [u64; 4] {
     let p = u2p(a);
-    let p_common_table_expr = crate::pg::planner_node::<sys::CommonTableExpr>(&p);
+    let p_common_table_expr = planner_node::<sys::CommonTableExpr>(&p);
     let nm = p_common_table_expr.and_then(|v| Child::node_opt(v.ctename())).as_ptr() as u64;
     let q = p_common_table_expr.and_then(|v| Child::node_opt(v.ctequery())).as_ptr() as u64;
     let mat = p_common_table_expr.map(|v| v.ctematerialized().0).unwrap_or_default() as u64;
@@ -190,7 +189,7 @@ pub(crate) fn arguments(a: Option<PgRef<'_, sys::Node>>) -> [u64; 4] {
     let p = a.as_ptr().cast::<PgNode>();
     match node_tags(p, false).1 {
         46 => {
-            let p_array_expr = crate::pg::planner_node::<sys::ArrayExpr>(&p);
+            let p_array_expr = planner_node::<sys::ArrayExpr>(&p);
             let el = p_array_expr.and_then(|v| Child::node_opt(v.elements())).as_ptr() as u64;
             let et = p_array_expr.map(|v| v.element_typeid()).unwrap_or_default() as u64;
             let md = u64::from(p_array_expr.map(|v| v.multidims()).unwrap_or_default());
@@ -246,7 +245,7 @@ pub(crate) fn placeholder(a: Option<PgRef<'_, sys::PlaceHolderVar>>) -> [u64; 4]
 
 pub(crate) fn window_function(a: u64) -> [u64; 4] {
     let p = u2p(a);
-    let p_window_func = crate::pg::planner_node::<sys::WindowFunc>(&p);
+    let p_window_func = planner_node::<sys::WindowFunc>(&p);
     let fnid = p_window_func.map(|v| v.winfnoid()).unwrap_or_default() as u64;
     let ty = p_window_func.map(|v| v.wintype()).unwrap_or_default() as u64;
     let wr = p_window_func.map(|v| v.winref()).unwrap_or_default() as u64;
@@ -267,7 +266,7 @@ pub(crate) fn window_collation(a: Option<PgRef<'_, sys::WindowFunc>>) -> [u64; 4
 
 pub(crate) fn window_clause(a: u64) -> [u64; 4] {
     let p = u2p(a);
-    let p_window_clause = crate::pg::planner_node::<sys::WindowClause>(&p);
+    let p_window_clause = planner_node::<sys::WindowClause>(&p);
     let wr = p_window_clause.map(|v| v.winref()).unwrap_or_default() as u64;
     let fo = p_window_clause.map(|v| v.frame_options()).unwrap_or_default() as u64;
     let pc = p_window_clause.and_then(|v| Child::node_opt(v.partition_clause())).as_ptr() as u64;
@@ -284,9 +283,8 @@ pub(crate) fn window_offsets(a: Option<PgRef<'_, sys::WindowClause>>) -> [u64; 4
     [so, eo, 0, 0]
 }
 
-pub(crate) fn interval(a: *mut PgNode) -> [u64; 4] {
-    let p = a;
-    let interval = inspect::interval(p);
+pub(crate) fn interval(a: PgRef<'_, sys::Const>) -> [u64; 4] {
+    let interval = inspect::interval(a);
     [interval.infinite, interval.month, interval.day, interval.time]
 }
 
@@ -317,7 +315,7 @@ pub(crate) fn subplan_cost(a: Option<PgRef<'_, sys::SubPlan>>) -> [u64; 4] {
 
 pub(crate) fn special_join(a: u64) -> [u64; 4] {
     let p = u2p(a);
-    let p_special_join_info = crate::pg::planner_node::<sys::SpecialJoinInfo>(&p);
+    let p_special_join_info = planner_node::<sys::SpecialJoinInfo>(&p);
     let oj = p_special_join_info.map(|v| v.ojrelid()).unwrap_or_default() as u64;
     let jt = p_special_join_info.map(|v| v.jointype().0).unwrap_or_default() as u64;
     let ml = p_special_join_info.and_then(|v| Child::node_opt(v.min_lefthand())).as_ptr() as u64;
@@ -327,7 +325,7 @@ pub(crate) fn special_join(a: u64) -> [u64; 4] {
 
 pub(crate) fn restriction(a: u64) -> [u64; 4] {
     let p = u2p(a);
-    let p_restrict_info = crate::pg::planner_node::<sys::RestrictInfo>(&p);
+    let p_restrict_info = planner_node::<sys::RestrictInfo>(&p);
     let cl = p_restrict_info.and_then(|v| Child::node_opt(v.clause())).as_ptr() as u64;
     let pc = u64::from(p_restrict_info.map(|v| v.pseudoconstant()).unwrap_or_default());
     let pd = u64::from(p_restrict_info.map(|v| v.is_pushed_down()).unwrap_or_default());
@@ -344,13 +342,10 @@ pub(crate) fn grouping_function(a: Option<PgRef<'_, sys::GroupingFunc>>) -> [u64
     [rf, lv, 0, 0]
 }
 
-pub(crate) fn json_expr(a: Option<PgRef<'_, sys::JsonExpr>>) -> [*mut PgNode; 4] {
-    let fe = a.and_then(|v| Child::node_opt(v.formatted_expr())).as_ptr();
-    let ps = a.and_then(|v| Child::node_opt(v.path_spec())).as_ptr();
-    let pv = a.and_then(|v| Child::node_opt(v.passing_values())).as_ptr();
-    [fe, ps, pv, ptr::null_mut()]
+pub(crate) fn json_expr(a: Option<PgRef<'_, sys::JsonExpr>>) -> [NodeOpt<'_>; 3] {
+    let Some(j) = a else { return [None; 3] };
+    [j.formatted_expr().node_opt(), j.path_spec().node_opt(), j.passing_values().node_opt()]
 }
-
 pub(crate) fn json_defaults(a: Option<PgRef<'_, sys::JsonExpr>>) -> [u64; 4] {
     let Some(json) = a else { return [0; 4] };
     let oe = json.on_empty().cast::<PgNode>();
@@ -363,19 +358,14 @@ pub(crate) fn json_defaults(a: Option<PgRef<'_, sys::JsonExpr>>) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn range_function(a: Option<PgRef<'_, sys::RangeTblFunction>>) -> [*mut PgNode; 4] {
-    [a.and_then(|v| Child::node_opt(v.funcexpr())).as_ptr(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
+pub(crate) fn range_function(a: Option<PgRef<'_, sys::RangeTblFunction>>) -> NodeOpt<'_> {
+    a?.funcexpr().node_opt()
 }
-
 pub(crate) fn alternative_plans(a: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
     crate::plan::cte::leaf::node_list(child!(a, AlternativeSubPlan, subplans))
 }
 
-pub(crate) fn string_value(a: Option<PgRef<'_, sys::String>>) -> [*mut PgNode; 4] {
-    let p = a.as_ptr().cast::<PgNode>();
-    [inspect::string_value(p), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
-}
-
+pub(crate) use inspect::string_value;
 pub(crate) fn group_having(extra: PgRef<'_, PgNode>) -> Option<PgRef<'_, sift_pg_sys::Node>> {
     let qual = fd_ptr(extra.as_ptr().cast(), FD_GROUPPATHEXTRADATA_HAVINGQUAL);
     // SAFETY: the HAVING clause lives with the grouping inputs.
@@ -384,7 +374,7 @@ pub(crate) fn group_having(extra: PgRef<'_, PgNode>) -> Option<PgRef<'_, sift_pg
 
 pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
     let p = u2p(a);
-    let p_equivalence_class = crate::pg::planner_node::<sys::EquivalenceClass>(&p);
+    let p_equivalence_class = planner_node::<sys::EquivalenceClass>(&p);
     let hc = u64::from(p_equivalence_class.map(|v| v.ec_has_const()).unwrap_or_default());
     let hv = u64::from(p_equivalence_class.map(|v| v.ec_has_volatile()).unwrap_or_default());
     let opf = p_equivalence_class.and_then(|v| Child::node_opt(v.ec_opfamilies())).as_ptr() as u64;
@@ -402,15 +392,15 @@ pub(crate) fn pathkey(a: Option<PgRef<'_, sys::PathKey>>) -> [u64; 4] {
     let opf = a.map(|v| v.pk_opfamily()).unwrap_or_default() as u64;
     let nf = u64::from(a.map(|v| v.pk_nulls_first()).unwrap_or_default());
     let ec = a.and_then(|v| Child::node_opt(v.pk_eclass())).as_ptr();
-    let ec_equivalence_class = crate::pg::planner_node::<sys::EquivalenceClass>(&ec);
+    let ec_equivalence_class = planner_node::<sys::EquivalenceClass>(&ec);
     let co = ec_equivalence_class.map(|v| v.ec_collation()).unwrap_or_default() as u64;
     let ms = ec_equivalence_class.and_then(|v| Child::node_opt(v.ec_members())).as_ptr() as u64;
     [opf | (u64::from(nf != 0) << 32), co, ms, (ec) as usize as u64]
 }
 
-pub(crate) fn append_relation(a: *mut PgNode) -> [u64; 4] {
-    let p = a;
-    let p_append_rel_info = crate::pg::planner_node::<sys::AppendRelInfo>(&p);
+pub(crate) fn append_relation(a: Option<PgRef<'_, sys::AppendRelInfo>>) -> [u64; 4] {
+    let p = a.as_ptr().cast::<PgNode>();
+    let p_append_rel_info = planner_node::<sys::AppendRelInfo>(&p);
     let pr = p_append_rel_info.map(|v| v.parent_relid()).unwrap_or_default() as u64;
     let cr = p_append_rel_info.map(|v| v.child_relid()).unwrap_or_default() as u64;
     let tv = p_append_rel_info.and_then(|v| Child::node_opt(v.translated_vars())).as_ptr() as u64;
@@ -468,33 +458,28 @@ pub(crate) fn scan(node: Option<PgRef<'_, sys::Plan>>) -> [u64; 4] {
     [rid, ch, sq, 0]
 }
 
-pub(crate) fn planned_statement(a: Option<PgRef<'_, sys::PlannedStmt>>) -> [*mut PgList; 4] {
-    let Some(stmt) = a else { return [ptr::null_mut(); 4] };
-    [stmt.plan_tree().as_ptr().cast(), stmt.subplans().as_ptr().cast(), stmt.rtable().as_ptr().cast(), ptr::null_mut()]
-}
-
-pub(crate) fn table(a: NodeOpt<'_>) -> [u64; 4] {
-    let p = a.as_ptr();
-    let rel = inspect::relation_info(p);
+pub(crate) fn table(a: PgRef<'_, sys::RelationData>) -> [u64; 4] {
+    let rel = inspect::relation_info(a);
     [rel.natts, rel.generated, rel.options, rel.size]
 }
 
-pub(crate) fn store_ops(node: *const win_topn::CSiftStoreOps) -> [u64; 4] {
-    let p = node.cast();
-    fd_batch(p, [FD_SIFTSTOREOPS_ZONE, FD_SIFTSTOREOPS_ORDER, FD_SIFTSTOREOPS_JSONB, FD_SIFTSTOREOPS_SCOPE])
+pub(crate) fn store_ops(node: Option<&CSiftStoreOps>) -> [u64; 4] {
+    node.map_or([0; 4], |o| [o.zone as u64, o.order as u64, o.jsonb as u64, o.scope as u64])
 }
-
-pub(crate) fn features(node: *const win_topn::CSiftStoreOps) -> [u64; 4] {
-    let features = inspect::features(node.cast());
+pub(crate) fn features(node: Option<&CSiftStoreOps>) -> [u64; 4] {
+    let features = inspect::features(node);
     [features.zone, features.order, features.json & 0x1F, features.scope & 3]
 }
 
-pub(crate) fn schema(a: *mut PgNode) -> [u64; 4] {
-    let p = a;
-    let nc = fd_get(p, FD_SIFTCOLSCHEMA_NCOLS);
-    let cn = fd_get(p, FD_SIFTCOLSCHEMA_CONNECTED);
-    let cs = fd_get(p, FD_SIFTCOLSCHEMA_COLS);
-    [nc, cn, cs, 0]
+pub(crate) fn schema(
+    a: Option<PgRef<'_, sift_pg_base::abi::shared_types::CSiftColSchema<sift_abi::ffi::CSiftColDef>>>,
+) -> [u64; 4] {
+    let schema = unsafe {
+        &*a.as_ptr()
+            .cast::<PgNode>()
+            .cast::<sift_pg_base::abi::shared_types::CSiftColSchema<sift_abi::ffi::CSiftColDef>>()
+    };
+    [schema.cols().len() as u64, u64::from(schema.connected), schema.cols_ptr() as u64, 0]
 }
 
 pub(crate) fn column_relation(p: *const PgNode) -> [u64; 4] {
@@ -505,15 +490,14 @@ pub(crate) fn column_relation(p: *const PgNode) -> [u64; 4] {
 
 pub(crate) fn range_prune(a: NodeOpt<'_>) -> [u64; 4] {
     let p = a.as_ptr();
-    [fd_get(p, FD_SIFTAGGAGGPRICE_RANGE_PRUNE), 0, 0, 0]
+    [unsafe { (*p.cast::<sift_cost::abi_inputs::CSiftAggAggPrice>()).range_prune.to_bits() }, 0, 0, 0]
 }
 
-pub(crate) fn scope_route(a: *mut PgNode) -> [u64; 4] {
-    let p = a;
-    let nx = fd_get(p, FD_SIFTAGGSCOPEROUTE_NEXT);
-    let ky = fd_get(p, FD_SIFTAGGSCOPEROUTE_KEYS);
-    let sm = fd_get(p, FD_SIFTAGGSCOPEROUTE_SUMMARY_OID);
-    [nx, ky, sm, 0]
+pub(crate) fn scope_route(
+    a: Option<PgRef<'_, sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute>>,
+) -> [u64; 4] {
+    let route = unsafe { &*a.as_ptr().cast::<sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute>() };
+    [route.next as u64, route.keys as u64, u64::from(route.summary_oid), 0]
 }
 
 pub(crate) fn relation_source(a: NodeOpt<'_>) -> [u64; 4] {
@@ -564,7 +548,7 @@ pub(crate) fn operator(a: Option<PgRef<'_, sys::OpExpr>>) -> [u64; 4] {
         read::op_no(a),
         read::op_funcid(a),
         read::op_resulttype(a) | (read::op_inputcollid(a) << 32),
-        planner_operator(&a).map_or(0, |v| v.args().as_ptr().cast::<sift_abi::PgNode>() as u64),
+        planner_operator(&a).map_or(0, |v| v.args().as_ptr() as u64),
     ]
 }
 pub(crate) fn function(a: Option<PgRef<'_, sys::FuncExpr>>) -> [u64; 4] {
@@ -610,7 +594,7 @@ pub(crate) fn from(a: Option<PgRef<'_, sys::FromExpr>>) -> [u64; 4] {
     [a.fromlist().as_ptr() as u64, a.quals().as_ptr() as u64, 0, 0]
 }
 pub(crate) fn target_entry(a: u64) -> [u64; 4] {
-    let ptr = crate::pg::node_ptr(a);
+    let ptr = node_ptr(a);
     let Some(entry) = planner_node::<sys::TargetEntry>(&ptr) else { return [0; 4] };
     [
         entry.expr().as_ptr() as u64,

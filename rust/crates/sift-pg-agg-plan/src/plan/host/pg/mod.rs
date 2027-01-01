@@ -1,13 +1,13 @@
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_node};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_base::pg::{ast, externs, float4, mcxt, pg_try_call, server};
 use sift_pg_sys as sys;
-type Ptr = *mut sift_abi::PgNode;
+type Ptr = *mut PgNode;
 type Visitor = unsafe extern "C-unwind" fn(Ptr, Ptr) -> u32;
 type Rewriter = unsafe extern "C-unwind" fn(Ptr, Ptr, *mut Ptr) -> u32;
 type Walk =
@@ -18,7 +18,7 @@ pub(crate) type Mutate = unsafe extern "C" fn(
     *mut SiftStatus,
     *mut SiftErrBuf,
 ) -> *mut core::ffi::c_void;
-type ConstPtr = *const sift_abi::PgNode;
+type ConstPtr = *const PgNode;
 
 #[inline]
 pub(crate) fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
@@ -51,7 +51,7 @@ macro_rules! pg_nothrow {
 macro_rules! pg_arg {
     (abi Borrowed) => { Ptr };
     (rust Borrowed) => { NodeOpt<'_> };
-    ($arg:ident => Borrowed) => { sift_pg_base::pg::borrow::PgRefOpt::as_ptr($arg) };
+    ($arg:ident => Borrowed) => { PgRefOpt::as_ptr($arg) };
     ($side:ident $ty:ident) => { $ty };
     ($arg:ident => $ty:ident) => { $arg };
 }
@@ -79,9 +79,9 @@ macro_rules! pg_call {
 unsafe extern "C" {
     fn sift_ap_fuse_union(arm: Ptr);
     fn sift_ap_stack_ok() -> bool;
-    fn list_delete_last(list: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
-    fn list_concat_unique_ptr(list1: *mut sift_abi::PgList, list2: *const sift_abi::PgList) -> *mut sift_abi::PgList;
-    fn list_append_unique_ptr(list: *mut sift_abi::PgList, datum: *mut core::ffi::c_void) -> *mut sift_abi::PgList;
+    fn list_delete_last(list: *mut PgList) -> *mut PgList;
+    fn list_concat_unique_ptr(list1: *mut PgList, list2: *const PgList) -> *mut PgList;
+    fn list_append_unique_ptr(list: *mut PgList, datum: *mut core::ffi::c_void) -> *mut PgList;
     fn contain_aggs_of_level(node: Ptr, levelsup: c_int) -> bool;
     fn checkExprHasSubLink(node: Ptr) -> bool;
     fn expression_returns_set(clause: Ptr) -> bool;
@@ -231,6 +231,12 @@ pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
 pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);
 pg_call!(relid_is_sift_table, sift_ap_relid_is_sift_table, (oid: u32), bool);
 pg_call!(make_or_copy, sift_ap_make_or_copy, (kind: u64, src: Ptr), Ptr);
+pub(crate) fn make_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(
+    kind: u64,
+) -> Result<sift_pg_base::pg::borrow::PgRef<'pg, T>, SiftError> {
+    let node = make_or_copy(kind, ptr::null_mut())?;
+    crate::plan::fields::required(unsafe { crate::pg::borrow_node(node) })
+}
 
 macro_rules! pg_action {
     (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*)) => {
@@ -303,7 +309,7 @@ pg_direct!(pub(crate) ast_returns_set(n: Ptr) -> u64 => {
 pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Borrowed), u64);
 #[inline]
 pub(crate) fn ast_const_list(n: Ptr) -> u64 {
-    u64::from(!n.is_null() && super::rewrite::throwing::is_const_list(n))
+    u64::from(!n.is_null() && super::rewrite::throwing::is_const_list(planner_node(&n.cast())))
 }
 pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
@@ -341,7 +347,7 @@ pub(crate) fn ast_not_arg(n: Ptr) -> Ptr {
         return ptr::null_mut();
     }
     // SAFETY: caller supplies a `BoolExpr` NOT clause with at least one argument.
-    unsafe { sys::pg_list_nth_ptr::<sift_abi::PgNode>(sys::pg_bool_args(n.cast()), 0) }.unwrap_or(ptr::null_mut())
+    unsafe { sys::pg_list_nth_ptr::<PgNode>(sys::pg_bool_args(n.cast()), 0) }.unwrap_or(ptr::null_mut())
 }
 pg_call!(ast_strip_coercions, sift_ap_ast_strip_coercions, (n: Borrowed), Ptr);
 #[inline]
@@ -349,7 +355,7 @@ pub(crate) fn ast_strip_relabel(n: Ptr) -> Ptr {
     // SAFETY: `n` is null or a live PG `Expr`.
     unsafe { ast::strip_relabel(n.cast()).cast() }
 }
-pub(crate) fn ast_func_args(n: NodeOpt<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, sys::Node> {
+pub(crate) fn ast_func_args(n: NodeOpt<'_>) -> PgListRef<'_, sys::Node> {
     let Some(node) = crate::pg::tagged(n) else { return Default::default() };
     if let Some(call) = node.cast::<sys::pg::FuncExpr>() {
         call.args()
@@ -368,7 +374,7 @@ pg_call!(ast_add_nulling, sift_ap_ast_add_nulling, (n: Ptr, other: Ptr, parent: 
 pub(crate) fn ast_tle_by_resno(n: Ptr, index: i64) -> Ptr {
     let want = index as i16;
     // SAFETY: `n` is NIL or a live PG `List` of `TargetEntry`.
-    let entries = unsafe { sift_pg_base::pg::borrow::PgListRef::<sys::TargetEntry>::from_raw(n.cast()) };
+    let entries = unsafe { PgListRef::<sys::TargetEntry>::from_raw(n.cast()) };
     entries.iter().flatten().find(|e| e.resno() == want).map_or(ptr::null_mut(), |e| e.as_ptr().cast())
 }
 pg_call!(ast_permissions, sift_ap_ast_permissions, (n: Ptr, other: Ptr), Ptr);

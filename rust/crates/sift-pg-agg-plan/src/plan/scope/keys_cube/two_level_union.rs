@@ -6,9 +6,7 @@ use super::two_level::{
 use super::two_level_ad::{OuterAd, ad_col_label_vals, detect_outer_ad_shape, is_ad_date_var, is_plain_subquery_rel};
 use super::two_level_arm::compile_direct_arm;
 use super::two_level_outer::walk_outer_expr_ex;
-use crate::pg::NodeOpt;
-use crate::pg::opt_abi;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, opt_abi, planner_node};
 use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C, ScopePlan};
 use crate::plan::scope::compile::{KIND_LC_STR, KIND_LOOKUP, scope_col_slot};
 use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs};
@@ -18,6 +16,7 @@ use crate::plan::scope::pg_leaf::{TryAuxCtx, bms_count, expr_eq, lappend, list_l
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -127,11 +126,11 @@ fn try_unwrap_select_star<'p>(
     col_map: &[i16],
     const_cols: &[Option<u64>],
 ) -> Result<Option<(PgRef<'p, sys::PlannerInfo>, Vec<i16>, Vec<Option<u64>>)>, SiftError> {
-    let parse = root.parse().as_ptr().cast::<sift_abi::PgNode>();
+    let parse = root.parse().as_ptr().cast::<PgNode>();
     if !query_plain_select_shape(root.parse(), false) {
         return Ok(None);
     }
-    let base = strip_oj_relids(root, ptr_addr(root.all_baserels().as_ptr().cast::<sift_abi::PgNode>()))?;
+    let base = strip_oj_relids(root, ptr_addr(root.all_baserels().as_ptr().cast::<PgNode>()))?;
     if bms_count(base)? != 1 {
         return Ok(None);
     }
@@ -220,11 +219,11 @@ fn collect_pulled_up_union_arms<'p>(
     let nrt = list_len(rtable)?;
     let mut found = 0usize;
     for rti in 1..=nrt {
-        let app = crate::plan::host::inspect::append_rel(opt_abi(Some(root)), rti as u64);
+        let app = crate::plan::host::inspect::append_rel(opt_abi(Some(root)), rti as u64).as_ptr().cast::<PgNode>();
         if app.is_null() {
             continue;
         }
-        let a0 = crate::plan::host::rewrite::append_relation(app);
+        let a0 = crate::plan::host::rewrite::append_relation(planner_node(&app.cast()));
         if a0[0] != parent_rti as u64 {
             continue;
         }
@@ -300,9 +299,9 @@ pub(super) fn collect_outer_union_arms<'p>(
     let nrt = list_len(rtable)?;
     let mut nc = 0usize;
     for rti in 1..=nrt {
-        let app = crate::plan::host::inspect::append_rel(opt_abi(Some(root)), rti as u64);
+        let app = crate::plan::host::inspect::append_rel(opt_abi(Some(root)), rti as u64).as_ptr().cast::<PgNode>();
         if !app.is_null() {
-            let a0 = crate::plan::host::rewrite::append_relation(app);
+            let a0 = crate::plan::host::rewrite::append_relation(planner_node(&app.cast()));
             if a0[0] == sub_rti as u64 {
                 nc = list_len(a0[2])?.max(0) as usize;
                 break;
@@ -421,7 +420,7 @@ fn arm_has_list_cube_index<'p>(tc: &TryAuxCtx<'p>, arm: &MappedArm<'p>) -> Resul
     let subroot = arm.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
     let inner_base = strip_oj_relids(
         arm.root,
-        ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<sift_abi::PgNode>()),
+        ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<PgNode>()),
     )?;
     if bms_count(inner_base)? < 3 {
         return Ok(false);
@@ -619,14 +618,13 @@ fn try_two_level_union_list_cube_ex<'p>(
     // Compile outer GROUP BY and targetList against `tc.query.root()`.
     let mut labels = LabelTable::new(nperiods);
     let outer_r6 = scope_pg::planner_query(Some(tc.query.root()));
-    let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
+    let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<PgNode>()))?;
     let mut outer_mask = 0u8;
     let mut outer_by_month = false;
     let mut extra_group_exprs: Vec<u64> = Vec::new();
     let mut grp_ok = true;
     for gi in 0..ong {
-        let gexpr =
-            cat::sort_expression(list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?, outer_r6.0)?;
+        let gexpr = cat::sort_expression(list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<PgNode>()), gi)?, outer_r6.0)?;
         let gexpr = crate::pg::opt_abi(gexpr);
         let gaddr = ptr_addr(gexpr.as_ptr());
         if constant(gaddr)?.is_some() {

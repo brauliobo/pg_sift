@@ -1,5 +1,6 @@
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::call_host;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 mod exists;
 mod unnest;
 pub use crate::hooks::{sift_conn_probe_batch, sift_conn_probe_begin};
@@ -124,14 +125,23 @@ pub fn attribute_nulls(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     ]);
 }
 /// Reads the next batch of a source, and is false at its end.
-pub fn source_next(source: *mut PgNode, batch: *mut PgNode) -> Result<bool, SiftError> {
-    crate::plan::host::pg::source_next(source, batch)
+pub fn source_next(
+    source: Option<PgRef<'_, sift_pg_agg_exec::win::partsort::CSiftAggSource>>,
+    batch: Option<PgRef<'_, sift_pg_agg_exec::win::partsort::CSiftAggBatch>>,
+) -> Result<bool, SiftError> {
+    crate::plan::host::pg::source_next(source.as_ptr().cast::<PgNode>(), batch.as_ptr().cast::<PgNode>())
 }
-pub fn source_raise(source: *mut PgNode, code: u64, detail: u64) -> Result<(), SiftError> {
-    crate::plan::host::pg::source_raise(source, code as i32, detail)
+pub fn source_raise(
+    source: Option<PgRef<'_, sift_pg_agg_exec::win::partsort::CSiftAggSource>>,
+    code: u64,
+    detail: u64,
+) -> Result<(), SiftError> {
+    crate::plan::host::pg::source_raise(source.as_ptr().cast::<PgNode>(), code as i32, detail)
 }
-pub fn source_close(source: *mut PgNode) -> Result<(), SiftError> {
-    crate::plan::host::pg::source_finish(source)
+pub fn source_close(
+    source: Option<PgRef<'_, sift_pg_agg_exec::win::partsort::CSiftAggSource>>,
+) -> Result<(), SiftError> {
+    crate::plan::host::pg::source_finish(source.as_ptr().cast::<PgNode>())
 }
 pub(crate) use crate::plan::host::inlines::sift_op_strategies as op_strategies;
 pub fn type_user_compared(a: u64) -> Result<u64, SiftError> {

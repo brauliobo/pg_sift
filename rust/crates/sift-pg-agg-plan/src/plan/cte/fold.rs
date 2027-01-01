@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::FoldedCache;
 use crate::ile::{jsonb, safety};
-use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
+use crate::pg::{NodeOpt, opt_abi, planner_node, planner_oids, required_node};
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
@@ -88,7 +88,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                 }
                 NK_ROWCMP => {
                     let opnos = required_node::<sys::RowCompareExpr>(&x)?.opnos().as_ptr().cast();
-                    if client::list_oids(opnos).any(|oid| oid >= PL_FIRST_NORMAL_OID) {
+                    if planner_oids(&(opnos as *mut PgNode)).iter().any(|oid| oid >= PL_FIRST_NORMAL_OID) {
                         return Ok(WalkCtrl::Stop);
                     }
                 }
@@ -144,9 +144,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         Ok(unsafe { PgRef::from_raw(list) })
     }
     fn rte_finish_folded(&mut self, rte: Self::Node, parts: Self::Node) -> Result<Self::Node, SiftError> {
-        let rte_sz = (expressions::plan_sizes()? >> 48) & 0xffff;
-        let frte = expressions::alloc_zero(rte_sz)?.cast::<PgNode>();
-        expressions::copy_bytes((frte).cast(), rte.as_ptr(), rte_sz)?;
+        let frte = expressions::shallow_copy(crate::plan::fields::required::<sys::RangeTblEntry>(Some(rte))?)?;
         set_fields!(
             frte,
             RangeTblEntry,
@@ -240,7 +238,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             let c = copied.as_ptr();
 
             let tail = ctx.ancestors.iter().copied().try_fold(None, expressions::append)?;
-            jsonb::strip_srfs(Some(copied), tail, ctx.owner, ctx.body, crate::pg::opt_abi(ctx.name))?;
+            jsonb::strip_srfs(Some(copied), tail, ctx.owner, ctx.body, opt_abi(ctx.name))?;
             set_fields!(c, Query, cteList = ptr::null_mut());
             strip_sublinks(Some(copied), true)?;
             copied
@@ -279,7 +277,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             ] {
                 if !v.is_null()
                     && safety::query_expr_may_raise_impl(
-                        crate::pg::required_node(&check.no_quals.as_ptr().cast())?,
+                        required_node(&check.no_quals.as_ptr().cast())?,
                         planner_node(&v),
                     )?
                 {
@@ -323,7 +321,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             lo,
             lc,
         ])?;
-        let qr = safety::query_qual_may_raise_impl(crate::pg::required_node(&chk)?, planner_node(&l5.as_ptr()))?;
+        let qr = safety::query_qual_may_raise_impl(required_node(&chk)?, planner_node(&l5.as_ptr()))?;
         p_list_free(l5.as_ptr());
         Ok(qr)
     }
@@ -335,7 +333,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         float_fold: bool,
     ) -> Result<bool, SiftError> {
         let chk = check.query.as_ptr();
-        if !skip_tlist && safety::sorts_raise(crate::pg::required_node(&chk)?)? {
+        if !skip_tlist && safety::sorts_raise(required_node(&chk)?)? {
             return Ok(true);
         }
         postagg_raises(Some(check.query), skip_tlist, rest_only, float_fold)

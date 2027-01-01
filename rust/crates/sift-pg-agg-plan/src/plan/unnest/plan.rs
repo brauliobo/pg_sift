@@ -5,7 +5,7 @@ use crate::hooks::{
 use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_virtual_opt_impl};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     AGG_REFUSE_NONE, CSiftAggInCol, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SVD_PG_EXPR, col_class, col_is_flag,
@@ -31,9 +31,9 @@ use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
 pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_NONE, SVEC_NUM64};
 use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -217,11 +217,11 @@ pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: PgListRef<'_, p
                 if ri.pseudoconstant() {
                     continue;
                 }
-                if unnest_test_ri_inner(p, crate::pg::opt_abi(Some(ri)))? {
+                if unnest_test_ri_inner(p, opt_abi(Some(ri)))? {
                     where_test = true;
                 } else {
                     let stripped = strip_safe_json_casts(Some(p), Some(clause))?;
-                    if planned_expr_may_raise_after_impl(crate::pg::required_node(&p.root.cast())?, stripped, None)? {
+                    if planned_expr_may_raise_after_impl(required_node(&p.root.cast())?, stripped, None)? {
                         nontest_raises = true;
                         late_nontest |= where_test;
                     }
@@ -239,7 +239,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
         }
         let br = planner::live::<pg::RelOptInfo, _>(p.rel)?.baserestrictinfo();
         for (ri, clause) in quals_in_order_inner(p.inputs().planner, br)? {
-            if !unnest_test_ri_inner(p, crate::pg::opt_abi(Some(ri)))? {
+            if !unnest_test_ri_inner(p, opt_abi(Some(ri)))? {
                 (*ext).heap_where =
                     lappend((*ext).heap_where.cast(), pg_copy(PgRef::from_raw(clause.as_ptr().cast()))?.as_ptr())?
                         .cast();
@@ -256,11 +256,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
         }
         let test_dims_vqual_raises = !p.test_dims.is_null()
             && !p.spec.vqual.is_null()
-            && planned_virtual_opt_impl(
-                crate::pg::planner_node(&p.root.cast()),
-                crate::pg::planner_node(&p.spec.vqual.cast()),
-                false,
-            )?;
+            && planned_virtual_opt_impl(planner_node(&p.root.cast()), planner_node(&p.spec.vqual.cast()), false)?;
         if p.spec.indexqual.is_null() {
             return if test_dims_vqual_raises { agg_refuse_where(p) } else { Ok(true) };
         }
@@ -392,9 +388,16 @@ pub(crate) unsafe fn unnest_filter_as_case_impl<'un>(
             return Ok(PgRef::from_raw(a.as_ptr().cast()));
         }
         let otherwise = make_null_const(FLOAT8OID, -1, 0)?.as_ptr();
-        let case_expr = make_case(an.ptrs[1].cast(), expr.cast(), otherwise, FLOAT8OID)?;
+        let case_expr = make_case(
+            planner_node(&(an.ptrs[1]).cast()),
+            planner_node(&expr.cast()),
+            planner_node(&otherwise.cast()),
+            FLOAT8OID,
+        )?
+        .as_ptr()
+        .cast::<PgNode>();
         let plain = pg_copy(a)?.as_ptr();
-        set_aggregate_filter(sift_pg_base::pg::planner::live(plain)?, ptr::null_mut(), case_expr);
+        set_aggregate_filter(sift_pg_base::pg::planner::live(plain)?, None, planner_node(&case_expr.cast()));
         Ok(PgRef::from_raw(plain.cast()))
     }
 }
