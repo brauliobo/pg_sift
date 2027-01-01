@@ -635,7 +635,8 @@ SiftStatus sift_pg_f1_track_info(void *ptr, void *heap, uint64 *out_result, Sift
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		Relation	idx = ptr;
 		SiftColRel *r = sift_col_rel(idx);
-		*out_result = !r->rowkey || (sift_col_row_key_notnull(heap, idx->rd_index->indkey.values[r->rowkey_attno - 1]) && OidIsValid(sift_col_row_key_unique(heap, idx->rd_index->indkey.values[r->rowkey_attno - 1])));
+		AttrNumber	key = r->rowkey ? idx->rd_index->indkey.values[r->rowkey_attno - 1] : InvalidAttrNumber;
+		*out_result = key == InvalidAttrNumber || (sift_col_row_key_notnull(heap, key) && OidIsValid(sift_col_row_key_unique(heap, key)));
 	}
 	SIFT_HOST_CATCH();
 	return status;

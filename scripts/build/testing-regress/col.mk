@@ -405,6 +405,7 @@ TESTING_REGRESS += col/track/drop_concurrently
 TESTING_REGRESS += col/track/ended_cmax
 TESTING_REGRESS += col/track/key_quoted
 TESTING_REGRESS += col/track/own_statement_reads
+TESTING_REGRESS += col/track/read_relcache
 TESTING_REGRESS += col/track/rebaseline
 TESTING_REGRESS += col/track/same_xact_repeat
 TESTING_REGRESS += col/track/trigger_names
