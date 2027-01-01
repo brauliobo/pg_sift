@@ -35,7 +35,6 @@ use sift_ht::hybrid_plan::{
 };
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 use sift_planner::hybrid_scan::{hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost};
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;
@@ -70,12 +69,8 @@ fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     }
     pg_node_list(&vals, false)
 }
-fn initplan_info(root: *mut PgNode, param: *mut PgNode) -> Result<(bool, i64, f64), SiftError> {
-    if param.is_null() || pg_fields::tag(param.cast_const()) != TAG_PARAM {
-        return Ok((false, 0, 0.0));
-    }
-    let pid = ((native_ast::param(param.cast_const()) >> 8) & 0xffff) as i16 as u64;
-    let lists = crate::plan::s1::hybrid::plannerinfo_init_plans_fields(root)?;
+fn initplan_info(root: PgRef<'_, sys::PlannerInfo>, pid: u64) -> Result<(bool, i64, f64), SiftError> {
+    let lists = crate::plan::s1::hybrid::plannerinfo_init_plans_fields(raw(root))?;
     let (init_plans, subplans) = (lists.0.cast::<PgList>(), lists.1.cast::<PgList>());
     let ni = pg_fields::length(init_plans.cast_const()) as i64;
     for i in 0..ni {
@@ -90,13 +85,11 @@ fn initplan_info(root: *mut PgNode, param: *mut PgNode) -> Result<(bool, i64, f6
     }
     Ok((false, 0, 0.0))
 }
-fn min_path_cost(root: *mut PgNode, rel: *mut PgNode) -> Result<f64, SiftError> {
-    let pl = crate::plan::s1::hybrid::planner_rte(root, rel)?.0.cast::<PgList>();
-    let n = pg_fields::length(pl.cast_const()) as i64;
+fn min_path_cost(rel: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<f64, SiftError> {
     let mut best = f64::MAX;
-    for i in 0..n {
+    for path in rel.into_iter().flat_map(|rel| rel.pathlist().of::<sys::Path>()) {
         let mut io_f: [f64; 4] = [0.0; 4];
-        crate::plan::s1::hybrid::path_total(pg_fields::nth(pl.cast_const(), i), &mut io_f)?;
+        crate::plan::s1::hybrid::path_total(raw(path), &mut io_f)?;
         if io_f[0] < best {
             best = io_f[0];
         }
@@ -132,7 +125,8 @@ impl S1HybPlanHost<'_> {
             i64::from(for_agg),
         )
     }
-    fn col_holds_var(&self, ix: u64, colrel: u64, v: *mut PgNode) -> Result<bool, SiftError> {
+    fn col_holds_var(&self, ix: u64, colrel: u64, v: PgRef<'_, sys::Var>) -> Result<bool, SiftError> {
+        let v = raw(v);
         let vp = pg_fields::var_info(v.cast_const());
         let attno = ((vp >> 16) & 0xffff) as i16;
         let typid = pg_fields::var_type(v.cast_const()) as u32;
@@ -215,24 +209,27 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
         210 => run_hybrid_plan(r, false)?,
         211 => run_hybrid_plan(r, true)?,
-        212 => {
-            r.out[0] = u64_p(build_scan_plan(
-                unsafe { PgRef::from_raw(crate::pg::node_ptr(r.subject)) },
-                crate::pg::node_ptr(r.input),
-                unsafe { PgRef::from_raw(crate::pg::node_ptr(r.context)) },
-                crate::pg::node_ptr(r.target),
-                crate::pg::u64_ptr::<PgList>(r.data),
-            )?)
-        }
-        213 => {
-            r.out[0] = u64_p(unsafe {
+        // SAFETY: PlanCustomPath supplies the planner, selected path and nullable target and clause lists.
+        212 | 213 => unsafe {
+            use sift_pg_base::pg::planner::live;
+            let root = Some(live(crate::pg::node_ptr(r.subject))?);
+            let plan = if entry == 212 {
+                build_scan_plan(
+                    root,
+                    live(crate::pg::node_ptr(r.input))?,
+                    PgRef::from_raw(crate::pg::node_ptr(r.context)),
+                    PgListRef::from_raw(crate::pg::u64_ptr(r.target)),
+                    PgListRef::from_raw(crate::pg::u64_ptr(r.data)),
+                )?
+            } else {
                 build_agg_plan(
-                    PgRef::from_raw(crate::pg::node_ptr(r.subject)),
+                    root,
                     PgRef::from_raw(crate::pg::node_ptr(r.input)),
-                    r.context,
-                )
-            }?)
-        }
+                    PgListRef::from_raw(crate::pg::u64_ptr(r.context)),
+                )?
+            };
+            r.out[0] = u64_p(plan);
+        },
         214 => {
             let (parse, bound_params) = (r.subject, r.input);
             let st = custom_scan::query_has_extern_param(crate::pg::node_ptr(parse))?;

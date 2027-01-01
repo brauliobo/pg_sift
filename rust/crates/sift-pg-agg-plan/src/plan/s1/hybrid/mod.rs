@@ -323,19 +323,19 @@ pub fn const_value(a0: *mut PgNode, f: &mut [f64; 4]) -> Result<(u64, u64), Sift
     let is_c = !lim.is_null() && node_tags(lim, false).1 == 7;
     Ok((u64::from(is_c), if is_c { read::const_value(lim) } else { 0 }))
 }
-pub fn planner_rte(a0: *mut PgNode, a1: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+pub fn planner_rte(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let mut out = [ptr::null_mut::<PgNode>(); 4];
 
     let value: Result<*mut PgNode, SiftError> = {
-        out[1] = fd_ptr(a0, FD_PLANNERINFO_INIT_PLANS).cast();
-        out[2] = fd_ptr(field_pointer(a0, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_SUBPLANS).cast();
-        out[3] = if !a1.is_null() {
-            let ra = pg::planner_rte(a0.cast(), read::relopt_relid(a1))?;
+        out[1] = fd_ptr(a0.as_ptr(), FD_PLANNERINFO_INIT_PLANS).cast();
+        out[2] = fd_ptr(field_pointer(a0.as_ptr(), FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_SUBPLANS).cast();
+        out[3] = if a1.is_some() {
+            let ra = pg::planner_rte(a0.as_ptr().cast(), read::relopt_relid(a1.as_ptr()))?;
             ra.cast()
         } else {
             ptr::null_mut()
         };
-        Ok(if !a1.is_null() { fd_ptr(a1, FD_RELOPTINFO_PATHLIST) } else { ptr::null_mut() })
+        Ok(if a1.is_some() { fd_ptr(a1.as_ptr(), FD_RELOPTINFO_PATHLIST) } else { ptr::null_mut() })
     };
     out[0] = value?.cast();
     Ok((out[0].cast(), out[3].cast()))

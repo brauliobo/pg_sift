@@ -292,7 +292,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = u64::from(ok);
             return Ok(());
         }
-        let sh = HybShell::from_raw(crate::pg::node_ptr(r.subject))?;
+        let sh = HybShell::from_callback(r)?;
         match entry {
             250 => {
                 let p = sh.shell_fields()?;

@@ -77,7 +77,7 @@ rust/crates/sift-pg-agg-plan/src/plan/hybrid/agg/dispatch.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/hybrid/bitmask.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/hybrid/quals.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/hybrid/scan/mod.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/hybrid/store.rs	6
+rust/crates/sift-pg-agg-plan/src/plan/hybrid/store.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/join/batch_agg/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/lookup_found.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/pg.rs	1

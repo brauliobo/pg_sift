@@ -13,7 +13,6 @@ use crate::plan::s1::hybrid::{custom_scan, exec};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::col::{
@@ -31,6 +30,7 @@ use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValUnion, SiftColVal
 
 use crate::plan::hybrid::bitmask::{hybrid_eval_string_core, hybrid_iin_elem_class_core};
 use crate::plan::hybrid::semi::{commuted_fold_collation, int_op_strat};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 
 use crate::plan::consts::{
     PARAM_EXTERN_WORD as PARAM_EXTERN, SHQ_EXISTS, SHQ_RESIDUAL, SIFT_ARR_INT4_WORD as SIFT_ARR_INT4,
@@ -125,12 +125,13 @@ fn ext_init(
     sh: HybShell,
     kind: i32,
     fold: bool,
-    clause: NodeOpt<'_>,
+    expr: PgRef<'_, sift_pg_sys::Node>,
     leaf: i32,
     has_arrlen: bool,
 ) -> Result<Box<RustHybExt>, SiftError> {
+    let clause = expr.as_ptr().cast::<PgNode>();
     let (collid, akind, col_op, rhs_expr) = if kind == SHQ_IIN {
-        let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(clause.as_ptr().cast_const()));
+        let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(clause.cast_const()));
         let f = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
         (
             pg_fields::func_collation(f.cast_const()) as u32,
@@ -139,21 +140,21 @@ fn ext_init(
             pg_fields::nth(args.cast_const(), 1).cast::<PgNode>(),
         )
     } else if kind == SHQ_NOTIN {
-        let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(clause.as_ptr().cast_const()));
+        let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(clause.cast_const()));
         (
-            native_ast::scalar_collation(clause.as_ptr().cast_const()) as u32,
+            native_ast::scalar_collation(clause.cast_const()) as u32,
             0u64,
             0i32,
             pg_fields::nth(args.cast_const(), 1).cast::<PgNode>(),
         )
     } else {
-        let args = pg_fields::op_args(clause.as_ptr().cast_const());
+        let args = pg_fields::op_args(clause.cast_const());
         let l = pg_fields::strip((pg_fields::nth(args.cast_const(), 0)).cast()).cast::<PgNode>();
         let lt = native_ast::expr_type(l.cast_const())? as u32;
         let coll = if kind == SHQ_IEQ || kind == SHQ_IPREFIX {
-            commuted_fold_collation(clause)?
+            commuted_fold_collation(expr)?
         } else {
-            pg_fields::op_collation(clause.as_ptr().cast_const()) as u32
+            pg_fields::op_collation(clause.cast_const()) as u32
         };
         let ak = if lt == HYB_OID_INT4ARRAY {
             SIFT_ARR_INT4
@@ -163,7 +164,7 @@ fn ext_init(
             SIFT_ARR_TEXT
         };
         let op = if kind == SHQ_CARD {
-            let opno = (pg_fields::operator(clause.as_ptr().cast_const()) & 0xffff_ffff) as u32;
+            let opno = (pg_fields::operator(clause.cast_const()) & 0xffff_ffff) as u32;
             hybrid_btree_op(int_op_strat(opno)?) as i32
         } else {
             0
@@ -490,9 +491,10 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     let total_exprs = pg_fields::length(cexprs.cast_const()) as i64;
 
     // SAFETY: the shell holds the scan plan and its targets throughout setup.
-    let (targets, first_p) = unsafe {
+    let (targets, expressions, first_p) = unsafe {
         (
             PgListRef::<sift_pg_sys::Node>::from_raw(scan_tlist.cast()),
+            PgListRef::<sift_pg_sys::Node>::from_raw(cexprs.cast()),
             if !is_table { exec::col_rel(PgRef::from_raw(store_index.cast()))?.cast::<c_int>() } else { ptr::null() },
         )
     };
@@ -537,14 +539,9 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
                 pushed.push(q);
                 heap_forms.push(map_q(q, u64::from(outer_var), false)?);
                 rel_forms.push(map_q(q, 1, false)?);
-                exts.push(ext_init(
-                    sh,
-                    kind,
-                    third != 0,
-                    unsafe { PgRef::from_raw(crate::pg::node_ptr(q)) },
-                    leaf,
-                    has_arrlen,
-                )?);
+                let expr =
+                    expressions.get(ei as usize).ok_or_else(|| SiftError::invariant("missing hybrid predicate"))?;
+                exts.push(ext_init(sh, kind, third != 0, expr, leaf, has_arrlen)?);
             }
         }
     }

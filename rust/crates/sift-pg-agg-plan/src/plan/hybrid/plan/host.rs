@@ -9,6 +9,18 @@ use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+impl S1HybPlanHost<'_> {
+    fn key_set_plan(&self, saop: HybPtr) -> Result<(bool, i64, f64), SiftError> {
+        if saop.0 == 0 {
+            return Ok((false, 0, 0.0));
+        }
+        let param = pg_fields::nth(native_ast::scalar_args(saop.0 as *const _) as *const _, 1);
+        if param.is_null() || pg_fields::tag(param.cast_const()) != TAG_PARAM {
+            return Ok((false, 0, 0.0));
+        }
+        initplan_info(self.root, ((native_ast::param(param.cast_const()) >> 8) & 0xffff) as i16 as u64)
+    }
+}
 impl HybPlanHost for S1HybPlanHost<'_> {
     fn shape_ok(&mut self, for_agg: bool) -> Result<(bool, i32, bool, bool), SiftError> {
         let out = self.shape(for_agg)?;
@@ -48,17 +60,17 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 let ri = raw(restriction);
                 let r = hybrid::volatile(ri, self.relid)?;
                 let cl = r.0;
-                let (is_ks, ks_arg) = hybrid_key_set(unsafe { PgRef::from_raw(crate::pg::node_ptr(cl)) })?;
+                let ks_arg = hybrid_key_set(restriction.clause().map(|expr| expr.node()))?;
                 let is_ex = is_exists_clause(cl)?;
                 Ok(HybRiInfo {
                     ri: HybPtr(u64_p(ri)),
                     clause: HybPtr(cl),
-                    keyset_arg: HybPtr(u64_p(ks_arg)),
+                    keyset_arg: HybPtr(ks_arg.map_or(0, |arg| u64_p(arg.as_ptr()))),
                     or_len: r.2 as usize,
                     pseudoconstant: (r.1 & 1) != 0,
                     volatile: (r.1 & 2) != 0,
                     is_or: (r.1 & 4) != 0,
-                    is_keyset: is_ks,
+                    is_keyset: ks_arg.is_some(),
                     has_score: (r.1 & 8) != 0,
                     is_exists: is_ex,
                 })
@@ -122,13 +134,11 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let info =
             hybrid::plannerinfo_processed_tlist_fields(raw(self.root), raw(self.rel), u64_p(node_ptr(self.extra)))?;
         let mut exprs = ast::copy_list(info.0.cast())?;
-        let brl = info.3;
-        for ri in crate::plan::host::client::list_ptrs(brl.cast()) {
-            let cl = hybrid::custom_scan::restrictinfo_clause(ri)?;
-            if !match_ris.iter().any(|m| crate::pg::node_ptr(m.0) == ri)
-                && !hybrid_key_set(unsafe { PgRef::from_raw(cl.cast()) })?.0
+        for restriction in self.rel.baserestrictinfo().of::<sys::RestrictInfo>() {
+            let cl = restriction.clause().map(|expr| expr.node());
+            if !match_ris.iter().any(|m| crate::pg::node_ptr(m.0) == raw(restriction)) && hybrid_key_set(cl)?.is_none()
             {
-                exprs = ast::append(exprs, cl)?;
+                exprs = ast::append(exprs, node_ptr(cl))?;
             }
         }
         if include_agg_tlist {
@@ -142,10 +152,10 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 needed = hybrid::custom_scan::append_unique(needed.cast(), v.cast())?.cast();
             }
         }
-        let iter = crate::plan::host::client::list_ptrs(needed.cast());
-        let n_need = iter.len() as i32;
+        let needed = unsafe { PgListRef::<sys::Node>::from_raw(needed.cast()) };
+        let n_need = needed.len() as i32;
         let mut held = 0i32;
-        for v in iter {
+        for v in needed.of::<sys::Var>() {
             if self.col_holds_var(col_ix.0, colrel.0, v)? {
                 held += 1;
             }
@@ -192,12 +202,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         }
     }
     fn key_set_cap(&mut self, saop: HybPtr) -> Result<i32, SiftError> {
-        let param = if saop.0 != 0 {
-            pg_fields::nth((native_ast::scalar_args(saop.0 as *const _)) as *const _, 1)
-        } else {
-            ptr::null_mut()
-        };
-        let (has_lim, lim, _) = initplan_info(raw(self.root), param.cast())?;
+        let (has_lim, lim, _) = self.key_set_plan(saop)?;
         let wm = hybrid::planner_settings(&mut [0.0; 4])?.0 as i64;
         Ok(hyb_key_set_cap(has_lim, lim, wm))
     }
@@ -264,10 +269,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             let cls_l = crate::pg::node_ptr(ptrs_to_pg_list(clauses)?);
             let combined = ast::concat(ast::copy_list(rel_tlist.cast())?, cls_l)?;
             let vars = ast::var_clause(combined, PVC_RECURSE_PLACEHOLDERS)?;
-            for v in crate::plan::host::client::list_ptrs(vars.cast()) {
-                if (pg_fields::var_info(v.cast_const()) & 0xffff) == self.relid
-                    && !self.col_holds_var(col_ix.0, colrel.0, v)?
-                {
+            for v in unsafe { PgListRef::<sys::Node>::from_raw(vars.cast()) }.of::<sys::Var>() {
+                if (pg_fields::var_info(raw(v)) & 0xffff) == self.relid && !self.col_holds_var(col_ix.0, colrel.0, v)? {
                     cov = false;
                     break;
                 }
@@ -291,12 +294,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 }
             }
         }
-        let kinit = if first_keyset_saop.0 != 0 {
-            let sp_arg = pg_fields::nth((native_ast::scalar_args(first_keyset_saop.0 as *const _)) as *const _, 1);
-            initplan_info(raw(self.root), sp_arg.cast())?.2
-        } else {
-            0.0
-        };
+        let kinit = self.key_set_plan(first_keyset_saop)?.2;
         let mut gio_f: [f64; 4] = [0.0; 4];
         let gio_out = hybrid::planner_settings(&mut gio_f)?;
         let nl_ix = (gio_out.2 & (1 << 32)) != 0;
@@ -308,11 +306,10 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             let set = pg_fields::nth(sa_args.cast_const(), 1).cast::<PgNode>();
             if pg_fields::tag(col.cast_const()) == TAG_VAR && pg_fields::tag(set.cast_const()) == TAG_PARAM {
                 let catt = ((pg_fields::var_info(col.cast_const()) >> 16) & 0xffff) as i32;
-                let ixl = crate::pg::u64_const::<sift_pg_sys::List>(self.shape(false)?.3);
-                for ix in crate::plan::host::client::list_ptrs(ixl.cast()) {
-                    let ir = hybrid::store_ops_may_own(ix)?;
+                for ix in self.rel.indexlist().of::<sys::IndexOptInfo>() {
+                    let ir = hybrid::store_ops_may_own(raw(ix))?;
                     if (ir.1 & 4) != 0 && (ir.1 >> 32) > 0 && unsafe { *crate::pg::u64_const::<c_int>(ir.2) } == catt {
-                        prows = initplan_info(raw(self.root), set)?.2;
+                        prows = self.key_set_plan(HybPtr(u64_p(sa)))?.2;
                         break;
                     }
                 }
@@ -453,7 +450,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         )?);
         let fl = u64::from(disjunct) | (u64::from(ranked) << 1);
         let ok = hybrid::hybrid_par_can_parallel(raw(self.root), raw(self.rel), args, fl, k)? != 0;
-        let cheapest = min_path_cost(raw(self.root), raw(self.rel))?;
+        let cheapest = min_path_cost(Some(self.rel))?;
         Ok((ok, cheapest))
     }
     fn emit_scan_path(
@@ -521,15 +518,14 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 nsets: 0,
             });
         }
-        // SAFETY: successful compilation returns the spec and target list in the planner context.
-        let sp = unsafe {
-            self.scan_tlist = PgListRef::from_raw(r.2.cast());
-            &*r.1.cast::<CSiftAggSpec>()
-        };
         let info =
             hybrid::plannerinfo_processed_tlist_fields(raw(self.root), raw(self.rel), u64_p(node_ptr(self.extra)))?;
-        let sc_out =
-            score_outside(info.1.cast(), self.relid)? || (!disjunct && score_outside(info.2.cast(), self.relid)?);
+        // SAFETY: the compiled spec, lists and optional HAVING clause belong to this planner.
+        let (sp, targets, having) = unsafe {
+            self.scan_tlist = PgListRef::from_raw(r.2.cast());
+            (&*r.1.cast::<CSiftAggSpec>(), PgRef::from_raw(info.1.cast()), PgRef::from_raw(info.2.cast()))
+        };
+        let sc_out = score_outside(targets, self.relid)? || (!disjunct && score_outside(having, self.relid)?);
         let mut or_ok = true;
         if disjunct && !reads_score {
             let vars =
@@ -565,7 +561,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let sk_first = check_sk && hybrid::search_key_first(raw(self.root), raw(self.rel), rows_bm25)?;
         let mut gio_f: [f64; 4] = [0.0; 4];
         let gio_out = hybrid::planner_settings(&mut gio_f)?;
-        let cheapest = min_path_cost(raw(self.root), node_ptr(self.out))?;
+        let cheapest = min_path_cost(self.out)?;
         Ok((sk_first, groups, gio_f[3], cheapest, (gio_out.2 & 0xffff_ffff) as i32))
     }
     fn refuse_search(&mut self) -> Result<(), SiftError> {

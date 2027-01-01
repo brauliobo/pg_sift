@@ -428,10 +428,12 @@ impl HybShell {
     }
 
     /// # Safety
-    /// `ptr` must be a live PostgreSQL `HybShell` custom scan state for the duration of use.
+    /// `io.subject` must identify a live PostgreSQL `HybShell` custom scan state for the duration of use.
     #[inline]
-    pub unsafe fn from_raw(ptr: *mut PgNode) -> Result<Self, SiftError> {
-        NonNull::new(ptr).map(Self).ok_or_else(|| SiftError::invalid("sift: null hybrid shell"))
+    pub(super) unsafe fn from_callback(io: &crate::plan::s1::host::S1Io) -> Result<Self, SiftError> {
+        NonNull::new(crate::pg::node_ptr(io.subject))
+            .map(Self)
+            .ok_or_else(|| SiftError::invalid("sift: null hybrid shell"))
     }
 
     #[inline]

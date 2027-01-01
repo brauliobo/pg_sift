@@ -382,3 +382,6 @@ pub fn custompath_custom_private(a0: NodeOpt<'_>) -> Result<*mut PgNode, SiftErr
     Ok(fd_ptr(a0.as_ptr(), FD_CUSTOMPATH_CUSTOM_PRIVATE))
 }
 pub(crate) use pg::list_member;
+pub fn score_outputs(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_ptr(crate::hooks::score_outputs as *mut PgNode, a0, a1, a2)?)
+}

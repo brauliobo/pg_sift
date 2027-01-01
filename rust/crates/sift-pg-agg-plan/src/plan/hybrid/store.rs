@@ -562,7 +562,7 @@ pub fn hybrid_explain_strategy(sh: HybShell, ancestors: u64, es: PgRef<'_, PgNod
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     // SAFETY: `S1Io` handles are provided by the C hybrid executor callbacks (`semi.c`).
     unsafe {
-        let sh = HybShell::from_raw(crate::pg::node_ptr(r.subject))?;
+        let sh = HybShell::from_callback(r)?;
         match entry {
             237 => r.out[0] = u64::from(hybrid_heap_check(sh, r.input, r.mode != 0)?),
             238 => {
@@ -625,19 +625,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             241 => {
-                let vis = sh.with_state(|st| scan_ptr(st.vis_ptr))?;
+                let vis = sh.with_state(|st| st.vis_ptr)?;
                 let b = &*crate::pg::u64_const::<CSiftHybridBatch>(r.input);
                 let n_u = b.n.max(0) as usize;
                 let tids = opt_slice(b.tid, n_u);
                 let live_p = crate::pg::u64_ptr::<u64>(r.context);
                 let live = opt_slice_mut(live_p, n_u.div_ceil(64));
-                hybrid_visible_batch_impl(
-                    PgRef::from_raw(vis),
-                    tids,
-                    b.vm_trusted.map_or(0, |trusted| trusted as usize as u64),
-                    PgRef::from_raw(b.vm_arg.cast()),
-                    live,
-                )?;
+                hybrid_visible_batch_impl(vis, tids, b, live)?;
             }
             _ => {
                 return Err(SiftError::invalid(format!("s1_hybrid_store: unknown entry {entry}")));

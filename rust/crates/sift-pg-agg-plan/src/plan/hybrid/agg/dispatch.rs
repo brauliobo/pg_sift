@@ -25,7 +25,7 @@ fn release_groups(sh: HybShell) -> Result<(), SiftError> {
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     // SAFETY: `S1Io` handles are provided by the C hybrid aggregate callbacks (`semi.c`).
     unsafe {
-        let sh = HybShell::from_raw(crate::pg::node_ptr(r.subject))?;
+        let sh = HybShell::from_callback(r)?;
         let sh_ptr = sh.as_ptr();
         match entry {
             260 => {
