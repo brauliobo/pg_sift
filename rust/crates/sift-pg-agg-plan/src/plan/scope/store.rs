@@ -1,5 +1,5 @@
 //! The store and the open relations that a scope plan reads.
-use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
+use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_may_own, store_ops_for_oid};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::consts::{AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE};
 use crate::plan::cost::scope::sift_rs_scope_readiness_refusal;
@@ -96,7 +96,7 @@ impl<'p> ScopePlan<'p> {
 
     fn bind_store(&mut self, oid: u32, table: bool) -> Result<bool, SiftError> {
         // SAFETY: the function takes any relation, and the operations of a store are static.
-        self.ops = guard(|| unsafe { sift_store_ops_for_oid(oid, table).cast::<CSiftStoreOps>().as_ref() })?;
+        self.ops = unsafe { store_ops_for_oid(oid, table)?.cast::<CSiftStoreOps>().as_ref() };
         Ok(self.ops.is_some_and(|ops| ptr::eq(ops.scope.cast(), self.scope)))
     }
 

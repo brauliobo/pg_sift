@@ -559,10 +559,7 @@ fn plan_has_lateral_scope(
         let Some(sq) = plan.node().cast::<SubqueryScan>() else { return Ok(None) };
         let rti = sq.scan().scanrelid();
         let lateral = rti > 0
-            && rtable
-                .get((rti - 1) as usize)
-                .and_then(PgRef::cast::<RangeTblEntry>)
-                .is_some_and(PgRef::lateral);
+            && rtable.get((rti - 1) as usize).and_then(PgRef::cast::<RangeTblEntry>).is_some_and(PgRef::lateral);
         if lateral
             && let Some(sub) = sq.subplan()
             && plan_scans_scope(statement, rels, sub)?
@@ -676,14 +673,15 @@ pub fn scope_placed(statement: PgRef<'_, PlannedStmt>) -> Result<Option<&'static
     if plan_scans_scope(statement, &rels, plan_tree)? {
         return Ok(None);
     }
-    let subplans: Vec<_> = statement.subplans().of::<Plan>().collect();
-    for (i, &sub) in subplans.iter().enumerate() {
+    let subplans = statement.subplans();
+    for (i, entry) in subplans.iter().enumerate() {
+        let Some(sub) = entry.and_then(PgRef::cast::<Plan>) else { continue };
         let id = (i + 1) as i32;
         if !plan_scans_scope(statement, &rels, sub)? {
             continue;
         }
         let mut st = find_sublink_type(plan_tree, id)?;
-        for &item in &subplans {
+        for item in subplans.of::<Plan>() {
             if st.is_some() {
                 break;
             }

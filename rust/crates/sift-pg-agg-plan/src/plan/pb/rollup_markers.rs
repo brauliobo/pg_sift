@@ -9,7 +9,7 @@ use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
@@ -32,16 +32,7 @@ fn read_through_view(root: PgRef<'_, sys::PlannerInfo>, relid: u32) -> bool {
     }
     false
 }
-pub fn scope_shape_why_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgBitmapset,
-) -> Result<*const c_char, SiftError> {
-    // SAFETY: `root` and `rels` are live planner objects passed by `plan/scope`.
-    let (Some(root), rels) =
-        (unsafe { PgRef::<sys::PlannerInfo>::from_raw(root.cast()) }, unsafe { PgSet::from_raw(rels.cast()) })
-    else {
-        return Ok(ptr::null());
-    };
+pub fn scope_shape_why_rs(root: PgRef<'_, sys::PlannerInfo>, rels: PgSet<'_>) -> Result<*const c_char, SiftError> {
     let cat = query::catalog_oids();
     let (col_am, scope_am) = (cat.col_am as u32, cat.scope_am as u32);
     let mut legs: Vec<(u32, u32, i16)> = Vec::new();

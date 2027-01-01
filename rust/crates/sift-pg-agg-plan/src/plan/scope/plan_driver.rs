@@ -7,7 +7,7 @@ use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::pb::refuse;
 use crate::plan::pb::scope::scope_shape_why_rs;
-use crate::plan::rewrites::partition::{sift_agg_live_leaves, partitioned_rel_ok_impl};
+use crate::plan::rewrites::partition::{partitioned_rel_ok_impl, sift_agg_live_leaves};
 use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::counts::key_count_ok;
 use crate::plan::scope::keys_cube::list_cube::try_list_cube;
@@ -321,7 +321,8 @@ fn pair_plan<'p>(
         return Ok(None);
     };
     let partitioned = partitioned_rel_ok_impl(Some(tc.query.root()), Some(plan.fact))?;
-    let ok = (partitioned || fact_ok(tc.query.root().as_ptr().cast(), plan.fact.as_ptr().cast())?) && joined_pairs(&mut plan)?;
+    let ok = (partitioned || fact_ok(tc.query.root().as_ptr().cast(), plan.fact.as_ptr().cast())?)
+        && joined_pairs(&mut plan)?;
     Ok(ok.then_some((plan, partitioned)))
 }
 fn compile_partitions<'p>(
@@ -397,7 +398,8 @@ fn add_upper_paths(
 }
 fn refuse_shape(tc: &TryAuxCtx<'_>, semi: &CSiftScopeSemi) -> Result<(), SiftError> {
     if !try_joined_relations(tc)? {
-        let why = scope_shape_why_rs(tc.query.root().as_ptr().cast(), semi.base)?;
+        let base = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(semi.base.cast()) };
+        let why = scope_shape_why_rs(tc.query.root(), base)?;
         if !why.is_null() {
             refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, true);
         }

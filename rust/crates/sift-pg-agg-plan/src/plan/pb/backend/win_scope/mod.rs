@@ -5,11 +5,10 @@ pub mod range_win;
 pub mod scope_summary;
 use super::{bridge, u2p};
 use crate::guard;
-use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_may_own, store_ops_for_oid};
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, list_length, list_ptr, node_tags, read};
+use crate::plan::host::client::fd_ptr;
 use crate::plan::host::fields::*;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::pg;
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::join::sift_scope_read_indexes;
 use crate::plan::pb::exports::{sift_scope_legs, sift_scope_specs};
@@ -22,7 +21,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
-type IndexOpt<'a> = Option<PgRef<'a, sys::IndexOptInfo>>;
 
 fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
     r.map_or(ptr::null_mut(), PgRef::as_ptr)

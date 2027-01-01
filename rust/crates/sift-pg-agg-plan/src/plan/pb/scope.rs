@@ -1,23 +1,17 @@
-pub use super::rollup_markers::scope_shape_why_rs;
 use super::backend::query;
-use super::refuse::{arm_candidate_refused_rs, arms_noted};
+pub use super::rollup_markers::scope_shape_why_rs;
 use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
-use super::{list_first, list_len, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1};
-use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
-use crate::plan::consts::{
-    AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_CONST, TAG_VAR,
-};
+use super::{list_first, list_len, node_tag, pg_expr_walk};
 use crate::plan::consts::{F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8};
-use crate::plan::cost::scope::sift_rs_scope_readiness_refusal as scope_readiness_refusal;
+use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_VAR};
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
 use crate::plan::host::pg;
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as sys;
-use sift_scope_plan::{BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
