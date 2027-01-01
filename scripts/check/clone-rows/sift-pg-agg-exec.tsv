@@ -94,6 +94,7 @@
 9	fn	comp_bool
 17	fn	comp_bool_case
 7	fn	const_int4
+7	fn	create_allocset
 19	fn	derive
 9	fn	elem_late
 4	fn	emit_mask_blend
@@ -116,6 +117,7 @@
 15	fn	grp_fill
 7	fn	guarded_abort_cb
 8	fn	int_width_of_oid
+2	fn	key_has_bin
 10	fn	key_slot
 3	fn	leading_key_ordered
 10	fn	mask_alloc

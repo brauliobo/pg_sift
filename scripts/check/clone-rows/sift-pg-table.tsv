@@ -56,7 +56,6 @@
 6	fn	as_mut_slice
 5	fn	cc_stamp_read_try
 4	fn	cd_anchor_sane
-3	fn	cd_corrupt_err
 8	fn	coarse_modes
 8	fn	col_isnull_slice
 4	fn	cov_chunk_take
@@ -106,10 +105,9 @@
 10	fn	sift_row_version_at
 1	fn	sift_rs_cc_oldest
 15	fn	sift_rs_cdf_flush_cb
-14	fn	sift_rs_cgord_build
+15	fn	sift_rs_cgord_build
 5	fn	sift_rs_col_route_ambuildempty
 13	fn	sift_rs_col_route_amvacuumcleanup
-16	fn	sift_rs_conn_serving_index
 2	fn	sift_rs_dml_tid_exit
 10	fn	sift_rs_f2_gcache_forget
 2	fn	sift_rs_fold_idx_gran_patches
@@ -138,6 +136,7 @@
 3	fn	to_loc
 6	fn	to_raw_head
 3	fn	to_shm_loc
+3	fn	usable
 9	fn	validate_paths_spec
 6	fn	view
 7	fn	vm_orphan_shm_init
@@ -194,7 +193,6 @@
 9	struct	CStageBy
 5	struct	CXidHorizonCache
 10	struct	CcRawRelInfo
-10	struct	SiftCPaggColC
 8	struct	SiftCRunC
 9	struct	SiftCSetC
 7	struct	SiftF2CellC

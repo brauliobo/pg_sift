@@ -90,6 +90,7 @@
 9	fn	floats_into
 16	fn	from_u16
 10	fn	from_u8
+7	fn	hash_u32
 7	fn	keys_into
 4	fn	rows
 5	fn	to_bytes

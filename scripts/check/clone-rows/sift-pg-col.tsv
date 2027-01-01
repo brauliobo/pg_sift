@@ -39,6 +39,7 @@
 8	fn	sift_col_hear_may_make
 8	fn	sift_col_key_preds
 8	fn	sift_col_swap_origin
+8	fn	sift_col_track_deaf
 10	fn	sift_conn_parents
 12	fn	sift_conn_route_serving
 6	fn	sift_f2_kll_type_ok
@@ -58,7 +59,6 @@
 11	fn	sift_srcfold_scankey_quals
 2	fn	step_err
 6	fn	string
-8	fn	take_journals_loop
 9	fn	to_cr3
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
 1	sql	Create or drop the scope indexes of its table instead.

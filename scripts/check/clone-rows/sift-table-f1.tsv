@@ -29,5 +29,4 @@
 10	fn	next_version
 3	fn	oldest_evictable_tick
 3	fn	take
-5	struct	F1XidFinalMemo
 1	text	sift_table write buffer page holds a record that reaches pas

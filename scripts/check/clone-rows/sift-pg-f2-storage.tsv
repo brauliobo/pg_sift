@@ -220,7 +220,7 @@
 6	enum	SiftCfResult
 5	enum	SortCol
 2	fn	add_granule
-5	fn	add_piece
+4	fn	add_piece
 2	fn	address
 9	fn	agg_class
 5	fn	anchor_sane
@@ -244,7 +244,6 @@
 11	fn	default
 13	fn	default
 65	fn	del_bulk_locked
-12	fn	dirty_next
 2	fn	drain_retired
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
@@ -361,7 +360,6 @@
 6	fn	sift_compact_candidates
 16	fn	sift_compact_plan_cut
 16	fn	sift_compact_plan_rewrites_cut
-2	fn	sift_deps_writer_has_rdep
 14	fn	sift_derived_proj_spec
 12	fn	sift_dv_consolidate
 11	fn	sift_dv_dirty_granules

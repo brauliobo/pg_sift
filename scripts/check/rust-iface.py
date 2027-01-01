@@ -240,7 +240,9 @@ def selftest():
             src.mkdir(parents=True)
             (src / "a.rs").write_text("fn a(p: *mut u8) {}\nfn b(p: *mut u8) {}\n")
             now, path = measure(root), root / "base"
-            assert now == {("one", "raw_ptr"): 2}
+            assert now == {("one", "raw_ptr"): 2, ("one", "rust_raw"): 2}
+            assert "take a reference or an existing handle type" in grown(now, {("one", "raw_ptr"): 2})[0]
+            now = {key: n for key, n in now.items() if key[1] == "raw_ptr"}
             assert grown(now, now) == [] and len(grown(now, {})) == 1 and len(grown(now, {("one", "raw_ptr"): 1})) == 1
             assert lowered(now, {("one", "raw_ptr"): 1}) == {("one", "raw_ptr"): 1}
             edge = {("one", "raw_ptr"): 1, ("sift-pg-base", "raw_ptr"): 1}

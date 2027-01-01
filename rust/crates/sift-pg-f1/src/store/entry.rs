@@ -86,7 +86,8 @@ pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts:
         let leaves = sift_pg_base::guard::opt_slice(c.leaf.map_or(ptr::null(), |p| p.as_ptr()), c.nleaves as usize);
         let entries = sift_rs_f1_dirchain_parts(leaves);
         let bytes = entries.len().max(1) * core::mem::size_of::<CSiftDirPart>();
-        *parts = crate::dml::common::host_alloc_in(None, bytes, false).map_or(ptr::null_mut(), |p| p.into_raw().cast());
+        *parts =
+            crate::dml::common::host_alloc_in(None, bytes, false).map_or(ptr::null_mut(), |p| p.as_mut_ptr().cast());
         if (*parts).is_null() {
             return 0;
         }

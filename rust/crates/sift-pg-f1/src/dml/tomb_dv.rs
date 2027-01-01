@@ -92,8 +92,7 @@ impl<'a> DeletionSlots<'a> {
             let new_bytes = new_cap * size_of::<CSiftTomb>();
             let new_ptr = core::ptr::NonNull::from(
                 host_alloc_in(self.cxt, new_bytes, false)
-                    .ok_or_else(|| SiftError::oom("sift: no memory for deletion records", ""))?
-                    .leak(),
+                    .ok_or_else(|| SiftError::oom("sift: no memory for deletion records", ""))?,
             )
             .cast::<CSiftTomb>();
             if !buf.is_null() {

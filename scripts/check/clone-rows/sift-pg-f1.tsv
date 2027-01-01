@@ -1,8 +1,9 @@
+9	block	add_hll
 8	block	batch_copy_run
-8	block	colb_btree_build_par
+12	block	colb_btree_build_par
+12	block	damage_cube
 10	block	decode_cube_owned
 13	block	decode_cube_owned
-12	block	sift_cpagg_rollup_decode_need
 10	block	sift_live2_set_bounds
 8	block	sift_rs_test_unit_run_damage
 1	const	ACCESS_SHARE_I
@@ -22,7 +23,6 @@
 1	const	PROBE_IXSCAN_ROW
 1	const	RING_SLOTS_MAX
 1	const	SIFT_ACTIVE_LOCK_BLKNO
-1	const	SIFT_AGG_JTYPE_VATT
 1	const	SIFT_BUILD_SOURCE_AUTO
 1	const	SIFT_BUILD_SOURCE_HEAP
 1	const	SIFT_CHOICE_ADVICE
@@ -67,24 +67,25 @@
 1	const	sift_test_col_pick_random
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
-9	fn	arena_rebuild_release_cb
+10	fn	alloc_huge_in
+12	fn	am_heap_str
+10	fn	arena_rebuild_release_cb
 8	fn	before
-5	fn	begin_unique_scan
-3	fn	bit_clear
+15	fn	bind_dict_count
 4	fn	bit_is_set
 4	fn	bit_is_set
-4	fn	bit_is_set
-3	fn	bit_test
-4	fn	bitmap_test
-3	fn	buf_page_info
+6	fn	blocks_to_extents
+2	fn	box_in_mcxt
+4	fn	btree_worker
+5	fn	buf_page_info
 10	fn	cache_value
+4	fn	can_leave_out
 5	fn	check_prepared_seg_format
 8	fn	civil_month
-13	fn	cmp_clause
-8	fn	colb_writer_begin
-4	fn	colp_gate_await
-4	fn	colp_gate_open
-4	fn	compare_texts
+3	fn	clear
+9	fn	cmp_clause
+8	fn	col_rel_scan_info
+3	fn	column_dictionary
 2	fn	conn_slot_word_rs
 7	fn	conn_text_impl
 6	fn	contains_bytes
@@ -100,15 +101,16 @@
 6	fn	dict_peek_or_look
 2	fn	entry_key
 5	fn	f1c_err_format_newer_rs
-7	fn	fast_return
 6	fn	find_bytes
+8	fn	fixed
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str
+4	fn	for_values
 3	fn	from_rs_tomb
 5	fn	gexact_cx_impl
 2	fn	given
-8	fn	gkept_find_free_impl
+6	fn	gkept_find_free_impl
 12	fn	gord_keys
 16	fn	gord_window
 5	fn	gorder_count
@@ -120,53 +122,48 @@
 2	fn	gscan_cursor_rs
 3	fn	has_bit
 3	fn	hash_combine64
-7	fn	hash_u32
 6	fn	hyb_vtype
 2	fn	int_key_type
 2	fn	ip_to_key
 3	fn	ip_to_key
 3	fn	is_ov
-3	fn	is_scope_journal_rel
 2	fn	is_speculative_impl
 3	fn	key_from_tid
 4	fn	key_of
 3	fn	keys
-2	fn	keys_begin
-8	fn	lane_refresh_try
 5	fn	live2_copy_into_edit
 4	fn	live_read_byte_at
 5	fn	lock_meta
 6	fn	log_victim_key
 3	fn	meas_views_ref
-15	fn	merge_segments_simple
+4	fn	merge
 27	fn	mirror_inner
-3	fn	new
 2	fn	next_row_raw
-14	fn	of
-3	fn	open
+15	fn	next_writer
+15	fn	of
+5	fn	open
 2	fn	open_groups
 2	fn	opt_connect
-5	fn	opt_str
 3	fn	order_array_options
 17	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
+6	fn	pg_realloc
 2	fn	pg_tid_to_c
 2	fn	point_keys
-6	fn	rdr_vis_pg_cb
-7	fn	rdr_vis_sb_cb
+5	fn	presence_record
+12	fn	rd_tbl_open_try
 4	fn	read_choices_init
-16	fn	read_idx
+15	fn	read_idx
 5	fn	rec_version
 6	fn	relcache_exit_begin
 2	fn	relcache_oldest
-2	fn	repair
 9	fn	root_cap
 8	fn	row_list_len
 16	fn	row_order
 3	fn	run_head_count
 2	fn	rv_from_c
-11	fn	scan_prune_group_tids_impl
+10	fn	scan_prune_group_tids_impl
 3	fn	seg_is_keyed
 2	fn	seg_keyed
 2	fn	seg_keyed
@@ -174,45 +171,32 @@
 3	fn	seg_xstamp_of
 2	fn	segs
 2	fn	segw_blob_mem
-9	fn	set_release_cb
-6	fn	sift_agg_key_bin_ptr
-8	fn	sift_col_amgettuple
+8	fn	set_release_cb
+13	fn	sift_b3_zone_compile
+6	fn	sift_col_dv_settled
 6	fn	sift_col_f1_sections
 12	fn	sift_col_index_attno_in
-8	fn	sift_col_index_ref
-8	fn	sift_col_open_index
+13	fn	sift_col_index_ref
 3	fn	sift_col_ordered_type
-6	fn	sift_col_pagg_spec
-5	fn	sift_col_unit_stored
 6	fn	sift_col_zones
 12	fn	sift_colk_heap_sbs
-18	fn	sift_colp_merge
 15	fn	sift_conn_changed_by
-6	fn	sift_conn_depend
-4	fn	sift_cpagg_calendar_syntax
 8	fn	sift_cpagg_check
 11	fn	sift_cpagg_cube
 5	fn	sift_cpagg_rollup_syntax
-4	fn	sift_cpg_f1_agg_merge_dist
-2	fn	sift_cpg_f1rd_seg_hist
-5	fn	sift_cpg_f1rd_unit_agg
-2	fn	sift_cpg_f1rd_unit_except
-8	fn	sift_cpg_f1rd_unit_hist
-2	fn	sift_cpg_f1rd_unit_keeps_except
-5	fn	sift_cpg_f1rd_unit_presence
-5	fn	sift_cpg_f1rd_unit_rollup
-3	fn	sift_cpg_un_cube_has_rollup
-4	fn	sift_cseg_close
+4	fn	sift_cpg_ch_help_row
 14	fn	sift_cunit_parse
 16	fn	sift_cwbuf_append
 6	fn	sift_dir_read
 8	fn	sift_dir_read_segs
 9	fn	sift_f1_src_filter_key
+12	fn	sift_f1_src_read_presence
 3	fn	sift_f1lt_stats_add
 8	fn	sift_f1s_wt_put_page_try
 8	fn	sift_f1s_wt_release_try
 7	fn	sift_lane_extents
 13	fn	sift_lane_link
+13	fn	sift_lane_rotate
 6	fn	sift_live2_bounds_header
 6	fn	sift_live2_dead
 5	fn	sift_live2_dead_all
@@ -220,27 +204,30 @@
 3	fn	sift_live2_dirty
 6	fn	sift_live2_region
 4	fn	sift_live_clear
-4	fn	sift_r3_conn_tags_fill_cb
-4	fn	sift_rs_chunkspool_seal
-9	fn	sift_rs_col_amrestrpos
-33	fn	sift_rs_col_hist_subtract
-3	fn	sift_rs_col_lane_n
+5	fn	sift_rs_chunkspool_read_into
+3	fn	sift_rs_chunkspool_seal
 15	fn	sift_rs_col_maint_sql
-7	fn	sift_rs_colb_range_of_row
-3	fn	sift_rs_colb_range_of_val
-15	fn	sift_rs_cwbuf_batches_shared
+7	fn	sift_rs_col_point_narrow
+12	fn	sift_rs_cwbuf_batches_shared
 4	fn	sift_rs_f1_dirchain_memo_oldest
 8	fn	sift_rs_f1_idx_seg_elem_count
 5	fn	sift_rs_f1_idx_seg_hist
-6	fn	sift_rs_f1_idx_unit_seg
 13	fn	sift_rs_f1_load_subxact_event
 8	fn	sift_rs_f1_maint_set_flag
-14	fn	sift_rs_f1_rdr_filter_types
-12	fn	sift_rs_f1_rdr_unit_head
+18	fn	sift_rs_f1_rdr_filter_types
+5	fn	sift_rs_f1_rdr_live
+10	fn	sift_rs_f1_rdr_seg_hist
+10	fn	sift_rs_f1_rdr_unit_agg
+11	fn	sift_rs_f1_rdr_unit_head
+11	fn	sift_rs_f1_rdr_unit_presence
+10	fn	sift_rs_f1_rdr_unit_rollup
+5	fn	sift_rs_f1_rdr_vet
+3	fn	sift_rs_f1_rdr_vet_needed
 7	fn	sift_rs_f1_tbl_ins
 3	fn	sift_rs_maint_merge_settled
 15	fn	sift_rs_maint_worker_step
 6	fn	sift_rs_test_col_sections
+1	fn	sift_rs_unit_spare_oldest
 12	fn	sift_scope_groups
 14	fn	sift_tbl_f1_tuple_delete_rs
 11	fn	sift_tbl_load_ring_worker_rs
@@ -248,25 +235,25 @@
 5	fn	sift_tbl_scan_sample_next_block
 5	fn	sift_tbl_scan_sample_next_tuple
 2	fn	sift_tbl_seg_unfrozen
-4	fn	sift_tomb_sync_all
+8	fn	sift_tomb_sync_all
 5	fn	sift_xstamp_inputs
-8	fn	snap_details
+2	fn	sort_desc
 3	fn	sort_number
 3	fn	space_fits
 3	fn	sr_sample_next
 3	fn	src_bit
-22	fn	srcsel_read_lane_impl
+24	fn	srcsel_read_lane_impl
 2	fn	starts_ci
 4	fn	status_put
 7	fn	store_free_profile_rs
 9	fn	stored_tag
 2	fn	super_count
 2	fn	super_span
+3	fn	takes_cells
 7	fn	test_flag
 3	fn	tid_to_key
 3	fn	tid_to_key
 3	fn	tid_to_key
-3	fn	tid_to_key_d
 4	fn	tl_oldest_impl
 4	fn	tombs_discard_impl
 2	fn	trk_index_open
@@ -275,6 +262,9 @@
 5	fn	try_read_checked_buf
 2	fn	typed_leaf
 6	fn	vec_class
+5	fn	vet_pg_try
+6	fn	with_open_seg
+4	fn	worker_build
 15	fn	zone_inline_matches
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
 1	sql	Drop the btree and build again: the key ranges number their
@@ -298,10 +288,12 @@
 10	struct	F1ParLeader
 12	struct	F1ParWorker
 27	struct	F1TblRel
+8	struct	HeapDeadRs
 12	struct	KeystoreDropStats
 7	struct	LayoutView
 8	struct	LivePages
 5	struct	OwnedMergeMeas
+12	struct	PageEdit
 6	struct	RefusalRow
 5	struct	SegmentPartRow
 5	struct	SiftAggJsonValueC
@@ -322,7 +314,6 @@
 7	struct	SiftF1ElemBatchC
 13	struct	SiftF1ElemSpecC
 5	struct	SiftF1RangeC
-85	struct	SiftF1ReaderOpsC
 19	struct	SiftF1ScanC
 84	struct	SiftF1SrcC
 6	struct	SiftF1SrcElemsC
@@ -338,6 +329,7 @@
 7	struct	SiftSrcPreaggRollupC
 7	struct	SiftSrcPresenceC
 28	struct	SiftSrcStatsC
+5	struct	SiftSrcUnitC
 8	struct	SiftSrcVecC
 31	struct	SiftStoreParOpsC
 12	struct	SiftStoreSchemaC
@@ -350,8 +342,6 @@
 6	struct	SiftVxOutC
 5	struct	SiftXStampC
 5	struct	TombArray
-7	struct	UnnestLayout
-6	struct	WbufKeyC
 1	text	% \"%\": truncated % to % pages (reclaimed %%)
 1	text	%: the argument % must not be NULL
 1	text	A concurrent merge or defrag replaced the rows it reads: ret
@@ -476,9 +466,11 @@
 1	text	\"%\" is not a column of the index
 1	text	\"%\" is not a column of the index
 1	text	\"%\" is not a column of the index
+1	text	\"%\" is not a column of the index
 1	text	a column name is missing
 1	text	a column name is missing
 1	text	a cursor without its buffe
+1	text	a group without its elements
 1	text	a measure name is missing
 1	text	a name is expected here
 1	text	a rollup option holds at most % lists
@@ -489,7 +481,10 @@
 1	text	a sift_col index of format major 1 has no scope keyed by a d
 1	text	a stored row without its tuple
 1	text	a stored row without its tuple
+1	text	a stored unit without its segment
+1	text	a stored unit without its segment
 1	text	a string rank of an order of numbers
+1	text	annot read a counting spool
 1	text	expected ( after cube
 1	text	expected ( after rollup
 1	text	expected ) at the end of cube(...)
@@ -506,22 +501,30 @@
 1	text	invalid column unit: the TID directory of a key-cut unit doe
 1	text	is not a column of the index
 1	text	key_order is a list of column names: \"%\
-1	text	missing JSON tag allocation
-1	text	missing ReturnSetInfo
-1	text	missing ReturnSetInfo
-1	text	missing ReturnSetInfo
-1	text	missing ReturnSetInfo
+1	text	missing aggregate scan counters
+1	text	missing aggregate scan counters
+1	text	missing aggregate scan counters
+1	text	missing aggregate scan counters
+1	text	missing build snapshot
 1	text	missing document leaf
 1	text	missing document leaf
 1	text	missing document leaf
+1	text	missing heap row slot
+1	text	missing memory context
+1	text	missing parallel leade
+1	text	missing parallel leade
+1	text	missing range context
+1	text	missing scope relation
 1	text	missing scope run schema
-1	text	missing segment context
-1	text	missing verify segment context
+1	text	missing wide column allocation
+1	text	missing wide column allocation
 1	text	missing write transaction
 1	text	missing write transaction
+1	text	no active table reader part
 1	text	no memory for the rows of a batch
 1	text	not an integer, date or timestamp column
 1	text	olumn \"%\" holds a value the stored form cannot hold
+1	text	olumn scan requires a snapshot
 1	text	olumn track triggers enabled again
 1	text	onnect = 'off' on the index turns it off.
 1	text	scope \"%\": % entries for % rows (% per row)
@@ -566,13 +569,16 @@
 1	text	sift_col index \"%\": the rollup of the rows (%) is kept in
 1	text	sift_col index \"%\": track_changes column \"%\" has no uniq
 1	text	sift_col scope run slice
+1	text	sift_col verify segment
 1	text	sift_col: leaf % (attribute %%%) holds strings over % bytes;
 1	text	sift_col: the addresses of a segment cut by key name no unit
 1	text	sift_col: the directory of a key-cut unit is not read
 1	text	sift_table \"%\" has % segments
 1	text	sift_table \"%\" is sorted by (%) when VACUUM FULL rewrites
 1	text	sift_table: the row (%,%) of \"%\" is gone
+1	text	stored codes without a segment
 1	text	table \"%\": rows: % removed in % batches, % remain, % are d
+1	text	table visibility is in use
 1	text	tomblog cache entry missing
 1	text	tomblog cache entry missing
 1	text	tomblog cache entry missing

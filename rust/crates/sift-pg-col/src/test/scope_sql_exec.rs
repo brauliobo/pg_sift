@@ -349,13 +349,12 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             5 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
                 let r = (|| -> Result<(), SiftError> {
-                    let log =
-                        sift_rs_col_log(&*idx.cast(), true)?.map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
-                    if log.is_null() {
+                    let Some(log) = sift_rs_col_log(&*idx.cast(), true)? else {
                         let name = (*idx.cast::<sift_abi::HostRel>()).name();
                         let msg = format!("index \"{name}\" has no tombstone log\0");
                         host_result!(sift_cpg_ereport_msg(PG_ERROR, msg.as_ptr().cast(), ptr::null(), ptr::null()))?;
-                    }
+                        return Ok(());
+                    };
                     let (mut blk, mut off) = (0u32, 0u16);
                     sift_cpg_arg_tid(fcinfo, 1, &mut blk, &mut off);
                     let key = (u64::from(blk) << 16) | u64::from(off);
@@ -363,7 +362,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                     let cid = guard(|| GetCurrentCommandId(true))?;
                     host_result!(sift_cpg_tomb_append(
                         &*idx.cast(),
-                        &mut *log.cast(),
+                        &mut *log.as_ptr().cast(),
                         key,
                         xid,
                         cid,

@@ -36,7 +36,6 @@
 3	struct	CmIndexFlags
 8	struct	Flip7DictKey
 10	struct	OrphanDbSlot
-8	struct	PieceArg
 12	struct	RelationInfo
 5	struct	ScopeColumn
 6	struct	ScopeSrcC

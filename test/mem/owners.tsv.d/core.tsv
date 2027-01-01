@@ -37,10 +37,10 @@ postgres/am/table/page.c		f1_delta_next f1_delta_open
 postgres/am/table/page.c	allocate	f1_delta_changes
 postgres/am/table/page.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist insp_fl insp_lw insp_pr insp_qm
 postgres/am/table/page.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
-postgres/am/table/page.c	loop*6 write*2	sift_page_edit_end
+postgres/am/table/page.c	loop*5 write*2	sift_page_edit_end
 postgres/am/scope/memo.c	allocate	member_of_group
-postgres/am/scope/memo.c	loop	sift_sc_parent
-postgres/am/scope/memo.c	allocate*4 loop	sift_store_pg_tomb
+postgres/am/scope/memo.c	allocate loop	sift_sc_parent
+postgres/am/scope/memo.c	allocate*2 loop	sift_store_pg_tomb
 postgres/am/scope/memo.c	loop	sift_sc_predicate_attrs sift_store_pg_catalog
 postgres/am/scope/memo.c	read*4	sift_store_pg_buffer
 postgres/am/scope/memo.c	write	sift_store_pg_wal

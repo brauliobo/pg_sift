@@ -149,7 +149,6 @@ sift_cm_check_acl
 sift_cm_check_relation
 sift_cm_children
 sift_cm_col_image_numeric
-sift_cm_connection_text
 sift_cm_dc_pin_register
 sift_cm_dc_register
 sift_cm_dc_rel_exists
@@ -239,7 +238,6 @@ sift_cm_names_update_text_oid_text
 sift_cm_names_update_text_text
 sift_cm_not_null
 sift_cm_numeric_scale
-sift_cm_open_inspect
 sift_cm_option_notice
 sift_cm_option_pairs
 sift_cm_or_constant
@@ -273,7 +271,6 @@ sift_cm_storage_info
 sift_cm_stored_layout
 sift_cm_take_leaves
 sift_cm_test_clear_floor
-sift_cm_test_connect
 sift_cm_test_damage_switch
 sift_cm_test_dir_parts
 sift_cm_test_eq_selectivity
