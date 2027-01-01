@@ -8,8 +8,6 @@ use crate::agg_join::host::EMPTY_FIRST;
 use crate::agg_join::host::EMPTY_NONE;
 use crate::agg_join::host::EMPTY_UNKNOWN;
 use crate::agg_join::host::JM_INNER_EQUI;
-use crate::agg_join::host::JM_LEFT_EQUI;
-use crate::agg_join::host::JM_RANGE_LEFT;
 use crate::agg_join::host::JM_RANGE_SMALL;
 use crate::agg_join::host::JoinHost;
 use crate::agg_join::host::NTAG_ALT_SUBPLAN;
@@ -521,48 +519,6 @@ fn post_join_may_raise<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<bool,
     Ok(h.ext0(RO_EXT_POST_DERIVE_META, plan, root, 0)?[0] != 0)
 }
 
-fn piped_derive_order_unsafe<H: JoinHost>(h: &H, plan: u64, sh: u64, pquals: u64) -> Result<bool, H::Error> {
-    let hdr = h.shape_hdr(sh)?;
-    let pm = h.ext_u64(RO_EXT_PIPED_META, plan, sh, 0, &[pquals])?;
-    let piped = (pm[0] & 1) != 0;
-    let gen_raises = ((pm[0] >> 1) & 1) != 0;
-    let jexpr_raises = ((pm[0] >> 2) & 1) != 0;
-    let resid_raises = ((pm[0] >> 3) & 1) != 0;
-    let pre_derive_raises = ((pm[0] >> 4) & 1) != 0;
-    let piped_keeps_fact = ((pm[0] >> 5) & 1) != 0;
-    if !piped {
-        return Ok(false);
-    }
-    if gen_raises && jexpr_raises {
-        return Ok(true);
-    }
-    for d in 0..hdr.nd {
-        let dm = h.ext0(RO_EXT_PIPED_META, plan, sh, 1 + d as i32)?;
-        let xmode = dm[0] as u32;
-        let has_xon = dm[1] != 0;
-        if star_keeps_fact(xmode) && has_xon {
-            if gen_raises || jexpr_raises || resid_raises {
-                return Ok(true);
-            }
-            for j in (d + 1)..hdr.nd {
-                if h.ext_u64(RO_EXT_PIPED_META, plan, sh, 100 + j as i32, &[pquals])?[0] != 0 {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    if !pre_derive_raises {
-        return Ok(false);
-    }
-    for d in 0..hdr.nd {
-        let jd = h.shape_dim(sh, d)?;
-        if (jd.mode != JM_LEFT_EQUI && jd.mode != JM_RANGE_LEFT) || jd.on_list != 0 {
-            return Ok(true);
-        }
-    }
-    Ok(!piped_keeps_fact || hdr.has_series || hdr.resid_list != 0 || hdr.splits_list != 0)
-}
-
 pub fn raise_order_ok<H: JoinHost>(
     h: &H,
     plan: u64,
@@ -598,7 +554,7 @@ pub fn raise_order_ok<H: JoinHost>(
         || td_reordered
         || probe_raises_unsafe(h, plan, root, out, sh, &cut, pquals)?
         || dim_key_raises(h, root, sh)?
-        || piped_derive_order_unsafe(h, plan, sh, pquals)?;
+        || h.ext_u64(RO_EXT_PIPED_META, plan, sh, 0, &[pquals])?[0] != 0;
 
     for d in 0..hdr.nd {
         let jd = h.shape_dim(sh, d)?;

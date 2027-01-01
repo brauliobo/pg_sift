@@ -182,22 +182,6 @@ pub fn copy_null_test<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>,
     fd_set_ptr(copy.as_ptr(), FD_NULLTEST_ARG, b.as_ptr());
     Ok(copy)
 }
-pub fn ast_copy_3(
-    a: NodeOpt<'_>,
-    b: u64,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-) -> Result<[*mut PgNode; 4], SiftError> {
-    let mut out = [ptr::null_mut(); 4];
-    let v = { pg::ast_copy(a.as_ptr())? };
-    fd_set(v, FD_VAR_VARNO, b);
-    fd_set(v, FD_VAR_VARNOSYN, value0);
-    fd_set(v, FD_VAR_VARATTNO, value1);
-    fd_set(v, FD_VAR_VARATTNOSYN, value2);
-    out[0] = v.cast();
-    Ok(out)
-}
 pub fn set_param_paramkind_fields(b: u64, value0: u64, value1: u64) -> Result<[*mut PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
     let pa = {

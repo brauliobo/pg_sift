@@ -11,7 +11,7 @@ use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::SAGG_SRC_DIM;
 use crate::hooks::{store_ops_for_oid, zone_is_utc};
 use crate::ile::safety;
-use crate::ile::safety::{agg_planned_rinfos_may_raise, btree_pair_user_proc_impl, type_user_compared_impl};
+use crate::ile::safety::{btree_pair_user_proc_impl, type_user_compared_impl};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_batch, fd_set_ptr, field_pointer, node_tags, read,

@@ -9,13 +9,6 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
-pub unsafe fn sift_agg_join_fact_probe_quals(r: NodeOpt<'_>, sh: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let out = join_inputs::probe_quals(crate::plan::pb::typed(r), sh)?;
-    Ok(out.map_or(core::ptr::null_mut(), PgRef::as_ptr))
-}
-pub unsafe fn sift_agg_join_dim_raises(r: NodeOpt<'_>, d: NodeOpt<'_>, pq: NodeOpt<'_>) -> Result<bool, SiftError> {
-    join_inputs::dimension_quals(crate::plan::pb::typed(r), d, pq)
-}
 pub unsafe extern "C" fn sift_agg_fuse_describe(
     ar: *mut sift_abi::handles::SiftAggFuseArm,
     rl: *mut sift_abi::HostRel,
@@ -218,9 +211,6 @@ pub unsafe fn sift_agg_marker_explain(
             u64::from(ix),
         )
     });
-}
-pub unsafe fn sift_agg_join_memoize_params_may_raise(r: NodeOpt<'_>, sh: NodeOpt<'_>) -> Result<bool, SiftError> {
-    crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(crate::plan::pb::typed(r), sh)
 }
 pub unsafe fn sift_agg_tests_split(
     p: *mut crate::plan::abi::rewrite::CAggPlan,

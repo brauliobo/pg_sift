@@ -270,23 +270,16 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 .reads
                 .into();
             }
-            50 => {
-                out[0] = u64_p(join_host::ext::sift_agg_join_fact_probe_quals(
-                    PgRef::from_raw(p_u64(a)),
-                    PgRef::from_raw(p_u64(b)),
-                )?)
-            }
-            51 => {
-                let pq = join_host::ext::sift_agg_join_fact_probe_quals(
-                    PgRef::from_raw(p_u64(a)),
-                    PgRef::from_raw(p_u64(b)),
-                )?;
-                let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
-                out[0] = u64::from(crate::plan::pb::exports::join::sift_agg_join_dim_raises(
-                    PgRef::from_raw(p_u64(a)),
-                    PgRef::from_raw(crate::plan::join::search::ptr_cast(ptr::from_ref(dim_ptr))),
-                    PgRef::from_raw(pq),
-                )?);
+            50 | 51 => {
+                use crate::plan::pb::backend::jstar_fuse::join_inputs;
+                let root = sift_pg_base::pg::planner::live(p_u64::<u8>(a))?;
+                let shape = &*pc_u64::<CSiftAggJoinShape>(b);
+                let quals = join_inputs::probe_quals(root, shape)?;
+                out[0] = if op == 50 {
+                    u64_p(quals.as_ptr())
+                } else {
+                    u64::from(join_inputs::dimension_quals(root, &shape.dim[c as usize], quals)?)
+                };
             }
             53 => out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 0, &[])?[0],
             54 => {

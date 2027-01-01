@@ -6,21 +6,18 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
 
-type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
+type Root<'a> = PgRef<'a, sys::PlannerInfo>;
 
 fn dim_clauses<'a>(
     rinfos: PgListRef<'a, sys::Node>,
     rels: PgSet<'_>,
     mut clauses: PgListRef<'a, sys::Node>,
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    let rels_bm = crate::plan::host::client::bitmap(rels.as_ptr().cast());
     for ri in rinfos.of::<sys::RestrictInfo>() {
-        if !crate::plan::host::client::bitmap(ri.clause_relids().as_ptr().cast()).subset(rels_bm) {
+        if !ri.clause_relids().is_subset(rels) {
             continue;
         }
-        if ri.pseudoconstant()
-            && !crate::plan::host::client::bitmap(ri.required_relids().as_ptr().cast()).subset(rels_bm)
-        {
+        if ri.pseudoconstant() && !ri.required_relids().is_subset(rels) {
             continue;
         }
         if let Some(cl) = ri.clause() {
@@ -53,59 +50,71 @@ pub fn join_rel_raises_impl(
         rte.is_some_and(|r| r.rtekind() == sys::RTEKind::RTE_SUBQUERY),
     )
 }
-fn rinfos_memoize_may_raise(root: RootOpt<'_>, rinfos: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
-    let mut raises = false;
+fn rinfos_memoize_may_raise(root: Root<'_>, rinfos: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
     for ri in rinfos.of::<sys::RestrictInfo>() {
         if !ri.pseudoconstant()
             && let Some(cl) = ri.clause()
             && cl.cast::<sys::SubPlan>().is_none()
         {
-            raises |= backend::jstar_fuse::join_inputs::expression_safety(root, Some(cl))?;
+            if crate::ile::safety::planned_expr_may_raise_after_impl(
+                root.as_ptr().cast(),
+                cl.as_ptr().cast(),
+                ptr::null_mut(),
+            )? {
+                return Ok(true);
+            }
         }
     }
-    Ok(raises)
+    Ok(false)
 }
-pub fn join_memoize_params_may_raise_impl(root: RootOpt<'_>, sh: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let Some(root) = root else {
-        return Ok(false);
+pub(crate) fn join_memoize_params_may_raise_impl(
+    root: Root<'_>,
+    sh: &crate::plan::abi::join::CSiftAggJoinShape,
+) -> Result<bool, SiftError> {
+    use crate::ile::safety::planned_expression_raises;
+    use backend::jstar_fuse::join_inputs;
+    // SAFETY: the shape retains all four inputs for the duration of the join search.
+    let (residual, fact, series, element) = unsafe {
+        (
+            PgListRef::from_raw(sh.resid.cast()),
+            PgRef::<sys::RelOptInfo>::from_raw(sh.fact.cast()),
+            PgRef::from_raw(sh.series),
+            PgRef::<sys::RelOptInfo>::from_raw(sh.elem.cast()),
+        )
     };
-    let si = backend::jstar_fuse::join_inputs::join_tests(sh);
-    if rinfos_memoize_may_raise(Some(root), si.resid)?
-        || rinfos_memoize_may_raise(Some(root), si.fact_ji)?
+    if rinfos_memoize_may_raise(root, residual)?
+        || rinfos_memoize_may_raise(root, fact.map_or(PgListRef::NIL, |r| r.joininfo()))?
         || super::join_star::join_eclasses_raise_typed(Some(root), root.all_baserels())?
     {
         return Ok(true);
     }
-    if si.series_args.is_some() {
-        if backend::jstar_fuse::join_inputs::deferred_safety(Some(root), si.series_args)? {
+    if let Some(args) = series.and_then(|f| f.args().node()) {
+        if planned_expression_raises(root, Some(args))? {
             return Ok(true);
         }
-    } else if let Some(elem) = si.elem {
-        if rinfos_memoize_may_raise(Some(root), elem.joininfo())? {
+    } else if let Some(elem) = element {
+        if rinfos_memoize_may_raise(root, elem.joininfo())? {
             return Ok(true);
         }
         if let Some(rte) = root.rte(elem.relid()) {
             for rtf in rte.functions().of::<sys::RangeTblFunction>() {
-                let expr = match rtf.funcexpr() {
-                    Some(fe) => fe.cast::<sys::FuncExpr>().map_or(Some(fe), |f| f.args().node()),
-                    None => None,
-                };
-                if backend::jstar_fuse::join_inputs::deferred_safety(Some(root), expr)? {
+                let expr = rtf.funcexpr().and_then(|e| e.cast::<sys::FuncExpr>().map_or(Some(e), |f| f.args().node()));
+                if planned_expression_raises(root, expr)? {
                     return Ok(true);
                 }
             }
         }
     }
-    let pquals = backend::jstar_fuse::join_inputs::probe_quals(Some(root), sh)?;
-    for d in 0..si.nd {
-        let (on, ji, nk) = backend::jstar_fuse::join_inputs::dimension(sh, d);
-        if rinfos_memoize_may_raise(Some(root), on)? || rinfos_memoize_may_raise(Some(root), ji)? {
+    let quals = join_inputs::probe_quals(root, sh)?;
+    for dim in sh.dim.iter().take(sh.nd as usize) {
+        // SAFETY: each dimension borrows its ON clauses and relation from the planner.
+        let (on, rel) =
+            unsafe { (PgListRef::from_raw(dim.on.cast()), PgRef::<sys::RelOptInfo>::from_raw(dim.rel.cast())) };
+        if rinfos_memoize_may_raise(root, on)?
+            || rinfos_memoize_may_raise(root, rel.map_or(PgListRef::NIL, |r| r.joininfo()))?
+            || join_inputs::probes_raise(root, dim, quals)?
+        {
             return Ok(true);
-        }
-        for k in 0..nk {
-            if backend::jstar_fuse::join_inputs::probe_safety(Some(root), sh, pquals, d, k)? {
-                return Ok(true);
-            }
         }
     }
     Ok(false)

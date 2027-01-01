@@ -7,7 +7,6 @@ use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
-use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
@@ -74,31 +73,49 @@ pub(crate) fn owned_paths<'a>(
         .ok_or_else(|| SiftError::invariant("expected output relation"))?;
     join_own_paths(root, output)
 }
-pub(crate) fn probe_quals<'a>(root: RootOpt<'a>, shape: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let rt = root.as_ptr().cast::<PgNode>();
-    let jt = field_pointer(field_pointer(rt, FD_PLANNERINFO_PARSE), FD_QUERY_JOINTREE);
-    let jq = if !jt.is_null() { field_pointer(jt, FD_FROMEXPR_QUALS) } else { ptr::null_mut() };
-    let mut qs = if !jq.is_null() { pg::copy_list(pg::ast_ands_implicit(jq)?)? } else { ptr::null_mut() };
-    let bri = field_pointer(field_pointer(shape.as_ptr(), FD_SIFTAGGJOINSHAPE_FACT), FD_RELOPTINFO_BASERESTRICTINFO);
-    if !bri.is_null() {
-        qs = pg::concat(qs, pg::ast_actual_clauses(bri, 0)?)?;
+pub(crate) fn probe_quals<'a>(
+    root: PgRef<'a, sys::PlannerInfo>,
+    shape: &'a crate::plan::abi::join::CSiftAggJoinShape,
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
+    let mut quals = match root.parse().and_then(|q| q.jointree()).and_then(|tree| tree.quals()) {
+        Some(q) => pg::copy_list(pg::ast_ands_implicit(q.as_ptr().cast())?)?,
+        None => ptr::null_mut(),
+    };
+    // SAFETY: the fact relation belongs to the live shape.
+    let fact = unsafe { PgRef::<sys::RelOptInfo>::from_raw(shape.fact.cast()) };
+    if let Some(rel) = fact.filter(|r| !r.baserestrictinfo().is_empty()) {
+        quals = pg::concat(quals, pg::ast_actual_clauses(rel.baserestrictinfo().as_ptr().cast(), 0)?)?;
     }
-    let out = if !qs.is_null() { pg::ast_ands_explicit(qs)? } else { ptr::null_mut() };
-    // SAFETY: `out` is null or a live PG expression.
-    Ok(unsafe { PgRef::from_raw(out) })
+    if quals.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: PostgreSQL built this conjunction in the current planner context.
+    Ok(unsafe { PgRef::from_raw(pg::ast_ands_explicit(quals)?.cast()) })
 }
-pub(crate) fn dimension_quals(rt: RootOpt<'_>, d: NodeOpt<'_>, pq: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let (rt, d, pq) = (rt.as_ptr().cast::<PgNode>(), d.as_ptr(), pq.as_ptr());
-    let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
-    let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS);
-    let mut rz = rinfos_may_raise_impl(on.cast())?
-        && unsafe { pg_try_call(|| u64::from(agg_planned_rinfos_may_raise(rt.cast(), on.cast()))) }? != 0;
-    let probes = fd_addr(d, FD_SIFTAGGJOINDIM_PROBE);
-    for k in 0..nk as i64 {
-        let pr = crate::pg::node_ptr(arr_rw(probes, 8, k as u64, false, 0));
-        rz |= safety::planned_expr_may_raise_after_impl(rt.cast(), pr, pq)?;
+pub(crate) fn probes_raise(
+    root: PgRef<'_, sys::PlannerInfo>,
+    dim: &crate::plan::abi::join::CSiftAggJoinDim,
+    quals: Option<PgRef<'_, sys::Node>>,
+) -> Result<bool, SiftError> {
+    for probe in dim.probe.iter().take(dim.nkeys as usize) {
+        if safety::planned_expr_may_raise_after_impl(
+            root.as_ptr().cast(),
+            probe.cast_mut().cast(),
+            quals.as_ptr().cast(),
+        )? {
+            return Ok(true);
+        }
     }
-    Ok(rz)
+    Ok(false)
+}
+pub(crate) fn dimension_quals(
+    root: PgRef<'_, sys::PlannerInfo>,
+    dim: &crate::plan::abi::join::CSiftAggJoinDim,
+    quals: Option<PgRef<'_, sys::Node>>,
+) -> Result<bool, SiftError> {
+    Ok((rinfos_may_raise_impl(dim.on.cast())?
+        && safety::planned_rinfos_may_raise_impl(root.as_ptr().cast(), dim.on.cast())?)
+        || probes_raise(root, dim, quals)?)
 }
 pub(crate) fn element_column(shape: NodeOpt<'_>) -> Result<bool, SiftError> {
     let shape = shape.as_ptr();
@@ -326,57 +343,6 @@ pub(crate) fn lazy_index(
     fd_set(lz, FD_SIFTSTARLAZY_CLOSE_INDEX, 1);
     fd_set(lz, FD_SIFTSTARLAZY_SPEC_DIR, dir as u64);
     Ok(())
-}
-pub(crate) fn expression_safety(
-    root: RootOpt<'_>,
-    expression: Option<PgRef<'_, sys::Node>>,
-) -> Result<bool, SiftError> {
-    safety::planned_expr_may_raise_after_impl(root.as_ptr().cast(), expression.as_ptr().cast(), ptr::null_mut())
-}
-pub(crate) struct JoinTestsInfo<'a> {
-    pub(crate) resid: PgListRef<'a, sys::Node>,
-    pub(crate) fact_ji: PgListRef<'a, sys::Node>,
-    pub(crate) series_args: Option<PgRef<'a, sys::Node>>,
-    pub(crate) elem: Option<PgRef<'a, sys::RelOptInfo>>,
-    pub(crate) nd: i32,
-}
-pub(crate) fn join_tests<'a>(shape: NodeOpt<'a>) -> JoinTestsInfo<'a> {
-    let shape = shape.as_ptr();
-    let fc = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_FACT);
-    let sr = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_SERIES);
-    unsafe {
-        JoinTestsInfo {
-            resid: PgListRef::from_raw(fd_ptr(shape, FD_SIFTAGGJOINSHAPE_RESID).cast()),
-            fact_ji: PgListRef::from_raw(fd_ptr(fc, FD_RELOPTINFO_JOININFO).cast()),
-            series_args: (!sr.is_null()).then(|| PgRef::from_raw(read::func_args(sr).cast())).flatten(),
-            elem: PgRef::from_raw(fd_ptr(shape, FD_SIFTAGGJOINSHAPE_ELEM).cast()),
-            nd: fd_get(shape, FD_SIFTAGGJOINSHAPE_ND) as i32,
-        }
-    }
-}
-pub(crate) fn deferred_safety(root: RootOpt<'_>, expression: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
-    safety::planned_expr_may_raise_impl(root.as_ptr().cast(), expression.as_ptr().cast())
-}
-pub(crate) fn dimension<'a>(shape: NodeOpt<'a>, idx: i32) -> (PgListRef<'a, sys::Node>, PgListRef<'a, sys::Node>, i32) {
-    let dim_base = fd_addr(shape.as_ptr(), FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
-    let d = crate::pg::node_ptr(dim_base + (idx as u64) * 384);
-    let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
-    let rel = fd_ptr(d, FD_SIFTAGGJOINDIM_REL);
-    let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS) as i32;
-    let ji = fd_ptr(rel, FD_RELOPTINFO_JOININFO);
-    unsafe { (PgListRef::from_raw(on.cast()), PgListRef::from_raw(ji.cast()), nk) }
-}
-pub(crate) fn probe_safety(
-    root: RootOpt<'_>,
-    shape: NodeOpt<'_>,
-    quals: NodeOpt<'_>,
-    dim: i32,
-    key: i32,
-) -> Result<bool, SiftError> {
-    let dim_base = fd_addr(shape.as_ptr(), FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
-    let d = crate::pg::node_ptr(dim_base + (dim as u64) * 384);
-    let pr = crate::pg::node_ptr(arr_rw(fd_addr(d, FD_SIFTAGGJOINDIM_PROBE), 8, key as u64, false, 0));
-    safety::planned_expr_may_raise_after_impl(root.as_ptr().cast(), pr, quals.as_ptr())
 }
 pub(crate) fn has_tests(plan: NodeOpt<'_>) -> bool {
     fd_get(plan.as_ptr(), FD_AGGPLAN_TESTS) != 0
