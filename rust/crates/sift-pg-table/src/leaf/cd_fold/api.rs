@@ -318,7 +318,7 @@ pub unsafe fn sift_col_delta_foreign_writers(
     let mut w = CSiftColDeltaWriters::default();
     unsafe {
         sift_tbl_cd_foreign_writers_into(
-            rel.as_ptr(),
+            &*rel.as_ptr(),
             ptr::from_ref(entry).cast(),
             anchor,
             t,

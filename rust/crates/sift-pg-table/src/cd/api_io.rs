@@ -194,7 +194,7 @@ pub unsafe extern "C" fn sift_col_delta_stage_event(
     };
 }
 pub unsafe fn sift_col_delta_gc(r: *mut c_void, p: u64, k: *const u8, fx: CFullTransactionId) -> CSiftColDeltaGc {
-    unsafe { crate::common::tbl_pg_val(r.cast(), || sift_rs_col_delta_gc(r.cast(), p, &*k.cast(), fx.value)) }
+    unsafe { crate::common::tbl_pg_val(r.cast(), || sift_rs_col_delta_gc(&*r.cast::<sift_abi::HostRel>(), p, &*k.cast(), fx.value)) }
 }
 #[derive(Debug)]
 pub struct SiftColDeltaFoldGensArgs {
@@ -215,7 +215,7 @@ pub unsafe fn sift_col_delta_fold_gens(
         pg_result_out(r.cast(), ng, |o| {
             let parts = crate::guard::opt_slice(p.cast(), np.max(0) as usize);
             let mut gens = crate::guard::opt_slice(g, ng.max(0) as usize).to_vec();
-            sift_rs_col_delta_fold_gens(r.cast(), &*e.cast(), parts, hz.value, fs, &mut gens)?;
+            sift_rs_col_delta_fold_gens(sift_pg_base::pg::held(r.cast::<sift_abi::HostRel>()), &*e.cast(), parts, hz.value, fs, &mut gens)?;
             crate::guard::write_slice(g, &gens);
             *o = gens.len() as c_int;
             Ok(())

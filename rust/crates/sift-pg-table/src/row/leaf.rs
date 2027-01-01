@@ -126,7 +126,7 @@ unsafe fn read_state_inner(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, rs: &mut S
 }
 unsafe fn col_delta_writers_rs(
     rel: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     loc: &CSiftF2Loc,
     tid: u64,
     delta_xid: u32,
@@ -134,7 +134,7 @@ unsafe fn col_delta_writers_rs(
 ) -> CColDeltaWriters {
     unsafe {
         let mut vis: crate::types::CSiftTblVis = FromZeros::new_zeroed();
-        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, &*snap);
+        crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, &*snap.as_ptr());
         let ops = col_delta_ops_init(Some(&mut vis));
         let mut w = sift_col_delta_writers_of(rel, &*loc, tid, &ops);
         if delta_xid != 0 {
@@ -159,7 +159,7 @@ unsafe fn check_sysattr(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, ctx: &mut Sys
         let peek = sift_tbl_rowlock_peek(&*rel, tid)?;
         ctx.locker = peek.locker;
         read_state_inner(&*rel, tid, loc, &mut ctx.state)?;
-        ctx.writers = col_delta_writers_rs(&*rel, ctx.snap, loc, tid, peek.delta_xid, peek.delta_cid);
+        ctx.writers = col_delta_writers_rs(&*rel, &*ctx.snap, loc, tid, peek.delta_xid, peek.delta_cid);
         Ok(())
     }
 }
@@ -337,7 +337,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         }
         6 => {
             let w = unsafe {
-                col_delta_writers_rs(&*io.p0.cast::<sift_abi::HostRel>(), io.p1.cast(), &*io.p2.cast(), io.u64_0, 0, 0)
+                col_delta_writers_rs(&*io.p0.cast::<sift_abi::HostRel>(), &*io.p1.cast::<sift_abi::HostSnap>(), &*io.p2.cast(), io.u64_0, 0, 0)
             };
             io.b0 = w.seen.found;
             io.u32_0 = w.seen.xid;

@@ -55,9 +55,9 @@ pub unsafe fn sift_rs_col_delta_head_mask(
     Ok(mask)
 }
 pub unsafe fn sift_rs_col_delta_fresh_entry(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: &[u8; 40],
 ) -> Result<crate::types::CSiftPartitionEntry, sift_host::SiftError> {
-    cdi_fresh_entry_try(unsafe { &*rel }, part_id, Some(key_lo))
+    cdi_fresh_entry_try(unsafe { &*rel.as_ptr() }, part_id, Some(key_lo))
 }

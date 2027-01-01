@@ -164,12 +164,12 @@ pub unsafe fn sift_rs_col_route_aminsert(
     }
 }
 unsafe fn route_vacuum_common(
-    index: *mut HostRel,
+    index: &HostRel,
     stats: *mut IndexBulkDeleteResult,
     run: impl FnOnce() -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError>,
 ) -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError> {
     let mut skip = false;
-    unsafe { sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_VACUUM as c_int, &mut skip) };
+    unsafe { sift_r3_col_quarantine_skips_try(&*index.as_ptr(), SIFT_SKIP_VACUUM as c_int, &mut skip) };
     if !skip {
         run()
     } else if stats.is_null() {
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_col_route_ambulkdelete(
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = route_vacuum_common(index.as_ptr(), stats.cast(), || {
+        *out = route_vacuum_common(&*index.as_ptr(), stats.cast(), || {
             host_out(ptr::null_mut(), |res, eb| {
                 sift_r3_col_ambulkdelete_run_try(info.cast(), stats.cast(), cb, cb_state, res, eb)
             })
@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_col_route_amvacuumcleanup(
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = route_vacuum_common(index.as_ptr(), stats.cast(), || {
+        *out = route_vacuum_common(&*index.as_ptr(), stats.cast(), || {
             host_out(ptr::null_mut(), |res, eb| sift_r3_col_amvacuumcleanup_run_try(info.cast(), stats.cast(), res, eb))
         })?
         .cast();

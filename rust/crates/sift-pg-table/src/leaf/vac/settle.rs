@@ -99,7 +99,7 @@ fn fold_column_updates(
     let mut gens = rewrite.to_vec();
     guard(|| unsafe {
         cd_phase_visit(2);
-        sift_rs_col_delta_fold_gens(table.rel.as_raw(), entry, parts, horizon, fold_short, &mut gens)
+        sift_rs_col_delta_fold_gens(sift_pg_base::pg::held(table.rel.as_raw()), entry, parts, horizon, fold_short, &mut gens)
     })??;
     Ok(gens)
 }

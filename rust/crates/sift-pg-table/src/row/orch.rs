@@ -180,13 +180,13 @@ pub unsafe fn sift_row_state_at(rel: &sift_abi::HostRel, tid: u64, loc: &crate::
 pub unsafe fn read_row_state_inner(rel: &sift_abi::HostRel, tid: u64) -> Result<SiftRowStateC, SiftError> {
     unsafe { row_state_at_inner(rel, tid, None) }
 }
-pub unsafe fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: *mut sift_abi::HostSnap) -> SiftRowStateC {
+pub unsafe fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: &sift_abi::HostSnap) -> SiftRowStateC {
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
             let mut rs = crate::row::state::SiftRowStateC::default();
             let mut io = CRowOp {
                 p0: rel.as_ptr().cast(),
-                p1: snap.cast(),
+                p1: snap.as_ptr().cast(),
                 p2: (&raw mut rs).cast(),
                 u64_0: tid,
                 ..Default::default()
@@ -209,7 +209,7 @@ pub unsafe fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: *mu
 pub unsafe fn sift_row_version_at(
     rel: &sift_abi::HostRel,
     tid: u64,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     loc: &crate::types::CSiftF2Loc,
     mut base: SiftRowStateC,
 ) -> SiftRowStateC {
@@ -217,7 +217,7 @@ pub unsafe fn sift_row_version_at(
         tbl_pg_val(rel.as_ptr(), || {
             let mut io = CRowOp {
                 p0: rel.as_ptr().cast(),
-                p1: snap.cast(),
+                p1: snap.as_ptr().cast(),
                 p2: ptr::from_ref(loc).cast_mut().cast(),
                 u64_0: tid,
                 ..Default::default()

@@ -18,7 +18,7 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
             && from.head.used > s.head.used)
 }
 unsafe fn advance_slot(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     entry_tail: (*const c_void, *const c_void),
     ver_vis: (u64, *mut c_void),
     info: &CMapCacheReqInfo,
@@ -85,7 +85,7 @@ unsafe fn advance_slot(
         };
         let build = {
             mc_build_slot_rs(McBuildSlotCtx {
-                rel,
+                rel: rel.as_ptr(),
                 e: entry,
                 vt: view_tail,
                 ver,
@@ -359,7 +359,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         } else {
             MC.with(|c| c.borrow_mut().touch(&key));
             let (ok1, m1) = advance_slot(
-                rel,
+                sift_pg_base::pg::held(rel),
                 (entry, view_tail),
                 (ver, vis),
                 &info,
@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                     st.lru.push_back(key);
                 });
                 let (ok2, m2) = advance_slot(
-                    rel,
+                    &*rel,
                     (entry, view_tail),
                     (ver, vis),
                     &info,

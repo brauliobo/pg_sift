@@ -183,7 +183,7 @@ unsafe fn dirty_ins_res(
         if !row_ins_res(v, g, r)? {
             return Ok(false);
         }
-        sift_tbl_rowlock_dirty_probe(&*v.rel, tid, e, v.snap.cast())?;
+        sift_tbl_rowlock_dirty_probe(&*v.rel, tid, e, sift_pg_base::pg::held(v.snap.cast::<sift_abi::HostSnap>()))?;
         Ok(true)
     }
 }

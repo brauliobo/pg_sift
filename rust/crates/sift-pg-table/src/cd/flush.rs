@@ -19,7 +19,7 @@ pub extern "C" fn sift_rs_test_cd_partlist_reads() -> i64 {
     PARTLIST_READS.swap(0, Ordering::Relaxed) as i64
 }
 pub unsafe fn sift_rs_col_delta_flush_stage_loop(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *mut crate::types::CSiftF2Store,
     st_ptr: *mut CTxnStage,
     cd: &mut crate::types::CSiftColDeltaStage,
@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             let mut reenc = 0u64;
             let mut preads = 0u64;
             let res = sift_r3_cdf_flush_part_try(CdfFlushPartReq {
-                rel: &*rel,
+                rel: &*rel.as_ptr(),
                 store_p: store,
                 ts: st_ptr,
                 cd,
@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             }
             regroups += 1;
             if regroups > SIFT_COL_DELTA_REGROUPS {
-                let name = cstr_str(sift_r3_host_rel_name(rel));
+                let name = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                 return Err(raise_pg_err(
                     TABLE_ERR_SERIALIZATION_FAILURE,
                     &format!(
@@ -68,12 +68,12 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                     None,
                 ));
             }
-            cdf_conflict_in_try(&*rel, &pages)?;
+            cdf_conflict_in_try(&*rel.as_ptr(), &pages)?;
             (ord, pages) = sift_rs_cdf_stage_by_part_blocks(cd, pressure, cd_is_serializable())?;
             lo = 0;
         }
         cdf_compact_stage_try(cd, pressure)?;
-        cdf_conflict_in_try(&*rel, &pages)?;
+        cdf_conflict_in_try(&*rel.as_ptr(), &pages)?;
         Ok(())
     }
 }

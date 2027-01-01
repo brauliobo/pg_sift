@@ -68,8 +68,8 @@ impl GcPassHost for GcHostCtx<'_> {
     }
     fn open_trail(&mut self) -> Result<bool, sift_host::SiftError> {
         unsafe {
-            self.e = crate::cd::io::sift_rs_col_delta_fresh_entry(self.rel, self.pid, self.klo)?;
-            Ok(trail_open(&mut self.t, self.rel, ptr::from_ref(&self.e).cast(), None))
+            self.e = crate::cd::io::sift_rs_col_delta_fresh_entry(&*self.rel, self.pid, self.klo)?;
+            Ok(trail_open(&mut self.t, &*self.rel, ptr::from_ref(&self.e).cast(), None))
         }
     }
     fn close_trail(&mut self) {
@@ -208,13 +208,13 @@ impl GcPassHost for GcHostCtx<'_> {
     }
 }
 pub unsafe fn sift_rs_col_delta_gc(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pid: u64,
     klo: &[u8; 40],
     ofx: u64,
 ) -> Result<CSiftColDeltaGc, sift_host::SiftError> {
     let mut g = GcHostCtx {
-        rel,
+        rel: rel.as_ptr(),
         pid,
         ofx,
         klo,
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_col_delta_gc(
 }
 /// Oldest writer of the column deltas of a partition, 0 without one, or `None` when a page does not tell.
 pub unsafe fn sift_rs_col_delta_oldest(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const c_void,
 ) -> Result<Option<u64>, sift_host::SiftError> {
     unsafe {
@@ -272,7 +272,7 @@ unsafe fn oldest_record_writer(t: &mut Trail) -> Result<Option<u64>, sift_host::
     Ok(Some(oldest))
 }
 pub unsafe fn cdfo_fold_gens_collect_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &sift_f2_manifest::wire::SiftPartitionEntry,
     parts: &[sift_f2_manifest::wire::SiftPartDesc],
     hz_u64: u64,
@@ -280,16 +280,16 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
 ) -> Result<Vec<sift_table_f2::col_delta::fold_engine::FoldDensityItem>, sift_host::SiftError> {
     unsafe {
         let entry = &*ptr::from_ref(entry).cast::<CSiftPartitionEntry>();
-        let a = sift_pg_cd_manifest_read_cd(&*rel, entry);
+        let a = sift_pg_cd_manifest_read_cd(&*rel.as_ptr(), entry);
         let mut t = Trail::default();
         let pid = entry.part_id;
-        if (fs || sift_pg_cd_fold_due(&*rel, a, entry)) && trail_open_anchor(&mut t, rel, pid, a, None) {
+        if (fs || sift_pg_cd_fold_due(&*rel.as_ptr(), a, entry)) && trail_open_anchor(&mut t, rel, pid, a, None) {
             let hz = cd_horizon(CFullTransactionId { value: hz_u64 })?;
             let result = sift_rs_cdfo_fold_gens_collect(&mut t, parts, &hz);
             trail_free(&mut t);
             let (rank, why) = result?;
             if let Some(why) = why {
-                sift_pg_cd_corrupt_why(&*rel, why, pid);
+                sift_pg_cd_corrupt_why(&*rel.as_ptr(), why, pid);
             }
             return Ok(rank);
         }
@@ -298,7 +298,7 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_tbl_cd_test_classify_entry(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const c_void,
     hz: CFullTransactionId,
 ) -> Result<i64, sift_host::SiftError> {
@@ -307,7 +307,7 @@ pub unsafe fn sift_tbl_cd_test_classify_entry(
         if !trail_open(&mut t, rel, e, None) {
             return Ok(0);
         }
-        let result = sift_pg_cd_test_classify_bytes(&*rel, &*e.cast(), hz.value, &mut t);
+        let result = sift_pg_cd_test_classify_bytes(&*rel.as_ptr(), &*e.cast(), hz.value, &mut t);
         trail_free(&mut t);
         result
     }
@@ -326,11 +326,11 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         }
         trail_free(&mut f.trail);
         sift_pg_base::pg::frame::pg_result(f.rel, || {
-            let entry = crate::cd::io::sift_rs_col_delta_fresh_entry(f.rel, pid, &*klo.cast())?;
+            let entry = crate::cd::io::sift_rs_col_delta_fresh_entry(sift_pg_base::pg::held(f.rel), pid, &*klo.cast())?;
             f.pre_entry.cast::<crate::types::CSiftPartitionEntry>().write(entry);
             Ok(())
         });
-        if !trail_open(&mut f.pre, f.rel, f.pre_entry, None) {
+        if !trail_open(&mut f.pre, sift_pg_base::pg::held(f.rel), f.pre_entry, None) {
             return;
         }
         let src = CSiftColDeltaPageSource {
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         trail_free(&mut f.trail);
         let mut t = crate::cd::fold_orch::Trail::default();
         let pre_ref = if f.out.is_some() { Some(&f.pre) } else { None };
-        if !trail_open(&mut t, f.rel, e, pre_ref) {
+        if !trail_open(&mut t, sift_pg_base::pg::held(f.rel), e, pre_ref) {
             sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
             return true;
         }

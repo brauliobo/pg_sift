@@ -105,7 +105,7 @@ fn ft_new<'a>(
     }
     let fr = unsafe { &mut *rs };
     unsafe {
-        sift_rs_col_delta_scan_begin(rel_p, fr.vis.as_ptr().cast(), par_p, true, ptr::from_mut(&mut fr.delta).cast())
+        sift_rs_col_delta_scan_begin(sift_pg_base::pg::held(rel_p), fr.vis.as_ptr().cast(), sift_pg_base::pg::context(par_p), true, ptr::from_mut(&mut fr.delta).cast())
     }?;
     let shell = par.alloc(F2FetchShell { rel: rel_p, header_room: [0; 2], rs })?;
     unsafe { PgRef::from_raw(shell) }.ok_or_else(|| SiftError::invariant("missing fetch shell"))

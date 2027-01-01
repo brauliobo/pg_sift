@@ -231,9 +231,9 @@ pub(super) unsafe fn begin_delta(
     let mut scan = core::ptr::null_mut();
     unsafe {
         crate::host::sift_rs_col_delta_scan_begin(
-            rel.as_ptr(),
+            &*rel.as_ptr(),
             ptr::from_mut(vis).cast(),
-            cx.as_ptr(),
+            sift_pg_base::pg::context(cx.as_ptr()),
             false,
             &mut scan,
         )

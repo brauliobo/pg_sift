@@ -394,13 +394,13 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                         let ce: CSiftPartitionEntry = core::ptr::read(ptr::from_ref(e).cast());
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
                         if do_gc {
-                            let r = sift_rs_col_delta_gc(rel.as_ptr(), ce.part_id, &ce.key_lo, horizon);
+                            let r = sift_rs_col_delta_gc(&*rel.as_ptr(), ce.part_id, &ce.key_lo, horizon);
                             drop(_mcxt);
                             pg_mcxt_reset(work);
                             bytes += r?.bytes_written as i64;
                         } else {
                             let b = sift_tbl_cd_test_classify_entry(
-                                rel.as_ptr(),
+                                &*rel.as_ptr(),
                                 ptr::from_ref(&ce).cast(),
                                 CFullTransactionId { value: horizon },
                             );

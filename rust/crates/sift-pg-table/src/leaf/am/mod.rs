@@ -265,7 +265,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
                         continue;
                     }
                     let sa = crate::leaf::snapshot_any()?;
-                    let mut ins = sift_row_version_at(ot, tid, sa.as_ptr(), &loc, rs);
+                    let mut ins = sift_row_version_at(ot, tid, &*sa.as_ptr(), &loc, rs);
                     rw_put_ver(&mut r, slot, ins.xmin, ins.cmin, xm, rs.cmax)?;
                     r.hide.clear();
                     if xm != 0 {
@@ -291,7 +291,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
                         }
                         let sn = crate::leaf::dispatch::hide_snapshot(&r.hide, r.oldest, ccid)?;
                         let _ = crate::f2::pg::fetch_version(ot.as_ptr(), tid, sn, before)?;
-                        ins = sift_row_version_at(ot, tid, sn.cast(), &loc, rs);
+                        ins = sift_row_version_at(ot, tid, sift_pg_base::pg::held(sn.cast::<sift_abi::HostSnap>()), &loc, rs);
                         rw_put_ver(&mut r, &*before, ins.xmin, ins.cmin, rep.xmin, rep.cmin)?;
                         sift_pg_base::guard::free_opt(sn.cast::<core::ffi::c_void>());
                     }

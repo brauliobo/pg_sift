@@ -117,17 +117,17 @@ pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
     });
 }
 pub unsafe fn sift_rs_col_delta_scan_begin(
-    rel: *mut HostRel,
+    rel: &HostRel,
     vis: *mut c_void,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     point_lookup: bool,
     out: *mut *mut SiftColDeltaScanRs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ds_box = Box::new(SiftColDeltaScanRs {
-            rel,
+            rel: rel.as_ptr(),
             vis,
-            cx,
+            cx: cx.as_ptr(),
             view: ptr::null(),
             par_view_holder: None,
             point_tail_holder: None,
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
         });
         let raw = Box::into_raw(ds_box);
         if let Err(e) = sift_pg_base::host_result!(crate::types::sift_host_mcxt_register_cb(
-            cx,
+            cx.as_ptr(),
             sift_rs_col_delta_scan_release,
             raw.cast()
         )) {

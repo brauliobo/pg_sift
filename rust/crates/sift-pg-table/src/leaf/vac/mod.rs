@@ -91,7 +91,7 @@ impl<'a> VacuumTable<'a> {
 
     fn drop_old_column_updates(self, entry: &SiftPartitionEntry, horizon: u64) -> Result<(), PgError> {
         // SAFETY: the table is open, and the key outlives the call.
-        guard(|| unsafe { sift_rs_col_delta_gc(self.rel.as_raw(), entry.part_id, &entry.key_lo, horizon) })??;
+        guard(|| unsafe { sift_rs_col_delta_gc(sift_pg_base::pg::held(self.rel.as_raw()), entry.part_id, &entry.key_lo, horizon) })??;
         Ok(())
     }
 

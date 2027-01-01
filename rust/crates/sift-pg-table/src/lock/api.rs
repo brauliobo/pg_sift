@@ -142,18 +142,18 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
     rel: &HostRel,
     tid: u64,
     entry: &crate::types::CSiftPartitionEntry,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
     let (tok, mut updater) = SharedEntry::of_row(rel, tid)?.map_or((0, 0), |held| rowlock_dirty_probe_entry(&held));
     unsafe {
         let mut part_id = SIFT_ESC_PART_ALL;
-        lock_dirty_snap_apply(&*snap, tok, 0, entry, &mut part_id, false);
+        lock_dirty_snap_apply(&*snap.as_ptr(), tok, 0, entry, &mut part_id, false);
         if updater == 0 {
             let loc = sift_r3_t1_rel_loc(rel);
             updater = sift_esc_find_conflicting_xid(&loc, part_id, 0);
         }
         let apply = xid_is_normal(updater) && !TransactionIdIsCurrentTransactionId(updater);
-        lock_dirty_snap_apply(&*snap, tok, updater, entry, &mut part_id, apply);
+        lock_dirty_snap_apply(&*snap.as_ptr(), tok, updater, entry, &mut part_id, apply);
     }
     Ok(())
 }

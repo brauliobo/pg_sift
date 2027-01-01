@@ -124,7 +124,7 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
     true
 }
 pub unsafe fn sift_tbl_cd_foreign_writers_into(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
     t: *const CSiftColDeltaTarget,
@@ -138,7 +138,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
     let mut watch = crate::cd::mapcache::CSiftColDeltaWatch::default();
     let (mut need_meta, mut sorted) = (false, 0);
     unsafe {
-        cd_foreign_env(Some(&*rel), &mut loc, &mut primary, &mut tx_xmin, &mut tick);
+        cd_foreign_env(Some(&*rel.as_ptr()), &mut loc, &mut primary, &mut tx_xmin, &mut tick);
         cd_entry_watch_fields(&*entry.cast(), &mut part_id, &mut mblk, &mut mgen, &mut tblk);
         let tr = &*t;
         sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
@@ -167,7 +167,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             sift_rs_foreign_begin_follow();
             let mut read_watch = |w: &CSiftColDeltaWatch| {
                 sift_col_delta_watch_read(
-                    &*rel,
+                    &*rel.as_ptr(),
                     &*entry.cast(),
                     (&*anchor, None),
                     (0, w),
@@ -182,9 +182,9 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
                 sift_rs_foreign_reset_active(Some(&mut watch));
                 sorted = 0;
                 if !had_watch {
-                    cd_corrupt_chain(&*rel, part_id);
+                    cd_corrupt_chain(&*rel.as_ptr(), part_id);
                 }
-                read_watch(&watch).unwrap_or_else(|| cd_corrupt_chain(&*rel, part_id))
+                read_watch(&watch).unwrap_or_else(|| cd_corrupt_chain(&*rel.as_ptr(), part_id))
             });
             sift_rs_col_delta_watch_set(&mut watch, c_int::from((*anchor).npages), &r);
         }

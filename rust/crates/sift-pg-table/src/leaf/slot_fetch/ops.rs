@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_i
     let act = active_snap_state().unwrap_or_else(|_| crate::leaf::ActiveSnapState::empty());
     if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
         if let Ok(rel) = sift_pg_base::pg::OpenRel::locked(si.table_oid) {
-            let rs = unsafe { sift_row_sysattr_read(&rel, si.tid, act.snap) };
+            let rs = unsafe { sift_row_sysattr_read(&rel, si.tid, &*act.snap) };
             ss.sys_found = rs.found;
             ss.sys_xmin = rs.xmin;
             ss.sys_cmin = rs.cmin;
