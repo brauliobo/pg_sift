@@ -1,12 +1,14 @@
 use super::list_cube::text_column;
 use super::two_level::{AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
+use crate::pg::opt_abi;
 use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{bms_count, bms_is_member, list_len, raw, rel_at, rte_fetch, strip_relabel};
+use crate::plan::scope::pg_leaf::{bms_count, bms_is_member, list_len, raw, strip_relabel};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -74,11 +76,11 @@ pub(super) fn find_lmap_subquery(
 ) -> Result<Option<(*mut PgNode, i32, u64)>, SiftError> {
     let mut found: Option<(*mut PgNode, i32, u64)> = None;
     for r in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
-        let rel = rel_at(subroot.as_ptr().cast(), r)?;
+        let rel = opt_abi(sys_ref(subroot).and_then(|root| root.rel(r as u32))).as_ptr();
         if rel.is_null() {
             continue;
         }
-        let rte = rte_fetch(subroot.as_ptr().cast(), r as u32)?;
+        let rte = opt_abi(sys_ref(subroot).and_then(|root| root.rte(r as u32))).as_ptr();
         let r0 = scope_pg::range_entry(rte)?;
         if (r0.0 & 0xF) != RTE_KIND_SUBQUERY || (r0.0 & 16) == 0 || (r0.0 & (32 | 256)) != 0 {
             continue;
@@ -124,11 +126,11 @@ pub(super) fn detect_lookup_rels(
         if r == lmap_rti || !bms_is_member(r, lmap_lat)? || bms_is_member(r, lc_lat)? {
             continue;
         }
-        let rel = rel_at(subroot.as_ptr().cast(), r)?;
+        let rel = opt_abi(sys_ref(subroot).and_then(|root| root.rel(r as u32))).as_ptr();
         if rel.is_null() {
             continue;
         }
-        let rte = rte_fetch(subroot.as_ptr().cast(), r as u32)?;
+        let rte = opt_abi(sys_ref(subroot).and_then(|root| root.rte(r as u32))).as_ptr();
         let r0 = scope_pg::range_entry(rte)?;
         if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
             continue;
@@ -155,7 +157,7 @@ pub(super) fn verify_lookup_entity_join(
     if list_len(scope_pg::relation_base(lk.entity_rel)?.1)? != 0 {
         return Ok(false);
     }
-    let ent_relid = scope_pg::range_relation(rte_fetch(subroot.as_ptr().cast(), lk.entity_rti as u32)?)?.0 as u32;
+    let ent_relid = sys_ref(subroot).and_then(|root| root.rte(lk.entity_rti as u32)).map_or(0, |rte| rte.relid());
     // Check EquivalenceClasses first (standard inner equi-join `m.member_id = f.member_id`).
     let ecs = scope_pg::planner_join_info(subroot.as_ptr().cast())?.0;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {

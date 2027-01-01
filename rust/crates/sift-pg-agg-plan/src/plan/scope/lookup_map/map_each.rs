@@ -2,6 +2,7 @@ use super::document::{document_rel, is_isolated};
 use super::*;
 use crate::guard;
 use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
 use crate::plan::scope::columns::column_path;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
@@ -10,7 +11,7 @@ use crate::plan::scope::pg_leaf::raw;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, nodes::OperatorKind};
-use sift_pg_sys::pg::{ArrayExpr, CoerceViaIO, Const, FuncExpr, PlannerInfo, RelOptInfo, Var};
+use sift_pg_sys::pg::{ArrayExpr, CoerceViaIO, Const, FuncExpr, RelOptInfo, Var};
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
 /// The relations of a query over the members of a document: the one that lists them, the one with the periods and the others.
 #[derive(Debug)]
@@ -27,7 +28,7 @@ impl<'p> MappedRels<'p> {
         for rti in tc.relations().iter() {
             let part = match root.rel(rti) {
                 Some(rel) if document_rel(root, rel, joined, false)?.is_some() => found.members.replace(rel),
-                Some(rel) if planned(root, rel).values_rows()?.is_some() => found.periods.replace(rel),
+                Some(rel) if (PlannedRel { root, rel }).values_rows()?.is_some() => found.periods.replace(rel),
                 _ => {
                     found.others.push(rti as i32);
                     None
@@ -41,9 +42,7 @@ impl<'p> MappedRels<'p> {
         Ok((joins < found.others.len() + usize::from(tc.semi.folded != 0)).then_some(found))
     }
 }
-fn planned(root: PgRef<'_, PlannerInfo>, rel: PgRef<'_, RelOptInfo>) -> PlannedRel {
-    PlannedRel { root: root.as_ptr().cast(), rel: rel.as_ptr().cast() }
-}
+
 pub fn map_each_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<MappedRels<'p>>, SiftError> {
     let root = tc.query.root();
     let Some(found) = MappedRels::of(tc, false)? else { return Ok(None) };
@@ -207,7 +206,7 @@ pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> R
     let kc = make_text_const_cstr(key_ptr, DEFAULT_COLLATION_OID)?;
     let node = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(expr))? };
     let sub = replace_map_key(node, map_relid, kc)?;
-    cat::eval_const(crate::pg::opt_abi(Some(sub)), expr)
+    cat::eval_const(opt_abi(Some(sub)), expr)
 }
 pub fn map_prepare_cands(
     pl: &mut ScopePlan<'_>,

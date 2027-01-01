@@ -4,13 +4,15 @@ use super::{
     Expr, Query, difference, exprs, is_column, join_clause, not_null, only_relation, plain_rel_rte, plain_select,
     range_entry_at, split_conditions, sys,
 };
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{bms_free, bms_is_member, raw, rte_fetch};
+use crate::plan::scope::pg_leaf::{bms_free, bms_is_member, raw};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{borrow::PgRef, planner};
 
 /// Bits of the first word of [`scope_pg::range_entry`].
@@ -176,7 +178,7 @@ fn unfiltered_cte(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
     }
     let pairs = raw(plan.pairs);
     let (rti, filter, ..) = scope_pg::relation_base(pairs)?;
-    let rte = scope_pg::range_entry(rte_fetch(plan.root.as_ptr().cast(), rti as u32)?)?.0;
+    let rte = scope_pg::range_entry(opt_abi(plan.root.rte(rti as u32)).as_ptr())?.0;
     Ok(filter == 0
         && scope_pg::relation_shape(pairs)?.3 != 0
         && rte & 0xF == ENTRY_CTE

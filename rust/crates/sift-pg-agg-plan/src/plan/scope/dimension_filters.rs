@@ -1,5 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::{CScopeDimRel, ScopePlan};
 use crate::plan::scope::columns::DocumentLeaf;
 use crate::plan::scope::dim_compose::dimension_groups::{
@@ -9,7 +10,7 @@ use crate::plan::scope::dim_compose::dimension_groups::{
 };
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, pg_alloc_typed, raw, rel_at, u2p,
+    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, pg_alloc_typed, raw, u2p,
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -101,7 +102,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
             let mut dim_relids = 0u64;
             for r in crate::plan::scope::pg_leaf::bms_members((brels.as_ptr()) as usize as u64) {
                 if (r as u32) != fact_rid && (r as u32) != pairs_rid {
-                    let dr = rel_at(plan.root.as_ptr().cast(), r)?;
+                    let dr = opt_abi(plan.root.rel(r as u32)).as_ptr();
                     if !pext_topk_dim_rel_ok(PgRef::from_raw(plan.root.as_ptr().cast()), PgRef::from_raw(dr))? {
                         bms_free(dim_relids)?;
                         return Ok(());

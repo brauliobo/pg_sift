@@ -1,20 +1,19 @@
 use super::two_level::{InnerCol, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
 use super::two_level_arm::DirectArmResult;
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
+use crate::pg::opt_abi;
 use crate::plan::scope::periods::{PlannedRel, period_groups};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_count, bms_is_member, expr_eq, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
-};
+use crate::plan::scope::pg_leaf::{TryAuxCtx, bms_count, bms_is_member, expr_eq, list_len, list_nth, strip_relabel};
 use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_LEFT;
+use sift_pg_base::pg::borrow::PgRefOpt;
 
-pub(super) struct OuterAdShape {
-    root: *mut HostPlannerInfo,
+pub(super) struct OuterAdShape<'p> {
     ad_rti: i32,
-    ad_rel: *mut sift_abi::PgNode,
+    ad_rel: PlannedRel<'p>,
     join_pairs: Vec<(i16, i16)>,
     left_join: bool,
 }
@@ -131,23 +130,24 @@ fn match_var_eq_pair(clause: u64, r1: i32, r2: i32) -> Result<Option<(i16, i16)>
 }
 
 pub(super) fn is_plain_subquery_rel(tc: &TryAuxCtx<'_>, rti: i32) -> Result<bool, SiftError> {
-    let sub_rel = rel_at(tc.query.root().as_ptr().cast(), rti)?;
+    let sub_rel = opt_abi(tc.query.root().rel(rti as u32)).as_ptr();
     if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
         return Ok(false);
     }
-    let rte = rte_fetch(tc.query.root().as_ptr().cast(), rti as u32)?;
+    let rte = opt_abi(tc.query.root().rte(rti as u32)).as_ptr();
     Ok((scope_pg::range_entry(rte)?.0 & 0xF) == RTE_KIND_SUBQUERY)
 }
 
-pub(super) fn detect_outer_ad_shape(
-    tc: &TryAuxCtx<'_>,
+pub(super) fn detect_outer_ad_shape<'p>(
+    tc: &TryAuxCtx<'p>,
     ad_rti: i32,
     sub_rti: i32,
-) -> Result<Option<OuterAdShape>, SiftError> {
+) -> Result<Option<OuterAdShape<'p>>, SiftError> {
     let root = tc.query.root().as_ptr().cast::<HostPlannerInfo>();
-    let ad_rel = rel_at(root.cast(), ad_rti)?;
-    let sub_rel = rel_at(root.cast(), sub_rti)?;
-    if ad_rel.is_null() || !is_plain_subquery_rel(tc, sub_rti)? {
+    let Some(rel) = tc.query.root().rel(ad_rti as u32) else { return Ok(None) };
+    let ad_rel = PlannedRel { root: tc.query.root(), rel };
+    let sub_rel = opt_abi(tc.query.root().rel(sub_rti as u32)).as_ptr();
+    if !is_plain_subquery_rel(tc, sub_rti)? {
         return Ok(None);
     }
     let jinfo = scope_pg::planner_join_info(root.cast())?.1;
@@ -193,12 +193,12 @@ pub(super) fn detect_outer_ad_shape(
     {
         return Ok(None);
     }
-    Ok(Some(OuterAdShape { root, ad_rti, ad_rel, join_pairs, left_join }))
+    Ok(Some(OuterAdShape { ad_rti, ad_rel, join_pairs, left_join }))
 }
 
-impl OuterAdShape {
+impl OuterAdShape<'_> {
     pub(super) fn load_rows(self) -> Result<Option<OuterAd>, SiftError> {
-        let Some(rows) = (PlannedRel { root: self.root, rel: self.ad_rel }).listed_rows()? else {
+        let Some(rows) = self.ad_rel.listed_rows()? else {
             return Ok(None);
         };
         let key_cols: Vec<usize> = self.join_pairs.iter().map(|&(a, _)| (a - 1) as usize).collect();
@@ -233,8 +233,13 @@ impl OuterAdShape {
     }
 }
 
-fn arm0_period_att_idx(arm0: &MappedArm, sub_period_att: i16, period_rel_rti: u64) -> Result<Option<usize>, SiftError> {
-    let arm0_exprs = non_resjunk_tlist(scope_pg::query_shape(scope_pg::planner_query(arm0.root.cast())?.0)?[3])?;
+fn arm0_period_att_idx(
+    arm0: &MappedArm<'_>,
+    sub_period_att: i16,
+    period_rel_rti: u64,
+) -> Result<Option<usize>, SiftError> {
+    let arm0_exprs =
+        non_resjunk_tlist(scope_pg::query_shape(scope_pg::planner_query(arm0.root.as_ptr().cast())?.0)?[3])?;
     let arm0_att = arm0.col_map[(sub_period_att - 1) as usize];
     let Some(&pe) = arm0_exprs.get((arm0_att - 1) as usize) else {
         return Ok(None);
@@ -254,7 +259,7 @@ fn arm0_period_att_idx(arm0: &MappedArm, sub_period_att: i16, period_rel_rti: u6
 impl OuterAd {
     pub(super) fn verify_alignment(
         &mut self,
-        arm0: &MappedArm,
+        arm0: &MappedArm<'_>,
         ar0: &DirectArmResult<'_>,
         merged_cols: &[InnerCol],
     ) -> Result<bool, SiftError> {

@@ -1,4 +1,5 @@
 use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
 use sift_abi::{PgBitmapset, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 #[cfg(feature = "host-pg")]
@@ -27,8 +28,8 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
     bms_is_subset, bms_singleton, bms_singleton_member, expr_eq, expr_type_mod_coll, extract_plain_var_op2,
-    guc_snapshot, lappend, list_first, list_len, list_make1, list_member_oid, make_text_const_cstr, p2u, raw, rel_at,
-    rte_fetch, strip_relabel, tag, u2p,
+    guc_snapshot, lappend, list_first, list_len, list_make1, list_member_oid, make_text_const_cstr, p2u, raw,
+    strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int};
@@ -310,7 +311,7 @@ fn add_lookup_rel(
     if (l3.0 & 1) == 0
         || l0.2 != 0
         || l3.3 == 0
-        || !plain_table(rte_fetch(root.cast(), l_id)?)?
+        || !plain_table(opt_abi(p.root.rte(l_id)).as_ptr())?
         || nodes::rel_security_ok(root.cast(), lrel.as_ptr())? == 0
         || nodes::rel_has_placeholder(root.cast(), u64::from(l_id))? != 0
     {
@@ -514,18 +515,9 @@ pub fn lookup_try_pair_rels(
     let mut unmatched = Vec::new();
     if ok {
         for &rti in rtis.iter().filter(|&&rti| rti as u32 != f_id && rti as u32 != p_id) {
-            let lrel = rel_at(root.cast(), rti)?;
-            if !unsafe {
-                add_lookup_rel(
-                    pl,
-                    PgRef::from_raw(lrel),
-                    PgRef::from_raw(map_rel),
-                    &mut lookup_relids,
-                    &sj.pool,
-                    &sj.sjs,
-                )
-            }? {
-                unmatched.push(lrel);
+            let lrel = opt_abi(pl.root.rel(rti as u32));
+            if !unsafe { add_lookup_rel(pl, lrel, PgRef::from_raw(map_rel), &mut lookup_relids, &sj.pool, &sj.sjs) }? {
+                unmatched.push(lrel.as_ptr());
             }
         }
         ok = if unmatched.is_empty() {

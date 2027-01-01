@@ -3,14 +3,14 @@
 use super::rows::{BARRIERS, CTE, ConstRows, PlannedRel, SUBQUERY, constant};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::pb::cost::cte_root_rs;
+use crate::plan::pb::sys_ref;
 use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::keys_cube::{QUERY_HAS_SET_RETURNING, selects_only};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{bms_members, list_nth, list_ptrs, p2u, rel_at, u2p};
+use crate::plan::scope::pg_leaf::{bms_members, list_nth, list_ptrs, p2u, u2p};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -19,7 +19,7 @@ use sift_plan_ir::query::{ExprId, ExprType, Exprs, Facts, Interval, Value};
 use sift_scope_plan::periods::{Cmp, MAX_LISTED, TimeType, month_series, time_groups};
 use sift_scope_plan::window::{BOUND_UTC_ONLY, FN_DATE_TIMESTAMP, FN_GENERATE_SERIES_TIMESTAMP};
 
-impl PlannedRel {
+impl PlannedRel<'_> {
     /// The rows of a relation that lists constants, or a series of months for each row of such a relation.
     pub fn listed_rows(self) -> Result<Option<ConstRows>, SiftError> {
         let rows = self.const_rows()?;
@@ -29,22 +29,18 @@ impl PlannedRel {
 
     /// `SELECT <expressions, one of them a series of months> FROM <relation that lists rows>`.
     fn series_rows(self) -> Result<Option<ConstRows>, SiftError> {
-        let rte = self.range_entry()?;
-        let (flags, ..) = scope_pg::range_entry(rte)?;
+        let Some(rte) = self.range_entry() else { return Ok(None) };
+        let (flags, ..) = scope_pg::range_entry(rte.as_ptr().cast())?;
         if flags & BARRIERS != 0 {
             return Ok(None);
         }
-        let subroot: *mut HostPlannerInfo = match flags & 0xF {
-            SUBQUERY => u2p(scope_pg::relation_size(self.rel)?[3]),
-            // SAFETY: the planner state and its range table entry are live.
-            CTE => unsafe { cte_root_rs(PgRef::from_raw(self.root), PgRef::from_raw(rte.cast())) }
-                .map_or(core::ptr::null_mut(), PgRef::as_ptr),
-            _ => return Ok(None),
+        let subroot = match flags & 0xF {
+            SUBQUERY => self.rel.subroot(),
+            CTE => sys_ref(cte_root_rs(crate::plan::pb::host_ref(Some(self.root)), Some(rte))),
+            _ => None,
         };
-        if subroot.is_null() {
-            return Ok(None);
-        }
-        let (query, rels, ..) = scope_pg::planner_query(subroot.cast())?;
+        let Some(subroot) = subroot else { return Ok(None) };
+        let (query, rels, ..) = scope_pg::planner_query(subroot.as_ptr().cast())?;
         if !selects_only(query, QUERY_HAS_SET_RETURNING)?
             || nodes::volatile(query)? != 0
             || nodes::query_reads_rls(query)? != 0
@@ -53,8 +49,7 @@ impl PlannedRel {
         }
         let mut sources = Vec::new();
         for rti in bms_members(p2u(rels)) {
-            let source = rel_at(subroot.cast(), rti)?;
-            if !source.is_null() {
+            if let Some(source) = subroot.rel(rti as u32) {
                 sources.push((rti as u32, source));
             }
         }

@@ -1,5 +1,6 @@
 use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::{CScopeDimRel, CScopeLookupRel, ScopePlan, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::bins::{Binned, bin_filter};
@@ -16,7 +17,7 @@ use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_free, guc_snapshot, init_aux_scope_plan, pg_alloc_typed, raw, rel_at, scope_pg_call,
+    TryAuxCtx, bms_add, bms_free, guc_snapshot, init_aux_scope_plan, pg_alloc_typed, raw, scope_pg_call,
 };
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -55,7 +56,7 @@ fn attach_dim_rels_and_check_ji(
         }
     }
     for &rti in rtis.iter().filter(|&&rti| rti != pair.0 && rti != pair.1) {
-        let dr = rel_at(root.cast(), rti)?;
+        let dr = opt_abi(tc.query.root().rel(rti as u32)).as_ptr();
         if !add_dim_rel(plan, dr, tc.out, tc.extra, &mut dim_relids)? {
             dims_ok = false;
             break;
@@ -101,13 +102,7 @@ fn try_each_pair<'p>(
 }
 pub fn try_dim_compose(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let (mut period_rel, mut rtis, mut nr) = (ptr::null_mut(), ptr::null_mut(), 0);
-    if !dim_compose_setup(
-        tc.query.root().as_ptr().cast(),
-        tc.input_rel.as_ptr().cast(),
-        &mut period_rel,
-        &mut rtis,
-        &mut nr,
-    )? {
+    if !dim_compose_setup(tc.query.root(), tc.input_rel.as_ptr().cast(), &mut period_rel, &mut rtis, &mut nr)? {
         return Ok(false);
     }
     // SAFETY: the setup gives relations of the query and `nr` positions.

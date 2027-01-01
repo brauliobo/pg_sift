@@ -190,8 +190,8 @@ impl<'a> Periods<'a> {
 
     /// Writes the windows, labels and shifts of all periods into the plan. False when the summary cannot answer them.
     pub fn finish(mut self, plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
-        if plan.period_rel.is_some() {
-            self.query.listed = Some(self.listed(plan)?);
+        if let Some(rel) = plan.period_rel {
+            self.query.listed = Some(self.listed(PlannedRel { root: plan.root, rel }, plan.fact)?);
         }
         let has_periods = self.query.listed.is_some() || self.query.arms.is_some() || !self.query.labels.is_empty();
         if has_periods && (plan.leaf.is_some() || plan.ndim_rels > 0 || plan.layout.time_col == 0) {
@@ -213,15 +213,18 @@ impl<'a> Periods<'a> {
         Ok(true)
     }
 
-    fn listed(&mut self, plan: &ScopePlan<'_>) -> Result<PeriodRows, SiftError> {
+    fn listed(
+        &mut self,
+        period_rel: PlannedRel<'_>,
+        fact: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    ) -> Result<PeriodRows, SiftError> {
         let mut listed = PeriodRows::default();
-        let period_rel = PlannedRel { root: plan.root.as_ptr().cast(), rel: raw(plan.period_rel) };
         for row in period_rel.const_rows()?.unwrap_or_default() {
             let row = row.into_iter().map(|value| self.read(self.plan_node(value)));
             listed.rows.push(row.collect::<Result<_, _>>()?);
         }
-        let period_rel = scope_pg::relation_base(period_rel.rel)?.0 as i32;
-        for rinfo in list_ptrs(scope_pg::relation_shape(plan.fact.as_ptr().cast())?.2) {
+        let period_rel = period_rel.rel.relid() as i32;
+        for rinfo in list_ptrs(scope_pg::relation_shape(fact.as_ptr().cast())?.2) {
             let (clause, _, required, _) = nodes::restrict_info_fields(rinfo)?;
             if bms_is_member(period_rel, required)? {
                 listed.conditions.push(self.read(self.plan_node(clause))?);

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ile::safety::{hashed_plan_is_quiet, lookup_alternative, node_quiet_impl, planned_dim_may_raise_impl};
 use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C};
 use crate::plan::consts::{
     BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
@@ -11,6 +12,7 @@ use crate::plan::host::fields::{
     FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE, FD_SPECIALJOININFO_JOINTYPE, FD_SPECIALJOININFO_OJRELID,
 };
 use crate::plan::host::pg as host_pg;
+use crate::plan::pb::sys_ref;
 use crate::plan::pb::{list_len as pg_list_len, list_nth as pg_list_nth};
 use crate::plan::scope::lookup_map::document::single_function;
 use crate::plan::scope::lookup_map::lookup_unique_covered;
@@ -156,7 +158,11 @@ fn validate_member_2hop_rel(
     if is_member_lateral_unnest(root.as_ptr(), p_id, d_id, d0.2, d3.2)? {
         return Ok(Some((d_id, ojrelid)));
     }
-    if d0.2 != 0 || d3.3 == 0 || !plain_table(rte_fetch(root.as_ptr(), d_id)?)? || d3.2 == 0 {
+    if d0.2 != 0
+        || d3.3 == 0
+        || !plain_table(opt_abi(sys_ref(crate::plan::pb::planner_root(root)).and_then(|root| root.rte(d_id))).as_ptr())?
+        || d3.2 == 0
+    {
         return Ok(None);
     }
     let mut tmp = empty_lookup_rel(drel, true);

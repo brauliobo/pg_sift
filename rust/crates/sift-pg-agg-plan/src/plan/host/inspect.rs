@@ -1,25 +1,11 @@
 use crate::pg::NodeOpt;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys as pg;
-pub(crate) fn simple_rel(p: *const PgNode, i: i64) -> *mut PgNode {
-    if p.is_null() || i <= 0 {
-        return ptr::null_mut();
-    }
-    unsafe {
-        let rels = pg::pg_planner_rels(p.cast());
-        if rels.is_null() || i >= i64::from(pg::pg_planner_rel_count(p.cast())) {
-            ptr::null_mut()
-        } else {
-            (rels.add(i as usize).read().cast::<c_void>()).cast()
-        }
-    }
-}
 pub(crate) fn parent_members(p: *const PgNode) -> Result<u64, SiftError> {
     let mut result = 0;
     unsafe { host_result!(sift_ap_parent_members(p.cast(), &raw mut result)) }?;

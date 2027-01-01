@@ -1,7 +1,9 @@
 //! A summarized table whose scope key is joined to other tables on their unique columns.
 
 use crate::pg::PlanRootOpt;
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::ScopePlan;
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
 use crate::plan::scope::keys_cube::counts::key_count_ok;
@@ -12,7 +14,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_intersect, bms_is_member, bms_is_subset, bms_members, bms_overlap,
-    bms_union, copy_obj, lappend, list_member, list_ptrs, p2u, rel_at, tag, u2p,
+    bms_union, copy_obj, lappend, list_member, list_ptrs, p2u, tag, u2p,
 };
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -54,12 +56,12 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let having = nodes::grouppathextradata_havingqual(extra.cast())?;
     outputs.extend((having != 0).then_some(having));
     for fact_rti in bms_members(rels) {
-        let fact = rel_at(root.cast(), fact_rti)?;
+        let fact = opt_abi(tc.query.root().rel(fact_rti as u32)).as_ptr();
         if fact.is_null() || !fact_ok(root, fact.cast())? || scope_pg::relation_shape(fact)?.2 != 0 {
             continue;
         }
         for pairs_rti in bms_members(rels).filter(|&rti| rti != fact_rti) {
-            let pairs = rel_at(root.cast(), pairs_rti)?;
+            let pairs = opt_abi(tc.query.root().rel(pairs_rti as u32)).as_ptr();
             if pairs.is_null() || scope_pg::relation_shape(pairs)?.2 != 0 {
                 continue;
             }
@@ -123,7 +125,7 @@ fn key_side(root: PlanRootOpt<'_>, rels: u64, pairs_rti: i32, outputs: &[u64]) -
         }
         let edge = |column: &KeyColumn| -> Result<KeyEdge, SiftError> {
             let unique = scope_unique_col(
-                unsafe { PgRef::from_raw(rel_at(root.as_ptr().cast(), column.rel)?) },
+                opt_abi(sys_ref(root).and_then(|root| root.rel(column.rel as u32))),
                 column.att,
                 class,
             )?;
@@ -166,7 +168,7 @@ fn others(rels: u64, [a, b]: [i32; 2]) -> Result<u64, SiftError> {
 
 /// A readable table whose filters have no volatile function and no subplan.
 fn is_quiet_table(root: PlanRootOpt<'_>, rti: i32) -> Result<bool, SiftError> {
-    let rel = rel_at(root.as_ptr().cast(), rti)?;
+    let rel = opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))).as_ptr();
     if !plain_relation(root, rel.cast())?
         || scope_pg::relation_shape(rel)?.3 == 0
         || nodes::rel_security_ok(root.as_ptr().cast(), rel)? == 0
@@ -242,8 +244,11 @@ fn compile(
     let root = plan.root.as_ptr().cast();
     let [rel, att, ..] = scope_pg::variable(side.key, 0)?;
     let [key_type, typmod, collation, _] = scope_pg::variable(side.key, 1)?;
-    let key_rel =
-        if bms_count(side.rels)? == 1 { rel_at(root, rel as i32)? } else { cat::join_rel(root, u2p(side.rels))? };
+    let key_rel = if bms_count(side.rels)? == 1 {
+        opt_abi(plan.root.rel(rel as u32)).as_ptr()
+    } else {
+        cat::join_rel(root, u2p(side.rels))?
+    };
     if key_rel.is_null() {
         return Ok(false);
     }

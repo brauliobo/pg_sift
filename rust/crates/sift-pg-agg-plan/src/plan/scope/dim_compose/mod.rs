@@ -21,8 +21,8 @@ use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis,
     copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len,
-    list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, raw, rel_at, rte_fetch,
-    strip_relabel, tag, text_datum_to_string, u2p,
+    list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, raw, strip_relabel, tag,
+    text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
@@ -495,12 +495,13 @@ pub fn add_dim_rel(
     }
 }
 pub fn dim_compose_setup(
-    root: *mut sift_abi::HostPlannerInfo,
+    planner: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     in_rel: *mut PgNode,
     period_rel_out: &mut *mut PgNode,
     rtis_out: &mut *mut c_int,
     nr_out: &mut c_int,
 ) -> Result<bool, SiftError> {
+    let root = planner.as_ptr().cast::<sift_abi::HostPlannerInfo>();
     let rels = bms_intersect(scope_pg::relation_shape(in_rel)?.1, scope_pg::planner_query(root.cast())?.1)?;
     let nrels = bms_count(rels)?;
     let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
@@ -510,12 +511,13 @@ pub fn dim_compose_setup(
     let mut period_rel: *mut PgNode = ptr::null_mut();
     let mut v = Vec::new();
     for r in crate::plan::scope::pg_leaf::bms_members(rels) {
-        let rel = rel_at(root.cast(), r)?;
-        if !rel.is_null() && (PlannedRel { root, rel }).values_rows()?.is_some() {
+        if let Some(rel) = planner.rel(r as u32)
+            && (PlannedRel { root: planner, rel }).values_rows()?.is_some()
+        {
             if !period_rel.is_null() {
                 return Ok(false);
             }
-            period_rel = rel;
+            period_rel = rel.as_ptr().cast();
         } else {
             v.push(r);
         }

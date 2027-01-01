@@ -5,6 +5,7 @@ use crate::plan::abi::scope::{
 };
 use crate::plan::host::scope::summary;
 use crate::plan::pb::core::scope_legs_rs;
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::matching::arms::match_mat_cte;
 use crate::plan::scope::matching::pairs::{
     joined_by_member, match_covers, match_folded_semi_target, match_left_paths, match_pairs_table_oid, match_planned,
@@ -15,7 +16,7 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{bms_is_member, cstr_to_pg, pg_alloc_typed, raw, rel_at, relids, strip_relabel};
+use crate::plan::scope::pg_leaf::{bms_is_member, cstr_to_pg, pg_alloc_typed, raw, relids, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use core::ptr;
@@ -200,9 +201,11 @@ pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, Sift
     if semi.is_null() {
         return Ok(0);
     }
+    let Some(root) = sys_ref(root) else { return Ok(0) };
     for rti in relids(rels.as_ptr()).filter(|&rti| rti != member) {
-        let rel = rel_at(root.as_ptr().cast(), rti)?;
-        if !rel.is_null() && match_covers(crate::pg::opt_abi(root), semi, rel)? {
+        if let Some(rel) = root.rel(rti as u32)
+            && match_covers(root, semi, rel.as_ptr().cast())?
+        {
             return Ok(member as u32);
         }
     }

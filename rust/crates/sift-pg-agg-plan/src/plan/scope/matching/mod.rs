@@ -21,7 +21,7 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_copy, bms_count, bms_equal, bms_free, bms_is_empty, bms_is_member, bms_is_subset,
     bms_overlap, bms_singleton, bms_singleton_member, copy_obj, cstr_to_pg, expr_eq, lappend, list_first, list_len,
-    list_make1, list_member_oid, rel_at, rte_fetch, strip_relabel, tag, u2p,
+    list_make1, list_member_oid, strip_relabel, tag, u2p,
 };
 use core::ffi::c_char;
 use core::{mem, ptr};

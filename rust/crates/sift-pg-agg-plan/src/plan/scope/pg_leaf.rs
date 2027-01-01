@@ -310,9 +310,6 @@ pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<boo
 pub fn rte_fetch(root: *mut sift_abi::PgNode, rti: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::plan::host::pg::planner_rte(root.cast(), u64::from(rti))?.cast())
 }
-pub fn rel_at(root: *mut sift_abi::PgNode, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::host::inspect::simple_rel(root, i64::from(rti)))
-}
 #[inline]
 pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
     list_nodes(u2p(l)).map(|p| scope_pg::p2u(p))

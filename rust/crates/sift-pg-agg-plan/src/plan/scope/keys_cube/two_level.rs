@@ -4,8 +4,10 @@ use super::two_level_lookup::{
     verify_lookup_entity_join,
 };
 use super::two_level_outer::walk_outer_expr;
+use crate::pg::opt_abi;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, ScopePlan};
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals, scope_col_slot};
 use crate::plan::scope::keys_cube::given_keys::key_filter;
 use crate::plan::scope::lookup_map::document::{document_rel, has_placeholder, is_isolated};
@@ -16,8 +18,7 @@ use crate::plan::scope::periods::{Periods, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_nth, rel_at, rte_fetch,
-    strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_nth, strip_relabel,
 };
 use crate::plan::scope::plan_driver::{
     reset_plan_spec, sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan,
@@ -159,10 +160,10 @@ pub(in crate::plan::scope) fn selects_only(parse: *mut PgNode, allowed: u64) -> 
         && lim.3 == 0)
 }
 
-pub(super) fn strip_oj_relids(root: *mut HostPlannerInfo, raw: u64) -> Result<u64, SiftError> {
+pub(super) fn strip_oj_relids(root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>, raw: u64) -> Result<u64, SiftError> {
     let mut out = bms_copy(raw)?;
     for r in unsafe { sift_pg_base::pg::ast::bms_iter(raw as *const _) } {
-        if rel_at(root.cast(), r)?.is_null() {
+        if root.rel(r as u32).is_none() {
             out = bms_del(out, r)?;
         }
     }
@@ -333,7 +334,7 @@ unsafe fn compile_inner_spec<'a>(
         if ng == 0 {
             return Ok(false);
         }
-        let fact_relid = scope_pg::range_relation(rte_fetch(subroot.as_ptr().cast(), fid as u32)?)?.0 as u32;
+        let fact_relid = sys_ref(subroot).and_then(|root| root.rte(fid as u32)).map_or(0, |rte| rte.relid());
         let fnn = scope_pg::relation_paths(pl.fact.as_ptr().cast())?.2;
         let mut id_attno = 0i16;
         let mut id_notnull = false;
@@ -533,8 +534,8 @@ unsafe fn try_two_level_pair<'p>(
     inner_folded_att: i16,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let fact = rel_at(subroot.as_ptr().cast(), f_rti)?;
-        let pairs = rel_at(subroot.as_ptr().cast(), p_rti)?;
+        let fact = opt_abi(sys_ref(subroot).and_then(|root| root.rel(f_rti as u32))).as_ptr();
+        let pairs = opt_abi(sys_ref(subroot).and_then(|root| root.rel(p_rti as u32))).as_ptr();
         if fact.is_null() || pairs.is_null() {
             return Ok(false);
         }
@@ -723,19 +724,14 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
             return Ok(false);
         }
         let sub_rti = sift_pg_base::pg::ast::bms_iter(rels as *const _).next().unwrap_or(-1);
-        let sub_rel = rel_at(tc.query.root().as_ptr().cast(), sub_rti)?;
-        if sub_rel.is_null() {
+        let Some(sub_rel) = tc.query.root().rel(sub_rti as u32) else { return Ok(false) };
+        let Some(sub_rte) = tc.query.root().rte(sub_rti as u32) else { return Ok(false) };
+        if sub_rte.rtekind() != sift_pg_sys::pg::RTEKind::RTE_SUBQUERY || !sub_rel.baserestrictinfo().is_empty() {
             return Ok(false);
         }
-        let sub_rte = rte_fetch(tc.query.root().as_ptr().cast(), sub_rti as u32)?;
-        if (scope_pg::range_entry(sub_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
-            return Ok(false);
-        }
-        if list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
-            return Ok(false);
-        }
-        let subroot: *mut HostPlannerInfo = addr_ptr(scope_pg::relation_size(sub_rel)?[3]);
-        if subroot.is_null() || !query_plain_agg_shape(subroot)? {
+        let Some(inner) = sub_rel.subroot() else { return Ok(false) };
+        let subroot = inner.as_ptr().cast::<HostPlannerInfo>();
+        if !query_plain_agg_shape(subroot)? {
             return Ok(false);
         }
         let sub_parse = scope_pg::planner_query(subroot.cast())?.0;
@@ -743,7 +739,7 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
             return Ok(false);
         }
         let raw_inner_base = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
-        let inner_base = strip_oj_relids(subroot, raw_inner_base)?;
+        let inner_base = strip_oj_relids(inner, raw_inner_base)?;
         let (inner_folded, inner_folded_att) =
             folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;

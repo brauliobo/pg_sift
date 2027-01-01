@@ -3,7 +3,8 @@ use super::two_level_arm::{ArmBody, DirectArmResult, compile_arm_body};
 use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
 use super::two_level_union::MappedArm;
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
 use crate::plan::host::pg as host_pg;
@@ -15,7 +16,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, copy_obj, expr_type_mod_coll,
-    rel_at, strip_relabel,
+    strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok};
@@ -42,7 +43,7 @@ fn bms_vec(bms: u64) -> Vec<i32> {
 }
 
 fn member_joined_to_fact(
-    subroot: PlanRootOpt<'_>,
+    subroot: PgRef<'_, PlannerInfo>,
     f_rti: i32,
     fk: i16,
     p_rti: i32,
@@ -57,7 +58,7 @@ fn member_joined_to_fact(
         if (e0[0] & (2 | 4)) != 0 {
             continue;
         }
-        let ec_rels = strip_oj_relids(subroot.as_ptr(), e0[2])?;
+        let ec_rels = strip_oj_relids(subroot, e0[2])?;
         if !bms_is_member(f_rti, ec_rels)? || !mem_vec.iter().any(|&r| bms_is_member(r, ec_rels).unwrap_or(false)) {
             continue;
         }
@@ -92,7 +93,7 @@ fn member_joined_to_fact(
 }
 
 fn extra_member_rels_isolated(
-    subroot: PlanRootOpt<'_>,
+    subroot: PgRef<'_, PlannerInfo>,
     member_relids: u64,
     p_rti: i32,
     f_rti: i32,
@@ -102,7 +103,7 @@ fn extra_member_rels_isolated(
         if r == p_rti {
             continue;
         }
-        let rel = rel_at(subroot.as_ptr().cast(), r)?;
+        let rel = opt_abi(subroot.rel(r as u32)).as_ptr();
         if rel.is_null() {
             return Ok(false);
         }
@@ -111,16 +112,14 @@ fn extra_member_rels_isolated(
             return Ok(false);
         }
         for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(rel)?.2) {
-            let vnos = strip_oj_relids(
-                subroot.as_ptr(),
-                nodes::varnos(subroot.as_ptr().cast(), nodes::restrict_info_fields(ri)?.0)?,
-            )?;
+            let vnos =
+                strip_oj_relids(subroot, nodes::varnos(subroot.as_ptr().cast(), nodes::restrict_info_fields(ri)?.0)?)?;
             if !bms_is_subset(vnos, member_relids)? {
                 return Ok(false);
             }
         }
     }
-    let fact_rel = rel_at(subroot.as_ptr().cast(), f_rti)?;
+    let fact_rel = opt_abi(subroot.rel(f_rti as u32)).as_ptr();
     let extra = bms_vec(bms_del(bms_copy(member_relids)?, p_rti)?);
     if !fact_rel.is_null() && !extra.is_empty() {
         for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(fact_rel)?.2) {
@@ -134,7 +133,7 @@ fn extra_member_rels_isolated(
 }
 
 fn resolve_member_join_rel(
-    subroot: PlanRootOpt<'_>,
+    subroot: PgRef<'_, PlannerInfo>,
     pairs: NodeOpt<'_>,
     p_rti: i32,
     member_relids: u64,
@@ -151,7 +150,7 @@ fn resolve_member_join_rel(
         if r == p_rti {
             continue;
         }
-        let drel = rel_at(subroot.as_ptr().cast(), r)?;
+        let drel = opt_abi(subroot.rel(r as u32)).as_ptr();
         if drel.is_null() {
             ok = false;
             break;
@@ -187,15 +186,15 @@ fn resolve_member_join_rel(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compile_member_arm<'p>(
     tc: &TryAuxCtx<'p>,
-    arm: &MappedArm,
+    arm: &MappedArm<'p>,
     target_sum_oid: u32,
     target_ord: i32,
     sub_ncols: usize,
 ) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     unsafe {
-        let subroot = arm.root;
+        let subroot = arm.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
         let base_raw = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
-        let base = strip_oj_relids(subroot, base_raw)?;
+        let base = strip_oj_relids(arm.root, base_raw)?;
         let (inner_folded, inner_folded_att) =
             folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), base)?;
         let inner_rels = bms_del(bms_copy(base)?, inner_folded as i32)?;
@@ -203,7 +202,7 @@ pub(super) fn compile_member_arm<'p>(
         if !(3..=8).contains(&rel_cnt) {
             return Ok(None);
         }
-        let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(None) };
+        let query = arm.root;
         let mut lc_found: Option<(*mut PgNode, i32)> = None;
         for r in bms_vec(inner_rels) {
             let Some(rel) = query.rel(r as u32) else { continue };
@@ -236,7 +235,7 @@ pub(super) fn compile_member_arm<'p>(
 
         let mut fact_found: Option<(*mut PgNode, i32)> = None;
         for r in bms_vec(rem) {
-            let rel = rel_at(subroot.cast(), r)?;
+            let rel = opt_abi(arm.root.rel(r as u32)).as_ptr();
             if !rel.is_null() && bms_is_member(r, lc_lat)? && fact_ok(subroot, rel.cast())? {
                 if fact_found.is_some() {
                     return Ok(None);
@@ -265,15 +264,14 @@ pub(super) fn compile_member_arm<'p>(
         let Some((p_rti, cand_d_att, member_id_type, sublinks)) = cte_found else {
             return Ok(None);
         };
-        if !extra_member_rels_isolated(PgRef::from_raw(subroot), member_relids, p_rti, f_rti)? {
+        if !extra_member_rels_isolated(arm.root, member_relids, p_rti, f_rti)? {
             return Ok(None);
         }
-        let pairs = rel_at(subroot.cast(), p_rti)?;
+        let pairs = opt_abi(arm.root.rel(p_rti as u32)).as_ptr();
         if pairs.is_null() {
             return Ok(None);
         }
-        let member_rel =
-            resolve_member_join_rel(PgRef::from_raw(subroot), PgRef::from_raw(pairs), p_rti, member_relids)?;
+        let member_rel = resolve_member_join_rel(arm.root, PgRef::from_raw(pairs), p_rti, member_relids)?;
         if member_rel.is_null() || scope_pg::relation_shape(member_rel)?.3 == 0 {
             return Ok(None);
         }
@@ -321,7 +319,7 @@ pub(super) fn compile_member_arm<'p>(
                 cand.pairs_member_att = cand_d_att;
                 cand.once = true;
                 let fk = fact_attno(&cand, cand.layout.member_col)?;
-                if !member_joined_to_fact(PgRef::from_raw(subroot), f_rti, fk, p_rti, cand_d_att, member_relids)? {
+                if !member_joined_to_fact(arm.root, f_rti, fk, p_rti, cand_d_att, member_relids)? {
                     continue;
                 }
                 let meta =

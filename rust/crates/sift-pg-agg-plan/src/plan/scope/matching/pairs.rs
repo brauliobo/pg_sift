@@ -1,7 +1,9 @@
 use super::*;
 use crate::guard;
+use crate::pg::opt_abi;
 use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::host::scope::summary;
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::raw;
@@ -187,7 +189,10 @@ pub fn plain_relation(root: PlanRootOpt<'_>, rel: *mut sift_abi::HostRel) -> Res
     }
     let r0 = scope_pg::relation_base(rel.cast())?;
     let r3 = scope_pg::relation_shape(rel.cast())?;
-    Ok((r3.0 & 1) != 0 && plain_table(rte_fetch(root.as_ptr().cast(), r0.0 as u32)?)? && r0.2 == 0 && r3.2 == 0)
+    Ok((r3.0 & 1) != 0
+        && plain_table(opt_abi(sys_ref(root).and_then(|root| root.rte(r0.0 as u32))).as_ptr())?
+        && r0.2 == 0
+        && r3.2 == 0)
 }
 fn single_table_query(q: Query<'_>) -> Result<bool, SiftError> {
     if !plain_select(q, false, false) || q.rtable().len() != 1 {
@@ -322,15 +327,15 @@ pub fn ec_column(ec: u64, rel: u32) -> Result<i16, SiftError> {
     }
     Ok(att)
 }
-pub fn match_covers(root: NodeOpt<'_>, a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
+pub fn match_covers(root: PgRef<'_, sys::PlannerInfo>, a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
     let a0 = scope_pg::relation_base(a)?;
     let b0 = scope_pg::relation_base(b)?;
     let b3 = scope_pg::relation_shape(b)?;
-    let rte_a = rte_fetch(root.as_ptr(), a0.0 as u32)?;
-    let rte_b = rte_fetch(root.as_ptr(), b0.0 as u32)?;
+    let Some(rte_a) = root.rte(a0.0 as u32) else { return Ok(false) };
+    let Some(rte_b) = root.rte(b0.0 as u32) else { return Ok(false) };
     if (b3.0 & 1) == 0
-        || !plain_table(rte_b)?
-        || scope_pg::range_relation(rte_a)?.0 != scope_pg::range_relation(rte_b)?.0
+        || !plain_table(rte_b.as_ptr().cast())?
+        || rte_a.relid() != rte_b.relid()
         || nodes::volatile(crate::pg::node_ptr(a0.1))? != 0
     {
         return Ok(false);
@@ -351,7 +356,7 @@ pub fn match_covers(root: NodeOpt<'_>, a: *mut PgNode, b: *mut PgNode) -> Result
         }
     }
     let b_nn = scope_pg::relation_paths(b)?.2;
-    let ecs = scope_pg::planner_join_info(root.as_ptr())?.0;
+    let ecs = scope_pg::planner_join_info(root.as_ptr().cast())?.0;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(a0.0 as i32, e0[2])? {
@@ -378,7 +383,7 @@ pub fn match_folded_semi_target(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Res
     if !bms_is_member(m, (rels.as_ptr()) as usize as u64)? {
         return Ok((core::ptr::null_mut(), 0));
     }
-    let semi = rel_at(root.as_ptr().cast(), m)?;
+    let semi = opt_abi(sys_ref(root).and_then(|root| root.rel(m as u32))).as_ptr();
     if !semi.is_null() && plain_relation(root, semi.cast())? && nodes::rel_security_ok(root.as_ptr().cast(), semi)? != 0
     {
         Ok((semi, m))
@@ -390,12 +395,12 @@ pub fn match_is_semi_or_written(root: NodeOpt<'_>, rti: u32) -> Result<bool, Sif
     let jt = scope_pg::query_shape(scope_pg::planner_query(root.as_ptr())?.0)?[2];
     Ok(semi_joins(root, rti)? || written_semi(jt, rti)?)
 }
-pub fn barrier_view_ok(root: *mut PgNode, rel: *mut PgNode) -> Result<bool, SiftError> {
+fn barrier_view_ok(root: PgRef<'_, sys::PlannerInfo>, rel: *mut PgNode) -> Result<bool, SiftError> {
     let r0 = scope_pg::relation_base(rel)?;
-    let rte = rte_fetch(root, r0.0 as u32)?;
+    let rte = raw(root.rte(r0.0 as u32));
     let re0 = scope_pg::range_entry(rte)?;
     let q = if (re0.0 & 0xF) == 2 { crate::pg::node_ptr(re0.1) } else { core::ptr::null_mut() };
-    let qsec = scope_pg::planner_limits(root)?.0 as u32;
+    let qsec = scope_pg::planner_limits(root.as_ptr().cast())?.0 as u32;
     if q.is_null() || (re0.0 & 256) == 0 || (re0.0 & 32) != 0 || qsec > 0 || nodes::query_reads_rls(q)? != 0 {
         return Ok(false);
     }
@@ -415,11 +420,11 @@ pub fn readable_pairs(plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     let (rti, _, lateral, _) = scope_pg::relation_base(rel)?;
     if scope_pg::relation_shape(rel)?.0 & 1 == 0
         || lateral != 0
-        || !(nodes::rel_security_ok(root.cast(), rel)? != 0 || barrier_view_ok(root.cast(), rel)?)
+        || !(nodes::rel_security_ok(root.cast(), rel)? != 0 || barrier_view_ok(plan.root, rel)?)
     {
         return Ok(false);
     }
-    let rte = rte_fetch(root.cast(), rti as u32)?;
+    let rte = opt_abi(plan.root.rte(rti as u32)).as_ptr();
     if plain_table(rte)? {
         return Ok(true);
     }
@@ -482,13 +487,13 @@ pub fn match_pairs_table_oid(p: &ScopePlan<'_>) -> Result<u32, SiftError> {
         crate::pg::node_ptr(list_first(scope_pg::query_shape(raw(p.pairs_query))?[1])?)
     } else {
         let pid = scope_pg::relation_base(raw(p.pairs))?.0 as u32;
-        rte_fetch(p.root.as_ptr().cast(), pid)?
+        opt_abi(p.root.rte(pid)).as_ptr()
     };
     Ok(scope_pg::range_relation(rte)?.0 as u32)
 }
 pub fn match_refuse_flags(pl: &ScopePlan<'_>, leg0_rel: u32) -> Result<(bool, bool), SiftError> {
     let pid = scope_pg::relation_base(raw(pl.pairs))?.0 as u32;
-    let rte = rte_fetch(pl.root.as_ptr().cast(), pid)?;
+    let rte = opt_abi(pl.root.rte(pid)).as_ptr();
     let written = crate::pg::node_ptr(scope_pg::range_entry(rte)?.1);
     let pairs_eq = scope_pg::range_relation(rte)?.0 as u32 == leg0_rel;
     let mut only_bad = false;
@@ -510,7 +515,7 @@ pub fn match_set_join_why(pl: &mut ScopePlan<'_>, fk: i16) -> Result<(), SiftErr
     unsafe {
         if pl.why.is_null() {
             let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0 as u32;
-            let f_oid = scope_pg::range_relation(rte_fetch(pl.root.as_ptr().cast(), fid)?)?.0;
+            let f_oid = pl.root.rte(fid).map_or(0, |rte| u64::from(rte.relid()));
             let a1 = cat::tail::attribute_name(u64::from(pl.leg.rel), pl.leg.member as u64)?;
             let a2 = cat::tail::attribute_name(f_oid, fk as u64)?;
             let s1 = guard::cstr_or_empty(a1.cast::<c_char>());

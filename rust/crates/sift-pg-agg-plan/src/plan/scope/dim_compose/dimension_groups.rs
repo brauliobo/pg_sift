@@ -1,8 +1,10 @@
 use super::*;
 use crate::guard;
+use crate::pg::opt_abi;
 use crate::pg::{NodeOpt, PlanRootOpt, p2u};
 use crate::plan::host::client::read;
 use crate::plan::pb::cost;
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::columns::DocumentLeaf;
 use crate::plan::scope::matching::{Query, range_entry_at};
 use crate::plan::scope::periods::walk_union_all_rtrefs;
@@ -242,7 +244,7 @@ fn union_all_branches(q: Query<'_>) -> Result<bool, SiftError> {
         if sub.set_operations().is_some() {
             union_all_branches(sub)
         } else {
-            Ok(nodes::query_raises(crate::pg::opt_abi(Some(sub)))? == 0)
+            Ok(nodes::query_raises(opt_abi(Some(sub)))? == 0)
         }
     })
 }
@@ -267,7 +269,7 @@ pub fn dim_rel_source_ok(
 ) -> Result<bool, SiftError> {
     *is_union_all_out = false;
     let dr_id = scope_pg::relation_base(drel.as_ptr())?.0 as u32;
-    let rte = rte_fetch(root.as_ptr().cast(), dr_id)?.cast::<PgNode>();
+    let rte = opt_abi(sys_ref(root).and_then(|root| root.rte(dr_id))).as_ptr();
     if plain_table(rte.cast())? {
         return Ok(true);
     }
@@ -295,7 +297,7 @@ pub fn dim_rel_source_ok(
                     continue;
                 }
                 let child = if (app.1 as u32) < arr_sz {
-                    rel_at(root.as_ptr().cast(), app.1 as i32)?
+                    opt_abi(sys_ref(root).and_then(|root| root.rel(app.1 as u32))).as_ptr()
                 } else {
                     core::ptr::null_mut()
                 };
@@ -306,7 +308,7 @@ pub fn dim_rel_source_ok(
                 let cex = crate::pg::node_ptr(nodes::pathtarget_exprs(scope_pg::relation_paths(child)?.0)?);
                 let csr = crate::pg::node_ptr(scope_pg::relation_size(child)?[3]);
                 if nodes::rel_security_ok(root.as_ptr().cast(), child)? == 0
-                    || nodes::planned_rinfos_may_raise(crate::pg::opt_abi(root), cbr)? != 0
+                    || nodes::planned_rinfos_may_raise(opt_abi(root), cbr)? != 0
                     || nodes::volatile(cbr)? != 0
                     || nodes::subplans(cbr)? != 0
                     || nodes::volatile(cex)? != 0
@@ -360,15 +362,15 @@ pub fn dim_rel_source_ok(
     }
     Ok(false)
 }
-pub fn has_enforced_fk(
-    root: *mut PgNode,
-    fact: *mut PgNode,
+fn has_enforced_fk(
+    root: PgRef<'_, sys::PlannerInfo>,
+    fact: u32,
     fk_att: i16,
-    drel: NodeOpt<'_>,
+    dim: u32,
     pk_att: i16,
 ) -> Result<bool, SiftError> {
-    let f_oid = scope_pg::range_relation(rte_fetch(root, scope_pg::relation_base(fact)?.0 as u32)?)?.0 as u32;
-    let d_oid = scope_pg::range_relation(rte_fetch(root, scope_pg::relation_base(drel.as_ptr())?.0 as u32)?)?.0 as u32;
+    let (Some(f), Some(d)) = (root.rte(fact), root.rte(dim)) else { return Ok(false) };
+    let (f_oid, d_oid) = (f.relid(), d.relid());
     let f_rel = cat::table_open(u64::from(f_oid))?;
     let fks = tail::foreign_keys(unsafe { PgRef::from_raw(f_rel) })?;
     let mut found = false;
@@ -544,7 +546,7 @@ pub fn dim_join_edge(
         let f_nn = scope_pg::relation_paths(fact)?.2;
         if d_br != 0
             || !bms_is_member(i32::from(*fk_att), f_nn)?
-            || !has_enforced_fk(root, fact, *fk_att, drel, *pk_att)?
+            || !has_enforced_fk(planner, f_id, *fk_att, d_id, *pk_att)?
         {
             return Ok(false);
         }
@@ -627,7 +629,7 @@ pub fn pext_topk_dim_rel_ok(root: PlanRootOpt<'_>, drel: NodeOpt<'_>) -> Result<
     let d3 = scope_pg::relation_shape(drel.as_ptr())?;
     if (d3.0 & 1) == 0
         || d0.2 != 0
-        || !plain_table(rte_fetch(root.as_ptr().cast(), d0.0 as u32)?)?
+        || !plain_table(opt_abi(sys_ref(root).and_then(|root| root.rte(d0.0 as u32))).as_ptr())?
         || nodes::rel_security_ok(root.as_ptr().cast(), drel.as_ptr())? == 0
     {
         return Ok(false);

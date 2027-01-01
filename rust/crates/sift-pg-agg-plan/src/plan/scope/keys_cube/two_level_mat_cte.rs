@@ -1,5 +1,6 @@
 use super::keys::any_sublink_lhs;
 use super::two_level::{AP_RTE_CTE, AP_RTE_RELATION, query_plain_select_shape};
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
 use crate::plan::scope::matching::Query;
@@ -7,11 +8,11 @@ use crate::plan::scope::matching::pairs::{cte_query, joined_by_member};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{raw, rte_fetch};
+use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::union::find_union_scope;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::pg as sys;
 use sift_scope_plan::union_probe::UnionProbeMemoEntry;
@@ -79,7 +80,7 @@ pub(super) fn extract_mat_cte_sublinks_ex<'p>(
     p_rti: i32,
     allow_extra_quals: bool,
 ) -> Result<Option<(i16, u32, Vec<Query<'p>>)>, SiftError> {
-    let p_rte = rte_fetch(root.as_ptr().cast(), p_rti as u32)?;
+    let p_rte = opt_abi(root.rte(p_rti as u32)).as_ptr();
     let r0 = scope_pg::range_entry(p_rte)?;
     if (r0.0 & 0xF) != AP_RTE_CTE || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
         return Ok(None);

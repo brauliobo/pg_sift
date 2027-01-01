@@ -2,15 +2,16 @@
 
 use crate::pg::PlanRootOpt;
 use crate::plan::pb::cost::cte_root_rs;
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::keys_cube::query_plain_select_shape;
 use crate::plan::scope::matching::pairs::cte_query;
 use crate::plan::scope::matching::range_entry_at;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{list_len, list_nth, list_ptrs, p2u, rel_at, rte_fetch, strip_relabel, tag, u2p};
-use sift_abi::{HostPlannerInfo, PgNode};
+use crate::plan::scope::pg_leaf::{list_len, list_nth, list_ptrs, p2u, strip_relabel, tag, u2p};
+use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as sys;
 use sift_vec::scope_plan::{ST_CONST, ST_RTREF, ST_VAR};
 
@@ -29,25 +30,25 @@ pub(super) const BARRIERS: u64 = LATERAL | SECURITY_QUALS | SELF_REFERENCE | SEC
 
 /// A relation of a query being planned.
 #[derive(Copy, Clone, Debug)]
-pub struct PlannedRel {
-    pub root: *mut HostPlannerInfo,
-    pub rel: *mut PgNode,
+pub struct PlannedRel<'p> {
+    pub root: PgRef<'p, sys::PlannerInfo>,
+    pub rel: PgRef<'p, sys::RelOptInfo>,
 }
 
-impl PlannedRel {
-    pub(super) fn range_entry(self) -> Result<*mut PgNode, SiftError> {
-        rte_fetch(self.root.cast(), scope_pg::relation_base(self.rel)?.0 as u32)
+impl<'p> PlannedRel<'p> {
+    pub(super) fn range_entry(self) -> Option<PgRef<'p, sys::RangeTblEntry>> {
+        self.root.rte(self.rel.relid())
     }
 
     /// No condition of the query filters it or joins it by equality, and it reads no other relation.
     pub fn is_unfiltered(self) -> Result<bool, SiftError> {
-        let (_, conditions, lateral, equalities) = scope_pg::relation_base(self.rel)?;
+        let (_, conditions, lateral, equalities) = scope_pg::relation_base(self.rel.as_ptr().cast())?;
         Ok(conditions == 0 && lateral == 0 && equalities & 1 == 0)
     }
 
     /// The rows of a relation without filters that lists constant rows.
     pub fn const_rows(self) -> Result<Option<ConstRows>, SiftError> {
-        if scope_pg::relation_base(self.rel)?.1 != 0 {
+        if scope_pg::relation_base(self.rel.as_ptr().cast())?.1 != 0 {
             return Ok(None);
         }
         let rows = self.values_rows()?;
@@ -56,13 +57,12 @@ impl PlannedRel {
 
     /// The rows of a `VALUES` list, or of a CTE that only selects from one.
     pub fn values_rows(self) -> Result<Option<ConstRows>, SiftError> {
-        let rte = self.range_entry()?;
-        let (flags, lists, _) = scope_pg::range_entry(rte)?;
+        let Some(rte) = self.range_entry() else { return Ok(None) };
+        let (flags, lists, _) = scope_pg::range_entry(rte.as_ptr().cast())?;
         match flags & 0xF {
             VALUES if flags & (LATERAL | SECURITY_QUALS) == 0 => const_lists(lists),
             CTE if flags & BARRIERS == 0 => {
-                // SAFETY: the planner state and its range table entry are live.
-                let body = unsafe { cte_root_rs(PgRef::from_raw(self.root), PgRef::from_raw(rte.cast())) };
+                let body = cte_root_rs(crate::plan::pb::host_ref(Some(self.root)), Some(rte));
                 let Some(body) = body else { return Ok(None) };
                 selected_rows(scope_pg::planner_query(body.as_ptr().cast())?.0)
             }
@@ -72,17 +72,17 @@ impl PlannedRel {
 
     /// The rows of a `UNION ALL` of `SELECT <constants>`, from a subquery or a CTE.
     fn union_rows(self) -> Result<Option<ConstRows>, SiftError> {
-        let rte = self.range_entry()?;
-        let (flags, subquery, _) = scope_pg::range_entry(rte)?;
+        let Some(rte) = self.range_entry() else { return Ok(None) };
+        let (flags, subquery, _) = scope_pg::range_entry(rte.as_ptr().cast())?;
         if flags & BARRIERS != 0 {
             return Ok(None);
         }
         let query = match flags & 0xF {
-            SUBQUERY => match scope_pg::relation_size(self.rel)?[3] {
-                0 => u2p(subquery),
-                subroot => scope_pg::planner_query(u2p(subroot))?.0,
+            SUBQUERY => match self.rel.subroot() {
+                None => u2p(subquery),
+                Some(subroot) => scope_pg::planner_query(subroot.as_ptr().cast())?.0,
             },
-            CTE => cte_query(self.root, rte)?,
+            CTE => cte_query(self.root.as_ptr().cast(), rte.as_ptr().cast())?,
             _ => return Ok(None),
         };
         let Some(query) = (unsafe { PgRef::<sys::Query>::from_raw(query.cast()) }) else { return Ok(None) };
@@ -103,14 +103,14 @@ pub fn find_period_rel(
     root: PlanRootOpt<'_>,
     rels: impl IntoIterator<Item = i32>,
 ) -> Result<Option<(*mut PgNode, ConstRows)>, SiftError> {
+    let Some(root) = sys_ref(root) else { return Ok(None) };
     let mut found = None;
     for rti in rels {
-        let rel = rel_at(root.as_ptr().cast(), rti)?;
-        let listed = PlannedRel { root: root.as_ptr(), rel };
-        if !rel.is_null()
-            && listed.is_unfiltered()?
+        let Some(rel) = root.rel(rti as u32) else { continue };
+        let listed = PlannedRel { root, rel };
+        if listed.is_unfiltered()?
             && let Some(rows) = listed.const_rows()?
-            && found.replace((rel, rows)).is_some()
+            && found.replace((rel.as_ptr().cast(), rows)).is_some()
         {
             return Ok(None);
         }

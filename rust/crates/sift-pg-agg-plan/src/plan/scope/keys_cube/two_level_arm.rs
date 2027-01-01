@@ -9,7 +9,9 @@ use super::two_level_lookup::{
 };
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use crate::pg::PlanRootOpt;
+use crate::pg::opt_abi;
 use crate::plan::abi::scope::ScopePlan;
+use crate::plan::pb::sys_ref;
 use crate::plan::scope::compile::compile_fact_quals;
 use crate::plan::scope::keys_cube::given_keys::key_filter;
 use crate::plan::scope::lookup_map::document::document_rel;
@@ -21,7 +23,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, expr_eq, list_len, list_nth,
-    raw, rel_at, rte_fetch, strip_relabel,
+    raw, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
@@ -30,7 +32,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
+use sift_pg_sys::pg::IndexOptInfo;
 
 const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
@@ -72,11 +74,11 @@ fn find_unmapped_entity_rel(
         if bms_is_member(er, lc_lat)? {
             continue;
         }
-        let rel = rel_at(subroot.as_ptr().cast(), er)?;
+        let rel = opt_abi(sys_ref(subroot).and_then(|root| root.rel(er as u32))).as_ptr();
         if rel.is_null() || list_len(scope_pg::relation_base(rel)?.1)? != 0 {
             continue;
         }
-        let rte = rte_fetch(subroot.as_ptr().cast(), er as u32)?;
+        let rte = opt_abi(sys_ref(subroot).and_then(|root| root.rte(er as u32))).as_ptr();
         let r0 = scope_pg::range_entry(rte)?;
         if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
             continue;
@@ -98,14 +100,14 @@ fn find_unmapped_entity_rel(
 
 pub(super) unsafe fn compile_direct_arm<'p>(
     tc: &TryAuxCtx<'p>,
-    arm: &MappedArm,
+    arm: &MappedArm<'p>,
     target_sum_oid: u32,
     target_ord: i32,
     sub_ncols: usize,
 ) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     unsafe {
-        let subroot = arm.root;
-        let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
+        let subroot = arm.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
+        let inner_base = strip_oj_relids(arm.root, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
         let (inner_folded, inner_folded_att) =
             folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
@@ -113,7 +115,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         if !(3..=6).contains(&nrels) {
             return Ok(None);
         }
-        let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(None) };
+        let query = arm.root;
         let mut lc_rel: *mut PgNode = ptr::null_mut();
         let mut lc_rti = 0i32;
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
@@ -145,11 +147,11 @@ pub(super) unsafe fn compile_direct_arm<'p>(
                     if !bms_is_member(er, lmap_lat)? || bms_is_member(er, lc_lat)? {
                         continue;
                     }
-                    let rel = rel_at(subroot.cast(), er)?;
+                    let rel = opt_abi(arm.root.rel(er as u32)).as_ptr();
                     if rel.is_null() {
                         continue;
                     }
-                    let rte = rte_fetch(subroot.cast(), er as u32)?;
+                    let rte = opt_abi(arm.root.rte(er as u32)).as_ptr();
                     let r0 = scope_pg::range_entry(rte)?;
                     if (r0.0 & 0xF) == AP_RTE_RELATION && (r0.0 & (16 | 32 | 256)) == 0 {
                         entity_rel = rel;
@@ -188,8 +190,8 @@ pub(super) unsafe fn compile_direct_arm<'p>(
 
         for swap in 0..2 {
             let (f_rti, p_rti) = if swap == 0 { (a, b) } else { (b, a) };
-            let fact = rel_at(subroot.cast(), f_rti)?;
-            let pairs = rel_at(subroot.cast(), p_rti)?;
+            let fact = opt_abi(arm.root.rel(f_rti as u32)).as_ptr();
+            let pairs = opt_abi(arm.root.rel(p_rti as u32)).as_ptr();
             if fact.is_null()
                 || pairs.is_null()
                 || !bms_is_member(f_rti, lc_lat)?
@@ -287,7 +289,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
 
 pub(super) struct ArmBody<'a> {
     pub(super) subroot: *mut sift_abi::HostPlannerInfo,
-    pub(super) arm: &'a MappedArm,
+    pub(super) arm: &'a MappedArm<'a>,
     pub(super) f_rti: i32,
     pub(super) lmap: Option<(*mut PgNode, i32, u64)>,
     pub(super) period_rel_rti: u64,
@@ -347,7 +349,7 @@ pub(super) fn compile_arm_body<'p>(
         if ng == 0 {
             return Ok(None);
         }
-        let fact_relid = scope_pg::range_relation(rte_fetch(subroot.cast(), f_rti as u32)?)?.0 as u32;
+        let fact_relid = arm.root.rte(f_rti as u32).map_or(0, |rte| rte.relid());
         let fnn = scope_pg::relation_paths(cand.fact.as_ptr().cast())?.2;
         let mut id_attno = 0i16;
         let mut id_notnull = false;
@@ -380,7 +382,7 @@ pub(super) fn compile_arm_body<'p>(
             }
             if is_member {
                 let ga = ptr_addr(expr);
-                let vnos = strip_oj_relids(subroot, nodes::varnos(subroot.cast(), ga)?)?;
+                let vnos = strip_oj_relids(arm.root, nodes::varnos(subroot.cast(), ga)?)?;
                 if vnos != 0 && bms_is_subset(vnos, member_relids)? && nodes::volatile(expr)? == 0 {
                     if !dim_exprs.iter().any(|&de| expr_eq(addr_ptr(de), expr).unwrap_or(false)) {
                         dim_exprs.push(ga);
