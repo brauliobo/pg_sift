@@ -61,7 +61,6 @@ struct PartSubEntry {
     st: SiftKeySubStateC,
 }
 pub(crate) struct PartSubCtx<'a> {
-    owner: *mut sift_abi::handles::SiftRsOwned,
     dir: ContribDir<'a>,
     span: core::ops::Range<u32>,
     shape: SiftScopeShapeC,
@@ -80,38 +79,26 @@ impl Drop for PartSubCtx<'_> {
         }
     }
 }
-pub unsafe fn sift_rs_f2a_psub_begin(
-    old: &SiftScopeMetaC,
+pub(crate) fn sift_rs_f2a_psub_begin<'a>(
+    old: &'a SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
     ord: u32,
     l2: &SiftKeySubStateC,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (pr, l2r) = {
-            *out = ptr::null_mut();
-            (p, l2)
-        };
-        if !old.is_part_aligned() || !shape_needs_pcontrib(l2r.shape) || pr.old.is_null() {
-            return Ok(());
-        }
-        let dir = ContribDir::open(old)?;
-        let span = dir.key_range(ord)?;
-        let ctx = PartSubCtx {
-            owner: ptr::null_mut(),
-            dir,
-            span,
-            shape: l2r.shape,
-            has_time: l2r.has_time,
-            dual_excl: l2r.dual_excl,
-            null_filt: l2r.null_filt,
-            parts: Vec::new(),
-        };
-        let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), ctx)?;
-        (&mut *raw).owner = owner;
-        *out = raw.cast::<c_void>();
-        Ok(())
+) -> Result<Option<PartSubCtx<'a>>, sift_host::SiftError> {
+    if !old.is_part_aligned() || !shape_needs_pcontrib(l2.shape) || p.old.is_null() {
+        return Ok(None);
     }
+    let dir = ContribDir::open(old)?;
+    let span = dir.key_range(ord)?;
+    Ok(Some(PartSubCtx {
+        dir,
+        span,
+        shape: l2.shape,
+        has_time: l2.has_time,
+        dual_excl: l2.dual_excl,
+        null_filt: l2.null_filt,
+        parts: Vec::new(),
+    }))
 }
 unsafe fn psub_find_or_load<'c>(
     ctx: &'c mut PartSubCtx<'_>,
@@ -188,18 +175,17 @@ unsafe fn psub_find_or_load<'c>(
     }
 }
 unsafe fn psub_with_entry(
-    ctx_v: *mut PartSubCtx<'_>,
+    ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
-    n: u32,
+    n: usize,
     ok_out: &mut bool,
     on_loaded: impl FnOnce(&mut PartSubEntry) -> Result<bool, sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if ctx_v.is_null() || pid == 0 || n == 0 {
+        let Some(ctx) = ctx.filter(|_| pid != 0 && n != 0) else {
             *ok_out = true;
             return Ok(());
-        }
-        let ctx = &mut *ctx_v;
+        };
         let Some(e) = psub_find_or_load(ctx, pid)? else {
             *ok_out = false;
             return Ok(());
@@ -208,21 +194,19 @@ unsafe fn psub_with_entry(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_psub_sub_many(
-    ctx_v: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_psub_sub_many(
+    ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
-    grans: *const SiftKeySubStateC,
-    ng: u32,
+    grans: &[SiftKeySubStateC],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        psub_with_entry(ctx_v.cast(), pid, ng, &mut *ok_out, |e| {
-            let grans_s = sift_pg_base::guard::opt_slice(grans, ng as usize);
-            for i in 0..(ng as usize) {
+        psub_with_entry(ctx, pid, grans.len(), &mut *ok_out, |e| {
+            for item in grans {
                 let mut sok = false;
                 sift_rs_f2a_scope_sub_gran_into(
                     &mut e.st,
-                    &grans_s[i],
+                    item,
                     &mut e.loss_all,
                     &mut e.time_all,
                     &mut e.loss_mo,
@@ -242,13 +226,13 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
         })
     }
 }
-pub unsafe fn sift_rs_f2a_psub_sub(
-    ctx_v: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_psub_sub(
+    ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
     g: &SiftKeySubStateC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_psub_sub_many(ctx_v, pid, g, 1, ok_out) }
+    unsafe { sift_rs_f2a_psub_sub_many(ctx, pid, core::slice::from_ref(g), ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scope_add_gran_into(
     dr: &mut SiftKeySubStateC,
@@ -263,19 +247,17 @@ pub unsafe fn sift_rs_f2a_scope_add_gran_into(
         sift_rs_f2a_sday_merge(&mut dr.days, dr.shape, &gr.days)
     }
 }
-pub unsafe fn sift_rs_f2a_psub_add_many(
-    ctx_v: *mut c_void,
+pub(crate) unsafe fn sift_rs_f2a_psub_add_many(
+    ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
-    adds: *const SiftKeySubStateC,
-    n: u32,
+    adds: &[SiftKeySubStateC],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_repair_plan();
-        psub_with_entry(ctx_v.cast(), pid, n, &mut *ok_out, |e| {
-            let adds_s = sift_pg_base::guard::opt_slice(adds, n as usize);
-            for i in 0..(n as usize) {
-                sift_rs_f2a_scope_add_gran_into(&mut e.st, &adds_s[i])?;
+        psub_with_entry(ctx, pid, adds.len(), &mut *ok_out, |e| {
+            for item in adds {
+                sift_rs_f2a_scope_add_gran_into(&mut e.st, item)?;
             }
             Ok(true)
         })
@@ -292,18 +274,18 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
         || sub_loss_any(&e.loss_ex)
 }
 pub(crate) unsafe fn sift_rs_f2a_psub_finish(
-    ctx_v: *mut PartSubCtx<'_>,
+    ctx: Option<&mut PartSubCtx<'_>>,
     gone: Option<&SiftDsetGoneC>,
     l2: &mut SiftKeySubStateC,
     p: &mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if ctx_v.is_null() {
+        let Some(ctx) = ctx else {
             *ok_out = true;
             return Ok(());
-        }
-        let (ctx, l2r, pr) = (&mut *ctx_v, l2, p);
+        };
+        let (l2r, pr) = (l2, p);
         if ctx.parts.is_empty() {
             *ok_out = true;
             return Ok(());
@@ -387,16 +369,5 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         }
         *ok_out = true;
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_psub_free(ctx_v: *mut PartSubCtx<'_>) {
-    unsafe {
-        if ctx_v.is_null() {
-            return;
-        }
-        let owner = (&*ctx_v).owner;
-        if !owner.is_null() {
-            sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
-        }
     }
 }

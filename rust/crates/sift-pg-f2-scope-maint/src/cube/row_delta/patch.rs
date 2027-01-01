@@ -5,7 +5,7 @@ use sift_pg_base::zero::FromZeros;
 unsafe fn with_l2_and_psub(
     old: &SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
-    on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut PartSubCtx<'_>) -> Result<(), sift_host::SiftError>,
+    on_loaded: impl FnOnce(&mut SiftKeySubStateC, &mut Option<PartSubCtx<'_>>) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*p;
@@ -14,12 +14,14 @@ unsafe fn with_l2_and_psub(
         if !lok {
             return Ok(());
         }
-        let mut psub = ptr::null_mut();
-        if let Err(e) = sift_rs_f2a_psub_begin(old, &*p, pr.old_ord, &l2, &mut psub) {
-            sift_scope_sub_state_free(&mut l2);
-            return Err(e);
-        }
-        on_loaded(&mut l2, psub.cast())
+        let mut psub = match sift_rs_f2a_psub_begin(old, &*p, pr.old_ord, &l2) {
+            Ok(ctx) => ctx,
+            Err(e) => {
+                sift_scope_sub_state_free(&mut l2);
+                return Err(e);
+            }
+        };
+        on_loaded(&mut l2, &mut psub)
     }
 }
 unsafe fn finish_patch_plan(
@@ -27,7 +29,7 @@ unsafe fn finish_patch_plan(
     old: &SiftScopeMetaC,
     p: &mut SiftCubeKeyPlanC,
     l2: &mut SiftKeySubStateC,
-    psub: *mut PartSubCtx<'_>,
+    psub: &mut Option<PartSubCtx<'_>>,
     gone: &SiftDsetGoneC,
     dl: &mut Delta<'_>,
     patched: *mut SiftKeyNodeRecC,
@@ -63,9 +65,9 @@ unsafe fn finish_patch_plan(
             .map(|exact| ok = exact);
         }
         if status.is_ok() && ok {
-            status = sift_rs_f2a_psub_finish(psub.cast(), Some(gone), l2, p, &mut ok);
+            status = sift_rs_f2a_psub_finish(psub.as_mut(), Some(gone), l2, p, &mut ok);
         }
-        sift_psub_free(psub.cast());
+
         let keep = status.is_ok() && ok;
         dl.free_all(keep);
         if !keep {
@@ -153,7 +155,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 sub_granules: &mut job.sub_granules,
             };
             if let Err(e) = dl.delta_part(0) {
-                sift_psub_free(psub.cast());
                 sift_scope_sub_state_free(l2);
                 return Err(e);
             }
@@ -174,7 +175,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 l1_count,
                 ntaken,
                 None,
-                |dl, nd, pat, found, loss, time_lost| {
+                |dl, nd, l2, psub, pat, found, loss, time_lost| {
                     take_node(dl, old, nd, src, taken_src, taken_s, live_s, l2, psub, pat, found, loss, time_lost)
                 },
             )?;
@@ -186,8 +187,8 @@ unsafe fn run_l1_patch_loop(
     exact_hits: &mut u64,
     old: &SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
-    l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx<'_>,
+    l2: &mut SiftKeySubStateC,
+    psub: &mut Option<PartSubCtx<'_>>,
     dl: &mut Delta<'_>,
     l1_first: u32,
     l1_count: u32,
@@ -196,7 +197,9 @@ unsafe fn run_l1_patch_loop(
     mut step_node: impl FnMut(
         &mut Delta<'_>,
         &SiftScopeL1NodeC,
-        *mut SiftKeyNodeRecC,
+        &mut SiftKeySubStateC,
+        &mut Option<PartSubCtx<'_>>,
+        &mut SiftKeyNodeRecC,
         &mut u32,
         &mut [SiftScopeSubLossC; 4],
         &mut [bool; 4],
@@ -219,8 +222,8 @@ unsafe fn run_l1_patch_loop(
                     break;
                 }
             };
-            let pat_i = patched.add(i as usize);
-            match step_node(dl, &nd, pat_i, &mut found, &mut loss, &mut time_lost) {
+            let pat_i = &mut *patched.add(i as usize);
+            match step_node(dl, &nd, l2, psub, pat_i, &mut found, &mut loss, &mut time_lost) {
                 Ok(v) => ok = v,
                 Err(e) => {
                     step_err = Err(e);
@@ -270,8 +273,8 @@ unsafe fn patch_mem_node(
     src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     l2: &mut SiftKeySubStateC,
-    psub: *mut PartSubCtx<'_>,
-    patched: *mut SiftKeyNodeRecC,
+    psub: &mut Option<PartSubCtx<'_>>,
+    patched: &mut SiftKeyNodeRecC,
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
@@ -487,7 +490,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 l1_count,
                 nhits,
                 Some(gone),
-                |dl, nd, pat, found, loss, time_lost| {
+                |dl, nd, l2, psub, pat, found, loss, time_lost| {
                     patch_mem_node(
                         dl,
                         old,

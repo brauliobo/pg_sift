@@ -28,7 +28,7 @@ use crate::f2::cube::extrema::{time_merge, time_sub};
 use crate::f2::cube::object::{sift_rs_f2a_scope_node_has_member, sift_rs_f2a_scope_node_refs};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
 use crate::f2::cube::repair_plan::{
-    sift_dset_gone_dirty, sift_psub_free, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish, sift_rs_f2a_psub_sub,
+    sift_dset_gone_dirty, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish, sift_rs_f2a_psub_sub,
     sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_sub_dsets_exact,
 };
 use crate::f2::cube::route::sift_rs_f2a_scope_ent_route;

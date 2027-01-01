@@ -20,8 +20,8 @@ use core::ptr;
 pub mod plan;
 use crate::f2::cube::dirty_sub::gran_in_ranges;
 use crate::f2::cube::part_contrib::shape_needs_pcontrib;
-pub(crate) use plan::{sift_psub_free, sift_rs_f2a_psub_finish};
-pub use plan::{
+pub(crate) use plan::sift_rs_f2a_psub_finish;
+pub(crate) use plan::{
     sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_sub, sift_rs_f2a_psub_sub_many,
     sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
 };

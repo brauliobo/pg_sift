@@ -24,7 +24,7 @@ use crate::f2::cube::dirty_sub::{
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
 use crate::f2::cube::repair_plan::{
-    sift_dset_gone_dirty, sift_psub_free, sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish,
+    sift_dset_gone_dirty, sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish,
     sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
 };
 use crate::f2::cube::{palloc, pfree};
@@ -62,8 +62,8 @@ pub(super) unsafe fn init_sub_state_plain(
 pub(super) unsafe fn apply_node_patch_and_sub(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx<'_>,
+    l2: &mut SiftKeySubStateC,
+    psub: &mut Option<PartSubCtx<'_>>,
     pid: u64,
     l2_l1_sh: SiftScopeShapeC,
     l2_has_time: bool,
@@ -72,13 +72,13 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     refs_override: *const SiftScopeGranRefC,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
-    patched: *mut SiftKeyNodeRecC,
+    patched: &mut SiftKeyNodeRecC,
     status: &mut Result<(), sift_host::SiftError>,
     ok: &mut bool,
 ) {
     unsafe {
         let ng = grans.len();
-        let gives_ptr = gives.as_ref().map_or(ptr::null(), |g| g.as_ptr());
+
         if status.is_ok() && *ok && ng > 0 {
             let (mut widened, mut pok) = (false, false);
             *status = sift_rs_f2a_scope_patch_node(
@@ -86,7 +86,7 @@ pub(super) unsafe fn apply_node_patch_and_sub(
                 nd,
                 0,
                 &grans[..(ng as u32) as usize],
-                sift_pg_base::guard::some_slice(gives_ptr, (ng as u32) as usize),
+                gives.as_deref(),
                 refs_override,
                 l2_l1_sh,
                 l2_has_time,
@@ -99,17 +99,17 @@ pub(super) unsafe fn apply_node_patch_and_sub(
                 *ok = pok && !widened;
             }
         }
-        if status.is_ok() && *ok && !psub.is_null() && ng > 0 {
-            if !gives_ptr.is_null() {
+        if status.is_ok() && *ok && psub.is_some() && ng > 0 {
+            if let Some(adds) = gives.as_deref() {
                 let mut aok = false;
-                *status = sift_rs_f2a_psub_add_many(psub.cast(), pid, gives_ptr, ng as u32, &mut aok);
+                *status = sift_rs_f2a_psub_add_many(psub.as_mut(), pid, adds, &mut aok);
                 if status.is_ok() && !aok {
                     *ok = false;
                 }
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = sift_rs_f2a_psub_sub_many(psub.cast(), pid, grans.as_ptr(), ng as u32, &mut sok);
+                *status = sift_rs_f2a_psub_sub_many(psub.as_mut(), pid, grans, &mut sok);
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -384,8 +384,8 @@ unsafe fn take_node(
     taken: &[u32],
     live: &[u32],
     l2: &mut SiftKeySubStateC,
-    psub: *mut PartSubCtx<'_>,
-    patched: *mut SiftKeyNodeRecC,
+    psub: &mut Option<PartSubCtx<'_>>,
+    patched: &mut SiftKeyNodeRecC,
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
@@ -411,7 +411,7 @@ unsafe fn take_node(
                 continue;
             }
             let from = dl.rows.len();
-            let part_idx = if !psub.is_null() {
+            let part_idx = if psub.is_some() {
                 match dl.delta_part(pid) {
                     Ok(idx) => Some(idx),
                     Err(e) => {
