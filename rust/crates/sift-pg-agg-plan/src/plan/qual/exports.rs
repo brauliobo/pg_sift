@@ -416,29 +416,6 @@ pub unsafe extern "C" fn sift_agg_json_map_member(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_json_vars(
-    rel: *const c_void,
-    e: *const c_void,
-    values: bool,
-    truth: bool,
-    member: *const c_void,
-    arg: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: caller passes live relation, expression, and callback pointers.
-    unsafe {
-        s1_pg_ptr(|| {
-            eval::json_vars(
-                PgRef::from_raw(rel.cast()),
-                PgRef::from_raw(e.cast()),
-                values,
-                truth,
-                PgRef::from_raw(member.cast()),
-                PgRef::from_raw(arg.cast()),
-            )
-        })
-        .cast()
-    }
-}
 pub unsafe extern "C" fn sift_agg_json_type_col(rel: *const PgNode, v: *const PgNode, out: *mut PgNode) -> bool {
     // SAFETY: caller passes live relation, var, and `CSiftAggCol` out pointer.
     unsafe {

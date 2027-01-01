@@ -114,7 +114,7 @@ rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/custom_scan.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/exec.rs	14
 rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/mod.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/s1/mod.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/s1/qual/jsonb.rs	17
+rust/crates/sift-pg-agg-plan/src/plan/s1/qual/jsonb.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/s1/qual/mod.rs	18
 rust/crates/sift-pg-agg-plan/src/plan/scope/compile.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/dim_compose/dimension_groups.rs	28

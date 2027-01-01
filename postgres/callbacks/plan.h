@@ -77,7 +77,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_agg_json_read ((bool (*)(const SiftAggRel *rel, const Expr *e, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[140])
 #define sift_agg_json_text_unambiguous ((bool (*)(const char *s)) sift_vtbl_agg_plan_host_pg[141])
 #define sift_agg_json_type_col ((bool (*)(const SiftAggRel *rel, const Var *v, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[142])
-#define sift_agg_json_vars ((Expr * (*)(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)) sift_vtbl_agg_plan_host_pg[143])
 #define sift_agg_make_path ((Path * (*)(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)) sift_vtbl_agg_plan_host_pg[148])
 #define sift_agg_make_query ((Query * (*)(List *rtable, List *perminfos, List *from, Node *quals, List *tlist)) sift_vtbl_agg_plan_host_pg[149])
 #define sift_agg_open_cost ((Cost (*)(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table)) sift_vtbl_agg_plan_host_pg[162])

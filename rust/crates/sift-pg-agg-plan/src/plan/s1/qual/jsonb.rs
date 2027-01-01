@@ -3,7 +3,7 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length};
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{inspect, invoke, pg, snapshot};
+use crate::plan::host::{inspect, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -255,17 +255,6 @@ pub fn is_not(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 pub fn lookup_operator(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr() as *mut PgNode)?;
     pg::make_op(oa, 3802, 0, a0, a1, 0, 0, 0)
-}
-pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let mut ty: u32 = 0;
-        let r = invoke::int_ptr_ptr_ptr(u2p(a0), crate::pg::node_ptr(a1), a2, (&raw mut ty).cast())?;
-        out[1] = u64::from(ty);
-        r
-    };
-    Ok((out[0], out[1]))
 }
 pub fn jsonb_list_ptr(a0: *mut PgNode) -> Result<u64, SiftError> {
     let tag = node_tags(a0, false).1;

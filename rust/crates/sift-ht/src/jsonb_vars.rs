@@ -21,7 +21,6 @@ pub struct JqVarsFlags {
     pub truth: bool,
     pub presence: bool,
     pub guarded: bool,
-    pub has_member: bool,
 }
 
 /// Inspected mutator-level node summary.
@@ -36,7 +35,6 @@ pub struct JqMutNodeInfo {
     pub child0: JqNodeId,
 }
 
-/// Safe host trait for PG expression rewriting inside `sift_agg_json_vars`.
 pub trait JqVarsHost: JqHost {
     fn mut_info(&mut self, n: JqNodeId) -> Result<JqMutNodeInfo, SiftError>;
     fn read_vatt_col(&mut self, n: JqNodeId) -> Result<Option<(i32, u32)>, SiftError>;
@@ -112,7 +110,6 @@ pub fn jq_vars_step<H: JqVarsHost>(h: &mut H, n: JqNodeId, fl: JqVarsFlags) -> R
         }
     }
     if fl.values
-        && fl.has_member
         && let Some((vatt, typid)) = h.member_vatt(n)?
     {
         let is_mem = vatt >= JQ_JMEMBER_VATT;
@@ -156,7 +153,6 @@ pub fn jq_vars_step<H: JqVarsHost>(h: &mut H, n: JqNodeId, fl: JqVarsFlags) -> R
     }
     if !fl.presence
         && fl.values
-        && fl.has_member
         && let Some((pres, _, _, _)) = try_presence_of(h, n, true)?
     {
         return Ok(pres);

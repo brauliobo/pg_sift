@@ -31,7 +31,6 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftColSchema;
 pub use sift_pg_agg_exec::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 pub const IS_NOT_NULL_TEST: u64 = 1;
 pub const BOOL_IS_FALSE: u64 = 2;
@@ -100,23 +99,13 @@ pub struct VarsState {
     truth: bool,
     presence: bool,
     guarded: bool,
-    pub member_fn: u64,
-    pub member_rs: Option<fn(NodeOpt<'_>, NodeOpt<'_>) -> Result<(i32, u32), SiftError>>,
-    pub member_arg: u64,
     pub member_plan: *mut PgNode,
     unguarded_members: u64,
 }
 impl VarsState {
-    pub(crate) fn has_member(&self) -> bool {
-        self.member_fn != 0 || self.member_rs.is_some()
-    }
     pub(crate) fn resolve_member(&self, expr: NodeOpt<'_>) -> Result<(i32, u32), SiftError> {
-        if let Some(f) = self.member_rs {
-            // SAFETY: `self.member_plan` is a live `CAggPlan` and `expr` is a live PG expression node.
-            return unsafe { f(PgRef::from_raw(self.member_plan), expr) };
-        }
-        let mv = crate::plan::s1::qual::jsonb::jsonb_u2p(self.member_fn, self.member_arg, expr.as_ptr())?;
-        Ok((mv.0 as i64 as i32, mv.1 as u32))
+        let plan = unsafe { PgRef::from_raw(self.member_plan) };
+        crate::plan::cte::cols_api::member_vatt_rs(plan, expr)
     }
 }
 fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {

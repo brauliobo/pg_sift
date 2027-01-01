@@ -235,7 +235,6 @@ AP_PG_CALL(sift_ap_invoke_u32_ptr_ptr_ptr_ptr_ptr,
 AP_PG_CALL(sift_ap_invoke_f64_ptr_ptr_i16_ptr, (void * fn_ptr, void * x0, void * x1, int16 x2, void * x3, uint64 *out, SiftErrBuf *err), *out=ap_f64_u64(((double (*) (void *, void *, int16, void *)) fn_ptr)(x0, x1, x2, x3)))
 AP_PG_CALL(sift_ap_invoke_ptr_ptr_int_ptr_ptr, (void * fn_ptr, void * x0, int x1, void * x2, void * x3, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, int, void *, void *)) fn_ptr)(x0, x1, x2, x3))
 AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_ptr_bool, (void * fn_ptr, void * x0, void * x1, void * x2, bool x3, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, void *, bool)) fn_ptr)(x0, x1, x2, x3))
-AP_PG_CALL(sift_ap_invoke_int_ptr_ptr_ptr, (void * fn_ptr, void * x0, void * x1, void * x2, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (void *, void *, void *)) fn_ptr)(x0, x1, x2))
 AP_PG_CALL(sift_ap_invoke_void_ptr_u32_u32_ptr, (void * fn_ptr, void * x0, uint32 x1, uint32 x2, void * x3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, uint32, uint32, void *)) fn_ptr)(x0, x1, x2, x3)))
 AP_PG_CALL(sift_ap_invoke_void_ptr_bool_ptr, (void * fn_ptr, void * x0, bool x1, void * x2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, bool, void *)) fn_ptr)(x0, x1, x2)))
 AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_ptr_ptr, (void * fn_ptr, void * x0, void * x1, void * x2, void * x3, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, void *, void *)) fn_ptr)(x0, x1, x2, x3))

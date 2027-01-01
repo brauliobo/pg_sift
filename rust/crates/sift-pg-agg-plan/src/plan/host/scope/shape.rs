@@ -193,7 +193,7 @@ pub(crate) fn json_vars(
         .map(CAggPlan::relation_input)
         .transpose()?
         .unwrap_or_default();
-    eval::json_vars_rs((&raw const rel).cast(), expr, values, truth, crate::plan::cte::cols_api::member_vatt_rs, plan)
+    eval::json_vars((&raw const rel).cast(), expr, values, truth, plan)
 }
 pub(crate) fn custom_scan_indexes(scan: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let cs = scan.as_ptr();

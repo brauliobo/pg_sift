@@ -392,8 +392,6 @@ typedef struct SiftAggRel
 extern bool sift_agg_json_read(const SiftAggRel *rel, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List **path);
 extern const struct SiftColSchema *sift_agg_rel_leaves(const SiftAggRel *rel);
-typedef int (*SiftAggMemberVatt) (void *arg, const Expr *e, Oid *typid);
-extern Expr *sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg);
 extern bool sift_agg_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out);
 static inline int
 sift_agg_col_input_attno(const SiftAggCol *c)

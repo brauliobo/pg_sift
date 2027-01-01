@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<407> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<406> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -144,7 +144,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<407> = sift_pg_base
     crate::plan::qual::exports::sift_agg_json_read as *const (),
     crate::plan::qual::exports::sift_agg_json_text_unambiguous as *const (),
     crate::plan::qual::exports::sift_agg_json_type_col as *const (),
-    crate::plan::qual::exports::sift_agg_json_vars as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info as *const (),
     crate::plan::expr::jsonb_check::sift_agg_jsonb_srf_want_type as *const (),
     crate::plan::unnest::late::sift_agg_late_keep as *const (),
     crate::plan::unnest::late::sift_agg_late_probe_open as *const (),
@@ -407,5 +407,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<407> = sift_pg_base
     crate::plan::expr::vector_runtime::vx_ext_cast_to_datum as *const (),
     crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const (),
     sift_pg_agg_plan::plan::join::search::exports::sift_agg_ec_equates as *const (),
-    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info as *const (),
 ]);

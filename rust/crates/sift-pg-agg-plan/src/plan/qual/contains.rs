@@ -544,7 +544,7 @@ pub fn null_test_folded(rel: *const PgNode, n: *mut PgNode) -> Result<u64, SiftE
     }
 }
 pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
-    if !vs.has_member() || e.is_null() {
+    if e.is_null() {
         return Ok(0);
     }
     let Some((fid, args)) = op_or_func_info(e.cast())? else {

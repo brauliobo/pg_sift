@@ -164,7 +164,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_agg_input_init_info ((void (*)(SiftAggInput *in, const IndexOptInfo *ix)) sift_vtbl_agg_plan_host_pg[123])
 #define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[124])
 #define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_host_pg[125])
-#define sift_agg_join_path_info ((bool (*)(const CustomPath *cp, JoinType *jointype, List **restrictlist)) sift_vtbl_agg_plan_host_pg[406])
+#define sift_agg_join_path_info ((bool (*)(const CustomPath *cp, JoinType *jointype, List **restrictlist)) sift_vtbl_agg_plan_host_pg[143])
 #define sift_agg_json_array_length ((bool (*)(const char *payload, uint32 len, MemoryContext cx, int64 *n)) sift_vtbl_agg_plan_host_pg[128])
 #define sift_agg_json_array_length_raise ((void (*)(const char *payload, uint32 len, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[129])
 #define sift_agg_json_exception_raise ((void (*)(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[132])

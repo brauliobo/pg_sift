@@ -106,7 +106,6 @@ impl JqVarsHost for S1JqHost<'_> {
         use_member: bool,
         empty: bool,
     ) -> Result<(JqNodeId, bool, bool), SiftError> {
-        let vs = self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let ri = jsonb::features(self.rel)?;
         let relid = ri.0 & 0xffff_ffff;
         let pres = if empty {
@@ -134,17 +133,15 @@ impl JqVarsHost for S1JqHost<'_> {
                     false,
                 )?);
                 let f = ast::make_function(u64::from(F_JSONB_EXISTS), u64::from(BOOLOID), ast::list2(doc.0, kc)?)?;
-                let (va, ty) = if use_member {
-                    let mv = jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, crate::pg::node_ptr(f))?;
-                    (mv.0 as i64 as i32, mv.1 as u32)
+                let member = if use_member {
+                    self.member_vatt(JqNodeId(f))?
                 } else {
-                    let va = jq_run(4, 0, self.rel, f)?.map_or(0, |(p, _)| p.vatt);
-                    (va, BOOLOID)
+                    jq_run(4, 0, self.rel, f)?.map(|(p, _)| (p.vatt, BOOLOID))
                 };
-                if va == 0 || ty != BOOLOID {
+                let Some((va, BOOLOID)) = member.filter(|(va, _)| *va != 0) else {
                     ok = false;
                     break;
-                }
+                };
                 tests.push(ast::make_var(relid, u64::from(BOOLOID), 0, i64::from(va), -1)?);
             }
             if !ok || tests.is_empty() {
@@ -280,13 +277,7 @@ impl JqVarsHost for S1JqHost<'_> {
     }
 }
 pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
-    let fl = JqVarsFlags {
-        values: vs.values,
-        truth: vs.truth,
-        presence: vs.presence,
-        guarded: vs.guarded,
-        has_member: vs.has_member(),
-    };
+    let fl = JqVarsFlags { values: vs.values, truth: vs.truth, presence: vs.presence, guarded: vs.guarded };
     let rel = vs.rel;
     let mut host = S1JqHost { rel, vs: Some(vs) };
     Ok(jq_vars_step(&mut host, JqNodeId(n), fl)?.0)
@@ -380,15 +371,12 @@ pub fn json_map_member(rel: *const PgNode, e: *const PgNode) -> Result<Option<(C
     }
     Ok(None)
 }
-fn json_vars_with(
+pub fn json_vars(
     rel: *const PgNode,
     e: NodeOpt<'_>,
     values: bool,
     truth: bool,
-    member_fn: u64,
-    member_rs: Option<fn(NodeOpt<'_>, NodeOpt<'_>) -> Result<(i32, u32), SiftError>>,
-    member_arg: u64,
-    member_plan: *mut PgNode,
+    plan: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
     let e_u = u64_p(e.as_ptr());
     if e.is_none() || !expr_has_jsonb(e_u)? {
@@ -400,10 +388,7 @@ fn json_vars_with(
         truth,
         presence: false,
         guarded: false,
-        member_fn,
-        member_rs,
-        member_arg,
-        member_plan,
+        member_plan: plan.as_ptr(),
         unguarded_members: 0,
     };
     let out = vars_step(e_u, &mut vs)?;
@@ -411,26 +396,6 @@ fn json_vars_with(
         let _ = ast::bms_free(crate::pg::node_ptr(vs.unguarded_members))?;
     }
     Ok(crate::pg::node_ptr(out))
-}
-pub fn json_vars(
-    rel: NodeOpt<'_>,
-    e: NodeOpt<'_>,
-    values: bool,
-    truth: bool,
-    member: NodeOpt<'_>,
-    arg: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    json_vars_with(rel.as_ptr(), e, values, truth, u64_p(member.as_ptr()), None, u64_p(arg.as_ptr()), ptr::null_mut())
-}
-pub fn json_vars_rs(
-    rel: *const PgNode,
-    e: NodeOpt<'_>,
-    values: bool,
-    truth: bool,
-    member: fn(NodeOpt<'_>, NodeOpt<'_>) -> Result<(i32, u32), SiftError>,
-    plan: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    json_vars_with(rel, e, values, truth, 0, Some(member), 0, plan.as_ptr())
 }
 pub fn json_type_col(rel: NodeOpt<'_>, v: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     let vatt = ((pg_fields::var_info(v.as_ptr()) >> 16) & 0xffff) as i16 as i32;
