@@ -50,6 +50,7 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
 fn sift_r3_pa_mem_release(bytes: u64) {
     crate::host::sift_mem_release_os(bytes as usize);
 }
+use crate::f2::storage::l0::ops::pg::calls::test_fails;
 use crate::f2::storage::root::stor::{
     sift_r3_pa_eval_row_try, sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try, sift_r3_pa_merge_setup_try,
     sift_r3_pa_spool_close, sift_r3_pa_spool_new_try, sift_r3_pa_spool_read_try, sift_r3_pa_spool_rewind_try,
@@ -175,20 +176,14 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
     run.pos += 1;
     Ok(true)
 }
-fn flush_rows_buf(
-    index: *mut HostRel,
-    layout: *const c_void,
-    source: *const c_void,
-    rows: &mut *mut CRowBuf,
-    part_writer: &mut *mut c_void,
-    part_gen: &mut u64,
-    budget: u64,
-) -> Result<(), SiftError> {
-    let mut next_rows = ptr::null_mut();
-    unsafe {
-        sift_r3_pa_flush_rows_try(index, layout, source, (*rows).cast(), part_writer, part_gen, budget, &mut next_rows)
-    }?;
-    *rows = next_rows.cast();
+fn renew_rows(rows: &mut *mut CRowBuf, layout: &CSiftPartSpec, budget: u64) -> Result<(), SiftError> {
+    unsafe { sift_r3_proj_rowbuf_free((*rows).cast()) };
+    *rows = ptr::null_mut();
+    sift_r3_pa_mem_release(budget);
+    if test_fails(c"proj_rows_renew") {
+        return Err(SiftError::invariant("sift test: proj_rows_renew"));
+    }
+    *rows = new_rows(layout)?;
     Ok(())
 }
 fn spill_run_impl(
@@ -224,11 +219,7 @@ fn spill_run_impl(
             cells: Vec::new(),
             str_bufs: Vec::new(),
         });
-        sift_r3_proj_rowbuf_free((*rows).cast());
-        *rows = ptr::null_mut();
-        sift_r3_pa_mem_release(budget);
-        *rows = new_rows(&*layout.cast())?;
-        Ok(())
+        renew_rows(rows, &*layout.cast(), budget)
     }
 }
 
@@ -353,7 +344,8 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 while let Some(&idx) = heap.first() {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= merge_budget {
-                        flush_rows_buf(index, layout, source, &mut rows, &mut part_writer, &mut part_gen, budget)?;
+                        sift_r3_pa_flush_rows_try(index, layout, source, rows.cast(), &mut part_writer, &mut part_gen)?;
+                        renew_rows(&mut rows, &*layout.cast(), budget)?;
                     }
                     let run = &mut runs[idx];
                     sift_r3_pa_rowbuf_add_try(
@@ -374,7 +366,8 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             }
             let rowbuf = &*rows;
             if rowbuf.n > 0 {
-                flush_rows_buf(index, layout, source, &mut rows, &mut part_writer, &mut part_gen, budget)?;
+                sift_r3_pa_flush_rows_try(index, layout, source, rows.cast(), &mut part_writer, &mut part_gen)?;
+                renew_rows(&mut rows, &*layout.cast(), budget)?;
             }
             if !rows.is_null() {
                 sift_r3_proj_rowbuf_free(rows.cast());

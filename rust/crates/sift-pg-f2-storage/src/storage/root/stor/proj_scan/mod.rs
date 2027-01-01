@@ -25,9 +25,7 @@ use crate::f2::storage::granule::part::write_stream::{
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_find, sift_dv_granule, sift_r3_dv_read_stream};
 use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_row_key, sift_r3_rowbuf_add_granule_ex};
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
-use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, RowBufGuard, sift_r3_rowbuf_add, sift_rowbuf_cell, sift_rowbuf_free, sift_rowbuf_rows,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, RowBufGuard, sift_r3_rowbuf_add, sift_rowbuf_cell, sift_rowbuf_rows};
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::meta::key_plan_probe::{sift_key_marks_spans, sift_key_span_capacity};
@@ -41,7 +39,7 @@ use crate::f2::storage::root::stor::{
 use crate::guard::call_host;
 use crate::host::{
     CDerivedBase, CDerivedPredicate, CSiftProjPartSpec, CSiftProjSpec, SiftDerivedBuildPrefix, SiftDerivedRecord,
-    sift_derived_append, sift_mem_release_os,
+    sift_derived_append,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -95,8 +93,6 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
     rows: *mut c_void,
     writer_slot: &mut *mut c_void,
     part_gen_slot: &mut u64,
-    budget: u64,
-    new_rows_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -147,11 +143,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             })();
             drop(_mcxt);
             stor_mcxt_delete(write_cx);
-            inner?;
-            sift_rowbuf_free(rows.cast());
-            sift_mem_release_os(budget as usize);
-            *new_rows_out = CRowBuf::create(&*spec, c"sift f2 rowbuf")?.as_ptr().cast();
-            Ok(())
+            inner
         })()
     }
 }

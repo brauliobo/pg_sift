@@ -341,9 +341,13 @@ fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         let freed = (&**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
+        *b_rb(b) = ptr::null_mut();
         sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
         sift_r3_p1_mem_release_os(freed);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
+        if crate::f2::storage::l0::ops::pg::calls::test_fails(c"build_rows_renew") {
+            return Err(SiftError::invariant("sift test: build_rows_renew"));
+        }
         let res = bs_rowbuf_new(f2rel_spec(b.f()));
         drop(_mcxt);
         *b_rb(b) = res?;
