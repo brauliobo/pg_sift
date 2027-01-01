@@ -130,32 +130,8 @@ pub fn pg_rewrite_tag_code(tag: usize) -> u64 {
 
 #[inline(always)]
 fn tag_code(codes: &[u8; 1024], tag: usize) -> u64 {
-    let code = if tag < 1024 {
-        // SAFETY: `tag < 1024 == codes.len()`.
-        unsafe { *codes.as_ptr().add(tag) }
-    } else {
-        0
-    };
+    let code = codes.get(tag).copied().unwrap_or(0);
     if code == 0 { 99 } else { u64::from(code) }
-}
-
-#[inline(always)]
-pub fn pg_ap_tables() -> (&'static [ApField], &'static [[u8; 3]], u8) {
-    // SAFETY: the immutable host layout arrays remain valid for the process lifetime.
-    unsafe {
-        let layout = &sift_ap_layout;
-        let fields = if layout.fields.is_null() || layout.nfields == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(layout.fields, layout.nfields)
-        };
-        let tags = if layout.tags.is_null() || layout.ntags == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(layout.tags, layout.ntags)
-        };
-        (fields, tags, layout.invalid)
-    }
 }
 
 #[inline(always)]
