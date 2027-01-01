@@ -173,7 +173,7 @@ pub unsafe fn fuse_dependencies(qd: *mut sift_abi::PgNode) {
             return;
         };
         let arms = (&*reg).arms;
-        let count = list_len(arms.cast());
+        let count = list_len(sift_pg_base::pg::borrow::PgListRef::from_raw(arms.cast()));
         if count < 2 {
             return;
         }
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 return Ok(());
             }
             let arms_list = (&*r).arms;
-            let nlist = list_len(arms_list.cast()) as usize;
+            let nlist = list_len(sift_pg_base::pg::borrow::PgListRef::from_raw(arms_list.cast())) as usize;
             let hdr_off = fuse_cohort_arms_offset() as usize;
             let qcxt = sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::pg::EState>::from_raw(estate.cast())
                 .map_or(ptr::null_mut(), |es| es.es_query_cxt());

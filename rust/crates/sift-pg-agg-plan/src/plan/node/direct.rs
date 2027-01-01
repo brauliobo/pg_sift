@@ -150,7 +150,17 @@ pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Resu
 
 #[inline]
 pub(crate) fn first_new(cx: Ptr, desc: Ptr, keys: Ptr, half_hash: u64) -> Result<Ptr, SiftError> {
-    Ok(unsafe { c_try(|| sift_agg_first_new(cx.cast(), desc, keys.cast(), half_hash))? }.cast())
+    Ok(unsafe {
+        c_try(|| {
+            sift_agg_first_new(
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()),
+                desc,
+                &*keys.cast(),
+                half_hash,
+            )
+        })?
+    }
+    .cast())
 }
 
 #[inline]

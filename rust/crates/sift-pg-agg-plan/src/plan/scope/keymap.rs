@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_keymap_collect_end(m: *mut CSiftKeyMap, keep_codes
 }
 fn intern_bytes(dict: *mut sift_abi::handles::SiftCDict, s: *const c_char, len: u32) -> Result<u32, SiftError> {
     sift_pg_base::guard::host_out(0, |id, err| {
-        *id = unsafe { sift_rs_cdict_intern(dict, s, len, err) };
+        *id = unsafe { sift_rs_cdict_intern(dict, crate::guard::opt_slice(s.cast(), len as usize), &mut *err) };
         if *id == u32::MAX { sift_abi::SiftStatus::from_u32(err.status) } else { sift_abi::SiftStatus::Ok }
     })
 }
@@ -408,7 +408,11 @@ pub unsafe extern "C" fn sift_keymap_find_bytes(
 ) -> bool {
     unsafe {
         let ex = (*m).extra;
-        let i = if ex.is_null() { -1i64 } else { i64::from(sift_cdict_find(ex.cast(), s, len)) };
+        let i = if ex.is_null() {
+            -1i64
+        } else {
+            i64::from(sift_cdict_find(ex.cast(), crate::guard::opt_slice(s.cast(), len as usize)))
+        };
         *code = -1 - i;
         i >= 0
     }

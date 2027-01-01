@@ -166,7 +166,10 @@ fn rw_ext_dispatch(
                 let has_v = ((ec[0] >> 1) & 1) != 0;
                 let ok = has_c
                     && !has_v
-                    && list_member_oid(crate::pg::u64_ptr::<sift_abi::PgList>(ec[1]), b as u32)?
+                    && list_member_oid(
+                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::u64_ptr(ec[1])) },
+                        b as u32,
+                    )?
                     && (c == 0 || ec[2] == c as u32 as u64);
                 out[0] = u64::from(ok);
                 out[1] = ec[3];

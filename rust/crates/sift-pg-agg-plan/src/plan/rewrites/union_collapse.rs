@@ -573,7 +573,7 @@ fn check_unsafe_union_scan(
         let in_rels = !excl
             && scanrelid > 0
             && list_member_oid(
-                relations.as_ptr().cast(),
+                relations,
                 crate::plan::host::join::complex::tail::table_entry(rtable, u64::from(scanrelid))
                     .map_or(0, |r| r.relid()),
             )?;

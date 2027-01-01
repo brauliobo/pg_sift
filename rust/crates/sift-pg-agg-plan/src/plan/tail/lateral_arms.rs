@@ -249,7 +249,8 @@ fn lu_ext_dispatch(
             1 => out[0] = nodes::sort_group(a as usize as u64)[1],
             _ => {
                 let l = vec_to_list(in_u64)?;
-                out[0] = if c == 2 { (make_orclause(l)?) as usize as u64 } else { make_andclause(l)? };
+                let l_ref = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(l.cast()) };
+                out[0] = if c == 2 { (make_orclause(l_ref)?) as usize as u64 } else { make_andclause(l_ref)? };
             }
         },
         205 => {

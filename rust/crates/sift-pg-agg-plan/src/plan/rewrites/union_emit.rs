@@ -163,7 +163,7 @@ pub fn emit_collapsed_body_impl(
                     hi_c,
                     key.key_coll,
                 )?;
-                make_andclause(list_make2(l_op, h_op)?)?
+                make_andclause(sift_pg_base::pg::borrow::PgListRef::from_raw(list_make2(l_op, h_op)?.cast()))?
             }
             _ => {
                 let tc = crate::pg::node_ptr(
@@ -195,7 +195,7 @@ pub fn emit_collapsed_body_impl(
                 make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, copy_object((key.key_var.node()).cast())?, rc, 0)?
             }
         };
-        let range_qual = make_orclause(bounds.cast())?;
+        let range_qual = make_orclause(sift_pg_base::pg::borrow::PgListRef::from_raw(bounds.cast()))?;
         let mut quals = ptr::null_mut::<PgNode>();
         for &qi in quiet_indices {
             quals = (lappend(quals.cast(), (common_quals[qi as usize].node()) as usize as u64)?).cast();
