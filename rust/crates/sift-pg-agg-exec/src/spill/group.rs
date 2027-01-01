@@ -19,7 +19,7 @@ pub struct SetIndex(u32);
 impl SetIndex {
     /// # Safety
     /// The set belongs to this group. Use the index only with the same group.
-    pub(crate) unsafe fn of(g: &CSiftAggGroup, set: *const CAggSet) -> Self {
+    pub unsafe fn of(g: &CSiftAggGroup, set: *const CAggSet) -> Self {
         Self(unsafe { set.offset_from(g.set_ptr(0)) } as u32)
     }
 

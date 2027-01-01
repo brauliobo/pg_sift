@@ -2,8 +2,8 @@ use super::SIFT_PACK_MAX_KEYS;
 use super::fold::{plain_batch_inner, vec_valid_at};
 use crate::hooks::agg_hash_bytes;
 use crate::hooks::{
-    GroupHashes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
-    sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
+    GroupHashes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap,
+    group_presize_room as sift_rs_group_presize_room, sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
 };
 use crate::hooks::{
     group_dist_tiers, group_filter_use, sift_ht_presize, sift_ht_reserve_batch, sift_ht_upsert_batch,
@@ -252,7 +252,7 @@ unsafe fn grouped_slice_inner(
                 host_result!(sift_rs_group_dist_fused_group(g, set, f, argvec, n))?;
             }
         }
-        sift_rs_group_gid_fold_slice_run(g, set, n, argvec)
+        sift_rs_group_gid_fold_slice_run(&mut *g, &mut *set, n, argvec)
     }
 }
 unsafe fn batch_rows_inner(
@@ -288,9 +288,9 @@ unsafe fn grouped_batch_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let (st, bsel) = (&*set, &*bs);
-        let row_cap =
-            if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(&*g) } else { VEC_LEN as u16 };
-        if sift_rs_group_compact_batch_run(g, set, bs, keyvec, argvec)? {
+        let row_cap = if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(&*g) } else { VEC_LEN as u16 };
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, set);
+        if sift_rs_group_compact_batch_run(&mut *g, index, bs, keyvec, argvec)? {
             return Ok(());
         }
         let (grp, st) = (&mut *g, &mut *set);

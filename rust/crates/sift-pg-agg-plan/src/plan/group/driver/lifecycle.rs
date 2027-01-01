@@ -135,7 +135,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         sift_rs_group_rows_drain(&mut *g)?;
         host_result!(sift_rs_group_dist_finish(g))?;
-        host_result!(sift_rs_group_bulk_settle(g))?;
+        host_result!(sift_rs_group_bulk_settle(&mut *g))?;
         c_try(|| group_sets_settle(g))?;
         sift_rs_group_spill_if_over(&mut *g)?;
         sift_rs_group_mem_check(&mut *g, true)?;

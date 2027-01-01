@@ -23,8 +23,6 @@ ExecInitQual
 ExecStoreAllNullTuple
 ExecStoreMinimalTuple
 ExitParallelMode
-ExplainCloseGroup
-ExplainOpenGroup
 ExplainPropertyText
 ExplainPropertyUInteger
 FileSetInit
