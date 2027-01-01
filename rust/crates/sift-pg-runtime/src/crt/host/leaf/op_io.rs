@@ -390,7 +390,7 @@ pub(crate) unsafe fn sr_copy_stream(
             let take = left.min(SIFT_PAGE_PAYLOAD - in_off);
             let mut data = ptr::null();
             if let Err(e) = pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data) {
-                UnlockReleaseBuffer(buf);
+                ReleaseBuffer(buf);
                 return Err(e);
             }
             sift_pg_base::guard::copy_opt(data.add(in_off), dst.add(out_off), take);

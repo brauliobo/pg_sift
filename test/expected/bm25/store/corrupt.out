@@ -12,6 +12,21 @@ EXCEPTION WHEN OTHERS THEN
 	GET STACKED DIAGNOSTICS d = PG_EXCEPTION_DETAIL, h = PG_EXCEPTION_HINT;
 	RETURN regexp_replace(SQLSTATE || ': ' || SQLERRM || coalesce(' | ' || nullif(d, ''), '') || coalesce(' | ' || nullif(h, ''), ''), 'pg_sift [0-9]+(\.[0-9]+)+', 'pg_sift <version>');
 END $$;
+-- Seed 120 starts with a copy spanning four pages. The second page is short.
+CREATE TABLE streamed (v int);
+CREATE INDEX streamed_idx ON streamed USING sift_store_test (v);
+DO $$
+DECLARE
+	g bigint := sift._test_seg_write('streamed_idx', 60000, 120);
+	result text;
+BEGIN
+	PERFORM sift._test_poke('streamed_idx', 3, 12, 1000, 2);
+	result := expect(format('SELECT sift._test_seg_read(''streamed_idx'', %s, 1)', g));
+	IF result NOT LIKE 'XX002:%Read past the 976 written bytes of block 3 %' THEN
+		RAISE EXCEPTION 'expected a truncated page, got %', result;
+	END IF;
+END $$;
+DROP TABLE streamed;
 -- Fresh index: segment 1 = 20000 bytes (header block 5, data 2-4), segment 2 = 100 bytes
 CREATE TABLE t (v int);
 INSERT INTO t VALUES (20000), (100);
