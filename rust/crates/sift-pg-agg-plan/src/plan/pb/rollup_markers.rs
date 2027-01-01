@@ -1,6 +1,5 @@
 use super::backend;
 use super::backend::query;
-use super::pg_pstrdup;
 use crate::plan::consts::{RELKIND_FOREIGN_TABLE, RELKIND_VIEW};
 use crate::plan::consts::{RELKIND_MATVIEW_WORD as RELKIND_MATVIEW, RELKIND_RELATION_WORD as RELKIND_RELATION};
 use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
@@ -10,6 +9,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
+use std::borrow::Cow;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
@@ -34,7 +34,8 @@ fn read_through_view(root: PgRef<'_, sys::PlannerInfo>, relid: u32) -> bool {
 pub fn scope_shape_why_rs(
     root: PgRef<'_, sys::PlannerInfo>,
     rels: PgSet<'_>,
-) -> Result<Option<&'static CStr>, SiftError> {
+) -> Result<Option<Cow<'static, str>>, SiftError> {
+    let shape_reason = |code| sift_rs_f6_scope_shape_reason(code).to_string_lossy();
     let cat = query::catalog_oids();
     let (col_am, scope_am) = (cat.col_am as u32, cat.scope_am as u32);
     let mut legs: Vec<(u32, u32, i16)> = Vec::new();
@@ -85,35 +86,35 @@ pub fn scope_shape_why_rs(
     if scoped.is_empty() {
         return Ok(None);
     }
-    let key_table_why = |leg: (u32, u32, i16), s: u32, k: u32| -> Result<Option<&'static CStr>, SiftError> {
+    let key_table_why = |leg: (u32, u32, i16), s: u32, k: u32| -> Result<Option<Cow<'static, str>>, SiftError> {
         let Some(rte) = root.rte(k) else {
-            return Ok(Some(sift_rs_f6_scope_shape_reason(1)));
+            return Ok(Some(shape_reason(1)));
         };
         if rte.rtekind() != sys::RTEKind::RTE_RELATION {
-            return Ok(Some(sift_rs_f6_scope_shape_reason(1)));
+            return Ok(Some(shape_reason(1)));
         }
         let relkind = rte.relkind() as u64;
         if relkind == RELKIND_MATVIEW || relkind == RELKIND_FOREIGN_TABLE {
-            return Ok(Some(sift_rs_f6_scope_shape_reason(2)));
+            return Ok(Some(shape_reason(2)));
         }
         if rte.tablesample().is_some()
             || (rte.inh()
                 && relkind == RELKIND_RELATION
                 && backend::win_scope::scope_summary::has_subclass(u64::from(rte.relid()))?)
         {
-            return Ok(Some(sift_rs_f6_scope_shape_reason(3)));
+            return Ok(Some(shape_reason(3)));
         }
         if read_through_view(root, rte.relid()) {
-            return Ok(Some(sift_rs_f6_scope_shape_reason(4)));
+            return Ok(Some(shape_reason(4)));
         }
         if let Some(pr) = root.rel(k) {
             for ri in pr.baserestrictinfo().of::<sys::RestrictInfo>() {
                 if let Some(cl) = ri.clause() {
                     if pg::ast_subplans(cl.as_ptr().cast())? != 0 {
-                        return Ok(Some(sift_rs_f6_scope_shape_reason(5)));
+                        return Ok(Some(shape_reason(5)));
                     }
                     if crate::ile::safety::node_may_raise_impl(cl.as_ptr().cast())? {
-                        return Ok(Some(sift_rs_f6_scope_shape_reason(5)));
+                        return Ok(Some(shape_reason(5)));
                     }
                 }
             }
@@ -121,16 +122,16 @@ pub fn scope_shape_why_rs(
         if let Some(expr) =
             backend::win_scope::scope_summary::join_equivalence(root, leg.2 as i64, i64::from(s), i64::from(k))?
         {
-            return Ok(pg_pstrdup(&format!(
+            return Ok(Some(Cow::Owned(format!(
                 "a condition reads the scope relation and another table (not the equality of its key to the key column of a table): {expr}"
-            ))?);
+            ))));
         }
         Ok(None)
     };
     let keys_why =
-        |leg: (u32, u32, i16), s: u32, others: &[u32], semi: bool| -> Result<Option<&'static CStr>, SiftError> {
+        |leg: (u32, u32, i16), s: u32, others: &[u32], semi: bool| -> Result<Option<Cow<'static, str>>, SiftError> {
             if others.len() > 1 {
-                return Ok(Some(sift_rs_f6_scope_shape_reason(if semi { 1 } else { 6 })));
+                return Ok(Some(shape_reason(if semi { 1 } else { 6 })));
             }
             if others.len() == 1 {
                 return key_table_why(leg, s, others[0]);
@@ -148,7 +149,7 @@ pub fn scope_shape_why_rs(
             continue;
         }
         if rhs.iter().all(|x| scoped.contains(x)) {
-            return Ok(Some(sift_rs_f6_scope_shape_reason(0)));
+            return Ok(Some(shape_reason(0)));
         }
         let rhs_scoped: Vec<u32> = rhs.iter().copied().filter(|x| scoped.contains(x)).collect();
         let rhs_other: Vec<u32> = rhs.iter().copied().filter(|x| !scoped.contains(x)).collect();
@@ -160,10 +161,10 @@ pub fn scope_shape_why_rs(
                 return Ok(w);
             }
         }
-        return Ok(Some(sift_rs_f6_scope_shape_reason(7)));
+        return Ok(Some(shape_reason(7)));
     }
     if scoped.len() > 1 {
-        return Ok(Some(sift_rs_f6_scope_shape_reason(8)));
+        return Ok(Some(shape_reason(8)));
     }
     let s = scoped[0];
     let Some(leg) = leg_of(s) else {
@@ -178,7 +179,7 @@ pub fn scope_shape_why_rs(
         && rte.relid() == leg.0
         && backend::win_scope::scope_summary::join_keys(root, leg.2 as i64, i64::from(s))
     {
-        return Ok(Some(sift_rs_f6_scope_shape_reason(9)));
+        return Ok(Some(shape_reason(9)));
     }
     Ok(None)
 }

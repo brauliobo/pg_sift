@@ -15,7 +15,7 @@ use sift_col_api::agg_join::host::{JoinHost, RelSet};
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_col_api::agg_join::{common, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::EquivalenceClass;
 #[derive(Copy, Clone, Default)]

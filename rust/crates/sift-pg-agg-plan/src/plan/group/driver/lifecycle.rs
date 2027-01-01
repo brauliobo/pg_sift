@@ -58,7 +58,7 @@ pub unsafe fn group_new_run(
         let gk = genkeys_new_res(cx, spec, false)?;
         let grp = &mut *g;
         grp.gkeys = gk.cast();
-        grp.spec = if gk.is_null() { spec } else { sift_agg_genkeys_spec(gk) };
+        grp.spec = if gk.is_null() { spec } else { sift_agg_genkeys_spec(&*gk) };
         grp.cx = cx;
         grp.desc = desc.cast();
         grp.budget = budget;
@@ -116,7 +116,7 @@ pub unsafe fn group_new_run(
         }
         if !gk.is_null() {
             let rem = budget.saturating_sub((*g).dist_budget);
-            genkeys_presize_res(gk, u64::from(sp.groups_est), rem);
+            genkeys_presize_res(&mut *gk, u64::from(sp.groups_est), rem);
         }
         sift_rs_group_spill_own(&mut *g);
         sift_rs_group_mem_begin(&mut *g)?;

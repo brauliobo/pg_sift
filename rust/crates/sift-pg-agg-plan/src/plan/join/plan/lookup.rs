@@ -345,7 +345,7 @@ impl JoinFact<'_> {
             let unnest = x.unnest;
             if has_join_conds(x)
                 && !crate::plan::order::jsonb::json_cast_order_ok_impl(p)?
-                && join_host::ext::refused_at(ptr::from_mut(p).cast())? == 0
+                && !crate::plan::host::inlines::agg_refused_at(ptr::from_mut(p).cast(), 12, ptr::null_mut())
             {
                 return Ok(false);
             }

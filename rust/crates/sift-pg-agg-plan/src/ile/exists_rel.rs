@@ -68,7 +68,7 @@ fn only_relation(root: Root<'_>, node: PgRef<'_, Node>, relid: u32) -> Result<bo
     bms_free(rels.as_ptr().cast())?;
     Ok(only)
 }
-struct JoinKey<'a> {
+struct ExistsLookupKey<'a> {
     column: PgRef<'a, pg::Var>,
     expression: Expr<'a>,
     probe: PgRef<'a, Node>,
@@ -80,12 +80,12 @@ fn rel_key_side<'a>(
     probe: PgRef<'a, Node>,
     relid: u32,
     left: bool,
-) -> Result<Option<JoinKey<'a>>, SiftError> {
+) -> Result<Option<ExistsLookupKey<'a>>, SiftError> {
     if !only_relation(root, side, relid)? {
         return Ok(None);
     }
     if let Some(column) = side.cast::<pg::Var>().filter(|&v| local_column(v, relid)) {
-        return Ok(Some(JoinKey { column, expression: None, probe, left }));
+        return Ok(Some(ExistsLookupKey { column, expression: None, probe, left }));
     }
     if may_raise(Some(side))?
         || planner::is_volatile(Some(side))?
@@ -103,7 +103,7 @@ fn rel_key_side<'a>(
     )?;
     // SAFETY: makeVar returns a planner-owned column for this expression.
     let column = unsafe { planner::live(var)? };
-    Ok(Some(JoinKey { column, expression: Some(side), probe, left }))
+    Ok(Some(ExistsLookupKey { column, expression: Some(side), probe, left }))
 }
 fn clause_has_later_dim(
     sh: &CSiftAggJoinShape,
