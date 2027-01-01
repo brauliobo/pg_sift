@@ -4,10 +4,10 @@ use crate::col::pg_prim::{
     sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row, sift_cpg_table_close,
     sift_cpg_table_open,
 };
-use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index};
+use crate::col::track::swap::sift_rs_col_track_function;
 use crate::common::host_out;
 use crate::leaf::pg;
-use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_normal};
+use crate::track::{TrackTriggerC, oid_is_valid, xid_is_normal};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel};
@@ -66,12 +66,12 @@ pub(super) fn drop_convert_impl() -> Result<c_int, SiftError> {
             )?;
             return Ok(0);
         }
-        let funcoid = host_out(INVALID_OID, |o, eb| sift_rs_col_track_function(false, o, eb))?;
+        let funcoid = sift_rs_col_track_function(false)?;
         let triggers = scan_triggers(funcoid, 0, false, None)?;
         let mut n = 0;
         for t in triggers {
             pg::run(|eb| pg::raw::lock_relation_oid(u64::from(t.relid), i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK), eb))?;
-            let idx = host_out(INVALID_OID, |o, eb| sift_rs_col_track_legacy_trigger_index(t.oid, o, eb))?;
+            let idx = crate::col::track::hear::th_depend_index(t.oid, true)?;
             if oid_is_valid(idx) {
                 pg::run(|eb| pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb))?;
                 n += 1;

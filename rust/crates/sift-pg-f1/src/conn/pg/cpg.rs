@@ -434,9 +434,7 @@ pub(crate) fn conn_build_impl(heap: &HostRel, index: &HostRel) -> Result<(), Sif
         let im = rel_meta_info(index.as_ptr())?;
         let mut children = conn_children_vec(im.oid)?;
         if children.is_empty() {
-            let mut swap = 0u32;
-            let mut eb2 = SiftErrBuf::default();
-            check_host_st(sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2), &eb2)?;
+            let swap = sift_rs_col_swap_origin(heap, index, false)?;
             if swap != 0 {
                 children = conn_children_vec(swap)?;
             }

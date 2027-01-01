@@ -39,7 +39,7 @@ pub struct CHearPlan {
 }
 /// C-ABI mirror of `SiftSwapOrigin` in `src/col/ffi.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSwapOrigin {
     pub origin: u32,
     pub ric: bool,
@@ -75,11 +75,10 @@ fn hear_event(e: c_int) -> c_int {
     1 << e
 }
 pub use crate::track::host::{
-    sift_r3_th_cci, sift_r3_th_close_rel_share, sift_r3_th_create_trigger, sift_r3_th_drop_trigger,
-    sift_r3_th_enable_trigger, sift_r3_th_is_binary_upgrade, sift_r3_th_open_copy_origin,
-    sift_r3_th_register_swap_xact, sift_r3_th_repack_origin_oid, sift_r3_th_subscribed, sift_r3_th_swap_pre_commit_one,
-    sift_r3_th_track_function, sift_r3_th_unregister_swap_xact, th_depend_index, th_lock_not_avail,
-    th_may_make_heap_check, th_ric_find_origin,
+    sift_r3_th_cci, sift_r3_th_create_trigger, sift_r3_th_drop_trigger, sift_r3_th_enable_trigger,
+    sift_r3_th_is_binary_upgrade, sift_r3_th_open_copy_origin, sift_r3_th_register_swap_xact, sift_r3_th_subscribed,
+    sift_r3_th_swap_pre_commit_one, sift_r3_th_track_function, sift_r3_th_unregister_swap_xact, th_depend_index,
+    th_lock_not_avail, th_may_make_heap_check, th_ric_find_origin,
 };
 use crate::track::host::{
     sift_r3_th_find_trigs, sift_r3_th_lock_to_arm_heap, sift_r3_th_usleep, th_out_of_service, th_track_ctid,

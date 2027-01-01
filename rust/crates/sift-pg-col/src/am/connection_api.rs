@@ -211,7 +211,7 @@ pub unsafe fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, S
         let (mut needs, mut generation) = (false, 0u64);
         let entry = sift_rs_col_track_get(trigger, sq_snapshot.invalidation, &mut needs, &mut generation);
         if needs {
-            let idx_oid = host_out(0u32, |o, eb| sift_rs_col_track_trigger_index(trigger, o, eb))?;
+            let idx_oid = sift_rs_col_track_trigger_index(trigger)?;
             let mut ops = host_out(ptr::null(), |o, eb| sift_rs_col_ops_of_major(SIFT_FORMAT_MAJOR as u16, o, eb))?;
             if idx_oid != 0 {
                 let mut flags = access::CmIndexFlags::default();

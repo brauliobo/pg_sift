@@ -14,14 +14,13 @@ use crate::col::track::hear::{
 };
 use crate::col::track::swap::{
     sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make, sift_rs_col_swap_origin_evidence,
-    sift_rs_col_track_deaf,
 };
 use crate::common::host_out;
 use crate::leaf::pg;
 pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
 use crate::table::col_am::lock::sift_rs_col_drain_writers;
 use crate::track::{HearC, INVALID_OID, SIFT_TOMB_DELETE, SiftTombChanC, oid_is_valid};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostF1Log, HostRel};
 pub(crate) use sift_f1_store::track_transaction_hooks_records::OrphanDbSlotC;
@@ -32,19 +31,6 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::ffi::CString;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(super) struct SwapOriginC {
-    pub(crate) origin: u32,
-    pub(crate) ric: bool,
-    pub(crate) in_service: bool,
-    pub(crate) tracks_addresses: bool,
-    pub(crate) ctid: bool,
-    pub(crate) whole: bool,
-    pub(crate) h: [HearC; 2],
-    pub(crate) per_event_shape: bool,
-    pub(crate) first_trigger: u32,
-}
 #[inline]
 pub(super) fn ereport_b2(
     elevel: i32,
@@ -111,18 +97,9 @@ pub(super) fn sift_r3_trk_naptime_ms() -> i32 {
 pub(super) fn trk_async_maint_ok(index: &HostRel) -> bool {
     unsafe { pg::is_parallel_worker(index.as_ptr().cast()) != 0 }
 }
-#[inline]
-pub(super) fn trk_track_deaf(heap: &HostRel) -> Result<*const c_char, SiftError> {
-    let mut why = ptr::null();
-    unsafe { sift_rs_col_track_deaf(heap, &mut why)? };
-    Ok(why)
-}
+pub(super) use crate::col::track::swap::sift_rs_col_track_deaf as trk_track_deaf;
 pub(super) fn trk_track_deaf_msg(heap: &HostRel) -> Result<Option<String>, SiftError> {
-    let why = trk_track_deaf(heap)?;
-    if why.is_null() {
-        return Ok(None);
-    }
-    Ok(Some(unsafe { CStr::from_ptr(why) }.to_string_lossy().into_owned()))
+    Ok(trk_track_deaf(heap)?.map(|s| s.to_string_lossy().into_owned()))
 }
 pub(super) fn trk_check_rowkey_valid(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     Ok(unsafe { pg::run(|eb| pg::raw::track_info(index.as_ptr().cast(), heap.as_ptr(), eb))? } != 0)
@@ -227,14 +204,10 @@ pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut 
     }
 }
 pub(super) fn trk_can_reuse_origin(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
-    let mut orig = SwapOriginC::default();
-    let mut got = false;
-    let ctid = unsafe {
-        let ctid = crate::track::sift_col_track_ctid(index.as_ptr());
-        sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got)?;
-        ctid
-    };
-    Ok(got && orig.in_service && orig.whole && !orig.tracks_addresses && orig.ctid == ctid && orig.per_event_shape)
+    let ctid = unsafe { crate::track::sift_col_track_ctid(index.as_ptr()) };
+    Ok(sift_rs_col_swap_origin_evidence(heap, index, ctid)?.is_some_and(|orig| {
+        orig.in_service && orig.whole && !orig.tracks_addresses && orig.ctid == ctid && orig.per_event_shape
+    }))
 }
 pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
     let idx_p = index.as_ptr();
@@ -328,7 +301,7 @@ pub(super) fn trk_rearmable(index: &HostRel, heap: &HostRel) -> Result<bool, Sif
             && unsafe { crate::track::sift_col_track_on(index.as_ptr()) }
             && trk_check_rowkey_valid(heap, index)?
         {
-            return Ok(trk_track_deaf(heap)?.is_null());
+            return Ok(trk_track_deaf(heap)?.is_none());
         }
         return Ok(false);
     }

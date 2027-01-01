@@ -176,9 +176,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
         let (oids, n) = crate::common::rel_index_oids(parent.as_ptr())?;
         let run = (|| -> Result<*mut CServingCandInfo, SiftError> {
             let cands = if n > 0 { crate::common::palloc_array::<CServingCandInfo>(n, true)? } else { ptr::null_mut() };
-            let mut deaf_str = ptr::null();
-            crate::track::swap::sift_rs_col_track_deaf(parent, &mut deaf_str)?;
-            let deaf = !deaf_str.is_null();
+            let deaf = crate::track::swap::sift_rs_col_track_deaf(parent)?.is_some();
             for i in 0..n {
                 let ioid = *oids.add(i);
                 let idx = host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, o, eb))?;

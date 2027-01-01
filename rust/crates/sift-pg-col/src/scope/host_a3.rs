@@ -33,7 +33,7 @@ pub(super) unsafe fn resolve_precheck(
         let count = specs_count(idx)?;
         let (sp_n, mut origin) = (i64::from(count), 0u32);
         if sp_n > 0 {
-            origin = host_out(0u32, |o, eb| sift_rs_col_swap_origin(heap, idx, false, o, eb))?;
+            origin = sift_rs_col_swap_origin(heap, idx, false)?;
             let scope_am = host_out(0u32, |o, eb| ffi::sift_sc_am(o, eb))?;
             let iinfo = cm_rel_info(idx.as_ptr());
             let hinfo = cm_rel_info(heap.as_ptr().cast());

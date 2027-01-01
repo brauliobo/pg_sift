@@ -1,7 +1,6 @@
 use super::transaction_hooks::*;
 use crate::col::pg_prim::sift_cpg_now_ts;
 use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_trigger_index};
-use crate::common::host_out;
 use crate::leaf::pg;
 use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_valid};
 use core::ffi::c_int;
@@ -124,7 +123,7 @@ pub(super) fn scan_triggers(
 pub(crate) fn still_orphan_rs(trigger: u32, funcoid: u32) -> Result<bool, SiftError> {
     let triggers = scan_triggers(funcoid, 0, false, None)?;
     if triggers.iter().any(|t| t.oid == trigger) {
-        let idx = host_out(INVALID_OID, |o, eb| unsafe { sift_rs_col_track_trigger_index(trigger, o, eb) })?;
+        let idx = sift_rs_col_track_trigger_index(trigger)?;
         return Ok(!oid_is_valid(idx));
     }
     Ok(false)
@@ -220,7 +219,7 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
 
 #[inline]
 pub(super) fn drop_track_func(missing_ok: bool) -> Result<u32, SiftError> {
-    host_out(INVALID_OID, |o, eb| unsafe { sift_rs_col_track_function(missing_ok, o, eb) })
+    sift_rs_col_track_function(missing_ok)
 }
 
 pub(super) fn drop_list_orphans(funcoid: u32, heapoid_filter: u32) -> Result<Vec<TrackTriggerC>, SiftError> {

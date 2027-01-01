@@ -288,7 +288,7 @@ pub unsafe fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) ->
         if access::sift_cm_reindexing(index.as_ptr().cast()) {
             return Ok(false);
         }
-        let orig = host_out(0u32, |o, eb| sift_rs_col_swap_origin(heap, index, false, o, eb))?;
+        let orig = sift_rs_col_swap_origin(heap, index, false)?;
         Ok(orig == 0)
     }
 }

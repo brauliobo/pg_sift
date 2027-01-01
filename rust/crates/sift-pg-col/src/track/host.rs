@@ -1,6 +1,5 @@
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_rel_close, sift_cpg_rel_name,
-    sift_cpg_table_open, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_table_open, sift_r3_raise_err_try,
 };
 use crate::leaves::access;
 use crate::pg_rs_call_out;
@@ -138,15 +137,6 @@ pub unsafe fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_clea
         Ok(origin)
     }
 }
-pub unsafe fn sift_r3_th_repack_origin_oid(index: &HostRel, out: &mut u32) {
-    unsafe {
-        let nm = sift_cpg_rel_name(index.as_ptr());
-        *out = crate::host::table::sift_col_repack_index_oid(nm);
-    }
-}
-pub unsafe fn sift_r3_th_close_rel_share(rel: &HostRel) {
-    unsafe { sift_cpg_rel_close(rel.as_ptr(), ACCESS_SHARE_LOCK) };
-}
 pub unsafe fn th_out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if crate::host::agg::sift_index_quarantined(rel.as_ptr()) {
@@ -250,10 +240,20 @@ pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_remove(&*index)) };
 }
 pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_char {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(heap, ptr::null(), |out| sift_rs_col_track_deaf(&*heap, out)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(heap, ptr::null(), |out| {
+            *out = sift_rs_col_track_deaf(&*heap)?.map_or(ptr::null(), CStr::as_ptr);
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
-    unsafe { pg_global::call_out(0, |out, eb| sift_rs_col_track_trigger_index(trigger, out, eb)) }
+    unsafe {
+        pg_global::result_out(0, |out| {
+            *out = sift_rs_col_track_trigger_index(trigger)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
     unsafe { pg_global::result(|| sift_rs_col_ric_record(copy, am)) };
@@ -266,15 +266,28 @@ pub unsafe extern "C" fn sift_col_swap_origin_evidence(
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
-            sift_rs_col_swap_origin_evidence(&*heap, &*index, row, ev, out)
+            let origin = sift_rs_col_swap_origin_evidence(&*heap, &*index, row)?;
+            *out = origin.is_some();
+            *ev = origin.unwrap_or_default();
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_col_track_awaits_update(out)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            *out = sift_rs_col_track_awaits_update()?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_col_swap_origin(heap: *mut HostRel, index: *mut HostRel, triggered: bool) -> u32 {
-    unsafe { pg_rs_call_out(index, 0, |out, eb| sift_rs_col_swap_origin(&*heap, &*index, triggered, out, eb)) }
+    unsafe {
+        pg_result_out(index, 0, |out| {
+            *out = sift_rs_col_swap_origin(&*heap, &*index, triggered)?;
+            Ok(())
+        })
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_th_usleep(usec: i64) {

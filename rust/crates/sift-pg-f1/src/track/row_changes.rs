@@ -14,7 +14,7 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
 use crate::store::ops::CSiftDirSnapshot;
 use crate::store::ops::try_dir_reload;
-use crate::track::{INVALID_OID, SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, TrackSegInfoC};
+use crate::track::{SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, TrackSegInfoC};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::handles::SiftDirSnapshot;
@@ -138,7 +138,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                     });
                     let plan = sift_rs_col_hear_plan(heap_r, idx_r, &trigs)?;
                     let why = trk_track_deaf(heap_r)?;
-                    let heard = why.is_null() && !plan.bad && sift_rs_col_hear_apply(heap_r, idx_r, &plan)?;
+                    let heard = why.is_none() && !plan.bad && sift_rs_col_hear_apply(heap_r, idx_r, &plan)?;
                     if vouched && let Some((log_p, chan)) = log_opt {
                         let mut nch = SiftTombChanC::default();
                         if heard && let Ok(tr2) = sift_rs_col_hear_find(idx_r, ctid) {
@@ -368,7 +368,7 @@ pub(super) fn rows_test_no_supersede() -> bool {
 
 pub(super) fn rows_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {
     unsafe {
-        let idx = host_out(INVALID_OID, |o, eb| sift_rs_col_track_trigger_index(tg_oid, o, eb))?;
+        let idx = sift_rs_col_track_trigger_index(tg_oid)?;
         let c = pg::run(|eb| pg::raw::track_hash(u64::from(idx), eb))?;
         Ok((idx, [c.1 as u32, c.2 as u32], c.0 != 0))
     }

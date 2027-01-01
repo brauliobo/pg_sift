@@ -79,7 +79,7 @@ fn trackable_ref(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     if !track_on(index) || !trk_check_rowkey_valid(heap, index)? {
         return Ok(false);
     }
-    Ok(trk_track_deaf(heap)?.is_null())
+    Ok(trk_track_deaf(heap)?.is_none())
 }
 fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> bool {
     if chan.flags != SIFT_TOMB_CURRENT || witness[0] != chan.witness[0] || witness[1] != chan.witness[1] {
