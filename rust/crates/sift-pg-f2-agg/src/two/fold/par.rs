@@ -491,13 +491,7 @@ fn project_native(ctx: &CTwoPreaggCtx, f: &TwoFoldGran, grp: &CSiftPreaggGroupHd
                 let Some(lrow) = lookup_sl.get(c as usize).map(|r| r[du]) else {
                     return Ok(false);
                 };
-                sift_two_put_payload(
-                    sift_pg_agg_plan::plan::views::StarDimView::from_raw((&*(&*ctx.u).pipe).dim[du]),
-                    lrow,
-                    kp.pay,
-                    Some(&mut tmp),
-                    0,
-                )?;
+                sift_two_put_payload(ctx.dimension(du), lrow, kp.pay, Some(&mut tmp), 0)?;
                 valid |= (ok as u32) << (i as u32);
                 continue;
             }

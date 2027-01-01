@@ -18,6 +18,7 @@ use sift_f2_agg::unnest::dict_pair::{
 use sift_f2_agg::unnest::two_stream_exec::{dict_scatter_keep, fill_dense_mask};
 use sift_pg_agg_plan::plan::views::UnnestPipeView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn dict_begin_batch(
@@ -124,9 +125,8 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), si
         let slot0 = u.ncols as usize;
         let n = (&*dm.dict).n;
         let view = UnnestPipeView::new(&u.em);
-        let dst_raw = view.out_data(slot0 + 1)[slot0];
-        let dst: *mut CSiftStrView = dst_raw.cast();
-        let valid = view.out_valid(slot0 + 1)[slot0];
+        let dst = view.out_data(slot0 + 1)[slot0].as_ptr().cast::<CSiftStrView>();
+        let valid = view.out_valid(slot0 + 1)[slot0].as_ptr().cast();
         let valid_s = opt_slice_mut(valid, VEC_WORDS);
         valid_s.fill(0);
         let dst_s = opt_slice_mut(dst, m as usize);
@@ -142,8 +142,8 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), si
                 all_valid = false;
             }
         }
-        let out0 = &mut *view.out(slot0 + 1)[slot0];
-        *out0 = CSiftVec::from_parts(CSiftVecParts {
+        let out0 = &mut *view.out(slot0 + 1)[slot0].as_ptr();
+        out0.write(CSiftVec::from_parts(CSiftVecParts {
             data: dst.cast(),
             valid,
             len: m as u16,
@@ -151,7 +151,7 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), si
             dense: true,
             r#type: SVEC_STRVIEW,
             ..Default::default()
-        })?;
+        })?);
         Ok(())
     }
 }
@@ -165,17 +165,17 @@ fn bind_elem0_dict(
     let slot0 = u.ncols as usize;
     let view = UnnestPipeView::new(&u.em);
     unsafe {
-        let out0 = &mut *view.out(slot0 + 1)[slot0];
-        *out0 = CSiftVec::from_parts(CSiftVecParts {
+        let out0 = &mut *view.out(slot0 + 1)[slot0].as_ptr();
+        out0.write(CSiftVec::from_parts(CSiftVecParts {
             data: dm.codes_out.as_mut_ptr().cast(),
-            valid: if all_valid { ptr::null_mut() } else { view.out_valid(slot0 + 1)[slot0] },
+            valid: if all_valid { ptr::null_mut() } else { view.out_valid(slot0 + 1)[slot0].as_ptr().cast() },
             len: m as u16,
             all_valid,
             dense: true,
             r#type: SVEC_DICT32,
             dict: elem0.dict_ptr(),
             ..Default::default()
-        })?;
+        })?);
         Ok(())
     }
 }
@@ -285,18 +285,19 @@ unsafe fn gather_fact_col(
     unsafe {
         let view = UnnestPipeView::new(&u.em);
         let nc = u.ncols as usize;
-        let dst = view.out(nc)[slot];
+        let dst = view.out(nc)[slot].as_ptr();
         let src = &opt_slice(fact, nc)[slot];
         let rows = view.pidx(sift_pg_agg_exec::gather::gather_len(m)?);
         gather_rows(
-            dst.cast::<core::mem::MaybeUninit<_>>().as_mut(),
-            view.out_valid(nc)[slot].cast::<[_; _]>().as_mut(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(view.out_data(nc)[slot].cast()),
+            dst.as_mut(),
+            view.out_valid(nc)[slot].as_ptr().cast::<[_; _]>().as_mut(),
+            view.out_data(nc)[slot],
             Some(src),
             rows,
             m,
         )?;
-        let nan = view.out_nan(nc)[slot].cast::<[u64; VEC_WORDS]>();
+        let dst = dst.cast::<CSiftVec>();
+        let nan = opt_slice(u.em.out_nan, nc)[slot].cast::<[u64; VEC_WORDS]>();
         sift_vec_gather_nan(dst.as_mut(), nan.as_mut(), src, rows)?;
         Ok(dst)
     }
@@ -320,7 +321,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         let dn = (&*dm.dict).n;
         let e0_valid = if u.eused[0] {
             let s0 = u.ncols as usize;
-            UnnestPipeView::new(&u.em).out_valid(s0 + 1)[s0]
+            UnnestPipeView::new(&u.em).out_valid(s0 + 1)[s0].as_ptr().cast()
         } else {
             ptr::null_mut()
         };
@@ -377,9 +378,9 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         let count = sift_pg_agg_exec::gather::gather_len(m)?;
         let gather = |slot: usize, src: &CSiftVec, rows: &[u32]| {
             gather_rows(
-                out[slot].cast::<core::mem::MaybeUninit<_>>().as_mut(),
-                valid[slot].cast::<[_; _]>().as_mut(),
-                sift_pg_base::pg::borrow::PgRef::from_raw(data[slot].cast()),
+                out[slot].as_ptr().as_mut(),
+                valid[slot].as_ptr().cast::<[_; _]>().as_mut(),
+                data[slot],
                 Some(src),
                 rows,
                 m,
@@ -402,8 +403,8 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 let dr = dm.drv[k];
                 let slot = dr.slot;
                 let len = slot + 1;
-                let odata = data[slot];
-                let ovalid = valid[slot];
+                let odata = data[slot].as_ptr();
+                let ovalid = valid[slot].as_ptr().cast();
                 let av = gather_fixed(
                     dr.data.cast::<u8>(),
                     dr.valid,

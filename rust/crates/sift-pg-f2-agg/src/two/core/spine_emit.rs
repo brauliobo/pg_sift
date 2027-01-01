@@ -243,13 +243,7 @@ pub(super) unsafe fn eval_two_jexpr(
                 )?;
             } else {
                 let du = dim as usize;
-                sift_two_put_payload(
-                    sift_pg_agg_plan::plan::views::StarDimView::from_raw((&*(&*ctx.u).pipe).dim[du]),
-                    ctx.lookup_row[du],
-                    idx,
-                    Some(vp),
-                    0,
-                )?;
+                sift_two_put_payload(ctx.dimension(du), ctx.lookup_row[du], idx, Some(vp), 0)?;
             }
             in_p[c].write(vp);
         }
@@ -409,13 +403,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                 }
                 TWO_KEY_DIM => {
                     let du = kp.dim as usize;
-                    sift_two_put_payload(
-                        sift_pg_agg_plan::plan::views::StarDimView::from_raw((&*(&*ctx.u).pipe).dim[du]),
-                        ctx.lookup_row[du],
-                        kp.pay,
-                        v.as_mut(),
-                        n,
-                    )?;
+                    sift_two_put_payload(ctx.dimension(du), ctx.lookup_row[du], kp.pay, v.as_mut(), n)?;
                 }
                 TWO_KEY_JEXPR | TWO_KEY_DERIVE => {
                     let jidx = ctx.sp.key_jexpr[i] as usize;
@@ -498,13 +486,7 @@ fn extract_spine_key(
             }
             TWO_KEY_DIM => {
                 let du = kp.dim as usize;
-                sift_two_put_payload(
-                    sift_pg_agg_plan::plan::views::StarDimView::from_raw((&*(&*ctx.u).pipe).dim[du]),
-                    ctx.lookup_row[du],
-                    kp.pay,
-                    Some(&mut tmp),
-                    0,
-                )?;
+                sift_two_put_payload(ctx.dimension(du), ctx.lookup_row[du], kp.pay, Some(&mut tmp), 0)?;
                 Ok(true)
             }
             TWO_KEY_ELEM => {

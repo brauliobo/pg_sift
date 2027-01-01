@@ -2,6 +2,7 @@ use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::pool::sift_scpool_section;
+use crate::scope::store::abi::SiftDerivedBuild;
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, encode_directory};
 use crate::scope::store::chunk::cow_plan::{sift_rs_f2b_cow_plan, sift_rs_f2b_cow_write};
 use crate::scope::store::chunk::pack_main::sift_rs_f2b_ctree_pack_impl;
@@ -167,7 +168,7 @@ impl CScopeStorageFull {
                                     );
                                 }
                                 if op_res.is_ok() {
-                                    (*bld.cast::<CDerivedBuildCow>()).cow_clean = true;
+                                    mark_cow_clean(&mut *bld);
                                     op_res = encode_directory(dir).map(|(ptr, len)| {
                                         secs[1].len = len;
                                         secs[1].data = ptr.cast();

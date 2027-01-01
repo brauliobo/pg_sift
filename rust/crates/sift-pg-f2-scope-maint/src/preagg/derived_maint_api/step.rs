@@ -31,7 +31,7 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
 };
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_alloc_build, sift_host_derived_bind_cleanup, sift_host_derived_identity,
-    sift_host_derived_ops_refresh_needed,
+    sift_host_derived_ops_refresh_needed, sift_host_derived_trim_part_scratch,
 };
 pub(crate) use crate::f2::preagg::pdl::derived_am::{sift_derived_async_build, sift_derived_refresh_mode};
 pub(crate) use crate::f2::preagg::pdl::derived_bind::sift_derived_base_quarantined;

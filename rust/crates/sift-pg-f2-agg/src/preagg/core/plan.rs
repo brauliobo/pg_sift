@@ -345,18 +345,10 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                     sr.derived_list_uncovered_share =
                                         if cost.coverage >= 0.0 { (1.0 - cost.coverage).max(0.0) } else { 1.0 };
                                     sr.derived_dead_left_dim1 = 0;
-                                    let mut ext = core::mem::MaybeUninit::<
-                                        sift_pg_agg_plan::plan::abi::unnest::CSiftTwoExtPlan,
-                                    >::zeroed();
+                                    let mut ext = sift_pg_base::zero::FromZeros::new_zeroed();
                                     let (mut ld, mut dl, mut mr) = (0u32, -1, -1);
-                                    if sift_agg_two_filter_dims_ok(
-                                        spec.cast(),
-                                        -1,
-                                        ext.as_mut_ptr().cast(),
-                                        &mut ld,
-                                        &mut dl,
-                                        &mut mr,
-                                    ) && dl >= 0
+                                    if sift_agg_two_filter_dims_ok(sr, -1, &mut ext, &mut ld, &mut dl, &mut mr)
+                                        && dl >= 0
                                     {
                                         sr.derived_dead_left_dim1 = (dl + 1) as i8;
                                     }

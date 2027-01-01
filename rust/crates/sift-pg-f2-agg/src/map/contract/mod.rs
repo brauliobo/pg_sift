@@ -577,7 +577,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         if sr.nfilters > 0 && !sr.filter.is_null() {
             use sift_pg_agg_plan::plan::unnest::host::{UNNEST_TAG_VAR, make_var, node_inspect};
             let new_filter = sift_pg_agg_plan::plan::cte::tree::mutate_expr(sr.filter.cast(), &mut |node| {
-                let ni = node_inspect(node)?;
+                let ni = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(node))?;
                 if ni.tag != UNNEST_TAG_VAR {
                     return Ok(None);
                 }
@@ -594,7 +594,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                     ni.u32s[1],
                     ni.i32s[2] as u32,
                 )
-                .map(Some)
+                .map(|v| Some(v.as_ptr()))
             })?;
             if new_filter.is_null() {
                 return Ok(ptr::null());
