@@ -93,15 +93,6 @@ pub enum StreamKeyWidth {
     I64,
 }
 
-#[inline]
-pub fn stream_key_width(typid: u32) -> StreamKeyWidth {
-    match typid {
-        OID_INT2 => StreamKeyWidth::I16,
-        OID_INT4 | OID_DATE => StreamKeyWidth::I32,
-        _ => StreamKeyWidth::I64,
-    }
-}
-
 /// Classification of how to materialize a streaming aggregate slot into a PG `Datum`.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum StreamDatumPlan {

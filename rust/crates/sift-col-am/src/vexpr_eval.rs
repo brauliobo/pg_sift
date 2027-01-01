@@ -66,14 +66,6 @@ pub fn classify_ext_func(name: &str, nargs: i32, variadic: bool) -> ExtFuncKind 
     }
 }
 
-/// ASCII case-folding in safe Rust (matches `sift_like_fold_ascii` / `sift_vx_fold_ascii_upper`).
-#[inline]
-pub fn fold_ascii_case(src: &[u8], dst: &mut [u8], upper: bool) {
-    for (&b, d) in src.iter().zip(dst.iter_mut()) {
-        *d = if upper { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() };
-    }
-}
-
 /// Returns whether any byte in `s` has the high bit (`>= 0x80`) set.
 #[inline]
 pub fn has_high_byte(s: &[u8]) -> bool {

@@ -22,7 +22,6 @@ pub mod par_exec_bridges_wire_types;
 pub mod shared_plan_ir_shape_refuse_abi_types;
 pub mod shared_plan_order_bsort_abi_types;
 pub mod sip;
-pub mod source;
 pub mod spec;
 pub mod spec_abi_types;
 pub mod spill_records;
@@ -46,7 +45,6 @@ pub mod win_stream_wire_types;
 pub mod win_topn_abi_types;
 pub mod win_tseries_wire_types;
 
-pub use source::{BatchSource, ElementSource};
 pub use spec::{AggCall, AggFunc, AggSpec, ColumnRead, Stage};
 
 pub use sip::{

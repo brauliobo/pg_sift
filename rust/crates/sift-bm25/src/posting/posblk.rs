@@ -42,13 +42,6 @@ fn walk_pos_record(src: &[u8], mut put: impl FnMut(u32)) -> Result<usize, SiftEr
     Ok(p)
 }
 
-/// Decodes one LEB128 position record at `src`, returning `(positions, bytes_consumed)`.
-pub fn pos_decode_record(src: &[u8]) -> Result<(Vec<u32>, usize), SiftError> {
-    let mut positions = Vec::new();
-    let used = walk_pos_record(src, |pos| positions.push(pos))?;
-    Ok((positions, used))
-}
-
 struct BitWriter<'a> {
     out: &'a mut Vec<u8>,
     acc: u64,

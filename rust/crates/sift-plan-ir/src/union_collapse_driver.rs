@@ -31,16 +31,6 @@ pub struct UcKeyInfo {
     pub range_type: u32,
 }
 
-/// Extracted properties of one scan plan node for `sift_agg_union_scans_safe`.
-#[derive(Clone, Debug, Default)]
-pub struct UcPlanScan {
-    pub is_scan_node: bool,
-    pub is_agg_scan_excl_join_filter: bool,
-    pub in_raising_relations: bool,
-    pub has_ext_param: bool,
-    pub qual_raises: Vec<bool>,
-}
-
 /// Host abstraction over PostgreSQL AST nodes for `union_collapse.c`.
 pub trait UnionCollapseHost: PgAstRead {
     fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, Self::Error>;
@@ -118,12 +108,6 @@ pub trait UnionCollapseHost: PgAstRead {
 
     fn set_cte_query(&mut self, cte: PgPtr, body: PgPtr);
     fn add_cte_refcount(&mut self, cte: PgPtr, delta: i32);
-    fn collect_plan_scans(
-        &mut self,
-        stmt: PgPtr,
-        relations: PgPtr,
-        baseline: bool,
-    ) -> Result<Vec<UcPlanScan>, Self::Error>;
 }
 
 struct WalkState {

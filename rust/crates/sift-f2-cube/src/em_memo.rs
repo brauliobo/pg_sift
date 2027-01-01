@@ -166,12 +166,6 @@ impl EmDayPresenceMemo {
     pub fn misses(&self) -> u64 {
         self.misses
     }
-
-    #[inline]
-    pub fn reset_stats(&mut self) {
-        self.hits = 0;
-        self.misses = 0;
-    }
 }
 
 impl Default for EmDayPresenceMemo {

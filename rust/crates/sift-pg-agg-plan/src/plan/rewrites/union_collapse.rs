@@ -36,7 +36,7 @@ use sift_plan_ir::union_collapse::{
     BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy, ParsedArmBranch,
     union_scan_is_unsafe,
 };
-use sift_plan_ir::union_collapse_driver::{UcKeyInfo, UcPlanScan, UnionCollapseHost, run_union_cte_collapse};
+use sift_plan_ir::union_collapse_driver::{UcKeyInfo, UnionCollapseHost, run_union_cte_collapse};
 pub fn date_shift_op(expr_r: PgRef<'_, sys::Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
     let expr: *mut sift_abi::PgNode = expr_r.as_ptr().cast();
     if tag_of(expr) != TAG_FUNC_EXPR {
@@ -552,14 +552,6 @@ impl UnionCollapseHost for PlIrHost {
     }
     fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         query_aggs_may_raise_impl(q.cast())
-    }
-    fn collect_plan_scans(
-        &mut self,
-        _stmt: PgPtr,
-        _relations: PgPtr,
-        _baseline: bool,
-    ) -> Result<Vec<UcPlanScan>, SiftError> {
-        Ok(Vec::new())
     }
 }
 fn check_unsafe_union_scan(

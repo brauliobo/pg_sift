@@ -28,7 +28,7 @@ use sift_abi::PgNode;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
-use sift_plan_ir::cte::hoist_driver::{CteHoistHost, DeferredScanHit, run_hoistable_cte_ref, run_parents_top_first};
+use sift_plan_ir::cte::hoist_driver::{CteHoistHost, run_hoistable_cte_ref, run_parents_top_first};
 use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
 use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
 use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
@@ -373,8 +373,5 @@ impl CteHoistHost for PgCteHost {
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {
         // SAFETY: `rte` is a live `RangeTblEntry` from the planner query.
         wrap_rte_offset_zero_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte.node()) })
-    }
-    fn collect_stmt_fn_scans(&mut self, _stmt: PgPtr) -> Result<Vec<DeferredScanHit>, SiftError> {
-        Ok(Vec::new())
     }
 }

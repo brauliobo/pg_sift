@@ -14,7 +14,6 @@ pub mod delvec_algo;
 pub mod delvec_codec;
 pub mod gbuf_algo;
 pub mod l0_del_delete_wire_types;
-pub mod l0_ops_shard_dir_apply_records;
 pub mod l0_stage_algo;
 pub mod l0_vers_codec_wire_types;
 pub mod l0_wire;

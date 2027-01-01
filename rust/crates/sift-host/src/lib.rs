@@ -199,12 +199,6 @@ impl SiftError {
 
     #[cold]
     #[inline(never)]
-    pub fn serial_fallback() -> Self {
-        Self::new(SiftErrorKind::SerialFallback)
-    }
-
-    #[cold]
-    #[inline(never)]
     pub fn arena_full(requested: u32, remaining: u32) -> Self {
         Self::new(SiftErrorKind::ArenaFull { requested, remaining })
     }

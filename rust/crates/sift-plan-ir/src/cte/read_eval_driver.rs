@@ -36,14 +36,12 @@ pub trait CteReadEvalHost: PgAstRead {
     fn merged_nonnull_quals(&mut self, q: PgPtr) -> Result<Option<Vec<PgPtr>>, Self::Error>;
     fn qual_is_const_true_or_notnull(&self, c: PgPtr) -> (bool, bool, PgPtr);
 
-    fn cte_body_may_raise_pg(&mut self, chk: PgPtr) -> Result<bool, Self::Error>;
     fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
     fn query_conds_implicit(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn having_non_agg_conds(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn cond_on_folded_ok(&mut self, cond: PgPtr, rti: u32, folded: PgPtr) -> Result<bool, Self::Error>;
     fn grouped_bounds_ok(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
     fn fold_having_keeps_rows(&mut self, q: PgPtr) -> Result<(bool, bool), Self::Error>;
-    fn expr_has_early_stop_sublink(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
     fn query_exprs_drop_rows(&mut self, q: PgPtr, body: PgPtr) -> Result<bool, Self::Error>;
     fn sgc_expr_is_col(&mut self, q: PgPtr, sgc: PgPtr, rti: u32, col: i16) -> Result<bool, Self::Error>;
     fn te_kept_and_expr(&self, te: PgPtr, all: bool, used: PgPtr) -> (bool, PgPtr);

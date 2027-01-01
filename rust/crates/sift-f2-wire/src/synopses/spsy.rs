@@ -348,23 +348,6 @@ impl SiftScopePlanSynopsis {
     pub fn find_key(&self, scope_key: i64) -> Option<&SiftScopePlanSynopsisKey> {
         self.top_keys.binary_search_by_key(&scope_key, |k| k.scope_key).ok().map(|idx| &self.top_keys[idx])
     }
-
-    /// Cost-only membership probe (`sift_scope_plan_synopsis_may_have_key`).
-    pub fn may_have_key(&self, scope_key: i64) -> bool {
-        if self.hdr.total_keys == 0 {
-            return false;
-        }
-        if self.find_key(scope_key).is_some() {
-            return true;
-        }
-        if self.hdr.total_keys <= u64::from(self.hdr.ntop_keys) {
-            return false;
-        }
-        if scope_key < self.hdr.key_min || scope_key > self.hdr.key_max {
-            return false;
-        }
-        scope_synopsis_bloom_test(&self.hdr.key_bloom, scope_key)
-    }
 }
 
 impl super::LinkedSynopsis for SiftScopePlanSynopsis {

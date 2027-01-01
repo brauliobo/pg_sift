@@ -18,14 +18,6 @@ use crate::pg_ast::{
     PgAstRead, PgPtr, collect_child_queries, list_ptrs,
 };
 
-/// Minimal info for a `FunctionScan` hit candidate in a `PlannedStmt`.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct DeferredScanHit {
-    pub loc: i32,
-    pub is_jsonb_srf: bool,
-    pub has_var_or_exec_param: bool,
-}
-
 /// Host abstraction over PostgreSQL AST nodes for `cte_hoist.c`.
 pub trait CteHoistHost: PgAstRead {
     fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
@@ -65,7 +57,6 @@ pub trait CteHoistHost: PgAstRead {
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, Self::Error>;
     fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32);
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr;
-    fn collect_stmt_fn_scans(&mut self, stmt: PgPtr) -> Result<Vec<DeferredScanHit>, Self::Error>;
 }
 
 /// Pure depth-6 aggregate/window check (`sift_cte_has_agg_or_window`).

@@ -164,11 +164,6 @@ impl Rows {
         let room = self.limits.elems - (self.limits.elems / 16).min(1 << 20);
         self.len() + extra >= self.limits.rows || (0..self.starts.len()).any(|at| self.elem_count(at) >= room)
     }
-    /// Whether row `row` of `src` leaves every group here within `max` elements.
-    pub fn elems_fit(&self, src: &Self, row: usize, max: usize) -> bool {
-        let added = |starts: &BudgetVec<u32>| (starts[row + 1] - starts[row]) as usize;
-        src.starts.iter().enumerate().all(|(at, from)| self.elem_count(at) + added(from) <= max)
-    }
 
     /// Appends a row; after an error the rows are those from before.
     pub fn push(&mut self, head: RowHead, key: RowKey, row: &impl RowSource) -> Result<(), SiftError> {

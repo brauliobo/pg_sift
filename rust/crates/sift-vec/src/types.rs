@@ -120,16 +120,6 @@ impl BitMask2048 {
         self.words.iter().all(|&w| w == 0)
     }
 
-    pub fn bitand_assign(&mut self, rhs: &Self, n_raw: u16) -> u16 {
-        let clamped = usize::from(n_raw).min(VEC_LEN);
-        let nw = clamped.div_ceil(64);
-        let mut dst = [0u64; VEC_WORDS];
-        bits::bits_and(&mut dst[..nw], &self.words[..nw], &rhs.words[..nw]);
-        self.words = dst;
-        self.mask_tail(clamped as u16);
-        self.popcount_prefix(clamped as u16)
-    }
-
     /// Iterates set bit indices in ascending order up to `n_raw`.
     pub fn iter_ones(&self, n_raw: u16) -> BitMaskIter<'_> {
         let clamped = usize::from(n_raw).min(VEC_LEN);

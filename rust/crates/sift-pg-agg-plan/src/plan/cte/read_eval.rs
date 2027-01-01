@@ -15,7 +15,7 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::cte::left::{LeftLatCx, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
-    WalkCtrl, body_may_raise, cte_kept, mutate_expr, planner_replaces, strip_sublinks, walk_children, walk_expr,
+    WalkCtrl, cte_kept, mutate_expr, planner_replaces, strip_sublinks, walk_children, walk_expr,
 };
 use crate::plan::host::client;
 use crate::plan::host::client::read;
@@ -447,17 +447,11 @@ impl CteReadEvalHost for PgCteHost {
     fn te_expr_only(&self, te: PgPtr) -> (bool, PgPtr) {
         (read::tle_resjunk(te.node()) != 0, PgPtr::new(read::tle_expr(te.node())))
     }
-    fn cte_body_may_raise_pg(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
-        body_may_raise(chk)
-    }
     fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         expr_probe_rs(expr, 1, 0, 0)
     }
     fn grouped_bounds_ok(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         run_grouped_bounds_ok(self, q)
-    }
-    fn expr_has_early_stop_sublink(&mut self, _n: PgPtr) -> Result<bool, SiftError> {
-        Ok(false)
     }
     fn agg_arg_has_col(&mut self, expr: PgPtr, rti: u32, col: i16) -> Result<bool, SiftError> {
         expr_probe_rs(expr, 0, rti, col)

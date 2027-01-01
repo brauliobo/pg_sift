@@ -195,12 +195,6 @@ pub(crate) const CPU_AVX512_VBMI2: u32 = 0x0040;
 pub(crate) const CPU_NEON: u32 = 0x0080;
 pub(crate) const CPU_AVX512_VBMI: u32 = 0x0100;
 
-/// Returns `true` for AMD family 0x17 (Zen1/Zen2) where PDEP/PEXT are microcoded.
-#[inline]
-pub const fn cpu_pdep_is_slow(cpuid_eax: u32) -> bool {
-    ((cpuid_eax >> 8) & 0xF) + ((cpuid_eax >> 20) & 0xFF) == 0x17
-}
-
 /// Computes `SiftSimdLevel` from detected CPU feature flags.
 #[inline]
 pub const fn cpu_level_from_flags(flags: u32, have_neon: bool) -> i32 {

@@ -134,11 +134,6 @@ impl<E: PageEditor, B: FreeBlocks> EditSink<E, B> {
     pub const fn new(editor: E, blocks: B, expected: Option<u64>) -> Self {
         Self { editor, blocks, full: Vec::new(), spare: Vec::new(), expected }
     }
-
-    /// Hands the blocks to the code that publishes them. Pages that were not flushed are lost.
-    pub fn into_blocks(self) -> B {
-        self.blocks
-    }
 }
 
 impl<E: PageEditor, B: FreeBlocks> PageSink for EditSink<E, B> {

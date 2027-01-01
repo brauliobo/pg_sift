@@ -69,11 +69,6 @@ impl<'a> RowOrder<'a> {
 }
 
 impl Rows {
-    /// The order of the rows by the sort columns, then by address.
-    pub fn sort_perm(&self) -> Result<BudgetVec<i32>, Full> {
-        RowOrder::new(self).perm()
-    }
-
     /// Sorts the rows and returns whether any moved.
     pub fn sort(&mut self) -> Result<bool, Full> {
         let order = RowOrder::new(self);
