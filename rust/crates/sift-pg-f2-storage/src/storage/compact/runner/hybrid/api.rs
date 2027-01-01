@@ -26,7 +26,7 @@ use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::granule::put::sift_range_zone_types;
 use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_cluster_compact, sift_rowbuf_copy_row, sift_rowbuf_new};
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
-use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_free, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_free};
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
@@ -277,7 +277,11 @@ unsafe fn interleave_side<'a>(
             };
             let mut rows: CSiftRows = FromZeros::new_zeroed();
             if !cols.is_null() {
-                let r_tmp = sift_rowbuf_rows(rb.cast(), cols, core::ptr::from_ref(hx.spec).cast());
+                let r_tmp = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(
+                    rb.cast(),
+                    cols,
+                    core::ptr::from_ref(hx.spec),
+                );
                 sift_pg_base::guard::copy_opt(
                     (&raw const r_tmp).cast::<u8>(),
                     (&raw mut rows).cast::<u8>(),
@@ -477,7 +481,8 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
             let rtypes = pg_try(move || {
                 let tmp_rb = sift_rowbuf_new(core::ptr::from_ref(spec).cast());
                 let tmp_c = pg_alloc(None, (spec.ncols.max(1) as usize) * size_of::<CColIn>(), false).cast::<CColIn>();
-                let tmp_r = sift_rowbuf_rows(tmp_rb, tmp_c, core::ptr::from_ref(spec).cast());
+                let tmp_r =
+                    crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(tmp_rb, tmp_c, core::ptr::from_ref(spec));
                 let rt = sift_range_zone_types(rel.as_ptr(), (&raw const tmp_r).cast());
                 sift_rowbuf_free(tmp_rb);
                 pg_free(tmp_c);

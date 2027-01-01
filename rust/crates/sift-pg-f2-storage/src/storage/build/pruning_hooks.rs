@@ -2,6 +2,7 @@ use crate::f2::storage::abi::base::{CColPred, CExtent};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::part::prune::CF2KeySet;
 use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_table::types::CSiftPartitionEntry;
@@ -103,11 +104,26 @@ pub unsafe fn sift_f2d_rowbuf_to_col_in(
     cols_buf: *mut u8,
     spec: *const sift_abi::handles::SiftAggSpec,
     out_cols: &mut *const u8,
-) {
-    let r = unsafe {
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(rb.cast(), cols_buf.cast(), spec.cast())
-    };
-    *out_cols = r.cols.cast();
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
+        let n = spec.ncols.max(0) as usize;
+        let mut cols = vec![crate::f2::storage::abi::base::CColIn::default(); n];
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
+            &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>(),
+            &mut cols,
+            spec,
+        )?;
+        if !cols_buf.is_null() && n > 0 {
+            sift_pg_base::guard::copy_opt(
+                cols.as_ptr().cast(),
+                cols_buf,
+                n * size_of::<crate::f2::storage::abi::base::CColIn>(),
+            );
+        }
+        *out_cols = cols_buf.cast();
+        Ok(())
+    }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
 #[inline]

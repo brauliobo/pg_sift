@@ -87,18 +87,19 @@ unsafe fn decode_rowbuf_cols(
     nrows: u16,
     rb_out: *mut *mut CRowBuf,
     cols_out: *mut CColIn,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let rb = sift_rowbuf_new(layout);
         sift_rowbuf_add_granule_cols(&mut *rb, &*view, layout, input.remap, 0, c_int::from(nrows), col_want);
         if !gm.is_null() && !cd_apply_rowbuf_exec(rb, (*input.base).store, gm, col_want, u32::from(nrows)) {
-            return false;
+            return Ok(false);
         }
         if !cols_out.is_null() {
-            let _ = sift_rowbuf_rows(rb, cols_out, layout as *const CSiftPartSpec);
+            let spec = &*layout;
+            sift_rowbuf_rows(&*rb, opt_slice_mut(cols_out, spec.ncols.max(0) as usize), spec)?;
         }
         sift_pg_base::guard::write_opt(rb_out, rb);
-        true
+        Ok(true)
     }
 }
 
@@ -114,16 +115,16 @@ unsafe fn eval_granule_selection(
     cols: *mut CColIn,
     sel_out: &mut *mut bool,
     kept_out: &mut c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut rb = ptr::null_mut();
-        if !decode_rowbuf_cols(&*(input), view, gm, layout, want_mask, nrows, &mut rb, cols) {
-            return false;
+        if !decode_rowbuf_cols(&*(input), view, gm, layout, want_mask, nrows, &mut rb, cols)? {
+            return Ok(false);
         }
         let mut unknown = false;
         let sel = selected_rows(base, (*input).predicate, rb, &mut unknown);
         if unknown {
-            return false;
+            return Ok(false);
         }
         let sel = apply_dv_selection(dg, nrows, sel);
         *sel_out = sel;
@@ -132,7 +133,7 @@ unsafe fn eval_granule_selection(
         } else {
             opt_slice(sel, nrows as usize).iter().filter(|&&keep| keep).count() as c_int
         };
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn read_granule_exec(
@@ -194,7 +195,7 @@ pub(crate) unsafe fn read_granule_exec(
                 cols,
                 &mut selected,
                 &mut kept,
-            ) {
+            )? {
                 return Ok(false);
             }
             if kept == 0 {
@@ -223,7 +224,7 @@ pub(crate) unsafe fn read_granule_exec(
             );
             if any_rem {
                 let rem_cols = host_alloc_array::<CColIn>(ncols, false);
-                if !decode_rowbuf_cols(&*(input), &view, gm, layout, rem_want, gd_ref.nrows, ptr::null_mut(), rem_cols)
+                if !decode_rowbuf_cols(&*(input), &view, gm, layout, rem_want, gd_ref.nrows, ptr::null_mut(), rem_cols)?
                 {
                     return Ok(false);
                 }
@@ -266,7 +267,7 @@ pub(crate) unsafe fn read_granule_exec(
                 cols,
                 &mut selected,
                 &mut kept,
-            ) {
+            )? {
                 return Ok(false);
             }
             #[cfg(feature = "testing")]

@@ -390,7 +390,7 @@ fn write_rows(
         }
         let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.as_ptr().cast(), (&raw const spec).cast());
         let mut cols: [CColIn; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let rows = sift_rowbuf_rows(rb.as_ptr(), cols.as_mut_ptr(), (&raw const spec).cast());
+        let rows = sift_rowbuf_rows(&*rb, &mut cols, &spec)?;
         let pgen = manifest_new_gen(rel, 1)?;
         let tier = if level == 0 { F2T_TIER_HOT_L0 } else { F2T_TIER_WARM_L1 };
         part_write_rows_rs(rel, part_id, pgen, level as u16, tier, (&raw const rows).cast())

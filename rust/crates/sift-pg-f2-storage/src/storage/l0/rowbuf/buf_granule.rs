@@ -290,17 +290,17 @@ impl CRowBuf {
     fn set_keys(&mut self, spec: &CSiftPartSpec, tids: &[u64]) -> Result<(), SiftError> {
         let base = self.rows();
         let mut cells = vec![CSiftCell::default(); self.columns()];
-        // SAFETY: a spec has a column for each of its sort columns, and the keys have room for these rows.
-        let (sort_cols, keys) = unsafe {
+        // SAFETY: a spec has a column for each of its sort columns, the keys have room for these rows, and their values are set.
+        unsafe {
             let keys = self.0.keys.wrapping_add(base).cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>();
-            (opt_slice(spec.sort_cols, spec.nsort.max(0) as usize), opt_slice_mut(keys, tids.len()))
-        };
-        for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {
-            for col in sort_cols.iter().map(|&col| usize::from(col)) {
-                // SAFETY: the values of these rows are set.
-                cells[col] = unsafe { self.written_cell(col, base + i) };
+            let (sort_cols, keys) =
+                (opt_slice(spec.sort_cols, spec.nsort.max(0) as usize), opt_slice_mut(keys, tids.len()));
+            for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {
+                for col in sort_cols.iter().map(|&col| usize::from(col)) {
+                    cells[col] = self.written_cell(col, base + i);
+                }
+                key.write(pack_row_key(spec, &cells, Some(tid))?);
             }
-            key.write(pack_row_key(spec, &cells, Some(tid))?);
         }
         Ok(())
     }
@@ -309,18 +309,18 @@ pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_i
     // SAFETY: the caller hands over a row buffer.
     unsafe { &*rb }.cell(c as usize, idx as usize)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, spec: *const CSiftPartSpec) -> CRows {
+pub fn sift_rowbuf_rows(rb: &CRowBuf, cols: &mut [CColIn], spec: &CSiftPartSpec) -> Result<CRows, SiftError> {
+    let ncols = rb.ncols.max(0) as usize;
+    if cols.len() < spec.ncols.max(0) as usize || cols.len() < ncols {
+        return Err(invalid_err("row buffer column records"));
+    }
     unsafe {
-        let (rb, spec) = (&*rb, &*spec);
-        for c in 0..rb.ncols as usize {
-            let raw_h = if !spec.hints.is_null() { *spec.hints.add(c) } else { SIFT_CHINT_AUTO };
+        for (c, col) in cols.iter_mut().enumerate().take(ncols) {
+            let raw_h = if spec.hints.is_null() { SIFT_CHINT_AUTO } else { *spec.hints.add(c) };
             let hint = if rb.is_group(c) { SIFT_CHINT_LIST } else { raw_h & !SIFT_CHINT_ASTEXT };
             let key_leaf = !spec.key_leaf.is_null() && *spec.key_leaf.add(c);
-            let scale = if !spec.scales.is_null() { *spec.scales.add(c) as i8 } else { 0 };
-            let group1 = rb.group_of(c).map_or(0, |group| group as u16 + 1);
-            let eoff = rb.col_ptr(|a| a.estart, c).cast_const();
-            *cols.add(c) = CColIn {
+            let scale = if spec.scales.is_null() { 0 } else { *spec.scales.add(c) as i8 };
+            *col = CColIn {
                 kind: rb.kind(c),
                 _pad0: 0,
                 i: rb.col_ptr(|a| a.i, c).cast_const(),
@@ -333,9 +333,9 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
                 _pad1: u8::from(key_leaf),
                 scale,
                 _pad2: 0,
-                group1,
+                group1: rb.group_of(c).map_or(0, |group| group as u16 + 1),
                 _pad3: 0,
-                eoff,
+                eoff: rb.col_ptr(|a| a.estart, c).cast_const(),
                 _res0: rb.col_ptr(|a| a.xpay, c).cast(),
                 _res1: rb.col_ptr(|a| a.xplen, c).cast(),
                 dcode: ptr::null(),
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
         rows.tid = rb.tid.cast_const();
         rows.xmin = rb.xmin.cast_const();
         rows.cmin = rb.cmin.cast_const();
-        rows.cols = cols.cast_const();
+        rows.cols = cols.as_ptr();
         rows.keys = rb.keys.cast_const();
         rows.sort_cols = spec.sort_cols;
         rows.sort_flags = spec.sort_flags.as_ptr();
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
         rows.defaults = spec.defaults;
         rows.defaults_len = spec.defaults_len;
         rows.defaults_stamp = spec.defaults_stamp;
-        rows
+        Ok(rows)
     }
 }
 #[unsafe(no_mangle)]

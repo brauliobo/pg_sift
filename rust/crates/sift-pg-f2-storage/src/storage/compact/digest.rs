@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
         }
         let mut cols_buf = vec![0u8; (ncols as usize) * COL_IN_SIZE];
         let mut rcols = ptr::null();
-        sift_f2d_rowbuf_to_col_in(rb.cast(), cols_buf.as_mut_ptr(), spec.cast(), &mut rcols);
+        sift_f2d_rowbuf_to_col_in(rb.cast(), cols_buf.as_mut_ptr(), spec.cast(), &mut rcols)?;
         sift_rs_col_digest_cols(rel, rcols, ncols, n, out_ptr)?;
         Ok(())
     }

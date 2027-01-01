@@ -562,3 +562,18 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     // SAFETY: corrupted sealed page fails checksum.
     assert!(!unsafe { sift_l0_slab_sum_ok(page.as_ptr().cast(), false) });
 }
+
+#[test]
+fn rowbuf_rows_rejects_short_column_slice() {
+    use sift_pg_base::zero::FromZeros;
+    use sift_pg_f2_storage::storage::abi::base::CColIn;
+    use sift_pg_f2_storage::storage::abi::structs::CSiftPartSpec;
+    use sift_pg_f2_storage::storage::l0::rowbuf::CRowBuf;
+    use sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
+
+    let rb: CRowBuf = FromZeros::new_zeroed();
+    let mut spec: CSiftPartSpec = unsafe { core::mem::zeroed() };
+    spec.ncols = 2;
+    let mut cols = [CColIn::default(); 1];
+    assert!(sift_rowbuf_rows(&rb, &mut cols, &spec).is_err());
+}

@@ -26,7 +26,7 @@ use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::l0::rowbuf::api::{
     sift_rowbuf_add_granule_mapped, sift_rowbuf_cluster_compact, sift_rowbuf_copy_row,
 };
-use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf::buf_granule::RowBufGuard;
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
@@ -68,7 +68,13 @@ impl CompactJob<'_> {
             let part_gen = sift_manifest_new_gen(rel.as_ptr(), 1);
             let mut moved = sift_rowbuf_sort(rb.cast(), ptr::from_ref(spec).cast());
             moved |= sift_rowbuf_cluster_compact(&mut *rb, spec, tier, kinds, ptr::null_mut());
-            let r = ptr::from_ref(&sift_rowbuf_rows(rb, cols.cast(), spec)).cast::<CSiftRows>().read();
+            let r = ptr::from_ref(&crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(
+                rb,
+                cols.cast(),
+                ptr::from_ref(spec),
+            ))
+            .cast::<CSiftRows>()
+            .read();
             (cols, part_gen, moved, r)
         })?;
         // SAFETY: the columns were made for the rows, and the strings stay until the part is written.
