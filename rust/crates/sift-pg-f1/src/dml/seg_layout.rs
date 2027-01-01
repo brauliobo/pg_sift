@@ -150,14 +150,10 @@ pub(crate) fn layout_build_rs<'a>(
     } else {
         ptr::null_mut()
     };
-    let mut npath = 0usize;
-    if !shred.is_null() {
-        // SAFETY: `shred` is a live `SiftColShredAdapter` with `natts + 1` attr slots.
-        let adapter = unsafe { &*shred.cast::<SiftColShredAdapter>() };
-        for a in 1..=natts {
-            npath += shred_leaf_count(adapter, a);
-        }
-    }
+    // SAFETY: shred_create provides one slot per attribute and a reserved slot zero.
+    let attrs =
+        unsafe { shred.cast::<SiftColShredAdapter>().as_ref().map_or(&[][..], |ad| opt_slice(ad.attr, natts + 1)) };
+    let npath: usize = attrs.iter().skip(1).map(|attr| attr.n.max(0) as usize).sum();
     let mut defs = vec![SiftColDef { parent: -1, path: c"".as_ptr(), ..SiftColDef::default() }; natts + npath + 1];
     let mut n = 0usize;
     let mut att_names: Vec<*const c_char> = vec![ptr::null(); natts + 1];
@@ -190,23 +186,19 @@ pub(crate) fn layout_build_rs<'a>(
         }
         n += 1;
     }
-    if !shred.is_null() {
-        // SAFETY: `shred` is a live `SiftColShredAdapter`.
-        let adapter = unsafe { &*shred.cast::<SiftColShredAdapter>() };
-        for a in 1..=natts {
-            let k = shred_leaf_count(adapter, a);
-            first_sl[a] = n as i32;
-            for i in 0..k {
-                let d = &mut defs[n + i];
-                // SAFETY: `shred` is live and `d` is writable `SiftColDef`.
-                unsafe { sift_col_shred_leaf(shred.cast(), a as i32, i as i32, ptr::from_mut(d).cast()) };
-                d.id = (n + i) as i16;
-                d.attno = a as i16;
-                d.name = att_names[a];
-                d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
-            }
-            n += k;
+    for (a, attr) in attrs.iter().enumerate().skip(1) {
+        let k = attr.n.max(0) as usize;
+        first_sl[a] = n as i32;
+        for i in 0..k {
+            let d = &mut defs[n + i];
+            // SAFETY: `shred` is live and `d` is writable `SiftColDef`.
+            unsafe { sift_col_shred_leaf(shred.cast(), a as i32, i as i32, ptr::from_mut(d).cast()) };
+            d.id = (n + i) as i16;
+            d.attno = a as i16;
+            d.name = att_names[a];
+            d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
         }
+        n += k;
     }
     let exc = n as i32;
     defs[n] = SiftColDef {
@@ -398,8 +390,8 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                             natts as i32,
                         )?;
                         let adapter = &*ad.cast::<SiftColShredAdapter>();
-                        for i in 1..=natts {
-                            if (shred_leaf_count(adapter, i) > 0) != (i as i16 == attno) {
+                        for (i, attr) in opt_slice(adapter.attr, natts + 1).iter().enumerate().skip(1) {
+                            if (attr.n > 0) != (i as i16 == attno) {
                                 return Err(raise_pg_err(
                                     TABLE_ERR_INVALID_PARAM,
                                     &format!("the paths of \"{col_s}\" must all start with that column's name"),
@@ -519,8 +511,4 @@ pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<Option<&'static CStr>, Si
         4 => Some(c"an index expression or predicate calls a function of the user"),
         _ => None,
     })
-}
-fn shred_leaf_count(adapter: &SiftColShredAdapter, attno: usize) -> usize {
-    // SAFETY: `adapter.attr` has `natts + 1` initialized attribute slots.
-    unsafe { (*adapter.attr.add(attno)).n.max(0) as usize }
 }
