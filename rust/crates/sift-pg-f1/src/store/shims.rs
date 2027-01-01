@@ -6,9 +6,9 @@ pub(crate) mod prelude {
 
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate};
     pub(crate) use crate::store::host::{
-        PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO, UnlockRelation, check_interrupts, hash_destroy,
-        lock_page, rel_info, rel_locator, sift_cache_limit_bytes, sift_maint_standby_info, sift_mem_maint_kb,
-        unlock_page, visit_phase,
+        PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO, UnlockRelation, check_interrupts, lock_page,
+        rel_info, rel_locator, sift_cache_limit_bytes, sift_maint_standby_info, sift_mem_maint_kb, unlock_page,
+        visit_phase,
     };
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_dir_memo_cache_register, sift_f1c_dirchain_cache_register,
@@ -42,13 +42,9 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
 
-    pub(crate) use crate::tomb::ops::{
-        f1lt_hotm_enter_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_hdr_rs,
-        f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs,
-    };
-    pub(crate) use crate::tomb::tomb::CSiftTomb;
+    pub(crate) use crate::tomb::ops::{f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_page_rs};
 
-    pub(crate) use core::ffi::{c_int, c_void};
+    pub(crate) use core::ffi::c_int;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::ffi::CRelFileLocator;
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
@@ -66,10 +62,7 @@ pub(crate) use crate::store::relation_hooks::{
     sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 pub(crate) use crate::tomb::shims::{
-    sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find, sift_f1lt_jdir_read_page_try,
-    sift_f1lt_journal_test_note, sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
-    sift_f1lt_stats_add, sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
-    sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
+    sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note, sift_f1lt_read_tomb_page_try, sift_f1lt_stats_add,
     sift_f1lt_visit_journal_phase, sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_unlock,
     sift_store_space_exclusive,
 };

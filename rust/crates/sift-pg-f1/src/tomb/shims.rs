@@ -1,7 +1,8 @@
-use crate::store::host::{InspectLimits, InspectRuntime, StoreTomb};
+use crate::store::host::{InspectLimits, InspectRuntime};
 use crate::store::shims::prelude::*;
 use sift_pg_base::pg_leaf;
-pub(crate) fn sift_f1lt_stats_add(stats: *mut sift_abi::handles::SiftAggScanStats, live: i64, removed: i64) {
+pub(crate) fn sift_f1lt_stats_add(stats: Option<&mut sift_abi::handles::SiftAggScanStats>, live: i64, removed: i64) {
+    let stats = stats.map_or(ptr::null_mut(), ptr::from_mut);
     let mut a = pg_leaf!(InspectRuntime; n0: 11, p0: stats, i0: live, i1: removed);
     unsafe { a.read() };
 }
@@ -17,83 +18,11 @@ pub(crate) fn sift_f1lt_visit_journal_phase(which: c_int) {
     });
 }
 pub(crate) use crate::store::shims::prelude::f1lt_journal_test_note as sift_f1lt_journal_test_note;
-pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut sift_pg_sys::pg::HTAB) {
-    unsafe { hash_destroy(hotm) };
-}
-pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut sift_pg_sys::pg::HTAB, key: u64, pred_out: *mut u64) -> bool {
-    unsafe {
-        let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: hotm, u0: key);
-        a.read();
-        if a.b0 {
-            *pred_out = a.u1;
-        }
-        a.b0
-    }
-}
-pub(crate) use crate::store::shims::prelude::f1lt_hotm_enter_rs as sift_f1lt_hotm_enter_try;
-pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
-    cxt: *mut sift_abi::HostMemCtx,
-    ptr_io: &mut *mut c_void,
-    bytes: usize,
-) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreTomb; n0: 2, p0: cxt);
-    a.p1 = *ptr_io;
-    a.u0 = bytes as u64;
-    let st = unsafe { a.try_call() };
-    if st.is_ok() {
-        *ptr_io = a.p1;
-    }
-    st
-}
-pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_hdr_rs as sift_f1lt_read_tomb_hdr_try;
 pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_page_rs as sift_f1lt_read_tomb_page_try;
-pub(crate) use crate::store::shims::prelude::f1lt_tomb_table_count_rs as sift_f1lt_tomb_table_count_try;
-pub(crate) fn sift_f1lt_sync_mem_params(cache_limit: &mut u64, work_mem_kb: &mut u64, maint_kb: &mut u64) {
+pub(super) fn sync_mem_params() -> (u64, u64, u64) {
     let mut a = InspectLimits::default();
     unsafe { a.read() };
-    *cache_limit = sift_cache_limit_bytes() as u64;
-    *work_mem_kb = a.u0;
-    *maint_kb = sift_mem_maint_kb() as u64;
-}
-pub(crate) unsafe fn sift_f1lt_sync_batch_begin_try(
-    budget_bytes: u64,
-    init_cap: u32,
-    scope_out: &mut *mut c_void,
-    buf_out: *mut *mut CSiftTomb,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *scope_out = ptr::null_mut();
-        *buf_out = ptr::null_mut();
-        let mut a = pg_leaf!(StoreTomb; n0: 4, u0: budget_bytes, n1: init_cap);
-        let st = a.try_call();
-        if st.is_ok() {
-            *scope_out = a.p0;
-            *buf_out = a.p1.cast();
-        }
-        st
-    }
-}
-pub(crate) unsafe fn sift_f1lt_sync_batch_grow_try(
-    scope: *mut c_void,
-    buf_io: &mut *mut CSiftTomb,
-    new_cap: u32,
-) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreTomb; n0: 5, p0: scope);
-    a.p1 = (*buf_io).cast();
-    a.n1 = new_cap;
-    let st = unsafe { a.try_call() };
-    if st.is_ok() {
-        *buf_io = a.p1.cast();
-    }
-    st
-}
-pub(crate) fn sift_f1lt_sync_batch_assert_try(scope: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreTomb; n0: 6, p0: scope);
-    unsafe { a.try_call() }
-}
-pub(crate) fn sift_f1lt_sync_batch_end(scope: *mut c_void) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 10, p0: scope);
-    unsafe { a.read() };
+    (sift_cache_limit_bytes() as u64, a.u0, sift_mem_maint_kb() as u64)
 }
 pub(crate) use crate::store::shims::prelude::f1lt_jdir_read_page_rs as sift_f1lt_jdir_read_page_try;
 pub(crate) fn sift_f1tw_lock_try(rel: &sift_abi::HostRel, excl: bool, err: &mut SiftErrBuf) -> SiftStatus {

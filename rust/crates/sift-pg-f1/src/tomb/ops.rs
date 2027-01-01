@@ -9,10 +9,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
         PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO,
-        buf_page_info, page_mut, page_set_used, read_next_xid, rel_name_string, try_check_page,
-        try_check_page_loop_bound, try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf,
-        try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish,
-        try_xlog_register, try_xlog_start, unlock_page, visit_phase,
+        buf_page_info, page_set_used, read_next_xid, rel_name_string, try_check_page, try_check_page_loop_bound,
+        try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf, try_read_checked_buf, try_rel_nblocks,
+        try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
+        visit_phase,
     };
     pub(crate) use crate::store::ops::{CSiftDirSnapshot, try_dir_reload, try_meta_update};
     pub(crate) use crate::store::store::try_store_new_gen;
@@ -21,7 +21,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::tomb::journal::{CSiftJournalPages, jdir_err, jpages_store};
     pub(crate) use crate::tomb::runtime::tomb_segment;
     pub(crate) use crate::tomb::tomb::CSiftTomb;
-    pub(crate) use crate::tomb::write::{CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same};
+    pub(crate) use crate::tomb::write::{CSiftTombChan, sift_rs_f1_tomb_chan_same};
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
@@ -79,17 +79,21 @@ pub(crate) struct CSiftTombHdr {
 }
 const _: () = assert!(size_of::<CSiftTombHdr>() == SIFT_TOMB_HDR_SIZE);
 const _: () = assert!(size_of::<CSiftTombAppend>() == 12);
-#[inline]
-pub(crate) unsafe fn tomb_hdr_ptr(page: *mut u8) -> *mut CSiftTombHdr {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF).cast() }
+pub(super) const TOMB_HEADER: usize = SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF;
+pub(super) const TOMB_TOTAL: usize = TOMB_HEADER + core::mem::offset_of!(CSiftTombHdr, nentries);
+pub(super) const TOMB_COUNT: usize = SIFT_PAGE_DATA_OFFSET + core::mem::offset_of!(CSiftTombPage, nent);
+pub(super) const TOMB_ENTRIES: usize = SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT;
+const _: () = assert!(size_of::<CSiftTombPage>() == SIFT_TOMB_PAGE_INIT);
+const _: () = assert!(TOMB_ENTRIES + SIFT_TOMB_CAP * size_of::<CSiftTomb>() <= crate::consts::SIFT_BLCKSZ);
+pub(super) fn tomb_header(head: &LockedBuf) -> CSiftTombHdr {
+    unsafe { ptr::read_unaligned(head.bytes()[TOMB_HEADER..].as_ptr().cast()) }
 }
-#[inline]
-pub(crate) unsafe fn tomb_page_ptr(page: *mut u8) -> *mut CSiftTombPage {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET).cast() }
+pub(super) fn tomb_page(page: &LockedBuf) -> CSiftTombPage {
+    unsafe { ptr::read_unaligned(page.bytes()[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast()) }
 }
-#[inline]
-pub(crate) unsafe fn tomb_ents_ptr(page: *mut u8) -> *mut CSiftTomb {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT).cast() }
+pub(super) fn tomb_entries(page: &LockedBuf, count: usize) -> &[CSiftTomb] {
+    assert!(count <= SIFT_TOMB_CAP);
+    unsafe { crate::guard::opt_slice(page.bytes()[TOMB_ENTRIES..].as_ptr().cast(), count) }
 }
 pub(crate) fn tomb_corrupt_rs(rel: &sift_abi::HostRel, detail: &str) -> Result<(), SiftError> {
     let rname = rel_name_string(rel);
@@ -131,24 +135,20 @@ pub(crate) fn store_meta_upgrade_minor_rs(idx: &sift_abi::HostRel, target: u16) 
     unsafe { try_meta_update(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast()) }
 }
 /* ---- HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
-pub(crate) unsafe fn f1lt_hotm_enter_rs(
-    hotm_slot: *mut *mut sift_pg_sys::pg::HTAB,
-    cxt: *mut sift_abi::HostMemCtx,
-    succ: u64,
-    pred: u64,
-) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot, p1: cxt, u0: succ, u1: pred).try_call() }
-}
-/// Moves the chain members out of the hash table and frees it, sorted by their new version.
-pub(crate) unsafe fn take_hot_links(hotm: &mut *mut sift_pg_sys::pg::HTAB) -> Result<Vec<HotLink>, SiftError> {
-    unsafe {
-        let a = pg_leaf!(StoreTomb; n0: 1, p0: *hotm).try_run()?;
-        *hotm = ptr::null_mut();
-        let links = a.p1.cast::<HotLink>();
-        let mut sorted = sift_pg_base::guard::opt_slice(links, a.n1 as usize).to_vec();
-        sift_pg_base::guard::free_opt(links);
-        sorted.sort_unstable_by_key(|link| link.succ);
-        Ok(sorted)
+impl CSiftTombLog {
+    pub(super) fn enter_hot(&mut self, succ: u64, pred: u64) -> Result<(), SiftError> {
+        unsafe { pg_leaf!(StoreTomb; n0: 0, p0: &raw mut self.hotm, p1: self.cxt, u0: succ, u1: pred).try_call() }
+    }
+    pub(super) fn take_hot_links(&mut self) -> Result<Vec<HotLink>, SiftError> {
+        unsafe {
+            let a = pg_leaf!(StoreTomb; n0: 1, p0: self.hotm).try_run()?;
+            self.hotm = ptr::null_mut();
+            let links = a.p1.cast::<HotLink>();
+            let mut sorted = sift_pg_base::guard::opt_slice(links, a.n1 as usize).to_vec();
+            sift_pg_base::guard::free_opt(links);
+            sorted.sort_unstable_by_key(|link| link.succ);
+            Ok(sorted)
+        }
     }
 }
 pub(crate) unsafe fn f1lt_tomb_table_count_rs(
@@ -171,10 +171,7 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
             sift_pg_sys::pg::ReleaseBuffer(b);
             return Err(err);
         }
-        let val = {
-            let ptr_n = ptr::addr_of!((*tomb_hdr_ptr(page)).nentries).cast::<A64>();
-            (*ptr_n).load(AOrd::Acquire)
-        };
+        let val = { A64::from_ptr(page.add(TOMB_TOTAL).cast()).load(AOrd::Acquire) };
         sift_pg_sys::pg::ReleaseBuffer(b);
         Ok(Some(val))
     }
@@ -192,7 +189,7 @@ pub(crate) fn f1lt_read_tomb_hdr_rs(rel: &sift_abi::HostRel, seg: &CSiftSegEntry
     let head = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
     let used = buf_page_info(head.buf).used as usize;
     unsafe {
-        let th = &*tomb_hdr_ptr(head.page);
+        let th = tomb_header(&head);
         let lh = &*lane_hdr_ptr(head.page);
         let has_chan = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_NOKEYS;
         let keys_cover = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
@@ -231,8 +228,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
             release(buf);
             return Err(e);
         }
-        let tp = tomb_page_ptr(p);
-        let nent = (*ptr::addr_of!((*tp).nent).cast::<AtomicU32>()).load(AOrd::Relaxed);
+        let nent = AtomicU32::from_ptr(p.add(TOMB_COUNT).cast()).load(AOrd::Relaxed);
         if nent as usize > SIFT_TOMB_CAP || from > nent {
             release(buf);
             let msg = format!("Tombstone page {blk} lists {nent} entries, {SIFT_TOMB_CAP} fit.");
@@ -241,7 +237,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         let (final_nent, next) = if published && u64::from(nent - from) >= remaining {
             (from + remaining as u32, INVALID_BLOCK_NUMBER)
         } else {
-            let nx = (*tp).next;
+            let nx = ptr::read_unaligned(p.add(SIFT_PAGE_DATA_OFFSET).cast::<u32>());
             if published && nx == INVALID_BLOCK_NUMBER {
                 release(buf);
                 return tomb_corrupt_rs(rel, "Tombstone log ends before its published entry count.");
@@ -252,8 +248,8 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         r.next = next;
         let cnt = (final_nent - from) as usize;
         if cnt > 0 {
-            let entries = sift_pg_base::guard::opt_slice(tomb_ents_ptr(p).add(from as usize), cnt);
-            r.entries[..cnt].copy_from_slice(entries);
+            let entries = p.add(TOMB_ENTRIES).cast::<CSiftTomb>().add(from as usize);
+            sift_pg_base::guard::copy_opt(entries, r.entries[..cnt].as_mut_ptr(), cnt);
         }
         release(buf);
         Ok(())

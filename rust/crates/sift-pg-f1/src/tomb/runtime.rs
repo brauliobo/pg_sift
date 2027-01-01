@@ -2,9 +2,11 @@ use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_other_err, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::store::host::{InspectRuntime, StoreTomb, hash_destroy};
 use crate::store::ops::CSiftDirSnapshot;
 use crate::store::types::CSiftSegEntry;
 pub use crate::tomb::abi::*;
+use crate::tomb::ops::{f1lt_read_tomb_hdr_rs, f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs};
 use crate::tomb::tomb::{CSiftTomb, TombEntry, as_tomb_slice, as_tomb_slice_mut, sift_tomb_is_seg};
 use crate::tomb::write::CSiftTombChan;
 use core::ffi::c_void;
@@ -25,6 +27,7 @@ use sift_maint::tomb_alg::{
 };
 use sift_pg_base::guard::write_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg_leaf;
 pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
     if let Err(e) = crate::tomb::ops::tomb_corrupt_rs(rel, detail) {
         return e;
@@ -62,7 +65,7 @@ pub(crate) fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32)
         runs.links.clear();
     }
     if !t.hotm.is_null() {
-        sift_f1lt_hotm_destroy(t.hotm);
+        unsafe { hash_destroy(t.hotm) };
         t.hotm = ptr::null_mut();
     }
 }
@@ -96,9 +99,9 @@ impl TombArray {
         unsafe {
             if total > self.cap {
                 let cap = grow_cap(self.cap, total, 64);
-                let mut data = self.ptr.cast();
-                sift_f1lt_regrow_huge_try(cx.as_ptr(), &mut data, cap as usize * size_of::<CSiftTomb>())?;
-                self.ptr = data.cast();
+                let bytes = cap as usize * size_of::<CSiftTomb>();
+                let grown = pg_leaf!(StoreTomb; n0: 2, p0: cx.as_ptr(), p1: self.ptr, u0: bytes as u64).try_run()?;
+                self.ptr = grown.p1.cast();
                 self.cap = cap;
             }
             if !batch.is_empty() {
@@ -121,14 +124,15 @@ pub(crate) fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> 
 fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     tomb_flatten_inner(t)?;
     // SAFETY: the runs stay in the context of the log.
-    let runs = unsafe { t.runs.make(McxtRef::from_raw(t.cxt)) }?;
+    let cx = unsafe { McxtRef::from_raw(t.cxt) };
+    let runs = unsafe { t.runs.make(cx) }?;
     runs.entries.add(t.ents.entries())?;
     unsafe { pg_free(t.ents.ptr) };
     t.ents = TombArray::default();
     if !t.hotm.is_null() {
         // SAFETY: the table of the log is live.
-        let links = unsafe { crate::tomb::ops::take_hot_links(&mut t.hotm) }?;
-        runs.links.add(&links)?;
+        let links = t.take_hot_links()?;
+        unsafe { t.runs.make(cx) }?.links.add(&links)?;
     }
     Ok(())
 }
@@ -137,7 +141,7 @@ fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> 
         let mut hot_err: Option<SiftError> = None;
         let (dvecs, dv_oldest) = scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
             if hot_err.is_none()
-                && let Err(e) = sift_f1lt_hotm_enter_try(&mut t.hotm, t.cxt, succ, pred)
+                && let Err(e) = t.enter_hot(succ, pred)
             {
                 hot_err = Some(e);
             }
@@ -186,10 +190,10 @@ pub(crate) unsafe fn tomb_sync_hdr_inner<'a>(
                 t.lastcnt = 0;
                 t.followed = true;
             }
-        } else if let Some(n) = sift_f1lt_tomb_table_count_try(rel, e, t)? {
+        } else if let Some(n) = f1lt_tomb_table_count_rs(rel, e, t)? {
             return Ok(Some((e, n, t.last, true)));
         }
-        let info = sift_f1lt_read_tomb_hdr_try(rel, e)?;
+        let info = f1lt_read_tomb_hdr_rs(rel, e)?;
         t.published = info.nentries;
         t.head = info.head;
         t.dir_head = info.dir_head;
@@ -203,19 +207,54 @@ pub(crate) unsafe fn tomb_sync_hdr_inner<'a>(
         Ok(Some((e, info.nentries, start_blk, false)))
     }
 }
+struct SyncBatch {
+    scope: *mut c_void,
+    entries: TombArray,
+}
+impl Drop for SyncBatch {
+    fn drop(&mut self) {
+        unsafe { pg_leaf!(InspectRuntime; n0: 10, p0: self.scope).read() };
+    }
+}
+impl SyncBatch {
+    fn new(budget: u64, cap: u32) -> Result<Self, SiftError> {
+        let a = unsafe { pg_leaf!(StoreTomb; n0: 4, u0: budget, n1: cap).try_run()? };
+        Ok(Self { scope: a.p0, entries: TombArray { ptr: a.p1.cast(), len: 0, cap } })
+    }
+    fn reserve_page(&mut self, count: u32, nent: u32) -> Result<(), SiftError> {
+        let e = &mut self.entries;
+        if e.len.saturating_add(count) > e.cap {
+            let cap = e.cap.saturating_mul(2).max(e.len.saturating_add(nent)).max(64);
+            let a = unsafe { pg_leaf!(StoreTomb; n0: 5, p0: self.scope, p1: e.ptr, n1: cap).try_run()? };
+            e.ptr = a.p1.cast();
+            e.cap = cap;
+        }
+        Ok(())
+    }
+    fn push(&mut self, entry: CSiftTomb) {
+        let e = &mut self.entries;
+        assert!(e.len < e.cap);
+        unsafe { e.ptr.add(e.len as usize).write(entry) };
+        e.len += 1;
+    }
+    fn flush(&mut self, log: &mut CSiftTombLog, limit: u64) -> Result<(), SiftError> {
+        unsafe { pg_leaf!(StoreTomb; n0: 6, p0: self.scope).try_call()? };
+        let e = &mut self.entries;
+        tomb_add_inner(log, unsafe { opt_slice_mut(e.ptr, e.len as usize) }, limit)?;
+        e.len = 0;
+        Ok(())
+    }
+}
 pub(crate) unsafe fn sift_rs_f1_tomb_sync(
     rel: &HostRel,
     log: &mut CSiftTombLog,
-    dir: *const c_void,
+    dir: Option<&CSiftDirSnapshot>,
     maint: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut cache_lim, mut work_kb, mut maint_kb) = (0u64, 0u64, 0u64);
-        sift_f1lt_sync_mem_params(&mut cache_lim, &mut work_kb, &mut maint_kb);
+        let (cache_lim, work_kb, maint_kb) = super::shims::sync_mem_params();
         let budget = compute_sync_budget(cache_lim, work_kb, maint_kb, log.written, maint, log.spill);
-        let Some((&seg, n, mut blk, pub_mode)) =
-            tomb_sync_hdr_inner(rel, log, dir.cast::<CSiftDirSnapshot>().as_ref())?
-        else {
+        let Some((&seg, n, mut blk, pub_mode)) = tomb_sync_hdr_inner(rel, log, dir)? else {
             return Ok(());
         };
         if log.spill && u64::from(log.ents.len) + u64::from(log.recent.len) > budget.limit {
@@ -230,25 +269,15 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         if n == log.synced {
             return Ok(());
         }
-        struct SyncBatchGuard(*mut c_void);
-        impl Drop for SyncBatchGuard {
-            fn drop(&mut self) {
-                sift_f1lt_sync_batch_end(self.0);
-            }
-        }
-        let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
-        let mut scope_ptr = ptr::null_mut();
-        let mut batch_ptr: *mut CSiftTomb = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
-            sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output)
-        })?;
-        let _batch_guard = SyncBatchGuard(scope_ptr);
-        let (mut nb, mut synced, mut last, mut lc) = (0u32, log.synced, log.last, log.lastcnt);
+        let cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
+        let mut batch = SyncBatch::new(budget.batch_budget, cap)?;
+        let (mut synced, mut last, mut lc) = (log.synced, log.last, log.lastcnt);
         let mut vis = 0u32;
         let mut rd =
             CSiftTombPageRead { next: INVALID_BLOCK_NUMBER, nent: 0, entries: [CSiftTomb::default(); SIFT_TOMB_CAP] };
         while blk != INVALID_BLOCK_NUMBER {
             let from = if blk == last { lc } else { 0 };
-            sift_f1lt_read_tomb_page_try(rel, seg.generation, blk, from, pub_mode && !maint, n - synced, &mut rd)?;
+            f1lt_read_tomb_page_rs(rel, seg.generation, blk, from, pub_mode && !maint, n - synced, &mut rd)?;
             vis = vis.saturating_add(1);
             if vis > 4096 {
                 let nblks = crate::store::host::try_rel_nblocks(rel)?;
@@ -257,12 +286,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
                 }
             }
             let count = rd.nent.saturating_sub(from);
-            if nb.saturating_add(count) > cap {
-                cap = cap.saturating_mul(2).max(nb.saturating_add(rd.nent)).max(64);
-                sift_f1lt_sync_batch_grow_try(scope_ptr, &mut batch_ptr, cap)?;
-            }
-            for i in 0..count as usize {
-                let mut ent = rd.entries[i];
+            batch.reserve_page(count, rd.nent)?;
+            for mut ent in rd.entries[..count as usize].iter().copied() {
                 ent.seq = log.seqbase.wrapping_add(synced as u32);
                 synced += 1;
                 if log.followed {
@@ -271,26 +296,20 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
                         continue;
                     }
                 }
-                batch_ptr.add(nb as usize).write(ent);
-                nb += 1;
+                batch.push(ent);
             }
             last = blk;
             lc = rd.nent;
             blk = rd.next;
-            if u64::from(nb) >= budget.chunk {
-                sift_f1lt_sync_batch_assert_try(scope_ptr)?;
-                let batch_slice = opt_slice_mut(batch_ptr, nb as usize);
-                tomb_add_inner(log, batch_slice, budget.limit)?;
-                nb = 0;
+            if u64::from(batch.entries.len) >= budget.chunk {
+                batch.flush(log, budget.limit)?;
                 log.synced = synced;
                 log.last = last;
                 log.lastcnt = lc;
             }
         }
-        if nb > 0 {
-            sift_f1lt_sync_batch_assert_try(scope_ptr)?;
-            let batch_slice = opt_slice_mut(batch_ptr, nb as usize);
-            tomb_add_inner(log, batch_slice, budget.limit)?;
+        if batch.entries.len > 0 {
+            batch.flush(log, budget.limit)?;
         }
         log.synced = synced;
         log.last = last;
@@ -368,10 +387,12 @@ impl CSiftTombLog {
     }
     /// The row that `key` replaced without index entries of its own.
     pub(crate) fn hot_pred(&self, key: u64) -> Result<Option<u64>, SiftError> {
-        let mut pred = 0;
-        // SAFETY: the log owns the table of links.
-        if !self.hotm.is_null() && unsafe { sift_f1lt_hotm_find(self.hotm, key, &mut pred) } {
-            return Ok(Some(pred));
+        if !self.hotm.is_null() {
+            let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: self.hotm, u0: key);
+            unsafe { a.read() };
+            if a.b0 {
+                return Ok(Some(a.u1));
+            }
         }
         let mut older = Vec::new();
         if let Some(runs) = self.runs.get() {

@@ -2,7 +2,6 @@ use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ParallelBuild;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::ops::{pg_mem_assert_within, pg_mem_init_sub};
-use crate::common::check_host_st;
 use crate::conn::driver::{
     insert_horizon, sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf, sift_rs_conn_find,
     sift_rs_conn_inserted_rows, sift_rs_conn_leaves, sift_rs_conn_lifecycle,
@@ -16,7 +15,7 @@ use crate::conn::{
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::dml::open_table::in_context;
 use crate::host::{sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
-use crate::root::pg_callbacks::{cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{rel_meta_info, xid_op};
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tomblog::col_log_impl;
@@ -31,19 +30,22 @@ use crate::track::track::sift_rs_col_track_ok_log;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftKeyMap;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_col_api::ConnWhy;
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 use sift_pg_base::pg_leaf;
+enum JournalSource<'a> {
+    Key(TombKeyWalk<'a>),
+    Pages(&'a mut CSiftJournalWalk),
+}
 pub(crate) struct ConnWalkHandle<'a> {
-    cx: *mut HostMemCtx,
     index: &'a HostRel,
-    walk: Option<TombKeyWalk>,
-    pages: *mut CSiftJournalWalk,
-    mt: SiftMemTrackerC,
+    walk: JournalSource<'a>,
+    mt: Box<SiftMemTrackerC>,
     i: u64,
 }
 pub(in crate::conn) unsafe fn read_conn_journal_info(
@@ -92,64 +94,34 @@ pub(crate) fn connection_generation(index: &HostRel) -> Result<(SiftConnGenC, bo
         Ok((SiftConnGenC { lineage: k.lineage, records: n, trim: k.trim, _pad: 0 }, cov && k.lineage != 0))
     })
 }
-impl Drop for ConnWalkHandle<'_> {
-    fn drop(&mut self) {
-        unsafe { mcxt_delete(self.cx) };
-    }
-}
 impl<'a> ConnWalkHandle<'a> {
     pub(crate) unsafe fn open(
         index: &'a HostRel,
-        log: *mut c_void,
+        log: Option<&mut CSiftTombLog>,
         xmin: u32,
         adds: bool,
-        tags: *const SiftConnTagsC,
+        tags: Option<&SiftConnTagsC>,
         tagatt: i16,
-    ) -> Result<Box<Self>, SiftError> {
-        unsafe {
-            let walkcx = mcxt_create(cur_mcxt(), c"sift key journal walk", true)?;
-            let mut h = Box::new(ConnWalkHandle {
-                cx: walkcx,
-                index,
-                walk: None,
-                pages: ptr::null_mut(),
-                mt: SiftMemTrackerC::default(),
-                i: 0,
-            });
-            in_context(index, || {
-                let walk_cx = {
-                    use sift_pg_base::pg::McxtOps as _;
-                    sift_pg_base::pg::McxtRef::from_raw(walkcx)
-                };
-                pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walk_cx, 32 * 1024)?;
-                if !tags.is_null() || adds {
-                    let page_tags =
-                        tags.as_ref().filter(|t| t.fill.is_none() && !t.all && t.att == tagatt).map(|t| &t.page_tags);
-                    let log = log
-                        .cast::<CSiftTombLog>()
-                        .as_mut()
-                        .ok_or_else(|| crate::common::invariant_err("null tomb log"))?;
-                    h.pages = sift_rs_f1_journal_begin(index, log, xmin, page_tags, walkcx.cast())?;
-                } else {
-                    let full_log = col_log_impl(index, true)?;
-                    h.walk = Some(TombKeyWalk::new(full_log.cast(), SIFT_TOMB_KEYS_KEY)?);
-                }
-                Ok(())
-            })?;
-            Ok(h)
-        }
+        walk_cx: McxtRef<'a>,
+    ) -> Result<Self, SiftError> {
+        let mut mt = Box::<SiftMemTrackerC>::default();
+        let walk = in_context(index, || unsafe {
+            pg_mem_init_sub(&mut mt, c"col_conn_changed", walk_cx, 32 * 1024)?;
+            if tags.is_some() || adds {
+                let page_tags = tags.filter(|t| t.fill.is_none() && !t.all && t.att == tagatt).map(|t| &t.page_tags);
+                let log = log.ok_or_else(|| crate::common::invariant_err("null tomb log"))?;
+                Ok(JournalSource::Pages(sift_rs_f1_journal_begin(index, log, xmin, page_tags, walk_cx)?))
+            } else {
+                let full_log = col_log_impl(index, true)?;
+                Ok(JournalSource::Key(TombKeyWalk::new(full_log.cast::<CSiftTombLog>().as_ref(), SIFT_TOMB_KEYS_KEY)?))
+            }
+        })?;
+        Ok(Self { index, walk, mt, i: 0 })
     }
     pub(crate) fn next_entry(&mut self) -> Result<Option<CSiftTomb>, SiftError> {
         let next = in_context(self.index, || match &mut self.walk {
-            Some(walk) => walk.next_entry(),
-            None => {
-                let (mut rec, mut damage) = (ptr::null(), SiftErrBuf::default());
-                // SAFETY: as above; the record stays valid until the next one is read.
-                unsafe {
-                    check_host_st(sift_rs_f1_journal_next(self.pages, &mut rec, &mut damage), &damage)?;
-                    Ok(rec.as_ref().copied())
-                }
-            }
+            JournalSource::Key(walk) => walk.next_entry(),
+            JournalSource::Pages(pages) => unsafe { sift_rs_f1_journal_next(pages) },
         })?;
         if next.is_some() {
             if self.i & 1023 == 0 {

@@ -2,7 +2,7 @@ use crate::store::host::InspectRuntime;
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
-    f1lt_read_tomb_hdr_rs, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
+    TOMB_COUNT, TOMB_ENTRIES, TOMB_HEADER, TOMB_TOTAL, f1lt_read_tomb_hdr_rs, tomb_corrupt_rs, tomb_header,
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
         with_locked_tomb_hdr(&*rel, &mut *t, |t, head| {
             let hb = head.buf;
             let used = buf_page_info(hb).used as usize;
-            let cur_hdr = *tomb_hdr_ptr(head.page);
+            let cur_hdr = tomb_header(head);
             let trim = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE
                 && cur_hdr.keys.lineage != 0
                 && !sift_rs_f1_tomb_chan_same(&cur_hdr.chan, &chan);
@@ -115,8 +115,8 @@ pub(crate) fn tomb_set_format_rs(rel: &sift_abi::HostRel, fmt: u8) -> Result<(),
         dir.segs_mut().iter_mut().filter(|s| is_tomb(s)).for_each(|s| s.format = s.format.max(fmt));
     })
 }
-pub unsafe fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
-    unsafe { pg_result(rel, || tomb_set_format_rs(&*rel, fmt)) };
+pub unsafe fn sift_tomb_set_format(rel: &sift_abi::HostRel, fmt: u8) {
+    unsafe { pg_result(rel.as_ptr(), || tomb_set_format_rs(rel, fmt)) };
 }
 pub(crate) unsafe fn tomb_peek_keys_rs(
     rel: &sift_abi::HostRel,
@@ -135,10 +135,9 @@ pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind
             let hb_blk = buf_page_info(hb.buf).blk;
             let db_blk = buf_page_info(db.buf).blk;
             try_xlog_edit_two(&*rel, hb.buf, db.buf, |hp, dp| {
-                let hp = hp.as_mut_ptr();
-                sift_lane_init_header(hp, generation, db_blk, 1);
-                (*tomb_hdr_ptr(hp)).magic = SIFT_TOMB_MAGIC;
-                page_set_used(page_mut(hp), SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
+                sift_lane_init_header(hp.as_mut_ptr(), generation, db_blk, 1);
+                hp[TOMB_HEADER..TOMB_HEADER + 4].copy_from_slice(&SIFT_TOMB_MAGIC.to_ne_bytes());
+                page_set_used(hp, SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
                 if let Some(dp) = dp {
                     sift_lane_init_page(dp.as_mut_ptr(), SIFT_TOMB_PAGE_INIT);
                 }
@@ -166,21 +165,25 @@ pub unsafe extern "C" fn sift_tomb_edit(
         let ed0 = ed.cast::<u8>();
         let ed1 = ed0.add(stride);
         crate::store::host::sift_page_edit_begin(ed0.cast(), a.head, SIFT_PAGE_DATA_OFFSET);
-        crate::store::host::sift_page_edit_extra(ed0.cast(), SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 8, 8);
-        crate::store::host::sift_page_edit_begin(ed1.cast(), a.tail, SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT);
+        crate::store::host::sift_page_edit_extra(ed0.cast(), TOMB_TOTAL, 8);
+        crate::store::host::sift_page_edit_begin(ed1.cast(), a.tail, TOMB_ENTRIES);
         let hp = ptr::read_unaligned(ed0.add(8).cast::<*mut u8>());
         let tp = ptr::read_unaligned(ed1.add(8).cast::<*mut u8>());
-        let cur_nent = (*tomb_page_ptr(tp)).nent;
+        let count = AtomicU32::from_ptr(tp.add(TOMB_COUNT).cast());
+        let cur_nent = count.load(AOrd::Relaxed);
         let cnt = a.count as u32;
-        sift_pg_base::guard::copy_opt(ents, tomb_ents_ptr(tp).add(cur_nent as usize), cnt as usize);
+        sift_pg_base::guard::copy_opt(
+            ents,
+            tp.add(TOMB_ENTRIES).cast::<CSiftTomb>().add(cur_nent as usize),
+            cnt as usize,
+        );
         let new_nent = cur_nent + cnt;
-        (*ptr::addr_of_mut!((*tomb_page_ptr(tp)).nent).cast::<AtomicU32>()).store(new_nent, AOrd::Relaxed);
-        let new_lower =
-            (SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT + new_nent as usize * size_of::<CSiftTomb>()) as u16;
+        count.store(new_nent, AOrd::Relaxed);
+        let new_lower = (TOMB_ENTRIES + new_nent as usize * size_of::<CSiftTomb>()) as u16;
         (*tp.add(12).cast::<core::sync::atomic::AtomicU16>()).store(new_lower, AOrd::Relaxed);
-        let h_nent = ptr::addr_of_mut!((*tomb_hdr_ptr(hp)).nentries).cast::<A64>();
-        let old_n = (*h_nent).load(AOrd::Relaxed);
-        (*h_nent).store(old_n + u64::from(cnt), AOrd::Release);
+        let h_nent = A64::from_ptr(hp.add(TOMB_TOTAL).cast());
+        let old_n = h_nent.load(AOrd::Relaxed);
+        h_nent.store(old_n + u64::from(cnt), AOrd::Release);
     }
 }
 #[inline]

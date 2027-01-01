@@ -1,9 +1,3 @@
-pub(crate) use crate::store::shims::{
-    sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find, sift_f1lt_read_tomb_hdr_try,
-    sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try, sift_f1lt_sync_batch_assert_try,
-    sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end, sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params,
-    sift_f1lt_tomb_table_count_try,
-};
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::write::CSiftTombChan;
 use core::ffi::c_void;

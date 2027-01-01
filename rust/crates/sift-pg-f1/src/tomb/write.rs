@@ -1,12 +1,13 @@
 use crate::c::sift_host_free;
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::opt_slice;
 use crate::lane::lane::sift_rs_f1_blocks_to_extents;
+use crate::store::host::StoreCallback;
 use crate::store::ops::{CSiftDirSnapshot, try_dir_reload};
 use crate::store::shims::{sift_f1tw_lock_try, sift_f1tw_unlock};
 use crate::store::types::CSiftExtent;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
-use crate::tomb::rewrite::{Rewrite, drain_and_publish, rewrite_keep};
+use crate::tomb::rewrite::{Rewrite, drain_and_publish};
 use crate::tomb::runtime::{sift_rs_f1_tomb_sync, tomb_reset, tomb_segment};
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
@@ -16,7 +17,8 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_CAP, tomb_chan_same};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg_leaf;
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -34,9 +36,7 @@ pub(crate) type TombKeepDvFn = unsafe extern "C" fn(*mut CSiftTomb, u32, *mut c_
 fn rewrite_dv_inner(
     rel: &sift_abi::HostRel,
     t: &mut CSiftTombLog,
-    keep: TombKeepFn,
-    keep_dv: Option<TombKeepDvFn>,
-    arg: *mut c_void,
+    mut keep: impl FnMut(&mut [CSiftTomb]) -> Result<bool, SiftError>,
 ) -> Result<u64, SiftError> {
     loop {
         host_result!(sift_f1tw_lock_try(rel, false))?;
@@ -49,11 +49,10 @@ fn rewrite_dv_inner(
         };
         let old_gen = old.generation;
         tomb_reset(t, None);
-        unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast(), true) }?;
+        unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast::<CSiftDirSnapshot>().as_ref(), true) }?;
         let generation = crate::store::store::try_store_new_gen(rel)?;
         let mut rewrite = Rewrite::new(rel, generation, t.keys.lineage != 0)?;
-        // SAFETY: the log is live and does not change until the walk is dropped.
-        let mut walk = unsafe { TombWalk::new(t) }?;
+        let mut walk = TombWalk::new(Some(t))?;
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
         let mut kept = 0u64;
         loop {
@@ -61,7 +60,7 @@ fn rewrite_dv_inner(
             if record.is_empty() {
                 break;
             }
-            if !unsafe { rewrite_keep(keep, keep_dv, record, arg)? } {
+            if !keep(record)? {
                 continue;
             }
             if page_ents.len() + record.len() > SIFT_TOMB_CAP {
@@ -112,24 +111,6 @@ fn rewrite_dv_inner(
         return drain_and_publish(rel, t, &old2, &fresh, extents, kept);
     }
 }
-fn call_rewrite_dv(
-    rel: &sift_abi::HostRel,
-    t: &mut CSiftTombLog,
-    keep: TombKeepFn,
-    keep_dv: Option<TombKeepDvFn>,
-    arg: *mut c_void,
-) -> u64 {
-    let mut out = 0u64;
-    unsafe {
-        pg_rs_call(rel.as_ptr(), |eb| {
-            run_ffi(eb, || {
-                out = rewrite_dv_inner(rel, t, keep, keep_dv, arg)?;
-                Ok(())
-            })
-        })
-    };
-    out
-}
 pub unsafe extern "C" fn sift_tomb_rewrite_dv(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
@@ -137,7 +118,19 @@ pub unsafe extern "C" fn sift_tomb_rewrite_dv(
     keep_dv: Option<TombKeepDvFn>,
     arg: *mut c_void,
 ) -> u64 {
-    call_rewrite_dv(unsafe { &*rel }, unsafe { &mut *t }, keep, keep_dv, arg)
+    unsafe {
+        pg_result_out(rel, 0, |out| {
+            *out = rewrite_dv_inner(&*rel, &mut *t, |record| {
+                let a = pg_leaf!(StoreCallback;
+                    n0: 8, n1: record.len() as u32, p0: keep as *mut u8,
+                    p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut u8), p2: record.as_mut_ptr(), p3: arg
+                )
+                .try_run()?;
+                Ok(a.b0)
+            })?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_tomb_rewrite(
     rel: *mut sift_abi::HostRel,
@@ -145,5 +138,5 @@ pub unsafe extern "C" fn sift_tomb_rewrite(
     keep: TombKeepFn,
     arg: *mut c_void,
 ) -> u64 {
-    call_rewrite_dv(unsafe { &*rel }, unsafe { &mut *t }, keep, None, arg)
+    unsafe { sift_tomb_rewrite_dv(rel, t, keep, None, arg) }
 }
