@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 o as usize as u64
             }
             1 => {
-                let rel = (*(*a.cast::<DictLookC>()).seg).index;
+                let rel = (*a.cast::<DictLookC<'_>>()).seg.index;
                 let mut o = -1i64;
                 pg_result(rel, || {
                     crate::seg::dict_search_exports::sift_rs_look_find(a.cast(), b.cast(), u0 as u32, &mut o)
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 o as u64
             }
             2 | 3 => {
-                let rel = (*(*a.cast::<DictLookC>()).seg).index;
+                let rel = (*a.cast::<DictLookC<'_>>()).seg.index;
                 let mut o = 0u32;
                 let match_fn = if id == 2 {
                     crate::seg::dict_search_exports::sift_rs_look_match
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 u64::from(o)
             }
             4 | 5 => {
-                let rel = (*(*a.cast::<DictLookC>()).seg).index;
+                let rel = (*a.cast::<DictLookC<'_>>()).seg.index;
                 let mut o = ptr::null();
                 pg_result(rel, || {
                     if id == 4 {

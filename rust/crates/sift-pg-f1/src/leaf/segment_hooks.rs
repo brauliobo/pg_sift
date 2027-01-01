@@ -339,10 +339,10 @@ pub(crate) unsafe fn sift_r3_dict_cached(
     let c = unsafe { pg::cseg_dict_cached(seg.cast(), i64::from(col)) }?;
     Ok(c as *mut SiftCDictC)
 }
-pub(crate) unsafe fn sift_r3_set_dict_look(l: *mut DictLookC, kind: c_int) {
+pub(crate) unsafe fn sift_r3_set_dict_look(l: *mut DictLookC<'_>, kind: c_int) {
     unsafe { pg::look(l.cast(), i64::from(kind)) };
 }
-pub(crate) unsafe fn sift_r3_set_lazy_view(l: *mut DictLookC, view: *mut crate::table::col::dict::SiftColDictC) {
+pub(crate) unsafe fn sift_r3_set_lazy_view(l: *mut DictLookC<'_>, view: *mut crate::table::col::dict::SiftColDictC) {
     unsafe { pg::dict_count(view.cast(), l.cast()) };
 }
 pub(crate) unsafe fn sift_r3_call_freeze_cb(
