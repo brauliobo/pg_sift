@@ -103,7 +103,7 @@ or_wrapped(bool andnot, uint16 b_off0, uint16 b_off1)
 	SIFT_CHECKF(sift_seek_eq(&or, 1) == NULL, "%s: group 1 is empty", what);
 	SIFT_CHECKF(sift_seek_eq(&or, 1) == NULL, "%s: group 1 is empty on a second seek", what);
 	g = sift_seek_eq(&or, 3);
-	SIFT_CHECKF(g != NULL && sift_grp_count(g) == 1, "%s: group 3 holds the one posting of the terms", what);
+	SIFT_CHECKF(g != NULL && sift_kern_scalar.count_mask(g, NULL) == 1, "%s: group 3 holds the one posting of the terms", what);
 	SIFT_CHECKF(sift_next(&or) == NULL, "%s: nothing follows group 3", what);
 }
 
