@@ -402,9 +402,14 @@ SiftStatus sift_pg_maint_relation_get_relid(void *p_0, int64 *i_1, uint64 *u_0, 
 		}
 	); }
 SiftStatus sift_pg_maint_cache_create_context(SiftErrBuf *err) { SIFT_LEAF_TRY(
-		MemoryContext old = MemoryContextSwitchTo(sift_cache_create_context("sift cache maintenance ring"));
-		sift_maint_ring = GetAccessStrategy(BAS_VACUUM);
-		MemoryContextSwitchTo(old);
+		static BufferAccessStrategy cached_ring;
+		if (cached_ring == NULL) {
+			MemoryContext old = MemoryContextSwitchTo(sift_cache_create_context("sift cache maintenance ring"));
+			cached_ring = GetAccessStrategy(BAS_VACUUM);
+			MemoryContextSwitchTo(old);
+		}
+		if (sift_maint_ring == NULL)
+			sift_maint_ring = cached_ring;
 	); }
 SiftStatus sift_pg_maint_process_config_file(uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ConfigReloadPending = false;

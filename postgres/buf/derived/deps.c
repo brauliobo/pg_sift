@@ -722,13 +722,22 @@ void sift_f2v_limits_cd_fold(uint32 *mp, uint64 *fb, uint32 *lm) {
 	*fb = sift_limit(col_delta_fold_budget, SIFT_COL_DELTA_HIGH_FOLD_BUDGET);
 	*lm = (uint32) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX);
 }
-void sift_f2v_maint_ring_swap(bool open, BufferAccessStrategy *saved) {
-	if (open) {
-		*saved = sift_maint_ring;
-		sift_maint_ring_open();
-	} else
-		sift_maint_ring = (BufferAccessStrategy) (*saved);
+BufferAccessStrategy sift_f2v_maint_ring_open(void) {
+	BufferAccessStrategy previous = sift_maint_ring;
+	sift_maint_ring_open();
+	return previous;
 }
+void sift_f2v_maint_ring_restore(const BufferAccessStrategy *previous) { sift_maint_ring = *previous; }
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_maint_ring);
+/* Opens the ring as a maintenance step does and says whether reads go through it. */
+Datum sift_test_maint_ring(PG_FUNCTION_ARGS) {
+	BufferAccessStrategy previous = sift_f2v_maint_ring_open();
+	bool		used = sift_maint_ring != NULL;
+	sift_f2v_maint_ring_restore(&previous);
+	PG_RETURN_BOOL(used);
+}
+#endif
 void sift_f2v_policy_index(Relation rel, int *l0, double *sc) {
 	*l0 = sift_col_options(rel)->compact_l0_threshold;
 	*sc = sift_col_options(rel)->dead_scale_factor;

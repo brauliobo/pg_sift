@@ -39,6 +39,24 @@ unsafe fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64) {
         *fpi = sift_pg_base::pg::externs::pgWalUsage.wal_fpi;
     }
 }
+/// The vacuum ring as the strategy of maintenance reads. Dropping it puts the previous strategy back.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct MaintRing(*mut BufferAccessStrategyData);
+unsafe extern "C" {
+    safe fn sift_f2v_maint_ring_open() -> MaintRing;
+    safe fn sift_f2v_maint_ring_restore(previous: &MaintRing);
+}
+impl MaintRing {
+    pub fn open() -> Self {
+        sift_f2v_maint_ring_open()
+    }
+}
+impl Drop for MaintRing {
+    fn drop(&mut self) {
+        sift_f2v_maint_ring_restore(self);
+    }
+}
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2c_hyb_copy_preagg_plan(pa: *mut u8, pp0: *const SiftPreaggPart, decl: *const SiftPreaggDecl, nc: c_int, extrema: bool);
     pub fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
@@ -48,7 +66,6 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2v_req_check(rel: *mut HostRel, kind: c_int) -> c_int;
     pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
     pub fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
-    pub fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut BufferAccessStrategyData);
     pub(crate) fn sift_vac_drop_clock_horizon(rel: *mut HostRel, store: *const CSiftF2Store, slot: c_int, cutoff: i64, clock_out: *mut i64, horizon_out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn VacuumUpdateCosts();
 }

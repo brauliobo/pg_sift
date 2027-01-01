@@ -182,9 +182,8 @@ pub(crate) unsafe fn sift_f2_say_vacuum(tr: *mut c_void, level: c_int, removed: 
     };
 }
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2v_finish_sweep_u64set, sift_f2v_is_autovac, sift_f2v_keeps_dead, sift_f2v_limits_cd_fold,
-    sift_f2v_maint_ring_swap, sift_f2v_now_us, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_sweep_env,
-    sift_f2v_vac_update_costs,
+    MaintRing, sift_f2v_finish_sweep_u64set, sift_f2v_is_autovac, sift_f2v_keeps_dead, sift_f2v_limits_cd_fold,
+    sift_f2v_now_us, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_sweep_env, sift_f2v_vac_update_costs,
 };
 pub(crate) use crate::storage::compact::runner::pg_try::{sift_col_delta_fold_gens, sift_col_delta_gc};
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_compact_pack_tails;
@@ -462,8 +461,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             }
             sift_mem_trim_os();
             let cx = pg_try(move || sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compaction".as_ptr()))?;
-            let mut prev_ring = ptr::null_mut();
-            sift_f2v_maint_ring_swap(true, &mut prev_ring);
+            let ring = MaintRing::open();
             let budget_owner = sift_f2v_is_autovac() && sift_maint_step_begin();
             let mut vac_read = false;
             let loc = (*rel).locator();
@@ -481,7 +479,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 vac_done: bool,
                 vac_owed: bool,
                 budget_owner: bool,
-                prev_ring: *mut c_void,
+                _ring: MaintRing,
                 cx: *mut HostMemCtx,
                 errctx: *mut c_void,
             }
@@ -501,8 +499,6 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                             sift_maint_step_end();
                             sift_f2_pace_reset();
                         }
-                        let mut pr = self.prev_ring;
-                        sift_f2v_maint_ring_swap(false, (&raw mut pr).cast());
                         sift_colz_cctx_release();
                         sift_f2d_mcxt_delete(self.cx);
                     }
@@ -515,7 +511,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 vac_done: false,
                 vac_owed: false,
                 budget_owner,
-                prev_ring: prev_ring.cast(),
+                _ring: ring,
                 cx,
                 errctx: ptr::null_mut(),
             };
@@ -546,7 +542,8 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             fin.errctx = ec_ptr;
             fin.vac_hold = vh;
             hctx.vac_hold = vh;
-            let (run_step, vd, vo) = run_step_body_host(&mut hctx, mode, changed, budget)?;
+            let (run_step, vd, vo) =
+                sift_pg_base::pg::pg_try_call(|| run_step_body_host(&mut hctx, mode, changed, budget)).flatten()?;
             fin.vac_done = vd;
             fin.vac_owed = vo;
             sift_pg_base::guard::write_opt(step_out, run_step);

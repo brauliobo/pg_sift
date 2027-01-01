@@ -45,7 +45,6 @@ struct PacerLocal {
     worker_rate: c_int,
     worker_bucket_rel: u32,
     worker_bucket: *mut AtomicU64,
-    ring_cached: bool,
 }
 sift_pg_base::pg_backend_local! {
     static PACER_LOC: core::cell::RefCell<PacerLocal> = const {
@@ -60,7 +59,6 @@ sift_pg_base::pg_backend_local! {
             worker_rate: -1,
             worker_bucket_rel: 0,
             worker_bucket: ptr::null_mut(),
-            ring_cached: false,
         })
     };
 }
@@ -509,11 +507,7 @@ pub fn sift_pacer_pause_ms(tier: u32, rel: u32) -> c_int {
     }
 }
 pub extern "C" fn sift_maint_ring_open() {
-    if PACER_LOC.with(|l| l.borrow().ring_cached) {
-        return;
-    }
     pg_call(pg::cache_create_context);
-    PACER_LOC.with(|l| l.borrow_mut().ring_cached = true);
 }
 pub extern "C" fn sift_pacer_wal_rate_kbps() -> c_int {
     let (rate, qrel) = worker_opt_and_qrel(true);

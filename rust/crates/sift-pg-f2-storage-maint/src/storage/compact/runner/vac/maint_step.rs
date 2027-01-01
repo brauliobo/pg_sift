@@ -13,7 +13,7 @@ use crate::storage::compact::runner::vac::maint::{run_maint_step_host, run_note_
 use crate::storage::compact::runner::vac::maint_api::*;
 use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request;
 use crate::storage::compact::runner::vac::run_types::CSiftColMeta;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::vac::maint_exec::MaintStepCtx;
@@ -105,8 +105,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 let c2 = sift_mem_allocset_create(caller, c"sift compaction plan".as_ptr());
                 (c1, c2)
             })?;
-            let mut prev_ring = ptr::null_mut();
-            sift_f2v_maint_ring_swap(true, &mut prev_ring);
+            let ring = MaintRing::open();
             let start = sift_f2v_now_us();
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
             let cut_raw = sift_f2_store_cut(store.cast());
@@ -147,7 +146,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
             struct MaintStepGuard {
                 rel: *mut HostRel,
                 vac_active: *mut bool,
-                prev_ring: *mut c_void,
+                _ring: MaintRing,
                 mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
                 plan: *mut HostMemCtx,
                 cx: *mut HostMemCtx,
@@ -158,8 +157,6 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                         if *self.vac_active {
                             sift_horizon_vacuum_read_end(self.rel);
                         }
-                        let mut pr = self.prev_ring;
-                        sift_f2v_maint_ring_swap(false, (&raw mut pr).cast());
                         self.mcxt.take();
                         sift_colz_cctx_release();
                         sift_f2d_mcxt_delete(self.plan);
@@ -171,12 +168,12 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 let _fin = MaintStepGuard {
                     rel,
                     vac_active: &raw mut hctx.vac_read_active,
-                    prev_ring: prev_ring.cast(),
+                    _ring: ring,
                     mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(caller)),
                     plan,
                     cx,
                 };
-                run_maint_step_host(&mut hctx, &in_ctx)?
+                sift_pg_base::pg::pg_try_call(|| run_maint_step_host(&mut hctx, &in_ctx)).flatten()?
             };
             sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
             let db = cl.db;

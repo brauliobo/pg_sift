@@ -98,7 +98,7 @@ pub unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, i
     unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(&*rel, job, start, is_flush) };
 }
 pub use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2v_keeps_dead, sift_f2v_maint_read_all, sift_f2v_maint_read_claim, sift_f2v_maint_ring_swap, sift_f2v_now_us,
+    MaintRing, sift_f2v_keeps_dead, sift_f2v_maint_read_all, sift_f2v_maint_read_claim, sift_f2v_now_us,
     sift_f2v_policy_raw, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_tail_tier,
 };
 #[cfg(feature = "testing")]
