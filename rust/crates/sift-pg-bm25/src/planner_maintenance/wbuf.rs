@@ -507,4 +507,4 @@ pub(super) fn wbuf_append(
     Ok(crossed)
 }
 pub(super) use super::wbuf_stage::aminsert;
-pub(crate) use super::wbuf_stage::{flush_all_stages, stage_subxact};
+pub(crate) use super::wbuf_stage::stage_subxact;

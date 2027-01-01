@@ -209,13 +209,20 @@ pub(crate) unsafe extern "C" fn object_access(
     arg: *mut c_void,
 ) {
     unsafe {
+        super::cache_prog::sift_r3_host_phase_visit(28);
+        let previous = PREV_OA_HOOK.with(Cell::get);
+        let known = matches!(access, OAT_POST_CREATE | OAT_DROP | OAT_POST_ALTER)
+            && class_id == RELATION_RELATION_ID
+            && sub_id == 0;
+        // The server calls this for every function a statement runs: no error guard for those.
+        if !known && previous.is_none() {
+            return;
+        }
         pg_global::result(|| {
-            super::cache_prog::sift_r3_host_phase_visit(28);
-            if let Some(previous) = PREV_OA_HOOK.with(Cell::get) {
+            if let Some(previous) = previous {
                 guard(|| previous(access, class_id, object_id, sub_id, arg))?;
             }
-            let known = matches!(access, OAT_POST_CREATE | OAT_DROP | OAT_POST_ALTER);
-            if !known || class_id != RELATION_RELATION_ID || sub_id != 0 || !guard(|| sift_db_has_extension())? {
+            if !known || !guard(|| sift_db_has_extension())? {
                 return Ok(());
             }
             let cat = &*guard(|| sift_catalog())?;

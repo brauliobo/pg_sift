@@ -159,7 +159,21 @@ static void worker_exit_cb(int code, Datum arg pg_attribute_unused()) {
 static void launcher_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) { sift_rs_maint_launcher_exit_cb(); }
 static void rel_hold_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) { sift_rs_maint_rel_hold_xact_cb(0, InvalidSubTransactionId, InvalidSubTransactionId); }
 static void drain_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) { sift_rs_maint_drain_exit_cb(); }
+/* The statements sift_pg_maint_cast_node acts on. Every other one, as the EXECUTE of a plain lookup, passes on without an error guard. */
+static bool drain_watches(const Node *stmt) {
+	if (IsA(stmt, RenameStmt))
+		return ((const RenameStmt *) stmt)->renameType == OBJECT_SCHEMA || ((const RenameStmt *) stmt)->renameType == OBJECT_DATABASE;
+	if (IsA(stmt, TransactionStmt))
+		return ((const TransactionStmt *) stmt)->kind == TRANS_STMT_COMMIT_PREPARED;
+	if (IsA(stmt, DropStmt))
+		return ((const DropStmt *) stmt)->removeType == OBJECT_EXTENSION;
+	return IsA(stmt, DropdbStmt) || IsA(stmt, CreatedbStmt) || IsA(stmt, AlterDatabaseStmt);
+}
 static void drain_utility_hook(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *queryEnv, DestReceiver *dest, QueryCompletion *qc) {
+	if (!drain_watches(pstmt->utilityStmt)) {
+		(prev_utility ? prev_utility : standard_ProcessUtility) (pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+		return;
+	}
 	void	   *u[8] = {pstmt, (void *) queryString, (void *) (uintptr_t) readOnlyTree, (void *) (uintptr_t) context, params, queryEnv, dest, qc};
 	sift_rs_maint_drain_utility_cb(u);
 }

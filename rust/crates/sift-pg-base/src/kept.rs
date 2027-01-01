@@ -81,7 +81,7 @@ pub fn discard() {
 
 /// Whether any thread keeps an error: the one test that a guard makes when nothing went wrong.
 #[inline]
-pub(crate) fn any() -> bool {
+pub fn any() -> bool {
     KEEPERS.load(Ordering::Relaxed) != 0
 }
 

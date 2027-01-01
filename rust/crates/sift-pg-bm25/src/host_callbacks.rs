@@ -60,7 +60,7 @@ pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<20> = sift_pg_base::FnT
     crate::planner_maintenance::merge_ranges::sift_rs_bm25_merge_worker as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_score_planner_prep as *const (),
     crate::planner_maintenance::sift_rs_bm25_sql_entry as *const (),
-    crate::planner_maintenance::hook_callbacks::sift_rs_bm25_stage_xact as *const (),
+    crate::planner_maintenance::hook_callbacks::sift_rs_bm25_stage_event as *const (),
     crate::planner_maintenance::hook_callbacks::sift_rs_bm25_upper_paths as *const (),
     crate::index_access::build::sift_rs_bm25a_build_worker as *const (),
     crate::index_access::facets::sift_rs_bm25a_facet_counts as *const (),

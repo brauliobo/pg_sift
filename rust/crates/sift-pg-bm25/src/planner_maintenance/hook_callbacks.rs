@@ -132,22 +132,25 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
         ptr::null_mut()
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut c_int) {
+/// `kind`: 1 before a commit, 2 at the end of a transaction, 3 around a statement. The guard is entered to flush staged rows or to raise an
+/// error that a callback without a guard kept.
+pub unsafe extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: *mut c_int) {
+    use crate::planner_maintenance::wbuf_stage::{flush_all_stages, free_stages, staged_any};
     unsafe {
-        crate::index_access::pg_call(None, || {
-            if kind == 1 {
-                if crate::planner_maintenance::wbuf_stage::staged_any() {
-                    pg_try(|| PushActiveSnapshot(GetTransactionSnapshot()))?;
-                    let res = crate::planner_maintenance::wbuf_stage::flush_all_stages();
-                    pg_try(|| PopActiveSnapshot())?;
-                    res?;
+        if kind == 2 {
+            free_stages();
+            *speculating = 0;
+        } else if kind != 0 && (staged_any() || sift_pg_base::kept::any()) {
+            crate::index_access::pg_call(None, || {
+                if kind == 3 {
+                    return flush_all_stages();
                 }
-            } else if kind == 2 {
-                crate::planner_maintenance::wbuf_stage::free_stages();
-                *speculating = 0;
-            }
-            Ok(())
-        });
+                pg_try(|| PushActiveSnapshot(GetTransactionSnapshot()))?;
+                let res = flush_all_stages();
+                pg_try(|| PopActiveSnapshot())?;
+                res
+            });
+        }
     }
 }
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(

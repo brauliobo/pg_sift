@@ -47,11 +47,6 @@ pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usiz
 unsafe extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
     unsafe { (*flags, *total) = sift_bm25::planner_rules::step_stamp_failure_meta(*flags, *total) }
 }
-#[unsafe(no_mangle)]
-#[sift_pg_base::pg::pg_entry(entry = bm25_flush_stages_entry)]
-unsafe fn bm25_flush_stages() -> Result<(), sift_host::SiftError> {
-    (wbuf::flush_all_stages)()
-}
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]
 pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
