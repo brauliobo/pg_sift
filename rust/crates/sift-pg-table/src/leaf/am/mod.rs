@@ -260,19 +260,20 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
         c_op(10, &mut sl_io)?;
         let sl = sl_io.p1;
         let slot = &*sl.cast();
-        let mut before = ptr::null_mut();
-        if v2 {
+        let before = if v2 {
             let mut b_io = CSiftF2PgIo { p0: ot.as_ptr().cast(), ..Default::default() };
             c_op(10, &mut b_io)?;
-            before = b_io.p1;
-        }
+            Some(b_io.p1)
+        } else {
+            None
+        };
         let mut sc_io = CSiftF2PgIo { p0: ot.as_ptr().cast(), a: if v2 { 1 } else { 2 }, ..Default::default() };
         c_op(12, &mut sc_io)?;
         let sc = sc_io.p2;
         let owned_sd = sc_io.p3;
         let scan_res = (|| -> Result<(), SiftError> {
             while scan_next_slot(&*sc.cast(), slot)? {
-                if v2 {
+                if let Some(before) = before {
                     let loc = sift_tbl_f2_scan_location(&*sc.cast());
                     let tid = sift_f2_pg_slot_tid(slot);
                     let rs = sift_row_state_at(ot, tid, &loc);
@@ -333,7 +334,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
             Ok(())
         })();
         let _ = c_op(14, &mut CSiftF2PgIo { p1: sc, ..Default::default() });
-        if !before.is_null() {
+        if let Some(before) = before {
             let _ = c_op(11, &mut CSiftF2PgIo { p1: before, ..Default::default() });
         }
         let _ = c_op(11, &mut CSiftF2PgIo { p1: sl, ..Default::default() });

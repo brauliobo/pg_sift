@@ -15,9 +15,10 @@ sift_pg_base::pg_backend_local! {
 pub struct AreaPages(Option<&'static sift_abi::PgDsaArea>);
 impl AreaPages {
     fn page_cell<T: PageKind>(&self, at: u64) -> &UnsafeCell<T> {
-        assert!(self.0.is_some() && at != 0, "a page of the row locks that is not mapped");
+        let area = self.0.filter(|_| at != 0).map_or(ptr::null_mut(), |area| area.as_ptr());
+        assert!(!area.is_null(), "a page of the row locks that is not mapped");
         // SAFETY: the area is mapped, and page numbers come from the stripes, which name only pages of it.
-        let address = self.0.map_or(ptr::null_mut(), |area| unsafe { dsa_get_address(area.as_ptr(), at) });
+        let address = unsafe { dsa_get_address(area, at) };
         unsafe { &*address.cast() }
     }
     fn free(&self, at: u64) {
