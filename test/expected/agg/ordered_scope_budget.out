@@ -78,7 +78,15 @@ DECLARE
     ) s GROUP BY period, mo%1$s ORDER BY period, mo%1$s
   $q$;
   p json; a text[]; b text[]; q text; dim text; before_reads bigint;
+  monthly record;
 BEGIN
+  SET LOCAL work_mem = '64MB';
+  FOR monthly IN EXECUTE format(template, '') LOOP
+    IF monthly.count IS DISTINCT FROM 3 THEN
+      RAISE EXCEPTION 'expected three members in %, got %', monthly.mo, monthly.count;
+    END IF;
+  END LOOP;
+  SET LOCAL work_mem = '64kB';
   FOREACH dim IN ARRAY ARRAY['', ', category'] LOOP
     q := format(template, dim);
     SET LOCAL sift.enable_agg = on;

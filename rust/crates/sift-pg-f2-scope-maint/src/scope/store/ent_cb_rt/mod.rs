@@ -1,6 +1,6 @@
 #![allow(private_interfaces)]
 use crate::f2::cube::abi::SiftScopeGranSourceC;
-use sift_abi::handles::SiftScopeDictMap;
+use crate::f2::cube::api_io::sift_scube_add_rows;
 mod entity_strides;
 pub(crate) use self::entity_strides::*;
 pub(super) use super::absorb::{sift_f2s_absorbed_count, sift_f2s_view_counts_cells};
@@ -47,17 +47,6 @@ pub(super) use core::ptr;
 pub(super) use sift_abi::SiftStatus;
 pub(super) use sift_abi::format::SIFT_ZONE_NONE;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
-#[inline]
-unsafe fn sift_scube_add_rows(
-    a: *mut SiftScopeCubeAccC,
-    r: *const CScopeRowsFull,
-    sel: *const u16,
-    n: u32,
-    map: *const SiftScopeDictMap,
-    cuts: *const [f64; 2],
-) {
-    unsafe { crate::f2::cube::api_io::sift_scube_add_rows(a, r.cast(), sel.cast(), n, map.cast(), cuts) }
-}
 #[inline]
 pub(crate) unsafe fn sift_scube_add_row(
     a: *mut SiftScopeCubeAccC,
@@ -180,15 +169,12 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         if !used_preagg {
             let last = crate::pg_result_val(p.rel, || {
                 p.last_rows.get(p, c"sift scope last granule", (gidx, p.view.get()), || {
-                    let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
-                    r.want_extra = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
-                    r.want_filter = p.excl_leaf >= 0;
-                    decode_sel(&*p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, &mut r);
-                    CScopeRowsFull { member: ptr::null(), member_null: ptr::null(), ..r }
+                    super::scratch::CubeRows::decode(p, s, g)
                 })
             });
-            let (last_r, n) = (&raw const last, last.n);
-            sift_scube_add_rows(all_p, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
+            let last_r = last.rows();
+            let n = last_r.n;
+            sift_scube_add_rows(all_p, ptr::from_ref(last_r).cast(), ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
             if sc.time_leaf >= 0 {
                 sift_smonth_add_rows(months_p, sc.shape, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
                 sift_sday_add_rows(days_p, sc.shape, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
@@ -228,8 +214,8 @@ unsafe extern "C" fn src_tail_ring(arg: *mut c_void, gidx: u32, ring: u32, max: 
                 let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
                 r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
                 let last = (*p_ptr).last_rows.held((gidx, (*p_ptr).view.get()));
-                if let Some(last) = last.filter(|last| ring == 0 || last.want_extra & (1u8 << (ring - 1)) != 0) {
-                    r = last;
+                if let Some(last) = last.filter(|last| ring == 0 || last.rows().want_extra & (1u8 << (ring - 1)) != 0) {
+                    r = *last.rows();
                 } else {
                     decode_sel(
                         &*p_ptr,

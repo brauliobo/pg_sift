@@ -1,5 +1,7 @@
+use super::ent_rt::{DEC_BATCH, SIFT_F2S_NEED_ALL, decode_sel};
 use super::pg_leaf::sift_pg_mcxt_create;
-use super::structs::CScopeParts;
+use super::slot_abi::CScopeRowsFull;
+use super::structs::{CScopeParts, CScopeSlot};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -59,6 +61,24 @@ impl<K: Copy + PartialEq, T: Copy> GranuleCache<K, T> {
         self.value.set(value);
         self.held.set(true);
         Ok(value)
+    }
+}
+/// All columns, including members, belong to the last-granule context.
+#[derive(Copy, Clone)]
+pub(crate) struct CubeRows(CScopeRowsFull);
+impl CubeRows {
+    pub(crate) unsafe fn decode(p: &CScopeParts, slot: *mut CScopeSlot, g: u32) -> Self {
+        unsafe {
+            let rings = (*p.sc).nrings;
+            let mut rows: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
+            rows.want_extra = if rings > 1 { ((1u32 << (rings - 1)) - 1) as u8 } else { 0 };
+            rows.want_filter = p.excl_leaf >= 0;
+            decode_sel(p, slot, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH, &mut rows);
+            Self(rows)
+        }
+    }
+    pub(crate) fn rows(&self) -> &CScopeRowsFull {
+        &self.0
     }
 }
 /// The members of the rows of one granule.

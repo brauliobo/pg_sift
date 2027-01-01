@@ -1,5 +1,5 @@
 use super::caches::CSiftScopeSpan;
-use super::scratch::{GranuleCache, HeaderBatch, MemberRows, ScopeCx};
+use super::scratch::{CubeRows, GranuleCache, HeaderBatch, MemberRows, ScopeCx};
 use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{CCachedSlabRef, CChainStamp, CScopeRowsFull, CSiftZone};
 use super::types::{CGenMap, CManifestRead};
@@ -204,7 +204,7 @@ pub struct CScopeParts {
     pub(crate) months: Cell<SiftScopeMonthTableC>,
     pub(crate) days: Cell<SiftScopeDayTableC>,
     pub(crate) cube_live: Cell<bool>,
-    pub(crate) last_rows: GranuleCache<(u32, i32), CScopeRowsFull>,
+    pub(crate) last_rows: GranuleCache<(u32, i32), CubeRows>,
     pub(crate) member_rows: GranuleCache<u32, MemberRows>,
     pub(crate) batch_cx: ScopeCx,
     pub(crate) batch: Cell<HeaderBatch>,
