@@ -48,7 +48,7 @@ const _: () = assert!(size_of::<Node>() == 32);
 /// `buckets` points to `nbuckets` links, a power of two, or is none.
 #[repr(C)]
 #[derive(Debug)]
-struct Shard {
+struct DHashShard {
     buckets: u64,
     nbuckets: u32,
     entries: u32,
@@ -62,7 +62,7 @@ pub(crate) struct DHashCtrl {
     key_size: u32,
     val_size: u32,
     area: AreaState,
-    shards: [CacheLine<ShmLock<Shard>>; SIFT_DHASH_SHARDS],
+    shards: [CacheLine<ShmLock<DHashShard>>; SIFT_DHASH_SHARDS],
 }
 const _: () = assert!(size_of::<DHashCtrl>() == 8448 && core::mem::offset_of!(DHashCtrl, shards) == 256);
 
@@ -92,7 +92,7 @@ fn key_equal(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[derive(Clone, Copy)]
-struct Entry<'a> {
+struct DHashEntry<'a> {
     node: &'a Node,
     start: *mut u8,
 }
@@ -103,7 +103,7 @@ struct Nodes<'a> {
     layout: DHashLayout,
     segment: u64,
     base: *mut u8,
-    shard: PhantomData<&'a Shard>,
+    shard: PhantomData<&'a DHashShard>,
 }
 
 impl<'a> Nodes<'a> {
@@ -136,7 +136,7 @@ impl<'a> Nodes<'a> {
     }
 
     #[inline(always)]
-    fn entry(&mut self, link: &Link) -> Option<Entry<'a>> {
+    fn entry(&mut self, link: &Link) -> Option<DHashEntry<'a>> {
         let pointer = link.0.get();
         if pointer == INVALID_DSA_POINTER {
             return None;
@@ -144,20 +144,20 @@ impl<'a> Nodes<'a> {
         // SAFETY: a link points to a node of this shard, which lives while it is linked or in use.
         let start = unsafe { self.address(pointer) };
         // SAFETY: as above.
-        Some(Entry { node: unsafe { &*start.cast() }, start })
+        Some(DHashEntry { node: unsafe { &*start.cast() }, start })
     }
 
-    fn key(&self, entry: &Entry<'a>) -> &'a [u8] {
+    fn key(&self, entry: &DHashEntry<'a>) -> &'a [u8] {
         // SAFETY: the key follows the node and does not change.
         unsafe { opt_slice(entry.start.wrapping_add(self.layout.key_off()), self.layout.key_size) }
     }
 
-    fn value(&self, entry: &Entry<'a>) -> *mut u8 {
+    fn value(&self, entry: &DHashEntry<'a>) -> *mut u8 {
         entry.start.wrapping_add(self.layout.val_off())
     }
 
     #[inline(always)]
-    fn buckets(&mut self, shard: &Shard) -> &'a [Link] {
+    fn buckets(&mut self, shard: &DHashShard) -> &'a [Link] {
         if shard.buckets == INVALID_DSA_POINTER {
             return &[];
         }
@@ -166,7 +166,7 @@ impl<'a> Nodes<'a> {
     }
 
     #[inline(always)]
-    fn find(&mut self, shard: &Shard, key: &[u8], hash: u64) -> Option<(&'a Link, Entry<'a>)> {
+    fn find(&mut self, shard: &DHashShard, key: &[u8], hash: u64) -> Option<(&'a Link, DHashEntry<'a>)> {
         let buckets = self.buckets(shard);
         if buckets.is_empty() {
             return None;
@@ -182,7 +182,7 @@ impl<'a> Nodes<'a> {
     }
 
     /// Makes room for one more entry. False when there are no buckets and no memory for them.
-    fn grow(&mut self, shard: &mut Shard) -> bool {
+    fn grow(&mut self, shard: &mut DHashShard) -> bool {
         let old_at = shard.buckets;
         let Some(nbuckets) = dhash_next_nbuckets(old_at != INVALID_DSA_POINTER, shard.entries, shard.nbuckets) else {
             return true;
@@ -194,7 +194,7 @@ impl<'a> Nodes<'a> {
         (shard.buckets, shard.nbuckets) = (new_at, nbuckets);
         let new = self.buckets(shard);
         for head in old {
-            while let Some(Entry { node, .. }) = self.entry(head) {
+            while let Some(DHashEntry { node, .. }) = self.entry(head) {
                 head.0.set(node.next.0.get());
                 node.next.0.set(new[dhash_bucket_idx(node.hash, nbuckets)].0.replace(node.at));
             }
@@ -209,10 +209,10 @@ impl<'a> Nodes<'a> {
     /// Adds an entry with `refs` users, after `fill` made its value. `None` without memory for it.
     fn insert(
         &mut self,
-        shard: &mut Shard,
+        shard: &mut DHashShard,
         (key, hash, refs): (&[u8], u64, u32),
         fill: impl FnOnce(*mut u8),
-    ) -> Option<Entry<'a>> {
+    ) -> Option<DHashEntry<'a>> {
         let at = self.alloc(self.layout.node_bytes())?;
         // SAFETY: the new allocation has room for the node and the key, and nobody else knows it.
         let start = unsafe { self.address(at) };
@@ -223,7 +223,7 @@ impl<'a> Nodes<'a> {
             opt_slice_mut(start.wrapping_add(self.layout.key_off()), self.layout.key_size).copy_from_slice(key);
         }
         // SAFETY: the node was just written.
-        let entry = Entry { node: unsafe { &*start.cast() }, start };
+        let entry = DHashEntry { node: unsafe { &*start.cast() }, start };
         fill(self.value(&entry));
         let bucket = &self.buckets(shard)[dhash_bucket_idx(hash, shard.nbuckets)];
         entry.node.next.0.set(bucket.0.replace(at));
@@ -232,7 +232,7 @@ impl<'a> Nodes<'a> {
     }
 
     /// Takes an entry out of the table. Its memory stays while a process has it pinned.
-    fn unlink(&mut self, shard: &mut Shard, link: &Link, entry: &Entry<'a>) {
+    fn unlink(&mut self, shard: &mut DHashShard, link: &Link, entry: &DHashEntry<'a>) {
         link.0.set(entry.node.next.0.replace(INVALID_DSA_POINTER));
         shard.entries -= 1;
         // SAFETY: the table gives up its own use of the node.
@@ -252,7 +252,7 @@ impl<'a> Nodes<'a> {
     }
 
     /// Removes the first entry at or after the bucket of `hash`.
-    fn evict(&mut self, shard: &mut Shard, hash: u64) {
+    fn evict(&mut self, shard: &mut DHashShard, hash: u64) {
         let buckets = self.buckets(shard);
         let (before, after) = buckets.split_at(dhash_bucket_idx(hash, shard.nbuckets));
         for link in after.iter().chain(before) {
@@ -265,12 +265,12 @@ impl<'a> Nodes<'a> {
 
 /// A table that this process has attached. It stays mapped until the process ends.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Table {
+pub(crate) struct DHashTable {
     ctrl: &'static DHashCtrl,
     area: *mut PgDsaArea,
 }
 
-impl Table {
+impl DHashTable {
     /// # Safety
     /// `local` must be null, or all zero, or filled by [`attach`](Self::attach).
     unsafe fn of(local: *const CDHashLocal) -> Option<Self> {
@@ -327,7 +327,7 @@ impl Table {
         unsafe { opt_slice(key, self.ctrl.key_size as usize) }
     }
 
-    fn shard(self, hash: u64) -> &'static ShmLock<Shard> {
+    fn shard(self, hash: u64) -> &'static ShmLock<DHashShard> {
         &self.ctrl.shards[dhash_shard_idx(hash, SIFT_DHASH_SHARDS)]
     }
 
@@ -335,8 +335,8 @@ impl Table {
     #[inline]
     fn change<T>(
         self,
-        shard: &ShmLock<Shard>,
-        work: impl for<'a> FnOnce(&mut Nodes<'a>, &mut Shard) -> T,
+        shard: &ShmLock<DHashShard>,
+        work: impl for<'a> FnOnce(&mut Nodes<'a>, &mut DHashShard) -> T,
     ) -> Result<T, SiftError> {
         let mut held = shard.lock();
         let shard = &mut *held;
@@ -419,11 +419,11 @@ impl Table {
 
     /// Keeps the memory of the entry of `key` until [`unpin`](Self::unpin). `fill` makes the value of a new one.
     fn pin(self, key: &[u8], hash: u64, fill: impl FnOnce(*mut u8)) -> Result<Option<CDHashPin>, SiftError> {
-        let pin = |nodes: &Nodes<'_>, entry: &Entry<'_>| CDHashPin {
+        let pin = |nodes: &Nodes<'_>, entry: &DHashEntry<'_>| CDHashPin {
             node_dp: entry.node.at,
             val: entry.start.wrapping_add(nodes.layout.val_off()).cast(),
         };
-        let use_again = |nodes: &mut Nodes<'_>, shard: &Shard| {
+        let use_again = |nodes: &mut Nodes<'_>, shard: &DHashShard| {
             let (_, entry) = nodes.find(shard, key, hash)?;
             entry.node.refs.fetch_add(1, Ordering::Relaxed);
             Some(pin(nodes, &entry))
@@ -457,7 +457,7 @@ unsafe extern "C" fn detach_cb(_code: c_int, local: usize) {
     let local = ptr::with_exposed_provenance_mut::<CDHashLocal>(local);
     // SAFETY: `attach` registered this state, which lives as long as the process, and nothing uses it any more.
     unsafe {
-        let Some(table) = Table::of(local) else { return };
+        let Some(table) = DHashTable::of(local) else { return };
         let mut state = table.ctrl.area.lock();
         state.users = state.users.saturating_sub(1);
         sift_shm_host_dsa_detach(table.area);
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
 }
 
 /// # Safety
-/// As [`Table::attach`].
+/// As [`DHashTable::attach`].
 pub unsafe extern "C" fn sift_shm_dhash_attach(
     loc: *mut sift_abi::handles::SiftShmDHashLocal,
     ctrl: *mut sift_abi::handles::SiftShmDHashCtrl,
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_shm_dhash_attach(
     ctx_name: *const c_char,
 ) -> bool {
     // SAFETY: as the caller promises.
-    unsafe { raised(false, || Ok(Table::attach(loc.cast(), ctrl.cast(), create, ctx_name)?.map(|_| true))) }
+    unsafe { raised(false, || Ok(DHashTable::attach(loc.cast(), ctrl.cast(), create, ctx_name)?.map(|_| true))) }
 }
 
 /// # Safety
@@ -520,7 +520,7 @@ pub unsafe fn sift_shm_dhash_lookup_copy(
 ) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
-        let Some(table) = Table::of(loc) else { return false };
+        let Some(table) = DHashTable::of(loc) else { return false };
         let copy = |value: *mut u8| value.copy_to_nonoverlapping(out_val.cast(), table.ctrl.val_size as usize);
         raised(false, || Ok(table.visit(table.key(key), hash, copy)?.map(|()| true)))
     }
@@ -537,7 +537,7 @@ pub unsafe fn sift_shm_dhash_visit(
 ) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
-        let (Some(table), Some(visit)) = (Table::of(loc), visit_fn) else { return false };
+        let (Some(table), Some(visit)) = (DHashTable::of(loc), visit_fn) else { return false };
         raised(false, || Ok(table.visit(table.key(key), hash, |value| visit(value.cast(), arg))?.map(|()| true)))
     }
 }
@@ -552,7 +552,7 @@ unsafe fn update(
 ) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
-        let (Some(table), Some(mutate)) = (Table::of(loc), mutate_fn) else { return false };
+        let (Some(table), Some(mutate)) = (DHashTable::of(loc), mutate_fn) else { return false };
         let write = |value: *mut u8, created| mutate(value.cast(), created, arg);
         raised(false, || table.update(table.key(key), hash, room, write).map(Some))
     }
@@ -591,7 +591,7 @@ pub unsafe fn sift_shm_dhash_insert_capped(
 pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash: u64) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
-        let Some(table) = Table::of(loc) else { return false };
+        let Some(table) = DHashTable::of(loc) else { return false };
         raised(false, || table.take(table.key(key), hash, |_| ()).map(Some))
     }
 }
@@ -601,7 +601,7 @@ pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash:
 pub unsafe fn sift_shm_dhash_delete_if(loc: *mut CDHashLocal, match_fn: MatchFn, arg: *mut c_void) -> u64 {
     // SAFETY: as the caller promises.
     unsafe {
-        let Some(table) = Table::of(loc) else { return 0 };
+        let Some(table) = DHashTable::of(loc) else { return 0 };
         let matches = |key: *const u8, value: *mut u8| match_fn(key.cast(), value.cast_const().cast(), arg);
         u64::from(raised(0, || table.remove_if(matches).map(Some)))
     }
@@ -619,7 +619,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
 ) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
-        let (Some(table), Some(init)) = (Table::of(loc), init_fn) else { return false };
+        let (Some(table), Some(init)) = (DHashTable::of(loc), init_fn) else { return false };
         let fill = |value: *mut u8| init(value.cast(), init_arg);
         let found = raised(None, || table.pin(table.key(key), hash, fill).map(Some));
         found.is_some_and(|found| {
@@ -634,7 +634,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
 pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
     // SAFETY: as the caller promises.
     unsafe {
-        if let Some(table) = Table::of(loc) {
+        if let Some(table) = DHashTable::of(loc) {
             raised((), || table.unpin((*pin).node_dp).map(Some));
         }
     }

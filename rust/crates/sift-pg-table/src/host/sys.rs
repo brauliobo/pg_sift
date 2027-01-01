@@ -3,9 +3,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_col::host::types::SiftColShredAdapter;
-use sift_host::SiftError;
 host_table! {
 sys SysHost;
 rs_safe fn dsm_find(name: &core::ffi::CStr) -> Result<Option<(*mut c_void, usize)>, SiftError>;

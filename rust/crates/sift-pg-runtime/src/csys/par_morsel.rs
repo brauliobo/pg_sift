@@ -18,7 +18,7 @@ pub const SIFT_PAR_RING_MAX: usize = 512;
 const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
 pub const SIFT_PAR_MODE_RING: u32 = 1;
 const RING_POLL: Duration = Duration::from_millis(50);
-const RUNS: u8 = 0;
+const ITEM_RUNS: u8 = 0;
 const DONE: u8 = 1;
 const REPLAY: u8 = 2;
 const FAILED: u8 = 3;
@@ -56,7 +56,7 @@ impl Ring {
             ended: AtomicBool::new(false),
             helpers_waiting: AtomicU32::new(0),
             leader_waiting: AtomicBool::new(false),
-            states: core::array::from_fn(|_| AtomicU8::new(RUNS)),
+            states: core::array::from_fn(|_| AtomicU8::new(ITEM_RUNS)),
         })
     }
 
@@ -74,7 +74,7 @@ impl Ring {
     }
 
     fn publish(&self, item: u32) {
-        self.state(item).store(RUNS, Ordering::Relaxed);
+        self.state(item).store(ITEM_RUNS, Ordering::Relaxed);
         self.published.store(item + 1, Ordering::SeqCst);
         if self.helpers_waiting.load(Ordering::SeqCst) > 0 {
             let _locked = self.lock();
@@ -230,7 +230,7 @@ impl ParRun {
     fn release_done(&self, ring: &Ring) -> Result<(), SiftError> {
         for item in ring.unreleased() {
             match ring.state(item).load(Ordering::Acquire) {
-                RUNS | FAILED => break,
+                ITEM_RUNS | FAILED => break,
                 state => self.release(ring, item, state == REPLAY)?,
             }
         }
@@ -254,7 +254,7 @@ impl ParRun {
         let locked = ring.lock();
         ring.leader_waiting.store(true, Ordering::SeqCst);
         let mut unreleased = ring.unreleased();
-        let is_ready = unreleased.next().is_some_and(|item| ring.state(item).load(Ordering::SeqCst) != RUNS);
+        let is_ready = unreleased.next().is_some_and(|item| ring.state(item).load(Ordering::SeqCst) != ITEM_RUNS);
         if !self.halted() && !is_ready {
             drop(ring.reclaim.wait_timeout(locked, RING_POLL));
         }

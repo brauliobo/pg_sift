@@ -10,7 +10,7 @@ use crate::crt::host::pg_syms::{
 use crate::csys::dsmreg_entry::dsm_try;
 use crate::csys::shm_dsmreg::note_mapped_bytes;
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
-use crate::shm::dhash::{CDHashLocal, DHashCtrl, Table};
+use crate::shm::dhash::{CDHashLocal, DHashCtrl, DHashTable};
 use crate::shm::lease::{LeaseHead, LeaseSlot, LeaseTable, sift_lease_slot_count};
 use crate::shm::retired::Overflow;
 use crate::shm::tid::{CHUNK_SLOTS, CShmTidLease, TidChunks, TidTable};
@@ -168,10 +168,12 @@ pub(crate) fn lease_table() -> Result<Option<LeaseTable>, SiftError> {
 }
 
 /// The hash table for pools that found no room, or `None` when it cannot be used.
-pub(crate) fn retired_overflow(create: bool) -> Result<Option<Table>, SiftError> {
+pub(crate) fn retired_overflow(create: bool) -> Result<Option<DHashTable>, SiftError> {
     let Some(table) = mapped_lease_table() else { return Ok(None) };
     // SAFETY: the table is part of the lease segment, and the state of this process stays where it is.
-    unsafe { Table::attach(RETIRED_OVERFLOW.with(UnsafeCell::get), table.overflow, create, c"sift_dhash".as_ptr()) }
+    unsafe {
+        DHashTable::attach(RETIRED_OVERFLOW.with(UnsafeCell::get), table.overflow, create, c"sift_dhash".as_ptr())
+    }
 }
 
 #[repr(C)]

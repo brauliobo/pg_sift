@@ -1,7 +1,7 @@
 //! Pages of the meta pool of a relation whose lease slot was given away, kept until somebody takes them back.
 
 use crate::crt::host::shm::loc_hash;
-use crate::shm::dhash::Table;
+use crate::shm::dhash::DHashTable;
 use crate::shm::segments::retired_overflow;
 use core::ffi::c_int;
 use core::ptr;
@@ -104,7 +104,7 @@ impl Retired {
         &self.pools.shards[retired_shard_of(hash, POOL_SHARDS)].0
     }
 
-    fn overflow(&self) -> Result<Option<Table>, SiftError> {
+    fn overflow(&self) -> Result<Option<DHashTable>, SiftError> {
         if self.pools.overflow_count.load(Ordering::Relaxed) > 0 { retired_overflow(false) } else { Ok(None) }
     }
 
