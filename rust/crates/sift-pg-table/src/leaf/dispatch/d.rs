@@ -234,16 +234,16 @@ pub unsafe fn alloc_exact_mcxt(
 }
 pub unsafe fn gbuf_load_or_open_sliced(
     rel: &HostRel,
-    store: *mut CSiftF2Store,
-    pin: *mut c_void,
+    store: &CSiftF2Store,
+    pin: *mut crate::types::CSiftF2PartPin,
     gid: u32,
     sliced: bool,
     mcxt: McxtRef<'_>,
 ) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo {
         p0: rel.as_ptr().cast(),
-        p2: store.cast(),
-        p3: pin,
+        p2: ptr::from_ref(store).cast_mut().cast(),
+        p3: pin.cast(),
         p4: mcxt.as_ptr().cast(),
         a: u32::from(sliced),
         b: gid,

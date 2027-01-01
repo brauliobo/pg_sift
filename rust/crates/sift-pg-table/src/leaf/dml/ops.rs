@@ -302,8 +302,7 @@ pub unsafe fn dml_tuple_update_try(
                         let peek = sift_stage_peek(rel.as_ptr());
                         let bulk_rows = if peek.is_null() { 0 } else { (*peek).bulk_rows };
                         if sift_tbl_rowlock_is_escalated(rel) && bulk_rows == 0 {
-                            let mut _ts2 = ptr::null_mut();
-                            crate::leaf::dml::bi_stage_bulk_try(rel, s, &mut _ts2)?;
+                            bi_stage_bulk_try(rel, &*s)?;
                         }
                         *ui_p = TU_ALL;
                     }
@@ -318,24 +317,4 @@ pub unsafe fn dml_tuple_update_try(
         let _ = c_op(11, &mut CSiftF2PgIo { p1: old.cast(), ..Default::default() });
         run_res
     }
-}
-pub unsafe fn dml_bulk_add_try(
-    b_p: *mut CSiftTblF2Bulk,
-    sl: &sift_abi::HostSlot,
-    xm: u32,
-    cm: u32,
-    tid_p: *mut CItemPointerData,
-    k_p: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    let b = unsafe { &mut *b_p.cast::<CSiftTblF2Bulk>() };
-    let mut key = [0u8; SIFT_BOUND_BYTES];
-    let pk = dml_stage_ver(unsafe { &*b.rel }, unsafe { &*b.store }, sl, xm, cm, &mut key)?;
-    let blk = (pk >> 16) as u32;
-    unsafe {
-        sift_pg_base::guard::copy_opt(key.as_ptr(), k_p, SIFT_BOUND_BYTES);
-        *tid_p.cast::<CItemPointerData>() =
-            CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16, ip_posid: (pk & 0xFFFF) as u16 };
-    }
-    b.nrows += 1;
-    crate::leaf::check_interrupts()
 }

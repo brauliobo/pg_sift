@@ -13,7 +13,7 @@ use crate::cd::scan::{
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_DIRTY, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 use crate::f2::engines::sift_rs_f2_analyze_blk_range;
 use crate::f2::mvcc::{sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule};
-use crate::f2::page_sample::{SiftTblF2PageRs, sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open};
+use crate::f2::page_sample::{SiftTblF2PageRs, sift_rs_tbl_f2_page_end};
 use crate::f2::scan_prune::CScanRoot;
 use crate::f2::slot_fetch::{SlotDeltaCtx, SlotStoreTarget, sift_rs_f2_slot_store};
 use crate::host::{
@@ -131,6 +131,42 @@ struct ValidateParts {
     begin: usize,
     end: usize,
     next: usize,
+}
+pub(super) struct F2ScanPin {
+    raw: *mut CSiftF2PartPin,
+}
+impl F2ScanPin {
+    pub(super) unsafe fn open(
+        rel: &HostRel,
+        store: &CSiftF2Store,
+        desc: &CSiftPartDesc,
+        pid: u32,
+        uncached: bool,
+    ) -> Result<Self, SiftError> {
+        let mut raw = ptr::null_mut();
+        unsafe {
+            sift_r3_pin_open(
+                rel.as_ptr(),
+                ptr::from_ref(store).cast_mut(),
+                ptr::from_ref(desc).cast(),
+                pid,
+                uncached,
+                &mut raw,
+            )
+        }?;
+        Ok(Self { raw: hold_pin_try(raw)?.cast() })
+    }
+    pub(super) fn as_ptr(&self) -> *mut CSiftF2PartPin {
+        self.raw
+    }
+    fn into_raw(self) -> *mut CSiftF2PartPin {
+        core::mem::ManuallyDrop::new(self).raw
+    }
+}
+impl Drop for F2ScanPin {
+    fn drop(&mut self) {
+        unsafe { sift_f2_pin_unhold(self.raw.cast()) };
+    }
 }
 struct ScanStateRs {
     rel: *mut HostRel,
@@ -354,7 +390,30 @@ pub(crate) unsafe fn sc_page_try(
     let s = unsafe { scan_rs_mut(sc) };
     let page = match &mut s.page {
         Some(page) => page,
-        empty => empty.insert(unsafe { sift_rs_tbl_f2_page_open(&*s.rel, s.store, s.delta, &*s.cx, &*s.rowcx) }?),
+        empty => unsafe {
+            let _current = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
+            let mut raw = ptr::null_mut();
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut raw))?;
+            let owner = sift_pg_base::pg::PgMemCtx::from_owned(raw)
+                .ok_or_else(|| SiftError::invariant("missing TID scan context"))?;
+            let tid_scan = crate::host::tid_scan_open_res(&*s.rel, s.store, raw)?;
+            let patch_cx = crate::leaf::alloc_mcxt(owner.mcxt(), c"sift f2 page patches")?;
+            sift_col_delta_scan_set_view(s.delta.cast(), crate::host::sift_f2_tid_scan_view(tid_scan.cast()).cast());
+            crate::leaf::sift_f2_pg_gate(sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW);
+            empty.insert(Box::new(SiftTblF2PageRs {
+                rows: sift_table_am::page_sample::PageRowBuffer::new(),
+                rel: s.rel,
+                store: s.store,
+                delta: s.delta,
+                tid_scan: tid_scan.cast(),
+                owner: owner.into_raw().cast(),
+                rowcx: s.rowcx,
+                patch_cx: patch_cx.cast(),
+                pdel: ptr::null_mut(),
+                pdel_part: 0,
+                sample: None,
+            }))
+        },
     };
     Ok((page, &s.vis))
 }

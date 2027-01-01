@@ -1,19 +1,18 @@
-use crate::cd::scan::{sift_col_delta_scan_part_map, sift_col_delta_scan_set_view, sift_rs_col_delta_scan_granule};
+use crate::cd::scan::{sift_col_delta_scan_part_map, sift_rs_col_delta_scan_granule};
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
 use crate::f2::page_sample::{PageRowEntry, SiftTblF2PageRs, page_emit_impl, page_load_impl};
 use crate::f2::slot_fetch::{SlotDeltaCtx, SlotStoreTarget, sift_rs_f2_slot_store};
 use crate::host::{
-    sift_col_delta_part_map_hold_in, sift_f2_pin_unhold, sift_f2_tid_scan_view, sift_f2s3_chk_mcxt_create_try,
-    sift_pdel_idx_free, sift_r3_gbuf_tids, sift_r3_pin_granule_tids, sift_r3_pin_open, sift_r3_pin_tidx,
-    tid_scan_open_res, tid_scan_visit_res,
+    sift_col_delta_part_map_hold_in, sift_pdel_idx_free, sift_r3_gbuf_tids, sift_r3_pin_granule_tids, sift_r3_pin_tidx,
+    tid_scan_visit_res,
 };
 use crate::leaf::CSiftF2PgIo;
+use crate::leaf::c_op;
 use crate::leaf::mvcc::{RowDeletes, pending_index_head_res, row_vis_res};
 use crate::leaf::scan::{sc_page_try, scan_page};
-use crate::leaf::{c_op, hold_pin_try, sift_f2_pg_gate};
-use crate::types::{CSiftF2GranuleBuf, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis};
+use crate::types::{CSiftF2GranuleBuf, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -22,7 +21,6 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_table_am::ddl_vac_engine::filter_vblock_granule_rows;
 
 use sift_host::SiftError;
-use sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW;
 struct ReclaimCtx<'a> {
     rel: &'a HostRel,
     mask: &'a [u64],
@@ -76,28 +74,6 @@ pub(crate) unsafe fn blob_reclaim_visit_try(
     Ok(())
 }
 /* ---- Page & Sample scan helpers ---- */
-pub unsafe fn pg_open_state_try(
-    rel: &HostRel,
-    st: *mut crate::types::CSiftF2Store,
-    d: *mut c_void,
-    par: &sift_abi::HostMemCtx,
-) -> Result<(*mut c_void, *mut c_void, *mut sift_abi::HostMemCtx), SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(par.as_ptr()) };
-    let mut ow = ptr::null_mut();
-    let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
-        unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut ow)) }?;
-        let ts = unsafe { tid_scan_open_res(rel, st, ow)? };
-        let cx = crate::leaf::alloc_mcxt(unsafe { &*ow }, c"sift f2 page patches")?;
-        unsafe {
-            sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()).cast());
-            sift_f2_pg_gate(SIFT_F2_GATE_BITMAP_VIEW);
-        }
-        Ok((ts.cast(), cx))
-    })();
-    drop(_old_mcxt);
-    let (ts, cx) = res?;
-    Ok((ow.cast(), ts, cx.cast()))
-}
 struct PageLoadCtx<'a> {
     pg: &'a mut SiftTblF2PageRs,
     vis: &'a core::cell::RefCell<CSiftTblVis>,
@@ -199,74 +175,65 @@ pub unsafe fn pg_clear_slot(slot: &sift_abi::HostSlot) {
 pub(crate) fn virtual_blocks(rel: &HostRel) -> Result<u64, SiftError> {
     Ok(crate::leaf::read_col_meta(rel)?.next_vblock)
 }
-pub unsafe fn smp_sparse_part_try(
+pub(crate) unsafe fn smp_sparse_part_try(
     rel: &HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    store: &crate::types::CSiftF2Store,
     pid: u32,
-    d: *const c_void,
-    bounds: (u32, u32),
-    ctx: *mut c_void,
-    push_fn: unsafe fn(*mut c_void, u32, u32) -> bool,
+    d: &sift_pg_base::abi::sift_types::CSiftPartDesc,
+    (flo, fhi): (u32, u32),
+    col: &mut sift_table_am::page_sample::SampleSpanCollector,
 ) -> Result<(), SiftError> {
-    let (flo, fhi) = bounds;
-    let mut pin_raw = ptr::null_mut();
-    unsafe { sift_r3_pin_open(rel.as_ptr(), store, d.cast(), pid, true, &mut pin_raw) }?;
-    let pin_held = hold_pin_try(pin_raw)?;
-    let res = (|| -> Result<(), SiftError> {
-        let mut tidx_raw = ptr::null();
-        unsafe { sift_r3_pin_tidx(rel.as_ptr(), pin_held, &mut tidx_raw) }?;
-        if tidx_raw.is_null() {
-            let _ = unsafe { push_fn(ctx, flo, fhi) };
-            return Ok(());
+    let held = unsafe { crate::leaf::scan::F2ScanPin::open(rel, store, d, pid, true)? };
+    let mut tidx_raw = ptr::null();
+    unsafe { sift_r3_pin_tidx(rel.as_ptr(), held.as_ptr().cast(), &mut tidx_raw) }?;
+    if tidx_raw.is_null() {
+        col.push(flo, fhi);
+        return Ok(());
+    }
+    let (gdir, tidx) = unsafe {
+        let ng = (*(*held.as_ptr()).part).hdr().ngranules as usize;
+        (
+            sift_pg_base::guard::opt_slice((*held.as_ptr()).gdir, ng),
+            sift_pg_base::guard::opt_slice(tidx_raw.cast::<CSiftTidIndexEntry>(), ng),
+        )
+    };
+    let mut tids = Vec::new();
+    'granules: for (g, (gd, ti)) in gdir.iter().zip(tidx).enumerate() {
+        crate::leaf::check_interrupts()?;
+        let nr = u32::from(gd.nrows);
+        if nr == 0 {
+            continue;
         }
-        let tidx = tidx_raw.cast::<CSiftTidIndexEntry>();
-        let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
-        let ng = unsafe { (*pin.part).hdr().ngranules };
-        let gdir = pin.gdir;
-        let mut tids = Vec::new();
-        for g in 0..ng {
-            crate::leaf::check_interrupts()?;
-            let nr = u32::from(unsafe { (*gdir.add(g as usize)).nrows });
-            if nr == 0 {
-                continue;
-            }
-            let ti = unsafe { &*tidx.add(g as usize) };
-            let glo = ti.tid_min >> 16;
-            let ghi = (ti.tid_max >> 16).min(u64::from(INVALID_BLOCK_NUMBER - 2));
-            if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {
-                continue;
-            }
-            if sift_table_am::ddl_vac_engine::sample_granule_is_dense(glo, ghi, nr) {
-                if unsafe { push_fn(ctx, glo as u32, ghi as u32) } {
-                    let _ = unsafe { push_fn(ctx, flo, fhi) };
-                    break;
-                }
-                continue;
-            }
-            if tids.is_empty() {
-                tids.resize(SIFT_GRANULE_ROWS, 0u64);
-            }
-            unsafe { sift_r3_pin_granule_tids(rel.as_ptr(), pin_held, g, tids.as_mut_ptr()) }?;
-            let mut full = false;
-            for &t in tids.iter().take(nr as usize) {
-                let blk = t >> 16;
-                if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {
-                    continue;
-                }
-                if unsafe { push_fn(ctx, blk as u32, blk as u32) } {
-                    let _ = unsafe { push_fn(ctx, glo as u32, ghi as u32) };
-                    full = true;
-                    break;
-                }
-            }
-            if full {
+        let glo = ti.tid_min >> 16;
+        let ghi = (ti.tid_max >> 16).min(u64::from(INVALID_BLOCK_NUMBER - 2));
+        if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {
+            continue;
+        }
+        if sift_table_am::ddl_vac_engine::sample_granule_is_dense(glo, ghi, nr) {
+            col.push(glo as u32, ghi as u32);
+            if col.at_cap() {
+                col.push(flo, fhi);
                 break;
             }
+            continue;
         }
-        Ok(())
-    })();
-    unsafe { sift_f2_pin_unhold(pin_held.cast()) };
-    res
+        if tids.is_empty() {
+            tids.resize(SIFT_GRANULE_ROWS, 0u64);
+        }
+        unsafe { sift_r3_pin_granule_tids(rel.as_ptr(), held.as_ptr().cast(), g as u32, tids.as_mut_ptr()) }?;
+        for &t in tids.iter().take(nr as usize) {
+            let blk = t >> 16;
+            if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {
+                continue;
+            }
+            col.push(blk as u32, blk as u32);
+            if col.at_cap() {
+                col.push(glo as u32, ghi as u32);
+                break 'granules;
+            }
+        }
+    }
+    Ok(())
 }
 pub unsafe fn smp_next_block_try(ss: &mut sift_pg_sys::pg::SampleScanState, nb: u32) -> Result<Option<u32>, SiftError> {
     let mut io = CSiftF2PgIo { p1: ptr::from_mut(ss).cast(), a: nb, b0: true, ..Default::default() };

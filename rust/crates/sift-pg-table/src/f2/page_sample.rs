@@ -1,7 +1,6 @@
 use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::leaf::scan::sc_page_try;
 use core::ffi::c_void;
-use core::ptr;
 use sift_table_am::page_sample::{
     PageRowBuffer, SAMPLE_INVALID_BLOCK, SAMPLE_INVALID_OFFSET, SAMPLE_MAX_BLOCK, SampleSpanCollector, SampleSpanMap,
     part_needs_sparse_refine,
@@ -37,8 +36,8 @@ pub struct SiftTblF2SampleRs {
 }
 use crate::host::{sift_f2_gbuf_unhold, sift_f2_tid_scan_view};
 use crate::leaf::page_smp::{
-    pg_clear_slot, pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_next_block_try, smp_next_tuple_try,
-    smp_sparse_part_try, virtual_blocks,
+    pg_clear_slot, pg_emit_try, pg_load_visit_try, smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try,
+    virtual_blocks,
 };
 /* =========================================================================
  * table/f2/page.c
@@ -50,28 +49,6 @@ fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
         }
         pg_mcxt_reset(pg.patch_cx);
     }
-}
-pub(crate) unsafe fn sift_rs_tbl_f2_page_open(
-    rel: &sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    delta: *mut c_void,
-    parent: &sift_abi::HostMemCtx,
-    rowcx: &sift_abi::HostMemCtx,
-) -> Result<Box<SiftTblF2PageRs>, sift_host::SiftError> {
-    let (owner, tid_scan, patch_cx) = unsafe { pg_open_state_try(rel, store, delta, parent) }?;
-    Ok(Box::new(SiftTblF2PageRs {
-        rows: PageRowBuffer::new(),
-        rel: rel.as_ptr(),
-        store,
-        delta,
-        tid_scan,
-        owner,
-        rowcx: rowcx.as_ptr(),
-        patch_cx,
-        pdel: ptr::null_mut(),
-        pdel_part: 0,
-        sample: None,
-    }))
 }
 pub(crate) unsafe fn sift_rs_tbl_f2_page_end(mut pg: Box<SiftTblF2PageRs>) {
     page_clear_rows(&mut pg);
@@ -111,11 +88,6 @@ pub(crate) unsafe fn page_emit_impl(
         Ok(true)
     }
 }
-unsafe fn sample_span_push_cb(ctx: *mut c_void, lo: u32, hi: u32) -> bool {
-    let col = unsafe { &mut *ctx.cast::<SampleSpanCollector>() };
-    col.push(lo, hi);
-    col.at_cap()
-}
 unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Result<(), sift_host::SiftError> {
     unsafe {
         sm.blk = SAMPLE_INVALID_BLOCK;
@@ -139,15 +111,7 @@ unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Re
                     continue;
                 }
                 if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
-                    smp_sparse_part_try(
-                        rel,
-                        pg.store,
-                        pid,
-                        ptr::from_ref(d).cast(),
-                        (lo as u32, hi as u32),
-                        (&raw mut col).cast(),
-                        sample_span_push_cb,
-                    )?;
+                    smp_sparse_part_try(rel, &*pg.store, pid, d, (lo as u32, hi as u32), &mut col)?;
                 } else {
                     col.push(lo as u32, hi as u32);
                 }

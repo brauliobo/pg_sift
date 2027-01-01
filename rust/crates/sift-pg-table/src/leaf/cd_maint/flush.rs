@@ -173,7 +173,7 @@ fn cdf_table_fallback(
         let mut remap = std::collections::HashMap::<u64, u64>::new();
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(store_p)
             .ok_or_else(|| SiftError::invariant("missing TID store"))?;
-        let allocator = TidAllocator::new(&*rel, store_ref)?;
+        let allocator = TidAllocator::new(rel, store)?;
         let cd = &*cd_p;
         let run = (|| -> Result<(), SiftError> {
             for k in lo..hi {

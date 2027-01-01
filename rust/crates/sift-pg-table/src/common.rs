@@ -459,16 +459,6 @@ pub struct CSiftF2ColMap {
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
-/// Mirror of `SiftTblF2Bulk` (`src/table/f2/dml.h`).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTblF2Bulk {
-    pub rel: *mut sift_abi::HostRel,
-    pub store: *mut crate::types::CSiftF2Store,
-    pub stage: *mut crate::types::CTxnStage,
-    pub nrows: u64,
-}
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;

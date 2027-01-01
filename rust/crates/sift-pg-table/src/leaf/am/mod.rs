@@ -1,4 +1,3 @@
-use crate::common::CSiftTblF2Bulk;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 mod ops;
@@ -47,13 +46,17 @@ struct DeadVer {
     key: [u8; SIFT_BOUND_BYTES],
     rec: CPendDelRec,
 }
-struct RewriteState {
-    _old: *mut c_void,
+struct RewriteState<'a> {
+    rel: &'a HostRel,
+    store: &'a crate::types::CSiftF2Store,
     oldest: u32,
-    bulk: CSiftTblF2Bulk,
     hide: Vec<u32>,
     dead: Vec<DeadVer>,
     maxdead: usize,
+    counts: RewriteCounts,
+}
+#[derive(Default)]
+struct RewriteCounts {
     live: f64,
     vacuumed: f64,
     recently_dead: f64,
@@ -173,9 +176,9 @@ fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
     c_op(8, &mut io_b)?;
     Ok(io_a.a == io_b.a)
 }
-fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
+fn rw_write_dels(r: &mut RewriteState<'_>) -> Result<(), SiftError> {
     unsafe {
-        let rel = r.bulk.rel;
+        let rel = r.rel.as_ptr();
         sift_r3_stage_flush(rel)?;
         sift_host::sort::sort_by(&mut r.dead[..], &mut |a, b| a.key.cmp(&b.key));
         let mut hi = r.dead[r.dead.len() - 1].key;
@@ -194,49 +197,39 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
             let next_lo = if m + 1 < mr.len() { mr[m + 1].key_lo.as_ptr() } else { ptr::null() };
             let _ok =
                 sift_l0_lock_range(rel, mr[m].part_id, mr[m].key_lo.as_ptr(), next_lo, ptr::from_mut(&mut e).cast());
-            let spec = ptr::from_ref(&(*r.bulk.store).spec);
+            let spec = ptr::from_ref(&r.store.spec);
             let bsl = sift_del_route(rel, e.part_id, e.key_lo.as_ptr(), recs.as_ptr(), recs.len() as i32, spec);
-            PartLock::Change.of(&*rel, e.part_id).release(LockMode::EXCLUSIVE);
+            PartLock::Change.of(r.rel, e.part_id).release(LockMode::EXCLUSIVE);
             sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
             rest = &rest[split..];
         }
-        r.recently_dead += r.dead.len() as f64;
+        r.counts.recently_dead += r.dead.len() as f64;
         r.dead.clear();
         Ok(())
     }
 }
 fn rw_put_ver(
-    r: &mut RewriteState,
+    r: &mut RewriteState<'_>,
     sl: &sift_abi::HostSlot,
     ins_xmin: u32,
     ins_cmin: u32,
     xmax: u32,
     cmax: u32,
 ) -> Result<(), SiftError> {
-    let mut tid = CItemPointerData::default();
     let mut key = [0u8; SIFT_BOUND_BYTES];
     let fr = rw_seen_all(r.oldest, ins_xmin);
     let is_cur_ins = (unsafe { sift_f2_pg_xid_flags(ins_xmin) } & 1) != 0;
     let xmin_arg = if fr { FROZEN_XID } else { ins_xmin };
     let cmin_arg = if fr || !is_cur_ins { 0 } else { ins_cmin };
-    unsafe {
-        crate::leaf::dml::dml_bulk_add_try(
-            ptr::from_mut(&mut r.bulk).cast(),
-            sl,
-            xmin_arg,
-            cmin_arg,
-            ptr::from_mut(&mut tid).cast(),
-            key.as_mut_ptr(),
-        )
-    }?;
+    let packed = crate::leaf::dml::dml_stage_ver(r.rel, r.store, sl, xmin_arg, cmin_arg, &mut key)?;
+    crate::leaf::check_interrupts()?;
     if xmax == 0 {
-        r.live += 1.0;
+        r.counts.live += 1.0;
         return Ok(());
     }
     if r.dead.len() == r.maxdead {
         rw_write_dels(r)?;
     }
-    let packed = ((u64::from(tid.bi_hi) << 16 | u64::from(tid.bi_lo)) << 16) | u64::from(tid.ip_posid);
     let is_cur_del = (unsafe { sift_f2_pg_xid_flags(xmax) } & 1) != 0;
     r.dead.push(DeadVer { key, rec: CPendDelRec { tid: packed, xmax, cmax: if is_cur_del { cmax } else { 0 } } });
     Ok(())
@@ -250,24 +243,23 @@ pub(super) fn scan_next_slot(sc: &sift_abi::HostScan, sl: &sift_abi::HostSlot) -
     crate::leaf::check_interrupts()?;
     Ok(true)
 }
-fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteState, SiftError> {
+fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts, SiftError> {
     unsafe {
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4).min(MAX_ALLOC_SIZE);
-        let mut r = RewriteState {
-            _old: ot.as_ptr().cast(),
-            oldest: ox,
-            bulk: CSiftTblF2Bulk { rel: ptr::null_mut(), store: ptr::null_mut(), stage: ptr::null_mut(), nrows: 0 },
-            hide: Vec::new(),
-            dead: Vec::new(),
-            maxdead: (budget / size_of::<DeadVer>()).max(64),
-            live: 0.0,
-            vacuumed: 0.0,
-            recently_dead: 0.0,
-        };
         let s_nt = store_open_impl(nt.as_ptr())?;
         let s_ot = store_open_impl(ot.as_ptr())?;
         crate::leaf::ddl::ddl_adopt_layout_try(nt, &mut *s_nt, &*s_ot)?;
-        crate::leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt)?;
+        let store = &*s_nt;
+        crate::leaf::dml::bi_stage_bulk_try(nt, store)?;
+        let mut r = RewriteState {
+            rel: nt,
+            store,
+            oldest: ox,
+            hide: Vec::new(),
+            dead: Vec::new(),
+            maxdead: (budget / size_of::<DeadVer>()).max(64),
+            counts: RewriteCounts::default(),
+        };
         let mut sl_io = CSiftF2PgIo { p0: ot.as_ptr().cast(), ..Default::default() };
         c_op(10, &mut sl_io)?;
         let sl = sl_io.p1;
@@ -291,7 +283,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteState,
                     let xm_fl = if rs.xmax != 0 { sift_f2_pg_xid_flags(rs.xmax) } else { 0 };
                     let xm = if rs.xmax != 0 && (xm_fl & 0b101) != 0 { rs.xmax } else { 0 };
                     if xm != 0 && (rw_seen_all(r.oldest, xm) || (rw_same_xact(xm, rs.xmin)? && (xm_fl & 1) == 0)) {
-                        r.vacuumed += 1.0;
+                        r.counts.vacuumed += 1.0;
                         continue;
                     }
                     let sa = crate::leaf::snapshot_any()?;
@@ -354,7 +346,8 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteState,
         if !r.dead.is_empty() {
             rw_write_dels(&mut r)?;
         }
-        crate::leaf::dml::dml_bulk_end_try(ptr::from_mut(&mut r.bulk).cast())?;
-        Ok(r)
+        sift_r3_stage_flush_with_deletes(nt.as_ptr())?;
+        sift_r3_stage_discard(nt.as_ptr())?;
+        Ok(r.counts)
     }
 }

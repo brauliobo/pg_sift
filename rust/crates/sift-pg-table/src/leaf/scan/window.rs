@@ -57,7 +57,7 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
         let mut ex = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            ex = pr_granule_try(&mut *s.prune, &*s.rel, s.store.cast(), s.pin, g, None)?;
+            ex = pr_granule_try(&mut *s.prune, &*s.rel, &*s.store, s.pin, g, None)?;
             Ok(())
         });
         st == SiftStatus::Ok && !ex
@@ -227,21 +227,15 @@ fn sc_list_units(
                     continue;
                 }
                 let mut sp: CSiftF2Spans = FromZeros::new_zeroed();
-                let n = crate::leaf::scan_prune::pr_spans_try(
-                    s.prune.cast(),
-                    &*s.rel,
-                    s.store,
-                    ptr::from_ref(&part.entry).cast(),
-                    part.tail.has_col_delta,
-                    ptr::from_ref(&part.desc).cast(),
-                    ptr::from_mut(&mut sp).cast(),
-                )?;
+                let spans =
+                    crate::leaf::scan_prune::pr_spans_try(s.prune.as_ref(), &*s.rel, &*s.store, &part, &mut sp)?;
+                let n = spans.len() as c_int;
                 if n > 0 {
                     w.parts[w.nparts as usize] = part;
                     w.nparts += 1;
                 }
                 while c.span < n && (w.n as usize) < w.units.len() {
-                    let it = *sp.items.add(c.span as usize);
+                    let it = spans[c.span as usize];
                     let f = c.granule.max(it[0]);
                     let e = it[1];
                     let l = (e - f).min(SIFT_TBL_SCAN_UNIT_GRANULES);
@@ -342,16 +336,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 ptr::from_ref(&tv).cast(),
                 p.manifest_ver,
             );
-            let mut pin_raw = ptr::null_mut();
-            sift_r3_pin_open(
-                s.rel,
-                s.store,
-                ptr::from_ref(&p.desc).cast(),
-                p.entry.part_id as u32,
-                false,
-                &mut pin_raw,
-            )?;
-            s.pin = hold_pin_try(pin_raw)?.cast();
+            s.pin = F2ScanPin::open(&*s.rel, &*s.store, &p.desc, p.entry.part_id as u32, false)?.into_raw();
         }
         let gd = &*(*s.pin).gdir.add(g as usize);
         if s.has_range && (gd.tid_max < s.mintid || gd.tid_min > s.maxtid) {
@@ -363,7 +348,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             if pr_granule_try(
                 &mut *s.prune,
                 &*s.rel,
-                s.store.cast(),
+                &*s.store,
                 s.pin,
                 g,
                 gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref(),
@@ -391,8 +376,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 ptr::from_mut(s).cast(),
             );
         }
-        let raw_gb =
-            gbuf_load_or_open_sliced(&*s.rel, s.store, s.pin.cast(), g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
+        let raw_gb = gbuf_load_or_open_sliced(&*s.rel, &*s.store, s.pin, g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
         let held = hold_gbuf_try(raw_gb)?;
         s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 { sift_f2_gbuf_load_maint(s.rel, held).cast() } else { held.cast() };
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
