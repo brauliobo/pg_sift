@@ -9,6 +9,8 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_sys::pg;
 
+use super::borrow::PgRef;
+use super::nodes::PgNodeType;
 use super::{
     McxtRef, PgError, PgMcxtGuard, PgOwned, PgVec, checked_array_bytes, guard, mcxt_current, palloc_aligned_in_checked,
 };
@@ -65,6 +67,33 @@ impl<'a, T: ?Sized> PgBox<'a, T> {
     pub fn leak(self) -> &'a mut T {
         // SAFETY: ownership ends here, so this is the only reference for the context's lifetime.
         unsafe { &mut *self.into_raw() }
+    }
+}
+
+/// A node that only this owner reaches, so that it can be written.
+impl<'a, T: PgNodeType> PgBox<'a, T> {
+    /// A copy of `source` and all below it, in the current memory context, which lives at least as long as `source`,
+    /// as for every copy of these bindings.
+    pub fn copy_of(source: PgRef<'a, T>) -> Result<Self, SiftError> {
+        // SAFETY: the node is live.
+        let copy = guard(|| unsafe { pg::copyObjectImpl(source.as_ptr().cast()) })?;
+        // SAFETY: the copy is a new node.
+        let node = unsafe { PgRef::<pg::Node>::from_raw(copy.cast()) }.and_then(PgRef::cast::<T>);
+        // SAFETY: a fresh chunk that holds a `T`, that nothing else points to.
+        node.and_then(|node| unsafe { Self::from_raw(node.as_ptr()) })
+            .ok_or_else(|| SiftError::invariant("a copy has the type of its node"))
+    }
+
+    /// The node for calls that read it, or write below it, while the owner keeps it.
+    pub fn view(&self) -> PgRef<'_, T> {
+        // SAFETY: the owner holds a live node, and the borrow of the owner bounds the result.
+        unsafe { PgRef::live(self.ptr) }
+    }
+
+    /// Gives the node to its memory context; from here on it is read like every other node.
+    pub fn share(self) -> PgRef<'a, T> {
+        // SAFETY: the context keeps the node, and no owner writes it any more.
+        unsafe { PgRef::live(ManuallyDrop::new(self).ptr) }
     }
 }
 

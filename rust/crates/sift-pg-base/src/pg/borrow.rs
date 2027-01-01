@@ -41,6 +41,13 @@ impl<'a, T> PgRef<'a, T> {
         NonNull::new(ptr.cast_mut()).map(|ptr| Self { ptr, borrow: PhantomData })
     }
 
+    /// # Safety
+    /// As [`from_raw`](Self::from_raw).
+    #[inline(always)]
+    pub(super) unsafe fn live(ptr: NonNull<T>) -> Self {
+        Self { ptr, borrow: PhantomData }
+    }
+
     /// For calls of PostgreSQL.
     #[inline(always)]
     pub fn as_ptr(self) -> *mut T {
