@@ -576,7 +576,7 @@ fn check_unsafe_union_scan(
                 relations,
                 crate::plan::host::join::complex::tail::table_entry(rtable, u64::from(scanrelid))
                     .map_or(0, |r| r.relid()),
-            )?;
+            );
         let p0 = nodes::plan(p.cast());
         let has_ext = !bms_is_empty(p0[3]);
         let mut qr = Vec::new();

@@ -21,7 +21,7 @@ use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::dispatch_entry;
@@ -164,7 +164,7 @@ fn rw_ext_dispatch(
                 let has_v = ((ec[0] >> 1) & 1) != 0;
                 let ok = has_c
                     && !has_v
-                    && list_member_oid(unsafe { PgListRef::from_raw(crate::pg::u64_ptr(ec[1])) }, b as u32)?
+                    && list_member_oid(unsafe { PgOidList::from_raw(crate::pg::u64_ptr(ec[1])) }, b as u32)
                     && (c == 0 || ec[2] == c as u32 as u64);
                 out[0] = u64::from(ok);
                 out[1] = ec[3];

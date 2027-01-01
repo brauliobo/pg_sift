@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod planner;
 pub(crate) mod planner_reads;
@@ -291,8 +291,8 @@ pub fn list_nth_int(l: *mut PgNode, idx: i32) -> Result<i32, SiftError> {
 pub fn list_member(l: *mut PgNode, elem: *mut PgNode) -> Result<bool, SiftError> {
     Ok(pg::list_member(l, elem)? != 0)
 }
-pub fn list_member_oid(l: PgListRef<'_, sys::Node>, oid: u32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_oid(l.as_ptr().cast(), u64::from(oid)) != 0)
+pub fn list_member_oid(l: PgOidList<'_>, oid: u32) -> bool {
+    l.iter().any(|value| value == oid)
 }
 pub fn lappend(l: *mut PgNode, elem: u64) -> Result<*mut PgNode, SiftError> {
     pg::append(l, elem as *mut _)
