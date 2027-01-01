@@ -133,7 +133,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  progress_summary       | -                               |               65536 | t         | f
  progress_total         | PROGRESS_TOTAL                  |              528384 | t         | f
  proj_cols              | SIFT_PROJ_MAX_COLS              |                  32 | t         | t
- quarantine_entries     | QUAR_ENTRIES                    |                1024 | t         | t
+ quarantine_entries     | -                               |                1024 | t         | t
  query_any_bytes        | SIFT_QUERY_ANY_MAX_BYTES        |             1048576 | t         | t
  query_bytes            | SIFT_QUERY_MAX_BYTES            |              262144 | t         | t
  query_depth            | SIFT_MAX_DEPTH                  |                1024 | t         | t
