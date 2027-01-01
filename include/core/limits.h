@@ -212,8 +212,8 @@
 	  "entries (a row of the batch and a scope key) that the rows of one batch expand to when a scope index is built, promoted or refilled: each row has an entry for every key of its member, 12 bytes each", \
 	  "ERROR 54000 naming max_multiplicity", "-", 1) \
 	X(quarantine_entries, "-", "rust/crates/sift-quarantine/src/types.rs", 1024, "index files", \
-	  "index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted)", \
-	  "the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again", "-", 1) \
+	  "index files listed in the shared quarantine registry (sift.quarantine); a worker also records the quarantine on the index metapage when possible", \
+	  "the registry reuses the oldest entry with a persistent flag and a writable metapage; if none qualifies, the session keeps the new entry locally and reports confirmed files to a bounded overflow list", "-", 1) \
 	X(shared_tables, "-", "postgres/rt/hooks.c", 1024, "tables", \
 	  "named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it", \
 	  "the table is not made and the backend goes without that cache (sift.shared_memory() says why)", "-", 1) \

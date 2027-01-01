@@ -232,6 +232,9 @@ c_vals = {}
 for line in read(exp).split('\n'):
     f = [x.strip() for x in line.split('|')]
     if len(f) == 5 and f[2].isdigit() and f[0] in by_id:
+        if f[1] != by_id[f[0]]['macro']:
+            err('test/expected/core/limits_registry.out: %s macro is %s but limits.h specifies %s' %
+                (f[0], f[1], by_id[f[0]]['macro']))
         c_vals[f[0]] = int(f[2])
 for r in rows:
     if r['id'] not in c_vals:
