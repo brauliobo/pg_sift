@@ -56,14 +56,14 @@ fn gscan_block_rows<T>(
         })
         .collect())
 }
-impl F1ScanHost for PgF1ScanHost<'_> {
+impl F1ScanHost for PgF1ScanHost<'_, '_> {
     type Err = SiftError;
     type Tuple = HeapTuple;
     fn visit_next_unit(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
     fn par_claim_unit(&mut self) -> Result<u64, Self::Err> {
-        let par = self.parallel.ok_or_else(|| SiftError::invariant("missing parallel scan"))?;
+        let par = self.scan.par.ok_or_else(|| SiftError::invariant("missing parallel scan"))?;
         Ok(par.next.fetch_add(1, Ordering::Relaxed))
     }
     fn load_ordinal(&mut self, ordinal: u32) -> Result<Option<(u32, u32)>, Self::Err> {
@@ -80,8 +80,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
             return Ok(None);
         }
         self.scan.cursor.requests += 1;
-        let seg_val = *seg;
-        let Some(nr) = self.scan.load_wbuf_page(&seg_val, pi)? else {
+        let Some(nr) = self.scan.load_wbuf_page(seg, pi)? else {
             return Ok(None);
         };
         self.scan.cur = seg_ptr;
@@ -106,7 +105,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
     fn page_try_rec(&mut self, curv: u32, off: u16) -> Result<Option<F1RowVerMeta>, Self::Err> {
         let generation = self.scan.cur_generation();
         let tid = CItemPointerData::new(curv, off);
-        Ok(page_rec(self.scan.copy(), generation, tid.ip_posid)?.map(|rec| rv_from_c(&rec_version(tid, &rec.head))))
+        Ok(page_rec(self.scan.copy, generation, tid.ip_posid)?.map(|rec| rv_from_c(&rec_version(tid, &rec.head))))
     }
     fn row_visible(&mut self, rv: &F1RowVerMeta) -> Result<bool, Self::Err> {
         self.scan.table().sees(self.scan.snap_ref(), &rv_to_c(rv))
@@ -131,7 +130,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         }
         let seg = self.segments[idx as usize];
         let rel = self.scan.rel();
-        let copy = self.scan.copy;
+        let copy = ptr::from_mut(&mut *self.scan.copy);
         let m = seg_map_rs(&mut self.scan.map, &seg);
         let ld = crate::table::f2::pg::load_vblock(rel, ptr::from_mut(m).cast(), copy.cast(), vblock, 1)?;
         Ok(ld.ok.then_some(ld.generation))
@@ -145,7 +144,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
     ) -> Result<Option<HeapTuple>, Self::Err> {
         let pages = self.scan.pages();
         let tid = CItemPointerData::new(vblock, off);
-        let Some(rec) = page_rec(self.scan.copy(), gen_id, tid.ip_posid)? else {
+        let Some(rec) = page_rec(self.scan.copy, gen_id, tid.ip_posid)? else {
             return Ok(None);
         };
         let rv = rec_version(tid, &rec.head);
@@ -227,7 +226,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
             return Ok(true);
         }
         let mut rv = CSiftTblRowVer::default();
-        if fetch_row(scan.host_rel(), scan.f1_rel(), tid, &mut rv, false)? {
+        if fetch_row(scan.host_rel(), scan.st, tid, &mut rv, false)? {
             store_tuple_free_rs(slot, rv.take_tuple()?)?;
             return Ok(true);
         }
@@ -319,7 +318,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let generation = self.scan.cur_generation();
         let pages = self.scan.pages();
         let tid = CItemPointerData::new(curv, off);
-        let Some(rec) = page_rec(self.scan.copy(), generation, tid.ip_posid)? else {
+        let Some(rec) = page_rec(self.scan.copy, generation, tid.ip_posid)? else {
             return Ok(None);
         };
         if self.scan.table().sees(snap_self(), &rec_version(tid, &rec.head))? {

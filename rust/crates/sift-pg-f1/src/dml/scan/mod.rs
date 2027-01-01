@@ -37,7 +37,7 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::bytes::PageBytes;
 pub use sift_abi::ffi::CItemPointerData;
 #[cfg(feature = "host-pg")]
-use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, HostTableState};
+use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
@@ -126,10 +126,10 @@ impl SiftTblParallel {
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
-pub(crate) struct SiftTblScan {
+pub(crate) struct SiftTblScan<'scan> {
     pub(super) base: sift_pg_sys::pg::TableScanDescData,
     pub(super) ops: *const c_void,
-    pub(super) st: *mut HostTableState,
+    pub(super) st: &'scan F1TblRel,
     pub(super) rs: *mut PgScanEngine,
     pub(super) rs_box: *mut F1ScanRsBox,
     pub(super) rowcxt: *mut HostMemCtx,
@@ -142,13 +142,13 @@ pub(crate) struct SiftTblScan {
     pub(super) ndpages: u32,
     pub(super) cur: *const CSiftTblScanSeg,
     pub(super) curv: u32,
-    pub(super) copy: *mut PageBytes,
+    pub(super) copy: &'scan mut PageBytes,
     pub(super) nrows: u32,
     pub(super) rec: *const CSiftTblRec,
     pub(super) dir: *const SiftDirSnapshotC,
     pub(super) g: Option<ScanOwner>,
     pub(super) want: *mut c_void,
-    pub(super) par: *mut SiftTblParallel,
+    pub(super) par: Option<&'scan SiftTblParallel>,
     pub(super) an_p: u64,
     pub(super) an_m: u64,
     pub(super) an_v: u64,
@@ -159,40 +159,40 @@ pub(crate) struct SiftTblScan {
 }
 #[cfg(feature = "host-pg")]
 const _: () = {
-    let base = offset_of!(SiftTblScan, ops);
-    assert!(size_of::<SiftTblScan>() - base == 4400);
-    assert!(offset_of!(SiftTblScan, st) - base == 8);
-    assert!(offset_of!(SiftTblScan, rs) - base == 16);
-    assert!(offset_of!(SiftTblScan, rs_box) - base == 24);
-    assert!(offset_of!(SiftTblScan, rowcxt) - base == 32);
-    assert!(offset_of!(SiftTblScan, desc) - base == 40);
-    assert!(offset_of!(SiftTblScan, snap_registered) - base == 48);
-    assert!(offset_of!(SiftTblScan, nseg) - base == 52);
-    assert!(offset_of!(SiftTblScan, seg) - base == 56);
-    assert!(offset_of!(SiftTblScan, cursor) - base == 64);
-    assert!(offset_of!(SiftTblScan, map) - base == 112);
-    assert!(offset_of!(SiftTblScan, ndpages) - base == 4240);
-    assert!(offset_of!(SiftTblScan, cur) - base == 4248);
-    assert!(offset_of!(SiftTblScan, curv) - base == 4256);
-    assert!(offset_of!(SiftTblScan, copy) - base == 4264);
-    assert!(offset_of!(SiftTblScan, nrows) - base == 4272);
-    assert!(offset_of!(SiftTblScan, dir) - base == 4288);
-    assert!(offset_of!(SiftTblScan, g) - base == 4296);
-    assert!(offset_of!(SiftTblScan, want) - base == 4304);
-    assert!(offset_of!(SiftTblScan, par) - base == 4312);
-    assert!(offset_of!(SiftTblScan, an_p) - base == 4320);
-    assert!(offset_of!(SiftTblScan, an_ranges) - base == 4344);
-    assert!(offset_of!(SiftTblScan, an_nranges) - base == 4352);
-    assert!(offset_of!(SiftTblScan, an_keep) - base == 4356);
-    assert!(offset_of!(SiftTblScan, an_mask) - base == 4360);
+    let base = offset_of!(SiftTblScan<'_>, ops);
+    assert!(size_of::<SiftTblScan<'_>>() - base == 4400);
+    assert!(offset_of!(SiftTblScan<'_>, st) - base == 8);
+    assert!(offset_of!(SiftTblScan<'_>, rs) - base == 16);
+    assert!(offset_of!(SiftTblScan<'_>, rs_box) - base == 24);
+    assert!(offset_of!(SiftTblScan<'_>, rowcxt) - base == 32);
+    assert!(offset_of!(SiftTblScan<'_>, desc) - base == 40);
+    assert!(offset_of!(SiftTblScan<'_>, snap_registered) - base == 48);
+    assert!(offset_of!(SiftTblScan<'_>, nseg) - base == 52);
+    assert!(offset_of!(SiftTblScan<'_>, seg) - base == 56);
+    assert!(offset_of!(SiftTblScan<'_>, cursor) - base == 64);
+    assert!(offset_of!(SiftTblScan<'_>, map) - base == 112);
+    assert!(offset_of!(SiftTblScan<'_>, ndpages) - base == 4240);
+    assert!(offset_of!(SiftTblScan<'_>, cur) - base == 4248);
+    assert!(offset_of!(SiftTblScan<'_>, curv) - base == 4256);
+    assert!(offset_of!(SiftTblScan<'_>, copy) - base == 4264);
+    assert!(offset_of!(SiftTblScan<'_>, nrows) - base == 4272);
+    assert!(offset_of!(SiftTblScan<'_>, dir) - base == 4288);
+    assert!(offset_of!(SiftTblScan<'_>, g) - base == 4296);
+    assert!(offset_of!(SiftTblScan<'_>, want) - base == 4304);
+    assert!(offset_of!(SiftTblScan<'_>, par) - base == 4312);
+    assert!(offset_of!(SiftTblScan<'_>, an_p) - base == 4320);
+    assert!(offset_of!(SiftTblScan<'_>, an_ranges) - base == 4344);
+    assert!(offset_of!(SiftTblScan<'_>, an_nranges) - base == 4352);
+    assert!(offset_of!(SiftTblScan<'_>, an_keep) - base == 4356);
+    assert!(offset_of!(SiftTblScan<'_>, an_mask) - base == 4360);
     assert!(size_of::<SiftDirSnapshotC>() == dir_off::SEGS);
     assert!(dir_off::META_NDOCS == 32);
     assert!(dir_off::META_NEXT_VB == 40);
 };
 #[cfg(feature = "host-pg")]
-impl SiftTblScan {
+impl<'scan> SiftTblScan<'scan> {
     /// # Safety
-    /// `raw` must point to a live `SiftTblScan` allocated by `sift_tbl_scan_begin` with exclusive access for `'a`.
+    /// The scan is exclusive for `'a`. Its table state, parallel header and exclusive page live for `'scan`.
     #[inline]
     pub(super) unsafe fn from_raw<'a, T>(raw: *mut T) -> &'a mut Self {
         // SAFETY: caller guarantees `raw` is a live `SiftTblScan` with exclusive access for `'a`.
@@ -206,11 +206,6 @@ impl SiftTblScan {
     pub(super) fn host_rel(&self) -> &HostRel {
         // SAFETY: a live scan holds its relation open for its entire lifetime.
         unsafe { &*self.rel() }
-    }
-    #[inline]
-    pub(super) fn f1_rel(&self) -> &F1TblRel {
-        // SAFETY: a live scan holds the live table state of its open relation.
-        unsafe { F1TblRel::from_host(self.st) }
     }
     #[inline]
     pub(super) fn in_context<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R, SiftError>) -> Result<R, SiftError> {
@@ -249,13 +244,13 @@ impl SiftTblScan {
     }
     pub(super) fn load_wbuf_page(&mut self, seg: &CSiftTblScanSeg, pi: u32) -> Result<Option<u32>, SiftError> {
         // SAFETY: a live scan holds its relation open and owns its `copy` buffer exclusively.
-        let (pages, copy) = unsafe { (crate::store::pages::f1_pages(self.rel()), &mut *self.copy) };
+        let pages = unsafe { crate::store::pages::f1_pages(self.rel()) };
         let m = crate::dml::scan::exec::seg_map_rs(&mut self.map, seg);
         let blk = crate::dml::core::wbuf_page_rs(&pages, m, pi)?;
-        if !crate::dml::core::read_wbuf_page_copy_rs(&pages, blk, seg.generation, copy)? {
+        if !crate::dml::core::read_wbuf_page_copy_rs(&pages, blk, seg.generation, self.copy)? {
             return Ok(None);
         }
-        Ok(Some(u32::from(sift_table_f1::wbuf::page_nrows(copy))))
+        Ok(Some(u32::from(sift_table_f1::wbuf::page_nrows(self.copy))))
     }
     #[inline]
     pub(super) const fn flags(&self) -> u32 {
@@ -263,12 +258,7 @@ impl SiftTblScan {
     }
     #[inline]
     pub(super) fn table(&self) -> F1Table<'_> {
-        F1Table::with_state(self.host_rel(), self.f1_rel())
-    }
-    #[inline]
-    pub(super) fn copy(&self) -> &PageBytes {
-        // SAFETY: a live scan owns its `copy` buffer.
-        unsafe { &*self.copy }
+        F1Table::with_state(self.host_rel(), self.st)
     }
     #[inline]
     pub(super) fn dir_ref(&self) -> Option<&SiftDirSnapshotC> {
@@ -303,22 +293,16 @@ impl SiftTblScan {
         &mut self,
         slot: Option<&mut HostSlot>,
         sample: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
-        f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_>) -> Result<R, SiftError>,
+        f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_, 'scan>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
         // SAFETY: these separate allocations remain live for a scan step. Only open and close replace them.
-        let (owner, segments, parallel, row_context) = unsafe {
-            (
-                self.rs_box.as_ref(),
-                opt_slice(self.seg, self.nseg.max(0) as usize),
-                self.par.as_ref(),
-                self.rowcxt.as_ref(),
-            )
-        };
+        let (owner, segments, row_context) =
+            unsafe { (self.rs_box.as_ref(), opt_slice(self.seg, self.nseg.max(0) as usize), self.rowcxt.as_ref()) };
         let state = owner.and_then(|o| o.state.as_ref()).ok_or_else(|| SiftError::invariant("scan has no engine"))?;
         let mut state = state.try_borrow_mut().map_err(|_| SiftError::invariant("scan already active"))?;
         let F1ScanState { engine, ranges } = &mut *state;
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
-        let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, parallel, row_context, ranges };
+        let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, row_context, ranges };
         f(engine, &mut host)
     }
 }
@@ -349,24 +333,23 @@ pub(super) fn ip_to_key(ip: CItemPointerData) -> u64 {
     key_from_tid((u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo), ip.ip_posid)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) struct PgF1ScanHost<'a> {
-    pub(super) scan: &'a mut SiftTblScan,
+pub(crate) struct PgF1ScanHost<'a, 'scan> {
+    pub(super) scan: &'a mut SiftTblScan<'scan>,
     pub(super) slot: Option<&'a mut HostSlot>,
     pub(super) sample: Option<&'a mut sift_pg_base::sys::pg::SampleScanState>,
     pub(super) range: Option<(u32, u32)>,
     segments: &'a [CSiftTblScanSeg],
-    parallel: Option<&'a SiftTblParallel>,
     row_context: Option<&'a HostMemCtx>,
     ranges: &'a mut Vec<[u64; 2]>,
 }
 #[cfg(feature = "host-pg")]
-impl PgF1ScanHost<'_> {
+impl<'scan> PgF1ScanHost<'_, 'scan> {
     #[inline]
     pub(super) fn in_range(&self, blk: u32) -> bool {
         self.range.is_none_or(|(lo, hi)| blk >= lo && blk <= hi)
     }
     #[inline]
-    pub(super) fn scan_and_slot(&mut self) -> Result<(&mut SiftTblScan, &mut HostSlot), SiftError> {
+    pub(super) fn scan_and_slot(&mut self) -> Result<(&mut SiftTblScan<'scan>, &mut HostSlot), SiftError> {
         let slot = self.slot.as_deref_mut().ok_or_else(|| SiftError::invariant("scan step missing slot"))?;
         Ok((self.scan, slot))
     }

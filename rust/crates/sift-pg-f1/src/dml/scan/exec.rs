@@ -191,13 +191,13 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: *mut HostRel, 
     unsafe { (&*pscan.cast::<SiftTblParallel>()).next.store(0, Ordering::Relaxed) };
 }
 /* ---- Scan lifecycle ---- */
-fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
+fn scan_open_state_rs(s: &mut SiftTblScan<'_>) -> Result<(), SiftError> {
     let rel = s.rel();
-    // SAFETY: `rel` is an open relation and `s.st` is its live table state.
-    let (host, st) = unsafe { (&*rel, F1TblRel::from_host(s.st)) };
+    // SAFETY: the open relation lives independently of the mutable segment map.
+    let host = unsafe { &*rel };
+    let st = s.st;
     refresh(host, st)?;
-    // SAFETY: `s.par` is either null or a live parallel scan header in DSM.
-    let (nseg, ndpages, nunits, nwbuf_par) = if let Some(par) = unsafe { s.par.as_ref() } {
+    let (nseg, ndpages, nunits, nwbuf_par) = if let Some(par) = s.par {
         let dir = par.dir_ptr();
         // SAFETY: `rel`, `st.tomb_ptr()`, and `dir` are valid for this scan.
         unsafe { sift_tomb_sync_at(host, &mut *st.tomb_ptr(), dir.cast_mut().cast()) };
@@ -226,13 +226,13 @@ fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
     };
     s.cursor = CSiftTblCursor::default();
     s.cur = ptr::null();
-    let is_par = !s.par.is_null();
+    let is_par = s.par.is_some();
     if let Some(mut eng) = s.engine_mut() {
         eng.open_state(nseg.max(0) as usize, ndpages, is_par, nunits, nwbuf_par);
     }
     Ok(())
 }
-fn scan_close_state_rs(s: &mut SiftTblScan, rescan: bool) -> Result<(), SiftError> {
+fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), SiftError> {
     let mut rev = 0u64;
     if let Some(mut eng) = s.engine_mut() {
         rev = eng.reversals;
@@ -252,7 +252,7 @@ fn scan_close_state_rs(s: &mut SiftTblScan, rescan: bool) -> Result<(), SiftErro
         None,
         None,
     );
-    if s.par.is_null() {
+    if s.par.is_none() {
         if !s.seg.is_null() {
             // SAFETY: non-parallel scans palloc `seg` in `scan_open_state_rs`.
             unsafe { pfree(s.seg.cast_mut().cast()) };
@@ -286,8 +286,13 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let host = &*rel;
             let st = tbl_rel(host)?;
             auto_defrag_tick(host, st)?;
-            let raw = pg_alloc_in(ptr::null_mut(), size_of::<SiftTblScan>(), true)?;
-            let s = SiftTblScan::from_raw(raw);
+            let raw = pg_alloc_in(ptr::null_mut(), size_of::<SiftTblScan<'_>>(), true)?;
+            let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, true)?.cast::<PageBytes>();
+            let scan = raw.cast::<SiftTblScan<'_>>();
+            // Initialize both non-null references before borrowing the zeroed descriptor.
+            (&raw mut (*scan).st).write(st);
+            (&raw mut (*scan).copy).write(&mut *copy);
+            let s = &mut *scan;
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             s.base.rs_rd = rel.cast();
             s.ops = (&raw const sift_tbl_f1_ops).cast();
@@ -297,7 +302,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             s.base.rs_key = key.cast();
             s.base.rs_flags = flags;
             s.base.rs_parallel = pscan.cast();
-            s.par = pscan.cast();
+            s.par = pscan.cast::<SiftTblParallel>().as_ref();
             if let Some(snap_ref) = snapshot.as_ref() {
                 if xact::is_mvcc(snap_ref) {
                     s.base.rs_snapshot = crate::table::f2::pg::register_snapshot(snapshot)?.cast();
@@ -305,9 +310,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
                 }
                 crate::table::f2::pg::predicate_lock(rel, snapshot)?;
             }
-            s.st = st.as_host();
             crate::table::f2::pg::count_scan(rel)?;
-            let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, true)?.cast::<PageBytes>();
             let rowcxt = mcxt_create_default(None)?;
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?.cast::<F1ScanRsBox>();
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
@@ -318,7 +321,6 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             }
             let state = (*bx).state.as_mut().ok_or_else(|| SiftError::invariant("missing scan state"))?;
             let rs = ptr::from_mut(&mut state.get_mut().engine);
-            s.copy = copy;
             s.rowcxt = rowcxt;
             s.rs = rs;
             s.rs_box = bx;
@@ -345,7 +347,7 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut sift_abi::handles::SiftAgg
             scan_close_state_rs(s, false)?;
             scan_rs_drop_cb(s.rs_box.cast());
             s.rs = ptr::null_mut();
-            let (copy, rowcxt) = (s.copy, s.rowcxt);
+            let (copy, rowcxt) = (ptr::from_mut(s.copy), s.rowcxt);
             pfree(copy.cast());
             mcxt_delete(rowcxt)?;
             pfree(scan.cast());
@@ -373,7 +375,7 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
     }
 }
 pub(crate) fn ensure_scan_gscan_rs<'a>(
-    s: &'a mut SiftTblScan,
+    s: &'a mut SiftTblScan<'_>,
     snap_override: Option<&HostSnap>,
 ) -> Result<&'a mut GscanState<'a>, SiftError> {
     if s.g.is_some() {
@@ -384,7 +386,7 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.
     let g_res = unsafe {
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
-        gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.f1_rel(), &*s.dir.cast(), snap, u32::MAX)
+        gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.st, &*s.dir.cast(), snap, u32::MAX)
     };
     s.g = Some(g_res?);
     let want = s.want;
@@ -394,7 +396,7 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     Ok(g)
 }
 fn scan_version_tuple_rs(
-    s: &mut SiftTblScan,
+    s: &mut SiftTblScan<'_>,
     in_groups: bool,
     rv: &mut CSiftTblRowVer,
 ) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
@@ -404,13 +406,13 @@ fn scan_version_tuple_rs(
     let generation = s.cur_generation();
     let pages = s.pages();
     let tid = key_tid(rv.key);
-    let rec = page_rec(s.copy(), generation, tid.ip_posid)?
+    let rec = page_rec(s.copy, generation, tid.ip_posid)?
         .ok_or_else(|| SiftError::invariant("the scan holds the page of its current row"))?;
     *rv = rec_row(&pages, tid, &rec, generation)?;
     rv.take_tuple()
 }
 pub(crate) fn scan_store_rs(
-    s: &mut SiftTblScan,
+    s: &mut SiftTblScan<'_>,
     in_groups: bool,
     rv: &mut CSiftTblRowVer,
     slot: &mut HostSlot,
@@ -424,7 +426,7 @@ pub(crate) fn scan_store_rs(
         store_tuple_free_rs(slot, tup)
     }
 }
-pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan) -> Result<Option<CSiftTblRowVer>, SiftError> {
+pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan<'_>) -> Result<Option<CSiftTblRowVer>, SiftError> {
     s.in_context(|s| {
         let Some(meta) = s.run_engine(None, None, |eng, host| eng.next_version(host))? else { return Ok(None) };
         let mut rv = rv_to_c(&meta);
