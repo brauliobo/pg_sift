@@ -13,7 +13,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_explain_end(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_explain_int(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine, prop: *const core::ffi::c_char, unit: *const core::ffi::c_char, words: *const core::ffi::c_char, v: i64, flags: i32);
     #[cfg(feature = "host-pg")] [] safe fn gensort_begin(ga: u64, cx: u64, mem_kb: core::ffi::c_int) -> Result<u64, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: *const *mut sift_abi::acc::Acc, nsid: u32) -> Result<(), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: &[*mut sift_abi::acc::Acc]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn gensort_end(s_u64: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn gensort_put_weighted(s_u64: u64, sid: u32, args: *const u64, nulls: *const bool, count: i64) -> Result<(), sift_host::SiftError>;

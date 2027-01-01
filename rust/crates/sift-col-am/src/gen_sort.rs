@@ -14,6 +14,7 @@ pub struct PctF8Rec {
     pub pad: u32,
     pub val: f64,
 }
+sift_abi::record!(PctF8Rec { sid: u32, pad: u32, val: f64 });
 
 #[derive(Copy, Clone, Debug, Default)]
 struct TdBandGroup {

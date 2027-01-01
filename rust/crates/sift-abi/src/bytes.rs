@@ -290,7 +290,7 @@ macro_rules! number_records {
         }
     )* };
 }
-number_records!(u8 u16 u32 i32 u64 i64);
+number_records!(u8 u16 u32 i32 u64 i64 f64);
 
 impl Record for bool {
     const LEN: usize = 1;

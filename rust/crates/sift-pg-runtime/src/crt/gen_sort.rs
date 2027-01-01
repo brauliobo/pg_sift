@@ -7,15 +7,14 @@ use sift_abi::{HostMemCtx, PgNode};
 use sift_agg_group::osa::tdigest::TDigest;
 use sift_col_am::gen_sort::{GenSortHost, GenSortState, PctF8Rec, assign_vcols};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::pct::{
-    sift_agg_pct_disc_pos, sift_agg_pct_interpolate, sift_agg_pct_positions,
-};
+use sift_pg_agg_exec::compat::execution_kernels::pct::{sift_agg_pct_disc_pos, sift_agg_pct_interpolate};
 use sift_pg_agg_exec::gen_agg::gen_cmp_pct_f8;
 use sift_pg_agg_exec::s1_gen::{CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result};
 use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_agg_plan::plan::s1::{ast, exec};
 use sift_pg_base::abi::consts;
 use sift_pg_base::guard;
+use sift_pg_base::pg::SpillFile;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const INT4_LESS_OPERATOR: u32 = 97;
 const SIFT_CUT_RANK_INT: i32 = consts::SIFT_CUT_RANK as i32;
@@ -36,7 +35,7 @@ pub(crate) struct RustGenSort {
     rlen: i16,
     arg0_k: u64,
     mem_bytes: u64,
-    raw_file: *mut u8,
+    raw_file: Option<SpillFile>,
     ts: *mut u8,
     put: *mut u8,
     get: *mut u8,
@@ -60,26 +59,16 @@ struct SortRunHost<'a> {
     s: &'a mut RustGenSort,
     each_fn: *mut u8,
     each_arg: *mut u8,
-    accs: *const *mut Acc,
-    nsid: u32,
+    accs: &'a [*mut Acc],
     args: Vec<u64>,
     nulls: Vec<bool>,
 }
 impl SortRunHost<'_> {
     fn acc_ptr(&self, sid: u32) -> *mut Acc {
-        unsafe { *self.accs.add(sid as usize) }
+        self.accs[sid as usize]
     }
-    fn write_samples(&self, samples: &[PctF8Rec]) -> Result<(), SiftError> {
-        let _ = unsafe {
-            executor::spill_write(self.s.raw_file.cast(), crate::ffi_ptr(samples.as_ptr()), size_of_val(samples) as u64)
-        }?;
-        Ok(())
-    }
-    fn read_samples(&self, samples: &mut [PctF8Rec]) -> Result<(), SiftError> {
-        let _ = unsafe {
-            executor::spill_read(self.s.raw_file.cast(), samples.as_mut_ptr().cast(), size_of_val(samples) as u64)
-        }?;
-        Ok(())
+    fn samples(&self) -> Result<&SpillFile, SiftError> {
+        self.s.raw_file.as_ref().ok_or_else(|| SiftError::invariant("missing percentile spill file"))
     }
     fn fetch_dcol(&self, i: usize) -> Result<(u64, bool), SiftError> {
         let att = (self.s.base + 1 + self.s.dcol[i]) as u64;
@@ -115,30 +104,21 @@ impl GenSortHost for SortRunHost<'_> {
     fn td_free_host(&mut self) -> Result<(), SiftError> {
         self.s.tds.clear();
         self.s.tds.shrink_to_fit();
-        if !self.s.raw_file.is_null() {
-            let _ = unsafe { executor::spill_close(self.s.raw_file.cast()) }?;
-            self.s.raw_file = core::ptr::null_mut();
-        }
+        self.s.raw_file = None;
         Ok(())
     }
     fn raw_file_write(&mut self, recs: &[PctF8Rec]) -> Result<(), SiftError> {
-        if self.s.raw_file.is_null() {
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.cx.cast()) };
-            self.s.raw_file = executor::spill_create()?.cast();
+        if self.s.raw_file.is_none() {
+            self.s.raw_file = Some(SpillFile::for_query()?);
         }
-        self.write_samples(recs)
+        let file = self.samples()?;
+        recs.chunks(256).try_for_each(|chunk| file.write_all(chunk))
     }
     fn raw_file_rewind(&mut self) -> Result<(), SiftError> {
-        if unsafe { executor::spill_seek(self.s.raw_file.cast(), 0, 0) }? {
-            return Err(SiftError::prereq(
-                "could not rewind percentile spill file",
-                "Check the temporary file storage of the server.",
-            ));
-        }
-        Ok(())
+        self.samples()?.rewind()
     }
     fn raw_file_read_chunk(&mut self, buf: &mut [PctF8Rec]) -> Result<usize, SiftError> {
-        self.read_samples(buf)?;
+        self.samples()?.read_all(buf)?;
         Ok(buf.len())
     }
     fn bsort_begin_raw(&mut self) -> Result<(), SiftError> {
@@ -173,7 +153,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
     fn acc_aux(&mut self, sid: u32) -> Result<Option<i64>, SiftError> {
-        if self.accs.is_null() || sid >= self.nsid {
+        if sid as usize >= self.accs.len() {
             return Ok(None);
         }
         let p = self.acc_ptr(sid);
@@ -183,9 +163,8 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(sift_agg_pct_disc_pos(frac, n))
     }
     fn pct_positions(&mut self, frac: f64, n: i64) -> Result<(i64, i64), SiftError> {
-        let (mut lo, mut hi) = (0i64, 0i64);
-        unsafe { sift_agg_pct_positions(frac, n, &mut lo, &mut hi) };
-        Ok((lo, hi))
+        let (lo, hi) = sift_agg_group::osa::pct_cont_positions(frac, n.max(1) as usize);
+        Ok((lo as i64, hi as i64))
     }
     fn pct_interpolate(&mut self, frac: f64, n: i64, lo: i64, hi: i64, a: f64, b: f64) -> Result<f64, SiftError> {
         Ok(sift_agg_pct_interpolate(frac, n, lo, hi, a, b))
@@ -344,7 +323,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             rlen,
             arg0_k,
             mem_bytes,
-            raw_file: core::ptr::null_mut(),
+            raw_file: None,
             ts: core::ptr::null_mut(),
             put: core::ptr::null_mut(),
             get: core::ptr::null_mut(),
@@ -483,8 +462,7 @@ pub fn gensort_put_weighted(
                 s,
                 each_fn: core::ptr::null_mut(),
                 each_arg: core::ptr::null_mut(),
-                accs: core::ptr::null(),
-                nsid: 0,
+                accs: &[],
                 args: Vec::new(),
                 nulls: Vec::new(),
             };
@@ -508,7 +486,7 @@ pub fn gensort_put_weighted(
         Ok(())
     }
 }
-pub fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: *const *mut Acc, nsid: u32) -> Result<(), SiftError> {
+pub unsafe fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: &[*mut Acc]) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr_from_u64::<RustGenSort>(s_u64);
         let mut init_args = vec![0u64; s.nargs.max(1)];
@@ -525,11 +503,10 @@ pub fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: *const *mut Acc, nsid: 
             each_fn: core::ptr::null_mut(),
             each_arg: core::ptr::null_mut(),
             accs,
-            nsid,
             args: init_args,
             nulls: init_nulls,
         };
-        let res = st.drain(&mut host, nsid);
+        let res = st.drain(&mut host, accs.len() as u32);
         host.s.state = st;
         res
     }
@@ -542,8 +519,7 @@ pub fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), SiftE
         s,
         each_fn: ptr_from_u64(each_fn),
         each_arg: ptr_from_u64(each_arg),
-        accs: core::ptr::null(),
-        nsid: 0,
+        accs: &[],
         args: Vec::new(),
         nulls: Vec::new(),
     };
@@ -558,10 +534,7 @@ pub fn gensort_end(s_u64: u64) -> Result<(), SiftError> {
         }
         let s_ptr = ptr_from_u64::<RustGenSort>(s_u64);
         let s = &mut *s_ptr;
-        let (rf, own, ts, put, get, cx) = (s.raw_file, s.own, s.ts, s.put, s.get, s.cx);
-        if !rf.is_null() {
-            let _ = executor::spill_close(rf.cast())?;
-        }
+        let (own, ts, put, get, cx) = (s.own, s.ts, s.put, s.get, s.cx);
         if !own.is_null() {
             let _ = sift_pg_agg_plan::plan::join::pg::pg_drop_owned_slot(own.cast());
         } else {

@@ -438,7 +438,7 @@ pub fn agg_gen_finish_entry(r: &mut S1Io) -> Result<(), SiftError> {
             if has_mode {
                 let _ = crate::host::s1_mode_finish(u64_p(ag_u64), ga_u64, p_u64(accs.as_mut_ptr()), u64::from(nsid))?;
             } else {
-                gensort_drain(ag_u64, p_u64(ga_u64), sort, accs.as_ptr(), nsid)?;
+                gensort_drain(ag_u64, p_u64(ga_u64), sort, &accs[..nsid as usize])?;
             }
             end_inputs(ga_u64)?;
         }

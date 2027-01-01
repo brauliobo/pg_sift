@@ -330,3 +330,20 @@ fn dictionary_cache_looks_once_at_each_directory_version() {
     assert!(dc.is_newer(loc(4), 1, 2, || 2));
     assert!(dc.is_newer(loc(3), 8, 2, || 1));
 }
+
+#[test]
+fn percentile_spill_preserves_sample_bits() {
+    use sift_abi::bytes::Record;
+    use sift_col_am::gen_sort::PctF8Rec;
+    for bits in [0, (-0.0f64).to_bits(), f64::INFINITY.to_bits(), 0x7ff8_0000_0000_0042] {
+        let sample = PctF8Rec { sid: 17, pad: 0, val: f64::from_bits(bits) };
+        let mut bytes = Vec::new();
+        sample.append_to(&mut bytes);
+        assert_eq!(bytes.len(), size_of::<PctF8Rec>());
+        assert_eq!(&bytes[0..4], &sample.sid.to_ne_bytes());
+        assert_eq!(&bytes[4..8], &sample.pad.to_ne_bytes());
+        assert_eq!(&bytes[8..], &bits.to_ne_bytes());
+        let read = PctF8Rec::get(&bytes);
+        assert_eq!((read.sid, read.pad, read.val.to_bits()), (17, 0, bits));
+    }
+}

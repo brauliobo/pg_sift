@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_pay() -> Result<(), SiftErro
     unsafe { pg::sift_crt_pg_pace_pay() }
 }
 pub(crate) use crate::crt::host::pg_syms::sift_f2_pace_fg_leave as sift_sql_host_maintain_fg_pace_leave;
-pub(crate) unsafe fn sift_sql_host_relid_is_derived(relid: u32) -> Result<bool, SiftError> {
+pub(crate) fn sift_sql_host_relid_is_derived(relid: u32) -> Result<bool, SiftError> {
     Ok(op_sql::sql_relid_is_der(u64::from(relid)))
 }
 pub(crate) unsafe fn sift_sql_host_derived_maintain(relid: u32, res: *mut CMaintainResult) -> Result<(), SiftError> {
