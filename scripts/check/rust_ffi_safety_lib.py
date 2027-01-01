@@ -133,6 +133,7 @@ TRANSMUTE_RE = re.compile(
 OFFSET_HELPER_RE = re.compile(r"\b(?:rd_off|wr_off|ptr_off(?:_mut)?)\b(?=\s*(?:\(|<|::\s*<))")
 BAG_SLOT_RE = re.compile(r"\.[puibws]\[\d+\]")
 CVOID_PTR_RE = re.compile(r"\*(?:mut|const)\s+(?:core::ffi::|std::ffi::|libc::)?c_void\b")
+OPT_SLICE_BASELINE_REL = "scripts/check/rust-opt-slice.baseline"
 CVOID_BASELINE_REL = "scripts/check/rust-cvoid.baseline"
 READ_WRITE_AT_RE = re.compile(r"\b(unsafe\s+)?fn\s+(read_at|write_at)\s*(?:<[^>]*>)?\s*\(")
 STATIC_MUT_RET_RE = re.compile(r"\bfn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(")
@@ -142,7 +143,13 @@ NO_MANGLE_FN_RE = re.compile(
     r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)+)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s+fn\s+([A-Za-z_]\w*)\s*\('
 )
 FROM_RAW_RE = re.compile(r"(?<!Vec::)(?<!String::)\b(?:(?:core|std)::)?(?:slice::)?from_raw_parts(_mut)?\s*\(")
-OPT_SLICE_RE = re.compile(r"\bopt_slice(_mut)?\s*\(")
+OPT_SLICE_RE = re.compile(r"\bopt_slice(?:_mut)?\s*(?:\(|::\s*<)")
+# Reexports in each crate's common module. Other crates have unrelated raw_slice methods.
+SLICE_ALIASES = {
+    "sift-pg-agg-plan": re.compile(r"\bc_slice(?:_mut)?\s*(?:\(|::\s*<)"),
+    "sift-pg-f2-storage": re.compile(r"\braw_slice(?:_mut)?\s*(?:\(|::\s*<)"),
+    "sift-pg-f2-agg": re.compile(r"\bslice_from_raw(?:_mut)?_opt\s*(?:\(|::\s*<)"),
+}
 NULL_LEN_GUARD_RE = re.compile(
     r"is_null\s*\(\)|==\s*0\b|!=\s*0\b|>\s*0\b|>=\s*[1-9]|\.\.=|contains\s*\(|"
     r"\.as_ptr\s*\(\)|\.as_mut_ptr\s*\(\)|NonNull|ptr::NonNull|slice_from_raw_parts|"
@@ -668,7 +675,9 @@ def scan_one_rs_file(rel, raw_bytes):
     nb, nf = count_unsafe_in_prod(prod)
     forbid_unsafe = bool(rel.endswith(f"{crate}/src/lib.rs") and FORBID_UNSAFE_RE.search(prod))
 
-    opt_slice_calls = 0
+    opt_slice_calls = len(OPT_SLICE_RE.findall(prod))
+    if crate in SLICE_ALIASES:
+        opt_slice_calls += len(SLICE_ALIASES[crate].findall(prod))
     frp_total = 0
     frp_guarded = 0
     guarded_exports = 0
@@ -691,7 +700,6 @@ def scan_one_rs_file(rel, raw_bytes):
         # (e1)/(q) opt_slice vs raw slice::from_raw_parts(_mut)
         is_raw_slice_prim = rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-sys/src/host.rs")
         if not is_raw_slice_prim:
-            opt_slice_calls = len(OPT_SLICE_RE.findall(clean))
             for m in FROM_RAW_RE.finditer(prod):
                 frp_total += 1
                 ln = line_of(m.start())
@@ -763,6 +771,7 @@ def scan_rust_safety(root, use_cache=True):
         "rust_static_mut": [],
         "bag_slot": [],
         "c_void_ratchet": [],
+        "opt_slice_ratchet": [],
         "untyped_pg_ffi_int": [],
         "unsafe_ratchet": [],
         "forbid_unsafe_floor": [],
@@ -854,6 +863,7 @@ def scan_rust_safety(root, use_cache=True):
     if not rust_dir.is_dir():
         return gates, audit
 
+    slice_counts = Counter()
     cvoid_counts = Counter()
     unsafe_blocks = Counter()
     unsafe_fns = Counter()
@@ -877,7 +887,7 @@ def scan_rust_safety(root, use_cache=True):
         if nf:
             unsafe_fns[crate] += nf
         if opt_slice:
-            audit["opt_slice_calls"] += opt_slice
+            slice_counts[crate] += opt_slice
         if frp_total:
             audit["from_raw_parts_total"] += frp_total
         if frp_guarded:
@@ -913,6 +923,14 @@ def scan_rust_safety(root, use_cache=True):
                         "symbol": sym, "c_file": cfile, "c_line": cline,
                         "calls": p_hits[:6], "rust_importers": importers[:4],
                     })
+
+    audit["opt_slice_by_crate"] = dict(sorted(slice_counts.items()))
+    audit["opt_slice_calls"] = sum(slice_counts.values())
+    baseline_path = root / OPT_SLICE_BASELINE_REL
+    if baseline_path.is_file():
+        gates["opt_slice_ratchet"] += growth(
+            "opt_slice(_mut) calls", slice_counts, read_rows(baseline_path), 0, OPT_SLICE_BASELINE_REL
+        )
 
     baseline_path = root / CVOID_BASELINE_REL
     for counts in (cvoid_counts, unsafe_blocks, unsafe_fns):

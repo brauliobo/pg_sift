@@ -1,0 +1,18 @@
+# opt_slice(_mut) calls per crate and in total: only lower.
+TOTAL	11270
+sift-ffi	14
+sift-pg-agg-exec	1059
+sift-pg-agg-plan	884
+sift-pg-agg-plan-cold	2
+sift-pg-base	31
+sift-pg-bm25	718
+sift-pg-col	141
+sift-pg-core	153
+sift-pg-f1	1543
+sift-pg-f2-agg	1350
+sift-pg-f2-scope	411
+sift-pg-f2-scope-maint	2174
+sift-pg-f2-storage	2061
+sift-pg-f2-storage-maint	150
+sift-pg-runtime	112
+sift-pg-table	467

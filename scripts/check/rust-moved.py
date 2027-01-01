@@ -29,6 +29,7 @@ def measure(crates):
     sites = {crate: run("rust-hygiene.py", "--boundaries", crate) for crate in crates}
     return {
         "rust-unsafe.baseline": {"blocks": audit["unsafe_blocks_by_crate"], "functions": audit["unsafe_fns_by_crate"]},
+        "rust-opt-slice.baseline": {"opt_slice": audit["opt_slice_by_crate"]},
         "rust-cvoid.baseline": {"c_void": audit["c_void_by_crate"]},
         "rust-boundary.baseline": {mark: {crate: text.count(f"[{mark}]") for crate, text in sites.items()} for mark in ("av", "ax")},
         "rust-iface.baseline": {kind: {row[0]: int(row[i]) for row in report if row[0] != "total"} for i, kind in enumerate(KINDS, 1)},

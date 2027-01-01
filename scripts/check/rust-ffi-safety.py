@@ -29,7 +29,8 @@ Hard ratchet gates (default mode exits 1 on any violation):
   (ax) Zero opaque types whose references the compiler takes for memory that never changes.
             Only the spelled-out constructors are seen: a value that a called function returns is not.
 
-Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
+Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest]
+       python3 -I scripts/check/rust-ffi-safety.py --update-{cvoid,opt-slice,unsafe}-baseline
 """
 
 import argparse
@@ -46,6 +47,7 @@ from lint_file_cache import apply_nice, selftest as cache_selftest
 from rust_ratchet import selftest as ratchet_selftest, write_rows
 from rust_ffi_safety_lib import (
     CVOID_BASELINE_REL,
+    OPT_SLICE_BASELINE_REL,
     RATCHET_CEILINGS,
     UNSAFE_BASELINE_REL,
     check_ratchets,
@@ -62,6 +64,7 @@ def print_audit(gates, audit, elapsed):
         ("static_mut_ret", "(c) &'static mut returned by fn (FFI crates)"),
         ("rust_static_mut", "(d) Rust-owned static mut"),
         ("bag_slot", "(e) indexed bag[] slots"),
+        ("opt_slice_ratchet", "opt_slice(_mut) calls per crate"),
         ("c_void_ratchet", "(f) *c_void ratchet baseline"),
         ("unsafe_ratchet", "(ag) per-crate unsafe block/fn ratchet baseline"),
         ("forbid_unsafe_floor", "(ah) #![forbid(unsafe_code)] crate floor"),
@@ -77,6 +80,8 @@ def print_audit(gates, audit, elapsed):
     print(f"  (e1) slice::from_raw_parts(_mut): {audit['from_raw_parts_total']} total "
           f"({audit['from_raw_parts_guarded']} guarded, {len(ug_raw)} unguarded) "
           f"vs {audit['opt_slice_calls']} opt_slice(_mut) calls")
+    for crate, count in audit["opt_slice_by_crate"].items():
+        print(f"    {crate}: {count}")
     for fl, cnt in Counter(x["file"] for x in ug_raw).most_common(12):
         print(f"    {cnt:4d}  {fl}")
 
@@ -213,6 +218,25 @@ def _run_selftest_cases(root):
         assert all(not v for v in gates.values()), f"clean gates failed: {gates}"
         assert not audit["from_raw_parts_unguarded"] and not audit["c_hooks_direct_err"] and not audit["unguarded_exports_panic_ops"], f"clean audit failed: {audit}"
 
+        (root / "scripts/check").mkdir(parents=True, exist_ok=True)
+        slices = root / OPT_SLICE_BASELINE_REL
+        storage = root / "rust/crates/sift-pg-f2-storage/src/lib.rs"
+        storage.parent.mkdir(parents=True)
+        storage.write_text("fn views() { raw_slice(p, n); raw_slice_mut(p, n); }", encoding="utf-8")
+        slices.write_text("TOTAL 5\nsift-ffi 1\nsift-core 2\nsift-pg-f2-storage 2\n", encoding="utf-8")
+        (root / "rust/crates/sift-ffi/src/lib.rs").write_text(
+            '// opt_slice(p, n)\nconst MSG: &str = "opt_slice_mut(p, n)";\n'
+            "fn views() { guard::opt_slice(p, n); opt_slice_mut::<u8>(p, n); x.raw_slice(); }\n",
+            encoding="utf-8",
+        )
+        gates, audit = scan_rust_safety(root)
+        assert audit["opt_slice_by_crate"] == {"sift-ffi": 2, "sift-pg-f2-storage": 2}, audit
+        assert len(gates["opt_slice_ratchet"]) == 1, gates
+        storage.unlink()
+        slices.write_text("TOTAL 2\nsift-ffi 2\n", encoding="utf-8")
+        assert not scan_rust_safety(root)[0]["opt_slice_ratchet"]
+        slices.unlink()
+
         helpers = ("rd_off", "wr_off", "ptr_off", "ptr_off_mut")
         (root / "rust/crates/sift-core/build.rs").write_text(
             '// rd_off()\nconst MSG: &str = "wr_off";\nfn ptr_off_mutable(ptr_off: usize) {}\n'
@@ -224,7 +248,6 @@ def _run_selftest_cases(root):
             "void *bad_alloc_hook(int n) { return palloc(n); }\n",
             encoding="utf-8",
         )
-        (root / "scripts/check").mkdir(parents=True)
         (root / CVOID_BASELINE_REL).write_text("# crate max_cvoid\nsift-ffi 1\n", encoding="utf-8")
         (root / "rust/crates/sift-ffi/src/lib.rs").write_text(
             'unsafe extern "C" { fn bad_err_hook(x: i32) -> i32; fn bad_alloc_hook(n: i32) -> *mut u8; }\n'
@@ -701,6 +724,7 @@ def main():
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--audit", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--update-opt-slice-baseline", action="store_true")
     ap.add_argument("--update-cvoid-baseline", action="store_true")
     ap.add_argument("--update-unsafe-baseline", action="store_true")
     ap.add_argument("--root", default=None)
@@ -710,6 +734,16 @@ def main():
     t0 = time.monotonic()
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
     gates, audit = scan_rust_safety(root)
+    if args.update_opt_slice_baseline:
+        counts = audit["opt_slice_by_crate"]
+        err = write_rows(
+            root / OPT_SLICE_BASELINE_REL, "opt_slice(_mut) calls per crate and in total: only lower.", [counts]
+        )
+        if err:
+            print(f"rust-ffi-safety: {err}")
+            return 1
+        print(f"Updated {OPT_SLICE_BASELINE_REL}: {audit['opt_slice_calls']} calls across {len(counts)} crates")
+        return 0
     if args.update_cvoid_baseline:
         err = write_rows(root / CVOID_BASELINE_REL, "*c_void per crate and in total: only lower. See rust_ratchet.py.", [audit["c_void_by_crate"]])
         if err:
@@ -739,7 +773,10 @@ def main():
     for err in ratchet_errs:
         print(f"rust-ffi-safety: [ratchet] {err}")
     summary = ", ".join(
-        [f"{k}={len(gates[k])}" for k in ("transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot", "c_void_ratchet", "unsafe_ratchet", "forbid_unsafe_floor")]
+        [f"{k}={len(gates[k])}" for k in (
+            "transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot",
+            "c_void_ratchet", "opt_slice_ratchet", "unsafe_ratchet", "forbid_unsafe_floor",
+        )]
         + [f"c_void_total={audit['c_void_total']}", f"unsafe={audit['unsafe_blocks_total']}/{audit['unsafe_fns_total']}", f"forbid={len(audit['forbid_unsafe_crates'])}", f"e2_checked={audit['c_hooks_checked']}"]
         + [f"{lbl}={len(audit[k])}/{RATCHET_CEILINGS[k]}" for k, lbl in (
             ("from_raw_parts_unguarded", "e1_raw_parts"), ("c_hooks_direct_err", "e2_direct"),
