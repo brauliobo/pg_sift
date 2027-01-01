@@ -66,7 +66,11 @@ fn mark_operands(eq: NodeOpt<'_>) -> Result<(NodeOpt<'_>, NodeOpt<'_>, bool), Si
     let inv = run_key_equality(&mut PgCteHost::default(), eq)?.and_then(|(inner, _)| inner);
     let args = node_list(child(eq, leaf::FD_OPER_ARGS));
     let (left, right) = (args.get(0), args.get(1));
-    Ok(if throwing::strip_relabel(left.node())? == inv.node() { (left, right, true) } else { (right, left, false) })
+    Ok(if crate::plan::host::pg::ast_strip_relabel(left.node()) == inv.node() {
+        (left, right, true)
+    } else {
+        (right, left, false)
+    })
 }
 fn build_grouped_sub(
     g: NodeOpt<'_>,
@@ -80,7 +84,7 @@ fn build_grouped_sub(
         let (inner, outer, inner_left) = mark_operands(eq)?;
         let eo = nodes::operator(eq.node());
         let outer = copy_object(outer.node())?;
-        let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
+        let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(outer), -1, 1)?;
         let v = add_mark_group_key(g, rti, inner)?;
         let (l, r) = if inner_left { (v, outer) } else { (outer, v) };
         on = (lappend(on.cast(), make_opclause(eo[0] as u32, BOOLOID, l, r, (eo[2] >> 32) as u32)?)?).cast();
@@ -142,7 +146,7 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         Ok(throwing::sublink(n.node())? != 0)
     }
     fn has_local_vars(&self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        Ok(throwing::vars_at_level(n.node(), 0)? != 0)
+        Ok(crate::plan::host::pg::ast_vars_at_level(n.node(), 0)? != 0)
     }
     fn reads_rls(&self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
         crate::ile::safety::query_reads_rls_impl(q.cast())
@@ -248,7 +252,7 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
     if attno == 0 {
         return Ok(None);
     }
-    let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
+    let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
     let op = make_opclause(
         BOOLEAN_EQUAL_OP,
         BOOLOID,
@@ -261,7 +265,7 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
 fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let p = ptr::from_mut(ap);
     let on_elem = if !ap.elem_rel.is_null() {
-        let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
+        let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
         let vnos = throwing::varnos(ap.root.cast(), c.node(), u64::MAX)?;
         bms_is_member(erelid, unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(vnos.cast()) })?
     } else {
@@ -450,13 +454,13 @@ fn build_or_saop_from_vals(
             }
         }
     }
-    let arr = catalog::construct_array(
+    let arr = crate::plan::host::pg::construct_array(
         elems.as_ptr() as *mut PgNode,
         nulls.as_ptr() as *mut PgNode,
-        elems.len() as u64,
         u64::from(ctype),
-        typlen as i64 as u64,
         u64::from(typbyval) | (u64::from(typalign) << 8),
+        elems.len() as u64 as i64,
+        typlen as i64 as u64 as i64,
     )?;
     let arrconst = make_const(arrtype, ctm, ccoll, -1, (arr) as usize as u64, false, false)?;
     crate::plan::bridge::pg::make_saop_node(opno, inputcollid, key, arrconst)
@@ -469,7 +473,7 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
             let v1 = nodes::var_source(crate::pg::node_ptr(b));
             let att = v0[1] as i64 as i32;
             if (v0[2] as u32) == 0 && att > 0 {
-                let rel = nodes::simple_rel(crate::pg::node_ptr(a), v0[0]);
+                let rel = crate::plan::host::inspect::simple_rel(crate::pg::node_ptr(a), (v0[0]) as i64);
                 if !rel.is_null() {
                     out[0] = u64::from(
                         bms_is_empty(v1[1])
@@ -490,7 +494,8 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
                 let n = unsafe { sift_like_longest_run(u2p(tx.0), tx.1 as c_int, run.as_mut_ptr().cast()) };
                 if n >= SIFT_LIKE_INFIX_MIN {
                     let pat = escape_like_infix(&run[..n as usize]);
-                    let txt = catalog::text_with_len(pat.as_ptr() as *mut PgNode, pat.len() as u64)?;
+                    let txt =
+                        crate::plan::host::pg::text_with_len(pat.as_ptr() as *mut PgNode, (pat.len() as u64) as i64)?;
                     let mc = make_const(TEXTOID, -1, k0[2] as u32, -1, (txt) as usize as u64, false, false)?;
                     out[0] = make_opclause(
                         eo[0] as u32,
@@ -571,12 +576,13 @@ fn build_key_filter_rs(
     }
     let ti = catalog::type_layout(u64::from(key_type))?;
     let elems: Vec<usize> = uniq.iter().map(|&c| read::const_value(c.node()) as usize).collect();
-    let arr = catalog::pg_try_cat_construct_array(
+    let arr = crate::plan::host::pg::construct_array(
         elems.as_ptr() as *mut PgNode,
-        elems.len() as u64,
+        core::ptr::null_mut(),
         u64::from(key_type),
-        ti.0,
         ti.1 | (ti.2 << 8),
+        elems.len() as u64 as i64,
+        ti.0 as i64,
     )?;
     let arr_const = make_const(array_type, -1, key_coll, -1, (arr) as usize as u64, false, false)?;
     crate::plan::bridge::pg::make_saop_node(eq_op, key_coll, copy_object(key_var.node())?, arr_const)

@@ -1,85 +1,50 @@
 use super::*;
 use crate::pg::NodeOpt;
+use crate::pg::p2u;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
-use crate::plan::host::client::{fd_get, fd_ptr};
-use crate::plan::host::fields;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg::{Path, PlannerInfo, Query, RelOptInfo};
 
-pub(crate) fn query(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
-    let [cmd, ha, hsl, hw, hs, hdo, hmc, hrs] = [
-        read::query_command_type(a),
-        read::query_has_aggs(a),
-        read::query_has_sub_links(a),
-        read::query_has_window_funcs(a),
-        read::query_has_target_srfs(a),
-        read::query_has_distinct_on(a),
-        read::query_has_modifying_cte(a),
-        read::query_has_row_security(a),
-    ];
-    let [so, gc, gs, hv, dc, sc, lc, lo] = [
-        read::query_set_operations(a).cast::<c_void>(),
-        read::query_group_clause(a).cast::<c_void>(),
-        read::query_grouping_sets(a).cast::<c_void>(),
-        read::query_having_qual(a).cast::<c_void>(),
-        read::query_distinct_clause(a).cast::<c_void>(),
-        read::query_sort_clause(a).cast::<c_void>(),
-        read::query_limit_count(a).cast::<c_void>(),
-        read::query_limit_offset(a).cast::<c_void>(),
-    ];
-    let ct = read::query_cte_list(a);
-    let rm = read::query_row_marks(a);
-    let lopt = read::query_limit_option(a);
-    let gd = read::query_group_distinct(a);
-    let cst = read::query_can_set_tag(a);
-    let pm = read::query_rteperminfos(a);
-    let hgr = fd_get(p, FD_QUERY_HASGROUPRTE);
-    let rt = read::query_rtable(a);
-    let jt = read::query_jointree(a);
-    let tl = read::query_target_list(a);
-    let f = (u64::from(cmd == 1))
-        | (u64::from(ha != 0) << 1)
-        | (u64::from(hsl != 0) << 2)
-        | (u64::from(hw != 0) << 3)
-        | (u64::from(hs != 0) << 4)
-        | (u64::from(hdo != 0) << 5)
-        | (u64::from(hmc != 0) << 6)
-        | (u64::from(hrs != 0) << 7)
-        | (u64::from(!so.is_null()) << 8)
-        | (u64::from(!gc.is_null()) << 9)
-        | (u64::from(!gs.is_null()) << 10)
-        | (u64::from(!hv.is_null()) << 11)
-        | (u64::from(!dc.is_null()) << 12)
-        | (u64::from(!sc.is_null()) << 13)
-        | (u64::from(!lc.is_null()) << 14)
-        | (u64::from(!lo.is_null()) << 15)
-        | (u64::from(!ct.is_null()) << 16)
-        | (u64::from(!rm.is_null()) << 17)
-        | (u64::from(lopt == LIMIT_OPTION_COUNT) << 18)
-        | (u64::from(lopt == LIMIT_OPTION_WITH_TIES) << 19)
-        | (u64::from(gd != 0) << 20)
-        | (u64::from(cst != 0) << 21)
-        | (u64::from(!pm.is_null()) << 22)
-        | (u64::from(hgr != 0) << 23);
-    [f, rt as usize as u64, (jt) as usize as u64, (tl) as usize as u64]
+pub(crate) fn query(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
+    let Some(n) = node else {
+        return [u64::from(LIMIT_OPTION_COUNT == 0) << 18 | u64::from(LIMIT_OPTION_WITH_TIES == 0) << 19, 0, 0, 0];
+    };
+    let flags = u64::from(n.command_type().0 == 1)
+        | (u64::from(n.has_aggs()) << 1)
+        | (u64::from(n.has_sub_links()) << 2)
+        | (u64::from(n.has_window_funcs()) << 3)
+        | (u64::from(n.has_target_srfs()) << 4)
+        | (u64::from(n.has_distinct_on()) << 5)
+        | (u64::from(n.has_modifying_cte()) << 6)
+        | (u64::from(n.has_row_security()) << 7)
+        | (u64::from(n.set_operations().is_some()) << 8)
+        | (u64::from(!n.group_clause().is_empty()) << 9)
+        | (u64::from(!n.grouping_sets().is_empty()) << 10)
+        | (u64::from(n.having_qual().is_some()) << 11)
+        | (u64::from(!n.distinct_clause().is_empty()) << 12)
+        | (u64::from(!n.sort_clause().is_empty()) << 13)
+        | (u64::from(n.limit_count().is_some()) << 14)
+        | (u64::from(n.limit_offset().is_some()) << 15)
+        | (u64::from(!n.cte_list().is_empty()) << 16)
+        | (u64::from(!n.row_marks().is_empty()) << 17)
+        | (u64::from(u64::from(n.limit_option().0) == LIMIT_OPTION_COUNT) << 18)
+        | (u64::from(u64::from(n.limit_option().0) == LIMIT_OPTION_WITH_TIES) << 19)
+        | (u64::from(n.group_distinct()) << 20)
+        | (u64::from(n.can_set_tag()) << 21)
+        | (u64::from(!n.rteperminfos().is_empty()) << 22)
+        | (u64::from(fd_get(n.as_ptr().cast(), FD_QUERY_HASGROUPRTE) != 0) << 23);
+    [flags, p2u(n.rtable().as_ptr()), p2u(n.jointree().as_ptr()), p2u(n.target_list().as_ptr())]
 }
 
-pub(crate) fn dependencies(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
-    [
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_CTELIST),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_WINDOWCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_RTEPERMINFOS),
-        fd_get(p, FD_QUERY_QUERYID),
-    ]
+pub(crate) fn dependencies(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
+    fd_batch(node.as_ptr().cast(), [FD_QUERY_CTELIST, FD_QUERY_WINDOWCLAUSE, FD_QUERY_RTEPERMINFOS, FD_QUERY_QUERYID])
 }
 
-pub(crate) fn statement(a: *mut PgNode) -> [u64; 4] {
-    let [qs, loc, len] = [read::query_query_source(a), read::query_stmt_location(a), read::query_stmt_len(a)];
-    [qs, loc, len, 0]
+pub(crate) fn statement(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
+    let Some(n) = node else { return [0; 4] };
+    [u64::from(n.query_source().0), n.stmt_location() as u64, n.stmt_len() as u64, 0]
 }
 
 use sift_pg_sys::pg::RangeTblEntry;
@@ -125,10 +90,9 @@ pub(crate) fn rte_join(entry: Entry<'_>) -> [u64; 4] {
 pub(crate) fn column_names(entry: Entry<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node> {
     entry.and_then(|r| r.eref()).map(|a| a.colnames()).unwrap_or_default()
 }
-pub(crate) fn planner(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
-    let p = node.cast();
+pub(crate) fn planner(node: Option<PgRef<'_, PlannerInfo>>) -> [u64; 4] {
     fd_batch(
-        p,
+        node.as_ptr().cast(),
         [
             FD_PLANNERINFO_PARSE,
             FD_PLANNERINFO_PARENT_ROOT,
@@ -138,111 +102,35 @@ pub(crate) fn planner(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
     )
 }
 
-pub(crate) fn planner_relations(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
-    let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_PLANNERINFO_EQ_CLASSES,
-            FD_PLANNERINFO_ALL_BASERELS,
-            FD_PLANNERINFO_ALL_QUERY_RELS,
-            FD_PLANNERINFO_JOIN_INFO_LIST,
-        ],
-    )
+pub(crate) fn planner_global(node: Option<PgRef<'_, PlannerInfo>>) -> [u64; 4] {
+    let Some(n) = node else { return [0; 4] };
+    let [plans, oids] = fd_batch(n.glob().as_ptr().cast(), [FD_PLANNERGLOBAL_SUBPLANS, FD_PLANNERGLOBAL_RELATIONOIDS]);
+    [
+        u64::from(n.simple_rel_array_size().cast_unsigned()) | (u64::from(n.num_ordered_aggs().cast_unsigned()) << 32),
+        u64::from(n.has_pseudo_constant_quals()) | (u64::from(n.query_level()) << 8),
+        plans,
+        oids,
+    ]
 }
 
-pub(crate) fn planner_keys(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
-    let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_PLANNERINFO_GROUP_PATHKEYS,
-            FD_PLANNERINFO_SORT_PATHKEYS,
-            FD_PLANNERINFO_DISTINCT_PATHKEYS,
-            FD_PLANNERINFO_WINDOW_PATHKEYS,
-        ],
-    )
+pub(crate) fn relation(node: Option<PgRef<'_, RelOptInfo>>) -> [u64; 4] {
+    let Some(n) = node else { return [0; 4] };
+    let flags = inspect::rel_flags(n.as_ptr().cast());
+    let id = u64::from(n.relid())
+        | (u64::from(n.reloptkind().0) << 16)
+        | (u64::from(n.rtekind().0) << 24)
+        | (u64::from(n.max_attr().cast_unsigned()) << 32)
+        | ((flags & 3) << 48);
+    [id, p2u(n.relids().as_ptr()), p2u(n.notnullattnums().as_ptr()), p2u(n.baserestrictinfo().as_ptr())]
 }
 
-pub(crate) fn planner_params(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
-    let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_PLANNERINFO_QUERY_PATHKEYS,
-            FD_PLANNERINFO_PLACEHOLDER_LIST,
-            FD_PLANNERINFO_INIT_PLANS,
-            FD_PLANNERINFO_PLAN_PARAMS,
-        ],
-    )
-}
-
-pub(crate) fn planner_global(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
-    let p = node.cast();
-    let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
-    let noa = fd_get(p, FD_PLANNERINFO_NUMORDEREDAGGS);
-    let hpc = fd_get(p, FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS);
-    let ql = fd_get(p, FD_PLANNERINFO_QUERY_LEVEL);
-    let glob = fd_ptr(p, FD_PLANNERINFO_GLOB);
-    let [sp, ro] = if !glob.is_null() {
-        fd_batch(glob, [FD_PLANNERGLOBAL_SUBPLANS, FD_PLANNERGLOBAL_RELATIONOIDS])
-    } else {
-        [0, 0]
-    };
-    [(sz & 0xFFFF_FFFF) | ((noa & 0xFFFF_FFFF) << 32), (hpc & 1) | (ql << 8), sp, ro]
-}
-
-pub(crate) fn planner_limits(node: Option<PgRef<'_, sift_pg_sys::PlannerInfo>>) -> [u64; 4] {
-    let p = node.as_ptr().cast_const().cast();
-    let lt = fd_get(p, FD_PLANNERINFO_LIMIT_TUPLES);
-    let tf = fd_get(p, FD_PLANNERINFO_TUPLE_FRACTION);
-    let arl = fd_get(p, FD_PLANNERINFO_APPEND_REL_LIST);
-    [lt, tf, arl, 0]
-}
-
-pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
-    if node.is_null() {
-        return [0; 4];
-    }
-    let [rid, rok, rk, ma, rids, nn, bri] = unsafe {
-        [
-            u64::from(sift_pg_sys::pg_relopt_relid(node)),
-            sift_pg_sys::pg_relopt_reloptkind(node) as u64,
-            sift_pg_sys::pg_relopt_rtekind(node) as u64,
-            sift_pg_sys::pg_relopt_max_attr(node) as u64,
-            (sift_pg_sys::pg_relopt_relids(node)) as usize as u64,
-            (sift_pg_sys::pg_relopt_notnullattnums(node)) as usize as u64,
-            (sift_pg_sys::pg_relopt_baserestrictinfo(node).cast::<c_void>()) as usize as u64,
-        ]
-    };
-    let ds = inspect::rel_flags(node.cast());
-    [rid | (rok << 16) | (rk << 24) | ((ma & 0xFFFF) << 32) | ((ds & 1) << 48) | (((ds >> 1) & 1) << 49), rids, nn, bri]
-}
-
-pub(crate) fn relation_target(a: *mut PgNode) -> [u64; 4] {
-    let [rt, ts, pg] = [
-        crate::plan::host::client::fd_get(a, fields::FD_RELOPTINFO_RELTARGET),
-        read::relopt_reltablespace(a),
-        read::relopt_pages(a),
-    ];
-    let [ex, w] = if rt != 0 { fd_batch(u2p(rt), [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH]) } else { [0, 0] };
-    [rt, ex, (w & 0xFFFF_FFFF) | (ts << 32), pg]
-}
-
-pub(crate) fn relation_cost(a: *mut PgNode) -> [u64; 4] {
-    let [rw, tp, rt] = [
-        read::relopt_rows(a),
-        read::relopt_tuples(a),
-        crate::plan::host::client::fd_get(a, fields::FD_RELOPTINFO_RELTARGET),
-    ];
-    let [cs, cp] =
-        if rt != 0 { fd_batch(u2p(rt), [FD_PATHTARGET_COST_STARTUP, FD_PATHTARGET_COST_PER_TUPLE]) } else { [0, 0] };
-    [rw, tp, cs, cp]
-}
-
-pub(crate) fn partitions(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
-    let p = node.cast();
-    fd_batch(p, [FD_RELOPTINFO_PART_RELS, FD_RELOPTINFO_LIVE_PARTS, FD_RELOPTINFO_PART_SCHEME, FD_RELOPTINFO_SUBROOT])
+pub(crate) fn relation_cost(node: Option<PgRef<'_, RelOptInfo>>) -> [u64; 4] {
+    let Some(n) = node else { return [0; 4] };
+    let (startup, per_tuple) = n.reltarget().map_or((0, 0), |t| {
+        let cost = t.cost();
+        (cost.startup.to_bits(), cost.per_tuple.to_bits())
+    });
+    [n.rows().to_bits(), n.tuples().to_bits(), startup, per_tuple]
 }
 
 pub(crate) fn lateral_relations(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
@@ -251,28 +139,28 @@ pub(crate) fn lateral_relations(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
     [lr.cast(), tpr.cast(), inspect::part_count(p.cast_mut()), ptr::null_mut()]
 }
 
-pub(crate) fn path(node: *const sift_pg_sys::Path) -> [u64; 4] {
-    let p = node.cast();
-    let pt = fd_get(p, FD_PATH_PATHTYPE);
-    let pa = fd_get(p, FD_PATH_PARALLEL_AWARE);
-    let ps = fd_get(p, FD_PATH_PARALLEL_SAFE);
-    let pi = fd_ptr(p, FD_PATH_PARAM_INFO);
-    let par = fd_get(p, FD_PATH_PARENT);
-    let ptg = fd_get(p, FD_PATH_PATHTARGET);
-    let pk = fd_get(p, FD_PATH_PATHKEYS);
-    [pt | (u64::from(pa != 0) << 16) | (u64::from(ps != 0) << 17) | (u64::from(pi.is_null()) << 18), par, ptg, pk]
+pub(crate) fn path(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
+    let Some(n) = node else { return [1 << 18, 0, 0, 0] };
+    let flags = u64::from(n.pathtype().0)
+        | (u64::from(n.parallel_aware()) << 16)
+        | (u64::from(n.parallel_safe()) << 17)
+        | (u64::from(n.param_info().is_none()) << 18);
+    let [parent, target, keys] = fd_batch(n.as_ptr().cast(), [FD_PATH_PARENT, FD_PATH_PATHTARGET, FD_PATH_PATHKEYS]);
+    [flags, parent, target, keys]
 }
 
-pub(crate) fn path_cost(node: *const sift_pg_sys::Path) -> [u64; 4] {
-    let p = node.cast();
-    let rw = fd_get(p, FD_PATH_ROWS);
-    let sc = fd_get(p, FD_PATH_STARTUP_COST);
-    let tc = fd_get(p, FD_PATH_TOTAL_COST);
-    [rw, sc, tc, (inspect::path_outer(p.cast_mut())) as usize as u64]
+pub(crate) fn path_cost(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
+    let Some(n) = node else { return [0; 4] };
+    [
+        n.rows().to_bits(),
+        n.startup_cost().to_bits(),
+        n.total_cost().to_bits(),
+        n.param_info().map_or(0, |i| p2u(i.ppi_req_outer().as_ptr())),
+    ]
 }
 
-pub(crate) fn path_children(node: *const sift_pg_sys::Path) -> [u64; 4] {
-    let p = node.cast();
+pub(crate) fn path_children(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
+    let p = node.as_ptr().cast();
     let (_, _, _, path_tag, _) = node_tags(p, false);
     match path_tag {
         10 => fd_batch(
@@ -325,36 +213,27 @@ pub(crate) fn attribute(root: NodeOpt<'_>, index: u64) -> u64 {
     let attr = inspect::relation_attr(root.as_ptr(), index as i64);
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
 }
-pub(crate) fn grouping(a: *mut PgNode) -> [u64; 4] {
-    [
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPINGSETS),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_HAVINGQUAL),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_SETOPERATIONS),
-    ]
+pub(crate) fn grouping(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
+    fd_batch(
+        node.as_ptr().cast(),
+        [FD_QUERY_GROUPCLAUSE, FD_QUERY_GROUPINGSETS, FD_QUERY_HAVINGQUAL, FD_QUERY_SETOPERATIONS],
+    )
 }
-pub(crate) fn ordering(a: *mut PgNode) -> [u64; 4] {
-    [
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_DISTINCTCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_SORTCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITCOUNT),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITOFFSET),
-    ]
+pub(crate) fn ordering(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
+    fd_batch(
+        node.as_ptr().cast(),
+        [FD_QUERY_DISTINCTCLAUSE, FD_QUERY_SORTCLAUSE, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET],
+    )
 }
-pub(crate) fn relation_paths(a: *mut PgNode) -> [*mut PgNode; 4] {
+pub(crate) fn relation_paths(node: Option<PgRef<'_, RelOptInfo>>) -> [*mut PgNode; 4] {
+    let Some(n) = node else { return [ptr::null_mut(); 4] };
     [
-        (read::relopt_indexlist(a)).cast(),
-        (read::relopt_joininfo(a)).cast(),
-        (read::relopt_pathlist(a)).cast(),
-        read::relopt_cheapest_total_path(a).cast(),
+        n.indexlist().as_ptr().cast(),
+        n.joininfo().as_ptr().cast(),
+        n.pathlist().as_ptr().cast(),
+        n.cheapest_total_path().as_ptr().cast(),
     ]
-}
-pub(crate) fn simple_rel(root: *mut PgNode, index: u64) -> *mut PgNode {
-    inspect::simple_rel(root, index as i64)
 }
 pub(crate) use inspect::append_rel;
 pub(crate) use inspect::partition_rel;
 pub(crate) use inspect::upper_target;
-pub(crate) fn source_at(root: *mut PgNode, index: u64) -> *mut PgNode {
-    inspect::source(root, index as i64)
-}

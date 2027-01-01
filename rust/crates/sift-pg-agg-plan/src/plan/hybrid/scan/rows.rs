@@ -19,7 +19,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
         sh.with_state(|st| (st.dir, st.has_par_scan, st.covered, st.or_col_empty, st.heap, st.text_index, st.plan))?;
     if dir == SIFT_HYB_OR {
         let dv = exec::plan_dir_version(plan)?;
-        let _ = exec::hybrid_fields(sh_ptr, heap, text_index, dv)?;
+        let _ = exec::hybrid_fields(sh, heap, text_index, dv)?;
         let ts = exec::begin_or_rows(unsafe { PgRef::from_raw(sh_ptr) })?;
         sh.with_state_mut(|st| {
             st.vis_open = true;

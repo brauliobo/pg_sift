@@ -103,7 +103,9 @@ fn unpack_summary_path(path: *mut sift_abi::PgNode, check_skip: bool) -> Result<
     if scopes == 0 {
         return Ok((false, false));
     }
-    let sp_ptr = summary::scope_spec_unpack(crate::pg::node_ptr(list_first(scopes)?))?;
+    let sp_ptr =
+        crate::plan::pb::range_win::scope_spec_unpack_rs(crate::pg::node_ptr(list_first(scopes)?).cast_const().cast())?
+            .cast::<PgNode>();
     // SAFETY: `scope_spec_unpack` returns a live `CScopeSpec`.
     let sp = unsafe { &*sp_ptr.cast::<CScopeSpec>() };
     if sp.scan {
@@ -213,7 +215,8 @@ pub(crate) fn out_has_summary_path_impl(
     if ptr::eq(cur, rel.as_ptr()) {
         return Ok(cur_cost < max_total);
     }
-    let normal = f64::from_bits(summary::normal_cost(rel.as_ptr().cast())?);
+    let normal =
+        f64::from_bits(crate::plan::pb::rules_cte::export_normal_cost(rel.as_ptr().cast(), -1.0f64)?.to_bits());
     for path in relation_paths(rel).iter().flatten() {
         let total = path.total_cost();
         if !nodes::is_scope_path(path) || total >= max_total || (normal >= 0.0 && total >= normal) {
@@ -230,8 +233,8 @@ pub(crate) fn with_summary_paths_detached(
     rel: PgRef<'_, sys::RelOptInfo>,
     plan_others: impl FnOnce() -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let out = rel.as_ptr().cast();
-    let normal = f64::from_bits(summary::normal_cost(out)?);
+    let out = rel.as_ptr().cast::<sift_abi::PgNode>();
+    let normal = f64::from_bits(crate::plan::pb::rules_cte::export_normal_cost(out.cast(), -1.0f64)?.to_bits());
     let mut to_detach = Vec::new();
     let mut best_skip_cost = f64::INFINITY;
     for path in relation_paths(rel).iter().flatten() {
@@ -285,7 +288,9 @@ pub(crate) fn with_summary_paths_detached(
             let scopes = list_first(cp4.1)?;
             let mut ns = 0u64;
             for item in crate::plan::scope::pg_leaf::list_ptrs(scopes) {
-                let sp_ptr = summary::scope_spec_unpack(crate::pg::node_ptr(item))?;
+                let sp_ptr =
+                    crate::plan::pb::range_win::scope_spec_unpack_rs(crate::pg::node_ptr(item).cast_const().cast())?
+                        .cast::<PgNode>();
                 // SAFETY: `scope_spec_unpack` returns a live `CScopeSpec`.
                 unsafe { (*sp_ptr.cast::<CScopeSpec>()).fallback_final = true };
                 ns = lappend(ns, summary::scope_spec_pack(sp_ptr)? as usize as u64)?;
@@ -298,7 +303,11 @@ pub(crate) fn with_summary_paths_detached(
 }
 pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
     unsafe {
-        let ak = if p.spec.by_key && p.spec.key_array { summary::const_array_len(raw(p.key_expr))? as u32 } else { 0 };
+        let ak = if p.spec.by_key && p.spec.key_array {
+            (crate::plan::pb::card_prune::export_const_array_len(raw(p.key_expr))? as u32) as i64 as u64 as u32
+        } else {
+            0
+        };
         let mut keys = if p.spec.by_key && p.spec.key_array { if ak > 0 { f64::from(ak) } else { 10.0 } } else { 1.0 };
         let (mut dim, mut others) = (1.0f64, 0u64);
         let mut month_counted = false;
@@ -544,7 +553,10 @@ pub fn add_path_parts(
                 let (ps, pt, sp) = scan_price(part, kept, PgRef::from_raw(input_rel.cast()), groups, i == 0, fb)?;
                 st_cost += ps;
                 tot_cost += pt;
-                scans = lappend(scans, summary::spec_pack((&raw const part.scan_spec).cast())? as usize as u64)?;
+                scans = lappend(
+                    scans,
+                    crate::ile::host_spec::spec_pack_impl((&raw const part.scan_spec).cast())? as usize as u64,
+                )?;
                 prices = lappend(prices, sp)?;
             } else {
                 let (ps, pt) = read_price(part)?;
@@ -589,7 +601,7 @@ pub fn add_path_parts(
         let _ = cat::set_path_pathkeys_fields(PgRef::from_raw(cp), cp_pks as usize as u64, cpaths, cpriv)?;
         let _ = summary::force_price(cp)?;
         let final_tot = custom.path().total_cost().to_bits();
-        let norm = summary::normal_cost(out_rel)?;
+        let norm = crate::plan::pb::rules_cte::export_normal_cost(out_rel.cast(), -1.0f64)?.to_bits();
         if p.spec.summary_oid != 0 {
             let scope_am = tail::catalog_state()?.0;
             let _ = tail::report_candidate(u64::from(p.spec.summary_oid), scope_am, 0, final_tot, norm)?;
@@ -614,7 +626,10 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             let bp4 = nodes::custompath_custom_paths_fields(best.cast())?;
             let path = sift_pg_base::pg::planner::live::<sys::Path, _>(best)?;
             let scopes = list_first(bp4.1)?;
-            let sp_ptr = summary::scope_spec_unpack(crate::pg::node_ptr(list_first(scopes)?))?;
+            let sp_ptr = crate::plan::pb::range_win::scope_spec_unpack_rs(
+                crate::pg::node_ptr(list_first(scopes)?).cast_const().cast(),
+            )?
+            .cast::<PgNode>();
             let spec = &*sp_ptr.cast::<CScopeSpec>();
             let tl_out =
                 if spec.scan { summary::vn_rewrite_tlist_opts(PgRef::from_raw(tlist.cast()))? } else { tlist.cast() };
@@ -632,7 +647,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             let methods = if spec.scan {
                 sift_agg_scope_scan_methods.as_ptr().cast_mut().cast::<PgNode>()
             } else {
-                let ops = summary::store_ops_require(u64::from(spec.relid), u64::from(spec.is_table))?;
+                let ops = crate::plan::host::pg::store_ops(u64::from(spec.relid), spec.is_table)?;
                 crate::pg::node_ptr(exec::host_operation(exec::HostOperation::Scope, ops, 5, [])?[0]).cast()
             };
             let plan = cat::set_plan_targetlist_fields(

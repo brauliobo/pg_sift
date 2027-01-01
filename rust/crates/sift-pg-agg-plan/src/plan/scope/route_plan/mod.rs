@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut 
             }
             let relid = sp.2 as u32;
             let is_table = (sp.2 >> 32) != 0;
-            let ops = crate::plan::host::scope::summary::store_ops_require(u64::from(relid), u64::from(is_table))?;
+            let ops = crate::plan::host::pg::store_ops(u64::from(relid), is_table)?;
             let index = cat::source_open(u64::from(relid), u64::from(is_table))?;
             let ps0 = exec::planstate_ps_exprcontext_fields(PgRef::from_raw(ps.cast()))?;
             let (mut combined, mut cur) = (core::ptr::null_mut::<PgNode>(), head);
@@ -441,7 +441,7 @@ fn reads_scope_cscan(cs: PgRef<'_, CustomScan>) -> Result<bool, SiftError> {
     if is_push || flags & 4 != 0 {
         let private = cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast());
         let src = if is_push { crate::pg::node_ptr(list_first(p2u(private))?) } else { private };
-        let spec = crate::plan::host::scope::summary::spec_unpack(src, ptr::null_mut())?;
+        let spec = crate::ile::host_spec::spec_unpack_impl(src.cast(), ptr::null_mut())?.cast();
         let sp = tail::spec_route_fields(unsafe { PgRef::from_raw(spec) })?;
         let ok = sp.0 != 0 && !unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).keys }.is_null();
         let _ = crate::plan::host::scope::summary::free_spec(spec)?;
@@ -517,10 +517,11 @@ fn plan_scans_scope(statement: PgRef<'_, PlannedStmt>, rels: &[u32], root: PgRef
         if let Some(cs) = node.cast::<CustomScan>() {
             let flags = crate::plan::host::inspect::scan_flags(cs.as_ptr().cast());
             if flags & 4 != 0 {
-                let spec = crate::plan::host::scope::summary::spec_unpack(
-                    cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
+                let spec = crate::ile::host_spec::spec_unpack_impl(
+                    (cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr())).cast(),
                     core::ptr::null_mut(),
-                )?;
+                )?
+                .cast();
                 let sp = tail::spec_route_fields(unsafe { PgRef::from_raw(spec) })?;
                 let is_tab = (sp.2 >> 32) != 0;
                 let target_oid = if is_tab { sp.2 as u32 } else { tail::index_relation(sp.2 as u32 as u64)? as u32 };

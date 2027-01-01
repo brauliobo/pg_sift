@@ -145,17 +145,6 @@ pub fn placeholder(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError
     };
     Ok([ex, lvl, (ev) as usize as u64, 0])
 }
-pub fn operator_info(a: u64, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let ap = pg::operator_info(a)?;
-    let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
-    let in_opf = if !b.is_null() {
-        let ap = pg::in_family(a, (b) as usize as u64)?;
-        ap
-    } else {
-        0
-    };
-    Ok([oc, cm, st, in_opf])
-}
 #[inline]
 pub fn target(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     Ok([fd_get(a, FD_TARGETENTRY_EXPR), read::tle_resno(a), read::tle_resjunk(a), read::tle_sortgroupref(a)])
@@ -163,16 +152,6 @@ pub fn target(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
 #[inline]
 pub(crate) fn target_fields(a: *mut PgNode) -> (*mut PgNode, u64, u64, u64) {
     (read::tle_expr(a), read::tle_resno(a), read::tle_resjunk(a), read::tle_sortgroupref(a))
-}
-pub fn sort_group(a: *mut PgNode, b: u64) -> Result<[*mut PgNode; 4], SiftError> {
-    let p = a;
-    let ap = pg::sort_expression(p, u2p(b))?;
-    let ex = ap;
-    let ap = pg::sort_tle(p, u2p(b))?;
-    let tle = ap;
-    let so = crate::pg::node_ptr(fd_get(p, FD_SORTGROUPCLAUSE_SORTOP));
-    let rf = crate::pg::node_ptr(fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF));
-    Ok([ex, tle, so, rf])
 }
 #[inline]
 pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
@@ -377,24 +356,6 @@ pub(crate) fn planner_params_ptrs(a: *mut PgNode) -> [*mut PgNode; 4] {
             FD_PLANNERINFO_CTE_PLAN_IDS,
         ],
     )
-}
-#[inline]
-pub fn planner_relation(a: *mut PgNode, b: u64) -> Result<[*mut PgNode; 4], SiftError> {
-    let p = a;
-    let mut out = [ptr::null_mut::<PgNode>(); 4];
-    let sra = fd_ptr(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
-    let srte = fd_ptr(p, FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
-    let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
-    let bi = b as i32;
-    if bi >= 0 && bi < sz as i32 {
-        out[0] = crate::pg::node_ptr(ap_host::arr_rw(sra, 8, b, false, 0)).cast();
-        out[1] = if !srte.is_null() {
-            crate::pg::node_ptr(ap_host::arr_rw(srte, 8, b, false, 0)).cast()
-        } else {
-            ptr::null_mut::<PgNode>()
-        };
-    };
-    Ok(out)
 }
 pub fn relation(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     use crate::plan::join::pg::u64_p;

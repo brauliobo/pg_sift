@@ -33,19 +33,18 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                 })
             }?;
         }
-        1 => {
-            unsafe { pg_try_call(|| tuplesort_puttupleslot(p0.cast(), p1.cast())) }?;
-        }
-        2 => {
-            unsafe { pg_try_call(|| tuplesort_performsort(p0.cast())) }?;
-        }
-        3 => {
-            a.action = unsafe {
-                pg_try_call(|| u64::from(tuplesort_gettupleslot(p0.cast(), true, false, p1.cast(), ptr::null_mut())))
-            }?
-        }
-        4 => {
-            unsafe { pg_try_call(|| tuplesort_end(p0.cast())) }?;
+        1..=4 => {
+            // SAFETY: the sort owns its state through the end operation and the slot is live for the transfer.
+            unsafe {
+                pg_try_call(|| match a.action {
+                    1 => tuplesort_puttupleslot(p0.cast(), p1.cast()),
+                    2 => tuplesort_performsort(p0.cast()),
+                    3 => {
+                        a.action = u64::from(tuplesort_gettupleslot(p0.cast(), true, false, p1.cast(), ptr::null_mut()))
+                    }
+                    _ => tuplesort_end(p0.cast()),
+                })
+            }?;
         }
         5 => {
             unsafe { pg_try_call(|| InstrEndLoop(p0.cast())) }?;

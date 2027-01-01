@@ -14,9 +14,7 @@ use sift_plan_ir::pb_qual_fuse_records::{
     F_DATE_TRUNC_TSTZ, F_DATE_TRUNC_TSTZ_TZ, F_DATE_TS, F_DATE_TSTZ, F_EXTRACT_DATE, F_EXTRACT_TS, F_EXTRACT_TSTZ,
     F_TIMEZONE_TEXT_TSTZ, StepClock, StepUnit,
 };
-use sift_plan_ir::{
-    StepRunsGroupArgs, bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group, step_unit_lookup,
-};
+use sift_plan_ir::{bin_step_gcd, calendar_values_count, json_float_to_int, step_unit_lookup};
 
 type SysOpt<'a> = Option<PgRef<'a, sys::Node>>;
 
@@ -237,43 +235,7 @@ pub fn calendar_values_rs(e: SysOpt<'_>, span_us: f64) -> Result<f64, SiftError>
     }
     Ok(calendar_values_count(span_us, f.len, f.cycle, cu.calls))
 }
-pub(super) fn step_runs_rs(
-    st: NodeOpt<'_>,
-    v: NodeOpt<'_>,
-    bs: NodeOpt<'_>,
-    heads: NodeOpt<'_>,
-    head_of: Option<PgRef<'_, u16>>,
-) -> Result<(), SiftError> {
-    let heads_p = heads.as_ptr();
-    let batch = crate::plan::host::exec::bridge::prepare_batch(st.as_ptr(), v.as_ptr(), bs.as_ptr(), heads_p)?;
-    let n_raw = batch.rows as u16;
-    let us = batch.micros;
-    let data = batch.data.cast::<i64>();
-    let valid = batch.valid.cast::<u64>();
-    let in_mask = batch.mask.cast::<u64>();
-    let offsets = batch.offsets.cast::<i64>();
-    let heads_mask = batch.active.cast::<u64>();
-    let nwords = ((n_raw as usize) + 63) / 64;
-    let n_active = unsafe {
-        let data_s = sift_pg_base::guard::opt_slice(data, n_raw as usize);
-        let valid_opt = (!valid.is_null()).then(|| sift_pg_base::guard::opt_slice(valid, nwords));
-        let in_m = sift_pg_base::guard::opt_slice(in_mask, nwords);
-        let off_opt = (!offsets.is_null()).then(|| sift_pg_base::guard::opt_slice(offsets, n_raw as usize));
-        let hm = sift_pg_base::guard::opt_slice_mut(heads_mask, nwords);
-        let ho = sift_pg_base::guard::opt_slice_mut(head_of.as_ptr(), n_raw as usize);
-        step_runs_group(StepRunsGroupArgs {
-            n_raw,
-            us,
-            data: data_s,
-            valid: valid_opt,
-            in_mask: in_m,
-            offsets: off_opt,
-            heads_mask: hm,
-            head_of: ho,
-        })
-    };
-    crate::plan::host::exec::bridge::finish_batch(heads_p, n_active as u64, n_raw as u64)
-}
+
 pub(super) enum StepText {
     Static(&'static CStr),
     Owned(String),

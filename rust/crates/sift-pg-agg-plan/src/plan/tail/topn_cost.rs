@@ -43,15 +43,22 @@ fn rows_sorted(
     }
     let presorted = cnt.1 as i64 as i32;
     if presorted == 0 {
-        return Ok(catalog::sort_path(root, out_rel, path, spks.cast(), lim)?);
+        return Ok(crate::plan::host::pg::sort_path(root, out_rel, path, spks.cast(), f64::from_bits(lim))?);
     }
-    let sort = catalog::incremental_sort(root, out_rel, path, spks.cast(), presorted as u64, lim)?;
+    let sort = crate::plan::host::pg::incremental_sort(
+        root,
+        out_rel,
+        path,
+        spks.cast(),
+        presorted as u64 as i64,
+        f64::from_bits(lim),
+    )?;
     let (first_rows, first_input) =
         topn_incremental_sort_first_input(input.startup_cost(), input.total_cost(), input.rows(), tie_rows);
     let width = input.pathtarget().map_or(0, |t| t.width() as u32 as u64);
     let wm = snapshot::planner_settings().work_mem as u64;
     let fc = catalog::sort_cost(root, first_input.to_bits(), first_rows.to_bits(), width, 0.0f64.to_bits(), wm, lim)?;
-    let s1 = nodes::path_cost(sort.cast());
+    let s1 = nodes::path_cost(unsafe { PgRef::from_raw(sort.cast()) });
     let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
     let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);
     set::path_cost(sort, ns.to_bits(), nt.to_bits());
@@ -194,7 +201,7 @@ pub fn rows_path(
             sort_exprs_cost(ap.inputs().planner.ok_or_else(|| SiftError::invariant("missing row planner"))?, fed)?;
         let fc_unit = crate::plan::pb::read::sift_agg_fetch_cost(ap.is_table);
         let output = ap.inputs().output.ok_or_else(|| SiftError::invariant("missing row output"))?.as_ptr();
-        let out3 = nodes::relation_cost(output.cast());
+        let out3 = nodes::relation_cost(PgRef::from_raw(output.cast()));
         let cpu_tup = snapshot::planner_settings().tuple_cost;
         let fc_tot = fetch_cost(ap, (sz1 - off).max(0.0))?;
         let (pr0, pr1, pr2) = topn_rows_path_prices(
@@ -272,7 +279,7 @@ pub fn rows_add_impl(
     if extra >= 0.0 {
         let rp = rows_path(ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?;
         let output = ap.inputs().output.ok_or_else(|| SiftError::invariant("missing row output"))?;
-        catalog::add_path(output.as_ptr().cast(), rp)?;
+        crate::plan::host::pg::add_path(output.as_ptr().cast(), rp)?;
     }
     Ok(())
 }
@@ -282,7 +289,10 @@ pub fn rows_scan_target(
     sp: &CSiftAggSpec,
 ) -> Result<u64, SiftError> {
     if !agg_spec_rows_fetch(sp) {
-        return Ok(nodes::relation_target(rel.as_ptr().cast())[0]);
+        return Ok(crate::plan::host::client::fd_get(
+            rel.as_ptr().cast(),
+            crate::plan::host::fields::FD_RELOPTINFO_RELTARGET,
+        ));
     }
     let mut exprs = ptr::null_mut::<PgNode>();
     let mut add = |col: CSiftAggCol| -> Result<(), SiftError> {

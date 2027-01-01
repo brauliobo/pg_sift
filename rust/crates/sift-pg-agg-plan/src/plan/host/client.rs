@@ -1,9 +1,6 @@
-use crate::plan::host::pg as host_pg;
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
-use sift_host::SiftError;
 use sift_pg_sys as pg;
 pub(crate) mod read {
     use sift_abi::{PgList, PgNode};
@@ -57,13 +54,8 @@ pub(crate) mod read {
         query_has_distinct_on => pg_query_has_distinct_on;
         query_has_modifying_cte => pg_query_has_modifying_cte;
         query_has_row_security => pg_query_has_row_security;
-        query_group_distinct => pg_query_group_distinct;
-        query_can_set_tag => pg_query_can_set_tag;
         query_command_type => pg_query_command_type;
         query_limit_option => pg_query_limit_option;
-        query_query_source => pg_query_query_source;
-        query_stmt_location => pg_query_stmt_location;
-        query_stmt_len => pg_query_stmt_len;
         rte_inh => pg_rte_inh;
         rte_lateral => pg_rte_lateral;
         rte_security_barrier => pg_rte_security_barrier;
@@ -576,7 +568,4 @@ pub fn list_replace(l: *const PgList, idx: i64, value: *mut PgNode) {
 }
 pub(crate) fn contains_ptr(l: *const PgList, v: *const PgNode) -> u64 {
     u64::from(ptr_list_ptrs(l).contains(&v.cast_mut()))
-}
-pub fn pull_vars(node: *mut PgNode, flags: c_int) -> Result<*mut PgNode, SiftError> {
-    Ok(host_pg::ast_var_clause(node, i64::from(flags))?)
 }

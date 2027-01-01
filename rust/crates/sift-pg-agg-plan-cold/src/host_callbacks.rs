@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<408> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<407> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -256,7 +256,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<408> = sift_pg_base
     crate::plan::star::run_exports::sift_agg_star_open_raw as *const (),
     crate::plan::star::run_exports::sift_agg_star_scan_end as *const (),
     crate::plan::pb::exports::card::sift_agg_star_scan_keys as *const (),
-    crate::plan::pb::exports::join::sift_agg_step_runs as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_test_try_fact_calls as *const (),
     crate::plan::pb::exports::join::sift_agg_step_text as *const (),
     crate::plan::pb::exports::card::sift_agg_table_prune as *const (),
     crate::ile::periodic_text::sift_agg_text_chunk as *const (),
@@ -408,5 +408,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<408> = sift_pg_base
     crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const (),
     sift_pg_agg_plan::plan::join::search::exports::sift_agg_ec_equates as *const (),
     sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info as *const (),
-    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_test_try_fact_calls as *const (),
 ]);

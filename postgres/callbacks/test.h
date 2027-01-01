@@ -48,7 +48,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_agg_input_bind ((void (*)(SiftAggInput *in, EState *estate)) sift_vtbl_agg_plan_host_pg[122])
 #define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[124])
 #define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_host_pg[125])
-#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[407])
+#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[255])
 #define sift_agg_par_share ((uint64 (*)(const SiftAggParDsmHdr *hdr)) sift_vtbl_agg_exec_host_pg[49])
 #define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[33])
 #define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[271])

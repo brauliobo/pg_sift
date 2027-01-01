@@ -52,7 +52,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
-use sift_pg_sys::pg::IndexGetRelation;
 pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Result<bool, SiftError> {
     let sub = a.action;
     match sub {
@@ -263,7 +262,13 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     a.action =
                         u64::from(plan_doc_column_rs(p0.cast(), (p1) as usize as u64, unsafe { &mut *p2.cast() })?)
                 }
-                28 => a.action = u64::from(put_column(columns::column(plan_mut(p0.cast()), p1.cast())?, p2.cast())),
+                28 => {
+                    let column = unsafe { columns::column(&mut *p0.cast::<CAggPlan>(), p1.cast())? };
+                    a.action = column.map_or(0, |column| {
+                        unsafe { p2.cast::<CSiftAggCol>().write(column) };
+                        1
+                    });
+                }
                 29 => {
                     a.root = (u2p(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
                         p0.cast(),
@@ -341,31 +346,30 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
     Ok(true)
 }
 pub(crate) mod checks;
-fn plan_mut<'a>(p: *mut CAggPlan) -> &'a mut CAggPlan {
-    // SAFETY: column requests carry the live plan being built.
-    unsafe { &mut *p }
-}
-fn put_column(col: Option<CSiftAggCol>, out: *mut CSiftAggCol) -> bool {
-    if let Some(col) = col {
-        // SAFETY: column requests carry a writable output column.
-        unsafe { *out = col };
-    }
-    col.is_some()
-}
 pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Result<bool, SiftError> {
     let [p, co, e] = [a.plan, a.column, a.expression.cast()];
     a.kind = match a.kind {
-        1 => u64::from(
-            put_column(columns::column(plan_mut(p.cast()), e.cast())?, co.cast())
-                || put_column(
-                    unsafe { unnest_column_inner(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? },
-                    co.cast(),
-                ),
-        ),
-        3 => u64::from(put_column(
-            columns::joined_column(plan_mut(p.cast()), unsafe { PgRef::from_raw(e.cast()) }, a.numeric_paths != 0)?,
-            co.cast(),
-        )),
+        1 | 3 | 10 => {
+            // SAFETY: these column operations borrow the live plan, expression and output for this call.
+            let column = unsafe {
+                let plan = &mut *p.cast::<CAggPlan>();
+                let expr = PgRef::from_raw(e.cast());
+                match a.kind {
+                    1 => match columns::column(plan, e.cast())? {
+                        Some(column) => Some(column),
+                        None => unnest_column_inner(plan, expr)?,
+                    },
+                    3 => columns::joined_column(plan, expr, a.numeric_paths != 0)?,
+                    _ => unnest_column_inner(plan, expr)?,
+                }
+            };
+            if let Some(column) = column {
+                unsafe { co.cast::<CSiftAggCol>().write(column) };
+                1
+            } else {
+                0
+            }
+        }
         8 => {
             let mut path = ptr::null_mut::<PgNode>();
             let dc =
@@ -379,11 +383,7 @@ pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Resul
                 pg_try_call(|| (sift_agg_doc_present_var(p.cast(), e.cast(), (&raw mut at).cast())).cast::<PgNode>())
             }?) as usize as u64
         }
-        10 => u64::from(put_column(
-            unsafe { unnest_column_inner(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? },
-            co.cast(),
-        )),
-        12 => (unsafe { unnest_test_vatt_impl(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? }) as i64 as u64,
+        12 => (unsafe { unnest_test_vatt_impl(&mut *p.cast::<CAggPlan>(), PgRef::from_raw(e.cast()))? }) as i64 as u64,
         _ => return Ok(false),
     };
     Ok(true)
@@ -400,7 +400,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let sp = host_spec::spec_unpack_impl(cp.cast(), ptr::null_mut::<PgNode>())?.cast();
                 let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
                 if rid != 0 {
-                    let h = unsafe { pg_try_call(|| (IndexGetRelation((rid) as u32, false)) as u64) }?;
+                    let h = crate::plan::host::pg::index_relation(rid, 0)?;
                     oids = pg::append_oid(oids.cast(), h)?.cast();
                 }
                 super::summary::free_spec(sp)?;
@@ -411,7 +411,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                         .cast::<PgNode>();
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {
-                        let h = unsafe { pg_try_call(|| (IndexGetRelation((rid) as u32, false)) as u64) }?;
+                        let h = crate::plan::host::pg::index_relation(rid, 0)?;
                         oids = pg::append_oid(oids.cast(), h)?.cast();
                     }
                 }

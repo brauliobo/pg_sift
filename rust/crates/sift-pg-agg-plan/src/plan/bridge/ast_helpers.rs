@@ -194,7 +194,7 @@ pub fn query_is_simple_arm_impl(q: *mut PgNode, expect_aggs: bool, allow_sublink
     if q.is_null() {
         return false;
     }
-    let f = nodes::query(q)[0];
+    let f = nodes::query(unsafe { PgRef::from_raw(q.cast()) })[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     b(0) && !b(8)
         && b(1) == expect_aggs
@@ -272,10 +272,11 @@ pub fn collect_union_arms_impl(
 }
 
 pub fn ungroup_expr_impl(q: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftError> {
-    if q.is_null() || ((nodes::query(q)[0] >> 23) & 1) == 0 {
+    let query = unsafe { PgRef::from_raw(q.cast()) };
+    if ((nodes::query(query)[0] >> 23) & 1) == 0 {
         return Ok(n as usize as u64);
     }
-    let Some((rti, _, Some(exprs))) = group_entry(unsafe { PgRef::from_raw(q.cast()) }) else {
+    let Some((rti, _, Some(exprs))) = group_entry(query) else {
         return Ok(n as usize as u64);
     };
     let mut depth = 0i32;
@@ -284,7 +285,7 @@ pub fn ungroup_expr_impl(q: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftErro
         if (v[2] as u32 as i32) == d && (v[0] as u32) == rti {
             let att = v[1] as i64 as i32;
             let r = copy_object(list_nth(exprs.as_ptr().cast(), att - 1)?.cast())?;
-            let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
+            let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(r), d as i64, 0)?;
             return Ok(Some(r));
         }
         Ok(None)

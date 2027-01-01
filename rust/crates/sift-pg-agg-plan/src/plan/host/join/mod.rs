@@ -7,10 +7,10 @@ pub mod structs;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::pg::NodeOpt;
 pub use crate::pg::p2u;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr, field_pointer, list_ptr, node_tags, read};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr, field_pointer, list_ptr, node_tags};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{copy_string, pointer_op, scalar_op};
-use crate::plan::host::{client as ap_host, inspect, operations, pg};
+use crate::plan::host::inlines::{pointer_op, scalar_op};
+use crate::plan::host::{inspect, operations, pg};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -73,20 +73,6 @@ pub fn jpg_node_tag(n: *const PgNode) -> Result<u64, SiftError> {
         _ => 27,
     })
 }
-pub fn node_kind(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = jpg_node_tag(a)?;
-    Ok(out)
-}
-pub fn copy(a: *mut PgNode) -> Result<[*mut PgNode; 4], SiftError> {
-    let mut out = [ptr::null_mut(); 4];
-    out[0] = pg::ast_copy(a)?.cast();
-    Ok(out)
-}
-pub fn volatile(a: u64) -> Result<u64, SiftError> {
-    let n = u2p(a);
-    pg::ast_volatile(n)
-}
 pub(crate) use super::exec::runtime::prepare_qual;
 pub(crate) use ext::detoast_range_datum;
 pub(crate) use pg::{
@@ -96,20 +82,12 @@ pub(crate) use pg::{
     null_tuple, parallel_inner, project, project_path, restrict_info, result_desc,
     unique_ptr as list_append_unique_ptr,
 };
-pub fn has_vars(a: u64) -> Result<u64, SiftError> {
-    let n = u2p(a);
-    pg::ast_has_vars(n)
-}
-pub fn subplans(a: u64) -> Result<u64, SiftError> {
-    let n = u2p(a);
-    pg::ast_subplans(n)
-}
 pub fn variables(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     out[0] = if c == 0 {
         (pg::ast_varnos(b, a)?) as usize as u64
     } else {
-        (ap_host::pull_vars(a, PVC_RECURSE_PLACEHOLDERS)?) as usize as u64
+        (crate::plan::host::pg::ast_var_clause(a, i64::from(PVC_RECURSE_PLACEHOLDERS))?) as usize as u64
     };
     Ok(out)
 }
@@ -128,10 +106,6 @@ pub fn boolean_argument(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
         fd_ptr(a.as_ptr(), FD_BOOLEXPR_ARGS)
     })
 }
-pub fn make_not(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let l1 = pg::list1(a)?;
-    pg::bool_expr(2, l1, -1)
-}
 pub fn text_datum(
     a: u64,
     b: u64,
@@ -146,30 +120,31 @@ pub fn text_datum(
     out[0] = pg::make_func(a, b, items, 0, 100, 0)?.cast();
     Ok(out)
 }
-pub fn mutate(a: u64, b: *mut PgNode, c: u64, inp: &[*mut PgNode]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| inp.get(i).copied().unwrap_or(ptr::null_mut());
-    let mut out = [0u64; 4];
-    if c == 0 {
-        out[0] = (pg::raw_mutate_expr(u2p(a), join_cb(14)?, b)?) as usize as u64;
-    } else if c == 1 {
-        out[0] = pg::raw_walk_expr(u2p(a), join_cb(15)?, b)?;
-    } else if c == 2 {
-        out[0] = pg::raw_walk_query(u2p(a), join_cb(15)?, b)?;
-    } else {
-        let cb = join_cb(14)?;
-        let mut a5 = [crate::pg::node_ptr(a), cb, b, g(0), g(1)];
-        out[0] = (ext::call_short_mutator(&mut a5)?) as usize as u64;
-    };
-    Ok(out)
+pub fn mutate_expr(node: u64, context: &mut dyn crate::plan::join::pg::ExprMutate) -> Result<u64, SiftError> {
+    pg::raw_mutate_expr(
+        u2p(node),
+        join_cb(14)?,
+        ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Mutate(context)).cast(),
+    )
+    .map(|p| p2u(p))
+}
+pub fn walk_expr(node: u64, context: &mut dyn crate::plan::join::pg::ExprWalk) -> Result<u64, SiftError> {
+    pg::raw_walk_expr(
+        u2p(node),
+        join_cb(15)?,
+        ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Walk(context)).cast(),
+    )
+}
+pub fn walk_query(node: u64, context: &mut dyn crate::plan::join::pg::ExprWalk) -> Result<u64, SiftError> {
+    pg::raw_walk_query(
+        u2p(node),
+        join_cb(15)?,
+        ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Walk(context)).cast(),
+    )
 }
 pub fn type_cache(a: u64) -> Result<u64, SiftError> {
     let ap = pg::type_cache(a, 0x800)?;
     Ok(u64::from(!ap.element.is_null()))
-}
-pub fn subpath(a: *mut PgNode, b: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = structs::path_whole_sub(a, b)?;
-    Ok(out)
 }
 pub fn compare_paths(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
@@ -186,11 +161,6 @@ pub fn exec_state_callback(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], S
     let mut out = [0u64; 4];
     host_op!(ap, join_exec, u = [6], p = [a, join_cb(16)?, b])?;
     out[0] = ap.action;
-    Ok(out)
-}
-pub fn store_virtual(a: *mut PgNode) -> Result<[*mut PgNode; 4], SiftError> {
-    let mut out = [ptr::null_mut(); 4];
-    out[0] = pg::store_virtual(a)?.cast();
     Ok(out)
 }
 pub fn resize(a: *mut PgNode, b: u64, value0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
@@ -222,39 +192,11 @@ pub fn open_table_or_index(a: u64, b: u64) -> Result<*mut PgNode, SiftError> {
     };
     Ok(opened)
 }
-pub fn open_table(a: u64) -> Result<*mut PgNode, SiftError> {
-    let opened = { pg::table_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)? };
-    Ok(opened)
-}
 pub fn open_scan(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
 
     host_op!(ap, join_exec, u = [3], p = [a.as_ptr(), b.as_ptr()])?;
     Ok(ap.action)
-}
-pub fn open_index(a: u64) -> Result<*mut PgNode, SiftError> {
-    let opened = { pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)? };
-    Ok(opened)
-}
-pub fn add_path(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    pg::add_path(a, b)?;
-    Ok(0)
-}
-pub fn add_column(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    pg::add_column(a, b, 0)?;
-    Ok(0)
-}
-pub fn cost_target(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    pg::cost_target(a, b)?;
-    Ok(0)
-}
-pub fn fix_ops(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::ast_fix_ops(a)?;
-    Ok(0)
-}
-pub fn end_node(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::end_node(a)?;
-    Ok(0)
 }
 pub fn reset_expr_context(a: u64) -> Result<u64, SiftError> {
     crate::plan::host::inlines::reset_expr_context(u2p(a))?;
@@ -270,10 +212,6 @@ pub fn set_exprcontext_ecxt_innertuple(a: *mut PgNode, b: *mut PgNode) -> Result
 }
 pub fn set_exprcontext_ecxt_scantuple(a: u64, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     fd_set_ptr(u2p(a), FD_EXPRCONTEXT_ECXT_SCANTUPLE, b.as_ptr());
-    Ok(0)
-}
-pub fn free_estate(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::free_estate(a)?;
     Ok(0)
 }
 pub fn finish_node(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
@@ -296,20 +234,8 @@ pub fn finish_node(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Resul
     };
     Ok(out)
 }
-pub fn clear_slot(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::clear_tuple(a)?;
-    Ok(0)
-}
-pub fn drop_slot(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::drop_slot(a)?;
-    Ok(0)
-}
 pub fn copy_slot(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::copy_slot(a.as_ptr(), b.as_ptr())?;
-    Ok(0)
-}
-pub fn store_minimal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    pg::store_minimal(a, b)?;
     Ok(0)
 }
 pub fn init_attribute(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, SiftError> {
@@ -318,18 +244,6 @@ pub fn init_attribute(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, SiftEr
 }
 pub fn tupdesc_finalize(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     crate::plan::host::inlines::sift_tupdesc_finalize(a.as_ptr().cast())?;
-    Ok(0)
-}
-pub fn free(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::free(a)?;
-    Ok(0)
-}
-pub fn close_relation_handle(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::relation_close(a, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    Ok(0)
-}
-pub fn close_table(a: *mut PgNode, lock: sift_pg_base::pg::LockMode) -> Result<u64, SiftError> {
-    pg::table_close(a, lock)?;
     Ok(0)
 }
 pub fn flush_scan(a: *mut PgNode) -> Result<u64, SiftError> {
@@ -345,10 +259,6 @@ pub fn attach_scan(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn end_scan(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     host_op!(ap, join_exec, u = [2], p = [a.as_ptr()])?;
-    Ok(0)
-}
-pub fn close_index(a: *mut PgNode, lock: sift_pg_base::pg::LockMode) -> Result<u64, SiftError> {
-    pg::index_close(a, lock)?;
     Ok(0)
 }
 pub fn explain(a: *mut PgNode, b: *const PgNode, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
@@ -379,26 +289,8 @@ pub fn bms_singleton(member: u32) -> Result<u64, SiftError> {
 pub fn make_integer(a: u64) -> Result<u64, SiftError> {
     Ok((pg::make_integer(a as i64)?) as usize as u64)
 }
-pub fn null_const(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::null_const(a, -1, 0)
-}
 pub fn make_target_entry(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok((pg::target_entry(u2p(a), b as i64, ptr::null_mut(), 0, 0)?) as usize as u64)
-}
-pub fn family_member(a: u64, b: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
-    pg::family_member(a, b, value0, value1 as i64)
-}
-pub fn operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
-    pg::operator_strategy(a, b)
-}
-pub fn join_type(a: u64) -> Result<u64, SiftError> {
-    pg::join_type(a)
-}
-pub fn range_empty(a: u64) -> Result<u64, SiftError> {
-    pg::range_empty(a)
-}
-pub fn tle_by_resno(a: u64, b: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::ast_tle_by_resno(u2p(a), b as i64))
 }
 pub fn exprcontext_ecxt_per_tuple_memory(a: u64) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(u2p(a), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY))
@@ -406,38 +298,14 @@ pub fn exprcontext_ecxt_per_tuple_memory(a: u64) -> Result<*mut PgNode, SiftErro
 pub fn query_memory_context() -> Result<u64, SiftError> {
     Ok(scalar_op(operations::join_exec, &[13])?.action)
 }
-pub fn template_desc(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::template_desc(a as i64)
-}
 pub fn copy_datum(a: u64, b: u64, value0: u64) -> Result<u64, SiftError> {
     pg::copy_datum(a, i64::from(b != 0), value0 as i64)
-}
-pub fn index_relation(a: u64) -> Result<u64, SiftError> {
-    pg::index_relation(a, 0)
-}
-pub fn list_concat_unique_ptr(left: *mut PgNode, right: *mut PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
-    Ok(pg::concat_unique(left, right)?.cast())
-}
-pub fn copy_head(list: NodeOpt<'_>, count: i64) -> Result<*mut PgNode, SiftError> {
-    pg::copy_head(list.as_ptr(), count)
-}
-pub fn eval_const(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::ast_eval_const(u2p(b), a.as_ptr())
 }
 pub fn actual_clauses(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok((pg::ast_actual_clauses(a.as_ptr(), 0)?) as usize as u64)
 }
-pub fn ands_explicit(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_ands_explicit(a.as_ptr())
-}
-pub fn integer_value(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(inspect::integer_value(a))
-}
 pub fn boolean_value(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(inspect::boolean_value(a.as_ptr()))
-}
-pub fn op_args(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(read::op_args(a).cast())
 }
 pub fn relabeltype_arg(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_RELABELTYPE_ARG))
@@ -454,12 +322,6 @@ pub fn coerceviaio_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn booleantest_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(fd_get(a.as_ptr(), FD_BOOLEANTEST_ARG))
 }
-pub fn make_and(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_make_and(a.as_ptr())
-}
-pub fn call_binary_bool(a: *mut PgNode, b: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
-    Ok(pg::call_binary_bool((a) as usize as u64, b, value0, value1)?)
-}
 pub fn equivalenceclass_ec_relids(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(crate::pg::node_ptr(fd_get(a.as_ptr(), FD_EQUIVALENCECLASS_EC_RELIDS)))
 }
@@ -469,31 +331,11 @@ pub fn rangetblref_rtindex(a: *mut PgNode) -> Result<u64, SiftError> {
 pub fn rangetblfunction_funcexpr(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(crate::pg::node_ptr(fd_get(a.as_ptr(), FD_RANGETBLFUNCTION_FUNCEXPR)))
 }
-pub fn base_rel(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::base_rel(a, b as i64)
-}
-pub fn adjust_appendrel(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    value0: *mut PgNode,
-    value1: u64,
-) -> Result<*mut PgNode, SiftError> {
-    pg::ast_adjust_appendrel(b, a, value0, u2p(value1))
-}
-pub fn index_operand(a: NodeOpt<'_>, b: NodeOpt<'_>, value0: u64) -> Result<u64, SiftError> {
-    pg::index_operand(a, b, value0 as i64)
-}
 pub fn pathkey_pk_eclass(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(crate::pg::node_ptr(fd_get(a, FD_PATHKEY_PK_ECLASS)))
 }
 pub fn pathkeys_contained(a: u64, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::pathkeys_contained(u2p(a), b.as_ptr())
-}
-pub fn estimate_groups(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<u64, SiftError> {
-    Ok(pg::estimate_groups(a, b, f64::from_bits(value0))?.to_bits())
-}
-pub fn clauselist_selectivity(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(pg::clauselist_selectivity(a, b, 0, 0, ptr::null_mut())?.to_bits())
 }
 pub fn pathtarget_exprs(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_PATHTARGET_EXPRS))
@@ -501,40 +343,8 @@ pub fn pathtarget_exprs(a: *mut PgNode) -> Result<u64, SiftError> {
 pub fn grouppathextradata_havingqual(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
 }
-pub fn sort_path(
-    a: NodeOpt<'_>,
-    b: NodeOpt<'_>,
-    value0: NodeOpt<'_>,
-    value1: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    pg::sort_path(a.as_ptr(), b.as_ptr(), value0.as_ptr(), value1.as_ptr(), -1.0)
-}
-pub fn init_node(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
-    pg::init_node(a, b, value0 as i64)
-}
-pub fn eval_qual(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
-    Ok(super::exec::runtime::eval_qual(a, u2p(b))?)
-}
-pub fn init_qual(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::init_qual(a.as_ptr(), b.as_ptr())
-}
-pub fn expr_context(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::expr_context(a.as_ptr())
-}
-pub fn single_slot(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::single_slot(a, i64::from(b == 1))
-}
-pub fn create_context(a: *mut PgNode, b: *const PgNode) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    Ok(pg::create_context(a, b)?.cast())
-}
-pub fn aligned(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::aligned(a, b, 64, 4)
-}
 pub fn create_child_context(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(pointer_op(operations::join_exec, 8, &[a.as_ptr(), b.as_ptr()])?)
-}
-pub fn memory_copy_string(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(copy_string(a)?)
 }
 pub fn explainstate_analyze(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_EXPLAINSTATE_ANALYZE))

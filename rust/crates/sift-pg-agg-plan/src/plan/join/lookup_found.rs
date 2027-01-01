@@ -180,7 +180,10 @@ pub fn sift_agg_found_apply(found: &CSiftAggFound, fv: &CSiftVec, kv: &CSiftVec,
     }
 }
 fn columns_of(quals: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<u64, SiftError> {
-    let vars = join_host::complex::varattnos(crate::pg::opt_abi(Some(quals)))?;
+    let vars = crate::plan::host::pg::ast_varattnos(
+        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::pg::opt_abi(Some(quals))),
+        1,
+    )?;
     let mut cols = 0u64;
     for a in bms_members(vars)? {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
@@ -224,17 +227,17 @@ pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> *mu
                     r.all[i] = prepare_resid_qual(r.estate, qr)?;
                 }
             }
-            r.econtext = u64_p(join_host::expr_context(PgRef::from_raw(crate::pg::node_ptr(r.estate)))?);
-            let desc = join_host::template_desc(r.ncols as u64)?;
+            r.econtext = u64_p(crate::plan::host::pg::expr_context(crate::pg::node_ptr(r.estate))?);
+            let desc = crate::plan::host::pg::template_desc((r.ncols as u64) as i64)?;
             for i in 0..r.ncols.max(0) as usize {
                 let typid = crate::guard::opt_slice(r.col, r.ncols as usize)[i].typid;
                 join_host::init_attribute(PgRef::from_raw(desc), (i + 1) as u64, u64::from(typid))?;
             }
             join_host::tupdesc_finalize(PgRef::from_raw(desc))?;
-            r.slot = u64_p(join_host::single_slot(desc, 0)?);
-            let sl = join_host::complex::tail::slot_values(crate::pg::node_ptr(r.slot), 0)?;
-            if r.ncols > 0 && !sl.1.is_null() {
-                sift_pg_base::guard::opt_slice_mut(sl.1.cast::<bool>(), r.ncols.max(0) as usize).fill(true);
+            r.slot = u64_p(crate::plan::host::pg::single_slot(desc, 0)?);
+            let sl = crate::plan::host::pg::slot_info(crate::pg::node_ptr(r.slot), 0)?;
+            if r.ncols > 0 && !sl.nulls.is_null() {
+                sift_pg_base::guard::opt_slice_mut(sl.nulls.cast::<bool>(), r.ncols.max(0) as usize).fill(true);
             }
             join_host::set_exprcontext_ecxt_scantuple(r.econtext, PgRef::from_raw(crate::pg::node_ptr(r.slot)))?;
             Ok(r as *mut CSiftAggResid)
@@ -243,8 +246,8 @@ pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> *mu
 }
 pub fn sift_agg_resid_free(res: &CSiftAggResid) {
     pg_call(|| {
-        join_host::drop_slot(crate::pg::node_ptr(res.slot))?;
-        join_host::free_estate(crate::pg::node_ptr(res.estate))?;
+        crate::plan::host::pg::drop_slot(crate::pg::node_ptr(res.slot))?;
+        crate::plan::host::pg::free_estate(crate::pg::node_ptr(res.estate))?;
         Ok(())
     });
 }
@@ -260,9 +263,9 @@ fn run_resid_filter(
         let metadata = opt_slice(r.col, len);
         let nwords = usize::from(bs.n_raw).div_ceil(64);
         let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(r.econtext)?;
-        let sl = join_host::complex::tail::slot_values(crate::pg::node_ptr(r.slot), 0)?;
-        let vals = sl.0.cast::<usize>();
-        let nulls = sl.1.cast::<bool>();
+        let sl = crate::plan::host::pg::slot_info(crate::pg::node_ptr(r.slot), 0)?;
+        let vals = sl.values.cast::<usize>();
+        let nulls = sl.nulls.cast::<bool>();
         for w in 0..nwords {
             let mut bits = bs.mask[w];
             while bits != 0 {
@@ -272,7 +275,7 @@ fn run_resid_filter(
                 join_host::reset_expr_context(r.econtext)?;
                 let keep = {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
-                    join_host::clear_slot(crate::pg::node_ptr(r.slot))?;
+                    crate::plan::host::pg::clear_tuple(crate::pg::node_ptr(r.slot))?;
                     let vals = opt_slice_mut(vals, len);
                     let nulls = opt_slice_mut(nulls, len);
                     for &ci in &used_cols {
@@ -290,8 +293,12 @@ fn run_resid_filter(
                         vals[idx] = d.0 as usize;
                         nulls[idx] = d.1 != 0;
                     }
-                    join_host::store_virtual(crate::pg::node_ptr(r.slot))?[0];
-                    join_host::eval_qual(crate::pg::node_ptr(q.qual), r.econtext)? != 0
+                    crate::plan::host::pg::store_virtual(crate::pg::node_ptr(r.slot))?;
+                    crate::plan::host::pg::exec_qual(
+                        crate::pg::node_ptr(q.qual),
+                        crate::pg::node_ptr(r.econtext),
+                        core::ptr::null_mut(),
+                    )? != 0
                 };
                 if !keep {
                     bs.mask[w] &= !(1u64 << (row & 63));
@@ -344,7 +351,7 @@ pub unsafe fn sift_agg_resid_filter_head(
             let slot_q = &mut crate::guard::opt_slice_mut(res.head[idx], n as usize)[(n - 1) as usize];
             if slot_q.qual == 0 {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
-                let head_l = join_host::copy_head(PgRef::from_raw(crate::pg::node_ptr(res.quals[idx])), n as i64)?;
+                let head_l = crate::plan::host::pg::copy_head(crate::pg::node_ptr(res.quals[idx]), n as i64)?;
                 if let Some(hr) = PgRef::from_raw(head_l.cast()) {
                     *slot_q = prepare_resid_qual(res.estate, hr)?;
                 }
@@ -466,9 +473,9 @@ pub fn sift_agg_found_planned(
     {
         return Ok(false);
     }
-    let index = join_host::open_index(u64::from(fact_index))?;
+    let index = crate::plan::host::pg::index_open(u64::from(fact_index), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let heap_oid = join_host::structs::tail::relation_info(index)?[2];
-    let heap = join_host::open_table(heap_oid)?;
+    let heap = crate::plan::host::pg::table_open(heap_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let child_relid = r0[0] >> 32;
     let parent_oid =
         join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, child_relid)
@@ -482,8 +489,8 @@ pub fn sift_agg_found_planned(
         i64::from(xd.kcol[0]) as u64,
     )?
     .0 as i64 as i32;
-    join_host::close_table(heap, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    join_host::close_index(index, sift_pg_base::pg::LockMode::NO_LOCK)?;
+    crate::plan::host::pg::table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK)?;
+    crate::plan::host::pg::index_close(index, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(conn >= 0)
 }
 pub fn sift_agg_found_open(
@@ -529,7 +536,7 @@ pub fn sift_agg_found_open(
         let found = &mut *f_ptr.cast::<CSiftAggFound>();
         found.conn = conn;
         found.mode = xd.mode;
-        let pidx = join_host::open_index(pidx_oid)?;
+        let pidx = crate::plan::host::pg::index_open(pidx_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let mut stamp: CSiftConnStamp = CSiftConnStamp::default();
         let pr = join_host::complex::tail::dimension_cache_find(
             PgRef::from_raw(f_in.ops as *mut PgNode),
@@ -573,13 +580,13 @@ pub fn sift_agg_found_open(
                 why = c"too many keys deleted or changed".as_ptr();
             }
         }
-        join_host::close_index(pidx, sift_pg_base::pg::LockMode::NO_LOCK)?;
+        crate::plan::host::pg::index_close(pidx, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if !why.is_null() {
             if st.why.is_null() {
                 st.why = why;
             }
             sift_conn_keys_free((&raw mut found.changed).cast());
-            join_host::free(f_ptr)?;
+            crate::plan::host::pg::free(f_ptr)?;
             return Ok(ptr::null_mut());
         }
         let alloc_n = ch_n.max(1);

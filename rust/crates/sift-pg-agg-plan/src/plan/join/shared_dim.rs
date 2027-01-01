@@ -5,8 +5,8 @@ use crate::plan::consts::{
 };
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    ExprCbHeader, ExprMutate, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, list_len,
-    list_make_ptrs, list_nth, pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string, pg_var_info, u64_p,
+    ExprMutate, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, list_len, list_make_ptrs, list_nth,
+    pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string, pg_var_info, u64_p,
 };
 use crate::plan::star::exec::sift_star_dim_view;
 use core::cell::RefCell;
@@ -90,7 +90,6 @@ pub fn shared_dim_forget(arg: &CSiftAggSharedDim) {
 }
 #[repr(C)]
 pub(crate) struct RewriteCtx {
-    hdr: ExprCbHeader,
     params: *mut PgNode,
     tlist: *mut PgNode,
     inner: *mut PgNode,
@@ -107,7 +106,6 @@ impl RewriteCtx {
         inner: Option<PgRef<'_, sys::Node>>,
     ) -> Self {
         Self {
-            hdr: ExprCbHeader::for_mutate::<Self>(),
             params: params.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
             tlist: tlist.map_or(ptr::null_mut(), |t| t.as_ptr().cast()),
             inner: inner.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
@@ -201,7 +199,7 @@ impl ExprMutate for RewriteCtx {
             c.ok = false;
             return Ok(0);
         }
-        join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|v| v[0])
+        join_host::mutate_expr(n, c)
     }
 }
 fn plain_projection(plan: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
@@ -310,8 +308,14 @@ pub fn cb_walk_unsafe_private(n: u64) -> Result<bool, SiftError> {
     if tag == 8 || tag == 9 {
         return Ok(true);
     }
-    let mut hdr = ExprCbHeader { step: |_, n| cb_walk_unsafe_private(n).map(u64::from) };
-    Ok(join_host::mutate(n, (&raw mut hdr).cast(), 1, &[])?[0] != 0)
+    struct PrivateWalk;
+    impl crate::plan::join::pg::ExprWalk for PrivateWalk {
+        fn step(&mut self, n: u64) -> Result<bool, SiftError> {
+            cb_walk_unsafe_private(n)
+        }
+    }
+    let mut hdr = PrivateWalk;
+    Ok(join_host::walk_expr(n, &mut hdr)? != 0)
 }
 fn canon_scan(
     buf: &mut String,
@@ -386,7 +390,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_identity(
         let Ok(cs) = CString::new(buf) else {
             return Ok(ptr::null_mut());
         };
-        let dup = join_host::memory_copy_string(cs.as_ptr() as *mut PgNode)?;
+        let dup = crate::plan::host::inlines::copy_string(cs.as_ptr() as *mut PgNode)?;
         Ok(dup.cast())
     })
 }
@@ -805,14 +809,15 @@ pub fn sift_agg_shared_dim_open(
             return Ok(ptr::null_mut());
         }
         let qcx = join_host::structs::tail::executor(estate, 0)?.0;
-        let cx = join_host::create_context(qcx, c"sift agg shared dimension".as_ptr().cast())?.cast::<c_void>();
+        let cx =
+            crate::plan::host::pg::create_context(qcx, c"sift agg shared dimension".as_ptr().cast())?.cast::<c_void>();
         let h_ptr = join_host::context_zero(cx.cast(), size_of::<CSiftAggSharedDim>() as u64)?;
         {
             let h = &mut *h_ptr.cast::<CSiftAggSharedDim>();
             h.id = out_id;
             h.cx = u64_p(cx);
         }
-        join_host::complex::tail::release_join_on_reset(cx.cast(), h_ptr)?;
+        crate::plan::host::pg::on_reset(cx.cast(), crate::plan::host::pg::join_callback(13)?, h_ptr)?;
         Ok(h_ptr.cast())
     }
 }

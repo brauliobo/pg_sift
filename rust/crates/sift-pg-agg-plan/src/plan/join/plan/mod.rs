@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS};
@@ -6,9 +7,9 @@ use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     C_COLLATION_OID, CSiftAggKey, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect,
-    bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_singleton, list_append, list_concat_unique_ptr,
-    p_u64, pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause,
-    pg_pull_varnos, pg_var_info, u64_p,
+    bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_singleton, list_append, p_u64, pg_equal,
+    pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause, pg_pull_varnos, pg_var_info,
+    u64_p,
 };
 use crate::plan::join::search::exports::{
     date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
@@ -188,7 +189,7 @@ pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> 
         let rels = sh.dim[i].rels.cast::<c_void>();
         let mems = bms_members(rels.cast())?;
         let rel = if mems.len() == 1 {
-            join_host::structs::planner_relation(root, u64::from(mems[0]))?[0]
+            root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(mems[0])).as_ptr().cast::<PgNode>()
         } else {
             join_host::join_rel(root, rels.cast())?
         };
@@ -251,7 +252,8 @@ fn class_equality(
     let ptype = pg_expr_type(probe.as_ptr().cast())?;
     for opf in ec.ec_opfamilies().iter() {
         if opf < FIRST_NORMAL_OID {
-            let eq = join_host::family_member(u64::from(opf), u64::from(ptype), u64::from(ktype), 3)? as u32;
+            let eq =
+                crate::plan::host::pg::family_member(u64::from(opf), u64::from(ptype), u64::from(ktype), 3)? as u32;
             if eq != 0 && eq < FIRST_NORMAL_OID {
                 return Ok(eq);
             }
@@ -342,7 +344,7 @@ pub fn equivalence_keys(
                 return Ok(false);
             }
             if act == 2 {
-                sh.resid = list_concat_unique_ptr(sh.resid.cast(), crate::pg::node_ptr(eci[3]))?;
+                sh.resid = crate::plan::host::pg::concat_unique(sh.resid.cast(), crate::pg::node_ptr(eci[3]))?.cast();
             } else if act == 3 {
                 for k in 0..nk {
                     let d = kdims[k] as usize;
@@ -411,7 +413,7 @@ fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Restri
         return Ok(false);
     }
     let oe = join_host::structs::operator(op)?;
-    if join_host::structs::operator_info(oe[0], ptr::null_mut())?[0] as u32 != F_JSONB_EQ
+    if crate::plan::host::pg::operator_info(oe[0])?.function as u32 != F_JSONB_EQ
         || pg_node_tag(crate::pg::node_ptr(oe[2]))? != 5
         || pg_node_tag(crate::pg::node_ptr(oe[3]))? != 5
     {
@@ -580,20 +582,15 @@ pub fn join_clauses(
         if !sh.sub_qual.is_null() {
             let sq = sh.sub_qual.cast_mut();
             let sq_cl = crate::pg::node_ptr(join_host::structs::restriction(sq.cast(), 0)?[0]);
-            let sqc = join_host::complex::tail::qual_cost(root, sq_cl, 1)?;
+            let sqc = crate::plan::host::pg::qual_cost(sq_cl, root, i64::from(1 == 0))?;
             for ri in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(fbri.cast()) {
                 let r0 = join_host::structs::restriction(ri, 0)?;
                 if ri != sq.cast()
                     && ((r0[1] >> 3) & 1) == 0
                     && crate::ile::safety::node_may_raise_impl(crate::pg::node_ptr(r0[0]))?
                 {
-                    let cc = join_host::complex::tail::qual_cost(root, crate::pg::node_ptr(r0[0]), 1)?;
-                    if !join_subqual_cost_ok(
-                        f64::from_bits(sqc.0),
-                        f64::from_bits(sqc.1),
-                        f64::from_bits(cc.0),
-                        f64::from_bits(cc.1),
-                    ) {
+                    let cc = crate::plan::host::pg::qual_cost(crate::pg::node_ptr(r0[0]), root, i64::from(1 == 0))?;
+                    if !join_subqual_cost_ok(sqc.startup, sqc.per_tuple, cc.startup, cc.per_tuple) {
                         // The semi-join would run before a condition that may raise: the scan tests its rows in order instead.
                         *sh = without_semi;
                         break;
@@ -637,6 +634,6 @@ pub fn unique_on_keys(root: *mut PgNode, d: &CSiftAggJoinDim) -> Result<bool, Si
             };
         }
     }
-    let brel = join_host::base_rel(root, u64::from(d.key_relid))?;
+    let brel = crate::plan::host::pg::base_rel(root, u64::from(d.key_relid) as i64)?;
     crate::ile::unique_key::rel_unique_on_impl(unsafe { sift_pg_base::pg::planner::live(brel)? }, &keys[..nk])
 }

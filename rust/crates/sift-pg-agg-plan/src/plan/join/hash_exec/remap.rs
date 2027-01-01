@@ -1,19 +1,18 @@
 use crate::plan::consts::{INNER_VAR, OUTER_VAR};
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::{ExprCbHeader, ExprMutate, pg_node_tag, pg_var_info};
+use crate::plan::join::pg::{ExprMutate, pg_node_tag, pg_var_info};
 use crate::plan::join::search::exports::child_resno;
 use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct JoinRemap {
-    hdr: ExprCbHeader,
     otlist: u64,
     itlist: u64,
     only_inner: bool,
 }
 impl JoinRemap {
     pub fn new(otlist: u64, itlist: u64, only_inner: bool) -> Self {
-        Self { hdr: ExprCbHeader::for_mutate::<Self>(), otlist, itlist, only_inner }
+        Self { otlist, itlist, only_inner }
     }
 }
 impl ExprMutate for JoinRemap {
@@ -33,6 +32,6 @@ impl ExprMutate for JoinRemap {
                 }
             }
         }
-        join_host::mutate(n, core::ptr::from_mut(self).cast(), 0, &[]).map(|v| v[0])
+        join_host::mutate_expr(n, self)
     }
 }

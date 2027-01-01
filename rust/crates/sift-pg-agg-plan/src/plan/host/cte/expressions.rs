@@ -44,7 +44,7 @@ pub(crate) fn expression_info(node: NodeOpt<'_>) -> Result<[u64; 3], SiftError> 
 }
 pub(crate) fn pull_vars<'pg>(node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-    Ok(unsafe { PgRef::from_raw(ap_host::pull_vars(node.cast(), flags)?) })
+    Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::ast_var_clause(node.cast(), i64::from(flags))?) })
 }
 pub(crate) fn make_const<'pg>(node: u64, other: u64, third: u64) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(unsafe {

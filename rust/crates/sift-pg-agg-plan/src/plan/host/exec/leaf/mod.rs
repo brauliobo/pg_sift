@@ -34,9 +34,9 @@ use crate::plan::order::bsort::bsort_begin_tuple_impl;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
-    CreateExprContext, ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
+    ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
     RelationGetNumberOfBlocksInFork, TupleDescInitEntry, TupleDescInitEntryCollation, cstring_to_text_with_len,
-    fmgr_info_cxt, index_close, index_endscan, table_slot_create, try_index_open,
+    fmgr_info_cxt, index_close, index_endscan, try_index_open,
 };
 unsafe extern "C" {
     pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
@@ -119,83 +119,50 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
     let [p0, p1, p2, p3] = [a.state, a.input, a.context.cast(), a.output];
     match sub {
         0 => {
-            match a.kind {
-                0 => a.state = (unsafe { pg_try_call(|| (BufFileCreateTemp(false)).cast::<PgNode>()) }?).cast(),
-                1 => {
-                    unsafe {
-                        pg_try_call(|| {
-                            BufFileClose(p0.cast());
-                        })
-                    }?;
-                }
-                2 => {
-                    let (mut fn_, mut off): (c_int, i64) = (0, 0);
-                    unsafe {
-                        pg_try_call(|| {
-                            BufFileTell(p0.cast(), (&raw mut fn_).cast(), (&raw mut off).cast());
-                        })
-                    }?;
-                    *a = crate::plan::host::operations::ApStarExec::default().with_u(&[fn_ as u32 as u64, off as u64]);
-                }
-                3 => {
-                    a.action = u64::from(
-                        unsafe {
-                            pg_try_call(|| {
-                                (BufFileSeek(p0.cast(), (a.value) as i32, (a.flags) as i64, (0) as i32)) as i64 as u64
-                            })
-                        }? != 0,
-                    )
-                }
-                4 => {
-                    unsafe {
-                        pg_try_call(|| {
-                            BufFileWrite(p0.cast(), p1.cast(), (a.flags) as usize);
-                        })
-                    }?;
-                }
-                _ => {
-                    unsafe {
-                        pg_try_call(|| {
-                            BufFileReadExact(p0.cast(), p1.cast(), (a.flags) as usize);
-                        })
-                    }?;
-                }
-            }
+            // SAFETY: the file operation supplies the live BufFile and the requested byte range.
+            unsafe {
+                pg_try_call(|| match a.kind {
+                    0 => a.state = BufFileCreateTemp(false).cast(),
+                    1 => BufFileClose(p0.cast()),
+                    2 => {
+                        let (mut file, mut offset): (c_int, i64) = (0, 0);
+                        BufFileTell(p0.cast(), &raw mut file, &raw mut offset);
+                        *a = crate::plan::host::operations::ApStarExec::default()
+                            .with_u(&[u64::from(file.cast_unsigned()), offset as u64]);
+                    }
+                    3 => a.action = u64::from(BufFileSeek(p0.cast(), a.value as i32, a.flags as i64, 0) != 0),
+                    4 => BufFileWrite(p0.cast(), p1.cast(), a.flags as usize),
+                    _ => BufFileReadExact(p0.cast(), p1.cast(), a.flags as usize),
+                })
+            }?;
             Ok(true)
         }
         1 if a.kind != 11 && a.kind != 14 => {
             match a.kind {
-                0 => {
+                0..=6 | 9 => {
+                    // SAFETY: each descriptor or expression operation supplies its PostgreSQL arguments.
                     unsafe {
-                        pg_try_call(|| {
-                            TupleDescInitEntryCollation(p0.cast(), (a.value) as i16, (a.flags) as u32);
-                        })
-                    }?;
-                }
-                1 => a.state = (unsafe { pg_try_call(|| (CreateTupleDescCopy(p0.cast())).cast::<PgNode>()) }?).cast(),
-                2 => a.state = (unsafe { pg_try_call(|| (ExecTypeFromTL(p0.cast())).cast::<PgNode>()) }?).cast(),
-                3 => {
-                    let td = fd_ptr(a.slot.cast_const().cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
-                    a.state = (unsafe {
-                        pg_try_call(|| {
-                            (ExecBuildProjectionInfo(p0.cast(), p1.cast(), p2.cast(), p3.cast(), td.cast()))
-                                .cast::<PgNode>()
-                        })
-                    }?)
-                    .cast();
-                }
-                4 => a.state = (unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<PgNode>()) }?).cast(),
-                5 => {
-                    unsafe {
-                        pg_try_call(|| {
-                            ReScanExprContext(p0.cast());
-                        })
-                    }?;
-                }
-                6 => {
-                    unsafe {
-                        pg_try_call(|| {
-                            FreeExprContext(p0.cast(), true);
+                        pg_try_call(|| match a.kind {
+                            0 => TupleDescInitEntryCollation(p0.cast(), a.value as i16, a.flags as u32),
+                            1 => a.state = CreateTupleDescCopy(p0.cast()).cast(),
+                            2 => a.state = ExecTypeFromTL(p0.cast()).cast(),
+                            3 => {
+                                let td = fd_ptr(a.slot.cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
+                                a.state =
+                                    ExecBuildProjectionInfo(p0.cast(), p1.cast(), p2.cast(), p3.cast(), td.cast())
+                                        .cast();
+                            }
+                            4 => a.state = CreateStandaloneExprContext().cast(),
+                            5 => ReScanExprContext(p0.cast()),
+                            6 => FreeExprContext(p0.cast(), true),
+                            _ => TupleDescInitEntry(
+                                p0.cast(),
+                                a.value as i16,
+                                p1.cast(),
+                                a.flags as u32,
+                                a.index as i32,
+                                0,
+                            ),
                         })
                     }?;
                 }
@@ -212,20 +179,6 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                         })
                     }?;
                     a.state = fi.cast();
-                }
-                9 => {
-                    unsafe {
-                        pg_try_call(|| {
-                            TupleDescInitEntry(
-                                p0.cast(),
-                                (a.value) as i16,
-                                p1.cast(),
-                                (a.flags) as u32,
-                                (a.index as u64) as i32,
-                                (0) as i32,
-                            );
-                        })
-                    }?;
                 }
                 10 => a.action = u64::from(direct::fn_call2_coll(p0.cast(), a.value as u32, a.flags, a.count)?),
                 12 => match direct::bsort_next_raw(p0.cast())? {
@@ -337,12 +290,11 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         || fd_get(rte.cast(), FD_RANGETBLENTRY_SECURITY_BARRIER) != 0
                         || !fd_ptr(rte.cast(), FD_RANGETBLENTRY_SECURITYQUALS).is_null()
                         || unsafe {
-                            pg_try_call(|| (check_enable_rls((relid) as u32, (vo) as u32, true)) as i64 as u64)
-                        }? == 2
-                        || (vo != 0
-                            && unsafe {
-                                pg_try_call(|| (check_enable_rls((relid) as u32, (0) as u32, true)) as i64 as u64)
-                            }? == 2);
+                            pg_try_call(|| {
+                                check_enable_rls(relid as u32, vo as u32, true) == 2
+                                    || (vo != 0 && check_enable_rls(relid as u32, 0, true) == 2)
+                            })
+                        }?;
                     if bad {
                         a.action = 0;
                     } else {
@@ -399,10 +351,16 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         ..Default::default()
                     };
                     operations::pg_scope_catalog(&mut r1)?;
-                    let ex = unsafe { pg_try_call(|| (RelationGetIndexExpressions(p0.cast())).cast::<PgNode>()) }?;
-                    let pr = unsafe { pg_try_call(|| (RelationGetIndexPredicate(p0.cast())).cast::<PgNode>()) }?;
-                    let nblk =
-                        unsafe { pg_try_call(|| (RelationGetNumberOfBlocksInFork(p0.cast(), (0) as i32)) as u64) }?;
+                    // SAFETY: all three catalog reads borrow the same open index.
+                    let (ex, pr, nblk) = unsafe {
+                        pg_try_call(|| {
+                            (
+                                RelationGetIndexExpressions(p0.cast()).cast::<PgNode>(),
+                                RelationGetIndexPredicate(p0.cast()).cast::<PgNode>(),
+                                RelationGetNumberOfBlocksInFork(p0.cast(), 0) as u64,
+                            )
+                        })
+                    }?;
                     *a = crate::plan::host::operations::ApStarExec::default()
                         .ptrs((r1.object, iopt, icoll, opf, ex))
                         .with_u(&[

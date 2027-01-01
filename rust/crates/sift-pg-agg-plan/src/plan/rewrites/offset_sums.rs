@@ -9,7 +9,7 @@ use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::expr::compile::{sift_vn_derive_of_rs, strip_zero_interval};
 use crate::plan::host::client::read;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::scope::run::SiftAggResolver;
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
@@ -26,7 +26,12 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
-    let op = catalog::lookup_operator(0, nm.as_ptr().cast(), u64::from(INT8OID), u64::from(INT8OID))? as u32;
+    let op = crate::plan::host::pg::lookup_operator(
+        u64::from(INT8OID),
+        u64::from(INT8OID),
+        u64::from(0 != 0),
+        nm.as_ptr().cast_mut().cast(),
+    )? as u32;
     let e = make_opclause(op, ret, l, r, 0)?;
     set::operator_function(e, catalog::operator_info(u64::from(op))?[0]);
     Ok(e)
@@ -87,8 +92,9 @@ fn rw_ext_dispatch(
         }
         602 => match c {
             0 => {
-                let rel = nodes::simple_rel(a_p, b);
-                let ok = !rel.is_null() && ((nodes::relation(rel.cast())[0] >> 24) & 0xFF) == 0;
+                let rel = crate::plan::host::inspect::simple_rel(a_p, b as i64);
+                let ok =
+                    !rel.is_null() && ((nodes::relation(unsafe { PgRef::from_raw(rel.cast()) })[0] >> 24) & 0xFF) == 0;
                 let baserels = read::planner_baserels(a_p);
                 out = [
                     u64::from(ok),
@@ -100,13 +106,13 @@ fn rw_ext_dispatch(
                 ];
             }
             1 => {
-                let p0 = nodes::planner(a_p.cast());
+                let p0 = nodes::planner(unsafe { PgRef::from_raw(a_p.cast()) });
                 let eqc = read::planner_classes(a_p).cast::<c_void>();
                 let gsets = read::query_grouping_sets(crate::pg::node_ptr(p0[0])).cast::<c_void>();
                 out = [(eqc) as usize as u64, p0[2], (gsets) as usize as u64, 0];
             }
             2 => {
-                let rte = catalog::planner_rte(b, a_p)?;
+                let rte = crate::plan::host::pg::planner_rte(a_p.cast(), b)?;
                 out[0] = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[1];
             }
             _ => {
@@ -119,10 +125,10 @@ fn rw_ext_dispatch(
         },
         603 => {
             if c == 0 {
-                let r0 = nodes::relation(a_p.cast());
+                let r0 = nodes::relation(unsafe { PgRef::from_raw(a_p.cast()) });
                 out = [r0[0] & 0xFFFF, r0[1], r0[2], r0[3]];
             } else {
-                let r1 = nodes::relation_paths(a_p);
+                let r1 = nodes::relation_paths(unsafe { PgRef::from_raw(a_p.cast()) });
                 out = [r1[0] as usize as u64, r1[1] as usize as u64, 0, 0];
             }
         }
@@ -134,7 +140,11 @@ fn rw_ext_dispatch(
                     true
                 } else {
                     ((i0[1] >> 32) & 1) != 0
-                        && catalog::implied(crate::pg::node_ptr(i0[3]), catalog::actual_clauses(b_p)?)? != 0
+                        && crate::plan::host::pg::ast_implied(
+                            crate::pg::node_ptr(i0[3]),
+                            crate::plan::host::pg::ast_actual_clauses(b_p, 0)?,
+                            0,
+                        )? != 0
                 };
                 let ok = ((i0[1] >> 33) & 1) != 0
                     && ((i0[1] >> 34) & 1) != 0
@@ -174,7 +184,12 @@ fn rw_ext_dispatch(
             0 => {
                 let tl = read::query_target_list(read::planner_parse(a_p)).cast::<c_void>();
                 let sg = nodes::sort_group(b);
-                out = [throwing::sort_expression(b, tl.cast())? as usize as u64, sg[1], sg[0], 0];
+                out = [
+                    crate::plan::host::pg::sort_expression(crate::pg::node_ptr(b), tl.cast())? as usize as u64,
+                    sg[1],
+                    sg[0],
+                    0,
+                ];
             }
             1 => out[0] = u64::from(list_member_int(a, b as i32)?),
             _ => {

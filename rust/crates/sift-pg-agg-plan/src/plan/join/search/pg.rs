@@ -8,6 +8,7 @@ use core::ptr;
 use sift_col_api::agg_join::{dim_guard, empty_reads, pairs};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::join::order_plan::join_side_whole;
 fn bt_commute(s: i32) -> i32 {
     match s {
@@ -36,8 +37,11 @@ fn image_key_type(t: u32) -> Result<bool, SiftError> {
         let len = info.0 as i64 as i16;
         let byval = info.1 != 0;
         let coll = info.3 as u32;
-        let ok =
-            if len <= 0 || byval || coll != 0 { false } else { join_host::complex::equal_image(u64::from(t))? != 0 };
+        let ok = if len <= 0 || byval || coll != 0 {
+            false
+        } else {
+            crate::plan::host::pg::equal_image(u64::from(t) as u32)? != 0
+        };
         IMAGE_KEY_CACHE.with_borrow_mut(|tbl| tbl[slot] = (t, if ok { 2 } else { 1 }));
         return Ok(ok);
     }
@@ -48,7 +52,7 @@ fn image_key_type(t: u32) -> Result<bool, SiftError> {
     if len <= 0 || byval || coll != 0 {
         return Ok(false);
     }
-    Ok(join_host::complex::equal_image(u64::from(t))? != 0)
+    Ok(crate::plan::host::pg::equal_image(u64::from(t) as u32)? != 0)
 }
 fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     if sh.sub_qual.is_null() {
@@ -72,7 +76,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     .map_or(0, |cell| sift_pg_sys::pg_cell_int(cell) as u64)
             }
             6 => out[0] = join_host::equal(p_u64(a), p_u64(b))?,
-            7 => out[0] = join_host::node_kind(p_u64(a))?[0],
+            7 => out[0] = crate::plan::host::join::jpg_node_tag(p_u64(a))?,
             8 => {
                 let v = join_host::structs::variable(p_u64(a))?;
                 if b == 1 {
@@ -87,9 +91,9 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             11 => out[0] = join_host::variables(p_u64(a), p_u64(b), 0)?[0],
             12 => out[0] = u64_p(crate::plan::bridge::ast_helpers::plain_var_impl(p_u64(a))),
             13 => out[0] = u64_p(crate::plan::host::inlines::sift_strip_relabel_const(p_u64(a))),
-            14 => out[0] = join_host::volatile(a)?,
-            15 => out[0] = join_host::has_vars(a)?,
-            16 => out[0] = join_host::subplans(a)?,
+            14 => out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(a))?,
+            15 => out[0] = crate::plan::host::pg::ast_has_vars(crate::pg::node_ptr(a))?,
+            16 => out[0] = crate::plan::host::pg::ast_subplans(crate::pg::node_ptr(a))?,
             17 => return join_host::complex::tail::path_info(p_u64(a)),
             18 => {
                 let tag = (join_host::complex::tail::path_info(p_u64(a))?[0] & 0xff) as u32;
@@ -110,9 +114,13 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 let p = join_host::complex::tail::path_info(p_u64(a))?;
                 out[0] = join_host::structs::relation_size(p_u64(p[2]))?[3];
             }
-            21 => out[0] = join_host::subpath(p_u64(a), 0)?[0],
+            21 => out[0] = crate::plan::host::join::structs::path_whole_sub(p_u64(a), 0)?,
             22 => out[0] = u64::from(pairs::has_custom_path(&HOST, a, b != 0)?),
-            23 => out[0] = u64_p(join_host::structs::planner_relation(p_u64(a), c as u64)?[0]),
+            23 => {
+                out[0] = u64_p(
+                    PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(p_u64(a)).and_then(|r| r.rel(c as u32)).as_ptr(),
+                )
+            }
             24 => {
                 let r0 = join_host::structs::planner(p_u64(a))?;
                 let r1 = join_host::structs::planner_relids(PgRef::from_raw(p_u64(a)))?;
@@ -251,7 +259,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 out[0] = if b == 1 {
                     join_host::relabeltype_arg(p_u64(a))?
                 } else {
-                    u64_p(join_host::complex::walk_expr_children(PgRef::from_raw(p_u64(a)))?)
+                    u64_p(crate::plan::host::pg::walk_expr_children(p_u64(a))?)
                 };
             }
             41 => out[0] = join_host::ext::aggregate_class(a, 0)?[0],
@@ -266,9 +274,17 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             46 => out[0] = dim_guard::guard_paths(&HOST, a, b)?,
             47 => out[0] = u64::from(dim_guard::dim_provably_non_empty(&HOST, a, b, c != 0)?),
             49 => out[0] = exports::join_empty_reads_dims(a, b, c as u32, 0)?.0 as u64,
-            50 => out[0] = u64_p(join_host::ext::tail::join_fact_probe_quals(a, b)?),
+            50 => {
+                out[0] = u64_p(join_host::ext::sift_agg_join_fact_probe_quals(
+                    PgRef::from_raw(p_u64(a)),
+                    PgRef::from_raw(p_u64(b)),
+                )?)
+            }
             51 => {
-                let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
+                let pq = join_host::ext::sift_agg_join_fact_probe_quals(
+                    PgRef::from_raw(p_u64(a)),
+                    PgRef::from_raw(p_u64(b)),
+                )?;
                 let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
                 out[0] = u64::from(crate::plan::pb::exports::join::sift_agg_join_dim_raises(
                     PgRef::from_raw(p_u64(a)),
@@ -299,7 +315,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             }
             55 => {
                 let opf = join_host::complex::type_cache(b)?.0;
-                let s = join_host::operator_strategy(a, opf)? as i64 as i32;
+                let s = crate::plan::host::pg::operator_strategy(a, opf)? as i64 as i32;
                 out[0] = (if c != 0 && s != 0 { bt_commute(s) } else { s }) as i64 as u64;
             }
             56 => out[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p_u64(a), p_u64(b))?),
@@ -353,14 +369,14 @@ pub(crate) fn handle_shared_ext(
                 let root = unsafe { PgRef::from_raw(a.cast()) };
                 let entry = join_host::complex::tail::planner_entry(root, u64::from(relid));
                 let list = entry.map(|r| if c == 3 { r.functions() } else { r.values_lists() }).unwrap_or_default();
-                out[0] = join_host::volatile(u64_p(list.as_ptr()))?;
+                out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(u64_p(list.as_ptr())))?;
             } else if c == 1 {
                 let subroot = p_u64::<u8>(join_host::structs::relation_subquery(b.cast())?[0]);
                 if !subroot.is_null() {
                     let parse = join_host::structs::planner(subroot.cast())?[0];
                     let q2 = join_host::structs::query_limits(parse)?;
                     out[1] = u64::from(q2[1] != 0 || q2[2] != 0);
-                    out[0] = join_host::volatile(parse)?;
+                    out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(parse))?;
                 }
             }
         }
@@ -372,11 +388,11 @@ pub(crate) fn handle_shared_ext(
             if varattno <= 0 || varno == 0 {
                 return Ok(out);
             }
-            let rr = join_host::structs::planner_relation(a.cast(), u64::from(varno))?;
-            if rr[1].is_null() {
+            let planner = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::PlannerInfo, _>(a)? };
+            if planner.simple_rte_array().is_null() {
                 return Ok(out);
             }
-            let entry = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::RangeTblEntry, _>(rr[1])? };
+            let Some(entry) = planner.rte(varno) else { return Ok(out) };
             let rtekind = entry.rtekind().0;
             if rtekind == 0 {
                 out[0] = 1;
@@ -384,9 +400,9 @@ pub(crate) fn handle_shared_ext(
             }
             let self_ref = entry.self_reference();
             let sub = if rtekind == 6 && !self_ref {
-                crate::plan::pb::cost_share::export_cte_root(a.cast(), rr[1])?.cast()
-            } else if rtekind == 1 && !rr[0].is_null() {
-                p_u64::<u8>(join_host::structs::relation_subquery(rr[0])?[0])
+                crate::plan::pb::cost_share::export_cte_root(a.cast(), entry.as_ptr().cast())?.cast()
+            } else if rtekind == 1 {
+                planner.rel(varno).and_then(|r| r.subroot()).as_ptr().cast::<u8>()
             } else {
                 ptr::null_mut::<c_void>().cast()
             };
@@ -394,7 +410,8 @@ pub(crate) fn handle_shared_ext(
                 let parse = join_host::structs::planner(sub.cast())?[0];
                 if parse != 0 && join_host::structs::query_limits(parse)?[3] == 0 {
                     let tlist = join_host::structs::query_flags(parse)?[2];
-                    let te = join_host::tle_by_resno(tlist, varattno as u64)?;
+                    let te =
+                        crate::plan::host::pg::ast_tle_by_resno(crate::pg::node_ptr(tlist), varattno as u64 as i64);
                     if !te.is_null() {
                         let ti = join_host::structs::target(te)?;
                         if ti[2] == 0 {
@@ -429,14 +446,19 @@ pub(crate) fn handle_shared_ext(
         106 => out[0] = join_host::ext::budgets(c as u64)?[2],
         120 => {
             let pcxt = p_u64::<u8>(join_host::structs::planner_costs(a.cast())?[2]);
-            join_host::complex::tail::execute_join_cb(pcxt.cast(), a.cast())?;
+            crate::plan::host::pg::on_reset(pcxt.cast(), crate::plan::host::pg::join_callback(11)?, a.cast())?;
         }
-        140 => out[0] = join_host::structs::operator_info(u64_p(a), b.cast())?[3],
+        140 => out[0] = if b.is_null() { 0 } else { crate::plan::host::pg::in_family(u64_p(a), u64_p(b))? },
         141 => out[0] = u64_p(join_host::complex::tail::index_path_clauses(a.cast())?.0),
         142 => {
             let parent = p_u64::<u8>(join_host::complex::tail::path_info(b.cast())?[2]);
             let top = join_host::structs::relation_partitions(parent.cast(), 0)?[1];
-            out[0] = u64_p(join_host::adjust_appendrel(a.cast(), p_u64(in_u64[0]), parent.cast(), top)?);
+            out[0] = u64_p(crate::plan::host::pg::ast_adjust_appendrel(
+                p_u64(in_u64[0]),
+                a.cast(),
+                parent.cast(),
+                crate::pg::node_ptr(top),
+            )?);
         }
         143 => {
             out[0] = join_host::structs::restriction_relids(a.cast(), 0)?[3];

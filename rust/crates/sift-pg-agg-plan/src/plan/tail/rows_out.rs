@@ -105,7 +105,7 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
     else {
         return Ok(false);
     };
-    let dr0 = nodes::relation(drel.cast())[0];
+    let dr0 = nodes::relation(unsafe { PgRef::from_raw(drel.cast()) })[0];
     let ctp = read::relopt_cheapest_total_path(drel);
     // T_IndexOnlyScan = 84 in pl_tag_code
     if ((dr0 >> 16) & 0xFF) as u32 != RELOPT_BASEREL
@@ -115,7 +115,7 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
     {
         return Ok(false);
     }
-    let rte = catalog::planner_rte(dr0 & 0xFFFF, ap.root.cast())?;
+    let rte = crate::plan::host::pg::planner_rte(ap.root.cast(), dr0 & 0xFFFF)?;
     let rt0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[0];
     if (rt0 & 0xFF) != 1 || ((rt0 >> 8) & 0xFF) as u8 != RELKIND_RELATION || ((rt0 >> 16) & 1) != 0 {
         return Ok(false);
@@ -183,7 +183,7 @@ fn rows_out_ext(
                     AGG_REFUSE_AGGREGATE,
                 );
             }
-            let rel0 = nodes::relation(ap.rel.cast());
+            let rel0 = nodes::relation(ap.inputs().base);
             let relid = crate::plan::host::join::complex::tail::planner_entry(root, rel0[0] & 0xFFFF)
                 .map_or(0, |r| u64::from(r.relid()));
             let named = crate::pg::node_ptr(copy_object(ag)?);
@@ -201,8 +201,8 @@ fn rows_out_ext(
                     crate::plan::node::ca::deparse(true, root, expr)?.cast()
                 }
             } else {
-                let _ = throwing::change_vars(named, rel0[0] & 0xFFFF)?;
-                throwing::deparse(named, relid)?
+                let _ = crate::plan::host::pg::ast_change_vars(named, rel0[0] & 0xFFFF, 1, 0)?;
+                crate::plan::host::pg::deparse(named, relid, 1, 0)?
             };
             let snode = throwing::make_string(desc)?;
             ap.spec.agg_desc = lappend(ap.spec.agg_desc.cast(), snode)?.cast();
@@ -266,10 +266,12 @@ fn rows_out_ext(
         8 => {
             if let Some(ap) = ap_opt.as_deref() {
                 out = [
-                    nodes::relation_target(ap.out.cast())[1],
-                    nodes::relation(ap.rel.cast())[0] & 0xFFFF,
+                    ap.inputs().output.and_then(|r| r.reltarget()).map_or(0, |t| {
+                        crate::plan::host::client::fd_get(t.as_ptr().cast(), fields::FD_PATHTARGET_EXPRS)
+                    }),
+                    nodes::relation(ap.inputs().base)[0] & 0xFFFF,
                     u64::from(ap.rows_from_store),
-                    nodes::planner(ap.root.cast())[0],
+                    nodes::planner(ap.inputs().planner)[0],
                 ];
             }
         }
@@ -320,7 +322,7 @@ fn join_quals_for_oj(jt: NodeOpt<'_>, oj: u32) -> NodeOpt<'_> {
 }
 
 fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
-    let r0 = nodes::relation(ap.rel.cast());
+    let r0 = nodes::relation(ap.inputs().base);
     let relid = (r0[0] & 0xFFFF) as u32;
     let root = ap.root.cast::<c_void>();
     let parse = read::planner_parse(root).cast::<c_void>();
@@ -354,8 +356,9 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
                     }
                 }
             }
-            let tbl_oid =
-                nodes::rte(unsafe { PgRef::from_raw(catalog::planner_rte(u64::from(relid), root.cast())?.cast()) })[1];
+            let tbl_oid = nodes::rte(unsafe {
+                PgRef::from_raw(crate::plan::host::pg::planner_rte(root.cast(), u64::from(relid))?.cast())
+            })[1];
             // SAFETY: `atts` is a live PG `Bitmapset` allocated by `bms_copy`/`bms_add_member`.
             for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
@@ -379,10 +382,13 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
         2 => out[0] = u64::from(placeholder_is_expr(ap, bp)?),
         3 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_PLANNERINFO_JOIN_INFO_LIST),
         4 => {
-            let rte = catalog::planner_rte(b, ap)?;
+            let rte = crate::plan::host::pg::planner_rte(ap.cast(), b)?;
             out[0] = if (nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[0] & 0xFF) == 4 { 4 } else { 0 };
         }
-        5 => out[0] = (catalog::placeholder_eval(a, b)?) as usize as u64,
+        5 => {
+            out[0] = (crate::plan::host::pg::placeholder_eval(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?) as usize
+                as u64
+        }
         6 => {
             let Some(ap) = ap_opt else {
                 return Ok(out);
@@ -394,15 +400,11 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
                 && !ap.xseed.is_null()
                 && unsafe { (*agg_ext_stream(ap.xseed, ap.elem_stream)).left }
             {
-                let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
-                for sj in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::planner_relations(ap.root.cast())[3])) {
-                    let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
-                    if (s0[0] >> 32) == 1
-                        && bms_is_member(erelid, unsafe {
-                            sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(s0[2]))
-                        })?
-                    {
-                        elem_oj = s0[0] as u32;
+                let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
+                let joins = ap.inputs().planner.map(|root| root.join_info_list()).unwrap_or_default();
+                for sj in joins.of::<sift_pg_sys::pg::SpecialJoinInfo>() {
+                    if sj.jointype().0 == 1 && sj.min_righthand().contains(erelid as u32) {
+                        elem_oj = sj.ojrelid();
                         break;
                     }
                 }
@@ -413,8 +415,8 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
                     preserved |= agg_star_preserves_dim(x.dim[i].mode);
                 }
             }
-            let r0 = nodes::relation(ap.rel.cast());
-            let erelids = if !ap.elem_rel.is_null() { nodes::relation(ap.elem_rel.cast())[1] } else { 0 };
+            let r0 = nodes::relation(ap.inputs().base);
+            let erelids = if !ap.elem_rel.is_null() { nodes::relation(ap.inputs().element)[1] } else { 0 };
             out = [
                 (ap.root) as usize as u64,
                 (r0[0] & 0xFFFF) | (u64::from(elem_oj) << 32),
@@ -423,7 +425,7 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
             ];
         }
         7 => {
-            let eval_at = catalog::placeholder_eval(a, b)?;
+            let eval_at = crate::plan::host::pg::placeholder_eval(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?;
             out[0] = (catalog::add_nulling(crate::pg::node_ptr(c), eval_at, crate::pg::node_ptr(in_u64[0]))?) as usize
                 as u64;
         }
@@ -434,7 +436,7 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
         }
         9 => {
             if let Some(ap) = ap_opt {
-                let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as u32;
+                let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as u32;
                 out[0] = make_var(erelid, SIFT_AGG_ELEM_PRESENT, INT8OID, -1, 0, 0)?;
             }
         }
@@ -492,7 +494,7 @@ pub fn placeholder_values_impl(ap: Option<&CAggPlan>, n: u64) -> Result<(bool, u
     };
     if np.is_null()
         || ap.root.is_null()
-        || nodes::planner_params(ap.root.cast())[1] == 0
+        || ap.inputs().planner.is_none_or(|root| root.placeholder_list().is_empty())
         || !has_phv_walk(unsafe { borrow_node(np) })?
     {
         return Ok((true, copy_object(np)?));
@@ -508,7 +510,11 @@ pub fn placeholder_key_impl(ap: Option<&CAggPlan>, n: NodeOpt<'_>) -> Result<(bo
     let Some(ap) = ap else {
         return Ok((true, crate::pg::node_ptr(copy_object(n.as_ptr())?), false));
     };
-    if n.is_none() || ap.root.is_null() || nodes::planner_params(ap.root.cast())[1] == 0 || !has_phv_walk(n)? {
+    if n.is_none()
+        || ap.root.is_null()
+        || ap.inputs().planner.is_none_or(|root| root.placeholder_list().is_empty())
+        || !has_phv_walk(n)?
+    {
         return Ok((true, crate::pg::node_ptr(copy_object(n.as_ptr())?), false));
     }
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
@@ -521,7 +527,11 @@ pub fn placeholder_key_impl(ap: Option<&CAggPlan>, n: NodeOpt<'_>) -> Result<(bo
 // ---- Exported C-ABI entrypoints ----
 
 pub fn sift_agg_nulled_placeholder(n: *mut c_void, root: PlanRootOpt<'_>) -> Result<bool, sift_host::SiftError> {
-    if n.is_null() || root.is_none() || nodes::planner_params(root.as_ptr().cast())[1] == 0 {
+    if n.is_null()
+        || root.is_none()
+        || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.as_ptr().cast()) }
+            .is_none_or(|r| r.placeholder_list().is_empty())
+    {
         return Ok(false);
     }
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
@@ -531,7 +541,12 @@ pub fn sift_agg_nulled_placeholder(n: *mut c_void, root: PlanRootOpt<'_>) -> Res
 }
 
 pub(crate) fn placeholder_unwrap_impl(root: *mut PgNode, n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if n.is_null() || root.is_null() || nodes::planner_params(root.cast())[1] == 0 || tag_of(n) != TAG_PHV {
+    if n.is_null()
+        || root.is_null()
+        || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.cast()) }
+            .is_none_or(|r| r.placeholder_list().is_empty())
+        || tag_of(n) != TAG_PHV
+    {
         return Ok(n);
     }
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));

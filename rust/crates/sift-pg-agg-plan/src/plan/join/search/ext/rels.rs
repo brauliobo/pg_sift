@@ -57,13 +57,17 @@ pub(crate) fn handle_rels_ext(op: u32, a_raw: u64, b: u64, c: i32) -> Result<[u6
             let entry = join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(a.cast()) }, c as u64);
             let rtekind = entry.map_or(0, |r| r.rtekind().0);
             if rtekind == 1 {
-                out[0] = join_host::volatile(entry.and_then(|r| r.subquery()).map_or(0, |q| u64_p(q.as_ptr())))?;
+                out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(
+                    entry.and_then(|r| r.subquery()).map_or(0, |q| u64_p(q.as_ptr())),
+                ))?;
             } else if rtekind == 5 {
-                out[0] =
-                    join_host::volatile(entry.map_or(0, |r| crate::plan::join::pg::u64_p(r.values_lists().as_ptr())))?;
+                out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(
+                    entry.map_or(0, |r| crate::plan::join::pg::u64_p(r.values_lists().as_ptr())),
+                ))?;
             } else if rtekind == 3 {
-                out[0] =
-                    join_host::volatile(entry.map_or(0, |r| crate::plan::join::pg::u64_p(r.functions().as_ptr())))?;
+                out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(
+                    entry.map_or(0, |r| crate::plan::join::pg::u64_p(r.functions().as_ptr())),
+                ))?;
             }
         }
         124 => {
@@ -111,7 +115,7 @@ pub(crate) fn handle_rels_ext(op: u32, a_raw: u64, b: u64, c: i32) -> Result<[u6
 }
 fn mk_cmp(ty: u32, strategy: i32, a: PgRef<'_, sys::Node>, b: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
     let opf = join_host::complex::type_cache(u64::from(ty))?.0;
-    let opno = join_host::family_member(opf, u64::from(ty), u64::from(ty), strategy as i64 as u64)?;
+    let opno = crate::plan::host::pg::family_member(opf, u64::from(ty), u64::from(ty), strategy as i64)?;
     let ca = p_u64::<u8>(pg_copy_object(a.as_ptr().cast())?);
     let cb = p_u64::<u8>(pg_copy_object(b.as_ptr().cast())?);
     join_host::complex::boolean_operator(opno, ca.cast(), cb.cast()).map(|out| u64_p(out[0]))
@@ -151,12 +155,12 @@ fn build_bounds_range_ast(
         let max_val: i64 = if plan.int_max_nullif_width == 4 { i64::from(i32::MAX) } else { i64::MAX };
         let cmax = join_host::make_const(u64::from(ty), plan.int_max_nullif_width as u64, max_val as u64, 1)?[0];
         let opf = join_host::complex::type_cache(u64::from(ty))?.0;
-        let opno = join_host::family_member(opf, u64::from(ty), u64::from(ty), BT_EQ as u64)?;
+        let opno = crate::plan::host::pg::family_member(opf, u64::from(ty), u64::from(ty), (BT_EQ as u64) as i64)?;
         let chi = p_u64::<u8>(pg_copy_object(hi_of.as_ptr().cast())?);
         upper = join_host::complex::null_if_expression(opno, chi.cast(), cmax, u64::from(ty))?.cast();
     }
     let mut arms: Vec<*mut u8> = Vec::with_capacity(7);
-    let defres = join_host::null_const(u64::from(range_oid))?;
+    let defres = crate::plan::host::pg::null_const(u64::from(range_oid), -1, 0)?;
     arms.push(defres.cast());
     unsafe {
         if plan.need_date_lo_arm {
@@ -167,7 +171,7 @@ fn build_bounds_range_ast(
             } else {
                 0
             };
-            let cond = join_host::make_and(PgRef::from_raw(list_make_ptrs(&[c1, c2])?))?;
+            let cond = crate::plan::host::pg::ast_make_and(list_make_ptrs(&[c1, c2])?)?;
             let res = if plan.date_lo_unbounded {
                 let d1 = mk_date(DATEVAL_NOEND)?;
                 let d2 = mk_date(DATEVAL_NOEND)?;
@@ -176,7 +180,7 @@ fn build_bounds_range_ast(
                     _ => ptr::null_mut(),
                 }
             } else {
-                join_host::null_const(u64::from(range_oid))?.cast()
+                crate::plan::host::pg::null_const(u64::from(range_oid), -1, 0)?.cast()
             };
             arms.push(cond.cast());
             arms.push(res);
@@ -189,7 +193,7 @@ fn build_bounds_range_ast(
             } else {
                 0
             };
-            let cond = join_host::make_and(PgRef::from_raw(list_make_ptrs(&[c1, c2])?))?;
+            let cond = crate::plan::host::pg::ast_make_and(list_make_ptrs(&[c1, c2])?)?;
             let clo = p_u64::<u8>(pg_copy_object(lo_of.as_ptr().cast())?);
             let dend = mk_date(DATEVAL_NOEND)?;
             let res = match (PgRef::from_raw(clo.cast()), PgRef::from_raw(dend.cast())) {
@@ -399,14 +403,14 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
                     return Ok(gp);
                 }
                 let sgc = client::list_node(p_u64(pq1[0]), 0);
-                let sgc_ref = join_host::structs::sort_group(sgc.cast(), pq0[2])?[3];
+                let sgc_ref = crate::plan::host::rewrite::sort_group_fields(sgc.cast())[0];
                 let mut k = 0i32;
                 for tle in client::list_ptrs(p_u64(pq0[2])) {
                     let ti = join_host::structs::target(tle.cast())?;
                     if ti[2] == 0 {
                         k += 1;
                     }
-                    if p_u64::<u8>(ti[3]) == sgc_ref.cast() {
+                    if ti[3] == sgc_ref {
                         if ti[2] != 0 {
                             return Ok(gp);
                         }
@@ -432,7 +436,7 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
         }
         if pq1[0] != 0 {
             let sgc = client::list_node(p_u64(pq1[0]), 0);
-            let tle = join_host::structs::sort_group(sgc.cast(), pq0[2])?[1];
+            let tle = crate::plan::host::pg::sort_tle(sgc.cast(), crate::pg::node_ptr(pq0[2]))?;
             let rti = join_host::rangetblref_rtindex(client::list_node(pq3[1].cast(), 0))? as u32;
             if tle.is_null() {
                 return Ok(gp);

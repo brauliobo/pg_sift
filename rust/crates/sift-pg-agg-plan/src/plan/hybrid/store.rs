@@ -196,7 +196,7 @@ pub fn hybrid_bind_candidates(sh: HybShell, bridge: NodeOpt<'_>, scored: bool) -
 pub fn hybrid_open_visibility(sh: HybShell) -> Result<(), SiftError> {
     let (heap, text_index, plan) = sh.with_state(|st| (st.heap, st.text_index, st.plan))?;
     let dv = exec::plan_dir_version(plan)?;
-    let _ = exec::hybrid_fields(sh.as_ptr(), heap, text_index, dv)?;
+    let _ = exec::hybrid_fields(sh, heap, text_index, dv)?;
     sh.with_state_mut(|st| st.vis_open = true)
 }
 pub fn hybrid_finish(sh: HybShell) -> Result<(), SiftError> {
@@ -222,7 +222,7 @@ pub fn hybrid_finish(sh: HybShell) -> Result<(), SiftError> {
         let _ = exec::rank_end(rank)?;
     }
     if vis_open {
-        let _ = exec::end_visibility(sh_ptr)?;
+        let _ = exec::end_visibility(sh)?;
     }
     if !ist.is_null() {
         let _ = exec::state_close(ist)?;

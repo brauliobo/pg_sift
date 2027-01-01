@@ -267,14 +267,14 @@ pub fn add_join_path_impl(
             extra_total,
             preagg_scale,
         );
-        let cp1 = nodes::path_cost(cp.cast());
+        let cp1 = nodes::path_cost(PgRef::from_raw(cp.cast()));
         let force = snapshot::planner_settings().flags & 2 != 0;
         if has_element && !force && crate::plan::unnest::plan_cost::unnest_native_wins_impl(ap, f64::from_bits(cp1[1]))?
         {
             return Ok(());
         }
         if ap.spec.derived_list_uncovered_share < 1.0 && ap.spec.topk == 0 && ap.dead_dim_idx >= 0 {
-            let rkind = ((nodes::relation(rel.cast())[0] >> 16) & 0xFF) as u32;
+            let rkind = ((nodes::relation(PgRef::from_raw(rel.cast()))[0] >> 16) & 0xFF) as u32;
             let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL { 1 } else { 0 };
             if sift_agg_two_dim_deferred(&ap.spec, mode) == ap.dead_dim_idx {
                 let (ns, nt) = single_adjust_dead_dim_cost(
@@ -422,7 +422,7 @@ pub fn add_join_path_impl(
             )?;
         }
         crate::ile::util::force_price_impl(cp)?;
-        let _ = catalog::add_path(out_rel.cast(), cp)?;
+        let _ = crate::plan::host::pg::add_path(out_rel.cast(), cp)?;
         Ok(())
     }
 }
@@ -461,11 +461,11 @@ pub fn scan_paths_impl(
             0.0f64,
             -1.0,
         )?;
-    } else if !extra.is_null() && (nodes::planner_global(root.cast())[0] >> 32) as i32 > 0 {
+    } else if !extra.is_null() && root_r.num_ordered_aggs() > 0 {
         price_distinct_sorts_impl(Some(root_r), Some(output_rel_r))?;
     }
     for i in 0..nsrc {
-        let sp = nodes::source_at(srcs, i as u64);
+        let sp = crate::plan::host::inspect::source(srcs, i as i64);
         let _ = unsafe {
             sift_agg_source_group_path(
                 PgRef::from_raw((root).cast()),
@@ -593,12 +593,12 @@ pub fn upper_paths_impl(
         return Ok(());
     }
     crate::plan::pb::rules::note_normal_rs(unsafe { PgRef::from_raw(output_rel.cast()) })?;
-    let ir0 = nodes::relation(input_rel.cast());
+    let ir0 = nodes::relation(Some(input_rel_r));
     let is_dummy = ((ir0[0] >> 48) & 1) != 0;
     let kind = ((ir0[0] >> 16) & 0xFF) as u32;
     if is_dummy {
         let msg = b"PostgreSQL proved the input holds no row\0";
-        let tups = nodes::relation_cost(input_rel)[1];
+        let tups = nodes::relation_cost(Some(input_rel_r))[1];
         refuse_single_rows(AGG_REFUSE_COST, msg, f64::from_bits(tups))?;
     } else if kind == RELOPT_JOINREL {
         if relids_have_index_fast(root_r, unsafe {
@@ -640,14 +640,18 @@ pub fn upper_paths_impl(
                         nodes::lateral_relations(PgRef::from_raw(input_rel))[1].cast(),
                     )
                 })?;
-                let top_rel = catalog::base_rel(root, top_id as u64)?;
-                (catalog::adjust_appendrel(root, crate::pg::node_ptr(e), input_rel, top_rel)?) as usize as u64
+                let top_rel = crate::plan::host::pg::base_rel(root, top_id as i64)?;
+                (crate::plan::host::pg::ast_adjust_appendrel(crate::pg::node_ptr(e), root, input_rel, top_rel)?)
+                    as usize as u64
             };
             group_exprs = lappend(group_exprs.cast(), adj)?.cast();
         }
         let ps = read::relopt_scheme(input_rel);
         let inh = !ps.is_null()
-            && ((nodes::rte(unsafe { PgRef::from_raw(catalog::planner_rte(ir0[0] & 0xFFFF, root)?.cast()) })[0] >> 16)
+            && ((nodes::rte(unsafe {
+                PgRef::from_raw(crate::plan::host::pg::planner_rte(root.cast(), ir0[0] & 0xFFFF)?.cast())
+            })[0]
+                >> 16)
                 & 1)
                 != 0;
         let ge_list = unsafe { PgListRef::from_raw(group_exprs.cast()) };
@@ -690,17 +694,19 @@ pub(crate) fn subquery_scope_upper_paths(
     let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<PgNode>());
     let mut ok = !read::relopt_subroot(input_rel).is_null();
     if !ok {
-        let ir0 = nodes::relation(input_rel.cast());
+        let ir0 = nodes::relation(Some(input_rel_r));
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
         if kind == RELOPT_JOINREL {
             let relids = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(read::relopt_relids(input_rel).cast()) };
             if !relids_have_index_fast(root_r, relids)? {
                 for member in relids {
                     let rti = u64::from(member);
-                    let Ok(brel) = catalog::base_rel(root, rti) else { continue };
+                    let Ok(brel) = crate::plan::host::pg::base_rel(root, rti as i64) else { continue };
                     if !brel.is_null()
                         && (!read::relopt_subroot(brel).is_null()
-                            || (nodes::rte(unsafe { PgRef::from_raw(catalog::planner_rte(rti, root)?.cast()) })[0]
+                            || (nodes::rte(unsafe {
+                                PgRef::from_raw(crate::plan::host::pg::planner_rte(root.cast(), rti)?.cast())
+                            })[0]
                                 & 0xF)
                                 == 2)
                     {

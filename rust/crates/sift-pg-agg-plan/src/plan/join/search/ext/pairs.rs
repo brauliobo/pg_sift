@@ -4,12 +4,11 @@ use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
 use crate::plan::join::batch_agg;
 use crate::plan::join::pg::{
-    CSiftAggExistsSplit, ExprCbHeader, ExprMutate, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append,
-    list_make_ints, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
-    pg_node_tag, pg_pull_varnos, pg_var_info, u64_p,
+    CSiftAggExistsSplit, ExprMutate, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append, list_make_ints,
+    list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll, pg_node_tag,
+    pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::search::HOST;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
@@ -24,12 +23,11 @@ use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 use sift_planner::join::pair_period::{pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan};
 #[repr(C)]
-struct PairCtx {
-    hdr: ExprCbHeader,
+struct PairCtx<'a> {
     p: *mut u8,
     root: u64,
     in_sub: i32,
-    in_short: i32,
+    in_short: &'a core::cell::Cell<i32>,
     ok: bool,
 }
 fn pair_source(p_r: PgRef<'_, sys::Node>, n_r: PgRef<'_, sys::Node>, out: &mut CSiftAggCol) -> Result<bool, SiftError> {
@@ -81,8 +79,14 @@ pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
     if n != 0 && pg_node_tag(p_u64(n))? == 1 {
         return join_host::complex::ast_copy(p_u64(n)).map(|out| u64_p(out[0]));
     }
-    let mut hdr = ExprCbHeader { step: |_, n| cb_mutate_unnulled(n) };
-    join_host::mutate(n, (&raw mut hdr).cast(), 0, &[]).map(|out| out[0])
+    struct Unnulled;
+    impl ExprMutate for Unnulled {
+        fn step(&mut self, n: u64) -> Result<u64, SiftError> {
+            cb_mutate_unnulled(n)
+        }
+    }
+    let mut hdr = Unnulled;
+    join_host::mutate_expr(n, &mut hdr)
 }
 fn pair_make_var(
     p_r: PgRef<'_, sys::Node>,
@@ -122,21 +126,15 @@ fn pair_make_var(
     .map(|out| out[0])
     .map(|p| p.cast())
 }
-impl ExprMutate for PairCtx {
+impl ExprMutate for PairCtx<'_> {
     fn step(&mut self, n: u64) -> Result<u64, SiftError> {
         let c = self;
         if n == 0 || !c.ok {
             return Ok(n);
         }
         let ov = {
-            let (act, repl) = pairs::pair_var_step(
-                &HOST,
-                u64_p(c.p),
-                c.root,
-                n,
-                (c.in_sub as u64) as i32,
-                (c.in_short as u64) as i32,
-            )?;
+            let (act, repl) =
+                pairs::pair_var_step(&HOST, u64_p(c.p), c.root, n, (c.in_sub as u64) as i32, c.in_short.get())?;
             [act as u64, repl]
         };
         match ov[0] {
@@ -148,24 +146,36 @@ impl ExprMutate for PairCtx {
             2 => Ok(ov[1]),
             3 => {
                 c.in_sub += 1;
-                let res = join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0]);
+                let res = join_host::mutate_expr(n, c);
                 c.in_sub -= 1;
                 res
             }
             4 => c.step(ov[1]),
             5 => {
-                let is_ptr = (&raw mut c.in_short).cast::<c_void>();
-                join_host::mutate(n, ptr::from_mut(c).cast(), 3, &[p_u64(c.root), is_ptr.cast()]).map(|out| out[0])
+                let cb = join_host::join_cb(14)?;
+                let depth = c.in_short.as_ptr();
+                let root = pc_u64(c.root);
+                let mut ctx = crate::plan::join::pg::ExprCallback::Mutate(c);
+                unsafe {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        u64_p(join_host::ext::sift_agg_short_mutator(
+                            p_u64(n),
+                            cb.cast(),
+                            ptr::from_mut(&mut ctx).cast(),
+                            root,
+                            depth,
+                        ))
+                    })
+                }
             }
-            _ => join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0]),
+            _ => join_host::mutate_expr(n, c),
         }
     }
 }
 pub(crate) fn pair_expr(p_r: PgRef<'_, sys::Node>, e_r: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
     let (p, e): (*mut PgNode, *mut PgNode) = (p_r.as_ptr().cast(), e_r.as_ptr().cast());
     let root = join_host::structs::tail::aggregate_plan(p)?[0];
-    let mut ctx =
-        PairCtx { hdr: ExprCbHeader::for_mutate::<PairCtx>(), p: p.cast(), root, in_sub: 0, in_short: 0, ok: true };
+    let mut ctx = PairCtx { p: p.cast(), root, in_sub: 0, in_short: &core::cell::Cell::new(0), ok: true };
     let start = if crate::plan::cte::cols::plan_unnest_keys_rs(p)? {
         crate::pg::node_ptr(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
             p,
@@ -411,7 +421,13 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                 let mut e: *mut u8 = p_u64(in_u64[0]);
                 if !ixlist.is_null() && (r0[0] & 0xff) == 2 {
                     let top = join_host::structs::relation_partitions(b.cast(), 0)?[1];
-                    e = join_host::adjust_appendrel(a.cast(), e.cast(), b.cast(), top)?.cast();
+                    e = crate::plan::host::pg::ast_adjust_appendrel(
+                        e.cast(),
+                        a.cast(),
+                        b.cast(),
+                        crate::pg::node_ptr(top),
+                    )?
+                    .cast();
                 }
                 let mut key = false;
                 for ix in client::list_ptrs(ixlist.cast()) {
@@ -420,7 +436,12 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     }
                     let nkeys = join_host::structs::tail::index(ix.cast())?[2] & 0xffff;
                     for k in 0..nkeys {
-                        if join_host::index_operand(PgRef::from_raw(ix.cast()), PgRef::from_raw(e.cast()), k)? != 0 {
+                        if crate::plan::host::pg::index_operand(
+                            PgRef::from_raw(ix.cast()),
+                            PgRef::from_raw(e.cast()),
+                            k as i64,
+                        )? != 0
+                        {
                             key = true;
                             break;
                         }

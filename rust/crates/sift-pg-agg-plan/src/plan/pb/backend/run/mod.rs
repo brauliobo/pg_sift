@@ -16,7 +16,7 @@ use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
     sift_cte_prune_materialized_outputs,
 };
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_ptr, pull_vars, read, struct_size};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_ptr, read, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
@@ -120,7 +120,7 @@ pub fn unique_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(unique)
 }
 pub fn array_column_count(expr: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let vars = pull_vars(expr.as_ptr(), 0)?;
+    let vars = crate::plan::host::pg::ast_var_clause(expr.as_ptr(), i64::from(0))?;
     let mut columns = ptr::null_mut();
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
     for i_item in crate::plan::host::client::list_ptrs((vars).cast()) {
@@ -198,10 +198,10 @@ pub(crate) fn scope_error(text: *mut PgNode, err: *mut PgNode) -> Result<(), Sif
     Ok(())
 }
 pub fn expression_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pull_vars(expr, PVC_RECURSE_PLACEHOLDERS)
+    Ok(crate::plan::host::pg::ast_var_clause(expr, i64::from(PVC_RECURSE_PLACEHOLDERS))?)
 }
 pub fn window_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pull_vars(expr, PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)
+    Ok(crate::plan::host::pg::ast_var_clause(expr, i64::from(PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))?)
 }
 pub fn param_ids(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(unsafe { pg_try_call(|| (crate::plan::pb::backend::sift_range::pull_paramids(expr.cast())).cast::<PgNode>()) }?)

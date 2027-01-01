@@ -376,14 +376,11 @@ impl ExprEvalHost for Evaluation<'_> {
         self.x.step.us != 0
     }
     fn step_runs(&mut self, heads_mask: &mut [u64; VEC_WORDS], head_of: &mut [u16; VEC_LEN]) -> Result<u16, SiftError> {
-        let runs = executor::step_runs(
-            (&raw mut self.x.step).cast(),
-            self.inputs[0].cast_mut().cast(),
-            self.sel.map_or(ptr::null(), ptr::from_ref).cast_mut().cast(),
-            heads_mask.as_mut_ptr().cast(),
-            head_of.as_mut_ptr().cast(),
-        )?;
-        Ok(runs as u16)
+        use sift_pg_agg_exec::views::{SelView, VecView};
+        let sel = SelView::new(self.sel.ok_or_else(|| SiftError::invariant("step grouping needs a batch selection"))?);
+        // SAFETY: the calendar expression's timestamp vector covers the whole input batch.
+        let input = unsafe { VecView::with_len(self.input(0), sel.n_raw()) };
+        crate::plan::host::exec::bridge::step_runs(&self.x.step, input, sel, heads_mask, head_of)
     }
     fn copy_eval_from_head(&mut self, dst: u16, src: u16) {
         self.set_eval_row(dst, self.eval_row_val(src), self.eval_row_is_null(src));

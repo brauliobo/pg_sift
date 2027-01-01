@@ -32,18 +32,14 @@ pub(crate) unsafe fn initialize(lz: NodeOpt<'_>, state: NodeOpt<'_>, detach: u64
     let hp = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_HEAP);
     let ntb = fd_get(lz.as_ptr(), FD_SIFTSTARLAZY_SPEC_NTB);
     let ql = fd_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_QUAL);
-    let sl = unsafe { pg_try_call(|| (table_slot_create(hp.cast(), core::ptr::null_mut())).cast::<PgNode>()) }?;
-    let bsl = if (ntb as i64) > 0 {
-        unsafe { pg_try_call(|| (table_slot_create(hp.cast(), core::ptr::null_mut())).cast::<PgNode>()) }?
-    } else {
-        core::ptr::null_mut()
-    };
+    let sl = pg::table_slot(hp.cast())?;
+    let bsl = if (ntb as i64) > 0 { pg::table_slot(hp.cast())? } else { core::ptr::null_mut() };
     fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_SLOT, sl);
     fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_BEST_SLOT, bsl);
     fd_set(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_CAP, 64);
     fd_set(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_ARENA_CAP, 1024);
     if !ql.is_null() {
-        let ec = unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<PgNode>()) }?;
+        let ec = pg::standalone_context()?;
         let es = fd_ptr(state.as_ptr(), FD_PLANSTATE_STATE);
         let pli = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
         fd_set_ptr(ec, FD_EXPRCONTEXT_ECXT_SCANTUPLE, sl);
@@ -254,8 +250,8 @@ pub(crate) fn first_row(first: NodeOpt<'_>, quals: NodeOpt<'_>) -> Result<[*mut 
         let nq = unsafe { pg_try_call(|| (ExecInitQual(quals.as_ptr().cast(), ps.cast())).cast::<PgNode>()) }?;
         fd_set_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_QUAL, nq);
     }
-    let ec = unsafe { pg_try_call(|| (CreateExprContext(es.cast())).cast::<PgNode>()) }?;
-    let s1 = unsafe { pg_try_call(|| (table_slot_create(hp.cast(), core::ptr::null_mut())).cast::<PgNode>()) }?;
+    let ec = pg::expr_context(es.cast())?;
+    let s1 = pg::table_slot(hp.cast())?;
     let s2a = pg::single_slot(inspect::relation_desc(hp), 0)?;
     let sc = inlines::sift_table_beginscan(hp, snap.cast(), 0, None)?;
     Ok([ec, s1, s2a, sc])

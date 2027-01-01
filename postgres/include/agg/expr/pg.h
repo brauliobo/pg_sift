@@ -131,7 +131,7 @@ typedef struct SiftAggFoundFact
 extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
 extern void sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es);
 #ifdef SIFT_TESTING
-#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[407])
+#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[255])
 #endif
 extern void sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n);
 extern uint32 sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
@@ -466,7 +466,6 @@ typedef struct SiftAggStep
 	ZoneOff    *zone;
 } SiftAggStep;
 extern int64 sift_agg_calendar_step(const Node *e, Index relid, const Var **col, bool *local);
-extern void sift_agg_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
 #define sift_agg_resolve_tz ((pg_tz * (*)(const char *name)) sift_vtbl_agg_plan_host_pg[207])
 extern const char *sift_agg_step_text(int64 us);
 extern SiftStrView sift_vx_strview(const uint8 *p, uint32 len);

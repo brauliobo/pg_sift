@@ -15,7 +15,7 @@ use crate::ile::{host_spec, safety};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_batch, fd_set_ptr, field_pointer, list_length, list_node,
-    node_tags, pull_vars, read,
+    node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
@@ -133,7 +133,7 @@ pub(crate) fn series_plan(
         if e.is_null() {
             return Ok(false);
         }
-        let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
+        let vs = crate::plan::host::pg::ast_var_clause(e, i64::from(PVC_RECURSE_PLACEHOLDERS))?;
         for v in crate::plan::host::client::list_ptrs((vs).cast()) {
             let att = read::var_attno(v) as i64;
             let col_ptr = rcol.wrapping_byte_offset((att as isize - 1) * 44);

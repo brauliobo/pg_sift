@@ -18,7 +18,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;
@@ -244,7 +244,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                         col_buf[i] = borrow_node(if et == TAG_CONST || et == TAG_PARAM {
                             exprs[i]
                         } else {
-                            throwing::eval_const(ptr::null_mut(), exprs[i].cast())?
+                            crate::plan::host::pg::ast_eval_const(exprs[i].cast(), ptr::null_mut())?
                         });
                     }
                     crate::pg::node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?)
@@ -341,8 +341,8 @@ pub fn emit_collapsed_body_impl<'pg>(
         }
         set::column_values(vals_r, vals_r.colcollations(), PgListRef::from_raw(vlists.cast()));
         let body = crate::plan::host::pg::make_or_copy(1, qu.cast())?;
-        let fq3 = nodes::dependencies(first.cast());
-        let fq4 = nodes::statement(first.cast());
+        let fq3 = nodes::dependencies(PgRef::from_raw(first.cast()));
+        let fq4 = nodes::statement(PgRef::from_raw(first.cast()));
         set::statement(body, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));
         set::set_operations(body, 0);
         set::permissions(body, fq3[2]);
@@ -366,7 +366,7 @@ pub fn emit_collapsed_body_impl<'pg>(
         quals = (lappend(quals.cast(), (range_qual) as usize as u64)?).cast();
         set::jointree(body, make_from_expr(from, make_ands_explicit(quals.cast())?)?);
         let body = copy_object(body)?;
-        let _ = throwing::increment_levels(body, (-1i64) as u64, 1)?;
+        let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(body), ((-1i64) as u64) as i64, 1)?;
         Ok(pg_ptr(body))
     }
 }

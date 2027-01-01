@@ -6,7 +6,7 @@ use sift_pg_sys::pg::pnstrdup;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::{invoke, pg};
@@ -29,14 +29,12 @@ pub struct SiftScopeMembers {
     nkeys: *mut u32,
 }
 use crate::hooks::{
-    sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_store_ops_require, sift_window_step, zone_cover,
-    zone_offset_at,
+    sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_window_step, zone_cover, zone_offset_at,
 };
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 use sift_pg_agg_abi::externs::{
-    DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, cstring_to_text_with_len, index_close, index_open, numeric_int8,
-    table_close, table_open,
+    DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, cstring_to_text_with_len, numeric_int8,
 };
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(sk: *mut c_void, fl: c_int, att: i16, st: u16, sub: u32, col: u32, pr: u32, arg: u64);
@@ -124,92 +122,45 @@ pub struct SiftStarPush {
     ranges: *mut c_void,
     empty: bool,
 }
-#[derive(Debug)]
-pub struct BatchSelection {
-    pub data: *mut PgNode,
-    pub valid: *mut PgNode,
-    pub mask: *mut PgNode,
-    pub offsets: *mut PgNode,
-    pub active: *mut PgNode,
-    pub rows: u64,
-    pub micros: i64,
-}
-pub fn prepare_batch(
-    step: *mut PgNode,
-    vector: *mut PgNode,
-    selection: *mut PgNode,
-    header: *mut PgNode,
-) -> Result<BatchSelection, SiftError> {
-    let us = fd_get(step, FD_SIFTAGGSTEP_US);
-    let zn = fd_ptr(step, FD_SIFTAGGSTEP_ZONE);
-    let vdata = fd_ptr(vector, FD_SIFTVEC_DATA);
-    let av = fd_get(vector, FD_SIFTVEC_ALL_VALID);
-    let vval = fd_ptr(vector, FD_SIFTVEC_VALID);
-    let nraw = fd_get(selection, FD_SIFTBATCHSEL_N_RAW);
-    let bmask = fd_addr(selection, FD_SIFTBATCHSEL_MASK).cast::<u64>();
-    let hd = header;
-    fd_set(hd, FD_SIFTBATCHSEL_N_RAW, nraw);
-    fd_set(hd, FD_SIFTBATCHSEL_N_ACTIVE, 0);
-    fd_set(hd, FD_SIFTBATCHSEL_ALL_ACTIVE, 0);
-    let hmask = fd_addr(hd, FD_SIFTBATCHSEL_MASK);
-    unsafe { sift_pg_base::guard::opt_slice_mut(hmask.cast::<u8>(), 256).fill(0) };
-    let off_p = if !zn.is_null() {
-        let t = vdata.cast::<i64>();
-        let valp = vval.cast::<u64>();
-        let nw = (nraw as usize + 63) / 64;
-        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-        let valid_at = |r: usize| av != 0 || ((unsafe { *valp.add(r >> 6) } >> (r & 63)) & 1) != 0;
-        for w in 0..nw {
-            let mut b = unsafe { *bmask.add(w) };
-            while b != 0 {
-                let r = w * 64 + b.trailing_zeros() as usize;
-                b &= b - 1;
-                let tv = unsafe { *t.add(r) };
-                if valid_at(r) && tv != i64::MIN && tv != i64::MAX {
-                    if tv < lo {
-                        lo = tv;
-                    }
-                    if tv > hi {
-                        hi = tv;
-                    }
-                }
-            }
-        }
-        if lo <= hi {
-            unsafe {
-                pg_try_call(|| {
-                    zone_cover(zn.cast(), (lo as u64) as i64, (hi as u64) as i64);
-                })
-            }?;
-        }
-        let ob = pg::alloc(2048 * 8)?.cast::<i64>();
-        for w in 0..nw {
-            let mut b = unsafe { *bmask.add(w) };
-            while b != 0 {
-                let r = w * 64 + b.trailing_zeros() as usize;
-                b &= b - 1;
-                let tv = unsafe { *t.add(r) };
-                let ov = if valid_at(r) && tv != i64::MIN && tv != i64::MAX {
-                    unsafe { zone_offset_at(zn.cast(), tv as i64) }
-                } else {
-                    0
-                };
-                unsafe { *ob.add(r) = ov };
-            }
-        }
-        ob.cast::<c_void>()
+use sift_abi::handles::ScopeSpec;
+use sift_pg_agg_abi::crt_expr_eval::CSiftAggStep;
+use sift_pg_agg_exec::views::{SelView, VecView};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_plan_ir::{StepRunsGroupArgs, step_runs_group};
+
+pub(crate) fn step_runs(
+    step: &CSiftAggStep,
+    vector: VecView<'_>,
+    selection: SelView<'_>,
+    heads_mask: &mut [u64],
+    head_of: &mut [u16],
+) -> Result<u16, SiftError> {
+    let data = vector.i64s();
+    let zone = step.zone;
+    let offsets = if zone.is_null() {
+        None
     } else {
-        ptr::null_mut()
+        let active = selection.iter_active().filter(|&r| vector.is_valid(r) && !matches!(data[r], i64::MIN | i64::MAX));
+        let (lo, hi) = active.clone().fold((i64::MAX, i64::MIN), |(lo, hi), r| (lo.min(data[r]), hi.max(data[r])));
+        if lo <= hi {
+            unsafe { pg_try_call(|| zone_cover(zone.cast(), lo, hi)) }?;
+        }
+        let mut offsets = vec![0; selection.n_raw()];
+        for r in active {
+            offsets[r] = unsafe { zone_offset_at(zone.cast(), data[r]) };
+        }
+        Some(offsets)
     };
-    Ok(BatchSelection {
-        data: vdata,
-        valid: if av != 0 { ptr::null_mut() } else { vval },
-        mask: bmask.cast(),
-        offsets: off_p.cast(),
-        active: hmask,
-        rows: nraw,
-        micros: us as i64,
-    })
+    Ok(step_runs_group(StepRunsGroupArgs {
+        n_raw: selection.raw().n_raw,
+        us: step.us,
+        data,
+        valid: vector.valid(),
+        in_mask: selection.mask(),
+        offsets: offsets.as_deref(),
+        heads_mask,
+        head_of,
+    }))
 }
 pub fn extract_json(payload: &[u8], ty: u32, jc: bool) -> Result<(u32, SiftAggJsonValue), SiftError> {
     let mut out = SiftAggJsonValue::default();
@@ -431,11 +382,6 @@ pub fn set_arm_gate(context: *mut PgNode, arms: *mut PgNode, clause: *mut PgNode
     }
     Ok(())
 }
-pub fn finish_batch(selection: *mut PgNode, active: u64, rows: u64) -> Result<(), SiftError> {
-    fd_set(selection, FD_SIFTBATCHSEL_N_ACTIVE, active);
-    fd_set(selection, FD_SIFTBATCHSEL_ALL_ACTIVE, u64::from(active == rows));
-    Ok(())
-}
 pub fn combine_values(function: NodeOpt<'_>, context: NodeOpt<'_>, left: f64, right: f64) -> Result<f64, SiftError> {
     let result =
         f64::from_bits(invoke::f64_f64_f64_ptr(function.as_ptr(), left.to_bits(), right.to_bits(), context.as_ptr())?);
@@ -496,10 +442,9 @@ pub fn average_numeric(average: NodeOpt<'_>) -> Result<u64, SiftError> {
     let na = unsafe { &*average.as_ptr().cast::<SiftNumAvg>() };
     Ok(crate::plan::node::datum::numeric_from_words(&na.mag, na.neg, na.scale)? as u64)
 }
-pub fn allocate_groups(spec: *mut PgNode, counts: *mut PgNode) -> Result<[*mut PgNode; 5], SiftError> {
-    let s = spec;
-    let ec = counts.cast::<c_int>();
-    let e = |i: usize| unsafe { *ec.add(i) as usize };
+pub fn allocate_groups(spec: PgRef<'_, ScopeSpec>, counts: [c_int; 5]) -> Result<[*mut PgNode; 5], SiftError> {
+    let s = spec.as_ptr().cast();
+    let e = |i: usize| counts[i] as usize;
     let alloc = |i, allocate: fn(u64) -> Result<*mut PgNode, SiftError>, size| {
         if e(i) == 0 { Ok(ptr::null_mut()) } else { allocate(e(i) as u64 * struct_size(size)) }
     };
@@ -520,10 +465,9 @@ pub fn allocate_groups(spec: *mut PgNode, counts: *mut PgNode) -> Result<[*mut P
     fd_set_ptr(s, FD_SCOPESPEC_LOOKUP_GROUPS, p4);
     Ok([p0, p1, p2, p3, p4])
 }
-pub fn allocate_columns(spec: *mut PgNode, counts: *mut PgNode) -> Result<[*mut PgNode; 3], SiftError> {
-    let s = spec;
-    let ec = counts.cast::<c_int>();
-    let e = |i: usize| unsafe { *ec.add(i) as usize };
+pub fn allocate_columns(spec: PgRef<'_, ScopeSpec>, counts: [c_int; 3]) -> Result<[*mut PgNode; 3], SiftError> {
+    let s = spec.as_ptr().cast();
+    let e = |i: usize| counts[i] as usize;
     let p0 = if e(0) > 0 { pg::alloc((e(0) * 4) as u64)? } else { ptr::null_mut() };
     let p1 = if e(1) > 0 { pg::alloc((e(1) * 4) as u64)? } else { ptr::null_mut() };
     let p2 = pg::alloc((e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;

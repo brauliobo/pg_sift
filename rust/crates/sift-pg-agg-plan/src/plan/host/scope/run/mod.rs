@@ -118,7 +118,6 @@ use crate::hooks::{
     sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require,
     store_table_col_exact,
 };
-use crate::pg::externs::get_opclass_family;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
@@ -170,53 +169,39 @@ pub fn cstr_to_text(p: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| (cstring_to_text_with_len(p.as_ptr().cast(), (len) as i32)).cast::<PgNode>()) }
 }
 pub fn memo_publish(sl: NodeOpt<'_>, cx: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let settings = snapshot::planner_settings();
-    let top_tx = settings.transaction_context;
-    let lim = unsafe { pg_try_call(|| (sift_cache_limit_bytes()) as u64) }?;
-    let alloc = if lim != 0 {
-        unsafe { pg_try_call(|| (MemoryContextMemAllocated(cx.as_ptr().cast(), true)) as u64) }?
+    let top_tx = snapshot::planner_settings().transaction_context;
+    let context = cx.as_ptr().cast();
+    // SAFETY: the candidate and old slot contexts remain live until adoption and deletion, respectively.
+    let fits = unsafe {
+        pg_try_call(|| {
+            sift_cache_limit_bytes() != 0 && sift_cache_room(MemoryContextMemAllocated(context, true) as usize)
+        })
+    }?;
+    if fits {
+        unsafe { cache_adopt(context) }?;
     } else {
-        0
-    };
-    if lim == 0 || unsafe { pg_try_call(|| u64::from(sift_cache_room(alloc as usize))) }? == 0 {
-        unsafe {
-            pg_try_call(|| {
-                sift_cache_adopt_in(cx.as_ptr().cast(), top_tx.cast());
-            })
-        }?;
-        let prev = fd_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX);
-        if !prev.is_null() {
-            unsafe {
-                pg_try_call(|| {
-                    sift_cache_delete_context(prev.cast());
-                })
-            }?;
-        }
-        fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<PgNode>());
-        return Ok(false);
+        unsafe { pg_try_call(|| sift_cache_adopt_in(context, top_tx.cast())) }?;
     }
-    unsafe { cache_adopt(cx.as_ptr().cast()) }?;
     let prev = fd_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX);
-    if !prev.is_null() {
-        unsafe {
-            pg_try_call(|| {
+    // SAFETY: the cache owns the previous context and the slot is writable for this publication.
+    unsafe {
+        pg_try_call(|| {
+            if !prev.is_null() {
                 sift_cache_delete_context(prev.cast());
-            })
-        }?;
+            }
+            if fits {
+                let tick = sift_cache_tick();
+                fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, cx.as_ptr());
+                fd_set(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_USED, tick as u64);
+                if sift_cache_commit() {
+                    return true;
+                }
+                sift_cache_adopt_in(context, top_tx.cast());
+            }
+            fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, ptr::null_mut::<PgNode>());
+            false
+        })
     }
-    let tick = unsafe { pg_try_call(|| (sift_cache_tick()) as u64) }?;
-    fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, cx.as_ptr());
-    fd_set(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_USED, tick);
-    if unsafe { pg_try_call(|| u64::from(sift_cache_commit())) }? == 0 {
-        unsafe {
-            pg_try_call(|| {
-                sift_cache_adopt_in(cx.as_ptr().cast(), top_tx.cast());
-            })
-        }?;
-        fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<PgNode>());
-        return Ok(false);
-    }
-    Ok(true)
 }
 pub fn copy_cte_name(owner: *const PgNode, s: *const PgNode) -> CteName {
     let mut k = CteName { owner: owner.cast(), name: [0; 64] };
@@ -441,19 +426,25 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             };
             let mut rtype: u32 = 0;
             let ok = if a.mode == 0 {
-                let input = unsafe { a.input.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>().as_mut() };
-                let derived =
-                    sift_agg_derive_of(&rs, unsafe { PgRef::from_raw(a.context.cast()) }, a.flags != 0, input)?;
+                let (mut input, expr) = unsafe {
+                    (
+                        a.input.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>().as_mut(),
+                        PgRef::from_raw(a.context.cast()),
+                    )
+                };
+                let derived = sift_agg_derive_of(&rs, expr, a.flags != 0, input.as_deref_mut())?;
                 rtype = derived.unwrap_or(0);
-                derived.is_some() && (xs.is_null() || un || derive_vec_typed(unsafe { &*a.input.cast() }))
+                derived.is_some() && (xs.is_null() || un || input.as_deref().is_some_and(derive_vec_typed))
             } else {
                 let sp = fd_addr(p.cast(), FD_AGGPLAN_SPEC);
                 let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
                 // SAFETY: `a.input` and `pgx` point to live `CSiftAggDerive` and `spec.pgexpr` slot.
-                let (d_ref, items_ref) = unsafe { (&mut *a.input.cast(), &mut *pgx.cast::<*mut PgNode>()) };
+                let (d_ref, items_ref, source) = unsafe {
+                    (&mut *a.input.cast(), &mut *pgx.cast::<*mut PgNode>(), PgRef::from_raw((&raw const rs).cast()))
+                };
                 pgexpr_derive_of(
                     rt_p.cast(),
-                    unsafe { PgRef::from_raw((&raw const rs).cast()) },
+                    source,
                     read::relopt_relid(rl) as u32,
                     a.context.cast(),
                     a.flags != 0,
@@ -481,10 +472,11 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
         18 if a.mode == 2 => {
             let settings = snapshot::planner_constants();
             let sz = (settings.store_sizes & 0xFFFF) as usize;
-            let dst = unsafe { a.input.cast::<u8>().add(a.kind as usize * sz) };
-            let src = unsafe { a.context.cast::<u8>().add(a.attribute as usize * sz) };
-            unsafe { sift_pg_base::guard::copy_opt(src, dst, sz) };
-            let _ = (dst, src);
+            unsafe {
+                let src = a.context.cast::<u8>().add(a.attribute as usize * sz);
+                let dst = a.input.add(a.kind as usize * sz);
+                sift_pg_base::guard::copy_opt(src, dst, sz);
+            }
             Ok(false)
         }
         _ => Ok(false),
@@ -508,8 +500,8 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             if byval {
                 elem = n * att_align_nom(attlen as usize, align);
             } else {
-                let m = unsafe { *a.context.cast::<*const *mut PgNode>() };
-                for &d in unsafe { guard::opt_slice(m, n) } {
+                let names = unsafe { guard::opt_slice(*a.context.cast::<*const *mut PgNode>(), n) };
+                for &d in names {
                     let add = if attlen > 0 {
                         attlen as usize
                     } else if attlen == -1 {

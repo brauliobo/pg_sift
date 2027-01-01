@@ -142,11 +142,11 @@ pub fn make_named_binop(
     l: u64,
     r: u64,
 ) -> Result<u64, SiftError> {
-    let opno = crate::plan::host::rewrite::catalog::lookup_operator(
-        u64::from(pg_cat),
-        name.as_ptr().cast(),
+    let opno = crate::plan::host::pg::lookup_operator(
         u64::from(ltype),
         u64::from(rtype),
+        u64::from(pg_cat),
+        name.as_ptr().cast_mut().cast(),
     )? as u32;
     let op = make_opclause(opno, ret, l, r, 0)?;
     set::operator_function(op, crate::plan::host::rewrite::catalog::operator_info(u64::from(opno))?[0]);
@@ -230,30 +230,33 @@ pub fn make_const(
     isnull: bool,
     byval: bool,
 ) -> Result<u64, SiftError> {
-    Ok((throwing::make_const(
+    Ok((crate::plan::host::pg::make_const(
         u64::from(typ),
-        typmod as i64 as u64,
+        typmod as i64,
         u64::from(coll),
-        len as i64 as u64,
+        len as i64,
         val,
         u64::from(isnull),
         u64::from(byval),
     )?) as usize as u64)
 }
 pub fn make_opclause(opno: u32, ret: u32, l: u64, r: u64, coll: u32) -> Result<u64, SiftError> {
-    Ok((throwing::make_op(
+    Ok((crate::plan::host::pg::make_op(
         u64::from(opno),
         u64::from(ret),
+        0,
         crate::pg::node_ptr(l),
         crate::pg::node_ptr(r),
+        0,
         u64::from(coll),
+        0,
     )?) as usize as u64)
 }
 pub fn make_arg_list(expr: u64) -> Result<*mut PgNode, SiftError> {
     list_make1(crate::pg::node_ptr(make_tlist_entry(expr, 1, core::ptr::null_mut(), false)?))
 }
 pub fn make_null_const(typ: u32, typmod: i32, coll: u32) -> Result<u64, SiftError> {
-    Ok((throwing::null_const(u64::from(typ), typmod as i64 as u64, u64::from(coll))?) as usize as u64)
+    Ok((crate::plan::host::pg::null_const(u64::from(typ), typmod as i64, u64::from(coll))?) as usize as u64)
 }
 pub fn make_bool_const(val: bool, isnull: bool) -> Result<u64, SiftError> {
     Ok((throwing::bool_const(u64::from(val), u64::from(isnull))?) as usize as u64)
@@ -325,7 +328,8 @@ pub fn bms_add_member(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> 
     pg::bms_add_member(b, i64::from(x))
 }
 pub fn make_tlist_entry(expr: u64, resno: i16, name: *mut PgNode, junk: bool) -> Result<u64, SiftError> {
-    Ok((throwing::target_entry(crate::pg::node_ptr(expr), resno as i64 as u64, name, u64::from(junk))?) as usize as u64)
+    Ok((crate::plan::host::pg::target_entry(crate::pg::node_ptr(expr), resno as i64, name, 0, u64::from(junk) as i64)?)
+        as usize as u64)
 }
 pub fn make_from_expr(fromlist: *mut PgNode, quals: u64) -> Result<*mut PgNode, SiftError> {
     Ok(throwing::from_expr(fromlist, crate::pg::node_ptr(quals))?)
@@ -349,10 +353,10 @@ pub fn rte_kids(rte: NodeOpt<'_>, flags: i32) -> Result<Vec<u64>, SiftError> {
     crate::hooks::pg_children((rte.as_ptr()) as usize as u64, 2, flags, false)
 }
 pub fn expr_replace_kids(n: *mut PgNode, vals: &[u64]) -> Result<u64, SiftError> {
-    Ok(throwing::mutate_expr_buffer(n, vals.as_ptr() as *mut PgNode, vals.len() as u64)?)
+    crate::plan::host::pg::mutate_expr_buffer(n, vals.as_ptr().cast_mut().cast(), vals.len(), true)
 }
 pub fn query_replace_kids(q: *mut PgNode, vals: &[u64], flags: i32) -> Result<u64, SiftError> {
-    Ok(throwing::mutate_query_buffer(q, vals.as_ptr() as *mut PgNode, vals.len() as u64, flags as u64)?)
+    crate::plan::host::pg::mutate_query_buffer(q, vals.as_ptr().cast_mut().cast(), vals.len(), true, flags as i32)
 }
 #[inline]
 pub(crate) fn copy_node(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {

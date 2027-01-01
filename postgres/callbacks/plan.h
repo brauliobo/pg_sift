@@ -103,7 +103,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_agg_scope_plan_route_share ((double (*)(const struct AggPlan *p, double join_share)) sift_vtbl_agg_plan_host_pg[223])
 #define sift_agg_spec_of_source ((const SiftAggSpec * (*)(const SiftAggSpec *spec, int source)) sift_vtbl_agg_plan_ile[4])
 #define sift_agg_star_fit_push ((bool (*)(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out)) sift_vtbl_agg_plan_host_pg[246])
-#define sift_agg_step_runs ((void (*)(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of)) sift_vtbl_agg_plan_host_pg[255])
 #define sift_agg_table_prune ((double (*)(PlannerInfo *root, Index relid, const List *clauses, AttrNumber lead_att)) sift_vtbl_agg_plan_host_pg[257])
 #define sift_agg_table_spec_cost ((void (*)(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)) sift_vtbl_agg_plan_ile[13])
 #define sift_agg_text_cost ((double (*)(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text, List *quals, List *arms, double *touch)) sift_vtbl_agg_plan_ile[9])

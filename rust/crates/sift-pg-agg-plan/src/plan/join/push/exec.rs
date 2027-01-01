@@ -130,8 +130,8 @@ fn push_begin(
         sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_exec_begin(spec.cast(), node.cast()))?;
         let join = list_nth(cpriv.cast(), 1)?.cast::<PgNode>();
         let key = list_first(join.cast())?.cast::<PgNode>();
-        let resno = join_host::integer_value(list_nth(join.cast(), 1)?.cast())? as i64 as i32;
-        let elemtype = join_host::integer_value(list_nth(join.cast(), 2)?.cast())? as u32;
+        let resno = crate::plan::host::inspect::integer_value(list_nth(join.cast(), 1)?.cast()) as i64 as i32;
+        let elemtype = crate::plan::host::inspect::integer_value(list_nth(join.cast(), 2)?.cast()) as u32;
         let semi = join_host::boolean_value(PgRef::from_raw(list_nth(cpriv.cast(), 2)?.cast()))? != 0;
         let (relid, is_table, route_keys) = {
             let sp = &*spec;
@@ -140,11 +140,15 @@ fn push_begin(
         };
         let scope_key =
             if !route_keys.is_null() { join_host::init_expr(route_keys.cast(), node)? } else { ptr::null_mut() };
-        let ops = join_host::complex::tail::store_ops_require(u64::from(relid), u64::from(is_table))?;
-        let index = if is_table { ptr::null_mut::<PgNode>() } else { join_host::open_index(u64::from(relid))?.cast() };
+        let ops = crate::plan::host::pg::store_ops(u64::from(relid), is_table)?;
+        let index = if is_table {
+            ptr::null_mut::<PgNode>()
+        } else {
+            crate::plan::host::pg::index_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?.cast()
+        };
         let heap_oid =
             if is_table { u64::from(relid) } else { join_host::structs::tail::relation_info(index.cast())?[2] };
-        let heap = join_host::open_table(heap_oid)?;
+        let heap = crate::plan::host::pg::table_open(heap_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
             crate::ile::keys_src::source_enter_impl(
                 if is_table { heap.cast() } else { index.cast() },
@@ -154,7 +158,7 @@ fn push_begin(
         }
         let mut cps = 0u64;
         for child in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(custom_plans.cast()) {
-            let ps = join_host::init_node(child, estate, eflags as i64 as u64)?;
+            let ps = crate::plan::host::pg::init_node(child, estate, eflags as i64)?;
             cps = list_append(cps, u64_p(ps))?;
         }
         join_host::structs::tail::update_state(node, crate::pg::node_ptr(cps), 1)?[0];
@@ -196,14 +200,14 @@ fn small_side(
     let mut coll = PushKeyCollector::new(budget);
     join_host::ext::tail::check_interrupts()?;
     loop {
-        let s = join_host::complex::tail::exec_proc_node(child.cast())?;
+        let s = crate::plan::host::pg::proc_node(child.cast())?;
         join_host::ext::tail::count(0)?[0];
-        if !s.1.is_null() {
+        if !s.is_null.is_null() {
             break;
         }
-        let g = join_host::complex::tail::slot_attr(s.0, st.resno as u64)?;
-        if g.1 == 0 {
-            let k = join_host::ext::int_key(u64::from(st.elemtype), g.0)? as i64;
+        let g = crate::plan::host::pg::slot_attr(s.slot, st.resno as u64 as i64)?;
+        if g.is_null == 0 {
+            let k = join_host::ext::int_key(u64::from(st.elemtype), g.value)? as i64;
             if !coll.insert(k) {
                 return Err(SiftError::limit(
                     "the join keys of the small side of a push exceed half of hash memory",
@@ -257,7 +261,7 @@ fn push_scan(
             ty.1,
             ty.2,
         )?;
-        let arr_ty = join_host::complex::array_type(u64::from(st.elemtype))?;
+        let arr_ty = crate::plan::host::pg::type_array(u64::from(st.elemtype) as u32)?;
         let cnode = join_host::make_const(arr_ty, (-1i32) as i64 as u64, u64_p(ids), 0)?[0];
         join_host::update_expression(crate::pg::node_ptr(q), cnode, 1)?[0];
         let iql = crate::pg::node_ptr(list_append(list_copy(spec.indexqual.cast())?, q)?);
@@ -311,7 +315,7 @@ fn push_run(
         let snap = e86.1;
         let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
-        let desc = join_host::complex::tail::slot_values(slot, 0)?.2;
+        let desc = crate::plan::host::pg::slot_info(slot, 0)?.desc;
         let budgets = join_host::ext::budgets(0)?;
         let budget = budgets[0] / 2;
         let work_budget = budgets[1];
@@ -401,10 +405,10 @@ fn push_run(
     }
 }
 pub(crate) fn cb_push_group_next(st: &PushState, slot: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
-    let s3 = join_host::complex::tail::slot_values(slot.as_ptr().cast(), 0)?;
+    let s3 = crate::plan::host::pg::slot_info(slot.as_ptr().cast(), 0)?;
     Ok(u64::from(unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            join_host::ext::sift_agg_group_next(st.group.cast(), s3.0.cast(), s3.1.cast())
+            join_host::ext::sift_agg_group_next(st.group.cast(), s3.values.cast(), s3.nulls.cast())
         })?
     }))
 }
@@ -434,7 +438,7 @@ fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
                 ptr::from_mut(st).cast(),
             )?;
         }
-        join_host::clear_slot(slot)?;
+        crate::plan::host::pg::clear_tuple(slot)?;
         let per_tup = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tup.cast());
         let has_row = if !st.order.is_null() {
@@ -447,7 +451,7 @@ fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
         if !has_row {
             return Ok(ptr::null_mut());
         }
-        join_host::store_virtual(slot).map(|v| v[0])
+        crate::plan::host::pg::store_virtual(slot)
     }
 }
 fn push_release(st: &mut PushState) -> Result<(), SiftError> {
@@ -482,14 +486,14 @@ fn push_end(node_r: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
         push_release(st)?;
         let cps = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[1];
         for cp in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(cps.cast()) {
-            join_host::end_node(cp)?;
+            crate::plan::host::pg::end_node(cp)?;
         }
         if !st.heap.is_null() {
-            join_host::close_table(st.heap, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+            crate::plan::host::pg::table_close(st.heap, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             st.heap = ptr::null_mut();
         }
         if !st.index.is_null() {
-            join_host::close_index(st.index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+            crate::plan::host::pg::index_close(st.index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             st.index = ptr::null_mut();
         }
         st.own_slot

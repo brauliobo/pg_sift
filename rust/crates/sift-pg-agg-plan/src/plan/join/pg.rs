@@ -95,7 +95,9 @@ where
                 break;
             }
             join_host::set_exprcontext_ecxt_scantuple(ecxt, PgRef::from_raw(slot))?;
-            if !ps1[1].is_null() && join_host::eval_qual(ps1[1], ecxt)? == 0 {
+            if !ps1[1].is_null()
+                && crate::plan::host::pg::exec_qual(ps1[1], crate::pg::node_ptr(ecxt), core::ptr::null_mut())? == 0
+            {
                 continue;
             }
             let proj = if !ps1[2].is_null() { join_host::project(PgRef::from_raw(ps1[2]))? } else { slot };
@@ -137,8 +139,8 @@ pub use crate::plan::scope::pg::{
     lappend as list_append, lappend_int as list_append_int, list_concat, list_concat_copy, list_copy, list_free,
     list_member, list_member_oid, list_member_ptr,
 };
+pub use join_host::bms_singleton;
 pub(crate) use join_host::list_append_unique_ptr;
-pub use join_host::{bms_singleton, list_concat_unique_ptr};
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = items.iter().map(|&x| x as i64 as u64).collect();
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
@@ -165,7 +167,7 @@ pub fn pg_copy_object(n: *mut PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
-    join_host::copy(n).map(|v| u64_p(v[0]))
+    crate::plan::host::pg::ast_copy(n).map(u64_pm)
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     let p = join_host::node_string(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) })?;
@@ -173,7 +175,7 @@ pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
         return Ok(String::new());
     }
     let s = unsafe { CStr::from_ptr(p.cast::<c_char>()) }.to_string_lossy().into_owned();
-    join_host::free(p)?;
+    crate::plan::host::pg::free(p)?;
     Ok(s)
 }
 pub fn pg_expr_type_mod_coll(n: *mut PgNode) -> Result<(u32, i32, u32), SiftError> {
@@ -380,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 Some(JoinCallback::MutateExpression | JoinCallback::WalkExpression) => {
-                    ((*ctx.cast::<ExprCbHeader>()).step)(ctx.cast(), u64_pm(a))?
+                    (*ctx.cast::<ExprCallback<'_>>()).step(u64_pm(a))?
                 }
                 Some(JoinCallback::WalkLookupReads) => {
                     if let Some(ps_r) = PgRef::from_raw(a.cast()) {
@@ -396,30 +398,22 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
         })
     }
 }
-pub type ExprStep = unsafe fn(*mut PgNode, u64) -> Result<u64, SiftError>;
-pub trait ExprWalk: Sized {
+pub trait ExprWalk {
     fn step(&mut self, n: u64) -> Result<bool, SiftError>;
 }
-pub trait ExprMutate: Sized {
+pub trait ExprMutate {
     fn step(&mut self, n: u64) -> Result<u64, SiftError>;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct ExprCbHeader {
-    pub step: ExprStep,
+pub(crate) enum ExprCallback<'a> {
+    Walk(&'a mut dyn ExprWalk),
+    Mutate(&'a mut dyn ExprMutate),
 }
-impl ExprCbHeader {
-    pub const fn for_walk<T: ExprWalk>() -> Self {
-        unsafe fn tramp<T: ExprWalk>(ctx: *mut PgNode, n: u64) -> Result<u64, SiftError> {
-            unsafe { (&mut *ctx.cast::<T>()).step(n).map(u64::from) }
+impl ExprCallback<'_> {
+    fn step(&mut self, n: u64) -> Result<u64, SiftError> {
+        match self {
+            Self::Walk(ctx) => ctx.step(n).map(u64::from),
+            Self::Mutate(ctx) => ctx.step(n),
         }
-        Self { step: tramp::<T> }
-    }
-    pub const fn for_mutate<T: ExprMutate>() -> Self {
-        unsafe fn tramp<T: ExprMutate>(ctx: *mut PgNode, n: u64) -> Result<u64, SiftError> {
-            unsafe { (&mut *ctx.cast::<T>()).step(n) }
-        }
-        Self { step: tramp::<T> }
     }
 }
 pub fn list_make_ptrs(items: &[u64]) -> Result<*mut PgNode, SiftError> {
@@ -451,7 +445,7 @@ pub fn bms_num_members(bms: *mut sift_abi::PgBitmapset) -> Result<usize, SiftErr
     Ok(client::bitmap(bms.cast_const()).count() as usize)
 }
 pub fn pg_node_tag(n: *mut PgNode) -> Result<u32, SiftError> {
-    Ok(join_host::node_kind(n)?[0] as u32)
+    Ok(crate::plan::host::join::jpg_node_tag(n)? as u32)
 }
 pub fn pg_equal(a: *const PgNode, b: *const PgNode) -> Result<bool, SiftError> {
     Ok(join_host::equal(a.cast_mut(), b.cast_mut())? != 0)

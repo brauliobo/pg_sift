@@ -26,7 +26,7 @@ pub(crate) fn blocking_path<'a>(
     let root = rt.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
     let pp = p.as_ptr().cast::<PgNode>();
     let (tag, _, _, pt, _) = node_tags(pp, false);
-    let wi = crate::pg::node_ptr(crate::plan::host::join::subpath(pp, 0)?[0]);
+    let wi = crate::pg::node_ptr(crate::plan::host::join::structs::path_whole_sub(pp, 0)?);
     if tag == sift_pg_sys::pg::NodeTag::T_CustomPath.0 as u32
         && fd_ptr(pp, FD_CUSTOMPATH_METHODS) == crate::plan::host::join::join_cb(25)?
     {

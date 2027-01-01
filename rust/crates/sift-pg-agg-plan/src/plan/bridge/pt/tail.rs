@@ -120,7 +120,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn build_sum_of_expr(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok({
-            let sumfn = catalog::lookup_function(b"sum\0".as_ptr().cast(), b)? as u32;
+            let sumfn = crate::plan::host::pg::lookup_function(b, b"sum\0".as_ptr().cast_mut().cast())? as u32;
             make_simple_agg(sumfn, b as u32, a, c, false)?
         })
     }
@@ -167,7 +167,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn expr_fix_opfuncids(&self, a: u64) -> Result<(), Self::Error> {
         Ok({
-            let _ = throwing::fix_ops(crate::pg::node_ptr(a))?;
+            let _ = crate::plan::host::pg::ast_fix_ops(crate::pg::node_ptr(a))?;
         })
     }
     fn expr_func_name_kind(&self, a: u64) -> Result<[u64; 4], Self::Error> {
@@ -207,7 +207,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn expr_inc_varlevels(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok({
-            let _ = throwing::increment_levels(a, b, c)?;
+            let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(a), b as i64, c as i64)?;
         })
     }
     fn expr_key_equality(&self, a: u64) -> Result<[u64; 4], Self::Error> {
@@ -220,7 +220,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn expr_misc_contains(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
             let mut out = [0u64; 4];
-            out[0] = throwing::leaked_vars(crate::pg::node_ptr(a))?;
+            out[0] = crate::plan::host::pg::ast_leaked_vars(unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a))
+            })?;
             out[1] = throwing::subplans(crate::pg::node_ptr(a))?;
             out[2] = throwing::has_vars(crate::pg::node_ptr(a))?;
             out
@@ -242,7 +244,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                out[0] = catalog::family_member(a, b, c & 0xFFFF_FFFF, (c >> 32) as i16 as i64 as u64)?
+                out[0] = crate::plan::host::pg::family_member(a, b, c & 0xFFFF_FFFF, i64::from((c >> 32) as i16))?
             }
             out
         })
@@ -283,7 +285,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             let mut out = [0u64; 4];
             {
                 let fl = PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
-                out[0] = u64_p(throwing::var_clause(crate::pg::node_ptr(a), fl as u64)?);
+                out[0] = u64_p(crate::plan::host::pg::ast_var_clause(crate::pg::node_ptr(a), fl as i64)?);
             }
             out
         })
@@ -421,16 +423,16 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         expr_replace_kids(crate::pg::node_ptr(node), kids)
     }
     fn read_query(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::query(crate::pg::node_ptr(a)))
+        Ok(nodes::query(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn read_grouping(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::grouping(crate::pg::node_ptr(a)))
+        Ok(nodes::grouping(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn read_ordering(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::ordering(crate::pg::node_ptr(a)))
+        Ok(nodes::ordering(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn read_dependencies(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(nodes::dependencies(crate::pg::node_ptr(a)))
+        Ok(nodes::dependencies(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn read_rte(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::rte(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
@@ -442,7 +444,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(nodes::rte_join(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
     }
     fn build_bool(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok((throwing::bool_expr(a, crate::pg::node_ptr(b))?) as usize as u64)
+        Ok((crate::plan::host::pg::bool_expr(a.min(2) as i64, crate::pg::node_ptr(b), -1)?) as usize as u64)
     }
     fn build_case_when(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(case_when_impl(a, crate::pg::node_ptr(b))?)
@@ -476,7 +478,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         )?)
     }
     fn expr_aggs_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(throwing::aggs_at_level(crate::pg::node_ptr(a), b)?)
+        Ok(crate::plan::host::pg::ast_aggs_at_level(crate::pg::node_ptr(a), b as i64)?)
     }
     fn expr_ands_explicit(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(make_ands_explicit(crate::pg::node_ptr(a))?)
@@ -542,7 +544,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(catalog::compatible_equality(a, b)?)
     }
     fn expr_eval_const(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::eval_const(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
+        Ok(u64_p(crate::plan::host::pg::ast_eval_const(crate::pg::node_ptr(b), crate::pg::node_ptr(a))?))
     }
     fn expr_has_outer_vars(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64::from(has_outer_vars_impl(crate::pg::node_ptr(a), b as i32)?))
@@ -572,7 +574,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64::from(safety::node_nonstrict_impl(u2p(a))?))
     }
     fn expr_not_clause(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::make_not(crate::pg::node_ptr(a))?))
+        Ok(u64_p(crate::plan::host::pg::ast_make_not(unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a))
+        })?))
     }
     fn expr_or_clause(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(make_orclause(unsafe {
@@ -586,22 +590,22 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(throwing::returns_set(crate::pg::node_ptr(a))?)
     }
     fn expr_sgc_expr(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::sort_expression(a, crate::pg::node_ptr(b))?))
+        Ok(u64_p(crate::plan::host::pg::sort_expression(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
     }
     fn expr_str_eq(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64::from(cstr_eq(crate::pg::node_ptr(a), crate::pg::node_ptr(b))))
     }
     fn expr_tle_by_resno(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::tle_by_resno(crate::pg::node_ptr(a), b)?))
+        Ok(u64_p(crate::plan::host::pg::ast_tle_by_resno(crate::pg::node_ptr(a), b as i64)))
     }
     fn expr_tlist_member(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::target_member(a, crate::pg::node_ptr(b))?))
+        Ok(u64_p(crate::plan::host::pg::target_member(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
     }
     fn expr_ungroup(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(ungroup_expr_impl(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?)
     }
     fn expr_vars_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(throwing::vars_at_level(crate::pg::node_ptr(a), b)?)
+        Ok(crate::plan::host::pg::ast_vars_at_level(crate::pg::node_ptr(a), b as i64)?)
     }
     fn expr_volatile(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(throwing::volatile(crate::pg::node_ptr(a))?)

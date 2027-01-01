@@ -1,6 +1,5 @@
 use crate::plan::host::{operations, pg};
 use sift_abi::PgNode;
-use sift_pg_base::pg::pg_try_call;
 mod exists;
 mod unnest;
 pub use crate::hooks::{sift_conn_probe_batch, sift_conn_probe_begin};
@@ -134,10 +133,6 @@ pub fn source_next(
     host_op!(ap, join_exec, u = [14], p = [source.as_ptr().cast::<PgNode>(), ptr::from_mut(batch).cast::<PgNode>()])?;
     Ok(ap.action != 0)
 }
-pub fn jpar_dsm_estimate(a: u64, b: u64) -> Result<[*mut PgNode; 4], SiftError> {
-    let value = unsafe { sift_jpar_dsm_estimate(a, b as i32) } as *mut PgNode;
-    Ok([value, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()])
-}
 pub(crate) use crate::plan::host::inlines::sift_op_strategies as op_strategies;
 pub(crate) use pg::range_value as detoast_range_datum;
 pub fn type_user_compared(a: u64) -> Result<u64, SiftError> {
@@ -163,17 +158,6 @@ pub fn rel_scannable(a: u64) -> Result<u64, SiftError> {
 }
 pub fn rel_owned(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::rel_owned_impl(a as u32, 1 != 0)?))
-}
-pub fn call_short_mutator(a: &mut [*mut PgNode; 5]) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| {
-            (sift_agg_short_mutator((a[0]).cast(), (a[1]).cast(), (a[2]).cast(), (a[3]).cast(), (a[4]).cast()))
-                .cast::<PgNode>()
-        })
-    }?)
-}
-pub fn ext_new() -> Result<*mut PgNode, SiftError> {
-    Ok(crate::ile::host_spec::ext_new_impl()?.cast())
 }
 pub fn star_dim_bytes(
     a: u32,

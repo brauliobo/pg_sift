@@ -101,8 +101,13 @@ pub fn index_col(pl: &ScopePlan<'_>, v: *const PgNode) -> Result<i32, SiftError>
         return Ok(if pl.leaf.is_none() {
             i32::from(att)
         } else {
-            crate::plan::host::scope::summary::leaf_attno_of(pl.root.as_ptr().cast(), raw(pl.leaf), fid, att as u64)?
-                as i64 as i32
+            crate::plan::host::invoke::i16_ptr_ptr_u32_i16(
+                crate::plan::rewrites::partition::sift_agg_leaf_attno_of as *mut PgNode,
+                pl.root.as_ptr().cast(),
+                raw(pl.leaf),
+                fid,
+                att as u64,
+            )? as i64 as i32
         });
     };
     Ok(index.key_columns().iter().position(|col| col == i32::from(att)).map_or(-1, |i| i as i32 + 1))
@@ -687,7 +692,7 @@ pub fn plan_topk_emit<'p>(
     pl.spec.once = pl.once;
     let packed = crate::plan::host::scope::summary::scope_spec_pack((&raw const pl.spec).cast())?;
     let expressions = crate::pg::node_ptr(scope_exprs(pl)?);
-    let scan = crate::plan::host::scope::summary::spec_pack((&raw const pl.scan_spec).cast())?;
+    let scan = crate::ile::host_spec::spec_pack_impl((&raw const pl.scan_spec).cast())?;
     let list = PgListBuf::<PgRef<'_, sys::Node>>::list_in;
     // SAFETY: packed specs, lists and path keys belong to this planning context.
     let (private, keys) = unsafe {

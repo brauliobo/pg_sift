@@ -4,7 +4,6 @@ use super::*;
 use crate::ile::host_spec;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, field_pointer};
-use crate::plan::host::exec::hybrid;
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
 use crate::plan::join::pg::p_u64;
@@ -153,11 +152,10 @@ pub fn bind_store_host(a0: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<(),
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn hybrid_fields(a0: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
-    let snap = fd_ptr(field_pointer(a0, FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
-    let fields = hybrid::hybrid_fields(a0);
+pub fn hybrid_fields(shell: crate::plan::hybrid::state::HybShell, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
+    let snap = fd_ptr(field_pointer(shell.as_ptr(), FD_PLANSTATE_STATE), FD_ESTATE_ES_SNAPSHOT);
     let [heap, index] = [a2, a3].map(|rel| crate::pg::node_ptr(rel).cast());
-    unsafe { vis_begin(fields.vis.cast(), heap, snap.cast(), index, a4 as u32) }
+    unsafe { vis_begin(shell.fields().vis.as_ptr().cast(), heap, snap.cast(), index, a4 as u32) }
 }
 /// # Safety
 /// `a1` is a run that was begun.
@@ -515,9 +513,8 @@ pub fn index_state_open(
     pack!(ap, p = [a0, a1, a2, a4].map(|p| p.cast::<c_void>()), u[1] = [2, a3], i = [10]);
     Ok(op_e(operations::star_exec, 4, ap)?.state.cast())
 }
-pub fn end_visibility(a0: *mut PgNode) -> Result<(), SiftError> {
-    let fields = hybrid::hybrid_fields(a0);
-    unsafe { vis_end(fields.vis.cast()) }
+pub fn end_visibility(shell: crate::plan::hybrid::state::HybShell) -> Result<(), SiftError> {
+    unsafe { vis_end(shell.fields().vis.as_ptr().cast()) }
 }
 pub fn release_visibility_buffer(a0: *mut PgNode) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();

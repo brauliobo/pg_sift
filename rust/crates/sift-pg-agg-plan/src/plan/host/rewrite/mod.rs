@@ -382,11 +382,6 @@ pub(crate) fn alternative_plans(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
     [fd_ptr(p, FD_ALTERNATIVESUBPLAN_SUBPLANS), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
-pub(crate) fn planner_param(a: *mut PgNode) -> [u64; 4] {
-    let p = a.cast_const();
-    [fd_get(p, FD_PLANNERPARAMITEM_PARAMID), 0, 0, 0]
-}
-
 pub(crate) fn string_value(a: *mut PgNode) -> [*mut PgNode; 4] {
     let p = a.cast_const();
     [inspect::string_value(p.cast_mut()), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]

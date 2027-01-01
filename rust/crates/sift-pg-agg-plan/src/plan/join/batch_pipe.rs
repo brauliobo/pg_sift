@@ -2,8 +2,7 @@ use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    CSiftBatchFilter, ExprCbHeader, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi, pg_node_tag,
-    pg_var_info, u64_p,
+    CSiftBatchFilter, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -160,7 +159,7 @@ pub fn batch_register(
 ) -> Result<(), SiftError> {
     if batch_reg_insert(estate, ps, kind, next, reset, ctx) {
         let qcx = join_host::structs::tail::executor(estate.as_ptr().cast(), 0)?.0;
-        join_host::complex::tail::release_group_on_reset(qcx, estate.as_ptr().cast())?;
+        crate::plan::host::pg::on_reset(qcx, crate::plan::host::pg::join_callback(12)?, estate.as_ptr().cast())?;
     }
     Ok(())
 }
@@ -239,8 +238,8 @@ pub fn pipe_batch_init(
     let natts = if !desc.is_null() { (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize } else { 0 };
     b.desc = desc.cast();
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;
-    b.sel = join_host::aligned(cx, size_of::<CSiftBatchSel>() as u64)?.cast();
-    b.batch_cx = join_host::create_context(cx, c"sift pipe batch".as_ptr().cast())?;
+    b.sel = crate::plan::host::pg::aligned(cx, size_of::<CSiftBatchSel>() as u64, 64, 4)?.cast();
+    b.batch_cx = crate::plan::host::pg::create_context(cx, c"sift pipe batch".as_ptr().cast())?.cast();
     if b.ncols == 0 {
         return Ok(());
     }
@@ -256,7 +255,7 @@ pub fn pipe_batch_init(
         b.typid[c] = typid;
         b.typlen[c] = attlen;
         b.typbyval[c] = attbyval;
-        b.data[c] = (join_host::aligned(cx, (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64)?).cast();
+        b.data[c] = (crate::plan::host::pg::aligned(cx, (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64, 64, 4)?).cast();
         // SAFETY: `b.data[c]` and `vptr` are freshly allocated in `cx`; `len = 0`.
         b.col[c] = unsafe {
             let vptr = b.valid.add(c * SIFT_VEC_WORDS);
@@ -337,10 +336,10 @@ pub fn pipe_batch_append_slot(
         if usize::from(r) >= SIFT_VEC_LEN {
             return Err(SiftError::invariant("pipe batch overflow"));
         }
-        let sl = join_host::complex::tail::slot_values(slot, 1)?;
+        let sl = crate::plan::host::pg::slot_info(slot, 1)?;
         let len = b.ncols.max(0) as usize;
-        let vals = crate::guard::opt_slice::<usize>(sl.0.cast(), len);
-        let nulls = crate::guard::opt_slice(sl.1.cast::<bool>(), len);
+        let vals = crate::guard::opt_slice::<usize>(sl.values.cast(), len);
+        let nulls = crate::guard::opt_slice(sl.nulls.cast::<bool>(), len);
         let ri = usize::from(r);
         for c in 0..b.ncols.max(0) as usize {
             let (is_null, val) = (nulls[c], vals[c] as u64);
@@ -393,11 +392,14 @@ fn write_slot(
     clear: bool,
 ) -> Result<(), SiftError> {
     let slot: *mut PgNode = slot_r.as_ptr().cast();
-    join_host::clear_slot(slot)?;
-    let sl = join_host::complex::tail::slot_values(slot, 0)?;
+    crate::plan::host::pg::clear_tuple(slot)?;
+    let sl = crate::plan::host::pg::slot_info(slot, 0)?;
     let len = b.ncols.max(0) as usize;
     let (vals, nulls) = unsafe {
-        (crate::guard::opt_slice_mut::<usize>(sl.0.cast(), len), crate::guard::opt_slice_mut(sl.1.cast::<bool>(), len))
+        (
+            crate::guard::opt_slice_mut::<usize>(sl.values.cast(), len),
+            crate::guard::opt_slice_mut(sl.nulls.cast::<bool>(), len),
+        )
     };
     if clear {
         nulls.fill(true);
@@ -405,7 +407,7 @@ fn write_slot(
     for c in cols {
         (vals[c], nulls[c]) = slot_col(b, row, c)?;
     }
-    join_host::store_virtual(slot)?[0];
+    crate::plan::host::pg::store_virtual(slot)?;
     Ok(())
 }
 pub fn pipe_batch_slot_cols(
@@ -418,7 +420,6 @@ pub fn pipe_batch_slot_cols(
 }
 #[repr(C)]
 struct OuterColsCtx {
-    hdr: ExprCbHeader,
     cols: u64,
 }
 impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
@@ -434,11 +435,11 @@ impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
             }
             return Ok(false);
         }
-        Ok(join_host::mutate(n, core::ptr::from_mut(self).cast(), 1, &[])?[0] != 0)
+        Ok(join_host::walk_expr(n, self)? != 0)
     }
 }
 pub fn batch_outer_cols(expr: Option<PgRef<'_, sys::Node>>) -> Result<*mut PgNode, SiftError> {
-    let mut ctx = OuterColsCtx { hdr: ExprCbHeader::for_walk::<OuterColsCtx>(), cols: 0 };
+    let mut ctx = OuterColsCtx { cols: 0 };
     if let Some(e) = expr {
         crate::plan::join::pg::ExprWalk::step(&mut ctx, u64_p(e.as_ptr()))?;
     }
@@ -471,8 +472,8 @@ pub fn pipe_batch_eval_filters(
             pipe_batch_slot_cols(b, r, cols, slot)?;
             join_host::set_exprcontext_ecxt_outertuple(ecxt, slot.as_ptr().cast())?;
             for f in filters.iter_mut() {
-                let d = join_host::complex::tail::eval_expr(f.state.cast(), ecxt)?;
-                if d.1 == 0 && d.0 != 0 {
+                let d = crate::plan::host::pg::eval_expr(f.state.cast(), crate::pg::node_ptr(ecxt))?;
+                if d.is_null == 0 && d.value != 0 {
                     f.mask[w] |= 1u64 << (r & 63);
                 }
             }
@@ -561,12 +562,12 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < SIFT_VEC_LEN {
             pg_cfi(false)?;
-            let s = join_host::complex::tail::exec_proc_node(p.ps.cast())?;
-            if !s.1.is_null() {
+            let s = crate::plan::host::pg::proc_node(p.ps.cast())?;
+            if !s.is_null.is_null() {
                 p.eof = true;
                 break;
             }
-            if let Some(sr) = PgRef::from_raw(s.0.cast()) {
+            if let Some(sr) = PgRef::from_raw(s.slot.cast()) {
                 pipe_batch_append_slot(out, sr)?;
             }
         }

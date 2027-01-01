@@ -39,7 +39,7 @@ fn pullable_sub(s: NodeOpt<'_>) -> Result<bool, SiftError> {
     if s.is_none() {
         return Ok(false);
     }
-    let f = nodes::query(s.node())[0];
+    let f = nodes::query(unsafe { PgRef::from_raw(s.node().cast()) })[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     Ok(b(0)
         && !b(1)
@@ -61,7 +61,7 @@ fn deep_mutator<'pg>(
     levels: &mut Vec<NodeOpt<'pg>>,
     unsafe_flag: &mut bool,
 ) -> Result<NodeOpt<'pg>, SiftError> {
-    let _ = catalog::check_stack()?;
+    let _ = crate::plan::host::pg::ast_check_stack()?;
     if n.is_none() || tag_of(n.node()) == TAG_QUERY {
         return Ok(n);
     }
@@ -140,7 +140,7 @@ fn lp_walk<'pg>(
     if n.is_none() {
         return Ok(false);
     }
-    let _ = catalog::check_stack()?;
+    let _ = crate::plan::host::pg::ast_check_stack()?;
     if throwing::is_const_list(n.node()) {
         return Ok(false);
     }
@@ -232,7 +232,8 @@ fn lp_ext_dispatch(
     match op {
         300 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_QUERY_GROUPCLAUSE),
         301 => {
-            let ge = throwing::sort_expression(b, read::query_target_list(ap).cast())?;
+            let ge =
+                crate::plan::host::pg::sort_expression(crate::pg::node_ptr(b), read::query_target_list(ap).cast())?;
             out[0] = ungroup_expr_impl(ap, ge)?;
         }
         302 => {
@@ -308,7 +309,8 @@ fn lp_ext_dispatch(
         307 => {
             let from = unsafe { borrow_node(vec_to_list(in_u64)?) };
             let mut aggs = None;
-            let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
+            let query = unsafe { PgRef::from_raw(ap.cast()) };
+            let (q0, q1) = (nodes::query(query), nodes::grouping(query));
             let jt_q = leaf::child(leaf::child(node, leaf::FD_Q_JOINTREE), leaf::FD_FROM_QUALS);
             let ug_tl = unsafe { borrow_node(crate::pg::node_ptr(ungroup_expr_impl(ap, crate::pg::node_ptr(q0[3]))?)) };
             let ug_h = unsafe { borrow_node(crate::pg::node_ptr(ungroup_expr_impl(ap, crate::pg::node_ptr(q1[2]))?)) };
@@ -477,7 +479,7 @@ fn lp_ext_dispatch(
                 let sub_orig_tl = read::query_target_list(sub.node()).cast::<c_void>();
                 for rv in list_ptrs(kvs.cast()) {
                     let att = read::var_attno(rv);
-                    let te_orig = throwing::tle_by_resno(sub_orig_tl.cast(), att)?;
+                    let te_orig = crate::plan::host::pg::ast_tle_by_resno(sub_orig_tl.cast(), att as i64);
                     resno += 1;
                     let te = tlist_add(
                         &mut tl,

@@ -77,7 +77,7 @@ fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftEr
 }
 fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
     let t = expr_type_mod_coll(crate::pg::node_ptr(e))?.0;
-    let sumfn = catalog::lookup_function(b"sum\0".as_ptr().cast(), u64::from(t))? as u32;
+    let sumfn = crate::plan::host::pg::lookup_function(u64::from(t), b"sum\0".as_ptr().cast_mut().cast())? as u32;
     make_simple_agg(sumfn, t, e, 0, false)
 }
 fn update_setop_cols(n: NodeOpt<'_>, cols: NodeOpt<'_>) -> Result<(), SiftError> {
@@ -332,7 +332,12 @@ pub(crate) fn shared_reduce_build_impl(
             };
             let den_p = crate::pg::node_ptr(den_e);
             let dt = expr_type_mod_coll(den_p)?.0;
-            let eq_op = catalog::lookup_operator(0, b"=\0".as_ptr().cast(), u64::from(dt), u64::from(dt))? as u32;
+            let eq_op = crate::plan::host::pg::lookup_operator(
+                u64::from(dt),
+                u64::from(dt),
+                u64::from(0 != 0),
+                b"=\0".as_ptr().cast_mut().cast(),
+            )? as u32;
             let zero = if plan.zero_is_float8 {
                 make_const(FLOAT8OID, -1, 0, 8, 0.0f64.to_bits(), false, true)?
             } else {

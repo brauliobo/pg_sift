@@ -14,6 +14,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_cost::join_plan::ROLE_FACT;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
@@ -79,14 +80,15 @@ pub fn join_make_dims(
     let base_ids: Vec<u32> = base.iter().collect();
     let mut rels = Vec::with_capacity(base_ids.len());
     for &r in &base_ids {
-        let rel = join_host::structs::planner_relation(root, u64::from(r))?[0];
+        let rel = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(r)).as_ptr().cast::<PgNode>();
         let is_func = !rel.is_null() && ((join_host::structs::relation(rel)?[0] >> 8) & 0xff) == 3;
         let lat_bms = if !rel.is_null() { u64_p(join_host::structs::relation_subquery_ptrs(rel)[1]) } else { 0 };
         let mut jt = Vec::new();
         if !rel.is_null() {
             for &m in &base_ids {
                 if m != r {
-                    let other = join_host::structs::planner_relation(root, u64::from(m))?[0];
+                    let other =
+                        root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(m)).as_ptr().cast::<PgNode>();
                     if !other.is_null() && join_host::join_clause(root, rel, other)? != 0 {
                         jt.push(m);
                     }
@@ -124,7 +126,7 @@ pub fn join_make_dims(
         let sj = list_nth(sj_list.cast(), st.sj_idx as usize)?.cast::<PgNode>();
         let s0 = join_host::structs::tail::special_join(sj.cast())?;
         let outer = if dim_ids.len() == 1 {
-            join_host::structs::planner_relation(root, u64::from(dim_ids[0]))?[0]
+            root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(dim_ids[0])).as_ptr().cast::<PgNode>()
         } else {
             join_host::join_rel(root, dim.cast())?
         };
@@ -132,14 +134,14 @@ pub fn join_make_dims(
             return Ok(false);
         }
         let mr = bms_members(crate::pg::node_ptr(s0[3]))?;
-        let inner = join_host::structs::planner_relation(root, u64::from(mr[0]))?[0];
+        let inner = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(mr[0])).as_ptr().cast::<PgNode>();
         let inner_relids = join_host::structs::relation(inner)?[1];
         let jids =
             crate::pg::node_ptr(crate::plan::join::pg::bms_add(bms_union(u64_p(dim), inner_relids)?, s0[1] as i32)?);
         if !join_host::join_rel(root, jids)?.is_null() {
             continue;
         }
-        join_host::complex::tail::left_join_paths(root, outer, inner, sj.cast(), jids)?;
+        crate::plan::host::pg::left_join_paths(root, outer, inner, sj.cast(), jids)?;
     }
     sh.nd = res.dims.len() as i32;
     sh.elem_left = res.elem_left;
@@ -346,12 +348,18 @@ pub fn join_dim_lookup_cost(
         } else if !sh.elem_resid.is_null() {
             conds = list_concat_copy(conds, u64_p(sh.elem_resid))?;
         }
-        sel = f64::from_bits(join_host::clauselist_selectivity(root, crate::pg::node_ptr(conds))?);
+        sel = crate::plan::host::pg::clauselist_selectivity(
+            root,
+            crate::pg::node_ptr(conds),
+            0,
+            0,
+            core::ptr::null_mut(),
+        )?;
     }
     let (mut on_pt, mut resid_pt) = (0.0f64, 0.0f64);
     if checks_pairs {
-        on_pt = f64::from_bits(join_host::complex::tail::qual_cost(root, jd.on.cast(), 0)?.1);
-        resid_pt = f64::from_bits(join_host::complex::tail::qual_cost(root, sh.resid.cast(), 0)?.1);
+        on_pt = crate::plan::host::pg::qual_cost(jd.on.cast(), root, i64::from(0 == 0))?.per_tuple;
+        resid_pt = crate::plan::host::pg::qual_cost(sh.resid.cast(), root, i64::from(0 == 0))?.per_tuple;
     }
     let row_load_cost = gucs.cpu_operator_cost * if dense { 1.0 } else { 2.0 };
     let load =
@@ -422,7 +430,7 @@ pub fn join_chain_dims(
             let mut unp = false;
             if d.nkeys == 0 && bms_num_members(d.rels)? == 1 {
                 let id = bms_members((d.rels).cast())?[0];
-                let r = join_host::structs::planner_relation(root, u64::from(id))?[0];
+                let r = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(id)).as_ptr().cast::<PgNode>();
                 unp = join_host::join_clause(root, r, sh.fact.cast())? != 0
                     || (!sh.elem.is_null() && join_host::join_clause(root, r, sh.elem.cast())? != 0);
             }
@@ -616,9 +624,9 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
                     u64::from(sh.dim[i].kcoll[k]),
                     tag_mode,
                 )?;
-                join_host::fix_ops(e)?;
+                crate::plan::host::pg::ast_fix_ops(e)?;
                 if sh.dim[i].null_safe[k] {
-                    e = join_host::make_not(e)?;
+                    e = crate::plan::host::pg::bool_expr(2, crate::plan::host::pg::list1(e)?, -1)?;
                 }
                 let ri = u64_p(join_host::restrict_info(root, e)?);
                 sh.resid = p_u64(list_append(u64_p(sh.resid), ri)?);
@@ -650,7 +658,7 @@ pub fn join_demotes_lateral_fact(
     let fact_tuples = f64::from_bits(join_host::structs::relation_size(fact)?[1]);
     let ids: Vec<u32> = base.iter().collect();
     for &o in &ids {
-        let other = join_host::structs::planner_relation(root, u64::from(o))?[0];
+        let other = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(o)).as_ptr().cast::<PgNode>();
         if other.is_null() || other == fact {
             continue;
         }
@@ -666,7 +674,7 @@ pub fn join_demotes_lateral_fact(
             continue;
         }
         for &r in &ids {
-            let elem = join_host::structs::planner_relation(root, u64::from(r))?[0];
+            let elem = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(r)).as_ptr().cast::<PgNode>();
             if elem.is_null() || elem == other {
                 continue;
             }

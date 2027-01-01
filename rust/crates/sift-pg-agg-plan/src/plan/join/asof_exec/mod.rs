@@ -71,7 +71,7 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
     id.shape.single_table = crate::plan::host::inlines::sift_agg_rte_stored(entry)
         && join_host::complex::transaction_info(entry.map_or(0, |r| u64::from(r.relid())))?.0 == 0
         && entry.is_none_or(|r| r.tablesample().is_none());
-    let lim = join_host::eval_const(None, q2[1])?;
+    let lim = crate::plan::host::pg::ast_eval_const(crate::pg::node_ptr(q2[1]), core::ptr::null_mut())?;
     id.shape.limit_one = !lim.is_null() && pg_node_tag(lim)? == 2 && {
         let ci = join_host::structs::constant(lim)?;
         (ci[0] >> 32) == 0 && (ci[0] as u32) == OID_INT8 && (ci[2] as i64) == 1 && ((q0[0] >> 16) & 0xff) == 0
@@ -95,7 +95,7 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
                         && is_dim_var(unsafe { PgRef::from_raw(r.cast()) })?
                     {
                         mem::swap(&mut l, &mut r);
-                        opno = join_host::structs::operator_info(u64::from(opno), ptr::null_mut())?[1] as u32;
+                        opno = crate::plan::host::pg::operator_info(u64::from(opno))?.commutator as u32;
                     }
                 }
                 if opno != 0 && is_dim_var(unsafe { PgRef::from_raw(l.cast()) })? && pg_node_tag(r)? == 1 {
@@ -137,13 +137,14 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
     id.shape.nsort = list_len(sort_clause)? as i32;
     if id.shape.nsort == 1 && !id.dim_ts.is_null() {
         let sgc = list_first(sort_clause)?;
-        let sgci = join_host::structs::sort_group(sgc.cast(), q0[2])?;
-        let eq = join_host::complex::equality_operator(sgci[2])?;
-        let ord = eq.0 != 0;
-        let rev = eq.1 != 0;
+        let expr = crate::plan::host::pg::sort_expression(sgc.cast(), crate::pg::node_ptr(q0[2]))?;
+        let order = crate::plan::host::rewrite::sort_group_fields(sgc.cast())[2];
+        let eq = crate::plan::host::pg::equality_operator(order)?;
+        let ord = eq.eq != 0;
+        let rev = eq.reverse != 0;
         let dim_ts_att = pg_var_info(id.dim_ts)?.1;
         id.shape.sort_on_ts =
-            is_dim_var(unsafe { PgRef::from_raw(sgci[0].cast()) })? && pg_var_info(sgci[0])?.1 == dim_ts_att && ord;
+            is_dim_var(unsafe { PgRef::from_raw(expr.cast()) })? && pg_var_info(expr)?.1 == dim_ts_att && ord;
         id.shape.sort_desc = ord && rev;
     }
     id.shape.types_ok = !id.dim_k.is_null()
@@ -282,16 +283,16 @@ pub fn sift_agg_asof_paths(
         let (mut host_oid, mut host_is_table, mut found_host) = (0u32, false, false);
         let mut inp: CSiftAggInput = FromZeros::new_zeroed();
         if join_host::ext::rel_ordered(dim_oid, 1)? != 0 {
-            let tbl = join_host::open_table(dim_oid)?;
+            let tbl = crate::plan::host::pg::table_open(dim_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             unsafe {
                 sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_table(&raw mut inp, tbl.cast()))?
             };
-            join_host::close_table(tbl, sift_pg_base::pg::LockMode::NO_LOCK)?;
+            crate::plan::host::pg::table_close(tbl, sift_pg_base::pg::LockMode::NO_LOCK)?;
             found_host = sorted_input(&mut inp, &id, dim_oid as u32, true)?;
             host_oid = dim_oid as u32;
             host_is_table = true;
         }
-        let dim_rel = join_host::base_rel(subroot, 1)?;
+        let dim_rel = crate::plan::host::pg::base_rel(subroot, 1)?;
         if !found_host {
             let ixs = join_host::structs::relation_subquery_ptrs(dim_rel)[2];
             for ix in client::list_ptrs((ixs).cast()) {
@@ -357,7 +358,7 @@ pub fn sift_agg_asof_paths(
                 PgRef::from_raw(cpaths),
             )
         }?;
-        join_host::add_path(jr.cast(), cp)?;
+        crate::plan::host::pg::add_path(jr.cast(), cp)?;
         Ok(())
     });
 }
@@ -376,7 +377,7 @@ pub fn asof_plan_path(
     let head = list_first(priv_l.cast())?.cast::<c_void>();
     let vars = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
     let sub_attno = list_nth(priv_l.cast(), 2)?.cast::<c_void>();
-    let la_val = join_host::integer_value(list_nth(priv_l.cast(), 3)?.cast())? as i64 as i32;
+    let la_val = crate::plan::host::inspect::integer_value(list_nth(priv_l.cast(), 3)?.cast()) as i64 as i32;
     let fact = list_first(custom_plans.cast())?.cast::<c_void>();
     let ftl = u64_p(join_host::structs::tail::plan(fact.cast())?.1);
     let (dk, dt, fk, ft) = (

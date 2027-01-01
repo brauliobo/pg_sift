@@ -16,7 +16,6 @@ use crate::ile::safety::{rinfos_may_raise_impl, root_rte_has_rls_impl};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::client::bitmap;
-use crate::plan::host::rewrite::catalog::add_path;
 use crate::plan::join::search::exports::join_std_ec_ops;
 use crate::plan::pb::read;
 use crate::plan::rewrites::path_build::{collect_params_impl, make_path_impl};
@@ -247,7 +246,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let sip_path = |total, rows| {
         make_path_impl(Some(fact), methods, open + dim_cost, total, rows, PgListRef::NIL, private, PgListRef::NIL)
     };
-    add_path(rel.cast(), raw(sip_path(total, rows)?))?;
+    crate::plan::host::pg::add_path(rel.cast(), raw(sip_path(total, rows)?))?;
     if fact.consider_parallel()
         && j.dim.consider_parallel()
         && planner.glob().is_some_and(PgRef::parallel_mode_ok)

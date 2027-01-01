@@ -175,10 +175,6 @@ pub fn custom_path_for_dimension(
     summary::force_price(cp)?;
     Ok(cp)
 }
-pub fn qual_cost(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<(u64, u64), SiftError> {
-    let ap = pg::qual_cost(b, a, i64::from(value0 == 0))?;
-    Ok((ap.startup.to_bits(), ap.per_tuple.to_bits()))
-}
 pub fn cost_join_cb_0_3_5(
     a: NodeOpt<'_>,
     value0: u64,
@@ -195,16 +191,6 @@ pub fn cost_join_cb_0_3_5(
 pub fn page_costs(a: u64) -> Result<u64, SiftError> {
     let ap = pg::page_costs(a)?;
     Ok(ap.random.to_bits())
-}
-pub fn left_join_paths(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-) -> Result<u64, SiftError> {
-    pg::left_join_paths(a, b, value0, value1, value2)?;
-    Ok(0)
 }
 pub(crate) fn target_sort_cost(root: PgRef<'_, PlannerInfo>, path: PgRef<'_, sys::Path>) -> Result<f64, SiftError> {
     let width = path.pathtarget().map_or(0, |t| t.width());
@@ -280,14 +266,6 @@ pub(crate) fn materialize_paths(
     )?;
     Ok(())
 }
-pub fn slot_values(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
-    let ap = pg::slot_info(a, i64::from(b != 0))?;
-    Ok((ap.values, ap.nulls, ap.desc, crate::pg::node_ptr(ap.natts)))
-}
-pub fn exec_proc_node(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let ap = pg::proc_node(a)?;
-    Ok((ap.slot, ap.is_null.cast()))
-}
 pub fn exec_with_args(
     a: NodeOpt<'_>,
     value0: u64,
@@ -306,41 +284,14 @@ pub fn exec_with_args(
         Ok(ap.join.cast())
     }
 }
-pub fn eval_expr(a: *mut PgNode, b: u64) -> Result<(u64, u64), SiftError> {
-    let ap = pg::eval_expr(a, u2p(b))?;
-    Ok((ap.value, ap.is_null))
-}
-pub fn release_group_on_reset(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let cb = join_cb(12)?;
-    pg::on_reset(a, cb, b)?;
-    Ok(0)
-}
 pub fn packed_bytes(a: u64) -> Result<(u64, u64), SiftError> {
     let ap = pg::packed_bytes(a)?;
     Ok(((ap.data) as usize as u64, ap.len))
-}
-pub fn slot_attr(a: *mut PgNode, b: u64) -> Result<(u64, u64), SiftError> {
-    let ap = pg::slot_attr(a, b as i64)?;
-    Ok((ap.value, ap.is_null))
-}
-pub fn minimal_tuple(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let ap = pg::minimal_tuple(a)?;
-    Ok((ap.tuple, ap.len.cast()))
 }
 pub fn planner_cost_units(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     host_op!(ap, join_exec, u = [5], p = [a])?;
     Ok((ap.rows.to_bits(), ap.cost.to_bits(), ap.startup.to_bits(), ap.total.to_bits()))
-}
-pub fn release_join_on_reset(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let cb = join_cb(13)?;
-    pg::on_reset(a, cb, b)?;
-    Ok(0)
-}
-pub fn execute_join_cb(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let cb = join_cb(11)?;
-    pg::on_reset(a, cb, b)?;
-    Ok(0)
 }
 pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
@@ -580,7 +531,4 @@ fn join_key_share(
 }
 pub fn storeops_conn(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(a.is_some() && fd_get(a.as_ptr(), FD_SIFTSTOREOPS_CONN) != 0))
-}
-pub fn store_ops_require(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| hooks::sift_store_ops_require(relid as u32, is_table != 0) as *mut PgNode) }
 }

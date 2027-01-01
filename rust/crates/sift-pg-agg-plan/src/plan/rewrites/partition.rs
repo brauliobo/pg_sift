@@ -11,7 +11,7 @@ use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::fuse::api::{fuse_plan_ok_impl, fuse_plan_paths};
 use crate::plan::host::client::read;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::set;
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::ir::emit_cost::partition_rows_cost;
 use crate::plan::rewrites::partition_sig::build_source_sig_rs;
@@ -19,7 +19,7 @@ use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_us
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
@@ -115,7 +115,7 @@ fn pt_ext_dispatch(
                 let a0 = nodes::append_relation(app);
                 out[0] = a0[2];
                 out[1] = a0[0];
-                out[2] = (catalog::base_rel(a, a0[0])?) as usize as u64;
+                out[2] = (crate::plan::host::pg::base_rel(a, a0[0] as i64)?) as usize as u64;
             }
             701 => {
                 if c == 1 {
@@ -154,7 +154,7 @@ fn pt_ext_dispatch(
             }
             702 => {
                 if c == 0 {
-                    let r0 = nodes::relation(a.cast())[0];
+                    let r0 = nodes::relation(PgRef::from_raw(a.cast()))[0];
                     out[0] = r0 & 0xFFFF;
                     out[1] = (r0 >> 32) & 0xFFFF;
                 } else {
@@ -167,17 +167,19 @@ fn pt_ext_dispatch(
             }
             703 => {
                 if c == 0 {
-                    let r4 = nodes::partitions(b.cast());
-                    out[0] = u64::from(r4[0] != 0);
-                    out[1] = r4[1];
+                    if let Some(rel) = PgRef::<sys::RelOptInfo>::from_raw(b.cast()) {
+                        out[0] = u64::from(!rel.part_rels().is_null());
+                        out[1] =
+                            crate::plan::host::client::fd_get(b, crate::plan::host::fields::FD_RELOPTINFO_LIVE_PARTS);
+                    }
                 } else {
                     let lf = nodes::partition_rel(PgRef::from_raw(b), (c - 1) as u64);
                     if !lf.is_null() {
-                        let lr0 = nodes::relation(lf.cast())[0];
+                        let lr0 = nodes::relation(PgRef::from_raw(lf.cast()))[0];
                         if ((lr0 >> 48) & 1) == 0 {
                             let lrelid = lr0 & 0xFFFF;
                             let prel = read::relopt_relid(b) & 0xFFFF;
-                            let rte = catalog::planner_rte(lrelid, a)?;
+                            let rte = crate::plan::host::pg::planner_rte(a.cast(), lrelid)?;
                             let app = nodes::append_rel(PgRef::from_raw(a), lrelid);
                             let app_par = nodes::append_relation(app)[0];
                             let r0 = nodes::rte(PgRef::from_raw(rte.cast()))[0];
@@ -205,7 +207,7 @@ fn pt_ext_dispatch(
                     out[0] = n as u64;
                 }
                 1 => {
-                    let sp = nodes::source_at(a, (b) as usize as u64);
+                    let sp = crate::plan::host::inspect::source(a, ((b) as usize as u64) as i64);
                     let sf = nodes::relation_source(PgRef::from_raw(sp));
                     let usable = sf[1] == 0
                         && PgRef::from_raw(crate::pg::node_ptr(sf[2]).cast()).map_or(Ok(false), index_usable_impl)?;
@@ -380,12 +382,12 @@ fn pt_ext_dispatch(
                 }
             }
             710 => {
-                let r0 = nodes::relation(b.cast())[0];
+                let r0 = nodes::relation(PgRef::from_raw(b.cast()))[0];
                 let is_simple = ((r0 >> 49) & 1) != 0;
                 let relid = r0 & 0xFFFF;
                 let ps = read::relopt_scheme(b);
                 let lat = nodes::lateral_relations(PgRef::from_raw(b))[0];
-                let rte = catalog::planner_rte(relid, a)?;
+                let rte = crate::plan::host::pg::planner_rte(a.cast(), relid)?;
                 let rt0 = nodes::rte(PgRef::from_raw(rte.cast()))[0];
                 let ok = is_simple
                     && !ps.is_null()
@@ -412,7 +414,7 @@ fn pt_ext_dispatch(
                         crate::ile::keys_src::rel_sources(pc.root.as_ptr().cast(), pc.parent.as_ptr().cast())?;
                     let srcs = srcs_typed.cast::<PgNode>();
                     for i in 0..nsrc {
-                        let sp = nodes::source_at(srcs, i as u64);
+                        let sp = crate::plan::host::inspect::source(srcs, i as i64);
                         let sf = nodes::relation_source(PgRef::from_raw(sp));
                         let mut p = CAggPlan::for_relation(pc.root, pc.parent, pc.out);
                         let rel = crate::pg::node_ptr(invoke::source_open(sf[0], sf[1])?);
@@ -432,12 +434,13 @@ fn pt_ext_dispatch(
                 0 => {
                     let par_id = read::relopt_relid(b) & 0xFFFF;
                     let mut one_lvl = true;
-                    for app in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
-                        crate::pg::u64_const::<PgList>(nodes::planner_limits(PgRef::from_raw(a.cast()))[2]).cast(),
-                    ) {
-                        let a0 = nodes::append_relation(app);
+                    let apps = PgRef::<sys::PlannerInfo>::from_raw(a.cast())
+                        .map(|root| root.append_rel_list())
+                        .unwrap_or_default();
+                    for app in apps.iter().flatten() {
+                        let a0 = nodes::append_relation(app.as_ptr().cast());
                         if a0[0] == par_id {
-                            let crte = catalog::planner_rte(a0[1], a)?;
+                            let crte = crate::plan::host::pg::planner_rte(a.cast(), a0[1])?;
                             if ((nodes::rte(PgRef::from_raw(crte.cast()))[0] >> 8) & 0xFF) as u8
                                 == RELKIND_PARTITIONED_TABLE
                             {
@@ -445,7 +448,7 @@ fn pt_ext_dispatch(
                             }
                         }
                     }
-                    let p0 = nodes::planner(a.cast());
+                    let p0 = nodes::planner(PgRef::from_raw(a.cast()));
                     out = [
                         u64::from(one_lvl),
                         (nodes::lateral_relations(PgRef::from_raw(b))[2]) as usize as u64,
@@ -473,7 +476,7 @@ fn pt_ext_dispatch(
                     ];
                 }
                 _ => {
-                    out[0] = throwing::sort_expression((a) as usize as u64, b)? as usize as u64;
+                    out[0] = crate::plan::host::pg::sort_expression(a.cast(), b)? as usize as u64;
                     out[1] = nodes::sort_group((a) as usize as u64)[1];
                 }
             },
@@ -569,7 +572,7 @@ pub fn add_rows_partition_paths_impl(
     let (fed, scan) = partition_rows_cost(&first)?;
     let prune_start =
         unsafe { pg_try_call(|| sift_agg_part_prune_at_start((&raw const first.spec).cast_mut().cast())) }?;
-    let rows = f64::from_bits(nodes::relation_cost(input_rel.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))[0]);
+    let rows = input_rel.map_or(0.0, |rel| rel.rows());
     let div = if prune_start { f64::from(first.spec.parts.count()) } else { 1.0 };
     rows_add_impl(&mut first, k, rows / div, fed, scan, PgListRef::NIL, 0.0, 0.0)
 }

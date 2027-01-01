@@ -1,7 +1,6 @@
 //! "Sift Scope Scan": aggregates the rows of the members that the scope keys of a query have.
 use super::*;
 use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run, group_next_run};
-use crate::plan::host::scope::summary;
 use crate::plan::node::misc::exec_reset_res;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, exec};
@@ -64,14 +63,18 @@ impl SourcePlan {
     fn read(node: &PgCustomScanState, scope: u64, scan: u64, prices: u64) -> Result<Self, SiftError> {
         let state = node.as_ptr().cast::<PgNode>();
         let missing = || SiftError::invariant("a scope scan has no source");
-        let spec: *mut CScopeSpec = summary::scope_spec_unpack(crate::pg::node_ptr(scope))?.cast();
+        let spec: *mut CScopeSpec =
+            crate::plan::pb::range_win::scope_spec_unpack_rs(crate::pg::node_ptr(scope).cast_const().cast())?
+                .cast::<PgNode>()
+                .cast();
         let params = crate::pg::node_ptr(exec::parameters(state)?);
-        let scan: *mut CSiftAggSpec = summary::spec_unpack(crate::pg::node_ptr(scan), params)?.cast();
+        let scan: *mut CSiftAggSpec =
+            crate::ile::host_spec::spec_unpack_impl(crate::pg::node_ptr(scan).cast(), params)?.cast();
         exec::host_pointer_operation(exec::HostOperation::Group, scan.cast(), 9, [state])?;
         let prices = Prices::read(prices)?;
         let spec = NonNull::new(spec).ok_or_else(missing)?;
         let mut plan = Self { spec, scan: NonNull::new(scan).ok_or_else(missing)?, prices, ops: ptr::null_mut() };
-        plan.ops = summary::store_ops_require(plan.spec().relid.into(), plan.spec().is_table.into())?;
+        plan.ops = crate::plan::host::pg::store_ops(plan.spec().relid.into(), plan.spec().is_table)?;
         Ok(plan)
     }
 

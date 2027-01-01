@@ -68,7 +68,7 @@ fn agg_empty_kind_rs(a: Option<PgRef<'_, sys::Node>>) -> Result<u8, SiftError> {
     let is_pg_cat = fi.1 as u32 == PG_CATALOG_NAMESPACE;
     let lvl = a1[3] as u16 as u32;
     let is_norm = ((a1[3] >> 16) & 1) == 0;
-    let has_lvl1 = throwing::vars_at_level(a, 1)? != 0;
+    let has_lvl1 = crate::plan::host::pg::ast_vars_at_level(a, 1)? != 0;
     Ok(match classify_agg_empty(&nm, is_pg_cat, lvl, is_norm, has_lvl1) {
         AggEmptyKind::Other => 0,
         AggEmptyKind::NullOnEmpty => 1,
@@ -118,7 +118,7 @@ fn lateral_empty_defaults(s: Option<PgRef<'_, sys::Query>>) -> Result<(*mut PgNo
         if !ok {
             return Ok((ptr::null_mut(), false, false));
         }
-        let c = throwing::eval_const(ptr::null_mut::<PgNode>(), rep)?;
+        let c = crate::plan::host::pg::ast_eval_const(rep, ptr::null_mut::<PgNode>())?;
         if tag_of(c) != TAG_CONST {
             return Ok((ptr::null_mut(), false, false));
         }
@@ -225,10 +225,10 @@ fn group_by_ties(
         let eo = nodes::operator(eq);
         let a0 = list_first(crate::pg::node_ptr(eo[3]))?.cast::<c_void>();
         let a1 = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<c_void>();
-        let inner_left = throwing::strip_relabel(a0.cast())? == super::node_ptr(inv);
+        let inner_left = crate::plan::host::pg::ast_strip_relabel(a0.cast()) == super::node_ptr(inv);
         let inner = if inner_left { a0 } else { a1 };
         let outer = copy_object(if inner_left { a1.cast() } else { a0.cast() })?;
-        let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
+        let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(outer), ((-1i64) as u64) as i64, 1)?;
         let nm = pstrdup_bytes(format!("k{resno}").as_bytes())?;
         let key = tlist_add(&mut tl, copy_object(inner.cast())?, nm, false)?;
         set::target_list(g, tl.cast());
@@ -348,7 +348,7 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                 }
                 let mut vars = ptr::null_mut::<PgNode>();
                 if lookup {
-                    let pvc = throwing::var_clause(read::query_target_list(g).cast(), 0)?;
+                    let pvc = crate::plan::host::pg::ast_var_clause(read::query_target_list(g).cast(), 0)?;
                     for &v in leaf::p_list_slice(pvc) {
                         if !list_member(vars.cast(), v)? {
                             vars = leaf::p_lappend(vars, v)?;
@@ -491,8 +491,8 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
             if list_len(crate::pg::node_ptr(eo[3])) == 2 {
                 let l = list_first(crate::pg::node_ptr(eo[3]))?.cast::<c_void>();
                 let r = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<c_void>();
-                let sl = throwing::strip_relabel(l.cast())?;
-                let sr = throwing::strip_relabel(r.cast())?;
+                let sl = crate::plan::host::pg::ast_strip_relabel(l.cast());
+                let sr = crate::plan::host::pg::ast_strip_relabel(r.cast());
                 inp.is_op_2args = true;
                 inp.opno = eo[0] as u32;
                 inp.inputcollid = (eo[2] >> 32) as u32;
@@ -525,11 +525,11 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
                     inp.eq_opr = tc.0 as u32;
                     let opf = tc.3 as u32;
                     if lt != rt && opf != 0 {
-                        inp.cross_eq_opr = catalog::family_member(
+                        inp.cross_eq_opr = crate::plan::host::pg::family_member(
                             u64::from(opf),
                             u64::from(lt),
                             u64::from(rt),
-                            BTEQUAL_STRATEGY_NUMBER as u64,
+                            (BTEQUAL_STRATEGY_NUMBER as u64) as i64,
                         )? as u32;
                     }
                 }
@@ -551,8 +551,8 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
 
     fn unique_lookup_ok(&mut self, s: NodeOpt<'pg>, eqs: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let su = s.cast::<c_void>();
-        let q0 = nodes::query(su.cast());
-        if ((q0[0] >> 1) & 1) != 0 || throwing::vars_at_level(crate::pg::node_ptr(q0[3]), 1)? != 0 {
+        let q0 = nodes::query(unsafe { PgRef::from_raw(su.cast()) });
+        if ((q0[0] >> 1) & 1) != 0 || crate::plan::host::pg::ast_vars_at_level(crate::pg::node_ptr(q0[3]), 1)? != 0 {
             return Ok(false);
         }
         let relid = nodes::rte(unsafe { PgRef::from_raw(rt_fetch(1, crate::pg::node_ptr(q0[1]))?.cast()) })[1] as u32;
@@ -599,7 +599,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
 
     fn copy_ungrouped_subquery(&mut self, sub: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         let s = crate::pg::node_ptr(copy_object((sub.node()).cast())?);
-        let q0 = nodes::query(s.cast());
+        let q0 = nodes::query(unsafe { PgRef::from_raw(s.cast()) });
         if ((q0[0] >> 23) & 1) != 0 && list_len(crate::pg::node_ptr(q0[1])) == 2 {
             let last_rte = list_nth(crate::pg::node_ptr(q0[1]), 1)?.cast::<c_void>();
             if (nodes::rte(unsafe { PgRef::from_raw(last_rte.cast()) })[0] & 0xFF) == 7 {
@@ -639,8 +639,8 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
     }
 
     fn lateral_keys_in_scope(&mut self, left: NodeOpt<'pg>, eqs: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let outer = throwing::outer_varnos(eqs.cast())?;
-        let scope = throwing::jointree_relids(left.cast())?;
+        let outer = crate::plan::host::pg::ast_varnos_at_level(eqs.cast(), core::ptr::null_mut(), 1)?;
+        let scope = crate::plan::host::pg::ast_jointree_relids(left.cast(), 0, 0)?;
         let (outer_set, scope_set) = unsafe {
             (
                 sift_pg_base::pg::borrow::PgSet::from_raw(outer.cast()),
@@ -673,11 +673,12 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
     ) -> Result<(), SiftError> {
         let (qu, gu) = (q.cast::<c_void>(), g.cast::<c_void>());
         let mut j = (join_expr.node()).cast::<c_void>();
-        let g0 = nodes::query(gu.cast());
-        let g1 = nodes::grouping(gu.cast());
-        let g2 = nodes::ordering(gu.cast());
+        let query = unsafe { PgRef::from_raw(gu.cast()) };
+        let g0 = nodes::query(query);
+        let g1 = nodes::grouping(query);
+        let g2 = nodes::ordering(query);
         let (defs, ok, any_nn) = if g1[0] == 0 && g2[2] == 0 && ((g0[0] >> 1) & 1) != 0 {
-            lateral_empty_defaults(unsafe { PgRef::from_raw(gu.cast()) })?
+            lateral_empty_defaults(query)?
         } else {
             (ptr::null_mut(), false, false)
         };
@@ -776,13 +777,13 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
         Ok(d.changed)
     }
     fn count_nonjunk_tlist(&self, tlist: NodeOpt<'pg>) -> usize {
-        throwing::nonjunk_count(tlist.cast()).map_or(0, |o| o[0] as usize)
+        crate::plan::host::pg::nonjunk_count(tlist.cast()).map_or(0, |n| n as usize)
     }
     fn node_may_raise(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(safety::node_may_raise_impl(n.cast())?)
     }
     fn contain_vars_lvl1(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        Ok(throwing::vars_at_level((n.node()).cast(), 1)? != 0)
+        Ok(crate::plan::host::pg::ast_vars_at_level((n.node()).cast(), 1)? != 0)
     }
     fn topk_limit(&mut self, s: NodeOpt<'pg>) -> Result<i32, SiftError> {
         Ok(topk_limit_impl(s.cast())?.0)

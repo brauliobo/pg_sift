@@ -260,7 +260,7 @@ pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
     for ri in crate::plan::host::client::list_ptrs(ord.cast()).map(|p| p.cast::<c_void>()) {
         quals = list_append(quals, join_host::structs::restriction(ri.cast(), 0)?[0])?;
     }
-    join_host::fix_ops(p_u64(quals))?;
+    crate::plan::host::pg::ast_fix_ops(p_u64(quals))?;
     Ok(quals)
 }
 pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
@@ -311,7 +311,7 @@ fn plan_join(
     extra: u64,
 ) {
     pg_call(|| {
-        let kind = join_host::join_type(jointype as u64)? as i32;
+        let kind = crate::plan::host::pg::join_type(jointype as u64)? as i32;
         plan(&HOST, root, joined, outer, inner, kind, extra)
     });
 }
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
         let list = list.as_ptr();
         unsafe {
             let jt_node = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5).unwrap_or(ptr::null_mut());
-            let jt = join_host::integer_value(jt_node.cast())? as i64 as c_int;
+            let jt = crate::plan::host::inspect::integer_value(jt_node.cast()) as i64 as c_int;
             let rl = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6).unwrap_or(ptr::null_mut());
             *jointype = jt;
             *restrictlist = rl;

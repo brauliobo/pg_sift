@@ -73,7 +73,7 @@ pub fn custom_path(node: PgRef<'_, sys::Node>) -> Result<(u64, PgRef<'_, sys::Cu
     let is_join = m == join_cb(17)?;
     let is_sip = m == join_cb(25)?;
     let is_tt = m == join_cb(26)? || m == join_cb(27)?;
-    let ap = pg::is_aggregate(path.as_ptr().cast())?;
+    let ap = u64::from(crate::plan::pb::misc_plan::is_agg_path_rs(path.as_ptr().cast()));
     Ok((
         u64::from(is_grp)
             | (u64::from(is_bagg) << 1)
@@ -92,13 +92,4 @@ pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
         pg::ast_check_stack()?;
     };
     Ok(out)
-}
-pub fn join_fact_probe_quals(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        sift_agg_join_fact_probe_quals(
-            PgRef::from_raw(crate::pg::node_ptr(a).cast()),
-            PgRef::from_raw(crate::pg::node_ptr(b).cast()),
-        )
-    }
-    .map(|p| p.cast::<sift_abi::PgNode>())?)
 }

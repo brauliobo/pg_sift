@@ -274,14 +274,14 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
         let _f = || {
             let (ru, bu) = (root.cast::<c_void>(), best);
             let cs = crate::plan::host::pg::make_or_copy(22, ptr::null_mut())?;
-            let b0 = nodes::path(bu.cast());
-            let b2 = nodes::path_children(bu.cast());
+            let b0 = nodes::path(PgRef::from_raw(bu.cast()));
+            let b2 = nodes::path_children(PgRef::from_raw(bu.cast()));
             let spec_l = list_first(crate::pg::node_ptr(b2[2]))?;
             let Some(mut sp) = OwnedAggSpec::unpack(spec_l)? else {
                 return Err(SiftError::invariant("null unpacked agg spec"));
             };
             let spec = sp.as_mut_ptr();
-            let q_lvl = ((nodes::planner_global(ru.cast())[1] >> 8) & 0xFFFF_FFFF) as i32;
+            let q_lvl = ((nodes::planner_global(PgRef::from_raw(ru.cast()))[1] >> 8) & 0xFFFF_FFFF) as i32;
             let arm = if sp.rows { SIFT_AGG_ARM_TOPN } else { SIFT_AGG_ARM_SINGLE };
             crate::plan::pb::refuse::export_arm_used(arm.as_ptr().cast_mut().cast(), q_lvl as i32)?;
             let par_aware = ((b0[0] >> 16) & 1) != 0;
@@ -298,8 +298,8 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             })?;
             set::scan_exprs(PgRef::from_raw(cs), PgRef::from_raw(cexprs.cast()));
             let mut cpriv = spec_l.cast::<c_void>();
-            let p0 = nodes::planner(ru.cast());
-            let p4 = nodes::planner_global(ru.cast());
+            let p0 = nodes::planner(PgRef::from_raw(ru.cast()));
+            let p4 = nodes::planner_global(PgRef::from_raw(ru.cast()));
             let parse = crate::pg::node_ptr(p0[0]);
             if should_fuse_plan_paths(
                 sp.may_raise,

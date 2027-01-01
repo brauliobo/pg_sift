@@ -580,7 +580,7 @@ pub fn planned_dim_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     expression_operation(a, b, 40)
 }
 pub fn pull_vars(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(ap_host::pull_vars(a.as_ptr(), PVC_RECURSE_PLACEHOLDERS)?)
+    Ok(crate::plan::host::pg::ast_var_clause(a.as_ptr(), i64::from(PVC_RECURSE_PLACEHOLDERS))?)
 }
 pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
     checks::has_param(unsafe { borrow_node(a) })

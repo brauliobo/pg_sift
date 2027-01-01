@@ -127,7 +127,7 @@ fn setup_col(
         }
     }
     if pl.need_buf {
-        ce.data = join_host::aligned(cx, (SIFT_VEC_LEN * pl.cell_size + SIFT_VEC_PAD) as u64)?;
+        ce.data = crate::plan::host::pg::aligned(cx, (SIFT_VEC_LEN * pl.cell_size + SIFT_VEC_PAD) as u64, 64, 4)?;
         ce.valid = join_host::context_zero(cx, (SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
         // SAFETY: `ce.data` and `ce.valid` are freshly allocated in `cx`; `len = 0`.
         ce.vec = unsafe {
@@ -222,8 +222,8 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
                         pipe_batch_slot_cols(&st.in_batch, r, cols, slot_r)?;
                     }
                     join_host::set_exprcontext_ecxt_outertuple(ecxt, st.in_slot)?;
-                    let ev = join_host::complex::tail::eval_expr(ce.expr, ecxt)?;
-                    (ev.0, ev.1 != 0)
+                    let ev = crate::plan::host::pg::eval_expr(ce.expr, crate::pg::node_ptr(ecxt))?;
+                    (ev.value, ev.is_null != 0)
                 } else {
                     let d =
                         join_host::complex::tail::vec_datum_res(src_ptr.cast(), u64::from(r), u64::from(ce.typid), 0)?;
@@ -247,11 +247,12 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
         let estate = join_host::structs::tail::plan_state(st.node)?.2;
         let qcx = join_host::structs::tail::executor(estate, 0)?.0;
         let scan_slot = join_host::structs::tail::update_state(st.node, ptr::null_mut(), 0)?[0];
-        let desc = join_host::complex::tail::slot_values(scan_slot, 0)?.2;
+        let desc = crate::plan::host::pg::slot_info(scan_slot, 0)?.desc;
         {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
-            st.run_cx = join_host::create_context(qcx, c"sift batch agg run".as_ptr().cast())?.cast();
-            st.eval_cx = join_host::create_context(st.run_cx, c"sift batch agg eval".as_ptr().cast())?.cast();
+            st.run_cx = crate::plan::host::pg::create_context(qcx, c"sift batch agg run".as_ptr().cast())?.cast();
+            st.eval_cx =
+                crate::plan::host::pg::create_context(st.run_cx, c"sift batch agg eval".as_ptr().cast())?.cast();
             st.group = sift_pg_base::pg::pg_try_call(|| {
                 join_host::ext::sift_agg_group_new(&raw const st.spec, st.run_cx.cast(), desc.cast())
             })?
@@ -305,21 +306,21 @@ fn bagg_next_group(st: &mut BaggState) -> Result<*mut PgNode, SiftError> {
     if !st.ran {
         bagg_run(st)?;
     }
-    join_host::clear_slot(slot)?;
+    crate::plan::host::pg::clear_tuple(slot)?;
     mcxt_reset(unsafe { PgRef::from_raw(st.eval_cx.cast()) })?;
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.eval_cx.cast()) };
-    let sl = join_host::complex::tail::slot_values(slot, 0)?;
+    let sl = crate::plan::host::pg::slot_info(slot, 0)?;
     let got = unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.eval_cx.cast());
         sift_pg_base::pg::pg_try_call(|| {
-            join_host::ext::sift_agg_group_next(st.group.cast(), sl.0.cast(), sl.1.cast())
+            join_host::ext::sift_agg_group_next(st.group.cast(), sl.values.cast(), sl.nulls.cast())
         })?
     };
     if !got {
         return Ok(ptr::null_mut());
     }
     st.groups_out += 1;
-    join_host::store_virtual(slot).map(|v| v[0])
+    crate::plan::host::pg::store_virtual(slot)
 }
 pub(crate) fn cb_bagg_batch_next(st: &mut BaggState, out: &mut CSiftPipeBatch) -> Result<u64, SiftError> {
     let Some(node_r) = (unsafe { PgRef::from_raw(st.node.cast()) }) else {
@@ -361,12 +362,14 @@ pub fn bagg_cscan_exec(
             let priv_l = p2.3;
             let keys_in = list_first(priv_l.cast())?.cast::<c_void>();
             let aggs_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
-            let groups_est =
-                (join_host::integer_value(list_nth(priv_l.cast(), 2)?.cast())? as i64 as i32).max(1) as u32;
-            let child = join_host::init_node(list_first(p2.2.cast())?.cast(), a, i64::from(flags) as u64)?;
+            let groups_est = (crate::plan::host::inspect::integer_value(list_nth(priv_l.cast(), 2)?.cast()) as i64
+                as i32)
+                .max(1) as u32;
+            let child =
+                crate::plan::host::pg::init_node(list_first(p2.2.cast())?.cast(), a, (i64::from(flags) as u64) as i64)?;
             join_host::structs::tail::update_state(node, list_make_ptrs(&[u64_p(child)])?, 1)?[0];
             let rdesc = join_host::result_desc(unsafe { PgRef::from_raw(child) })?;
-            let in_slot = join_host::single_slot(rdesc, 0)?;
+            let in_slot = crate::plan::host::pg::single_slot(rdesc, 0)?;
             let qcx = join_host::structs::tail::executor(a, 0)?.0.cast();
             let nkeys = list_len(keys_in.cast())?;
             let naggs = list_len(aggs_in.cast())?;
@@ -402,8 +405,8 @@ pub fn bagg_cscan_exec(
             {
                 let expr = list_nth(item, 2)?;
                 let typid = pg_expr_type(expr.cast())?;
-                let dres = join_host::integer_value(list_first(item)?.cast())? as i64 as i32;
-                let coll = join_host::integer_value(list_nth(item, 1)?.cast())? as u32;
+                let dres = crate::plan::host::inspect::integer_value(list_first(item)?.cast()) as i64 as i32;
+                let coll = crate::plan::host::inspect::integer_value(list_nth(item, 1)?.cast()) as u32;
                 let Some(cx) = qcx_r else {
                     return Ok(ptr::null_mut());
                 };
@@ -432,7 +435,7 @@ pub fn bagg_cscan_exec(
                 let atyp = list_nth_int(meta.cast(), 1)? as u32;
                 let rtyp = list_nth_int(meta.cast(), 2)? as u32;
                 let is_gen = list_nth_int(meta.cast(), 3)? != 0;
-                let dres = join_host::integer_value(list_nth(item, 1)?.cast())? as i64 as i32;
+                let dres = crate::plan::host::inspect::integer_value(list_nth(item, 1)?.cast()) as i64 as i32;
                 let arg = list_nth(item, 2)?;
                 let filt = list_nth(item, 3)?;
                 let Some(cx) = qcx_r else {
@@ -477,8 +480,8 @@ pub fn bagg_cscan_exec(
                 batch_puller_free(&mut st.puller);
                 pipe_batch_free(&mut st.in_batch)?;
                 batch_emitter_free(&mut st.emitter)?;
-                join_host::drop_slot(st.in_slot)?;
-                join_host::end_node(st.child)?;
+                crate::plan::host::pg::drop_slot(st.in_slot)?;
+                crate::plan::host::pg::end_node(st.child)?;
                 Ok(st.own_slot)
             })
         }

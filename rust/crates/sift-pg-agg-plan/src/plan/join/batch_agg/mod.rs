@@ -8,9 +8,9 @@ use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::batch_pipe::SIFT_PIPE_MAX_COLS;
 use crate::plan::join::pg::{
-    ExprCbHeader, bms_singleton, list_append, list_first, list_len, list_make_ints, list_make_ptrs, list_member,
-    list_nth, list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
-    pg_node_tag, pg_var_info, u64_p,
+    bms_singleton, list_append, list_first, list_len, list_make_ints, list_make_ptrs, list_member, list_nth,
+    list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll, pg_node_tag,
+    pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{batch_path_rows, child_resno, join_rels_have_index, target_has};
 use core::ffi::c_void;
@@ -85,7 +85,7 @@ fn unwrap_path(p: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<*mut PgNode, SiftE
     let pp: *mut PgNode = p.as_ptr().cast();
     let tag = (join_host::complex::tail::path_info(pp)?[0] & 0xff) as u32;
     if matches!(tag, 24 | 19 | 18 | 8 | 15) {
-        return join_host::subpath(pp, 2).map(|v| crate::pg::node_ptr(v[0]));
+        return crate::plan::host::join::structs::path_whole_sub(pp, 2).map(crate::pg::node_ptr);
     }
     Ok(ptr::null_mut())
 }
@@ -128,17 +128,10 @@ pub fn path_has_sift(root: *mut PgNode, p: *mut PgNode, allow_base_rel: bool) ->
     if p0[2] != 0 {
         let r0 = join_host::structs::relation(crate::pg::node_ptr(p0[2]))?[0];
         let rti = (r0 >> 32) as u32;
-        let parse = join_host::structs::planner(root)?[0];
-        let rtable = crate::pg::node_ptr(join_host::structs::query_flags(parse)?[1]);
-        if (r0 & 0xff) == 0 && rti > 0 && (rti as usize) <= list_len(rtable.cast())? {
-            let sr = join_host::structs::planner_relation(root, u64::from(rti))?[1];
-            let entry = unsafe {
-                if sr.is_null() {
-                    join_host::complex::tail::table_entry(PgListRef::from_raw(rtable.cast()), u64::from(rti))
-                } else {
-                    PgRef::from_raw(sr.cast())
-                }
-            };
+        let planner = unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.cast()) };
+        let table = planner.and_then(|r| r.parse()).map(|q| q.rtable()).unwrap_or_default();
+        if (r0 & 0xff) == 0 && rti > 0 && (rti as usize) <= table.len() {
+            let entry = planner.and_then(|r| r.rte(rti)).or_else(|| table.get(rti as usize - 1)?.cast());
             if let Some(rte) = entry {
                 let rk = rte.rtekind().0;
                 if rk == 6 {
@@ -161,7 +154,6 @@ pub extern "C" fn sift_agg_path_has_sift_op(
 }
 #[repr(C)]
 struct VarCheck {
-    hdr: ExprCbHeader,
     target: u64,
     ok: bool,
 }
@@ -180,17 +172,17 @@ impl crate::plan::join::pg::ExprWalk for VarCheck {
             self.ok &= tag == 1 && pg_var_info(crate::pg::node_ptr(n))?.3 == 0 && target_has(self.target, n)?;
             return Ok(false);
         }
-        Ok(join_host::mutate(n, ptr::from_mut(self).cast(), 1, &[])?[0] != 0)
+        Ok(join_host::walk_expr(n, self)? != 0)
     }
 }
 fn expr_resolvable(target: u64, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(true);
     }
-    if join_host::volatile(n)? != 0 {
+    if crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(n))? != 0 {
         return Ok(false);
     }
-    let mut vc = VarCheck { hdr: ExprCbHeader::for_walk::<VarCheck>(), target, ok: true };
+    let mut vc = VarCheck { target, ok: true };
     crate::plan::join::pg::ExprWalk::step(&mut vc, n)?;
     Ok(vc.ok)
 }
@@ -205,7 +197,6 @@ struct BaggPlanItem {
 }
 #[repr(C)]
 struct BaggPlan {
-    hdr: ExprCbHeader,
     in_pt: u64,
     keys: u64,
     aggs: Vec<BaggPlanItem>,
@@ -234,7 +225,7 @@ impl crate::plan::join::pg::ExprWalk for BaggPlan {
                 bp.ok = false;
                 return Ok(false);
             }
-            return Ok(join_host::mutate(n, ptr::from_mut(bp).cast(), 1, &[])?[0] != 0);
+            return Ok(join_host::walk_expr(n, bp)? != 0);
         }
         if tag == 12 {
             for it in &bp.aggs {
@@ -292,12 +283,11 @@ impl crate::plan::join::pg::ExprWalk for BaggPlan {
             bp.ok = false;
             return Ok(false);
         }
-        Ok(join_host::mutate(n, ptr::from_mut(bp).cast(), 1, &[])?[0] != 0)
+        Ok(join_host::walk_expr(n, bp)? != 0)
     }
 }
 #[repr(C)]
 struct RemapOuterCtx {
-    hdr: ExprCbHeader,
     tlist: u64,
 }
 impl crate::plan::join::pg::ExprMutate for RemapOuterCtx {
@@ -335,7 +325,7 @@ impl crate::plan::join::pg::ExprMutate for RemapOuterCtx {
             }
             return Ok(n);
         }
-        join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|v| v[0])
+        join_host::mutate_expr(n, c)
     }
 }
 pub extern "C" fn sift_agg_batch_agg_paths(
@@ -414,14 +404,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         ) {
             return Ok(());
         }
-        let mut bp = BaggPlan {
-            hdr: ExprCbHeader::for_walk::<BaggPlan>(),
-            in_pt: in_pt[0],
-            keys: 0,
-            aggs: Vec::new(),
-            ok: true,
-            keys_pass: false,
-        };
+        let mut bp = BaggPlan { in_pt: in_pt[0], keys: 0, aggs: Vec::new(), ok: true, keys_pass: false };
         for k in client::list_ptrs((gexprs).cast()) {
             if !expr_resolvable(bp.in_pt, k as usize as u64)? {
                 return Ok(());
@@ -462,7 +445,8 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         }
         let ip1 = join_host::structs::tail::path_costs(in_path)?;
         let in_rows = f64::from_bits(ip1[0]);
-        let groups = f64::from_bits(join_host::estimate_groups(r.cast(), crate::pg::node_ptr(bp.keys), ip1[0])?);
+        let groups =
+            crate::plan::host::pg::estimate_groups(r.cast(), crate::pg::node_ptr(bp.keys), f64::from_bits(ip1[0]))?;
         let (startup, total) = bagg_plan_costs(
             f64::from_bits(ip1[2]),
             gucs.cpu_operator_cost,
@@ -485,7 +469,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             unsafe { PgRef::from_raw(cpaths) },
             (ip1[3] >> 32) as i32 as i64 as u64,
         )?;
-        join_host::add_path(out_r.cast(), cp)?;
+        crate::plan::host::pg::add_path(out_r.cast(), cp)?;
         Ok(())
     });
 }
@@ -502,7 +486,7 @@ pub fn bagg_plan_path(
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
     let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
     let ctlist = u64_p(join_host::structs::tail::plan(list_first(custom_plans.cast())?.cast())?.1);
-    let mut rctx = RemapOuterCtx { hdr: ExprCbHeader::for_mutate::<RemapOuterCtx>(), tlist: ctlist };
+    let mut rctx = RemapOuterCtx { tlist: ctlist };
     let mut keys_out = 0u64;
     let keys_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
     for k in client::list_ptrs((keys_in).cast()) {

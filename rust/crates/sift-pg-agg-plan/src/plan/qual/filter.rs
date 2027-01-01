@@ -13,7 +13,7 @@ use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -45,12 +45,12 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     // SAFETY: `ap.rel` is a live `RelOptInfo` whose restriction list holds live nodes.
     for ri in unsafe {
         sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
-            crate::pg::u64_const::<PgList>(nodes::relation(ap.rel.cast())[3]).cast(),
+            crate::pg::u64_const::<PgList>(nodes::relation(ap.inputs().base)[3]).cast(),
         )
     } {
         cl = lappend(cl.cast(), nodes::restriction(crate::plan::join::pg::u64_p(ri))[0])?.cast();
     }
-    Ok(catalog::implied(indpred, cl.cast())? != 0)
+    Ok(crate::plan::host::pg::ast_implied(indpred, cl.cast(), 0)? != 0)
 }
 pub fn index_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
     run_ql(38, &[(p.cast::<c_void>()) as usize as u64, clause])
@@ -66,11 +66,11 @@ pub fn conjuncts_impl(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 }
 fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let p: *mut CAggPlan = ap;
-    let r0 = nodes::relation(ap.rel.cast());
+    let r0 = nodes::relation(ap.inputs().base);
     let relid = (r0[0] & 0xFFFF) as u32;
     let reloptkind = ((r0[0] >> 16) & 0xFF) as u32;
     let indpred = if !ap.index.is_null() { nodes::index(ap.index.cast())[3] } else { 0 };
-    let has_pc = (nodes::planner_global(ap.root.cast())[1] & 1) != 0;
+    let has_pc = (nodes::planner_global(ap.inputs().planner)[1] & 1) != 0;
     let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
     if !ap.xseed.is_null()
         || !ap.tests.is_null()
@@ -159,7 +159,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         }
         fqs = (lappend(fqs.cast(), copy_object(crate::pg::node_ptr(rf[0]))?)?).cast();
     }
-    let _ = throwing::change_vars(fqs.cast(), u64::from(relid))?;
+    let _ = crate::plan::host::pg::ast_change_vars(fqs.cast(), u64::from(relid), 1, 0)?;
     ap.spec.fact_quals = fqs.cast();
     ap.spec.marker = ptr::null_mut();
     ap.spec.vqual_ordered = false;
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
                 return Ok(0);
             }
             guard::write_opt(att, a_out);
-            let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
+            let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
             make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)
         }))
         .cast()

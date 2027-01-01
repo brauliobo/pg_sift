@@ -4,7 +4,7 @@ use crate::ile::safety;
 use crate::pg::NodeOpt;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, pull_vars};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::client::{list_length, read};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, pg};
@@ -76,7 +76,7 @@ pub(crate) fn deparse_quals<'a>(
             };
         let mut vn = ptr::null_mut();
         if !remap && !dp.is_null() {
-            let vs = pull_vars(quals, 0)?;
+            let vs = crate::plan::host::pg::ast_var_clause(quals, i64::from(0))?;
             for v in crate::plan::host::client::list_ptrs(vs) {
                 let an_a = pg::attribute_name(oid, read::var_attno(v) as i64, 1)?;
                 if !an_a.is_null() {

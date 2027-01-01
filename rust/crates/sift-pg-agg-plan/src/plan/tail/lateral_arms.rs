@@ -210,7 +210,8 @@ fn lu_ext_dispatch(
                 }
                 let e = copy_node(crate::pg::node_ptr(t[0]))?;
                 let e_u = u64_p(e);
-                let _ = throwing::increment_levels(e_u, (-1i64) as u64, 1)?;
+                let _ =
+                    crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(e_u), ((-1i64) as u64) as i64, 1)?;
                 let et = expr_type_mod_coll(e)?.0;
                 let tty = list_nth_oid(s0[3], ti)?;
                 let ttm = list_nth_int(crate::pg::node_ptr(s1[0]), ti)?;
@@ -283,7 +284,7 @@ fn lu_ext_dispatch(
             }
             let nq = single_rel_query_impl(vals, ptr::null_mut(), in_u64[0], tl.cast())?;
             if c == 0 {
-                set::source(nq, nodes::statement(a)[0]);
+                set::source(nq, nodes::statement(unsafe { PgRef::from_raw(a.cast()) })[0]);
             }
             out[0] = nq as usize as u64;
         }
@@ -308,7 +309,7 @@ fn lu_ext_dispatch(
                 if a3[2] == 0
                     && a3[0] != 0
                     && list_len(crate::pg::node_ptr(a3[0])) <= c
-                    && throwing::vars_at_level(ar.cast(), 0)? != 0
+                    && crate::plan::host::pg::ast_vars_at_level(ar.cast(), 0)? != 0
                     && throwing::volatile(ar.cast())? == 0
                     && throwing::returns_set(ar.cast())? == 0
                     && throwing::sublink(ar.cast())? == 0
@@ -337,12 +338,12 @@ fn lu_ext_dispatch(
             if c == 1 {
                 out[0] = nodes::restriction(list_first(a)? as usize as u64)[0];
             } else {
-                let rel = nodes::simple_rel(a, b);
+                let rel = crate::plan::host::inspect::simple_rel(a, b as i64);
                 if !rel.is_null() {
-                    let r0 = nodes::relation(rel.cast());
+                    let r0 = nodes::relation(unsafe { PgRef::from_raw(rel.cast()) });
                     let ji = read::relopt_joininfo(rel).cast::<c_void>();
                     if r0[3] == 0 && list_len(ji.cast()) <= 1 {
-                        let rte = catalog::planner_rte(b, a)?;
+                        let rte = crate::plan::host::pg::planner_rte(a.cast(), b)?;
                         let entry = unsafe { PgRef::<sift_pg_sys::RangeTblEntry>::from_raw(rte.cast()) };
                         let is_arms = entry.is_some_and(|r| {
                             r.alias().is_none() && r.eref().and_then(|a| a.aliasname()) == Some(c"arms")
@@ -454,7 +455,7 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     Ok(out[0] != 0)
 }
 pub fn sift_agg_lateral_union(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    if q.is_null() || (nodes::query(q.cast())[0] & 1) == 0 {
+    if q.is_null() || read::query_command_type(q) != 1 {
         return Ok(false);
     }
     enter_lateral(2, [u64_p(q)])
@@ -477,7 +478,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
 ) -> *mut c_void {
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let in_short_cell = in_short.as_mut().map(core::cell::Cell::from_mut);
+            let in_short_cell = in_short.cast::<core::cell::Cell<c_int>>().as_ref();
             let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
                 let a_r = PgRef::from_raw(crate::pg::node_ptr(a));

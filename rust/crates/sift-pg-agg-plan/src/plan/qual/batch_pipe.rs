@@ -480,17 +480,19 @@ pub fn bq_filter(bq: &mut RustBq, bs: &mut CSiftBatchSel) -> Result<(), SiftErro
             let mut heads: CSiftBatchSel = FromZeros::new_zeroed();
             let mut head_of = [0u16; SIFT_VEC_LEN];
             let mut pass = [0u64; SIFT_VEC_WORDS];
-            let _ = crate::plan::s1::exec::executor::step_runs(
-                st.step_ptr,
-                bq.src[st.slot as usize] as *mut PgNode,
-                (bs as *const CSiftBatchSel) as *mut PgNode,
-                (&raw mut heads.mask).cast(),
-                head_of.as_mut_ptr().cast(),
+            use sift_pg_agg_exec::views::{SelView, VecView};
+            let selection = SelView::new(bs);
+            let nw = selection.words();
+            let input = VecView::with_len(&*bq.src[st.slot as usize], selection.n_raw());
+            let active = crate::plan::host::exec::bridge::step_runs(
+                &*st.step_ptr.cast(),
+                input,
+                selection,
+                &mut heads.mask,
+                &mut head_of,
             )?;
             heads.n_raw = bs.n_raw;
-            let nw = usize::from(bs.n_raw).div_ceil(64);
-            heads.n_active = heads.mask[..nw].iter().map(|w| w.count_ones() as u16).sum();
-            heads.all_active = heads.n_active == heads.n_raw;
+            finish_batch_sel(&mut heads, active);
             if !st.pg.is_null() {
                 pgqual_filter(&*st.pg, &mut heads, &bq.src)?;
                 pass = heads.mask;

@@ -204,12 +204,14 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                         if tc.0 != 0 {
                             let opf = tc.3 as u32;
                             let le = if opf != 0 {
-                                catalog::family_member(u64::from(opf), u64::from(vt), u64::from(vt), 2)? as u32
+                                crate::plan::host::pg::family_member(u64::from(opf), u64::from(vt), u64::from(vt), 2)?
+                                    as u32
                             } else {
                                 0
                             };
                             let ge = if opf != 0 {
-                                catalog::family_member(u64::from(opf), u64::from(vt), u64::from(vt), 4)? as u32
+                                crate::plan::host::pg::family_member(u64::from(opf), u64::from(vt), u64::from(vt), 4)?
+                                    as u32
                             } else {
                                 0
                             };
@@ -301,14 +303,14 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
             false,
         )?;
         if cq.may_raise {
-            let relids = throwing::local_varnos(q.cast())?;
+            let relids = crate::plan::host::pg::ast_varnos_at_level(q.cast(), core::ptr::null_mut(), 0)?;
             let relids_set = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(relids.cast()) };
             cq.at_join = bms_membership(relids_set) == 2;
             cq.has_fact_rel = bms_is_member(fact_rti as i32, relids_set)?;
             if !cq.at_join {
                 cq.raises_at_join_ok = true;
             } else if inner_sources_all {
-                let sources = throwing::jointree_relids(read::query_jointree(arm).cast())?;
+                let sources = crate::plan::host::pg::ast_jointree_relids(read::query_jointree(arm).cast(), 0, 0)?;
                 cq.raises_at_join_ok = bms_equal((relids) as usize as u64, (sources) as usize as u64)?;
                 bms_free(sources)?;
             }
@@ -329,7 +331,8 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                     false,
                 )?
             {
-                let r = throwing::local_varnos(read::sublink_test(q).cast())?;
+                let r =
+                    crate::plan::host::pg::ast_varnos_at_level(read::sublink_test(q).cast(), core::ptr::null_mut(), 0)?;
                 cq.is_fact_membership_sublink = {
                     let r_set = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(r.cast()) };
                     bms_membership(r_set) == 1 && bms_singleton_member(r_set)? == fact_rti as i32
@@ -422,7 +425,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                     && throwing::mutable(PgRef::from_raw(e))? == 0
                     && !crate::ile::safety::query_qual_may_raise_impl(arm.cast(), e)?
                 {
-                    e = throwing::eval_const(ptr::null_mut(), e)?;
+                    e = crate::plan::host::pg::ast_eval_const(e, ptr::null_mut())?;
                 }
                 let et2 = tag_of(e);
                 raw[i].uniform_val_ok = (et2 == TAG_CONST || (et2 == TAG_PARAM && nodes::parameter(e)[0] == 0))
@@ -561,7 +564,7 @@ fn check_unsafe_union_scan(
         return Ok(false);
     };
     let p: *mut PgNode = p_r.as_ptr().cast();
-    let _ = catalog::check_stack()?;
+    let _ = crate::plan::host::pg::ast_check_stack()?;
     let t = tag_of(p);
     let is_scan = matches!(t, 37 | 81..=88);
     if is_scan {

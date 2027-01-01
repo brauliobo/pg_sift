@@ -156,9 +156,9 @@ pub(crate) fn cb_dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> 
 fn extract_kt(st: &AggAsofState, slot: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
-    let sl = join_host::complex::tail::slot_values(slot.as_ptr().cast(), 1)?;
-    let vals = sl.0.cast::<usize>();
-    let nulls = sl.1.cast::<bool>();
+    let sl = crate::plan::host::pg::slot_info(slot.as_ptr().cast(), 1)?;
+    let vals = sl.values.cast::<usize>();
+    let nulls = sl.nulls.cast::<bool>();
     let ki = (st.hdr[8] - 1) as usize;
     let ti = (st.hdr[9] - 1) as usize;
     let len = ki.max(ti) + 1;
@@ -194,7 +194,7 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
         } else {
             sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_rel(&raw mut inp, rel.cast()))?;
         }
-        join_host::close_relation_handle(rel)?;
+        crate::plan::host::pg::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK)?;
     }
     let make_dim_var = |att: i32, ty: i32| {
         join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0).map(|v| v[0])
@@ -218,8 +218,8 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
     feed.tslot = tslot as usize;
     feed.nvalues = st.nfetch;
     if st.nfetch > 0 {
-        let dim_oid = if ist { u64::from(ioid) } else { join_host::index_relation(u64::from(ioid))? };
-        let dim = join_host::open_table(dim_oid)?;
+        let dim_oid = if ist { u64::from(ioid) } else { crate::plan::host::pg::index_relation(u64::from(ioid), 0)? };
+        let dim = crate::plan::host::pg::table_open(dim_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let desc = crate::pg::node_ptr(join_host::structs::tail::relation_info(dim)?[1]);
         for i in 0..st.nfetch {
             let attno = st.fetch[i];
@@ -237,7 +237,7 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
             feed.at[i] = sl as usize;
             feed.col[i] = inp.col[sl as usize];
         }
-        join_host::close_table(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
+        crate::plan::host::pg::table_close(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if let Some(cx) = unsafe { PgRef::from_raw(st.cx.cast()) } {
             feed.retained = mcxt_create_small(cx, c"sift asof candidate")?;
         }
@@ -311,10 +311,10 @@ fn merge_row(
             }
         }
     }
-    join_host::clear_slot(scan_slot)?;
-    let fsl = join_host::complex::tail::slot_values(slot, 0)?;
-    let osl = join_host::complex::tail::slot_values(scan_slot, 0)?;
-    let nfact = (u64_p(fsl.3)) as usize;
+    crate::plan::host::pg::clear_tuple(scan_slot)?;
+    let fsl = crate::plan::host::pg::slot_info(slot, 0)?;
+    let osl = crate::plan::host::pg::slot_info(scan_slot, 0)?;
+    let nfact = (fsl.natts) as usize;
     let nout = st.hdr[12].max(0) as usize;
     let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
         let f = st.feed.as_ref().map(|b| (&b.saved[..st.nfetch], &b.saved_null[..st.nfetch]));
@@ -329,20 +329,20 @@ fn merge_row(
             &st.fetch_at[..nout],
             found,
             {
-                let ptr: *const u64 = fsl.0.cast();
+                let ptr: *const u64 = fsl.values.cast();
                 opt_slice(ptr, nfact)
             },
-            opt_slice(fsl.1.cast::<bool>(), nfact),
+            opt_slice(fsl.nulls.cast::<bool>(), nfact),
             dvals,
             dnulls,
             {
-                let ptr: *mut u64 = osl.0.cast();
+                let ptr: *mut u64 = osl.values.cast();
                 opt_slice_mut(ptr, nout)
             },
-            opt_slice_mut(osl.1.cast::<bool>(), nout),
+            opt_slice_mut(osl.nulls.cast::<bool>(), nout),
         );
     }
-    Ok(!join_host::store_virtual(scan_slot)?[0].is_null())
+    Ok(!crate::plan::host::pg::store_virtual(scan_slot)?.is_null())
 }
 fn asof_release(
     st: &mut AggAsofState,
@@ -354,9 +354,9 @@ fn asof_release(
         join_host::flush_scan(st.rest)?;
         st.rest = ptr::null_mut();
     }
-    join_host::clear_slot(st.first)?;
+    crate::plan::host::pg::clear_tuple(st.first)?;
     if let Some(slot) = scan_slot {
-        join_host::clear_slot(slot.as_ptr().cast())?;
+        crate::plan::host::pg::clear_tuple(slot.as_ptr().cast())?;
     }
     if !st.cx.is_null() {
         mcxt_delete(unsafe { PgRef::from_raw(st.cx.cast()) })?;
@@ -366,9 +366,9 @@ fn asof_release(
     st.cur_slot = ptr::null_mut();
     st.drv.reset();
     if drop_slots {
-        join_host::drop_slot(st.first)?;
-        join_host::drop_slot(st.fslot)?;
-        join_host::end_node(st.fps)?;
+        crate::plan::host::pg::drop_slot(st.first)?;
+        crate::plan::host::pg::drop_slot(st.fslot)?;
+        crate::plan::host::pg::end_node(st.fps)?;
     }
     Ok(())
 }
@@ -393,7 +393,11 @@ pub fn asof_cscan_exec(
                 let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let mut hdr = [0i32; 13];
                 hdr.copy_from_slice(&ia[..13]);
-                let fps = join_host::init_node(list_first(p2.2.cast())?.cast(), a, i64::from(flags) as u64)?;
+                let fps = crate::plan::host::pg::init_node(
+                    list_first(p2.2.cast())?.cast(),
+                    a,
+                    (i64::from(flags) as u64) as i64,
+                )?;
                 join_host::structs::tail::update_state(node, list_make_ptrs(&[u64_p(fps)])?, 1)?[0];
                 let nout = hdr[12].max(0) as usize;
                 let mut dim = vec![false; nout.max(1)];
@@ -410,8 +414,8 @@ pub fn asof_cscan_exec(
                 );
                 let nfetch = nfetch_i.max(0) as usize;
                 let rdesc = join_host::result_desc(PgRef::from_raw(fps))?;
-                let fslot = join_host::single_slot(rdesc, 1)?;
-                let first = join_host::single_slot(rdesc, 1)?;
+                let fslot = crate::plan::host::pg::single_slot(rdesc, 1)?;
+                let first = crate::plan::host::pg::single_slot(rdesc, 1)?;
                 let qcx = join_host::structs::tail::executor(a, 0)?.0.cast();
                 let (raw, slot) = pg_own_box(
                     qcx,
@@ -450,16 +454,17 @@ pub fn asof_cscan_exec(
                     pg_cfi(false)?;
                     if (1..=3).contains(&act) {
                         if act == 3 {
-                            join_host::clear_slot(st.first)?;
+                            crate::plan::host::pg::clear_tuple(st.first)?;
                         }
-                        let sr = join_host::complex::tail::exec_proc_node(st.fps)?;
-                        st.cur_slot = sr.0;
-                        let eof = !sr.1.is_null();
+                        let sr = crate::plan::host::pg::proc_node(st.fps)?;
+                        st.cur_slot = sr.slot;
+                        let eof = !sr.is_null.is_null();
                         let (mut k, mut kn, mut ts, mut tn) = (0i64, false, 0i64, false);
                         if !eof {
                             if act == 1 {
                                 let qcx = join_host::structs::tail::executor(estate, 0)?.0;
-                                st.cx = join_host::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
+                                st.cx =
+                                    crate::plan::host::pg::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
                                 if let Some(cx) = PgRef::from_raw(st.cx.cast()) {
                                     st.row_cx = mcxt_create_small(cx, c"sift agg tuple")?;
                                 }
@@ -498,7 +503,7 @@ pub fn asof_cscan_exec(
                         let src_slot = if act == 4 { st.first } else { st.cur_slot };
                         join_host::attach_scan(PgRef::from_raw(st.rest), PgRef::from_raw(src_slot))?;
                         if act == 4 {
-                            join_host::clear_slot(st.first)?;
+                            crate::plan::host::pg::clear_tuple(st.first)?;
                         }
                         act = st.drv.next_action();
                     } else if (6..=9).contains(&act) {

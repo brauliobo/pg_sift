@@ -236,7 +236,7 @@ pub fn hybrid_par_can_parallel(
             PgRef::from_raw((a1).cast()),
             (u64::from((a3 & 1) != 0)) != 0,
             (u64::from((a3 & 2) != 0)) != 0,
-            (sub as u64) as i64,
+            sub as i64,
             PgRef::from_raw((l(0)).cast()),
             PgRef::from_raw((l(1)).cast()),
             PgRef::from_raw((l(2)).cast()),

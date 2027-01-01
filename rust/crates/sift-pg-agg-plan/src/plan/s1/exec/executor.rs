@@ -92,17 +92,6 @@ pub fn open_step(state: *mut PgNode, step: *mut PgNode, spec: *mut PgNode) -> Re
     }?;
     Ok(())
 }
-pub fn step_runs(
-    step: *mut PgNode,
-    vector: *mut PgNode,
-    selection: *mut PgNode,
-    heads: *mut PgNode,
-    runs: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let mut args = crate::plan::host::operations::ApStarExec::default().ptrs((step, vector, selection, heads, runs));
-    args.kind = 11;
-    Ok(op_e(operations::star_exec, 1, args)?.action)
-}
 pub fn bind_input_column(
     bind: NodeOpt<'_>,
     context: NodeOpt<'_>,

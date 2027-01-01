@@ -4,9 +4,9 @@ mod expression_steps;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    ExprCbHeader, ExprMutate, ExprWalk, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, list_append,
-    list_concat, list_copy, list_len, list_member_ptr, p_u64, pc_u64, pg_cfi, pg_copy_object, pg_cost_gucs,
-    pg_expr_type_mod_coll, pg_node_tag, pg_pull_var_clause, pg_var_info, u64_p,
+    ExprMutate, ExprWalk, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, list_append, list_concat, list_copy,
+    list_len, list_member_ptr, p_u64, pc_u64, pg_cfi, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag,
+    pg_pull_var_clause, pg_var_info, u64_p,
 };
 use crate::plan::join::search::ext::pairs;
 use crate::plan::join::search::{HOST, exports};
@@ -26,19 +26,16 @@ use sift_planner::join::empty_reads::{
 use sift_planner::join::shape_plan::RelSet;
 #[repr(C)]
 struct RescanWalk {
-    hdr: ExprCbHeader,
     root: *mut u8,
     depth: i32,
 }
 #[repr(C)]
 struct CoveredArmCtx {
-    hdr: ExprCbHeader,
     root: *mut u8,
     rcx: *mut u8,
 }
 #[repr(C)]
 struct ValuesSubstCtx {
-    hdr: ExprCbHeader,
     rti: u32,
     row: *mut u8,
     ok: bool,
@@ -102,11 +99,11 @@ pub(crate) fn handle_er_ext(
             }
             if out[0] == 0 {
                 let r4 = join_host::structs::planner_params(a.cast())?;
-                let mut w = RescanWalk { hdr: ExprCbHeader::for_walk::<RescanWalk>(), root: a.cast(), depth: 0 };
+                let mut w = RescanWalk { root: a.cast(), depth: 0 };
                 out[0] = u64::from(
                     r4[1] != 0
                         || crate::ile::safety::planned_query_has_outer_refs_impl(a.cast())?
-                        || join_host::volatile(r0[0])? != 0
+                        || crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(r0[0]))? != 0
                         || w.step(r0[0])?
                         || w.step(r4[2])?,
                 );
@@ -317,7 +314,7 @@ pub(crate) fn handle_er_ext(
                 out[0] = if pg_node_tag(a.cast())? == 5 {
                     join_host::structs::function(a.cast())?[2]
                 } else {
-                    u64_p(join_host::op_args(a.cast())?)
+                    u64_p(crate::plan::host::client::read::op_args(a).cast::<sift_abi::PgNode>())
                 };
             } else if c == 1 {
                 out[0] = if pg_node_tag(a.cast())? == 6 {
@@ -375,8 +372,7 @@ pub(crate) fn handle_er_ext(
             } else {
                 let parse = join_host::structs::planner(a.cast())?[0];
                 let tlist = join_host::structs::query_flags(parse)?[2];
-                let mut acx =
-                    CoveredArmCtx { hdr: ExprCbHeader::for_mutate::<CoveredArmCtx>(), root: a.cast(), rcx: b.cast() };
+                let mut acx = CoveredArmCtx { root: a.cast(), rcx: b.cast() };
                 let stripped = p_u64::<u8>(acx.step(tlist)?);
                 out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_impl(a.cast(), stripped.cast())?);
             }
@@ -455,7 +451,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                         if !sh.test_dims.is_null() {
                             return Ok(out);
                         }
-                        cur_x = join_host::ext::ext_new()?.cast();
+                        cur_x = crate::ile::host_spec::ext_new_impl()?.cast();
                         join_host::structs::tail::set_aggplan_spec_ext_fields(
                             PgRef::from_raw(a.cast()),
                             PgRef::from_raw(cur_x.cast()),
@@ -592,7 +588,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                             q = list_concat(q, join_host::actual_clauses(PgRef::from_raw(fbri.cast()))?)?;
                         }
                         let qexp = if q != 0 {
-                            join_host::ands_explicit(PgRef::from_raw(p_u64(q)))?
+                            crate::plan::host::pg::ast_ands_explicit(p_u64(q))?
                         } else {
                             ptr::null_mut::<c_void>().cast()
                         };
@@ -622,16 +618,11 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                     let cv = if kexpr.is_null() {
                         values_cell_const(sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(b)), in_u64[2] as i32)?
                     } else {
-                        let mut sc = ValuesSubstCtx {
-                            hdr: ExprCbHeader::for_mutate::<ValuesSubstCtx>(),
-                            rti: in_u64[0] as u32,
-                            row: p_u64(b),
-                            ok: true,
-                        };
+                        let mut sc = ValuesSubstCtx { rti: in_u64[0] as u32, row: p_u64(b), ok: true };
                         let cp = pg_copy_object(kexpr.cast())?;
                         let sub = sc.step(cp)?;
                         let mut ev = if sc.ok {
-                            join_host::eval_const(PgRef::from_raw(a.cast()), sub)?
+                            crate::plan::host::pg::ast_eval_const(crate::pg::node_ptr(sub), a.cast())?
                         } else {
                             ptr::null_mut::<c_void>().cast()
                         };
@@ -644,7 +635,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                         out[0] = 0;
                     } else {
                         let ci = join_host::structs::constant(cv.cast())?;
-                        if (ci[0] >> 32) != 0 || join_host::range_empty(ci[1])? != 0 {
+                        if (ci[0] >> 32) != 0 || crate::plan::host::pg::range_empty(ci[1])? != 0 {
                             out[0] = 1;
                         } else {
                             out[0] = 2;
@@ -664,9 +655,9 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
             206 => {
                 if c == 0 {
                     out[0] = join_host::ext::coll_det(b)?;
-                    out[1] = join_host::structs::operator_info(u64_p(a), ptr::null_mut())?[0];
+                    out[1] = crate::plan::host::pg::operator_info(u64_p(a))?.function;
                 } else if c < 0 {
-                    out[0] = join_host::call_binary_bool(a.cast(), b, in_u64[0], in_u64[1])?;
+                    out[0] = crate::plan::host::pg::call_binary_bool(a_raw, b, in_u64[0], in_u64[1])?;
                 } else {
                     let cv = values_cell_const(sift_pg_base::pg::borrow::PgListRef::from_raw(a.cast()), c)?;
                     if cv.is_null() {

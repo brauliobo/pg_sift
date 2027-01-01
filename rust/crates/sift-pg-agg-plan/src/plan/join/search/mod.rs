@@ -58,7 +58,7 @@ impl JoinHost for PgJoinHost<'_> {
         if node == 0 {
             return Ok(0);
         }
-        Ok(crate::plan::host::join::node_kind(p_u64(node))?[0] as u32)
+        Ok(crate::plan::host::join::jpg_node_tag(p_u64(node))? as u32)
     }
     #[inline]
     fn path_rels(&self, path: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
@@ -76,7 +76,7 @@ impl JoinHost for PgJoinHost<'_> {
         if path == 0 {
             return Ok(0);
         }
-        Ok(crate::plan::host::join::subpath(p_u64(path), 0)?[0])
+        Ok(crate::plan::host::join::structs::path_whole_sub(p_u64(path), 0)?)
     }
     #[inline]
     fn path_info(&self, path: u64) -> Result<sift_col_api::agg_join::host::PathInfo, Self::Error> {

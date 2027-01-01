@@ -12,7 +12,6 @@ use crate::plan::consts::{
     INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID, OID_BOOL, OID_FLOAT8, OID_INT2, OID_INT4, OID_TEXT,
     TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
 };
-use crate::plan::host::scope::summary;
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, null_expr};
 use crate::plan::scope::dim_compose::{
     attach_member_2hop_jrel, empty_lookup_rel, expr_quiet_or_lookup_subplan, is_int_or_bool, is_text_oid,
@@ -728,7 +727,10 @@ pub fn lookup_fk_col(p: &ScopePlan<'_>, fk_att: i16) -> Result<i32, SiftError> {
 pub fn lookup_rel_cost_rows(pl: &ScopePlan<'_>, k: i32) -> Result<(f64, f64), SiftError> {
     let lrel = pl.lookup_rels()[k as usize].rel;
     let ch = crate::pg::node_ptr(scope_pg::relation_shape(lrel.cast())?.3);
-    let dim_cost = f64::from_bits(summary::dim_cost(pl.root.as_ptr().cast(), ch, pl.fact.as_ptr().cast())?);
+    let dim_cost = f64::from_bits(
+        crate::plan::pb::read_plan::export_dim_cost(pl.root.as_ptr().cast(), ch.cast(), pl.fact.as_ptr().cast())?
+            .to_bits(),
+    );
     let rows = f64::from_bits(scope_pg::relation_size(lrel.cast())?[0]);
     Ok((dim_cost, rows))
 }

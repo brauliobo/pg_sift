@@ -374,7 +374,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
         }
         6 => a.arg0 = prepare_qual(p0, p1)?,
         7 => a.arg0 = unsafe { pg_try_call(|| (ExecPrepareExpr(p0.cast(), p1.cast())).cast::<PgNode>()) }?,
-        8 => a.u64s[0] = eval_qual(a.arg0, a.arg1)?,
+        8 => a.u64s[0] = crate::plan::host::pg::exec_qual(a.arg0, a.arg1, core::ptr::null_mut())?,
         9 => {
             pg::eval_switch(a.arg0, a.arg1)?;
         }
@@ -403,7 +403,4 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
 }
 pub fn prepare_qual(expr: *mut PgNode, estate: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| (ExecPrepareQual(expr.cast(), estate.cast())).cast::<PgNode>()) }
-}
-pub fn eval_qual(expr: *mut PgNode, context: *mut PgNode) -> Result<u64, SiftError> {
-    pg::exec_qual(expr, context, ptr::null_mut())
 }

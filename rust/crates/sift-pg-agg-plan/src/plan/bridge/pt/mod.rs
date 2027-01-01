@@ -111,11 +111,15 @@ pub fn plan_bridge_dispatch(
             1 => out[0] = copy_object(crate::pg::node_ptr(a))?,
             3 => {
                 let d = in_i32.first().copied().unwrap_or(0);
-                let _ = throwing::increment_levels(a, c as i64 as u64, d as i64 as u64)?;
+                let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(a), c as i64, d as i64)?;
             }
-            6 => out[0] = throwing::vars_at_level(crate::pg::node_ptr(a), c as u64)?,
-            15 => out[0] = u64_p(throwing::strip_relabel(crate::pg::node_ptr(a))?),
-            16 => out[0] = u64_p(throwing::negate(crate::pg::node_ptr(copy_object(crate::pg::node_ptr(a))?))?),
+            6 => out[0] = crate::plan::host::pg::ast_vars_at_level(crate::pg::node_ptr(a), c as i64)?,
+            15 => out[0] = u64_p(crate::plan::host::pg::ast_strip_relabel(crate::pg::node_ptr(a))),
+            16 => {
+                out[0] = u64_p(crate::plan::host::pg::ast_negate(unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(copy_object(crate::pg::node_ptr(a))?))
+                })?)
+            }
             _ => {}
         },
         501 => {
@@ -128,7 +132,7 @@ pub fn plan_bridge_dispatch(
                 acc = (throwing::walk_expr_children(crate::pg::node_ptr(a))?).cast();
             } else if b == 4 {
                 let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-                acc = (throwing::var_clause(crate::pg::node_ptr(a), flags as u64)?).cast();
+                acc = (crate::plan::host::pg::ast_var_clause(crate::pg::node_ptr(a), flags as i64)?).cast();
             } else if b == 1 || b == 2 {
                 collect_node_tag(crate::pg::node_ptr(a), if b == 1 { TAG_AGGREF } else { TAG_VAR }, None, &mut acc)?;
             }
@@ -176,7 +180,7 @@ pub fn plan_bridge_dispatch(
                 let bt_a = base_type_oid(a as u32)?;
                 let bt_c = base_type_oid(c as u32)?;
                 let int_pair = matches!(bt_a, 20 | 21 | 23) && matches!(bt_c, 20 | 21 | 23);
-                out[0] = catalog::binary_coercible(a, c as u32 as u64)?;
+                out[0] = crate::plan::host::pg::binary_coercible(a as u32, (c as u32 as u64) as u32)?;
                 out[1] = u64::from(int_pair);
             }
             _ => {}

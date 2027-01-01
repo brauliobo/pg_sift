@@ -752,16 +752,7 @@ ap_e_s1_exec(ApStarExec *a)
 
 	if (sub == 1)
 	{
-		if (a->kind == 11)
-		{
-			SiftBatchSel heads;
-
-			sift_agg_step_runs((SiftAggStep *) p0, (const SiftVec *) p1, (const SiftBatchSel *) p2, &heads, (uint16 *) a->slot);
-			memcpy(p3, heads.mask, sizeof(heads.mask));
-			a->action = heads.n_active;
-		}
-		else
-			a->state = (void *) ((SiftAggBqCol) p0)(p1, &(SiftAggInCol) {.attno = (int) a->value, .typid = (Oid) a->flags, .scale = (int) a->index});
+		a->state = (void *) ((SiftAggBqCol) p0)(p1, &(SiftAggInCol) {.attno = (int) a->value, .typid = (Oid) a->flags, .scale = (int) a->index});
 	}
 	else if (sub == 3)
 	{

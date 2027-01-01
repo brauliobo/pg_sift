@@ -6,7 +6,7 @@
 use crate::ile::{safety, util};
 use crate::plan::cte::{cols_api, leaf};
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::{catalog, set};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -481,7 +481,10 @@ pub fn compile_aggs(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>, order: i32) -> R
         .planner
         .and_then(|r| r.parse())
         .is_some_and(|q| !q.group_clause().is_empty() && q.grouping_sets().is_empty());
-    let vs = throwing::var_clause(e.as_ptr().cast(), (PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS) as u64)?;
+    let vs = crate::plan::host::pg::ast_var_clause(
+        e.as_ptr().cast(),
+        ((PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS) as u64) as i64,
+    )?;
     unsafe {
         for &n in leaf::p_list_slice(vs) {
             let mut n = n;

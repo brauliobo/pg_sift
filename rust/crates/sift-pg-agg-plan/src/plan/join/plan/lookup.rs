@@ -31,6 +31,7 @@ use sift_cost::join_plan::{ROLE_FACT, join_int_key, join_key_prune_eligible, val
 use sift_cost::star::plan::star_allow_row_tests;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
@@ -209,10 +210,10 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
                 if !jd.kexpr[k].is_null() {
                     let exprs = crate::pg::node_ptr(join_host::pathtarget_exprs(target)?);
                     jd.kpos[k] = (list_len(exprs.cast())? + 1) as i32;
-                    join_host::add_column(target, jd.kexpr[k] as *mut PgNode)?;
+                    crate::plan::host::pg::add_column(target, jd.kexpr[k] as *mut PgNode, 0)?;
                 }
             }
-            join_host::cost_target(root, target)?;
+            crate::plan::host::pg::cost_target(root, target)?;
             jd.path = join_host::project_path(root, jd.rel.cast(), jd.path.cast(), target)?.cast();
         }
     }
@@ -290,10 +291,10 @@ fn prune_keys(
         let pv = pg_plain_var(jd.probe[k].cast())?;
         let column = fact_column(unsafe { PgRef::from_raw(pv.cast()) }, fact, through)?;
         if !column.is_null() && bms_is_member(jd.rels, pg_var_info(jd.key[k].cast())?.0)? {
-            let own = join_host::structs::planner_relation(
-                root.as_ptr().cast(),
-                u64::from(pg_var_info(jd.key[k].cast())?.0),
-            )?[0];
+            let own = {
+                let rti = pg_var_info(jd.key[k].cast())?.0;
+                root.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(rti)).as_ptr().cast::<PgNode>()
+            };
             let rels = [jd.rel.cast(), own];
             let is_joined = !own.is_null() && rels[0] != rels[1];
             let mut known: Option<(f64, f64)> = None;
@@ -578,7 +579,7 @@ fn try_facts(
     let lat_fn_ids = lat_fns.members();
     unsafe {
         for f in base_set.iter() {
-            let fact = join_host::structs::planner_relation(root, u64::from(f))?[0];
+            let fact = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(f)).as_ptr().cast::<PgNode>();
             let Some(fact_r) = PgRef::from_raw(fact.cast()) else {
                 continue;
             };
@@ -603,7 +604,8 @@ fn try_facts(
                     if e == f {
                         continue;
                     }
-                    let erel = join_host::structs::planner_relation(root, u64::from(e))?[0];
+                    let erel =
+                        root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(e)).as_ptr().cast::<PgNode>();
                     let Some(erel_r) = PgRef::from_raw(erel.cast()) else {
                         continue;
                     };

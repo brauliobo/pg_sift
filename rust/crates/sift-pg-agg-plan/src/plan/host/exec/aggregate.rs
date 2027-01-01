@@ -25,7 +25,7 @@ struct ApHugeBytes {
     cap: usize,
 }
 use crate::hooks::sift_col_nan_numeric;
-use crate::plan::host::externs::{CreateStandaloneExprContext, getTypeInputInfo};
+use crate::plan::host::externs::getTypeInputInfo;
 use crate::plan::node::datum::{integer_datum, native_datum_res};
 use sift_pg_agg_abi::externs::{
     MemoryContextAllocExtended, aclcheck_error, datumEstimateSpace, datumRestore, datumSerialize,
@@ -334,7 +334,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             }
             let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
             let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
-            let ec = unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<PgNode>()) }?;
+            let ec = pg::standalone_context()?;
             fd_set_ptr(nga, FD_AGGGENAGG_DIR, dir);
             fd_set_ptr(nga, FD_AGGGENAGG_DIRNULL, dirnull);
             fd_set_ptr(nga, FD_AGGGENAGG_CX, ec);

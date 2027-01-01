@@ -72,14 +72,14 @@ pub fn join_path(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
 pub fn hash_path(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let hc = fd_get(p, FD_HASHPATH_PATH_HASHCLAUSES);
-    let ap = pg::outer_first(p)?;
+    let ap = u64::from(crate::plan::host::inlines::sift_agg_join_hash_outer_first(p));
     Ok([hc, ap, 0, 0])
 }
 pub fn merge_path(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let mc = fd_get(p, FD_MERGEPATH_PATH_MERGECLAUSES);
     let isk = fd_get(p, FD_MERGEPATH_INNERSORTKEYS);
-    let ap = pg::sorts_outer(p)?;
+    let ap = u64::from(crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(p)?);
     Ok([mc, ap, u64::from(isk != 0), 0])
 }
 pub fn path_params(a: u64) -> Result<[u64; 4], SiftError> {

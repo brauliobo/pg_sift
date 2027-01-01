@@ -392,6 +392,9 @@ pg_call!(pub single_slot, sift_ap_single_slot, (desc:Ptr, minimal:i64), Ptr);
 pg_call!(null_tuple, sift_ap_null_tuple, (slot:Ptr), Ptr);
 pg_direct!(pub template_desc(natts: i64) -> Ptr => server::CreateTemplateTupleDesc(natts as c_int).cast());
 pg_direct!(pub(crate) create_estate() -> Ptr => server::CreateExecutorState().cast());
+pg_direct!(pub(crate) store_ops(oid: u64, table: bool) -> Ptr => crate::hooks::sift_store_ops_require(oid as u32, table).cast_mut().cast());
+pg_direct!(pub(crate) table_slot(rel: Ptr) -> Ptr => server::table_slot_create(rel.cast(), ptr::null_mut()).cast());
+pg_direct!(pub(crate) standalone_context() -> Ptr => crate::plan::host::externs::CreateStandaloneExprContext().cast());
 pg_direct!(pub(crate) expr_context(estate: Ptr) -> Ptr => server::CreateExprContext(estate.cast()).cast());
 pg_call!(result_desc, sift_ap_result_desc, (state: Borrowed), Ptr);
 pg_call!(route_callback, sift_ap_route_callback, (), Ptr);
@@ -470,13 +473,4 @@ pub(crate) fn float4(value: f64) -> Result<u64, SiftError> {
 }
 pub fn float8(value: f64) -> Result<u64, SiftError> {
     Ok(value.to_bits())
-}
-pub(crate) fn outer_first(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::host::inlines::sift_agg_join_hash_outer_first(path)))
-}
-pub(crate) fn sorts_outer(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?))
-}
-pub(crate) fn is_aggregate(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::pb::misc_plan::is_agg_path_rs(path.cast())))
 }

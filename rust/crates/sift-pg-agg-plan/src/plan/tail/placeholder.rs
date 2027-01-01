@@ -19,7 +19,7 @@ use crate::plan::cte::leaf::{self, child, node_list};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
@@ -111,7 +111,8 @@ fn up_ext_dispatch(
     let node = unsafe { borrow_node(ap) };
     match op {
         100 => {
-            let (q0, q1, q2) = (nodes::query(ap), nodes::grouping(ap), nodes::ordering(ap));
+            let query = unsafe { PgRef::from_raw(ap.cast()) };
+            let (q0, q1, q2) = (nodes::query(query), nodes::grouping(query), nodes::ordering(query));
             out = [(q0[0] >> 5) & 1, q2[0], q1[0], q1[1]];
         }
         101 => {
@@ -121,7 +122,7 @@ fn up_ext_dispatch(
         }
         102 => {
             let tl = read::query_target_list(ap).cast::<c_void>();
-            let ge = throwing::sort_expression(b, tl.cast())?;
+            let ge = crate::plan::host::pg::sort_expression(crate::pg::node_ptr(b), tl.cast())?;
             out[0] = copy_object(crate::pg::node_ptr(ungroup_expr_impl(ap, ge)?))?;
             out[1] = nodes::sort_group(b)[0];
         }
@@ -131,11 +132,11 @@ fn up_ext_dispatch(
             out = [s0[3], s1[0], s1[1], list_len(crate::pg::node_ptr(s0[3])) as u64];
         }
         105 => {
-            let q0 = nodes::query(ap);
+            let q0 = nodes::query(unsafe { PgRef::from_raw(ap.cast()) });
             let gsets = read::query_grouping_sets(ap).cast::<c_void>();
             let mut ok = true;
             if !gsets.is_null() {
-                let exp = throwing::group_sets(gsets.cast(), (q0[0] >> 20) & 1, (-1i64) as u64)?;
+                let exp = crate::plan::host::pg::group_sets(gsets.cast(), (q0[0] >> 20) & 1, ((-1i64) as u64) as i64)?;
                 for set in list_ptrs(exp.cast()) {
                     if !list_member_int(u64_p(set), b as i32)? {
                         ok = false;
@@ -162,7 +163,7 @@ fn up_ext_dispatch(
             let cp = copy_node(ap)?;
             let argt = if c == 1 { ANYOID } else { list_nth_oid(nodes::aggregate_options(ap)[0], 0)? };
             let fnm = if c == 0 { b"sum\0".as_slice() } else { b"count\0".as_slice() };
-            let fnoid = catalog::lookup_function(fnm.as_ptr().cast(), u64::from(argt))? as u32;
+            let fnoid = crate::plan::host::pg::lookup_function(u64::from(argt), fnm.as_ptr().cast_mut().cast())? as u32;
             let rett = catalog::function_info(u64::from(fnoid))?.2 as u32;
             set::agg_function(cp, u64::from(fnoid), u64::from(rett));
             set::agg_collations(cp, 0, nodes::aggregate(cp)[1] >> 32);
@@ -184,7 +185,10 @@ fn up_ext_dispatch(
                 set::agg_transition(cp, u64::MAX, 0);
                 set::agg_types(cp, nodes::aggregate_options(cp)[0], 0);
                 if c > 0 {
-                    let fnoid = catalog::lookup_function(b"sum\0".as_ptr().cast(), u64::from(ag_type))? as u32;
+                    let fnoid = crate::plan::host::pg::lookup_function(
+                        u64::from(ag_type),
+                        b"sum\0".as_ptr().cast_mut().cast(),
+                    )? as u32;
                     let rett = catalog::function_info(u64::from(fnoid))?.2 as u32;
                     set::agg_function(cp, u64::from(fnoid), u64::from(rett));
                     set::agg_types(cp, list_make1_oid(ag_type)?, 0);
@@ -360,7 +364,7 @@ pub fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> Result<bool, sift_host::S
     Ok(out[0] != 0)
 }
 pub fn sift_agg_union_partials(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    if q.is_null() || (nodes::query(q.cast())[0] & 1) == 0 {
+    if q.is_null() || read::query_command_type(q) != 1 {
         return Ok(false);
     }
     PlanRestHost::run_query_entry(1, &up_ext_dispatch, q.cast())

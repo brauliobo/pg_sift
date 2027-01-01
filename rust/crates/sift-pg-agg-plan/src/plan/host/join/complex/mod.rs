@@ -355,10 +355,6 @@ pub fn transaction_info(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let ap = pg::transaction_info(a)?;
     Ok((ap.subclass, ap.user_id, ap.finite, ap.timestamp))
 }
-pub fn equality_operator(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let ap = pg::equality_operator(a as usize as u64)?;
-    Ok((u64::from(ap.eq != 0), ap.reverse))
-}
 pub fn array_or_attribute_type(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     if b == 0 {
@@ -385,18 +381,6 @@ pub fn range_compare(a: NodeOpt<'_>, b: NodeOpt<'_>, value0: NodeOpt<'_>, value1
 pub fn jpg_scan_path_tag(p: *const PgNode, pt: u8) -> bool {
     matches!(pt, 1 | 2 | 3 | 6 | 7 | 8 | 9 | 16 | 30) || (pt == 10 && fd_get(p, FD_CUSTOMPATH_CUSTOM_PATHS) == 0)
 }
-pub fn array_type(a: u64) -> Result<u64, SiftError> {
-    pg::type_array(a as u32)
-}
-pub fn equal_image(a: u64) -> Result<u64, SiftError> {
-    pg::equal_image(a as u32)
-}
 pub fn window(a: NodeOpt<'_>, b: u64) -> Result<[u64; 4], SiftError> {
     Ok(crate::plan::host::client::bitmap(a.as_ptr().cast()).window(b as i32))
-}
-pub fn varattnos(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_varattnos(a.as_ptr(), 1)
-}
-pub fn walk_expr_children(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::walk_expr_children(a.as_ptr())
 }

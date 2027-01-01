@@ -343,6 +343,7 @@ pub fn scope_spec_unpack_rs(packed: *const PgNode) -> Result<*mut PgNode, SiftEr
         let v = scope_list_to_i32(PgRef::from_raw(list_first(packed)));
         let mut counts: [c_int; 3] = [0; 3];
         let s = backend::win_scope::range_win::new_spec(packed as *mut _)?;
+        let spec = sift_pg_base::pg::planner::live(s)?;
         let err = sift_rs_scope_spec_unpack_prim_hdr(v.as_ptr(), v.len() as i32, s.cast(), counts.as_mut_ptr());
         if !err.is_null() {
             return Err(SiftError::invalid(super::cstr_opt(err).unwrap_or("scope spec unpack error").to_string()));
@@ -366,8 +367,7 @@ pub fn scope_spec_unpack_rs(packed: *const PgNode) -> Result<*mut PgNode, SiftEr
                     super::cstr_opt(eerr).unwrap_or("scope spec extra unpack error").to_string(),
                 ));
             }
-            let [keys, dimensions, intervals, joins, groups] =
-                bridge::allocate_groups(s.cast(), ec.as_ptr() as *mut PgNode)?;
+            let [keys, dimensions, intervals, joins, groups] = bridge::allocate_groups(spec, ec)?;
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as i32,
@@ -387,7 +387,7 @@ pub fn scope_spec_unpack_rs(packed: *const PgNode) -> Result<*mut PgNode, SiftEr
                 );
             }
         }
-        let [columns, strategies, calls] = bridge::allocate_columns(s.cast(), counts.as_ptr() as *mut PgNode)?;
+        let [columns, strategies, calls] = bridge::allocate_columns(spec, counts)?;
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
             v.len() as i32,

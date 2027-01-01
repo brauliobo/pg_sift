@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
-use super::u2p;
 use crate::pg::NodeOpt;
-use crate::plan::host::{inspect, pg};
+use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -144,25 +143,6 @@ pub fn attribute_layout(value0: u64, value1: u64) -> Result<(u64, u64, u64), Sif
     let a = pg::attribute_layout(value0, value1 as i64)?;
     Ok((a.ty, a.typmod as u64, a.collation))
 }
-pub fn sort_path(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-    value4: u64,
-) -> Result<*mut PgNode, SiftError> {
-    let (root, rel, path, arg) = (value0, value1, value2, value3);
-    pg::sort_path(root, rel, path, arg, f64::from_bits(value4))
-}
-pub fn project_path(
-    value0: *mut PgNode,
-    value1: u64,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let (root, rel, path, arg) = (value0, u2p(value1), value2, value3);
-    Ok((pg::project_path(root, rel, path, arg)?) as usize as u64)
-}
 pub fn type_collatable(value2: u64) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
     out[1] = if value2 == 0 { 0 } else { pg::type_collatable(value2 as u32)? };
@@ -212,17 +192,6 @@ pub fn type_layout(value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let a = pg::type_layout(value0 as u32)?;
     Ok((a.len as u64, a.byval, a.align, a.width as u64))
 }
-pub fn subquery_path(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: u64,
-    value4: NodeOpt<'_>,
-    value5: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    let (root, rel, path) = (value0, value1, value2);
-    Ok(pg::subquery_path(root, rel, path, u64::from(value3 != 0), value4.as_ptr(), value5)?)
-}
 pub fn pg_try_cat_format_string(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let msg =
         { c"%s OVER () is not an aggregate the scan computes over its arguments and filter".as_ptr() as *mut PgNode };
@@ -231,17 +200,6 @@ pub fn pg_try_cat_format_string(value1: *mut PgNode) -> Result<*mut PgNode, Sift
 pub fn pathkeys_prefix(value0: NodeOpt<'_>, value1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let a = pg::pathkeys_prefix(value0, value1)?;
     Ok((a.contained, a.prefix as u64))
-}
-pub fn incremental_sort(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-    value4: u64,
-    value5: u64,
-) -> Result<*mut PgNode, SiftError> {
-    let (root, rel, path, arg) = (value0, value1, value2, value3);
-    Ok(pg::incremental_sort(root, rel, path, arg, value4 as i64, f64::from_bits(value5))?)
 }
 pub fn sort_cost(
     value0: *mut PgNode,
@@ -277,12 +235,6 @@ pub fn datum_equal(value1: u64, value2: u64, value3: u64, value4: u64) -> Result
     Ok(pg::datum_equal(value1, value2, i64::from(value3 != 0), value4 as i64)?)
 }
 pub(crate) use pg::compatible_equality;
-pub fn family_member(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
-    pg::family_member(value0, value1, value2, value3 as i64)
-}
-pub fn binary_coercible(value0: u64, value1: u64) -> Result<u64, SiftError> {
-    pg::binary_coercible(value0 as u32, value1 as u32)
-}
 pub fn clamp_rows(value0: u64) -> Result<u64, SiftError> {
     Ok(pg::clamp_rows(f64::from_bits(value0))?.to_bits())
 }
@@ -299,51 +251,13 @@ pub fn image_equal(value1: u64, value2: u64, value3: u64, value4: u64) -> Result
 pub fn disabled_sort_cost() -> Result<u64, SiftError> {
     Ok(pg::disabled_sort_cost()?.to_bits())
 }
-pub fn placeholder_eval(value0: u64, value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::placeholder_eval(u2p(value0), u2p(value1))
-}
 pub fn page_costs(value0: u64) -> Result<u64, SiftError> {
     Ok(pg::page_costs(value0)?.random.to_bits())
 }
-pub fn index_open(value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::index_open(value1, sift_pg_base::pg::LockMode::ACCESS_SHARE)
-}
-pub fn check_stack() -> Result<(), SiftError> {
-    pg::ast_check_stack()?;
-    Ok(())
-}
-pub fn lookup_operator(value0: u64, value1: *const PgNode, value2: u64, value3: u64) -> Result<u64, SiftError> {
-    Ok(pg::lookup_operator(value2, value3, u64::from(value0 != 0), value1.cast_mut())?)
-}
-pub fn lookup_function(value0: *const PgNode, value1: u64) -> Result<u64, SiftError> {
-    pg::lookup_function(value1, value0.cast_mut())
-}
-pub fn implied(value0: *mut PgNode, value1: *mut PgNode) -> Result<u64, SiftError> {
-    pg::ast_implied(value0, value1, 0)
-}
-pub fn planner_rte(value0: u64, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::planner_rte(value1.cast(), value0)?.cast())
-}
-pub fn actual_clauses(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_actual_clauses(value0, 0)
-}
-pub(crate) use pg::nulls_equal;
-pub fn base_rel(value0: *mut PgNode, value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::base_rel(value0, value1 as i64)
-}
-pub fn compare_total(value0: *mut PgNode, value1: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(pg::compare_total(value0, value1)? as u64)
-}
-pub(crate) use pg::grouping_path;
-pub fn pathkeys_contained(value0: u64, value1: *mut PgNode) -> Result<u64, SiftError> {
-    pg::pathkeys_contained(u2p(value0), value1)
-}
 pub(crate) use pg::copy_target;
 pub(crate) use pg::group_hashable;
-pub fn cost_target(value0: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftError> {
-    pg::cost_target(value0, value1)?;
-    Ok(())
-}
+pub(crate) use pg::grouping_path;
+pub(crate) use pg::nulls_equal;
 pub fn aggregate_path(
     value0: NodeOpt<'_>,
     value1: NodeOpt<'_>,
@@ -356,10 +270,6 @@ pub fn aggregate_path(
 ) -> Result<*mut PgNode, SiftError> {
     Ok(pg::aggregate_path(value0, value1, value2, value3, value4, value5, value6, f64::from_bits(value7))?)
 }
-pub fn cheapest(value0: *mut PgNode) -> Result<(), SiftError> {
-    pg::cheapest(value0)?;
-    Ok(())
-}
 pub fn explain_text(value1: NodeOpt<'_>, value2: NodeOpt<'_>, value3: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::explain_text(value3.as_ptr(), value1.as_ptr(), value2.as_ptr())?;
     Ok(())
@@ -368,54 +278,13 @@ pub fn explain_integer(value1: NodeOpt<'_>, value2: u64, value3: NodeOpt<'_>) ->
     pg::explain_integer(value3.as_ptr(), value1.as_ptr(), value2 as i64)?;
     Ok(())
 }
-pub fn add_path(value0: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftError> {
-    pg::add_path(value0, value1)?;
-    Ok(())
-}
-pub fn adjust_appendrel(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    pg::ast_adjust_appendrel(value1, value0, value2, value3)
-}
 pub fn compare_range(value1: NodeOpt<'_>, value2: u64, value3: u64) -> Result<u64, SiftError> {
     Ok(pg::compare_range(value1, value2, value3)? as u64)
 }
-pub(crate) use pg::make_range;
-pub fn construct_array(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: u64,
-    value3: u64,
-    value4: u64,
-    value5: u64,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::construct_array(value0, value1, value3, value5, value2 as i64, value4 as i64)?)
-}
-pub fn text_with_len(value1: *mut PgNode, value2: u64) -> Result<*mut PgNode, SiftError> {
-    pg::text_with_len(value1, value2 as i64)
-}
-pub fn pg_try_cat_construct_array(
-    value0: *mut PgNode,
-    value2: u64,
-    value3: u64,
-    value4: u64,
-    value5: u64,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::construct_array(value0, ptr::null_mut(), value3, value5, value2 as i64, value4 as i64)?)
-}
 pub(crate) use pg::copy_custom;
+pub(crate) use pg::make_range;
 pub(crate) use pg::sort_operator;
 pub(crate) use pg::sort_pathkeys;
-pub fn adjust_disabled(value0: NodeOpt<'_>, value1: NodeOpt<'_>, value2: NodeOpt<'_>) -> Result<(), SiftError> {
-    pg::adjust_disabled(value0, value1, value2)?;
-    Ok(())
-}
-pub fn upper_rel(value0: NodeOpt<'_>, value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::upper_rel(value0, value1, None)
-}
 pub fn format_string(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::format_string(
         c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr()
@@ -425,21 +294,7 @@ pub fn format_string(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 }
 pub(crate) use pg::ast_add_nulling as add_nulling;
 pub(crate) use pg::outer_nulling;
-pub fn equivalent_members(value0: NodeOpt<'_>, value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::equivalent_members(value0, value1 as i64)
-}
 pub fn estimate_groups(value0: NodeOpt<'_>, value1: NodeOpt<'_>, value2: u64) -> Result<u64, SiftError> {
     Ok(pg::estimate_groups(value0.as_ptr(), value1.as_ptr(), f64::from_bits(value2))?.to_bits())
 }
-pub fn disabled(value0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(inspect::disabled(value0))
-}
-pub fn index_close(value1: *mut PgNode) -> Result<(), SiftError> {
-    pg::index_close(value1, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    Ok(())
-}
 pub(crate) use pg::join_rel;
-pub fn explain_list(value1: *mut PgNode, value2: *mut PgNode, value3: *mut PgNode) -> Result<(), SiftError> {
-    pg::explain_list(value3, value1, value2)?;
-    Ok(())
-}

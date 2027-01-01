@@ -16,9 +16,9 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
         return Ok(());
     }
     let relid = fd_get(s, FD_SIFTAGGSPEC_RELID);
-    let ix = unsafe { pg_try_call(|| (index_open(relid as u32, 1)).cast::<PgNode>()) }?;
+    let ix = pg::index_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let indrelid = fd_get(field_pointer(ix, FD_RELATIONDATA_RD_INDEX), FD_FORMDATA_PG_INDEX_INDRELID);
-    let hp = unsafe { pg_try_call(|| (table_open(indrelid as u32, 1)).cast::<PgNode>()) }?;
+    let hp = pg::table_open(indrelid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
     let mcol = fd_get(m, FD_SIFTAGGMARKER_MEMBER_COL);
     let mks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
@@ -36,7 +36,7 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
             (dc.values.cast(), i64::from(dc.count))
         }
     };
-    let ops = unsafe { pg_try_call(|| (sift_store_ops_require((relid) as u32, false)).cast::<PgNode>()) }?;
+    let ops = pg::store_ops(relid, false)?;
     let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
     let snap = fd_ptr(es.cast(), FD_ESTATE_ES_SNAPSHOT);
     let qcx = fd_ptr(es.cast(), FD_ESTATE_ES_QUERY_CXT);
@@ -103,17 +103,8 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
         )?;
         fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
     }
-    unsafe {
-        pg_try_call(|| {
-            table_close(hp.cast(), 0);
-        })
-    }?;
-    unsafe {
-        pg_try_call(|| {
-            index_close(ix.cast(), 0);
-        })
-    }?;
-    Ok(())
+    pg::table_close(hp, sift_pg_base::pg::LockMode::NO_LOCK)?;
+    pg::index_close(ix, sift_pg_base::pg::LockMode::NO_LOCK)
 }
 pub fn set_key_spans(arm: *mut PgNode, lower: *mut PgNode, upper: *mut PgNode, count: i64) -> Result<(), SiftError> {
     unsafe {

@@ -11,7 +11,7 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
@@ -32,7 +32,7 @@ fn make_key_subquery<'pg>(
     let out = copy_node(dv.node())?;
     let quals = copy_node(dconds.node())?;
     if d != 1 {
-        let _ = throwing::change_vars(quals, u64::from(d))?;
+        let _ = crate::plan::host::pg::ast_change_vars(quals, u64::from(d), 1, 0)?;
         let att = read::var_attno(out);
         set::var_source(u64_p(out), 1, att);
         set::var_syntax(u64_p(out), 1, att);
@@ -82,7 +82,7 @@ pub(crate) fn key_sublink_impl(
     set::param(p, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
     set::param_collation(p, v0[3] & 0xFFFF_FFFF);
     let a0 = list_first((read::op_args(op)).cast())?.cast::<c_void>();
-    let s0 = throwing::strip_relabel(a0.cast())?;
+    let s0 = crate::plan::host::pg::ast_strip_relabel(a0.cast());
     let new_args = if (read::var_no(s0) as u32) == d {
         list_make2(u64_p(p), copy_object(key.node())?)?
     } else {

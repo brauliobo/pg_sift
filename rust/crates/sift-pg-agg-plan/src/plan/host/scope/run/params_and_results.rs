@@ -44,23 +44,25 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 [ra.action, ra.value, ra.flags, ra.serialize_fn, ra.deserialize_fn, ra.transition_type];
             let ti = pg::type_layout(tty as u32)?;
             let (tl, bv) = (ti.len, ti.byval != 0);
-            let is_vol = |oid: u64| -> Result<bool, SiftError> {
-                Ok(oid != 0 && (unsafe { pg_try_call(|| (func_volatile((oid) as u32)) as i64 as u64) }? as u8) == b'v')
-            };
-            let is_ps = |oid: u64| -> Result<bool, SiftError> {
-                Ok(oid == 0 || (unsafe { pg_try_call(|| (func_parallel((oid) as u32)) as i64 as u64) }? as u8) == b's')
-            };
             let agg_oid = a.value;
-            let vol = is_vol(tfn_id)? || is_vol(ffn)?;
-            let par = is_ps(agg_oid)? && is_ps(tfn_id)? && is_ps(cfn)? && is_ps(sfn)? && is_ps(dfn)?;
-            let (pgcat, osa_node) = unsafe {
-                (pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64)? == 11, PgRef::from_raw(a.plan.cast()))
-            };
+            let (vol, par, pgcat, combine_volatile, osa_node) = unsafe {
+                pg_try_call(|| {
+                    let volatile = |oid: u64| oid != 0 && func_volatile(oid as u32) as u8 == b'v';
+                    let safe = |oid: u64| oid == 0 || func_parallel(oid as u32) as u8 == b's';
+                    (
+                        volatile(tfn_id) || volatile(ffn),
+                        [agg_oid, tfn_id, cfn, sfn, dfn].into_iter().all(safe),
+                        get_func_namespace(agg_oid as u32) == 11,
+                        volatile(cfn),
+                        PgRef::from_raw(a.plan.cast()),
+                    )
+                })
+            }?;
             let osa = osa_node.map_or(Ok(false), osa_shippable)?;
             a.action = u64::from(vol)
                 | (u64::from(cfn != 0) << 1)
                 | (u64::from(is_polymorphic(tty as u32)) << 2)
-                | (u64::from(is_vol(cfn)?) << 3)
+                | (u64::from(combine_volatile) << 3)
                 | (u64::from(tty == 2281) << 4)
                 | (u64::from(sfn != 0 && dfn != 0) << 5)
                 | (u64::from(par) << 6)
@@ -151,8 +153,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let q = a.plan;
             let kind = int_val(q.cast(), 0);
             let att = int_val(q.cast(), 1);
-            let ops =
-                unsafe { pg_try_call(|| (sift_store_ops_require((a.value) as u32, a.flags != 0)).cast::<PgNode>()) }?;
+            let ops = pg::store_ops(a.value, a.flags != 0)?;
             let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
             let kl = field_pointer(jb, FD_SIFTJSONBOPS_KEY_LEAF);
             let key = if kind == 3 { ptr::null_mut() } else { field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL) };
@@ -208,7 +209,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let cr = a.input;
             if a.attribute == 3 {
                 let opc = unsafe { pg_try_call(|| (GetDefaultOpClass((23) as u32, (403) as u32)) as u64) }?;
-                let fam = unsafe { pg_try_call(|| (get_opclass_family((opc) as u32)) as u64) }?;
+                let fam = pg::opclass_family(opc as u32)?;
                 let oa = pg::operator_strategy(a.value, fam)?;
                 a.action = oa;
                 return Ok(true);

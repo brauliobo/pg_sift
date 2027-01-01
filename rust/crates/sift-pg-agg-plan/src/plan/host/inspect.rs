@@ -7,12 +7,6 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys as pg;
-pub(crate) fn path_outer(p: *const PgNode) -> *mut PgNode {
-    unsafe {
-        let param = pg::pg_path_param(p.cast());
-        if param.is_null() { ptr::null_mut() } else { pg::pg_param_outer(param).cast() }
-    }
-}
 pub(crate) fn simple_rel(p: *const PgNode, i: i64) -> *mut PgNode {
     if p.is_null() || i <= 0 {
         return ptr::null_mut();

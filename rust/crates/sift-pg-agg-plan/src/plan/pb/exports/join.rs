@@ -65,23 +65,6 @@ pub unsafe extern "C" fn sift_agg_calendar_step(e: *mut PgNode, ri: u32, c: *mut
     }
     step
 }
-pub unsafe extern "C" fn sift_agg_step_runs(
-    st: *mut sift_abi::handles::SiftAggStep,
-    v: *mut sift_abi::handles::SiftVec,
-    bs: *mut sift_abi::handles::SiftBatchSel,
-    hd: *mut sift_abi::handles::SiftBatchSel,
-    ho: *mut u16,
-) {
-    planner_entry(|| unsafe {
-        qual_fuse::step_runs_rs(
-            PgRef::from_raw(st.cast()),
-            PgRef::from_raw(v.cast()),
-            PgRef::from_raw(bs.cast()),
-            PgRef::from_raw(hd.cast()),
-            PgRef::from_raw(ho),
-        )
-    })
-}
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut core::ffi::c_char {
     planner_entry(|| match qual_fuse::step_text_rs(us) {
         qual_fuse::StepText::Static(s) => Ok(s.as_ptr().cast_mut()),

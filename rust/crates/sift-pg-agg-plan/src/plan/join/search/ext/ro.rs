@@ -3,7 +3,7 @@ use crate::plan::expr::jsonb_check;
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    ExprCbHeader, ExprMutate, OID_JSONB, SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SVD_ARITH, SVD_NUM_EXPR, SVD_PG_EXPR,
+    ExprMutate, OID_JSONB, SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SVD_ARITH, SVD_NUM_EXPR, SVD_PG_EXPR,
     bms_singleton, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_node_tag, pg_var_info, u64_p,
 };
 use crate::plan::join::search::{HOST, exports};
@@ -20,7 +20,6 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 #[repr(C)]
 struct PgExprFactMap {
-    hdr: ExprCbHeader,
     p: *mut u8,
     sh: *mut u8,
     it: *const CSiftAggPgItem,
@@ -80,7 +79,7 @@ impl ExprMutate for PgExprFactMap {
                 }
                 return pg_copy_object(p_u64(node));
             }
-            join_host::mutate(node, ptr::from_mut(m).cast(), 0, &[]).map(|out| out[0])
+            join_host::mutate_expr(node, m)
         }
     }
 }
@@ -135,12 +134,7 @@ fn pre_derive_raises(
                 })?;
                 let mut expr = it.expr;
                 if !quals.is_null() && !sh.is_null() {
-                    let mut map = PgExprFactMap {
-                        hdr: ExprCbHeader::for_mutate::<PgExprFactMap>(),
-                        p: p.cast(),
-                        sh: sh.cast(),
-                        it: &raw const it,
-                    };
+                    let mut map = PgExprFactMap { p: p.cast(), sh: sh.cast(), it: &raw const it };
                     expr = p_u64(map.step(u64_p(expr))?);
                 }
                 if virtual_expr_may_raise_after(p0[0], PgRef::from_raw(expr.cast()), quals_r)? {
@@ -267,12 +261,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                                 && f64::from_bits(join_host::structs::planner_costs(par_r.cast())?[0]) <= 0.0
                         };
                         if par_ok_lim {
-                            let sp = join_host::sort_path(
-                                PgRef::from_raw(a.cast()),
-                                PgRef::from_raw(p_u64(b)),
-                                PgRef::from_raw(q.cast()),
-                                PgRef::from_raw(p_u64(s_pk)),
-                            )?;
+                            let sp = crate::plan::host::pg::sort_path(a.cast(), p_u64(b), q.cast(), p_u64(s_pk), -1.0)?;
                             if (join_host::compare_paths(sp, s.cast(), 0, &[])?[0] as i64) < 0 {
                                 order_ok = true;
                             }
@@ -390,7 +379,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                             &*a.cast(),
                             PgRef::from_raw(ri.cast()),
                         )? {
-                            tests |= join_host::subplans(r0[0])? != 0
+                            tests |= crate::plan::host::pg::ast_subplans(crate::pg::node_ptr(r0[0]))? != 0
                                 || crate::ile::safety::planned_expr_may_raise_after_impl(
                                     p_u64(p0[0]),
                                     crate::pg::node_ptr(r0[0]),

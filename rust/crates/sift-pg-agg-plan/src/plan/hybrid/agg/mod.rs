@@ -101,7 +101,7 @@ fn fold_rows(sh: HybShell, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError> {
         }
         sh.set_host_quals(host, is_table, exact_quals)?;
         let dv = crate::plan::s1::hybrid::exec::plan_dir_version(plan)?;
-        let _ = crate::plan::s1::hybrid::exec::hybrid_fields(sh_ptr, heap, text_index, dv)?;
+        let _ = crate::plan::s1::hybrid::exec::hybrid_fields(sh, heap, text_index, dv)?;
         sh.with_state_mut(|st| {
             st.recheck_all = recheck_all;
             st.scan_columns = true;

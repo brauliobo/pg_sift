@@ -615,7 +615,7 @@ pub(crate) fn route_price_impl(p: NodeOpt<'_>, input_rows: f64) -> Result<(), Si
     let rshare = unsafe { sift_agg_scope_plan_route_share(p.as_ptr(), js) };
     let out_rel: *mut PgNode = plan.out.cast();
     let normal = if !out_rel.is_null() {
-        f64::from_bits(crate::plan::host::scope::summary::normal_cost(out_rel)?)
+        f64::from_bits(crate::plan::pb::rules_cte::export_normal_cost(out_rel.cast(), -1.0f64)?.to_bits())
     } else {
         -1.0
     };

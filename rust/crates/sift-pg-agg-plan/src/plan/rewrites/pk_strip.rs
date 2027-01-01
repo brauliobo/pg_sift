@@ -137,7 +137,7 @@ fn replace_var_mut(
             let jr = rt_fetch(collapsed_jrti, read::query_rtable(super::node_ptr(top_q)).cast())?.cast::<PgNode>();
             let jvars = read::rte_joinaliasvars(jr).cast();
             let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?.cast())?;
-            let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
+            let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(r), d as i64, 0)?;
             let mut sub_d = d;
             return Ok(Some(replace_var_mut(
                 unsafe { PgRef::from_raw((crate::pg::node_ptr(r)).cast()) },
@@ -553,10 +553,8 @@ fn pk_ext_dispatch(
 }
 
 pub(crate) fn pk_strip_impl(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
-    let q = super::node_ptr(q);
-
-    if q.is_null() || (nodes::query(q)[0] & 1) == 0 {
+    if q.is_none_or(|query| query.command_type().0 != 1) {
         return Ok(false);
     }
-    PlanRestHost::run_query_entry(6, &pk_ext_dispatch, q)
+    PlanRestHost::run_query_entry(6, &pk_ext_dispatch, super::node_ptr(q))
 }

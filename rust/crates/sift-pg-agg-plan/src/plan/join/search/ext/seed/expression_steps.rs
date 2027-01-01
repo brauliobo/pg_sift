@@ -55,7 +55,7 @@ impl ExprWalk for RescanWalk {
                 || ((q0[0] >> 12) & 1) != 0
                 || ((q0[0] >> 14) & 1) != 0
                 || sr4[1] != 0
-                || join_host::volatile(parse)? != 0
+                || crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(parse))? != 0
                 || crate::ile::safety::planned_query_has_outer_refs_impl(sub.cast())?
             {
                 return Ok(true);
@@ -66,13 +66,9 @@ impl ExprWalk for RescanWalk {
             let r = w.step(parse)? || w.step(sr4[2])?;
             w.depth -= 1;
             w.root = prev;
-            return Ok(r || join_host::mutate(n, ptr::from_mut(w).cast(), 1, &[])?[0] != 0);
+            return Ok(r || join_host::walk_expr(n, w)? != 0);
         }
-        if tag == 33 {
-            Ok(join_host::mutate(n, ptr::from_mut(w).cast(), 2, &[])?[0] != 0)
-        } else {
-            Ok(join_host::mutate(n, ptr::from_mut(w).cast(), 1, &[])?[0] != 0)
-        }
+        if tag == 33 { Ok(join_host::walk_query(n, w)? != 0) } else { Ok(join_host::walk_expr(n, w)? != 0) }
     }
 }
 impl ExprMutate for CoveredArmCtx {
@@ -95,7 +91,7 @@ impl ExprMutate for CoveredArmCtx {
             )
             .map(|out| u64_p(out[0]));
         }
-        join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0])
+        join_host::mutate_expr(n, c)
     }
 }
 pub(super) fn values_cell_const(
@@ -134,6 +130,6 @@ impl ExprMutate for ValuesSubstCtx {
             }
             return pg_copy_object(cell.cast());
         }
-        join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0])
+        join_host::mutate_expr(n, c)
     }
 }
