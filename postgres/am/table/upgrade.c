@@ -780,13 +780,43 @@ F2_LEAF(SiftStatus, sift_table_pg_rowlock_gucs, (uint64 *out_buckets, uint64 *ou
 		*out_prepared = (uint64) (uint32) max_prepared_xacts | ((uint64) (uint32) max_locks_per_xact << 32);
 		*out_cache = (int64) ((uint64) (uint32) sift_backend_cache_kb | ((uint64) (uint32) temp_file_limit << 32));
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_ovf_dsa_area, (pg_atomic_uint32 *in_handle, int in_tranche, bool in_init, bool in_create, dsa_area **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = ovf_area_try(in_handle, in_tranche, in_init, in_create)); }
-F2_LEAF(SiftStatus, sift_table_pg_cd_read_page, (const char *(*in_read) (void *, BlockNumber, char *), void *in_ctx, uint32 in_blk, char *in_dst, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_read(in_ctx, in_blk, in_dst)); }
-F2_LEAF(SiftStatus, sift_table_pg_cd_visible, (bool (*in_visible) (void *, TransactionId, CommandId), void *in_ctx, uint32 in_xmin, uint32 in_cid, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_visible(in_ctx, in_xmin, in_cid)); }
-F2_LEAF(SiftStatus, sift_table_pg_cd_watch, (bool (*in_call) (void *, BlockNumber, const char *, uint32), void *in_state, uint32 in_blk, const char *in_page, uint32 in_from, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_call(in_state, in_blk, in_page, in_from)); }
+F2_LEAF(SiftStatus, sift_table_pg_ovf_dsa_area,
+	(pg_atomic_uint32 *in_handle,
+	int in_tranche, bool in_init, bool in_create, dsa_area **out_value,
+	SiftErrBuf *err)) {
+	SIFT_LEAF_TRY(*out_value = ovf_area_try(in_handle, in_tranche, in_init, in_create));
+}
+F2_LEAF(SiftStatus, sift_table_pg_cd_read_page,
+	(const char *(*in_read) (void *, BlockNumber, char *),
+	void *in_ctx, uint32 in_blk, char *in_dst, const char **out_value,
+	SiftErrBuf *err)) {
+	SIFT_LEAF_TRY(*out_value = in_read(in_ctx, in_blk, in_dst));
+}
+F2_LEAF(SiftStatus, sift_table_pg_cd_visible,
+	(bool (*in_visible) (void *, TransactionId, CommandId),
+	void *in_ctx, uint32 in_xmin, uint32 in_cid, bool *out_value,
+	SiftErrBuf *err)) {
+	SIFT_LEAF_TRY(*out_value = in_visible(in_ctx, in_xmin, in_cid));
+}
+F2_LEAF(SiftStatus, sift_table_pg_cd_watch,
+	(bool (*in_call) (void *, BlockNumber, const char *, uint32),
+	void *in_state, uint32 in_blk, const char *in_page, uint32 in_from, bool *out_value,
+	SiftErrBuf *err)) {
+	SIFT_LEAF_TRY(*out_value = in_call(in_state, in_blk, in_page, in_from));
+}
 F2_LEAF(SiftStatus, sift_table_pg_cd_reverse, (void (*in_call) (void *, const char *, int), void *in_state, const char *in_page, int in_depth, SiftErrBuf *err)) { SIFT_LEAF_TRY(in_call(in_state, in_page, in_depth)); }
-F2_LEAF(SiftStatus, sift_table_pg_cd_trail_page, (const char *(*in_call) (void *, int, uint32 *, uint32 *), void *in_trail, int in_i, uint32 *out_first, uint32 *out_nrec, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_call(in_trail, in_i, out_first, out_nrec)); }
-F2_LEAF(SiftStatus, sift_table_pg_cd_page_src, (const char *(*in_page) (void *, int, uint32 *), void *in_ctx, int in_idx, uint32 *out_nrec, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_page(in_ctx, in_idx, out_nrec)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_trail_page,
+	(const char *(*in_call) (void *, int, uint32 *, uint32 *),
+	void *in_trail, int in_i, uint32 *out_first, uint32 *out_nrec, const char **out_value,
+	SiftErrBuf *err)) {
+	SIFT_LEAF_TRY(*out_value = in_call(in_trail, in_i, out_first, out_nrec));
+}
+F2_LEAF(SiftStatus, sift_table_pg_cd_page_src,
+	(const char *(*in_page) (void *, int, uint32 *),
+	void *in_ctx, int in_idx, uint32 *out_nrec, const char **out_value,
+	SiftErrBuf *err)) {
+	SIFT_LEAF_TRY(*out_value = in_page(in_ctx, in_idx, out_nrec));
+}
 F2_LEAF(SiftStatus, sift_table_pg_cd_chain_out, (void (*in_call) (void *, void *), void *in_state, void *in_batch, SiftErrBuf *err)) { SIFT_LEAF_TRY(in_call(in_state, in_batch)); }
 static void f2_cdxl_wal_finish(Buffer b0, uint8 f0, Buffer b1, uint8 info) {
 	XLogRecPtr lsn;

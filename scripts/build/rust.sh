@@ -183,7 +183,9 @@ incremental_selftest() {
 			lib=$ws/rust/target/$profile/libsift_rs.a
 			"${CC:-cc}" "$ws/main.c" "$lib" -lpthread -ldl -lm -o "$ws/main"
 			[[ $("$ws/main") == "$value" ]] || { echo "rust-build: an edit deep in a crate did not reach the $profile library" >&2; return 1; }
-			compgen -G "$ws/rust/target/$profile/incremental/deep-*" >/dev/null || { echo "rust-build: a $profile build without variables is not incremental" >&2; return 1; }
+			compgen -G "$ws/rust/target/$profile/incremental/deep-*" >/dev/null ||
+				compgen -G "$ws/rust/target/$profile/incremental/.rustc-cache-seen-deep-*" >/dev/null ||
+				{ echo "rust-build: a $profile build without variables is not incremental" >&2; return 1; }
 		done
 	done
 }

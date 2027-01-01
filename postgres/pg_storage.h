@@ -155,8 +155,6 @@ extern SiftStatus sift_test_hot_exit(uint64 part_id, SiftErrBuf *err);
 #endif
 extern void sift_rs_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 #define sift_rs_f2_validate_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_storage_host_pg[237])
-extern SiftStatus sift_r3_build_cb(void *arg, ItemPointer tid, Datum *values, bool *isnull, bool tupleIsAlive, SiftErrBuf *err);
-extern SiftStatus sift_r3_build_sample_row(void *sample, ItemPointer tid, Datum *values, bool *isnull, int range, SiftErrBuf *err);
 #define sift_r3_l0_hot_release_held_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[220])
 extern void sift_l0_note(int event);
 extern void sift_l0_phase_visit(int group, int which);

@@ -148,8 +148,6 @@ extern bool sift_blk_locked_by_me(Buffer buf);
 #define sift_blk_pin ((Buffer (*)(Relation rel, BlockNumber blk)) sift_vtbl_f2_storage_host_pg[2])
 extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
-extern void sift_blk_cover(Relation rel, const BlockNumber *blks, int n);
-extern bool sift_blk_covered(Relation rel, const BlockNumber *blks, int n);
 #define sift_store_open_meta ((const SiftMetaCommon *(*)(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write)) sift_vtbl_f2_storage_host_pg[269])
 extern void sift_xlog_done(SiftXlog *x);
 #define sift_xlog_catch_release ((void (*)(SiftXlog *x, uint32 holdoff, Buffer extra)) sift_vtbl_f2_storage_host_pg[67])
