@@ -1,5 +1,5 @@
 use super::host::{
-    list_member, pg_alloc_cur, pg_lappend, pg_list_len, pg_list_nth, pg_node_view, pp_expr_vqual_absent_leaf,
+    pg_alloc_cur, pg_lappend, pg_list_len, pg_list_nth, pg_node_view, pp_expr_vqual_absent_leaf,
     pp_expr_vqual_dict_pred, pp_rel_attno, rel_info, sift_pag_month_first_day,
 };
 use super::pred::{PQ_AND, PQ_OR, PQ_PRED, col_has_path, compile_qual_inner, in_list_qual};
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let mut skipped = false;
             for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()) {
                 let logical = if sr.calls.count() == 0 { pp_expr_vqual_absent_leaf(clause)? } else { -1 };
-                if list_member(vqual_exact.cast(), clause.cast())? {
+                if sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual_exact.cast()).any(|exact| exact == clause) {
                     skipped = true;
                 } else if logical < 0 {
                     ranges = pg_lappend(ranges.cast(), clause.cast())?.cast();
