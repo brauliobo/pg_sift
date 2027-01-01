@@ -86,7 +86,7 @@ pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), Sift
             inp[c] = opt_slice(em.out, nslots)[slots[c] as usize].cast_const();
         }
         let pgout = em.pgout.cast::<CSiftVxOut>().add(k as usize);
-        pgexpr_derive(PgRef::from_raw(pg.cast()), inp.as_ptr(), em.obs, pgout)?;
+        pgexpr_derive(PgRef::from_raw(pg.cast()), &inp, &*em.obs, &mut *pgout)?;
         crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] = &raw mut (*pgout).vec;
         Ok(())
     }
@@ -228,8 +228,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         };
         let di = sift_un_emit_derive_ins(em_ptr);
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
-        let all = mcxt_alloc(ptr::null_mut(), ((di.ncols + 1) as usize) * size_of::<*mut PgNode>(), true)?
-            .cast::<*mut PgNode>();
+        let all = mcxt_alloc(None, ((di.ncols + 1) as usize) * size_of::<*mut PgNode>(), true)?.cast::<*mut PgNode>();
         if !read.is_null() {
             sift_pg_base::guard::copy_opt(read, all.cast(), di.ncols.max(0) as usize);
         }
@@ -304,7 +303,7 @@ unsafe extern "C" fn reach_late_cb(
         let em = &*lp.em;
         late_probe_check_inner(
             PgRef::from_raw(em.probe.cast()),
-            em.econtext,
+            PgRef::from_raw(em.econtext),
             lp.member,
             PgRef::from_raw(lp.err.cast()),
         )?;
@@ -499,7 +498,12 @@ unsafe fn emit_buffered(
                 &typbyval[..n],
             )))
             .cast();
-            buffer.own = rs_own(parent.cast(), PgRef::from_raw(buffer.rs.cast()), sift_rs_un_pair_buf_drop)?.cast();
+            buffer.own = rs_own(
+                sift_pg_base::pg::McxtRef::from_raw(parent.cast()),
+                PgRef::from_raw(buffer.rs.cast()),
+                sift_rs_un_pair_buf_drop,
+            )?
+            .cast();
         }
         let pairs = &mut *buffer.rs.cast::<UnnestPairBuf>();
         let cx = buffer.str_cx;

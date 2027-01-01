@@ -93,10 +93,9 @@ unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> Result<bool, SiftError
     }
 }
 
-pub unsafe fn late_joined_inner(x_ptr: *const CSiftAggExt) -> Result<bool, SiftError> {
+pub unsafe fn late_joined_inner(x: &CSiftAggExt) -> Result<bool, SiftError> {
     // SAFETY: caller provides a live `CSiftAggExt` pointer.
     unsafe {
-        let x = &*x_ptr;
         let mut conds = list_concat(list_copy(x.kexpr.cast_const().cast())?, x.resid.cast_const().cast())?;
         for d in 0..x.ndims as usize {
             conds = list_concat(conds, x.on[d].cast_const().cast())?;
@@ -386,7 +385,11 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
     })
 }
 
-unsafe fn set_member_slot(lp: &SiftAggLateProbe, econtext: *mut PgExprContext, k: u32) -> Result<(), SiftError> {
+unsafe fn set_member_slot(
+    lp: &SiftAggLateProbe,
+    econtext: Option<PgRef<'_, PgExprContext>>,
+    k: u32,
+) -> Result<(), SiftError> {
     // SAFETY: `lp.rec` and `lp.member` are valid PG handles; `k` is within the recfn batch.
     unsafe {
         let rv = recfn_view(PgRef::from_raw(lp.rec.cast()))?;
@@ -397,7 +400,7 @@ unsafe fn set_member_slot(lp: &SiftAggLateProbe, econtext: *mut PgExprContext, k
         r.i32s[1] = v;
         r.i32s[2] = i32::from(crate::guard::opt_slice(*rv.val_null, i + 1)[i]);
         r.arg0 = lp.member.cast();
-        r.arg1 = econtext.cast();
+        r.arg1 = econtext.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
         if v == 1 {
             r.u64s[0] = crate::guard::opt_slice(*rv.key, i + 1)[i];
         }
@@ -407,17 +410,17 @@ unsafe fn set_member_slot(lp: &SiftAggLateProbe, econtext: *mut PgExprContext, k
     }
 }
 
-fn exec_qual(state: NodeOpt<'_>, econtext: *mut PgExprContext) -> Result<bool, SiftError> {
+fn exec_qual(state: NodeOpt<'_>, econtext: Option<PgRef<'_, PgExprContext>>) -> Result<bool, SiftError> {
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 8;
     r.arg0 = state.as_ptr();
-    r.arg1 = econtext.cast();
+    r.arg1 = econtext.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
     Ok(r.execute()?.u64s[0] != 0)
 }
 
 pub unsafe fn late_probe_check_inner(
     lp_ptr: NodeOpt<'_>,
-    econtext: *mut PgExprContext,
+    econtext: Option<PgRef<'_, PgExprContext>>,
     k: u32,
     err: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
@@ -437,7 +440,7 @@ pub unsafe fn late_probe_check_inner(
                 let mut er = requests::TupleExec::default();
                 er.i32s[0] = 9;
                 er.arg0 = arg;
-                er.arg1 = econtext.cast();
+                er.arg1 = econtext.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
                 er.execute()?;
             }
         }
@@ -456,22 +459,29 @@ pub unsafe extern "C" fn sift_agg_late_keep(
     late_out: *mut *mut *mut c_void,
 ) -> *mut u64 {
     pg_call_ret(ptr::null_mut(), || unsafe {
+        let econtext = PgRef::from_raw(econtext);
         let mut owned_lp =
             if lp_ptr.is_null() { None } else { Some(PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr)?) };
         let lp = owned_lp.as_mut().and_then(PgOwned::get);
         let has_where = lp.as_ref().is_some_and(|l| !l.r#where.is_null());
         let late_arr = if !rec.is_null() {
-            mcxt_alloc(ptr::null_mut(), (nel.max(1) as usize) * size_of::<*mut PgNode>(), true)?.cast::<*mut PgNode>()
+            mcxt_alloc(None, (nel.max(1) as usize) * size_of::<*mut PgNode>(), true)?.cast::<*mut PgNode>()
         } else {
             ptr::null_mut()
         };
         *late_out = late_arr.cast();
         if has_where {
-            recfn_values_inner(PgRef::from_raw(rec.cast()), ptr::null(), cx, ev, nel, late_arr)?;
+            recfn_values_inner(
+                PgRef::from_raw(rec.cast()),
+                None,
+                sift_pg_base::pg::McxtRef::from_raw(cx),
+                ev,
+                crate::guard::opt_slice_mut(late_arr, nel as usize),
+            )?;
         }
         let mut keep: *mut u64 = ptr::null_mut();
         if (!ee.is_null() || has_where) && nel > 0 {
-            keep = mcxt_alloc(ptr::null_mut(), (nel.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
+            keep = mcxt_alloc(None, (nel.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
             if !ee.is_null() {
                 elem_eval_inner(ee.cast(), ev, 0, nel, ptr::null(), keep)?;
             } else if let Some(l) = lp.as_deref() {
@@ -486,7 +496,13 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         }
         if !has_where {
             if !rec.is_null() {
-                recfn_values_inner(PgRef::from_raw(rec.cast()), keep, cx, ev, nel, late_arr)?;
+                recfn_values_inner(
+                    PgRef::from_raw(rec.cast()),
+                    (!keep.is_null()).then(|| crate::guard::opt_slice(keep, nel.div_ceil(64) as usize)),
+                    sift_pg_base::pg::McxtRef::from_raw(cx),
+                    ev,
+                    crate::guard::opt_slice_mut(late_arr, nel as usize),
+                )?;
             }
             return Ok(keep);
         }

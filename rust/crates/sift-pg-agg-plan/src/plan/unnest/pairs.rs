@@ -103,9 +103,8 @@ fn month_buffer(months: &mut Option<UnMonths>, ncols: usize, i: usize) -> Result
         }
     };
     let col = &mut m.cols[i];
-    col.data =
-        mcxt_alloc_aligned(ptr::null_mut(), VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
-    col.valid = mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+    col.data = mcxt_alloc_aligned(None, VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
+    col.valid = mcxt_alloc(None, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
     col.stride = SIFT_DATEBIN_MONTH;
     col.typid = DATEOID;
     col.date_source = true;
@@ -225,14 +224,14 @@ pub unsafe extern "C" fn sift_un_setup(
         em.ntests = x.ntests;
         em.row_slot = if x.elem.semi { flags + x.ntests } else { -1 };
         em.tid_slot = if !em.rows.is_null() { nslots - 1 } else { -1 };
-        em.nan_refused = mcxt_alloc(ptr::null_mut(), (em.ncols as usize) * size_of::<bool>(), true)?.cast();
-        em.out_nan = mcxt_alloc(ptr::null_mut(), (em.ncols as usize) * size_of::<*mut u64>(), true)?.cast();
+        em.nan_refused = mcxt_alloc(None, (em.ncols as usize) * size_of::<bool>(), true)?.cast();
+        em.out_nan = mcxt_alloc(None, (em.ncols as usize) * size_of::<*mut u64>(), true)?.cast();
         let mut months: Option<UnMonths> = None;
         for (i, col) in opt_slice(layout.cols, em.ncols.max(0) as usize).iter().enumerate() {
             types[i] = col.r#type;
             opt_slice_mut(em.nan_refused, em.ncols as usize)[i] = col.nan_refused;
             opt_slice_mut(em.out_nan, em.ncols as usize)[i] =
-                mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+                mcxt_alloc(None, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
             if col.month {
                 month_buffer(&mut months, em.ncols as usize, i)?;
             }
@@ -302,17 +301,16 @@ pub unsafe extern "C" fn sift_un_setup(
         }
         if spec.nderive > 0 {
             let nd = spec.nderive as usize;
-            em.arith = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftUnArith>(), true)?.cast();
-            em.pg = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut PgNode>(), true)?.cast();
-            em.pgslot = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut c_int>(), true)?.cast();
-            em.pgout = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftVxOut>(), true)?.cast();
+            em.arith = mcxt_alloc(None, nd * size_of::<CSiftUnArith>(), true)?.cast();
+            em.pg = mcxt_alloc(None, nd * size_of::<*mut PgNode>(), true)?.cast();
+            em.pgslot = mcxt_alloc(None, nd * size_of::<*mut c_int>(), true)?.cast();
+            em.pgout = mcxt_alloc(None, nd * size_of::<CSiftVxOut>(), true)?.cast();
             for k in 0..nd {
                 let d = &spec.derive[k];
                 if d.kind == SVD_PG_EXPR {
                     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
                     let it = pgexpr_item(&*em.spec, d)?;
-                    let slots =
-                        mcxt_alloc(ptr::null_mut(), (it.nin as usize) * size_of::<c_int>(), false)?.cast::<c_int>();
+                    let slots = mcxt_alloc(None, (it.nin as usize) * size_of::<c_int>(), false)?.cast::<c_int>();
                     opt_slice_mut(em.pgslot, nd)[k] = slots;
                     for (c, slot) in opt_slice_mut(slots, it.nin as usize).iter_mut().enumerate() {
                         *slot = un_slot_of(em, layout, &it.col[c], false)?;
@@ -357,16 +355,15 @@ pub unsafe extern "C" fn sift_un_setup(
             em.months = McxtRef::from_raw(cur_cx).own(m)?.as_opaque().cast();
         }
         let ns = nslots as usize;
-        em.out = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut CSiftVec>(), true)?.cast();
-        em.out_valid = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut u64>(), true)?.cast();
-        em.out_data = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut PgNode>(), true)?.cast();
-        em.outv = mcxt_alloc(ptr::null_mut(), ns * size_of::<CSiftVec>(), true)?.cast();
+        em.out = mcxt_alloc(None, ns * size_of::<*mut CSiftVec>(), true)?.cast();
+        em.out_valid = mcxt_alloc(None, ns * size_of::<*mut u64>(), true)?.cast();
+        em.out_data = mcxt_alloc(None, ns * size_of::<*mut PgNode>(), true)?.cast();
+        em.outv = mcxt_alloc(None, ns * size_of::<CSiftVec>(), true)?.cast();
         for s in 0..ns {
             let w = sift_gather_width(types[s]);
             opt_slice_mut(em.out_data, ns)[s] =
-                mcxt_alloc_aligned(ptr::null_mut(), VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
-            opt_slice_mut(em.out_valid, ns)[s] =
-                mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+                mcxt_alloc_aligned(None, VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
+            opt_slice_mut(em.out_valid, ns)[s] = mcxt_alloc(None, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
             opt_slice_mut(em.out, ns)[s] = em.outv.add(s);
         }
         Ok(())
@@ -381,8 +378,9 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     eused: u32,
 ) -> *mut sift_abi::handles::SiftUnPairs {
     pg_call_ret(ptr::null_mut(), || unsafe {
+        let cx = McxtRef::from_raw(cx);
         let p = &mut *mcxt_alloc_aligned(
-            cx,
+            Some(cx),
             size_of::<SiftUnPairs>(),
             align_of::<SiftUnPairs>(),
             crate::plan::abi::unnest::MCXT_ALLOC_ZERO,
@@ -394,8 +392,8 @@ pub unsafe extern "C" fn sift_un_pairs_new(
         p.eused = eused;
         for (s, &typ) in opt_slice((*pipe).r#type, (ncols + nel) as usize).iter().enumerate() {
             let w = sift_gather_width(typ);
-            p.out_data[s] = mcxt_alloc_aligned(cx, SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
-            p.out_valid[s] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+            p.out_data[s] = mcxt_alloc_aligned(Some(cx), SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
+            p.out_valid[s] = mcxt_alloc(Some(cx), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
             p.out[s] = &raw mut p.outv[s];
         }
         Ok(ptr::from_mut(p).cast())

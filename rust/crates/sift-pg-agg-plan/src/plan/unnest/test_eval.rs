@@ -164,10 +164,10 @@ pub fn unnest_or_arms_inner(arms: *mut PgList) -> Result<*mut PgNode, SiftError>
 }
 
 fn elem_eval_open_exec(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
     quals: PgListRef<'_, sift_pg_sys::pg::Node>,
-    params: *mut sift_pg_sys::pg::ParamListInfoData,
-    estate: *mut sift_abi::PgExecutorState,
+    params: Option<PgRef<'_, sift_pg_sys::pg::ParamListInfoData>>,
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
 ) -> Result<SiftAggElemEval, SiftError> {
     let quals_iter = crate::plan::unnest::host::list_ptrs(quals.as_ptr().cast());
     let mut steps = Vec::with_capacity(quals_iter.len());
@@ -190,10 +190,15 @@ fn elem_eval_open_exec(
                 st.pcol[i] = ints_iter.next().unwrap_or(0);
                 pin[i] = CSiftAggPgIn { typid: ints_iter.next().unwrap_or(0) as u32, scale: 0 };
             }
-            st.pg = pgexpr_open(cx, None, list_first(q.cast())?, nin, pin.as_ptr())?.cast();
+            st.pg = pgexpr_open(cx, list_first(q.cast())?, &pin[..nin as usize])?.cast();
         } else {
-            let Some((clause, cols, nvec)) =
-                unnest_elem_clause_exec_inner(cx, list_make1(q)?.cast(), params.cast(), estate, false)?
+            let Some((clause, cols, nvec)) = unnest_elem_clause_exec_inner(
+                cx.as_ptr(),
+                list_make1(q)?.cast(),
+                params.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
+                estate.map_or(ptr::null_mut(), PgRef::as_ptr),
+                false,
+            )?
             else {
                 return Err(SiftError::invariant(
                     "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
@@ -216,7 +221,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_open(
     pg_call_ret(ptr::null_mut(), || {
         // SAFETY: `cx` and `quals` are live PG handles; `McxtRef::own` binds Drop to `cx`.
         unsafe {
-            let ee = elem_eval_open_exec(cx, PgListRef::from_raw(quals.cast()), ptr::null_mut(), ptr::null_mut())?;
+            let ee = elem_eval_open_exec(McxtRef::from_raw(cx), PgListRef::from_raw(quals.cast()), None, None)?;
             Ok(McxtRef::from_raw(cx).own(ee)?.as_opaque().cast())
         }
     })
@@ -333,7 +338,7 @@ impl ElemStep {
                     })?;
                     inp[i] = &raw const in_v[i];
                 }
-                pgexpr_eval(PgRef::from_raw(st.pg), inp.as_ptr(), &bs)?;
+                pgexpr_eval(PgRef::from_raw(st.pg), &inp, &bs)?;
                 let vals = crate::guard::opt_slice(vals, cnt as usize);
                 let isnull = crate::guard::opt_slice(isnull, cnt as usize);
 
@@ -428,7 +433,12 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
             let parts = list_first(tq.cast())?;
             for quals in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                 let eval = if !quals.is_null() {
-                    Some(elem_eval_open_exec(cx, PgListRef::from_raw(quals.cast()), params.cast(), estate.cast())?)
+                    Some(elem_eval_open_exec(
+                        McxtRef::from_raw(cx),
+                        PgListRef::from_raw(quals.cast()),
+                        PgRef::from_raw(params.cast()),
+                        PgRef::from_raw(estate.cast()),
+                    )?)
                 } else {
                     None
                 };
@@ -438,10 +448,10 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
             for arms in crate::plan::unnest::host::list_ptrs(or_list.cast()) {
                 let eval = if !arms.is_null() {
                     Some(elem_eval_open_exec(
-                        cx,
+                        McxtRef::from_raw(cx),
                         PgListRef::from_raw(list_make1(unnest_or_arms_inner(arms.cast())?)?.cast()),
-                        params.cast(),
-                        estate.cast(),
+                        PgRef::from_raw(params.cast()),
+                        PgRef::from_raw(estate.cast()),
                     )?)
                 } else {
                     None
@@ -454,8 +464,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
                 if !fourth.is_null() {
                     let fifth = if tq_len > 4 { list_nth(tq.cast(), 4)? } else { ptr::null_mut() };
                     t.dim_res[k] = Some(dim_test_open_inner(
-                        cx,
-                        x,
+                        McxtRef::from_raw(cx),
+                        ext,
                         ext.test[k].dim,
                         ext.test[k].ndims,
                         PgRef::from_raw(fourth),
@@ -485,8 +495,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
                 && x.test[k].dim >= 0
             {
                 dim_test_bind_inner(
-                    t.cx,
-                    t.x,
+                    McxtRef::from_raw(t.cx),
+                    x,
                     dr,
                     x.test[k].dim,
                     slot,
@@ -533,7 +543,7 @@ impl SiftAggRowTests {
             {
                 let par = if row.is_some() { ptr::null() } else { buf.par.as_ptr() };
                 dim_test_eval_inner(
-                    self.x,
+                    x,
                     PgRef::from_raw(self.star.cast()),
                     dr,
                     &self.rcol_slot,

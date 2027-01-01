@@ -614,7 +614,7 @@ fn collect_path_bound(expr: NodeOpt<'_>, stream: c_int, bounds: &mut *mut PgNode
             && c.u32s[0] == FLOAT8OID
             && c.i32s[2] == 0
         {
-            let b = mcxt_alloc(ptr::null_mut(), size_of::<CSiftAggPathBound>(), false)?.cast::<CSiftAggPathBound>();
+            let b = mcxt_alloc(None, size_of::<CSiftAggPathBound>(), false)?.cast::<CSiftAggPathBound>();
             unsafe {
                 *b = CSiftAggPathBound {
                     stream,

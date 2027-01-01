@@ -40,6 +40,7 @@ use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 const ARRAY_DEFAULT_ELEMS: f64 = 10.0;
@@ -343,7 +344,7 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
         let mut parts = base_parts;
         if e.col_valid_type[c as usize] != 0 {
             parts.data = (mcxt_alloc_aligned(
-                cx,
+                Some(sift_pg_base::pg::McxtRef::from_raw(cx)),
                 (n.max(1) as usize) * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 MCXT_ALLOC_ZERO,

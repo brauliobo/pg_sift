@@ -255,7 +255,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
         if where_order_unsafe_inner(p, PgRef::from_raw(br))? {
             return agg_refuse_where(p);
         }
-        (*ext).late_joined = late_joined_inner(ext)?;
+        (*ext).late_joined = late_joined_inner(&*ext)?;
         let mut late_ok = true;
         (*ext).late_probe = late_probe_plan_inner(p, &mut late_ok)?.cast();
         if !late_ok {

@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         ext.spine_cell_keys = spine_cell_keys.cast();
         let (inner, outer) = (&*inner_ptr, &*outer_ptr);
         ext.njexpr = if !inner.ext.is_null() { list_len((*inner.ext).jexpr.cast())? } else { 0 };
-        ext.jexpr_elem_slot = mcxt_alloc(ptr::null_mut(), ext.njexpr.max(1) as usize, false)?.cast();
+        ext.jexpr_elem_slot = mcxt_alloc(None, ext.njexpr.max(1) as usize, false)?.cast();
         sift_pg_base::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr.max(0) as usize).fill(-1);
         if !sift_rs_two_plan_header_ok(outer_ptr.as_ref(), inner_ptr.as_ref(), true) {
             return Ok(false);

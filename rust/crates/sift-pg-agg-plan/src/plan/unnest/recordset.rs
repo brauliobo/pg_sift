@@ -87,12 +87,18 @@ pub fn recfn_view(f: NodeOpt<'_>) -> Result<RecFnView, SiftError> {
         desc: ptrs[22].cast(),
     })
 }
-fn td_init_entry(f: NodeOpt<'_>, attno: i32, name: *const c_char, typid: u32, coll: u32) -> Result<(), SiftError> {
+fn td_init_entry(
+    f: NodeOpt<'_>,
+    attno: i32,
+    name: Option<&core::ffi::CStr>,
+    typid: u32,
+    coll: u32,
+) -> Result<(), SiftError> {
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 1;
     r.i32s[1] = attno;
     r.arg0 = f.as_ptr();
-    r.arg1 = name as *mut PgNode;
+    r.arg1 = name.map_or(ptr::null_mut(), |n| n.as_ptr().cast_mut().cast());
     r.u32s[0] = typid;
     r.u32s[1] = coll;
     r.execute()?;
@@ -133,17 +139,17 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 *rv.vread = e.vread;
                 *rv.has_late = has_late;
                 if e.r#fn >= SAGG_E_EACH {
-                    td_init_entry(PgRef::from_raw(f), 1, c"key".as_ptr(), TEXTOID, 0)?;
+                    td_init_entry(PgRef::from_raw(f), 1, Some(c"key"), TEXTOID, 0)?;
                     td_init_entry(
                         PgRef::from_raw(f),
                         2,
-                        c"value".as_ptr(),
+                        Some(c"value"),
                         if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID },
                         0,
                     )?;
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    td_init_entry(PgRef::from_raw(f), 1, c"value".as_ptr(), JSONBOID, 0)?;
+                    td_init_entry(PgRef::from_raw(f), 1, Some(c"value"), JSONBOID, 0)?;
                 }
                 let (mut c, mut dc) = (0, 0);
                 for item in crate::plan::unnest::host::list_ptrs(names.cast()) {
@@ -173,7 +179,13 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                         } else {
                             0
                         };
-                        td_init_entry(PgRef::from_raw(f), dc + 1, s, typ, coll)?;
+                        td_init_entry(
+                            PgRef::from_raw(f),
+                            dc + 1,
+                            (!s.is_null()).then(|| core::ffi::CStr::from_ptr(s)),
+                            typ,
+                            coll,
+                        )?;
                         dc += 1;
                     }
                     c += 1;
@@ -216,7 +228,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
     })
 }
 unsafe fn put_cell(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
     v: &mut CSiftVec,
     typid: u32,
     k: u32,
@@ -236,7 +248,7 @@ unsafe fn put_cell(
                 dr.u64s[0] = d;
                 let det = dr.execute()?;
                 let len = det.u32s[0] as usize;
-                let copy = mcxt_alloc(cx, len.max(1), false)?.cast::<u8>();
+                let copy = mcxt_alloc(Some(cx), len.max(1), false)?.cast::<u8>();
                 if len > 0 {
                     sift_pg_base::guard::copy_opt(det.arg0.cast::<u8>(), copy, len);
                 }
@@ -265,12 +277,7 @@ pub fn json_type_inner(d: u64) -> Result<i32, SiftError> {
     r.u64s[0] = d;
     Ok(r.execute()?.i32s[1])
 }
-unsafe fn recfn_open_inner(
-    f: NodeOpt<'_>,
-    doc: u64,
-    cx: *mut sift_abi::HostMemCtx,
-    err: *mut *mut PgNode,
-) -> Result<(), SiftError> {
+unsafe fn recfn_open_inner(f: NodeOpt<'_>, doc: u64, cx: McxtRef<'_>, err: *mut *mut PgNode) -> Result<(), SiftError> {
     unsafe {
         let rv = recfn_view(f)?;
         *rv.ord = 0;
@@ -281,7 +288,7 @@ unsafe fn recfn_open_inner(
         r.i32s[0] = 4;
         r.i32s[1] = i32::from(*rv.r#fn == SAGG_E_MEMBERS);
         r.arg0 = f.as_ptr();
-        r.arg1 = cx.cast();
+        r.arg1 = cx.as_ptr().cast();
         r.arg2 = err.cast();
         r.u64s[0] = doc;
         r.execute()?;
@@ -294,14 +301,9 @@ pub unsafe extern "C" fn sift_agg_recfn_open(
     cx: *mut sift_abi::HostMemCtx,
     err: *mut *mut sift_abi::PgErrorData,
 ) {
-    pg_call(|| unsafe { recfn_open_inner(PgRef::from_raw(f.cast()), doc, cx, err.cast()) });
+    pg_call(|| unsafe { recfn_open_inner(PgRef::from_raw(f.cast()), doc, McxtRef::from_raw(cx), err.cast()) });
 }
-unsafe fn recfn_next_inner(
-    f: NodeOpt<'_>,
-    cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
-    max: u32,
-) -> Result<u32, SiftError> {
+unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, max: u32) -> Result<u32, SiftError> {
     check_stack_and_interrupts()?;
     unsafe {
         let rv = recfn_view(f)?;
@@ -322,20 +324,20 @@ unsafe fn recfn_next_inner(
         } else {
             ts_cnt.min(u64::from(max)) as u32
         };
-        McxtRef::from_raw(cx).switch(|| -> Result<u32, SiftError> {
+        cx.switch(|| -> Result<u32, SiftError> {
             for c in 0..ncols {
                 let ct = types[c];
                 let vtype = sift_rs_un_recfn_col_type(ct);
                 let e = &mut ev[c];
                 let w = sift_gather_width(vtype);
                 let data = (mcxt_alloc_aligned(
-                    cx,
+                    Some(cx),
                     (room.max(1) as usize) * w + SIFT_VEC_PAD,
                     SIFT_VEC_ALIGN,
                     MCXT_ALLOC_ZERO,
                 )?)
                 .cast();
-                let valid = mcxt_alloc(cx, (room.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
+                let valid = mcxt_alloc(Some(cx), (room.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
                 *e = CSiftVec::from_parts(CSiftVecParts {
                     data,
                     valid,
@@ -359,7 +361,7 @@ unsafe fn recfn_next_inner(
                 *rv.val_null = alloc_if(cx, need_vals, n, true)?;
                 *rv.key = alloc_if(cx, fn_kind >= SAGG_E_EACH, n, false)?;
                 *rv.elem_jbv = if fn_kind == SAGG_E_MEMBERS && (*rv.has_late || *rv.need_val) {
-                    mcxt_alloc(cx, (room.max(1) as usize) * jbv_sz, false)?
+                    mcxt_alloc(Some(cx), (room.max(1) as usize) * jbv_sz, false)?
                 } else {
                     ptr::null_mut()
                 };
@@ -532,7 +534,7 @@ pub unsafe extern "C" fn sift_agg_recfn_next(
     ev: *mut CSiftVec,
     max: u32,
 ) -> u32 {
-    pg_call_ret(0, || unsafe { recfn_next_inner(PgRef::from_raw(f.cast()), cx, ev, max) })
+    pg_call_ret(0, || unsafe { recfn_next_inner(PgRef::from_raw(f.cast()), McxtRef::from_raw(cx), ev, max) })
 }
 pub unsafe extern "C" fn sift_agg_recfn_call(
     f: *mut sift_abi::handles::SiftAggRecFn,
@@ -542,7 +544,7 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
     err: *mut *mut sift_abi::PgErrorData,
 ) -> u32 {
     pg_call_ret(0, || unsafe {
-        recfn_open_inner(PgRef::from_raw(f.cast()), doc, cx, err.cast())?;
+        recfn_open_inner(PgRef::from_raw(f.cast()), doc, McxtRef::from_raw(cx), err.cast())?;
         let rv = recfn_view(PgRef::from_raw(f.cast()))?;
         let max = if *rv.r#fn == SAGG_E_MEMBERS {
             *rv.jrem
@@ -553,7 +555,7 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
             let out = tsr.execute()?;
             if out.arg0.is_null() { 0 } else { out.u64s[0] as u32 + 1 }
         };
-        recfn_next_inner(PgRef::from_raw(f.cast()), cx, ev, max)
+        recfn_next_inner(PgRef::from_raw(f.cast()), McxtRef::from_raw(cx), ev, max)
     })
 }
 pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut sift_abi::handles::SiftAggRecFn) {
@@ -572,12 +574,12 @@ pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut sift_abi::handles::SiftAggR
 fn json_cast_error(
     f: *mut sift_abi::handles::SiftAggRecFn,
     value: u64,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Result<*mut sift_abi::PgErrorData, SiftError> {
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 9;
     r.arg0 = f.cast();
-    r.arg1 = cx.cast();
+    r.arg1 = cx.as_ptr().cast();
     r.u64s[0] = value;
     Ok(r.execute()?.arg0.cast())
 }
@@ -586,16 +588,16 @@ unsafe fn put_cstr_cast(
     rv: &RecFnView,
     c: usize,
     k: u32,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
     ev: &mut [CSiftVec],
-    cstr: *const c_char,
+    cstr: &core::ffi::CStr,
     error: &mut *mut PgNode,
 ) -> Result<(), SiftError> {
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 10;
     r.i32s[1] = c as i32;
     r.arg0 = f.as_ptr();
-    r.arg1 = cstr as *mut PgNode;
+    r.arg1 = cstr.as_ptr().cast_mut().cast();
     let out = r.execute()?;
     if out.u64s[0] != 0 {
         unsafe {
@@ -613,7 +615,7 @@ unsafe fn member_casts(
     jbv_sz: usize,
     n: usize,
     k: u32,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
     ev: &mut [CSiftVec],
     error: &mut *mut PgNode,
 ) -> Result<(), SiftError> {
@@ -682,7 +684,7 @@ unsafe fn member_casts(
                         _ => ptr::null(),
                     };
                     if !cstr.is_null() {
-                        put_cstr_cast(f, rv, c, k, cx, ev, cstr, error)?;
+                        put_cstr_cast(f, rv, c, k, cx, ev, core::ffi::CStr::from_ptr(cstr), error)?;
                         if need_free {
                             mcxt_pfree(cstr as *mut PgNode)?;
                         }
@@ -703,7 +705,7 @@ unsafe fn each_value(
     null_cast_raises: bool,
     n: usize,
     k: u32,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
     ev: &mut [CSiftVec],
     error: &mut *mut PgNode,
 ) -> Result<(), SiftError> {
@@ -754,7 +756,7 @@ unsafe fn each_value(
             let mut xr = requests::RecordFunction::default();
             xr.i32s[0] = 12;
             xr.arg0 = f.as_ptr();
-            xr.arg1 = cx.cast();
+            xr.arg1 = cx.as_ptr().cast();
             xr.u64s[0] = d;
             let xout = xr.execute()?;
             if xout.u32s[0] == SAGG_JX_VALUE {
@@ -775,18 +777,17 @@ unsafe fn each_value(
                 d = eout.u64s[1];
             }
             let cstr = text_datum_to_cstr(d)?;
-            put_cstr_cast(f, rv, 1, k, cx, ev, cstr, error)?;
+            put_cstr_cast(f, rv, 1, k, cx, ev, core::ffi::CStr::from_ptr(cstr), error)?;
         }
         Ok(())
     }
 }
 pub unsafe fn recfn_values_inner(
     f: NodeOpt<'_>,
-    keep: *const u64,
-    cx: *mut sift_abi::HostMemCtx,
+    keep: Option<&[u64]>,
+    cx: McxtRef<'_>,
     ev: *mut CSiftVec,
-    n: u32,
-    late: *mut *mut PgNode,
+    errors: &mut [*mut PgNode],
 ) -> Result<(), SiftError> {
     unsafe {
         let rv = recfn_view(f)?;
@@ -802,12 +803,13 @@ pub unsafe fn recfn_values_inner(
         } else {
             0
         };
-        McxtRef::from_raw(cx).switch(|| -> Result<(), SiftError> {
+        cx.switch(|| -> Result<(), SiftError> {
             let ev = crate::guard::opt_slice_mut(ev, *rv.ncols as usize);
-            let words = crate::guard::opt_slice(keep, n.div_ceil(64) as usize);
-            let errors = crate::guard::opt_slice_mut(late, n as usize);
+            let n = errors.len() as u32;
             for k in 0..n {
-                if !keep.is_null() && ((words[(k >> 6) as usize] >> (k & 63)) & 1) == 0 {
+                if let Some(words) = keep
+                    && ((words[(k >> 6) as usize] >> (k & 63)) & 1) == 0
+                {
                     continue;
                 }
                 let err_slot = &mut errors[k as usize];
@@ -829,5 +831,13 @@ pub unsafe extern "C" fn sift_agg_recfn_values(
     n: u32,
     late: *mut *mut sift_abi::PgErrorData,
 ) {
-    pg_call(|| unsafe { recfn_values_inner(PgRef::from_raw(f.cast()), keep, cx, ev, n, late.cast()) });
+    pg_call(|| unsafe {
+        recfn_values_inner(
+            PgRef::from_raw(f.cast()),
+            (!keep.is_null()).then(|| crate::guard::opt_slice(keep, n.div_ceil(64) as usize)),
+            McxtRef::from_raw(cx),
+            ev,
+            crate::guard::opt_slice_mut(late.cast(), n as usize),
+        )
+    });
 }

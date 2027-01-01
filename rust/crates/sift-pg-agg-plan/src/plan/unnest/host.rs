@@ -211,24 +211,34 @@ pub(crate) fn jb_iter_next(
     r.arg1 = out_jbv;
     r.execute()
 }
-pub fn mcxt_alloc(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
+pub fn mcxt_alloc(cx: Option<sift_pg_base::pg::McxtRef<'_>>, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::Allocate::default();
     r.i32s[0] = i32::from(zero);
-    r.arg0 = cx.cast();
+    r.arg0 = cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
     r.u64s[0] = sz as u64;
     Ok(r.execute()?.arg0)
 }
-pub fn alloc_if<T>(cx: *mut HostMemCtx, cond: bool, count: usize, zero: bool) -> Result<*mut T, SiftError> {
+pub fn alloc_if<T>(
+    cx: sift_pg_base::pg::McxtRef<'_>,
+    cond: bool,
+    count: usize,
+    zero: bool,
+) -> Result<*mut T, SiftError> {
     if !cond {
         return Ok(ptr::null_mut());
     }
-    Ok(mcxt_alloc(cx, count * core::mem::size_of::<T>(), zero)?.cast())
+    Ok(mcxt_alloc(Some(cx), count * core::mem::size_of::<T>(), zero)?.cast())
 }
-pub fn mcxt_alloc_aligned(cx: *mut HostMemCtx, sz: usize, align: usize, flags: i32) -> Result<*mut PgNode, SiftError> {
+pub fn mcxt_alloc_aligned(
+    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
+    sz: usize,
+    align: usize,
+    flags: i32,
+) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::Allocate::default();
     r.i32s[0] = 2;
     r.i32s[1] = flags;
-    r.arg0 = cx.cast();
+    r.arg0 = cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
     r.u64s[0] = sz as u64;
     r.u64s[1] = align as u64;
     Ok(r.execute()?.arg0)
@@ -275,13 +285,13 @@ pub fn jb_lit(jbv: *const PgNode) -> Result<Option<CLit>, SiftError> {
     Ok((r.execute()?.u64s[0] != 0).then_some(lit))
 }
 pub fn rs_own(
-    cx: *mut HostMemCtx,
+    cx: sift_pg_base::pg::McxtRef<'_>,
     ptr: NodeOpt<'_>,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 13;
-    r.arg0 = cx.cast();
+    r.arg0 = cx.as_ptr().cast();
     r.arg1 = ptr.as_ptr();
     r.arg2 = drop_fn as *mut PgNode;
     Ok(r.execute()?.arg0)
