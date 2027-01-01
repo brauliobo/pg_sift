@@ -14,7 +14,7 @@ use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::mem::alloc_typed_in;
-use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
+use sift_pg_core::shred::{CSiftLikeNeedle, SiftLikeShape};
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const FILTER_SPO_EQ: u32 = 0;
@@ -79,7 +79,7 @@ pub struct CSiftPred {
     pub f: f64,
     pub s: CSiftPredStr,
     pub like: SiftLikeShape,
-    pub needle: SiftLikeNeedle,
+    pub needle: CSiftLikeNeedle,
     pub set: CSiftInSet,
     pub empty_array: bool,
 }
@@ -252,7 +252,7 @@ pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
     let val = pred_value(&vv, idx, s.kind);
     in_set_has(s, &val)
 }
-fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
+unsafe fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
     let nan = v.is_nan(r);
     let valid = v.is_valid(r);
     if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
@@ -287,7 +287,7 @@ fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
     }
     let bytes = v.str_at(r);
     if p.op == SPO_LIKE {
-        return p.needle.shape_holds(p.like, bytes);
+        return unsafe { p.needle.view() }.shape_holds(p.like, bytes);
     }
     let eq = bytes.len() == p.s.len as usize
         && (bytes.is_empty() || {

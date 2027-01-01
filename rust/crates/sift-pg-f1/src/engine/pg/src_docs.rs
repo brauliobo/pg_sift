@@ -33,7 +33,7 @@ use sift_pg_base::pg_leaf;
 const JT_NONE: u8 = 5;
 const SIFT_SRC_JT_MASKS: [u32; 7] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
 pub(crate) const SIFT_SRC_JT_PRESENT: u32 = 0x7F & !0x20;
-pub(crate) use crate::shred::SiftLikeNeedle as SiftLikeNeedleC;
+pub(crate) use crate::shred::CSiftLikeNeedle as SiftLikeNeedleC;
 #[repr(C)]
 pub(crate) struct SiftTextQualC {
     pub like: bool,

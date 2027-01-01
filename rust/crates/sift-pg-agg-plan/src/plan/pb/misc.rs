@@ -257,9 +257,9 @@ pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
                 _ => SiftLikeShape::Other,
             };
             needle
-                .cast::<SiftLikeNeedle>()
+                .cast::<sift_pg_core::shred::CSiftLikeNeedle>()
                 .as_ref()
-                .is_some_and(|n| n.shape_holds(shape_enum, crate::guard::opt_slice(p, len as usize)))
+                .is_some_and(|n| n.view().shape_holds(shape_enum, crate::guard::opt_slice(p, len as usize)))
         } else if len != qlen {
             false
         } else if len == 0 {
@@ -333,8 +333,10 @@ pub fn text_qual_of_rs(
     query::node_fields::write_text_qual(q, pat.cast(), 1 | if kind == 4 { 2 } else { 0 }, shape as u64, pat_len as u64);
     let tq = query::node_fields::text_qual_info(q);
     unsafe {
-        if let Some(slot) = tq.needle.cast::<SiftLikeNeedle>().as_mut() {
-            *slot = SiftLikeNeedle::from_raw(pat, pat_len, false);
+        if let Some(slot) = tq.needle.cast::<sift_pg_core::shred::CSiftLikeNeedle>().as_mut() {
+            *slot = *SiftLikeNeedle::borrow(crate::guard::opt_slice(pat, pat_len as usize), false)
+                .unwrap_or_else(SiftLikeNeedle::zero)
+                .as_abi();
         }
     }
     Ok(shape != SIFT_LIKE_OTHER)

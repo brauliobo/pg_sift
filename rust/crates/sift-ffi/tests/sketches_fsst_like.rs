@@ -368,17 +368,18 @@ fn like_ffi_simd_and_dict_parity() {
         assert!(!sift_like_fold_ascii(lit.as_ptr(), lit.as_mut_ptr(), litlen as usize));
         assert_eq!(&lit[..litlen as usize], b"hospital");
 
-        let mut nd = MaybeUninit::<SiftLikeNeedle>::uninit();
+        let mut nd = MaybeUninit::<sift_pg_core::shred::CSiftLikeNeedle>::uninit();
         sift_like_needle_borrow(nd.as_mut_ptr(), lit.as_ptr(), litlen, true);
-        let nd = nd.assume_init();
-        assert!(nd.has_ik);
+        let raw = nd.assume_init();
+        assert!(raw.has_ik);
+        let nd = raw.view();
 
         assert_eq!(nd.as_bytes(), b"hospital");
         let hay = b"Welcome to the Grand HOSPITALITY Resort and Spa!";
-        assert_eq!(sift_like_find(&nd, hay.as_ptr(), hay.len()), 21);
+        assert_eq!(sift_like_find(&raw, hay.as_ptr(), hay.len()), 21);
         assert_eq!(nd.find(hay), Some(21));
-        assert_eq!(sift_like_find_scalar(&nd, hay.as_ptr(), hay.len()), 21);
-        assert_eq!(sift_like_find_twoway(&nd, hay.as_ptr(), hay.len()), 21);
+        assert_eq!(sift_like_find_scalar(&raw, hay.as_ptr(), hay.len()), 21);
+        assert_eq!(sift_like_find_twoway(&nd, hay), Some(21));
         assert_eq!(nd.test(hay), SiftLikeVerdict::Yes);
 
         let uni = "HOSP\u{0130}TAL".as_bytes();
@@ -393,7 +394,7 @@ fn like_ffi_simd_and_dict_parity() {
         let offs = [0u32, 13, 26, 31];
         let mut m = [0u64; 1];
         let mut mb = [0u64; 1];
-        let found = sift_like_dict(&nd, 3, offs.as_ptr(), dict.as_ptr(), m.as_mut_ptr(), mb.as_mut_ptr());
+        let found = sift_like_dict(&raw, 3, offs.as_ptr(), dict.as_ptr(), m.as_mut_ptr(), mb.as_mut_ptr());
         assert_eq!(found, 2);
         assert_eq!(m[0], 0b001);
         assert_eq!(mb[0], 0b010);

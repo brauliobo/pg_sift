@@ -1,6 +1,6 @@
 #![cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 use crate::shred::{
-    FindPreflight, SiftLikeNeedle, fold_ascii_chunked, has_high_chunked, like_find_preflight, like_find_scalar_slice,
+    CSiftLikeNeedle, FindPreflight, fold_ascii_chunked, has_high_chunked, like_find_preflight, like_find_scalar_slice,
     like_verify_or_fallback,
 };
 
@@ -51,7 +51,7 @@ mod x86 {
 
     #[inline(never)]
     #[target_feature(enable = "avx2")]
-    fn find_sse2_slice(n: &SiftLikeNeedle, needle: &[u8], hay: &[u8]) -> i64 {
+    fn find_sse2_slice(n: &CSiftLikeNeedle, needle: &[u8], hay: &[u8]) -> i64 {
         let m = needle.len();
         let (Some(a_b), Some(b_b)) = (hay.first_chunk::<16>(), hay.get(m - 1..).and_then(|s| s.first_chunk::<16>()))
         else {
@@ -76,11 +76,12 @@ mod x86 {
 
     #[inline(never)]
     #[target_feature(enable = "avx2")]
-    pub unsafe extern "C" fn sift_like_find_avx2(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
-        let (n, needle, hay_s) = match unsafe { like_find_preflight(nd, hay, hlen) } {
-            FindPreflight::Done(r) => return r,
-            FindPreflight::Search(n, needle, hay_s) => (n, needle, hay_s),
-        };
+    pub unsafe extern "C" fn sift_like_find_avx2(nd: *const CSiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
+        let (n, needle, hay_s) =
+            match unsafe { like_find_preflight(nd.as_ref(), sift_pg_base::guard::opt_slice(hay, hlen)) } {
+                FindPreflight::Done(r) => return r,
+                FindPreflight::Search(n, needle, hay_s) => (n, needle, hay_s),
+            };
         let (vf, vl) = (_mm256_set1_epi8(n.first as i8), _mm256_set1_epi8(n.last as i8));
         let (of, ol) = (_mm256_set1_epi8(n.first_or as i8), _mm256_set1_epi8(n.last_or as i8));
         let mut spent = 0usize;
@@ -108,7 +109,9 @@ mod x86 {
     #[inline(never)]
     #[target_feature(enable = "avx2")]
     pub unsafe extern "C" fn sift_like_has_high_avx2(p: *const u8, len: usize) -> bool {
-        unsafe { has_high_chunked::<32>(p, len, |b| _mm256_movemask_epi8(load256(b)) != 0) }
+        unsafe {
+            has_high_chunked::<32>(sift_pg_base::guard::opt_slice(p, len), |b| _mm256_movemask_epi8(load256(b)) != 0)
+        }
     }
 
     #[inline(never)]
@@ -151,11 +154,12 @@ mod neon {
 
     #[inline(never)]
     #[target_feature(enable = "neon")]
-    pub unsafe extern "C" fn sift_like_find_neon(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
-        let (n, needle, hay_s) = match unsafe { like_find_preflight(nd, hay, hlen) } {
-            FindPreflight::Done(r) => return r,
-            FindPreflight::Search(n, needle, hay_s) => (n, needle, hay_s),
-        };
+    pub unsafe extern "C" fn sift_like_find_neon(nd: *const CSiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
+        let (n, needle, hay_s) =
+            match unsafe { like_find_preflight(nd.as_ref(), sift_pg_base::guard::opt_slice(hay, hlen)) } {
+                FindPreflight::Done(r) => return r,
+                FindPreflight::Search(n, needle, hay_s) => (n, needle, hay_s),
+            };
         let (vf, vl) = (vdupq_n_u8(n.first), vdupq_n_u8(n.last));
         let (of, ol) = (vdupq_n_u8(n.first_or), vdupq_n_u8(n.last_or));
         let mut spent = 0usize;
@@ -183,7 +187,9 @@ mod neon {
     #[inline(never)]
     #[target_feature(enable = "neon")]
     pub unsafe extern "C" fn sift_like_has_high_neon(p: *const u8, len: usize) -> bool {
-        unsafe { has_high_chunked::<16>(p, len, |b| (vmaxvq_u8(load_u8(b)) & 0x80) != 0) }
+        unsafe {
+            has_high_chunked::<16>(sift_pg_base::guard::opt_slice(p, len), |b| (vmaxvq_u8(load_u8(b)) & 0x80) != 0)
+        }
     }
 
     #[inline(never)]

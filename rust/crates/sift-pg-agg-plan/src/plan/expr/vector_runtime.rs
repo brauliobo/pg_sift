@@ -354,6 +354,7 @@ unsafe fn run_str_match(
     unsafe {
         let nw = words_for_rows(n);
         let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
+        let needle = pat.nd.view();
         let neg = (op.flags & VEXPR_FLAG_NEGATE) != 0;
         let (av, act_s, mv_s, mk_s) = {
             (
@@ -422,9 +423,9 @@ unsafe fn run_str_match(
                         4 => SiftLikeShape::Equal,
                         _ => SiftLikeShape::Other,
                     };
-                    pat.nd.shape_holds(sh, sb)
+                    needle.shape_holds(sh, sb)
                 } else if pat.shape == SIFT_LIKE_CONTAINS {
-                    let lv = pat.nd.test(sb);
+                    let lv = needle.test(sb);
                     if lv != SiftLikeVerdict::Maybe {
                         lv == SiftLikeVerdict::Yes
                     } else if pat.c_ctype {
@@ -437,7 +438,7 @@ unsafe fn run_str_match(
                         }
                     }
                 } else {
-                    let rc = sift_rs_vx_like_ascii_ic(pat.shape, pat.c_ctype, pat.nd.has_ik, pat.nd.as_bytes(), sb);
+                    let rc = sift_rs_vx_like_ascii_ic(pat.shape, pat.c_ctype, pat.nd.has_ik, needle.as_bytes(), sb);
                     if rc < 0 {
                         match like_pg_fb_row(bcx, pat, sb, &mut *f, eb) {
                             Ok(Some(v)) => v,

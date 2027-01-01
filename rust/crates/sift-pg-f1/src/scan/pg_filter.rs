@@ -18,7 +18,7 @@ use crate::seg::sets::unit_run;
 use crate::seg::sets_exports::read_run_rows;
 use crate::seg::unitbuf::unit_give_back;
 use crate::seg::zone_prune::leaf_zone;
-use crate::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow};
+use crate::shred::{SiftLikeNeedle, SiftLikeShape};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::sift_crun_entries;
 use core::ffi::c_int;
@@ -34,6 +34,7 @@ use sift_pg_base::pg::externs::initStringInfo;
 use sift_pg_base::pg::externs::pgBufferUsage;
 use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
+pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_ahead_cold: bool;
@@ -49,15 +50,10 @@ pub(crate) fn filter_inline_text(
 ) -> Result<(), SiftError> {
     let bits = &mut bits[..chunk.n.div_ceil(64) as usize];
     let (ends, bytes) = chunk.texts(&CAbiHost)?;
-    let mut needle: SiftLikeNeedle = FromZeros::new_zeroed();
-    // SAFETY: `constant` is a live byte slice for the duration of `needle`.
-    unsafe { sift_like_needle_borrow(&raw mut needle, constant.as_ptr(), constant.len() as u32, false) };
+    let needle = SiftLikeNeedle::borrow(constant, false).unwrap_or_else(SiftLikeNeedle::zero);
     if op == SIFT_COL_CMP_CONTAINS as i32 {
         let mut matched = vec![0u64; bits.len().max(1)];
-        // SAFETY: there are `n + 1` ends inside `bytes`, and a bit for each of the `n` texts.
-        unsafe {
-            sift_like_dict(&needle, chunk.n, ends.as_ptr(), bytes.as_ptr(), matched.as_mut_ptr(), ptr::null_mut());
-        }
+        needle.dict(&ends, &bytes, &mut matched, None);
         let flip = if negate { u64::MAX } else { 0 };
         for (at, (bits, matched)) in bits.iter_mut().zip(matched).enumerate() {
             *bits &= ((matched ^ flip) & !chunk.nulls.word(at)) | chunk.ovf.word(at);

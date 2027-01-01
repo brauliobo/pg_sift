@@ -304,22 +304,24 @@ pub(crate) unsafe fn pred_in_str_inner(
 }
 unsafe fn pred_needle<'a>(
     ps: Option<&'a mut CSiftPredSet>,
-    p: &SiftColPred,
+    p: &'a SiftColPred,
     fold: bool,
-    tmp: &'a mut CSiftLikeNeedle,
-) -> &'a CSiftLikeNeedle {
+) -> sift_pg_core::shred::SiftLikeNeedle<'a> {
+    use sift_pg_core::shred::SiftLikeNeedle;
     unsafe {
-        let v0 = &*p.vals;
-        let pat = v0.v.s.cast::<u8>();
-        if let Some(psr) = ps {
-            if !psr.needle_built {
-                psr.needle = CSiftLikeNeedle::from_raw(pat, v0.len, fold);
-                psr.needle_built = true;
-            }
-            return &psr.needle;
+        let v = &*p.vals;
+        let bytes = sift_pg_base::guard::opt_slice(v.v.s.cast(), v.len as usize);
+        let build = || SiftLikeNeedle::borrow(bytes, fold).unwrap_or_else(SiftLikeNeedle::zero);
+        let Some(ps) = ps else { return build() };
+        if !ps.needle_built
+            || ps.needle.as_ptr() != bytes.as_ptr()
+            || ps.needle.len() != bytes.len()
+            || ps.needle.fold != fold
+        {
+            ps.needle = *build().as_abi();
+            ps.needle_built = true;
         }
-        *tmp = CSiftLikeNeedle::from_raw(pat, v0.len, fold);
-        tmp
+        ps.needle.view()
     }
 }
 pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s: *const c_char, len: u32) -> bool {
@@ -337,15 +339,13 @@ pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s:
 }
 unsafe fn str_contains(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, bytes: &[u8]) -> bool {
     unsafe {
-        let mut tmp = CSiftLikeNeedle::zero();
-        let nd = pred_needle(ps, p, false, &mut tmp);
-        nd.is_empty() || nd.find(bytes).is_some()
+        let nd = pred_needle(ps, p, false);
+        nd.find(bytes).is_some()
     }
 }
 unsafe fn str_icontains(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, bytes: &[u8]) -> bool {
     unsafe {
-        let mut tmp = CSiftLikeNeedle::zero();
-        let nd = pred_needle(ps, p, true, &mut tmp);
+        let nd = pred_needle(ps, p, true);
         if p.collid == 0 || run_pg_res(false, || ctype_is_c(p.collid)) {
             return nd.find(bytes).is_some();
         }
@@ -353,7 +353,7 @@ unsafe fn str_icontains(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, bytes: &
         if lv != SiftLikeVerdict::Maybe {
             return lv == SiftLikeVerdict::Yes;
         }
-        sift_f2_icontains_utf8(p.collid, nd, bytes.as_ptr().cast(), bytes.len() as u32)
+        sift_f2_icontains_utf8(p.collid, nd.as_abi(), bytes.as_ptr().cast(), bytes.len() as u32)
     }
 }
 pub unsafe fn sift_f2_str_pred(p: *const SiftColPred, s: *const c_char, len: u32) -> bool {

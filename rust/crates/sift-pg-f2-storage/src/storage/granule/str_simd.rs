@@ -125,7 +125,7 @@ struct StrOp<'a> {
     worker: bool,
     unsure: bool,
     lit: &'a [u8],
-    nd: SiftLikeNeedle,
+    nd: SiftLikeNeedle<'a>,
 }
 enum StrSrc<'a> {
     Offsets(&'a [u32], &'a [u8]),
@@ -427,7 +427,8 @@ pub(crate) unsafe fn cfstr_bits_live_in_impl(
             nd: SiftLikeNeedle::zero(),
         };
         if pr.op != (SIFT_COL_CMP_NE as i32) {
-            o.nd = SiftLikeNeedle::from_raw(lit.cast::<u8>(), litlen, pr.op == (SIFT_COL_CMP_ICONTAINS as i32));
+            o.nd = SiftLikeNeedle::borrow(o.lit, pr.op == (SIFT_COL_CMP_ICONTAINS as i32))
+                .unwrap_or_else(SiftLikeNeedle::zero);
         }
         let words = (nn as usize).div_ceil(64);
         let live = dense_live.filter(|_| (live_nn as u64) * 8 < nn as u64).map(|s| &s[..words]);

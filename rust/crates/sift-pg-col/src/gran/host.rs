@@ -134,12 +134,14 @@ pub unsafe fn sift_r3_cc_decode_strs_dict_try(
 #[inline]
 pub unsafe fn sift_r3_f2_icontains_utf8_try(
     collid: u32,
-    nd: &SiftLikeNeedle,
+    nd: &SiftLikeNeedle<'_>,
     row: &[u8],
     out: &mut bool,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd, row.as_ptr().cast(), row.len() as u32) };
+    unsafe {
+        *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd.as_abi(), row.as_ptr().cast(), row.len() as u32)
+    };
     SiftStatus::Ok
 }
 #[inline]

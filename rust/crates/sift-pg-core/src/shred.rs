@@ -10,7 +10,7 @@ use sift_shred::like::{LikeNeedle, LikeShape, has_high_byte, parse_like_shape};
 /// C-ABI mirror of `SiftLikeNeedle` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct SiftLikeNeedle {
+pub struct CSiftLikeNeedle {
     bytes: *mut u8,
     len: u32,
     pub fold: bool,
@@ -23,9 +23,9 @@ pub struct SiftLikeNeedle {
     pub tw_ell: i32,
     pub tw_per: u32,
 }
-sift_pg_base::from_zeros!(SiftLikeNeedle);
+sift_pg_base::from_zeros!(CSiftLikeNeedle);
 
-impl SiftLikeNeedle {
+impl CSiftLikeNeedle {
     #[inline]
     pub const fn zero() -> Self {
         Self {
@@ -61,20 +61,6 @@ impl SiftLikeNeedle {
         }
     }
 
-    /// Checked constructor borrowing an already-folded slice; returns `None` if `folded.len() > u32::MAX`.
-    #[inline]
-    pub fn borrow(folded: &[u8], fold: bool) -> Option<Self> {
-        let len = u32::try_from(folded.len()).ok()?;
-        Some(Self::build(folded, len, fold))
-    }
-
-    /// Checked raw-pointer constructor; invalid `(null, >0)` falls back to an empty needle.
-    #[inline]
-    pub unsafe fn from_raw(folded: *const u8, len: u32, fold: bool) -> Self {
-        let slice = unsafe { opt_bytes(folded, len as usize) }.unwrap_or(&[]);
-        Self::build(slice, slice.len() as u32, fold)
-    }
-
     #[inline]
     pub const fn len(&self) -> usize {
         self.len as usize
@@ -90,26 +76,61 @@ impl SiftLikeNeedle {
         self.bytes.cast_const()
     }
 
+    /// # Safety
+    /// The pattern allocation must remain readable and unchanged for this borrow.
     #[inline]
-    pub(crate) fn bytes_checked(&self) -> Option<&[u8]> {
-        unsafe { opt_bytes(self.bytes, self.len as usize) }
+    pub unsafe fn view(&self) -> SiftLikeNeedle<'_> {
+        SiftLikeNeedle { raw: *self, bytes: unsafe { opt_slice(self.bytes, self.len()) } }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SiftLikeNeedle<'a> {
+    raw: CSiftLikeNeedle,
+    bytes: &'a [u8],
+}
+
+impl<'a> SiftLikeNeedle<'a> {
+    pub const fn zero() -> Self {
+        Self { raw: CSiftLikeNeedle::zero(), bytes: &[] }
+    }
+
+    /// ```compile_fail,E0597
+    /// use sift_pg_core::shred::SiftLikeNeedle;
+    /// let needle = {
+    ///     let pattern = vec![b'x'];
+    ///     SiftLikeNeedle::borrow(&pattern, false).unwrap()
+    /// };
+    /// let _ = needle.as_bytes();
+    /// ```
+    ///
+    /// Checked constructor borrowing an already-folded slice; returns `None` if `folded.len() > u32::MAX`.
+    #[inline]
+    pub fn borrow(folded: &'a [u8], fold: bool) -> Option<Self> {
+        let len = u32::try_from(folded.len()).ok()?;
+        Some(Self { raw: CSiftLikeNeedle::build(folded, len, fold), bytes: folded })
     }
 
     #[inline]
-    pub fn as_bytes(&self) -> &[u8] {
-        self.bytes_checked().unwrap_or(&[])
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+
+    #[inline]
+    pub fn as_abi(&self) -> &CSiftLikeNeedle {
+        &self.raw
     }
 
     #[inline]
     pub fn find(&self, hay: &[u8]) -> Option<usize> {
-        let m = self.len as usize;
+        let m = self.raw.len();
         if m == 0 {
             return Some(0);
         }
         if hay.len() < m {
             return None;
         }
-        let r = unsafe { (like_active_ops().find)(self, hay.as_ptr(), hay.len()) };
+        let r = unsafe { (like_active_ops().find)(&self.raw, hay.as_ptr(), hay.len()) };
         usize::try_from(r).ok()
     }
 
@@ -117,7 +138,7 @@ impl SiftLikeNeedle {
     pub fn test(&self, hay: &[u8]) -> SiftLikeVerdict {
         if self.find(hay).is_some() {
             SiftLikeVerdict::Yes
-        } else if self.has_ik && like_has_high(hay) {
+        } else if self.raw.has_ik && like_has_high(hay) {
             SiftLikeVerdict::Maybe
         } else {
             SiftLikeVerdict::No
@@ -126,11 +147,14 @@ impl SiftLikeNeedle {
 
     #[inline]
     pub fn shape_holds(&self, shape: SiftLikeShape, hay: &[u8]) -> bool {
+        if self.raw.len() != self.bytes.len() {
+            return false;
+        }
         match shape {
             SiftLikeShape::Contains => self.find(hay).is_some(),
-            SiftLikeShape::Prefix => self.bytes_checked().is_some_and(|n| hay.starts_with(n)),
-            SiftLikeShape::Suffix => self.bytes_checked().is_some_and(|n| hay.ends_with(n)),
-            SiftLikeShape::Equal | SiftLikeShape::Other => self.bytes_checked().is_some_and(|n| hay == n),
+            SiftLikeShape::Prefix => hay.starts_with(self.bytes),
+            SiftLikeShape::Suffix => hay.ends_with(self.bytes),
+            SiftLikeShape::Equal | SiftLikeShape::Other => hay == self.bytes,
         }
     }
 
@@ -143,7 +167,7 @@ impl SiftLikeNeedle {
         if count == 0 {
             return 0;
         }
-        if self.is_empty() {
+        if self.raw.is_empty() {
             for i in 0..count {
                 if let Some(slot) = matches.get_mut(i >> 6) {
                     *slot |= 1u64 << (i & 63);
@@ -151,12 +175,12 @@ impl SiftLikeNeedle {
             }
             return count as u32;
         }
-        let Some(needle) = self.bytes_checked() else {
+        if self.raw.len() != self.bytes.len() {
             return 0;
-        };
+        }
         like_dict_slice(
-            self,
-            needle,
+            &self.raw,
+            self.bytes,
             offs,
             bytes,
             matches,
@@ -170,7 +194,7 @@ impl SiftLikeNeedle {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLikeSimdOps {
-    pub find: unsafe extern "C" fn(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64,
+    pub find: unsafe extern "C" fn(nd: *const CSiftLikeNeedle, hay: *const u8, hlen: usize) -> i64,
     pub has_high: unsafe extern "C" fn(p: *const u8, len: usize) -> bool,
     pub fold_ascii: unsafe extern "C" fn(src: *const u8, dst: *mut u8, len: usize) -> bool,
 }
@@ -185,31 +209,18 @@ const fn fold_or(c: u8) -> u8 {
 #[derive(Debug)]
 pub(crate) enum FindPreflight<'a> {
     Done(i64),
-    Search(SiftLikeNeedle, &'a [u8], &'a [u8]),
+    Search(CSiftLikeNeedle, &'a [u8], &'a [u8]),
 }
 #[inline(always)]
-pub(crate) unsafe fn opt_bytes<'a>(p: *const u8, len: usize) -> Option<&'a [u8]> {
-    (len == 0 || !p.is_null()).then(|| unsafe { opt_slice(p, len) })
-}
-#[inline(always)]
-pub(crate) unsafe fn like_find_preflight<'a>(
-    nd: *const SiftLikeNeedle,
-    hay: *const u8,
-    hlen: usize,
-) -> FindPreflight<'a> {
-    unsafe {
-        let Some(n) = nd.as_ref().copied() else {
-            return FindPreflight::Done(-1);
-        };
-        let m = n.len as usize;
-        if m == 0 {
-            return FindPreflight::Done(0);
-        }
-        let (Some(needle), Some(hay_s)) = (opt_bytes(n.bytes, m), opt_bytes(hay, hlen)) else {
-            return FindPreflight::Done(-1);
-        };
-        if hay_s.len() < m { FindPreflight::Done(-1) } else { FindPreflight::Search(n, needle, hay_s) }
+pub(crate) unsafe fn like_find_preflight<'a>(nd: Option<&'a CSiftLikeNeedle>, hay: &'a [u8]) -> FindPreflight<'a> {
+    let Some(n) = nd else { return FindPreflight::Done(-1) };
+    if n.is_empty() {
+        return FindPreflight::Done(0);
     }
+    if hay.len() < n.len() || n.bytes.is_null() {
+        return FindPreflight::Done(-1);
+    }
+    FindPreflight::Search(*n, unsafe { n.view() }.as_bytes(), hay)
 }
 #[inline(always)]
 pub(crate) fn like_verify_slice(needle: &[u8], fold: bool, at: &[u8]) -> bool {
@@ -249,22 +260,18 @@ pub(crate) fn like_verify_or_fallback(
     None
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_like_needle_borrow(nd: *mut SiftLikeNeedle, folded: *const u8, len: u32, fold: bool) {
+pub unsafe extern "C" fn sift_like_needle_borrow(nd: *mut CSiftLikeNeedle, folded: *const u8, len: u32, fold: bool) {
     unsafe {
         if !nd.is_null() {
-            ptr::write(nd, SiftLikeNeedle::from_raw(folded, len, fold));
+            let bytes = opt_slice(folded, len as usize);
+            ptr::write(nd, CSiftLikeNeedle::build(bytes, bytes.len() as u32, fold));
         }
     }
 }
-pub unsafe fn sift_like_find_twoway(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
-    match unsafe { like_find_preflight(nd, hay, hlen) } {
-        FindPreflight::Done(r) => r,
-        FindPreflight::Search(n, needle, hay_s) => {
-            like_find_twoway_slice(needle, n.fold, hay_s).map_or(-1, |pos| pos as i64)
-        }
-    }
+pub fn sift_like_find_twoway(nd: &SiftLikeNeedle<'_>, hay: &[u8]) -> Option<usize> {
+    like_find_twoway_slice(nd.as_bytes(), nd.raw.fold, hay)
 }
-pub(crate) fn like_find_scalar_slice(n: &SiftLikeNeedle, needle: &[u8], h: &[u8]) -> i64 {
+pub(crate) fn like_find_scalar_slice(n: &CSiftLikeNeedle, needle: &[u8], h: &[u8]) -> i64 {
     let m = needle.len();
     if m == 0 {
         return 0;
@@ -288,14 +295,14 @@ pub(crate) fn like_find_scalar_slice(n: &SiftLikeNeedle, needle: &[u8], h: &[u8]
     }
     -1
 }
-pub unsafe extern "C" fn sift_like_find_scalar(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
-    match unsafe { like_find_preflight(nd, hay, hlen) } {
+pub unsafe extern "C" fn sift_like_find_scalar(nd: *const CSiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
+    match unsafe { like_find_preflight(nd.as_ref(), opt_slice(hay, hlen)) } {
         FindPreflight::Done(r) => r,
         FindPreflight::Search(n, needle, hay_s) => like_find_scalar_slice(&n, needle, hay_s),
     }
 }
 pub(crate) unsafe extern "C" fn like_has_high_scalar(p: *const u8, len: usize) -> bool {
-    unsafe { opt_bytes(p, len) }.is_some_and(has_high_byte)
+    has_high_byte(unsafe { opt_slice(p, len) })
 }
 #[inline(always)]
 fn fold_byte(b: u8, hi: &mut bool) -> u8 {
@@ -350,14 +357,7 @@ pub(crate) unsafe fn fold_ascii_chunked<const N: usize, S>(
 }
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
-pub(crate) unsafe fn has_high_chunked<const N: usize>(
-    p: *const u8,
-    len: usize,
-    mut hit: impl FnMut(&[u8; N]) -> bool,
-) -> bool {
-    let Some(bytes) = (unsafe { opt_bytes(p, len) }) else {
-        return false;
-    };
+pub(crate) fn has_high_chunked<const N: usize>(bytes: &[u8], mut hit: impl FnMut(&[u8; N]) -> bool) -> bool {
     let (blocks, rest) = bytes.as_chunks::<N>();
     blocks.iter().any(&mut hit) || rest.iter().any(|&b| (b & 0x80) != 0)
 }
@@ -435,7 +435,7 @@ pub fn like_fold_ascii_inplace(bytes: &mut [u8]) -> bool {
     }
     unsafe { (like_active_ops().fold_ascii)(bytes.as_ptr(), bytes.as_mut_ptr(), bytes.len()) }
 }
-pub unsafe extern "C" fn sift_like_find(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
+pub unsafe extern "C" fn sift_like_find(nd: *const CSiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe {
         let Some(n) = nd.as_ref() else {
             return -1;
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_like_fold_ascii(src: *const u8, dst: *mut u8, len:
     unsafe { (like_active_ops().fold_ascii)(src, dst, len) }
 }
 fn like_dict_slice(
-    needle_meta: &SiftLikeNeedle,
+    needle_meta: &CSiftLikeNeedle,
     needle: &[u8],
     offs: &[u32],
     bytes: &[u8],
@@ -508,7 +508,7 @@ fn like_dict_slice(
     found
 }
 pub unsafe extern "C" fn sift_like_dict(
-    nd: *const SiftLikeNeedle,
+    nd: *const CSiftLikeNeedle,
     n: u32,
     off: *const u32,
     bytes: *const u8,
@@ -541,13 +541,13 @@ pub unsafe extern "C" fn sift_like_dict(
             return n;
         }
         let offs = opt_slice(off, count + 1);
-        needle_meta.dict(offs, opt_slice(bytes, offs[count] as usize), matches, maybe)
+        needle_meta.view().dict(offs, opt_slice(bytes, offs[count] as usize), matches, maybe)
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_parse(pat: *const u8, len: u32, lit: *mut u8, litlen: *mut u32) -> SiftLikeShape {
     unsafe {
-        let (shape, best) = parse_like_shape(opt_bytes(pat, len as usize).unwrap_or(&[]), Some(b'\\'));
+        let (shape, best) = parse_like_shape(opt_slice(pat, len as usize), Some(b'\\'));
         if !lit.is_null() && !best.is_empty() {
             sift_pg_base::guard::write_slice(lit, best.as_ref());
         }

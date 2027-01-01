@@ -213,7 +213,7 @@ impl ConvCtx<'_> {
         pr.is_regex = rx;
         pr.icase = ic;
         pr.pat_text = pattern_result.cast();
-        pr.nd = SiftLikeNeedle::zero();
+        pr.nd = sift_pg_core::shred::CSiftLikeNeedle::zero();
         if rx {
             pr.cflags = pattern_flags as c_int;
         } else {
@@ -233,7 +233,7 @@ impl ConvCtx<'_> {
                     if ic {
                         like_fold_ascii_inplace(lit_sl);
                     }
-                    pr.nd = SiftLikeNeedle::borrow(lit_sl, ic).unwrap_or_else(SiftLikeNeedle::zero);
+                    pr.nd = *SiftLikeNeedle::borrow(lit_sl, ic).unwrap_or_else(SiftLikeNeedle::zero).as_abi();
                 }
             }
         }
