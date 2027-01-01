@@ -15,7 +15,7 @@ use crate::pg::NodeOpt;
 use crate::plan::consts::{SIFT_AMEM_DIST_ID, SIFT_AMEM_GROUP_ID};
 use crate::plan::group::genkeys::{genkeys_free_res, genkeys_new_res, genkeys_presize_res, sift_agg_genkeys_spec};
 use crate::plan::node::{ca, direct, pg_alloc_cx, pg_gucs};
-use crate::plan::spill::ht::{gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res};
+use crate::plan::spill::ht::{gspill_iter_begin_res, gspill_iter_next_res, sift_gspill_free, sift_gspill_iter_end};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -158,15 +158,11 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 if sp.is_null() {
                     continue;
                 }
-                let it = gspill_iter_begin_res(&mut *sp.cast(), grp.budget / 4 * 3, false)?;
-                loop {
-                    let ht = gspill_iter_next_res(&mut *it)?;
-                    if ht.is_null() {
-                        break;
-                    }
-                    ca::overflow(true, false, &*g.cast(), Some(&*grp.set_ptr(s).cast()), Some(&*ht))?;
+                let mut it = gspill_iter_begin_res(&mut *sp.cast(), grp.budget / 4 * 3, false)?;
+                while let Some(ht) = gspill_iter_next_res(it.as_mut())? {
+                    ca::overflow(true, false, &*g.cast(), Some(&*grp.set_ptr(s).cast()), Some(ht))?;
                 }
-                gspill_iter_end_res(it);
+                sift_gspill_iter_end(it.as_ptr().cast());
             }
         }
         group_note_peak(&mut *g);
@@ -327,9 +323,9 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         for set in grp.sets() {
             if !set.spill.is_null() {
                 if !set.it.is_null() {
-                    gspill_iter_end_res(set.it.cast());
+                    sift_gspill_iter_end(set.it.cast());
                 }
-                gspill_free_res(set.spill.cast());
+                sift_gspill_free(set.spill.cast());
             }
         }
         if !grp.gkeys.is_null() {

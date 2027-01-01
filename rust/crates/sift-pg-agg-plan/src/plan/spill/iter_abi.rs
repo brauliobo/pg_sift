@@ -24,7 +24,7 @@ impl<'a, 'shape> RsGroupSpillIter<'a, 'shape> {
             live: false,
         }))
     }
-    pub fn next_ht(&mut self) -> Result<*const CSiftSaltedHT, SiftError> {
+    pub fn next_ht(&mut self) -> Result<Option<&CSiftSaltedHT>, SiftError> {
         if self.live {
             // SAFETY: `self.ht` is live from the previous `next_ht` return.
             unsafe { sift_ht_destroy(&mut self.ht) };
@@ -36,7 +36,7 @@ impl<'a, 'shape> RsGroupSpillIter<'a, 'shape> {
                 let live = if is_dist { self.sort_load_distinct()? } else { self.sort_load()? };
                 self.live = live;
                 if live {
-                    return Ok(&self.ht);
+                    return Ok(Some(&self.ht));
                 }
                 continue;
             }
@@ -79,10 +79,10 @@ impl<'a, 'shape> RsGroupSpillIter<'a, 'shape> {
                 }
             }
             if self.live {
-                return Ok(&self.ht);
+                return Ok(Some(&self.ht));
             }
         }
-        Ok(ptr::null())
+        Ok(None)
     }
     pub fn close(&mut self) {
         if self.live {
