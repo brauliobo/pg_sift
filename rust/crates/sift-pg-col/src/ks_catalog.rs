@@ -203,19 +203,16 @@ fn ks_ensure_one(heap: &HostRel, index: &HostRel, attno: i16) -> Result<u32, Sif
     Ok(pending_store)
 }
 
-pub unsafe fn sift_ks_ensure_one_try(
+pub fn sift_ks_ensure_one_try(
     heap: &HostRel,
     index: &HostRel,
     attno: i16,
-    pending_store_out: *mut u32,
+    pending_store_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_err(err, || {
-        // SAFETY: caller guarantees `pending_store_out` is writable.
-        unsafe {
-            *pending_store_out = 0;
-            *pending_store_out = ks_ensure_one(heap, index, attno)?;
-        }
+        *pending_store_out = 0;
+        *pending_store_out = ks_ensure_one(heap, index, attno)?;
         Ok(())
     })
 }
@@ -285,47 +282,26 @@ pub fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatu
     })
 }
 
-pub unsafe fn sift_ks_find_try(heapoid: u32, attno: i16, out_oid: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_ks_find_try(heapoid: u32, attno: i16, out_oid: &mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     run_err(err, || {
-        let oid = ks_find_inner(heapoid, attno)?;
-        // SAFETY: caller guarantees `out_oid` is writable.
-        unsafe { *out_oid = oid };
+        *out_oid = ks_find_inner(heapoid, attno)?;
         Ok(())
     })
 }
 
-pub unsafe fn sift_ks_collect_all_drop_heaps_try(
-    heaps_out: &mut *mut u32,
-    n_out: *mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub fn sift_ks_collect_all_drop_heaps_try(heaps: &mut Vec<u32>, err: &mut SiftErrBuf) -> SiftStatus {
     run_err(err, || {
         let (mut stores, mut nstores) = (ptr::null_mut(), 0);
         // SAFETY: `sift_ks_drop_candidates` allocates `stores` of `nstores` OIDs in the current context.
-        let store_vec = unsafe {
+        let stores = unsafe {
             host_result!(crate::ks::sift_ks_drop_candidates(&mut stores, &mut nstores))?;
-            let v = opt_slice(stores, nstores.max(0) as usize).to_vec();
-            if !stores.is_null() {
-                sift_cpg_pfree(stores.cast());
-            }
-            v
+            sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(stores, nstores.max(0) as usize))
         };
-        let mut heaps = Vec::new();
-        for sid in store_vec {
+        for &sid in stores.as_deref().unwrap_or_default() {
             if let Some(&h) = ks_dep_scan(sid, false, b'a', false, false)?.first()
                 && h != 0
             {
                 heaps.push(h);
-            }
-        }
-        // SAFETY: caller guarantees `n_out` is writable; current context lives on backend thread.
-        unsafe {
-            if heaps.is_empty() {
-                *heaps_out = ptr::null_mut();
-                *n_out = 0;
-            } else {
-                *heaps_out = McxtRef::from_raw(ptr::null_mut()).alloc_slice(&heaps)?.as_mut_ptr();
-                *n_out = heaps.len();
             }
         }
         Ok(())
@@ -401,7 +377,11 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u
     unsafe { sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| sift_rs_ks_find((*heap).oid(), attno, out)) }
 }
 
-pub unsafe fn sift_keystore_need(needs: *mut sift_abi::PgList, heap: &HostRel, attno: i16) -> *mut sift_abi::PgList {
+pub unsafe fn sift_keystore_need(
+    needs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    heap: &HostRel,
+    attno: i16,
+) -> *mut sift_abi::PgList {
     // SAFETY: caller guarantees `needs` is null or a valid `List *` with no `Drop` frames on the stack.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), ptr::null_mut(), |out| {
@@ -412,7 +392,7 @@ pub unsafe fn sift_keystore_need(needs: *mut sift_abi::PgList, heap: &HostRel, a
                 _pad: 0,
             })?;
             *out = host_out(ptr::null_mut(), |o, eb| {
-                crate::ks::sift_ks_append_need(needs, ptr::from_mut(p).cast(), o, eb)
+                crate::ks::sift_ks_append_need(needs.as_ptr().cast(), ptr::from_mut(p).cast(), o, eb)
             })?;
             Ok(())
         })

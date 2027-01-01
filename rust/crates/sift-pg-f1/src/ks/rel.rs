@@ -3,7 +3,6 @@ use crate::common::host_out;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -305,7 +304,7 @@ pub fn sift_keystore_init() {
     unsafe { sift_ks_register_callbacks() };
 }
 pub unsafe fn sift_rs_ks_find(heapoid: u32, attno: i16, out_oid: *mut u32) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_ks_find_try(heapoid, attno, out_oid)) }
+    unsafe { host_result!(sift_ks_find_try(heapoid, attno, &mut *out_oid)) }
 }
 pub unsafe fn sift_rs_ks_finish_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
@@ -384,18 +383,14 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut heaps_ptr = ptr::null_mut();
-            let nheaps: usize =
-                host_out(0, |output, err| sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, &mut *err))?;
-            if nheaps == 0 || heaps_ptr.is_null() {
+            let heaps = host_out(Vec::new(), sift_ks_collect_all_drop_heaps_try)?;
+            if heaps.is_empty() {
                 return Ok(());
             }
-            let heaps = crate::guard::opt_slice(heaps_ptr, nheaps);
             let mut set = DropSet::new();
-            for &h in heaps {
+            for h in heaps {
                 set.add_drop(h, 0)?;
             }
-            crate::common::pg_free(heaps_ptr);
             let _ = clean_heaps(&mut set)?;
             Ok(())
         };
