@@ -238,6 +238,10 @@ impl CScopeSlot {
     }
 }
 impl CScopeParts {
+    pub(crate) fn relation(&self) -> &sift_abi::HostRel {
+        unsafe { held(self.rel) }
+    }
+
     /// # Safety
     /// `store` and `cfg` stay alive while these parts are used.
     pub(crate) unsafe fn bind(&mut self, store: &mut CSiftF2Store, cfg: &CScopeCfgFull) {

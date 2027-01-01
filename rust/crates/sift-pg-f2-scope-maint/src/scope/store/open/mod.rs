@@ -17,10 +17,10 @@ pub use self::source::*;
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::CSiftScopeSpan;
 use super::common::host_palloc;
+use super::common::mcxt_create_child;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg::phase_stats::note_fallback;
-use super::pg::{pg_try_copy, sift_pg_w4_table_close_nolock, sift_pg_w5b_open_stale_err, sift_pg_w5b_plan_get};
-use super::pg_leaf::sift_pg_mcxt_create;
+use super::pg::{pg_try_copy, sift_pg_w5b_open_stale_err, sift_pg_w5b_plan_get};
 use super::scan_storage::{CSiftScopeStorage, base_readiness};
 use super::slot_abi::CPlanSnapshot;
 use super::storage_rt::storage_ref;
@@ -39,7 +39,7 @@ pub use sift_f2_scope_store::scope_open::OpenRequest;
 use sift_f2_scope_store::scope_open::{Opened, Stale, open_scope};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
-use sift_pg_base::pg::mcxt::{mcxt_current, pg_mcxt_delete};
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::{OpenRel, PgMcxtGuard};
 /// The codes of keys that no stored key has, of an execution that keeps them for `'a`.
 #[derive(Copy, Clone, Debug)]
@@ -83,13 +83,13 @@ pub struct ScopeRead<'a, 'k> {
     pub request: OpenRequest,
 }
 impl<'a> ScopeRead<'a, '_> {
-    fn summaries(&self) -> *mut HostRel {
-        self.summary.as_deref().unwrap_or(self.base).as_ptr()
+    fn summaries(&self) -> &HostRel {
+        self.summary.as_deref().unwrap_or(self.base)
     }
     fn storage(&self) -> CSiftScopeStorage {
         CSiftScopeStorage {
             summary_gen: self.summary_gen,
-            ..CSiftScopeStorage::new(self.base.as_ptr(), self.summaries())
+            ..CSiftScopeStorage::new(self.base.as_ptr(), self.summaries().as_ptr())
         }
     }
     fn key_map(&self) -> *mut CSiftKeyMap {
@@ -104,7 +104,7 @@ impl<'a> ScopeRead<'a, '_> {
         if self.summary.is_none() {
             return self.open();
         }
-        let (base, summaries) = (self.base.as_ptr(), self.summaries());
+        let (base, summaries) = (self.base.as_ptr(), self.summaries().as_ptr());
         // SAFETY: the base is open for `'a` and the summary until the scope that `open` gives closes.
         unsafe {
             sift_pg_horizon_vac_begin(base)?;
@@ -155,8 +155,9 @@ impl<'a> ScopeRead<'a, '_> {
                 let mut opener = Opener::new(self, &mut *store)?;
                 match opener.run()? {
                     Opened::Served => {
-                        let scope = ptr::from_mut(opener.sc);
-                        return Ok(OpenScope::from_served(scope, self.summary.take()));
+                        let scope = opener.sc;
+                        scope.heap = opener.heap.into_raw();
+                        return Ok(Some(OpenScope::from_served(scope, self.summary.take())));
                     }
                     Opened::Refused(why) => {
                         note_fallback(why);
@@ -184,12 +185,9 @@ impl<'a> ScopeRead<'a, '_> {
 /// One attempt to open a summary; everything it allocates is in `cx`.
 struct Opener<'r, 'cx> {
     read: &'r ScopeRead<'r, 'r>,
-    rel: *mut HostRel,
-    /// The relation the summary is stored in.
-    owner: *mut HostRel,
-    heap: *mut HostRel,
+    heap: FactTable<'r>,
     store: &'cx mut CF2Store,
-    cx: *mut HostMemCtx,
+    cx: &'cx HostMemCtx,
     plan: &'cx CPlanSnapshot,
     sref: Option<&'cx CSiftManifestScopeRef>,
     sc: &'cx mut ScopeHandle,
@@ -205,31 +203,28 @@ impl<'r, 'cx> Opener<'r, 'cx> {
     /// # Safety
     /// The relations of the read are open and its snapshot is live while the opened scope is used.
     unsafe fn new(read: &'r ScopeRead<'r, 'r>, store: &'cx mut CF2Store) -> Result<Self, SiftError> {
-        let (rel, mut cx, mut plan) = (read.base.as_ptr(), ptr::null_mut(), ptr::null());
+        let mut plan = ptr::null();
         // SAFETY: the relation of the read is open; `cx` holds the handle, the plan and the reference.
         unsafe {
-            sift_pg_base::guard::call_host(|eb| {
-                let name = c"sift scope reader".as_ptr();
-                sift_pg_mcxt_create(sift_pg_base::pg::context(mcxt_current()), name, false, &mut cx, eb)
-            })?;
-            sift_pg_w5b_plan_get(&*rel, sift_pg_base::pg::context(cx), true, &mut plan)?;
-            let _cx = PgMcxtGuard::switch(cx);
+            let cx = sift_pg_base::pg::context(mcxt_create_child(c"sift scope reader", false)?);
+            sift_pg_w5b_plan_get(read.base, cx, true, &mut plan)?;
+            let _cx = PgMcxtGuard::switch(cx.as_ptr());
             let sc = &mut *host_palloc(size_of::<ScopeHandle>(), true)?.cast::<ScopeHandle>();
             let cfg = &mut *host_palloc(size_of::<CScopeCfgFull>(), false)?.cast::<CScopeCfgFull>();
             let sref = pg_try_copy(|| storage_ref(&read.storage(), plan.cast(), read.ord))??.as_ref();
             let heap = if sift_pg_store_is_table(ptr::from_ref(store).cast()) {
-                rel
+                FactTable::Itself(read.base)
             } else {
-                FactTable::of(&*rel)?.into_raw()
+                FactTable::of(read.base)?
             };
-            let (owner, plan) = (read.summaries(), &*plan.cast::<CPlanSnapshot>());
-            Ok(Self { read, rel, owner, heap, store, cx, plan, sref, sc, cfg, p: None, edits: &[] })
+            let plan = &*plan.cast::<CPlanSnapshot>();
+            Ok(Self { read, heap, store, cx, plan, sref, sc, cfg, p: None, edits: &[] })
         }
     }
     unsafe fn run(&mut self) -> Result<Opened, SiftError> {
         // SAFETY: `new` created `cx`.
         unsafe {
-            let _cx = PgMcxtGuard::switch(self.cx);
+            let _cx = PgMcxtGuard::switch(self.cx.as_ptr());
             open_scope(self, &self.read.request)
         }
     }
@@ -243,10 +238,7 @@ impl<'r, 'cx> Opener<'r, 'cx> {
         // SAFETY: `new` allocated the handle; nothing of `cx` is used afterwards.
         unsafe {
             self.sc.close_reader()?;
-            pg_mcxt_delete(self.cx);
-            if self.heap != self.rel {
-                sift_pg_w4_table_close_nolock(self.heap);
-            }
+            pg_mcxt_delete(self.cx.as_ptr());
         }
         Ok(())
     }

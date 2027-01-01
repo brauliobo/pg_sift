@@ -69,12 +69,13 @@ impl ScopeOpenHost for Opener<'_, '_> {
         self.sref.is_some()
     }
     fn open_summary(&mut self) -> Result<bool, SiftError> {
-        let (owner, sref) = (self.owner, self.sref.ok_or_else(|| SiftError::invariant("summary without a reference"))?);
+        let (owner, sref) =
+            (self.read.summaries(), self.sref.ok_or_else(|| SiftError::invariant("summary without a reference"))?);
         let meta = &mut self.sc.meta;
         // SAFETY: the reference is of the plan and the storage relation is open.
         unsafe {
             pg_try_copy(|| {
-                sift_f2_scope_open_ref(sift_pg_base::pg::held(owner), sref, meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+                sift_f2_scope_open_ref(owner, sref, meta, SIFT_SMETA_OPEN_LAZY_TOPK);
             })?;
             Ok(schema_matches_store(self.store, self.meta()))
         }
@@ -170,7 +171,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
         Some(incomplete)
     }
     fn open_parts(&mut self, need: &Need) -> Result<(), SiftError> {
-        let (read, rel, owner, heap) = (self.read, self.rel, self.owner, self.heap);
+        let (read, rel, owner, heap) = (self.read, self.read.base, self.read.summaries(), &*self.heap);
         let (store, cfg, meta) = (&mut *self.store, &mut *self.cfg, &self.sc.meta);
         // SAFETY: the store, the configuration and the handle live in `cx` as long as the parts.
         unsafe {
@@ -178,20 +179,13 @@ impl ScopeOpenHost for Opener<'_, '_> {
                 sift_f2s_cfg_rings_of(cfg, store, meta);
                 sift_f2s_dims_of(cfg, store, meta);
                 cfg.shape.dim_bins &= need.dim_bins;
-                cfg.mem = sift_f2s_mem_open(
-                    sift_pg_base::pg::held(heap),
-                    sift_pg_base::pg::held(owner),
-                    ptr::from_ref(store).cast(),
-                    cfg,
-                    false,
-                )
-                .cast();
+                cfg.mem = sift_f2s_mem_open(heap, owner, ptr::from_ref(store).cast(), cfg, false).cast();
                 super::super::structs::CScopeParts::allocate(
-                    sift_pg_base::pg::held(rel),
+                    rel,
                     &mut *ptr::from_mut(store).cast(),
                     &*heap,
                     cfg,
-                    sift_pg_base::pg::held(read.snap.as_ptr()),
+                    read.snap,
                     ptr::null_mut(),
                     meta.hdr.nparts as i32,
                 )
@@ -232,12 +226,12 @@ impl ScopeOpenHost for Opener<'_, '_> {
     fn manifest_moved(&mut self) -> Result<bool, SiftError> {
         let mut version = 0;
         // SAFETY: the relation is open.
-        unsafe { sift_pg_w5b_col_meta_manifest_ver(self.rel, &mut version)? };
+        unsafe { sift_pg_w5b_col_meta_manifest_ver(self.read.base.as_ptr(), &mut version)? };
         Ok(version != self.plan.manifest_version)
     }
     fn request_refresh(&mut self) -> Result<(), SiftError> {
         // SAFETY: the relation is open.
-        request_refresh_for_edits(unsafe { &*self.owner }, true)
+        request_refresh_for_edits(self.read.summaries(), true)
     }
     fn serves_null_filter(&mut self) -> Result<bool, SiftError> {
         let excl_leaf = self.parts()?.excl_leaf;
@@ -245,7 +239,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
     }
     fn pair_edits(&mut self) -> Result<Option<u32>, SiftError> {
         let sc = &mut *self.sc;
-        let journal = unsafe { PairJournal::new(&*self.owner, self.read.ord, &sc.meta, self.read.snap) };
+        let journal = unsafe { PairJournal::new(self.read.summaries(), self.read.ord, &sc.meta, self.read.snap) };
         let edits = unsafe { pg_try_copy(|| journal.edits(self.read.keys, self.read.key_map().as_mut()))? };
         (sc.changed, sc.nchanged) = edits.unwrap_or_default();
         Ok(edits.map(|(_, n)| n))
@@ -256,7 +250,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
             Some(sref) if self.read.request.live => sref.meta_gen,
             _ => 0,
         };
-        let has_epoch = self.owner != self.rel && epoch != 0;
+        let has_epoch = !ptr::eq(self.read.summaries(), self.read.base) && epoch != 0;
         let parts = self.parts()?;
         parts.pair_gen = pair_gen;
         parts.membership_epoch = if has_epoch { epoch } else { pair_gen };
@@ -289,10 +283,10 @@ impl ScopeOpenHost for Opener<'_, '_> {
         Ok(())
     }
     fn probe_pairs(&mut self) -> Result<(), SiftError> {
-        let (heap, owner, cfg, read) = (self.heap, self.owner, &*self.cfg, self.read);
+        let (heap, owner, cfg, read) = (&*self.heap, self.read.summaries(), &*self.cfg, self.read);
         // SAFETY: the heap and the storage relation are open.
         let pairs = unsafe {
-            let (heap, owner, snap) = (&*heap, &*owner, read.snap.as_ptr());
+            let snap = read.snap.as_ptr();
             let mut pairs = probe_pairs(heap, owner, cfg, snap, read.key_map(), read.keys)?;
             if pairs.is_null() {
                 pairs = load_pairs(heap, owner, cfg, snap, read.key_map(), false)?;
@@ -380,9 +374,8 @@ impl Opener<'_, '_> {
         unsafe {
             let (sc, cfg) = (&mut *self.sc, &*self.cfg);
             let p = self.p.as_deref().ok_or_else(unopened)?;
-            sc.rel = self.rel;
-            sc.heap = self.heap;
-            sc.cx = self.cx;
+            sc.rel = self.read.base.as_ptr();
+            sc.cx = self.cx.as_ptr();
             sc.ord = self.read.ord;
             sc.snap = self.read.snap.as_ptr();
             sc.max_part_gen = sc.meta.hdr.max_part_gen;

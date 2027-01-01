@@ -22,10 +22,10 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{free_opt, opt_slice_mut};
 use sift_pg_base::pg::pg_try_call;
 struct Resolver<'a> {
-    p: *mut CScopeParts,
+    p: &'a mut CScopeParts,
     plan: PlanSnapshotView<'a>,
     meta: &'a SiftScopeMetaC,
-    bridge: BridgeRead,
+
     retired: Vec<BridgedPart>,
     dead_indexes: Vec<*const c_void>,
     dead: BridgeDeletes,
@@ -43,13 +43,11 @@ pub(crate) unsafe fn add_named_parts(
     plan: &CPlanSnapshot,
     meta: &SiftScopeMetaC,
 ) -> Result<NamedParts, SiftError> {
-    // SAFETY: by contract.
-    let (plan, meta, bridge) = unsafe { (PlanSnapshotView::new(&*plan), &*meta, BridgeRead::of(&*p)) };
+    let plan = PlanSnapshotView::new(plan);
     let mut resolver = Resolver {
         p,
         plan,
         meta,
-        bridge,
         retired: Vec::new(),
         dead_indexes: Vec::new(),
         dead: BridgeDeletes::default(),
@@ -74,10 +72,13 @@ fn partitions(plan: PlanSnapshotView<'_>) -> Vec<PlanPartition> {
         })
         .collect()
 }
-impl<'a> Resolver<'a> {
+impl Resolver<'_> {
+    fn bridge(&self) -> BridgeRead {
+        unsafe { BridgeRead::of(self.p) }
+    }
     fn plan_part_gens(&self) -> Result<Vec<u64>, SiftError> {
         let mut gens = Vec::with_capacity(self.plan.total_nparts());
-        let rel = unsafe { &*(*self.p).rel };
+        let rel = self.p.relation();
         for i in 0..self.plan.npartitions() {
             let _ = self.plan.visit_parts(rel, i, |d| {
                 gens.push(d.part_gen);
@@ -92,7 +93,7 @@ impl<'a> Resolver<'a> {
     fn desc(&self, source: PartSource) -> Result<CSiftPartDesc, SiftError> {
         match source {
             PartSource::Live { partition, index } => {
-                let rel = unsafe { &*(*self.p).rel };
+                let rel = self.p.relation();
                 self.plan
                     .part_at(rel, partition as usize, index as usize)?
                     .ok_or_else(|| SiftError::invariant("named part index out of range"))
@@ -111,9 +112,9 @@ impl<'a> Resolver<'a> {
         let (mut first, mut second, mut time_col) = (0, 0, 0);
         // SAFETY: `p` holds the open store and the configuration of the read.
         let time_leaf = unsafe {
-            let store = (*self.p).store_ptr().cast();
+            let store = self.p.store_ptr().cast();
             sift_pg_w5a_store_time_cols(store, &mut first, &mut second, &mut time_col);
-            (*self.p).cfg().time_leaf
+            self.p.cfg().time_leaf
         };
         let flag = match time_leaf + 1 {
             col if col == first => Some(SIFT_CDLA_DIRTY_TIME0),
@@ -156,28 +157,28 @@ impl<'a> Resolver<'a> {
     fn finish(self, found: NamedParts) {
         // SAFETY: `p` holds `n` slots; the mask and the deletes were allocated by this read.
         unsafe {
-            let slots = opt_slice_mut((*self.p).s, (*self.p).n.get().max(0) as usize);
+            let slots = opt_slice_mut(self.p.s, self.p.n.get().max(0) as usize);
             sift_host::sort::sort_by_key(slots, |slot| slot.base);
-            (*self.p).bridged = found.bridged;
-            (*self.p).bridge_rows = self.dead.n;
+            self.p.bridged = found.bridged;
+            self.p.bridge_rows = self.dead.n;
             free_opt(self.mask.flatten().map_or(ptr::null_mut(), |mask| mask.want));
             free_opt(self.dead.tids);
         }
         if found.missing != 0 && self.pinned {
-            self.bridge.unpin();
+            self.bridge().unpin();
         }
     }
 }
 impl NamedPartsHost for Resolver<'_> {
     type Error = SiftError;
     fn pin_bridge(&mut self) -> Result<(), SiftError> {
-        self.bridge.pin()?;
+        self.bridge().pin()?;
         self.pinned = true;
         Ok(())
     }
     fn lookup(&mut self, part_gen: u64) -> Result<Option<BridgeRecord>, SiftError> {
         // SAFETY: `p` holds the open relation.
-        let found = unsafe { sift_f2s_bridge_lookup(((*self.p).rel).cast::<sift_abi::HostRel>().as_ref(), part_gen) }?;
+        let found = unsafe { sift_f2s_bridge_lookup(Some(self.p.relation()), part_gen) }?;
         Ok(found.map(|part| {
             let record = BridgeRecord {
                 handle: self.retired.len() as u32,
@@ -193,7 +194,7 @@ impl NamedPartsHost for Resolver<'_> {
         let (desc, dead) = (self.desc(source)?, &raw mut self.dead);
         // SAFETY: `desc` is a part of the plan or of a bridge record held by `self`.
         unsafe {
-            let (rel, snap) = ((*self.p).rel, (*self.p).snap);
+            let (rel, snap) = (self.p.rel, self.p.snap);
             pg_try_copy(|| {
                 sift_f2s_bridge_deletes(
                     sift_pg_base::pg::held(rel),
@@ -207,15 +208,15 @@ impl NamedPartsHost for Resolver<'_> {
         }
     }
     fn mark_replacements(&mut self, new_gens: &[(u64, u64)]) -> Result<(), SiftError> {
-        self.bridge.mark_replacements(new_gens.iter().map(|&(part_gen, _)| part_gen))
+        self.bridge().mark_replacements(new_gens.iter().map(|&(part_gen, _)| part_gen))
     }
     fn is_replacement(&mut self, part_gen: u64) -> Result<bool, SiftError> {
-        Ok(self.bridge.is_replacement(part_gen))
+        Ok(self.bridge().is_replacement(part_gen))
     }
     fn mark_unnamed(&mut self, handle: u32, old: u32, part_id: u64, dead: Option<u32>) -> Result<(), SiftError> {
         let desc = self.retired[handle as usize].inputs()[old as usize];
         let dead = self.dead_index(dead);
-        self.bridge.mark_unnamed(UnnamedPart { desc, part_id, dead })
+        self.bridge().mark_unnamed(UnnamedPart { desc, part_id, dead })
     }
     fn dead_len(&self) -> u32 {
         self.dead.n
@@ -249,7 +250,7 @@ impl NamedPartsHost for Resolver<'_> {
         unsafe {
             let first = pg_try_call(|| sift_v3_part_phys_first_at(self.meta, entry))?;
             let slot = CScopeSlot::new(&*ptr::from_ref(&desc).cast(), part_id, e.base_granule_idx, e.ngranules, first);
-            (*self.p).add_slot(CScopeSlot { bridge_dead: dead, ..slot })?;
+            self.p.add_slot(CScopeSlot { bridge_dead: dead, ..slot })?;
         }
         Ok(())
     }

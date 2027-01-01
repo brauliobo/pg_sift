@@ -27,12 +27,10 @@ pub struct OpenScope<'a> {
 }
 impl OpenScope<'_> {
     /// # Safety
-    /// `scope` is null or a scope that its opener served from `summary`, handed on once.
-    pub(super) unsafe fn from_served(scope: *mut ScopeHandle, summary: Option<OpenRel>) -> Option<Self> {
-        let mut scope = ptr::NonNull::new(scope)?;
-        // SAFETY: the caller's promise.
-        unsafe { scope.as_mut() }.summary = summary.as_deref().map_or(ptr::null_mut(), HostRel::as_ptr).cast();
-        Some(Self { scope, summary, borrowed: PhantomData })
+    /// `scope` is a scope that its opener served from `summary`, handed on once.
+    pub(super) unsafe fn from_served(scope: &mut ScopeHandle, summary: Option<OpenRel>) -> Self {
+        scope.summary = summary.as_deref().map_or(ptr::null_mut(), HostRel::as_ptr).cast();
+        Self { scope: ptr::NonNull::from(scope), summary, borrowed: PhantomData }
     }
     pub fn close(mut self) -> Result<(), SiftError> {
         // SAFETY: this was the only handle of the scope.
