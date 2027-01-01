@@ -5,8 +5,8 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 pub(crate) use crate::scope::exec::run::pg::PfreeGuard;
 use crate::scope::exec::run::pg::{
-    child_next, deconstruct_array_raw, eval_expr, pg_alloc, scope_dict_count, scope_dict_find, scope_dict_get_raw,
-    scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
+    ArrayElements, child_next, eval_expr, pg_alloc, scope_dict_count, scope_dict_find, scope_dict_get_raw,
+    scope_l2_find, scube_free, slot_col, with_array,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::exec::views::SpecView;
@@ -15,7 +15,7 @@ use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
 use crate::scope::store::twohop_rt::live_members;
 use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::sorted::sort_dedup;
@@ -71,6 +71,14 @@ pub unsafe fn scope_key_datum(typid: Oid, km: Option<&mut CSiftKeyMap>, code: i6
     Ok(guard(|| unsafe { sift_scope_key_datum(typid, km_p, code) })?)
 }
 
+/// # Safety
+/// The non-null varlena must remain live while its bytes are read.
+pub(crate) unsafe fn with_varlena<T>(datum: Datum, read: impl FnOnce(&[u8]) -> T) -> T {
+    let mut len = 0;
+    let ptr = unsafe { super::pg::sift_f2e_pg_varlena_bytes(datum as *const _, &mut len) };
+    read(unsafe { crate::guard::opt_slice(ptr.cast(), len as usize) })
+}
+
 unsafe fn prepare_set(
     arr: Datum,
     isnull: bool,
@@ -79,28 +87,24 @@ unsafe fn prepare_set(
     collid: Oid,
     set: &mut SiftScopeDimSetC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        set.has_null = isnull;
-        if isnull {
-            return Ok(());
-        }
-        let (elem_type, elems, nulls, n) = deconstruct_array_raw(arr)?;
+    set.has_null = isnull;
+    if isnull {
+        return Ok(());
+    }
+    let read = |elem_type, array: ArrayElements<'_>| {
+        let elems = array.iter();
+        let n = elems.len();
         set.empty = n == 0;
         if funcid == 0 {
             let mut vals = Vec::with_capacity(n);
-            for i in 0..n {
-                if *nulls.add(i) {
-                    set.has_null = true;
-                } else {
-                    let d = *elems.add(i);
+            for elem in elems {
+                if let Some(d) = elem {
                     match elem_type {
                         INT2OID => vals.push(i64::from(d as i16)),
                         INT4OID => vals.push(i64::from(d as i32)),
                         INT8OID => vals.push(d as i64),
                         _ => {
-                            let mut len = 0u32;
-                            let p = sift_f2e_pg_varlena_bytes(d as *const c_char, &mut len);
-                            let v = scope_dict_find(sc.meta(), crate::guard::opt_slice(p.cast::<u8>(), len as usize))?;
+                            let v = unsafe { with_varlena(d, |bytes| scope_dict_find(sc.meta(), bytes)) }?;
                             if v >= 0 {
                                 vals.push(v);
                             } else {
@@ -108,11 +112,13 @@ unsafe fn prepare_set(
                             }
                         }
                     }
+                } else {
+                    set.has_null = true;
                 }
             }
             let u = sort_dedup(&mut vals);
-            let out = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
-            sift_pg_base::guard::write_slice(out, &vals[..u]);
+            let out = unsafe { pg_alloc(u.max(1) * size_of::<i64>(), false) }?.cast::<i64>();
+            unsafe { sift_pg_base::guard::write_slice(out, &vals[..u]) };
             set.vals = out;
             set.n = u as i32;
             return Ok(());
@@ -121,15 +127,11 @@ unsafe fn prepare_set(
             return Ok(());
         }
         let mut targets: Vec<Vec<u8>> = Vec::with_capacity(n);
-        for i in 0..n {
-            if *nulls.add(i) {
-                set.has_null = true;
+        for elem in elems {
+            if let Some(d) = elem {
+                targets.push(unsafe { with_varlena(d, <[u8]>::to_vec) });
             } else {
-                let d = *elems.add(i);
-                let mut len = 0u32;
-                let p = sift_f2e_pg_varlena_bytes(d as *const c_char, &mut len);
-                let sl = crate::guard::opt_slice(p.cast::<u8>(), len as usize);
-                targets.push(sl.to_vec());
+                set.has_null = true;
             }
         }
         if targets.is_empty() {
@@ -151,21 +153,22 @@ unsafe fn prepare_set(
                     collid,
                     s.len() as i32,
                 ),
-                |r, err| r.call(err),
+                |r, err| unsafe { r.call(err) },
             )?;
             if !result.is_null {
-                let rsl = crate::guard::opt_slice(result.text.cast::<u8>(), result.length as usize);
+                let rsl = unsafe { crate::guard::opt_slice(result.text.cast::<u8>(), result.length as usize) };
                 if targets.binary_search_by(|t| t.as_slice().cmp(rsl)).is_ok() {
                     matched.push(i64::from(code));
                 }
             }
         }
-        let out = pg_alloc(matched.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
-        sift_pg_base::guard::write_slice(out, matched.as_ref());
+        let out = unsafe { pg_alloc(matched.len().max(1) * size_of::<i64>(), false) }?.cast::<i64>();
+        unsafe { sift_pg_base::guard::write_slice(out, matched.as_ref()) };
         set.vals = out;
         set.n = matched.len() as i32;
         Ok(())
-    }
+    };
+    unsafe { with_array(arr, read) }
 }
 
 pub unsafe fn dim_sets_prepare(

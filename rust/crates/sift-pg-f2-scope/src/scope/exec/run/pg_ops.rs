@@ -55,13 +55,32 @@ pub fn planned_key_map(rel: &HostRel, summary: u32, ord: i32) -> Result<*mut CSi
     unsafe { Ok(guard(|| sift_f2_scope_plan_keymap(rel.as_ptr(), summary, ord))?) }
 }
 
-#[inline]
-pub unsafe fn deconstruct_array_raw(arr: Datum) -> Result<(u32, *mut Datum, *mut bool, usize), SiftError> {
+pub(crate) struct ArrayElements<'a> {
+    data: &'a [core::mem::MaybeUninit<Datum>],
+    nulls: &'a [bool],
+}
+
+impl ArrayElements<'_> {
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = Option<Datum>> + '_ {
+        // PostgreSQL supplies a Datum only for non-null elements.
+        self.data.iter().zip(self.nulls).map(|(d, &null)| (!null).then(|| unsafe { d.assume_init() }))
+    }
+}
+
+/// # Safety
+/// The array and its PostgreSQL allocation context must remain live throughout the callback.
+pub(crate) unsafe fn with_array<T>(
+    arr: Datum,
+    read: impl FnOnce(u32, ArrayElements<'_>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     let array = call_host_init(
         sift_pg_f2_storage::storage::leaf::primitives::DatumGetArrayTypeP { value0: arr as u64, ..Default::default() },
         |r, err| unsafe { r.call(err) },
     )?;
-    Ok((array.oid0, array.arg0.cast(), array.arg1.cast(), array.index0 as usize))
+    let n = array.index0 as usize;
+    let data = unsafe { crate::guard::opt_slice(array.arg0.cast(), n) };
+    let nulls = unsafe { crate::guard::opt_slice(array.arg1, n) };
+    read(array.oid0, ArrayElements { data, nulls })
 }
 
 #[inline]

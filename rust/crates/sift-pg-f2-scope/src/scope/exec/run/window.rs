@@ -3,8 +3,7 @@ use crate::abi::consts::{BT_GREATER_STRATEGY, DT_NOBEGIN, DT_NOEND, END_TIMESTAM
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
-    child_next, datum_copy, deconstruct_array_raw, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, slot_col, type_ops,
-    tz_is_utc,
+    child_next, datum_copy, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, slot_col, type_ops, tz_is_utc, with_array,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::CScopeSpec;
@@ -75,13 +74,12 @@ pub unsafe fn scope_key_list(
                 if !array {
                     named.push(scope_key_code(key_type, km.as_deref_mut(), d)?);
                 } else {
-                    let (_, elems, nulls, n_d) = deconstruct_array_raw(d)?;
-                    for i in 0..n_d {
-                        if !*nulls.add(i) {
-                            let v = *elems.add(i);
+                    with_array(d, |_, array| {
+                        for v in array.iter().flatten() {
                             named.push(scope_key_code(key_type, km.as_deref_mut(), v)?);
                         }
-                    }
+                        Ok(())
+                    })?;
                     let u = sort_dedup(&mut named);
                     named.truncate(u);
                 }
