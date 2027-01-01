@@ -126,78 +126,109 @@ impl<'a> RowDatums<'a> {
     }
 }
 #[derive(Clone, Copy)]
-pub(super) struct Decoded<'a>(&'a SiftColVecC);
+enum ColumnValues<'a> {
+    Int(&'a [i64]),
+    Float(&'a [f64]),
+    Dict { codes: &'a [u32], offsets: &'a [u32], data: &'a [u8] },
+    Bytes { offsets: &'a [u64], data: &'a [u8] },
+}
+pub(super) struct Decoded<'a> {
+    store: c_int,
+    n: u32,
+    nulls: &'a [u64],
+    overflow: &'a [u64],
+    values: ColumnValues<'a>,
+}
 impl<'a> Decoded<'a> {
     /// # Safety
-    /// All populated arrays and offsets must belong to a live decoded window for the borrow.
+    /// The active arrays and payloads stay readable for the borrow. Each array covers the window,
+    /// and each offset array includes the terminal payload length.
+    #[inline]
     pub(super) unsafe fn borrow(vec: &'a SiftColVecC) -> Self {
-        Self(vec)
+        let n = vec.n as usize;
+        let words = n.div_ceil(64);
+        // SAFETY: the decoder owns the arrays and payloads for the whole borrow.
+        unsafe {
+            let values = match u8::try_from(vec.store).ok() {
+                Some(SIFT_COLS_INT) => ColumnValues::Int(opt_slice(vec.i, n)),
+                Some(SIFT_COLS_F4 | SIFT_COLS_F8) => ColumnValues::Float(opt_slice(vec.f, n)),
+                Some(SIFT_COLS_STR) => {
+                    let (offsets, data) = vec.dict.as_ref().map_or((&[][..], &[][..]), |dict| {
+                        let offsets = opt_slice(dict.off, dict.n as usize + 1);
+                        let len = offsets.last().copied().unwrap_or(0) as usize;
+                        (offsets, opt_slice(dict.bytes.cast(), len))
+                    });
+                    ColumnValues::Dict { codes: opt_slice(vec.codes, n), offsets, data }
+                }
+                _ => {
+                    let offsets = opt_slice(vec.voff, n + 1);
+                    let len = offsets.last().copied().unwrap_or(0) as usize;
+                    ColumnValues::Bytes { offsets, data: opt_slice(vec.vbytes.cast(), len) }
+                }
+            };
+            Self {
+                store: vec.store,
+                n: vec.n,
+                nulls: opt_slice(vec.nulls, words),
+                overflow: opt_slice(vec.ovf, words),
+                values,
+            }
+        }
     }
-
-    pub(super) fn flags(self, index: u32) -> Result<(bool, bool), SiftError> {
-        let vec = self.0;
-        if index >= vec.n {
+    pub(super) fn flags(&self, index: u32) -> Result<(bool, bool), SiftError> {
+        if index >= self.n {
             return Err(SiftError::invariant("row outside decoded column"));
         }
-        let words = (index as usize >> 6) + 1;
-        // SAFETY: each present bitmap covers the checked row.
-        let set = |bits| unsafe { opt_slice(bits, words).last().is_some_and(|w: &u64| w & (1 << (index & 63)) != 0) };
-        Ok((set(vec.nulls), set(vec.ovf)))
+        let set = |bits: &[u64]| bits.get(index as usize >> 6).is_some_and(|w| w & (1 << (index & 63)) != 0);
+        Ok((set(self.nulls), set(self.overflow)))
     }
-    pub(super) fn bytes(self, i: usize) -> Result<&'a [u8], SiftError> {
-        let vec = self.0;
-        if i >= vec.n as usize || vec.voff.is_null() {
+    pub(super) fn bytes(&self, i: usize) -> Result<&'a [u8], SiftError> {
+        let ColumnValues::Bytes { offsets, data } = self.values else {
             return Err(SiftError::invariant("missing byte column"));
+        };
+        if i >= self.n as usize || offsets.is_empty() {
+            return Err(SiftError::invariant("invalid byte row"));
         }
-        // SAFETY: the decoded column has a terminal offset and owns its payload.
-        unsafe {
-            let off = opt_slice(vec.voff, vec.n as usize + 1);
-            let data = opt_slice(vec.vbytes.cast(), off[vec.n as usize] as usize);
-            data.get(off[i] as usize..off[i + 1] as usize).ok_or_else(|| SiftError::invariant("invalid byte offsets"))
-        }
+        data.get(offsets[i] as usize..offsets[i + 1] as usize)
+            .ok_or_else(|| SiftError::invariant("invalid byte offsets"))
     }
-    pub(super) fn datum(self, ai: &Attribute<'_>, def: &SiftColDef, i: usize) -> Result<u64, SiftError> {
-        let vec = self.0;
-        if i >= vec.n as usize || vec.store != i32::from(def.store) {
+    pub(super) fn datum(&self, ai: &Attribute<'_>, def: &SiftColDef, i: usize) -> Result<u64, SiftError> {
+        if i >= self.n as usize || self.store != i32::from(def.store) {
             return Err(SiftError::invariant("decoded column does not match layout"));
         }
-        let (attlen, attbyval) = (ai.length, ai.byval);
-        // SAFETY: `vec` holds at least `i + 1` decoded values for `def.store`.
-        unsafe {
-            match def.store {
-                SIFT_COLS_INT => {
-                    let iv = opt_slice(vec.i, i + 1)[i];
-                    if def.col_type == SIFT_COLT_NUMERIC {
-                        return sift_flip7_types_key_numeric(c_int::from(def.scale), iv).map(|d| d as u64);
-                    }
-                    Ok(sift_abi::datum::from_len(attlen, iv) as u64)
+        let missing = || SiftError::invariant("missing decoded value");
+        match self.values {
+            ColumnValues::Int(values) => {
+                let iv = *values.get(i).ok_or_else(missing)?;
+                if def.col_type == SIFT_COLT_NUMERIC {
+                    return sift_flip7_types_key_numeric(c_int::from(def.scale), iv).map(|d| d as u64);
                 }
-                SIFT_COLS_F4 => Ok(sift_pg_base::pg::float4::datum(opt_slice(vec.f, i + 1)[i]) as u64),
-                SIFT_COLS_F8 => Ok(opt_slice(vec.f, i + 1)[i].to_bits()),
-                SIFT_COLS_STR => {
-                    let code = opt_slice(vec.codes, i + 1)[i] as usize;
-                    let dict = vec.dict.as_ref().ok_or_else(|| SiftError::invariant("missing dictionary"))?;
-                    if code >= dict.n as usize || dict.off.is_null() {
-                        return Err(SiftError::invariant("invalid dictionary code"));
-                    }
-                    let offs = opt_slice(dict.off, dict.n as usize + 1);
-                    let data = opt_slice(dict.bytes.cast(), offs[dict.n as usize] as usize);
-                    let bytes = data
-                        .get(offs[code] as usize..offs[code + 1] as usize)
-                        .ok_or_else(|| SiftError::invariant("invalid dictionary offsets"))?;
-                    let len = bytes.len();
-                    if is_uuid(ai)? {
-                        return image_datum_rs(attbyval, attlen, bytes);
-                    }
-                    let total = 4 + len;
-                    let t = pg_alloc_in(ptr::null_mut(), total, false)?;
-                    let dst = opt_slice_mut(t, total);
-                    dst[..4].copy_from_slice(&((total as u32) << 2).to_ne_bytes());
-                    dst[4..].copy_from_slice(bytes);
-                    Ok(t as usize as u64)
-                }
-                _ => image_datum_rs(attbyval, attlen, self.bytes(i)?),
+                Ok(sift_abi::datum::from_len(ai.length, iv) as u64)
             }
+            ColumnValues::Float(values) => {
+                let f = *values.get(i).ok_or_else(missing)?;
+                Ok(if def.store == SIFT_COLS_F4 { sift_pg_base::pg::float4::datum(f) as u64 } else { f.to_bits() })
+            }
+            ColumnValues::Dict { codes, offsets, data } => {
+                let code = *codes.get(i).ok_or_else(missing)? as usize;
+                if code + 1 >= offsets.len() {
+                    return Err(SiftError::invariant("invalid dictionary code"));
+                }
+                let bytes = data
+                    .get(offsets[code] as usize..offsets[code + 1] as usize)
+                    .ok_or_else(|| SiftError::invariant("invalid dictionary offsets"))?;
+                if is_uuid(ai)? {
+                    return image_datum_rs(ai.byval, ai.length, bytes);
+                }
+                let total = 4 + bytes.len();
+                let t = pg_alloc_in(ptr::null_mut(), total, false)?;
+                // SAFETY: the new allocation holds the varlena header and payload.
+                let dst = unsafe { opt_slice_mut(t, total) };
+                dst[..4].copy_from_slice(&((total as u32) << 2).to_ne_bytes());
+                dst[4..].copy_from_slice(bytes);
+                Ok(t as usize as u64)
+            }
+            ColumnValues::Bytes { .. } => image_datum_rs(ai.byval, ai.length, self.bytes(i)?),
         }
     }
 }
