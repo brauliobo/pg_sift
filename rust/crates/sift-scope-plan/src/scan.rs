@@ -226,7 +226,7 @@ pub fn source_scan_price(
     has_router: bool,
     kept_granules: i64,
     total_granules: i64,
-    router_nparts: f64,
+    router_nparts: u32,
     source_parts: f64,
     lead_member_ndv: f64,
     open_cost: f64,
@@ -247,7 +247,7 @@ pub fn source_scan_price(
     let mut parts = source_parts;
     if has_router {
         share = if total_granules > 0 { (kept_granules as f64) / (total_granules as f64) } else { 0.0 };
-        parts = router_nparts;
+        parts = f64::from(router_nparts);
         if total_granules > 0 && lead_member_ndv > 0.0 {
             let ndv_share = (f64::from(members_n) / lead_member_ndv).min(1.0).max(1.0 / (total_granules as f64));
             if ndv_share < share {

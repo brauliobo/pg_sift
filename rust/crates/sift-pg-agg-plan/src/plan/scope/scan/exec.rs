@@ -91,10 +91,23 @@ impl SourcePlan {
         exec::host_operation(exec::HostOperation::Scope, self.ops, action, args)
     }
 
-    /// The parts that a router keeps, all its parts, and the parts it covers on average.
-    fn router_counts(&self, router: u64) -> Result<[u64; 4], SiftError> {
-        exec::host_operation(exec::HostOperation::Store, self.ops, 3, [router])
+    /// Kept granules, total granules and routed partitions.
+    fn router_counts(&self, router: u64) -> Result<(i64, i64, u32), SiftError> {
+        exec::host_operation(exec::HostOperation::Store, self.ops, 3, [router]).map(router_counts)
     }
+}
+
+fn router_counts([kept, total, parts, _]: [u64; 4]) -> (i64, i64, u32) {
+    (kept as i64, total as i64, parts as u32)
+}
+
+#[test]
+fn routed_scan_charges_each_partition() {
+    let (kept, total, parts) = router_counts([4, 8, 3, 0]);
+    let price = source_scan_price(
+        1, true, kept, total, parts, 12.0, 0.0, 1.0, 20.0, 5.0, 0.0, false, 0, false, false, false, 0.0,
+    );
+    assert_eq!(price, 26.0);
 }
 
 /// A source with its relations open and the conditions of the query on it.
@@ -273,10 +286,9 @@ impl Members {
 
     fn scan_price(&self, source: &ScopeScanSource, workers: i32, with_out: bool) -> Result<f64, SiftError> {
         let (plan, spec) = (&source.plan, source.plan.spec());
-        let (mut kept, mut total, mut routed_parts, mut distinct) = (0, 0, 0.0, 0.0);
+        let (mut kept, mut total, mut routed_parts, mut distinct) = (0, 0, 0, 0.0);
         if self.router != 0 {
-            let counts = plan.router_counts(self.router)?;
-            (kept, total, routed_parts) = (counts[0] as i64, counts[1] as i64, f64::from_bits(counts[2]));
+            (kept, total, routed_parts) = plan.router_counts(self.router)?;
             if total > 0 && !spec.is_table && plan.scope_op(12, [spec.relid.into()])?[0] as i32 == spec.member_col {
                 let columns = u2p::<i16>(tail::relation_shape(source.rel)?.3);
                 // SAFETY: the open index keeps the numbers of its columns, and the member column is one of them.
@@ -759,9 +771,9 @@ impl CustomNode for ScopeScan {
         };
         out.integer(c"Scope Members", run.members)?;
         if self.sources.len() == 1 && run.router != 0 {
-            let counts = self.first.router_counts(run.router)?;
-            out.integer(c"Scope Granules Kept", counts[0] as i64)?;
-            out.integer(c"Scope Granules Total", counts[1] as i64)?;
+            let (kept, total, _) = self.first.router_counts(run.router)?;
+            out.integer(c"Scope Granules Kept", kept)?;
+            out.integer(c"Scope Granules Total", total)?;
         }
         let stats = (&raw const run.stats) as *mut PgNode;
         let (workers, serial) = (run.workers as u64, run.serial_because as *mut PgNode);
