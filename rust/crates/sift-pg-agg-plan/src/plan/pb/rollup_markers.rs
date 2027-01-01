@@ -178,8 +178,11 @@ pub fn scope_shape_why_rs(
     }
     Ok(None)
 }
-pub fn marker_take_rs(p: NodeOpt<'_>, ri: Option<PgRef<'_, sys::RestrictInfo>>) -> Result<bool, SiftError> {
-    let cl = super::opt_abi(ri.and_then(|ri| ri.clause()));
+pub fn marker_take_rs(
+    p: &mut crate::plan::abi::rewrite::CAggPlan,
+    ri: PgRef<'_, sys::RestrictInfo>,
+) -> Result<bool, SiftError> {
+    let cl = super::opt_abi(ri.clause());
     let (has_marker, is_top) = backend::win_scope::scope_summary::marker_flags(cl)?;
     if !has_marker {
         return Ok(false);
@@ -195,7 +198,7 @@ pub fn marker_take_rs(p: NodeOpt<'_>, ri: Option<PgRef<'_, sys::RestrictInfo>>) 
             backend::win_scope::scope_summary::MarkerKeysResult::Reason(w) => w,
         }
     };
-    backend::win_scope::scope_summary::marker_note(p, Some(why))?;
+    backend::win_scope::scope_summary::marker_note(p, why)?;
     Ok(false)
 }
 pub fn marker_pack_rs<'a>(m: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {

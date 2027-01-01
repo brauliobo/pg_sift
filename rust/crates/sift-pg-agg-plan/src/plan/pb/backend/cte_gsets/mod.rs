@@ -22,9 +22,8 @@ use crate::plan::cte::exports::{
 };
 use crate::plan::cte::scan;
 use crate::plan::host::client::list_node;
-use crate::plan::host::client::{arr_rw, list_length, node_tags, struct_size};
+use crate::plan::host::client::{arr_rw, list_length, node_tags};
 use crate::plan::host::externs::deparse_expression;
-use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
@@ -102,8 +101,10 @@ pub unsafe extern "C" fn advice_qual_mut(
         out
     }
 }
-pub fn members_flags(p: Option<PgRef<'_, PgNode>>, ok: bool) -> Result<u64, SiftError> {
-    let plan = unsafe { &*p.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>() };
+pub(crate) fn retry_members(plan: &crate::plan::abi::rewrite::CAggPlan, ok: bool) -> Result<bool, SiftError> {
+    if !plan.members {
+        return Ok(false);
+    }
     let sp = &plan.spec;
     let jb_fl = bridge::tail::json_flags(crate::plan::host::invoke::live!(
         plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
@@ -118,12 +119,8 @@ pub fn members_flags(p: Option<PgRef<'_, PgNode>>, ok: bool) -> Result<u64, Sift
         mp |= !pc && !bc;
         rz |= ty != 25 && !bc;
     }
-    Ok(1 | (u64::from(ok) << 1)
-        | (u64::from(mp) << 2)
-        | (u64::from(ic) << 3)
-        | (u64::from(ev) << 4)
-        | (u64::from(rz) << 5)
-        | (u64::from(!sp.vqual.is_null() || sp.nfilters > 0 || !sp.ext.is_null() || !plan.text.is_null()) << 6))
+    let filtered = !sp.vqual.is_null() || sp.nfilters > 0 || !sp.ext.is_null() || !plan.text.is_null();
+    Ok(sift_planner::agg_members_again(plan.members, mp, ok, ic, ev, rz, filtered))
 }
 fn any_plan(
     statement: Option<PgRef<'_, PgNode>>,
@@ -176,10 +173,9 @@ pub(crate) fn move_readers(query: Option<PgRef<'_, PgNode>>) -> Result<(), SiftE
 }
 pub(crate) fn init_walk<'a>(
     query: Option<PgRef<'a, PgNode>>,
-    w: Option<PgRef<'a, PgNode>>,
+    state: &mut CCteWalk,
     scope_only: bool,
 ) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
-    let state = unsafe { &mut *w.as_ptr().cast::<CCteWalk>() };
     state.top = query.as_ptr();
     state.scope_only = scope_only;
     state.proof_cx = ptr::null_mut();
@@ -202,11 +198,9 @@ pub(crate) struct ReadCteResult<'a> {
 }
 pub(crate) fn read_cte<'a>(
     cte: Option<PgRef<'a, PgNode>>,
-    rd: Option<PgRef<'a, PgNode>>,
-    wk: Option<PgRef<'a, PgNode>>,
+    read: &mut CteRead,
+    state: &mut CCteWalk,
 ) -> Result<Option<ReadCteResult<'a>>, SiftError> {
-    let state = unsafe { &*wk.as_ptr().cast::<CCteWalk>() };
-    let read = unsafe { &mut *rd.as_ptr().cast::<CteRead>() };
     let top = unsafe { PgRef::from_raw(state.top) };
     if crate::plan::host::client::contains_ptr(state.keep_materialized.cast(), cte.as_ptr()) != 0 {
         return Ok(None);
@@ -243,8 +237,8 @@ pub(crate) fn read_cte<'a>(
 pub(crate) fn inline_cte(
     q: Option<PgRef<'_, PgNode>>,
     cte: Option<PgRef<'_, PgNode>>,
-    rd: Option<PgRef<'_, PgNode>>,
-    wk: Option<PgRef<'_, PgNode>>,
+    read: &mut CteRead,
+    state: &mut CCteWalk,
     mc: i64,
     pagg: bool,
     er: bool,
@@ -253,9 +247,7 @@ pub(crate) fn inline_cte(
     let b_r = crate::pg::opt_abi(common.ctequery());
     let body = b_r.as_ptr();
     let query = crate::plan::fields::typed::<sys::Query>(b_r);
-    let wk = wk.as_ptr();
-    let state = unsafe { &*wk.cast::<CCteWalk>() };
-    let read = unsafe { &mut *rd.as_ptr().cast::<CteRead>() };
+
     let d_r = unsafe { PgRef::from_raw(read.deps) };
     let t_r = unsafe { PgRef::from_raw(state.top) };
     let sq_r = unsafe { PgRef::from_raw(state.safe_queries) };
@@ -283,7 +275,7 @@ pub(crate) fn inline_cte(
         && (read.scannable || read.mat_agg_producer)
         && rcnt_i <= mc
     {
-        let _oc = scan::enter_proof_cx_rs(wk)?;
+        let _oc = scan::enter_proof_cx_rs(state)?;
         let g0 = snapshot::planner_settings();
         let scope_on = (g0.flags & (1 << 2)) != 0;
         let prep_res = if !(scope_on
@@ -317,7 +309,7 @@ pub(crate) fn inline_cte(
                 t_r,
                 q,
                 cte,
-                unsafe { PgRef::from_raw((*wk.cast::<CCteWalk>()).folded_cache) },
+                unsafe { PgRef::from_raw(state.folded_cache) },
                 if ub { 2 } else { 1 },
                 mc as i32,
                 es,
@@ -343,8 +335,8 @@ pub(crate) fn inline_cte(
         let _ = pg::free_list(es.as_ptr().cast())?;
     }
     if !sh && !read.scannable {
-        let _oc = scan::enter_proof_cx_rs(wk)?;
-        let fc_r = unsafe { PgRef::from_raw((*wk.cast::<CCteWalk>()).folded_cache) };
+        let _oc = scan::enter_proof_cx_rs(state)?;
+        let fc_r = unsafe { PgRef::from_raw(state.folded_cache) };
 
         sk = sift_cte_scope_key(cte, q, t_r, sq_r, fc_r)?;
     }
@@ -360,7 +352,7 @@ pub(crate) fn inline_cte(
         && !read.raises_below
         && pg::ast_volatile(body)? == 0;
     if !scope_only && !sh && !sk && !mat && (share || !eligible) {
-        let _oc = scan::enter_proof_cx_rs(wk)?;
+        let _oc = scan::enter_proof_cx_rs(state)?;
         le = sift_plan_ir::cte::scan_driver::run_lateral_share_eligible(
             &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
             cte,
@@ -371,7 +363,7 @@ pub(crate) fn inline_cte(
         )?;
     }
     let mut rf = false;
-    let state = unsafe { &mut *wk.cast::<CCteWalk>() };
+
     state.full_join_order_needed |= full_join_order;
     state.serial_append_needed |= sh && ns;
     state.lateral_share_eligible |= le;
@@ -384,7 +376,7 @@ pub(crate) fn inline_cte(
             state.keep_materialized = pg::concat_unique(state.keep_materialized, bar.as_ptr().cast())?;
             state.fence_rtes = pg::concat_unique(state.fence_rtes, fences.as_ptr().cast())?;
             state.deferred_fence_rtes = pg::concat_unique(state.deferred_fence_rtes, deferred.as_ptr().cast())?;
-            state.hoist_reads = pg::append(state.hoist_reads, rd.as_ptr())?;
+            state.hoist_reads = pg::append(state.hoist_reads, ptr::from_mut(read).cast())?;
         }
     } else if mat || (share && le) {
         if mat {

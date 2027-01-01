@@ -216,12 +216,7 @@ fn rows_out_ext(
         }
         3 => {
             if let Some(ap) = ap_opt.as_deref_mut()
-                // SAFETY: `ap` and `a` are live planner pointers.
-                && unsafe {
-                    sift_agg_score_col(PgRef::from_raw(ptr::from_mut(ap).cast()), PgRef::from_raw(node_ptr(a).cast()), PgRef::from_raw((&raw mut col).cast()))
-                }
-                .map(u64::from)?
-                    != 0
+                && sift_agg_score_col(ap, planner_node(&node_ptr(a)), &mut col)?
             {
                 out[0] = u64::from(push_col_key(ap, &col, true, b)?);
             }
@@ -257,15 +252,7 @@ fn rows_out_ext(
         }
         7 => {
             if let Some(ap) = ap_opt.as_deref_mut() {
-                // SAFETY: `ap` and `a` are live planner pointers.
-                out[0] = unsafe {
-                    sift_agg_score_col(
-                        PgRef::from_raw(ptr::from_mut(ap).cast()),
-                        PgRef::from_raw(node_ptr(a).cast()),
-                        PgRef::from_raw((&raw mut col).cast()),
-                    )
-                }
-                .map(u64::from)?;
+                out[0] = u64::from(sift_agg_score_col(ap, planner_node(&node_ptr(a)), &mut col)?);
             }
         }
         8 => {

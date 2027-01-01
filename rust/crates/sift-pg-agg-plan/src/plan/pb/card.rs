@@ -384,7 +384,8 @@ pub fn may_leak(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, Sift
     Ok(root_rte_has_rls_impl(planner_node(&root.as_ptr().cast()), rte)?)
 }
 #[repr(C)]
-struct AggCardQuery {
+#[derive(Debug)]
+pub struct AggCardQuery {
     preds: [SiftCardPred; CARD_MAX_PREDS],
     vals: *mut u64,
     nvals: u32,
@@ -393,11 +394,14 @@ struct AggCardQuery {
     rest: *mut sys::List,
     eq: [*mut PgNode; CARD_MAX_PREDS],
 }
-pub fn fill_c_card_query(buf: &CardQueryBuf<'_>, out_c: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn fill_c_card_query(
+    buf: &CardQueryBuf<'_>,
+    out_c: &mut core::mem::MaybeUninit<AggCardQuery>,
+) -> Result<(), SiftError> {
     use sift_pg_base::pg::McxtOps;
     let memory = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
     let vals = if buf.vals.is_empty() { &mut [][..] } else { memory.alloc_slice(&buf.vals)? };
-    let query = out_c.as_ptr().cast::<AggCardQuery>();
+    let query = out_c.as_mut_ptr();
     let preds = unsafe { &raw mut (*query).preds }.cast();
     let nvals = buf.vals.len() as u32;
     let mut result = AggCardQuery {
@@ -410,6 +414,6 @@ pub fn fill_c_card_query(buf: &CardQueryBuf<'_>, out_c: NodeOpt<'_>) -> Result<(
         eq: buf.eq.map(|e| e.as_ptr()),
     };
     CardQueryBuf::bind(&mut result.preds, &buf.val_offsets[..buf.npreds], vals);
-    unsafe { query.write(result) };
+    out_c.write(result);
     Ok(())
 }

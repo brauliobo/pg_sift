@@ -239,7 +239,7 @@ pub(crate) fn table_spec_cost_impl(
         if !sp.ext.is_null() && (*sp.ext).ndims > 0 {
             let (planner, base) = (PgRef::from_raw(root), PgRef::from_raw(rel.cast()));
             jrs = range_join_prune_rs(planner, base, None, sp, None, granules)?;
-            ci.qual_row += export_in_lists_cost(None, PgRef::from_raw(crate::pg::node_ptr(rw[6])))?;
+            ci.qual_row += export_in_lists_cost(None, PgListRef::from_raw(crate::pg::node_ptr(rw[6]).cast()))?;
         }
         let off_sel = if sp.key_runs > 0.0 {
             off_key_sel_rs(PgRef::from_raw(root), PgRef::from_raw(rel.cast()), lead, jrs)?

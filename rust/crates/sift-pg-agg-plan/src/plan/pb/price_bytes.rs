@@ -7,7 +7,7 @@ use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, lead_heap_att_rs, stats_parts, with_index_view};
 use super::range::range_join_prune_rs;
 use super::{Expr, backend, opt_abi, pg_expr_walk, pg_lappend_ref, sys_ref};
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS};
 use crate::plan::cost::model::SiftCostInputs;
 use crate::plan::host::pg;
@@ -607,6 +607,6 @@ pub(crate) fn scan_price_rs(
         Ok((open, total))
     })
 }
-pub(crate) fn export_in_lists_cost(ix: PlanIndexOpt<'_>, cl: NodeOpt<'_>) -> Result<f64, SiftError> {
-    with_index_view(ix, |view| in_lists_cost(view, ix, false, super::node_list(cl)))
+pub(crate) fn export_in_lists_cost(ix: PlanIndexOpt<'_>, cl: PgListRef<'_, Node>) -> Result<f64, SiftError> {
+    with_index_view(ix, |view| in_lists_cost(view, ix, false, cl))
 }

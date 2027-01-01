@@ -5,6 +5,7 @@ use super::{backend, opt_abi, pg_copy_ref as copy_node, pg_mcxt_delete, switch_c
 use crate::pg::NodeOpt;
 use crate::pg::planner_node;
 use crate::plan::host::pg;
+use crate::plan::ir::emit::CCteWalk;
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -122,13 +123,12 @@ pub fn plan_in_cx<'a>(
     Ok((res, cx))
 }
 pub use super::cte_inline::{cte_inline_ctes_impl as cte_inline_ctes_rs, mark_cte_impl as mark_cte_cb};
-pub fn plan_scope_keys_inline<'a>(pp: PlannerParams<'a>, w: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    if wi.scope_keys == 0 {
+pub fn plan_scope_keys_inline<'a>(pp: PlannerParams<'a>, w: &CCteWalk) -> Result<NodeOpt<'a>, SiftError> {
+    if w.scope_keys == 0 {
         return cte_plan_query_rs(pp);
     }
     let keys = copy_node(pp.parse)?;
-    let kw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
+    let kw = &mut w.alternate();
     cte_inline_ctes_rs(keys, kw, true, false)?;
     let saved = arms_save_rs();
     let stmt = cte_plan_query_rs(PlannerParams { parse: keys, ..pp })?;
@@ -142,7 +142,7 @@ pub fn plan_with_fences<'a>(
     pp: PlannerParams<'a>,
     alt_orig: NodeOpt<'a>,
     fences: &[DeferredFence<crate::pg::NodeOpt<'_>>],
-    w: NodeOpt<'a>,
+    w: &CCteWalk,
     rewrites: &mut (bool, bool, bool, bool, bool),
     trial: &mut CteTrial<'a>,
     _caller: CxOpt<'a>,
@@ -169,8 +169,7 @@ pub fn plan_with_fences<'a>(
                 trial_reset_arms(trial, stmt_total_cost(rewritten), plain_cost)?;
             }
             let plan_q = backend::cte_gsets::cte_dependencies::deferred_wrap(fences, hit_q, alt_orig, partial)?;
-            let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-            *rewrites = cte_rewrite_rs(crate::plan::pb::typed(plan_q), wi.found, wi.scope_keys, wi.union_collapsed)?;
+            *rewrites = cte_rewrite_rs(crate::plan::pb::typed(plan_q), w.found, w.scope_keys, w.union_collapsed)?;
             rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, plan_q, w)?;
             if !partial {
                 break;
@@ -180,12 +179,11 @@ pub fn plan_with_fences<'a>(
     };
     trial_refresh(trial, rewritten)
 }
-pub fn alternative_order_ok(w: NodeOpt<'_>, plain: NodeOpt<'_>, trial: &CteTrial<'_>) -> Result<bool, SiftError> {
-    let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    let serial_append = wi.serial_append_needed;
-    let full_join_order = wi.full_join_order_needed;
-    let bounded_u = wi.bounded_union;
-    let hoisted = wi.hoisted;
+pub fn alternative_order_ok(w: &CCteWalk, plain: NodeOpt<'_>, trial: &CteTrial<'_>) -> Result<bool, SiftError> {
+    let serial_append = w.serial_append_needed;
+    let full_join_order = w.full_join_order_needed;
+    let bounded_u = w.bounded_union();
+    let hoisted = w.hoisted;
     let same_order = if full_join_order && hoisted == 0 && !bounded_u {
         backend::cte_gsets::cte_dependencies::join_order(plain, trial.stmt, w, false)?
     } else {
@@ -194,13 +192,12 @@ pub fn alternative_order_ok(w: NodeOpt<'_>, plain: NodeOpt<'_>, trial: &CteTrial
     Ok(cte_alt_order_ok(serial_append, trial.has_par_append, full_join_order, hoisted, bounded_u, same_order))
 }
 pub fn alt_agg_ok(
-    w: NodeOpt<'_>,
+    w: &CCteWalk,
     left_partials: bool,
     plain: &CteTrial<'_>,
     trial: &CteTrial<'_>,
 ) -> Result<bool, SiftError> {
-    let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    let union_collapsed = wi.union_collapsed;
+    let union_collapsed = w.union_collapsed;
     let safe = trial.has_agg && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false);
     Ok(cte_alt_agg_ok(trial.has_agg, safe, union_collapsed, left_partials, trial.has_family, plain.has_family))
 }
@@ -208,7 +205,7 @@ pub fn cte_plan_plain_in_rs<'a>(
     pp: PlannerParams<'a>,
     caller: CxOpt<'a>,
     plain_cx: &mut CxOpt<'a>,
-    w: NodeOpt<'a>,
+    w: &CCteWalk,
     postgres: NodeOpt<'a>,
     scope_inline: bool,
     isolate: bool,
@@ -238,7 +235,7 @@ pub(crate) fn cte_prepare_variant_guard<'a>(
     cx_name: &'static CStr,
     has_cte: bool,
     mark_dimensions: bool,
-    w: NodeOpt<'a>,
+    w: &mut CCteWalk,
 ) -> Result<(NodeOpt<'a>, CxOpt<'a>, sift_pg_base::pg::PgMcxtGuard), SiftError> {
     let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, cx_name)?;
     let guard = switch_cx(cx);

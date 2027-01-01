@@ -50,9 +50,7 @@ impl FactPaths for PartitionStmt<'_> {
         if self.topk > 0 {
             rows_compile_impl(p, self.topk)
         } else {
-            let (extra, gexprs) =
-                unsafe { (self.extra.and_then(|e| PgRef::from_raw(e.as_ptr().cast())), self.group_exprs) };
-            compile_on_impl(p, extra, gexprs)
+            compile_on_impl(p, crate::pg::tagged(opt_abi(self.extra)), self.group_exprs)
         }
     }
     fn add(&self, _: &mut CAggPlan) -> Result<(), SiftError> {
@@ -75,7 +73,7 @@ impl<'a> QueryPartitions<'a> {
 
     fn partition_kind(&self, parent: Rel<'a>, rel: Rel<'a>) -> Result<Partition<Rel<'a>>, SiftError> {
         let rte = self.entry(rel.relid())?;
-        let rls = safety::root_rte_has_rls_impl(planner_node(&self.root.as_ptr().cast()), Some(rte))?;
+        let rls = safety::root_rte_has_rls_impl(Some(self.root), Some(rte))?;
         if rls || self.append_info(rel)?.parent_relid() != parent.relid() {
             return Ok(Partition::Unsupported);
         }
@@ -96,12 +94,12 @@ fn var_to_top<'a>(
     ok: &mut bool,
 ) -> Result<u64, SiftError> {
     let Some(node) = n else { return Ok(0) };
-    let n = node.as_ptr().cast::<PgNode>();
+    let n = opt_abi(Some(node));
     if let Some(var) = node.cast::<sys::Var>()
         && var.varno() as u32 == leaf.relid()
         && var.varlevelsup() == 0
     {
-        let v = copy_object(unsafe { PgRef::from_raw(n) })?;
+        let v = copy_object(n)?;
         let att = part::top_attno_of(tree, leaf, top, var.varattno())?;
         set::var_source(v, u64::from(top), i64::from(att) as u64);
         set::var_syntax(v, u64::from(top), i64::from(att) as u64);
@@ -113,7 +111,7 @@ fn var_to_top<'a>(
     for k in kids {
         nkids.push(var_to_top(tree, k, leaf, top, ok)?);
     }
-    expr_replace_kids(unsafe { PgRef::from_raw(n) }, &mut nkids)
+    expr_replace_kids(n, &mut nkids)
 }
 
 impl<'a> PartTree for QueryPartitions<'a> {
@@ -179,10 +177,8 @@ impl<'a> PartTree for QueryPartitions<'a> {
     ) -> Result<Option<Index<'a>>, SiftError> {
         let copy = crate::plan::host::pg::make_or_copy(25, index.as_ptr().cast())?;
         let mut ok = true;
-        // SAFETY: the lists of an index hold expression nodes.
-        let list = |list: Nodes<'_>| unsafe { PgRef::from_raw(list.as_ptr().cast::<sys::Node>()) };
-        let indpred = var_to_top(self, list(index.indpred()), leaf, top, &mut ok)?;
-        let indexprs = match list(index.indexprs()) {
+        let indpred = var_to_top(self, index.indpred().node(), leaf, top, &mut ok)?;
+        let indexprs = match index.indexprs().node() {
             Some(exprs) if ok => var_to_top(self, Some(exprs), leaf, top, &mut ok)?,
             exprs => exprs.map_or(0, |e| e.as_ptr() as u64),
         };
@@ -300,7 +296,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
 
     fn copy_keys(&mut self, keys: [Nodes<'a>; 2]) -> Result<[Nodes<'a>; 2], SiftError> {
         let copy = |list: Nodes<'a>| -> Result<Nodes<'a>, SiftError> {
-            let copied = copy_object(unsafe { PgRef::from_raw(list.as_ptr().cast()) })?;
+            let copied = copy_object(opt_abi(list.node()))?;
             // SAFETY: the copy of a list is a list in the current context of the planner.
             Ok(unsafe { PgListRef::from_raw(node_ptr(copied).cast()) })
         };
@@ -308,9 +304,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
     }
 
     fn same_keys(&self, a: [Nodes<'a>; 2], b: [Nodes<'a>; 2]) -> Result<bool, SiftError> {
-        let same = |i: usize| {
-            crate::ile::pg::nodes_equal(planner_node(&a[i].as_ptr().cast()), planner_node(&b[i].as_ptr().cast()))
-        };
+        let same = |i: usize| crate::ile::pg::nodes_equal(a[i].node(), b[i].node());
         Ok(same(0)? && same(1)?)
     }
 

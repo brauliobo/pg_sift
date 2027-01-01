@@ -105,20 +105,17 @@ pub unsafe fn read_rows(
         let relid = rf[0] as u32;
         let rel_rows = f64::from_bits(rf[5]);
         let rel_tups = f64::from_bits(rf[6]);
-        let bri: *mut u8 = u64_p(rf[7]);
         let gran_rows = f64::from(sift_f2_granule_rows());
         let sc_ref = sc.as_ref();
         *pg_out = sc_ref.map_or(gran_rows, |s| s.granule_rows);
+        let root = sift_pg_base::pg::borrow::PgRef::from_raw(root);
+        let clauses = sift_pg_base::pg::borrow::PgListRef::from_raw(u64_p(rf[7]));
         let mut pr = 1.0f64;
         if sp.is_table {
             let lead = c_try(|| sift_agg_table_lead(sp.relid))?;
-            pr = c_try(|| sift_agg_table_prune(root, relid, bri.cast(), lead))?;
+            pr = c_try(|| sift_agg_table_prune(root, relid, clauses, lead))?;
         } else if sc_ref.is_none() {
-            pr = sift_agg_clause_prune(
-                sift_pg_base::pg::borrow::PgRef::from_raw(root),
-                sift_pg_base::pg::borrow::PgListRef::from_raw(bri.cast()),
-                0,
-            )?;
+            pr = sift_agg_clause_prune(root, clauses, 0)?;
         }
         Ok(sift_agg_exec::par::exec::par_read_rows(
             sp.is_table,

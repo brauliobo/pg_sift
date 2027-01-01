@@ -7,7 +7,7 @@ use crate::plan::pb::{Expr, core::AggSpecRef};
 use crate::plan::s1::exports::sift_agg_pgexpr_item;
 use crate::plan::scope::pg::store;
 use core::ffi::c_void;
-use sift_abi::{HostIndexOptInfo, PgList, PgNode};
+use sift_abi::{PgList, PgNode};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgListRef, PgSet};
@@ -147,16 +147,6 @@ impl DimensionPathsResult<'_> {
     pub fn release(self) -> Result<(), SiftError> {
         crate::plan::host::inlines::sift_agg_spec_free(self.spec.as_ptr().cast())
     }
-}
-#[derive(Debug, Default)]
-pub struct PlanIndexResult {
-    pub index: *mut HostIndexOptInfo,
-    pub lock_key: i64,
-    pub lift_rows: f64,
-}
-pub fn plan_index(plan: NodeOpt<'_>) -> Result<PlanIndexResult, SiftError> {
-    let plan = unsafe { &*plan.as_ptr().cast::<CAggPlan>() };
-    Ok(PlanIndexResult { index: plan.index, lock_key: i64::from(plan.spec.lock_k), lift_rows: plan.lift_rows })
 }
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
     let rel = pg::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;

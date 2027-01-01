@@ -110,7 +110,7 @@ pub fn cte_prepare_variant<'pg>(
             name,
             has_cte,
             mark_dims,
-            PgRef::from_raw(ptr::from_mut(w).cast()),
+            w,
         )?
     };
     Ok((q, crate::pg::opt_abi(cx)))

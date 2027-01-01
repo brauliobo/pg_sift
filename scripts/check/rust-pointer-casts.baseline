@@ -139,7 +139,7 @@ rust/crates/sift-pg-agg-plan/src/plan/star/leaves.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/tail/key_push.rs	25
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_arms.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_union.rs	4
-rust/crates/sift-pg-agg-plan/src/plan/tail/order_paths.rs	10
+rust/crates/sift-pg-agg-plan/src/plan/tail/order_paths.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/tail/order_push.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/tail/placeholder.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/tail/rows_out.rs	11

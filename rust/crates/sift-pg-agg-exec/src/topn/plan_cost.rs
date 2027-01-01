@@ -286,7 +286,7 @@ fn topn_add_path(p: &mut TopNPlan<'_>) -> Result<(), SiftError> {
         let tournament = k <= (SIFT_TOURN_MAX_K as f64) && tournament_keys_ok(&p.spec);
         let total = if tournament { index_total(p, k, limit)? } else { rows_total(p, k, page)? };
         let emit = if tournament { k.min(rel_rows) } else { page };
-        let norm = c_try(|| sift_agg_normal_cost(p.out.as_ptr().cast(), k))?;
+        let norm = c_try(|| sift_agg_normal_cost(PgRef::from_raw(p.out.as_ptr().cast()), k))?;
         sift_agg_arm_priced("topn", total, norm)?;
         sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, Some("the normal plan with the LIMIT reads fewer rows"))?;
         let packed = topn_spec_pack(&p.spec)?;

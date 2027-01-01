@@ -1,9 +1,10 @@
 use super::backend::query;
+use crate::plan::abi::rewrite::{CAggPlan, agg_refused_at};
 
 use super::{
-    Expr, PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, pg_check_interrupts, pg_equal, pg_expr_mut,
-    pg_lappend_ref, walk_query_tree,
+    Expr, PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_QUERY as TAG_QUERY,
+    PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, pg_check_interrupts, pg_equal, pg_expr_mut, pg_lappend_ref,
+    walk_query_tree,
 };
 use crate::pg::NodeOpt;
 use crate::pg::planner_node;
@@ -12,7 +13,7 @@ use crate::plan::consts::{
     QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY_WORD as RTE_SUBQUERY, TAG_SUBLINK,
 };
 use crate::plan::cte::leaf::{PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR};
-use crate::plan::host::client::{list_oids, list_ptrs, read};
+use crate::plan::host::client::{list_oids, read};
 use crate::plan::host::pg;
 use crate::plan::host::rewrite::throwing;
 use crate::plan::tail::order_push;
@@ -223,25 +224,15 @@ fn output_grouping<'a>(
 fn grouping_call<'a>(key: PgRef<'a, sys::Const>, ref_id: u32) -> Result<Expr<'a>, SiftError> {
     backend::run::grouping_func(crate::pg::opt_abi(Some(key)), ref_id)
 }
-pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    let root = api.root;
-    let spec = api.spec;
-    let out_rel = api.output;
-    let scan_tlist = api.scan_targets;
-    let sp = query::node_fields::spec_info(spec);
-    if sp.sets_count == 0 {
+pub fn const_keys_as_written_rs(plan: &CAggPlan) -> Result<bool, SiftError> {
+    if plan.spec.sets.count() == 0 {
         return Ok(true);
     }
-    let gsets = grouping_sets(planner_node::<sys::PlannerInfo>(&root).and_then(|r| r.parse()));
-    let ori = query::rel_info(planner_node(&out_rel.cast()));
-    let target = ori.target;
-    let exprs = ori.target_exprs;
-    // SAFETY: the target expressions and the scan target list are lists of the planner.
-    let (exprs, scan_tlist) =
-        unsafe { (PgListRef::<Node>::from_raw(exprs.cast()), PgListRef::<Node>::from_raw(scan_tlist.cast())) };
-    // SAFETY: the target of the output relation lives with it.
-    let target = unsafe { PgRef::from_raw(target.cast()) };
+    let inputs = plan.inputs();
+    let gsets = grouping_sets(inputs.planner.and_then(|p| p.parse()));
+    let target = inputs.output.and_then(|r| r.reltarget());
+    let exprs = target.map(|t| t.exprs()).unwrap_or_default();
+    let scan_tlist = unsafe { PgListRef::<Node>::from_raw(plan.scan_tlist.cast()) };
     for (i, e) in exprs.iter().enumerate() {
         let Some(k) = const_of(e) else {
             continue;
@@ -253,116 +244,63 @@ pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-fn key_bit_of(p: NodeOpt<'_>, ref_id: u32) -> i32 {
-    let api = query::node_fields::aggplan_info(p);
-    let pi = query::planner_info(planner_node(&api.root.cast()));
-    let proc_gc = pi.group_clause;
-    let key_bit = api.key_bit.cast::<i32>();
-    for (i, sgc) in unsafe { PgListRef::<sys::SortGroupClause>::from_raw(proc_gc.cast()) }.iter().enumerate() {
-        let Some(sgc) = sgc else { continue };
-        let si = query::tail::sgc_info(sgc);
-        if si.sort_ref as u32 == ref_id {
-            return unsafe { *key_bit.add(i) };
-        }
-    }
-    -1
-}
-pub(crate) fn const_grouping_ok_rs(p: NodeOpt<'_>, gf: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    let tm = pg::target_member(gf.as_ptr(), api.scan_targets)?;
-    if tm.is_null() {
+pub(crate) fn const_grouping_ok_rs(plan: &CAggPlan, gf: PgRef<'_, Node>) -> Result<bool, SiftError> {
+    let target = pg::target_member(gf.as_ptr().cast(), plan.scan_tlist.cast())?;
+    let Some(seen) =
+        planner_node::<sys::TargetEntry>(&target).and_then(|t| t.expr()).and_then(PgRef::cast::<sys::GroupingFunc>)
+    else {
         return Ok(true);
-    }
-    let ti = query::tail::tle_info(planner_node(&tm));
-    let seen = ti.expr;
-    if super::node_tag(planner_node(&seen)) != TAG_GROUPINGFUNC {
-        return Ok(true);
-    }
-    let s_refs = query::node_fields::grouping_refs(planner_node(&seen));
-    let g_refs = query::node_fields::grouping_refs(super::typed(gf));
-    if s_refs.len() != g_refs.len() {
-        return Ok(false);
-    }
-    let sp = query::node_fields::spec_info(api.spec);
-    let nsets = sp.sets_count as usize;
-    let masks = if nsets > 0 { unsafe { crate::guard::opt_slice(sp.sets, nsets) } } else { &[] };
-    for (sr, gr) in s_refs.iter().zip(g_refs) {
-        let ba = key_bit_of(p, sr as u32);
-        let bb = key_bit_of(p, gr as u32);
-        if !const_key_same_set_presence(masks, ba, bb) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    };
+    let first = seen.refs();
+    let next = query::node_fields::grouping_refs(gf.cast());
+    let bit = |id: i32| plan.key_index(id as u32).unwrap_or(-1);
+    Ok(first.len() == next.len()
+        && first.iter().zip(next).all(|(a, b)| const_key_same_set_presence(&plan.spec.sets, bit(a), bit(b))))
 }
-pub(crate) fn const_keys_number(p: NodeOpt<'_>, nexprs: i32) -> i32 {
-    let api = query::node_fields::aggplan_info(p);
-    let sp = query::node_fields::spec_info(api.spec);
-    let nkeys = sp.keys as i32;
-    let key_bit = api.key_bit.cast::<i32>();
-    let mut nconst = 0i32;
-    for i in 0..nexprs {
-        let slot = unsafe { &mut *key_bit.add(i as usize) };
-        if *slot == -2 {
-            *slot = nkeys + nconst;
-            nconst += 1;
-        }
+pub(crate) fn const_keys_number(bits: &mut [i32], nkeys: i32) -> i32 {
+    let mut count = 0;
+    for slot in bits.iter_mut().filter(|slot| **slot == -2) {
+        *slot = nkeys + count;
+        count += 1;
     }
-    nconst
+    count
 }
-pub(super) fn const_key_groupings_rs<'a>(
-    p: NodeOpt<'a>,
-    mut groups: PgListRef<'a, Node>,
-) -> Result<(bool, PgListRef<'a, Node>), SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    let pi = query::planner_info(planner_node(&api.root.cast()));
-    let proc_gc = pi.group_clause;
-    let ql = query::query_lists(planner_node(&pi.parse.cast()));
-    let tlist = ql.targets;
-    let sp = query::node_fields::spec_info(api.spec);
-    let nkeys = sp.keys as i32;
-    let nsets = sp.sets_count as usize;
-    // SAFETY: a spec with sets has one mask for each.
-    let masks = unsafe { crate::guard::opt_slice(sp.sets, nsets) };
-    let key_bit = api.key_bit.cast::<i32>();
-    for (i, sgc) in list_ptrs(proc_gc.cast()).enumerate() {
-        // SAFETY: the plan has one key bit for each group clause.
-        let kb = unsafe { *key_bit.add(i) };
-        if kb < nkeys {
+pub fn const_key_groupings_rs(plan: &mut CAggPlan) -> Result<bool, SiftError> {
+    let Some(root) = plan.inputs().planner else { return Ok(true) };
+    let targets = root.parse().map(|q| q.target_list()).unwrap_or_default();
+    let mut groups = PgListRef::<Node>::NIL;
+    let clauses = root.processed_group_clause();
+    let bits = unsafe { crate::guard::opt_slice(plan.key_bit, clauses.len()) };
+    for (clause, &kb) in clauses.iter().zip(bits) {
+        let Some(clause) = clause.and_then(PgRef::cast::<sys::SortGroupClause>) else { continue };
+        let reference = clause.tle_sort_group_ref();
+        if kb < plan.spec.keys.count() {
             continue;
         }
-        let ge = pg::sort_expression(sgc, tlist.cast())?;
-        // SAFETY: the sort expression is NULL or an expression of the target list.
-        let Some(c) = const_of(unsafe { PgRef::from_raw(ge.cast()) }) else {
-            continue;
-        };
-        if c.constisnull() || const_key_all_sets_have(masks, kb) {
+        let expr = pg::sort_expression(clause.as_ptr().cast(), targets.as_ptr().cast())?;
+        let Some(c) = const_of(unsafe { PgRef::from_raw(expr.cast()) }) else { continue };
+        if c.constisnull() || const_key_all_sets_have(&plan.spec.sets, kb) {
             continue;
         }
-        let si = query::tail::sgc_info(crate::pg::required_node(&sgc)?);
-        let call = grouping_call(c, si.sort_ref as u32)?;
-        let mut dup = false;
-        for seen in groups.iter() {
-            if !pg_equal(
-                crate::pg::planner_node(&seen.as_ptr().cast()),
-                crate::pg::planner_node(&call.as_ptr().cast()),
-            )? {
+        let call = grouping_call(c, reference)?;
+        let mut duplicate = false;
+        for seen in groups.of::<sys::GroupingFunc>() {
+            if !pg_equal(Some(seen.node()), call)? {
                 continue;
             }
-            let refs = seen.and_then(PgRef::cast::<sys::GroupingFunc>).map_or(PgIntList::NIL, |g| g.refs());
-            let seen_ref = refs.get(0).unwrap_or(0) as u32;
-            if !const_key_same_set_presence(masks, key_bit_of(p, seen_ref), kb) {
-                let ra = backend::sift_range::refused_at(p, crate::pg::opt_abi(call), AGG_REFUSE_KEY as u64)?;
-                return Ok((ra != 0, groups));
+            let seen_ref = seen.refs().get(0).unwrap_or(0) as u32;
+            let bit = plan.key_index(seen_ref).unwrap_or(-1);
+            if !const_key_same_set_presence(&plan.spec.sets, bit, kb) {
+                return Ok(agg_refused_at(plan, AGG_REFUSE_KEY as u32, crate::pg::opt_abi(call)));
             }
-            dup = true;
+            duplicate = true;
             break;
         }
-        if !dup {
+        if !duplicate {
             groups = pg_lappend_ref(groups, call)?;
         }
     }
-    Ok((true, groups))
+    groups.node().map_or(Ok(true), |list| crate::plan::rewrites::plan::compile_aggs(plan, list, 0))
 }
 fn phv_mut<'a>(node: Expr<'a>, phvs: &[PgRef<'a, Node>]) -> Result<Expr<'a>, SiftError> {
     if let Some(phv) = node.and_then(PgRef::cast::<sys::PlaceHolderVar>) {

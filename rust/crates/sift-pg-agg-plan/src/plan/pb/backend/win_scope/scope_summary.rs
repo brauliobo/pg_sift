@@ -20,11 +20,10 @@ pub(crate) fn marker_flags(clause: NodeOpt<'_>) -> Result<(bool, bool), SiftErro
     let im = is_marker(clause)?;
     Ok((hm, im))
 }
-pub(crate) fn marker_note(plan: NodeOpt<'_>, reason: Option<&'static CStr>) -> Result<(), SiftError> {
-    let plan = unsafe { &mut *plan.as_ptr().cast::<CAggPlan>() };
+pub(crate) fn marker_note(plan: &mut CAggPlan, reason: &'static CStr) -> Result<(), SiftError> {
     let marker = ensure_marker(plan)?;
     if marker.why.is_null() {
-        marker.why = reason.map_or(ptr::null(), CStr::as_ptr);
+        marker.why = reason.as_ptr();
     }
     Ok(())
 }
@@ -41,9 +40,8 @@ pub(crate) enum MarkerKeysResult {
     Skip,
     Reason(&'static CStr),
 }
-pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Result<MarkerKeysResult, SiftError> {
+pub(crate) fn marker_keys(plan: &mut CAggPlan, f: NodeOpt<'_>, top_level: bool) -> Result<MarkerKeysResult, SiftError> {
     let f = f.as_ptr();
-    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
     let inputs = plan.inputs();
     let no_scope = || Ok(MarkerKeysResult::Reason(c"the scan reads no scope"));
     let Some((index, ops)) = inputs.source_index.zip(inputs.store) else {

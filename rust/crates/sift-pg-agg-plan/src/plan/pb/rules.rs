@@ -213,40 +213,34 @@ pub fn tid_bounds_rs(
     }
     Ok((bounded, lo, hi, rest))
 }
-pub fn tid_qual_rs(p: NodeOpt<'_>, ri: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    let (root, rel, xseed) = (api.root, api.rel, api.seed);
-    let in_filter = (api.flags & 1) != 0;
-    let batch_ok = (api.flags & 2) != 0;
-    let xseed_unnest = (api.flags & 4) != 0;
-    let xseed_ndims = api.dimensions;
-    // SAFETY: the plan holds its planner state and relation.
-    let (root, rel) = unsafe { (PgRef::<sys::PlannerInfo>::from_raw(root.cast()), PgRef::from_raw(rel)) };
-    let narrows = if !xseed.is_null() && xseed_unnest {
-        xseed_ndims == 0 && batch_ok
-    } else {
-        let bases = root.map_or(PgSet::EMPTY, |root| root.all_baserels());
-        !xseed.is_null() || bases.iter().take(2).count() == 1
-    };
-    let Some(rel) = sys_ref(rel) else {
-        return Ok(false);
+pub fn tid_qual_rs(
+    plan: &mut crate::plan::abi::rewrite::CAggPlan,
+    ri: PgRef<'_, sys::RestrictInfo>,
+) -> Result<bool, SiftError> {
+    let inputs = plan.inputs();
+    let Some(rel) = inputs.base else { return Ok(false) };
+    let root = inputs.planner;
+    let narrows = match plan.seed() {
+        Some(seed) if seed.unnest => seed.ndims == 0 && plan.batch_ok,
+        Some(_) => true,
+        None => root.map_or(PgSet::EMPTY, |root| root.all_baserels()).iter().take(2).count() == 1,
     };
     let relid = rel.relid();
     let inh = root.and_then(|root| root.rte(relid)).is_some_and(|rte| rte.inh());
     let base = u64::from(rel.reloptkind().0) == RELOPT_BASEREL;
-    if inh || !narrows || in_filter || !base {
+    if inh || !narrows || plan.in_filter || !base {
         return Ok(false);
     }
-    let clause = super::typed::<sys::RestrictInfo>(ri).and_then(|r| r.clause());
+    let clause = ri.clause();
     let Some((code, key)) = tid_bound(relid, clause) else {
         return Ok(false);
     };
-    let sp = query::node_fields::spec_info(api.spec);
-    let tid_range = (sp.tid_range & 1) != 0;
-    let mut tid_lo = sp.tid_lo;
-    let mut tid_hi = if tid_range { sp.tid_hi } else { SIFT_AGG_TID_END };
-    tid_narrow(code, key, &mut tid_lo, &mut tid_hi);
-    query::node_fields::set_tid_range(api.spec, tid_lo, tid_hi);
+    let spec = &mut plan.spec;
+    if !spec.tid_range {
+        spec.tid_hi = SIFT_AGG_TID_END;
+        spec.tid_range = true;
+    }
+    tid_narrow(code, key, &mut spec.tid_lo, &mut spec.tid_hi);
     Ok(true)
 }
 fn float_special_factor(n: Expr<'_>) -> Result<bool, SiftError> {
@@ -366,21 +360,25 @@ pub fn agg_kind_rs(a: Option<PgRef<'_, sys::Aggref>>, kind_out: &mut u32) -> Res
     }
     Ok(false)
 }
-pub fn agg_kind_with_const_rs(a: NodeOpt<'_>, g: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let Some(agg) = super::typed::<sys::Aggref>(a) else {
-        return Ok(false);
-    };
+pub fn agg_kind_with_const_rs(
+    agg: PgRef<'_, sys::Aggref>,
+    call: &mut sift_pg_agg_abi::agg::CSiftAggCall,
+) -> Result<bool, SiftError> {
     if u64::from(agg.aggfnoid()) != F_STRING_AGG_TEXT_TEXT
         || !agg.aggorder().is_empty()
         || !agg.aggdistinct().is_empty()
     {
         return Ok(false);
     }
-    let sep = argument(agg, 1).and_then(|te| te.expr()).filter(|sep| sep.tag() == NodeTag::T_Const);
-    let Some(sep) = sep else {
+    let Some(sep) = argument(agg, 1).and_then(|te| te.expr()).and_then(PgRef::cast::<sys::Const>) else {
         return Ok(false);
     };
-    backend::sift_range::set_call_kind(g, crate::pg::opt_abi(Some(sep)), SAGG_STRING_AGG as u64)?;
+    call.kind = SAGG_STRING_AGG as u32;
+    call.sep = if sep.constisnull() {
+        core::ptr::null_mut()
+    } else {
+        crate::plan::host::pg::packed_bytes(sep.constvalue() as u64)?.packed.cast()
+    };
     Ok(true)
 }
 pub fn agg_kind_takes_rs(kind: u32, typid: u32) -> Result<bool, SiftError> {

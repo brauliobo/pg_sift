@@ -24,8 +24,9 @@ use sift_plan_ir::cte::scan_driver::{
     eval_repeated_lateral_work,
 };
 
-pub fn enter_proof_cx_rs(w: *mut PgNode) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
-    let state = unsafe { &mut *w.cast::<crate::plan::ir::emit::CCteWalk>() };
+pub(crate) fn enter_proof_cx_rs(
+    state: &mut crate::plan::ir::emit::CCteWalk,
+) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     let pcx = state.proof_cx;
     if pcx.is_null() {
         let old_cx = expressions::current_context()?;
@@ -212,9 +213,8 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         dest.copies = copies;
         dest.raises_below = raises_below;
         dest.deps = deps_list.cast();
-        let rw = unsafe { walk.as_ptr().cast::<super::fields::ScanWalk>().as_ref() }
-            .and_then(|w| core::ptr::NonNull::new(w.rewrite));
-        let _proof_mcxt = rw.map(|w| enter_proof_cx_rs(w.as_ptr().cast())).transpose()?;
+        let rw = unsafe { walk.as_ptr().cast::<super::fields::ScanWalk>().as_ref().and_then(|w| w.rewrite.as_mut()) };
+        let _proof_mcxt = rw.map(enter_proof_cx_rs).transpose()?;
         let cteq = child!(cte, CommonTableExpr, ctequery);
         let raises = if node_tags(cteq.as_ptr()).1 == NK_QUERY {
             let parents = pg_list_from(outer.iter().rev().copied())?;

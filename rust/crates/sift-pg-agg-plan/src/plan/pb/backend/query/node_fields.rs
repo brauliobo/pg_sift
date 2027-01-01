@@ -3,9 +3,9 @@ use crate::pg::PlanRootOpt;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::host::client::{list_node, read};
 use crate::plan::host::{inspect, snapshot};
-use crate::plan::pb::backend::abi::{Candidate, MemoRing, ScopeMemoHeader, TextQual};
+use crate::plan::pb::backend::abi::{MemoRing, ScopeMemoHeader, TextQual};
 use crate::plan::pb::{Expr, sys_ref};
-use sift_abi::{HostRelOptInfo, PgNode};
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +64,7 @@ pub fn window(p0: Option<PgRef<'_, sys::WindowClause>>) -> Window {
         options: i64::from(w.frame_options()),
     }
 }
-pub use sift_plan_ir::pb_backend_query_node_fields_wire_types::{AggCallInfo, RefuseCandInfo, WindowFunction};
+pub use sift_plan_ir::pb_backend_query_node_fields_wire_types::{AggCallInfo, WindowFunction};
 pub fn window_function(p0: Option<PgRef<'_, sys::WindowFunc>>) -> WindowFunction {
     WindowFunction {
         function: p0.map_or(0, |w| u64::from(w.winfnoid())),
@@ -97,83 +97,13 @@ pub(crate) struct ScopeMemoEntry<'a> {
     pub used: u64,
     pub bytes: &'a mut [core::mem::MaybeUninit<u8>],
 }
-pub(crate) unsafe fn memo_ring(ring: NodeOpt<'_>) -> impl ExactSizeIterator<Item = ScopeMemoEntry<'_>> {
-    let ring = unsafe { &*ring.as_ptr().cast::<MemoRing>() };
+pub(crate) unsafe fn memo_ring(ring: &mut MemoRing) -> impl ExactSizeIterator<Item = ScopeMemoEntry<'_>> {
     let bytes: &mut [core::mem::MaybeUninit<u8>] =
         unsafe { crate::guard::opt_slice_mut(ring.ring.cast(), ring.stride * ring.n as usize) };
     bytes.chunks_exact_mut(ring.stride).map(|bytes| {
         let slot = unsafe { &*bytes.as_ptr().cast::<ScopeMemoHeader>() };
         ScopeMemoEntry { context: unsafe { PgRef::from_raw(slot.cx) }, used: slot.used, bytes }
     })
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub struct AggplanInfo<'a> {
-    pub root: *mut PgNode,
-    pub rel: *mut HostRelOptInfo,
-    pub spec: Option<PgRef<'a, sift_pg_agg_abi::agg::CSiftAggSpec>>,
-    pub output: *mut HostRelOptInfo,
-    pub seed: *mut PgNode,
-    pub scan_targets: *mut PgNode,
-    pub key_bit: *mut PgNode,
-    pub flags: u64,
-    pub dimensions: i64,
-}
-pub fn aggplan_info(p0: NodeOpt<'_>) -> AggplanInfo<'_> {
-    let Some(plan) = (unsafe { p0.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref() }) else {
-        return AggplanInfo::default();
-    };
-    let seed = plan.seed();
-    AggplanInfo {
-        root: plan.root.cast(),
-        rel: plan.rel,
-        output: plan.out,
-        spec: unsafe { PgRef::from_raw(&raw const plan.spec) },
-        seed: plan.xseed.cast(),
-        scan_targets: plan.scan_tlist.cast(),
-        key_bit: plan.key_bit.cast(),
-        flags: u64::from(plan.in_filter)
-            | (u64::from(plan.batch_ok) << 1)
-            | (u64::from(seed.is_some_and(|x| x.unnest)) << 2),
-        dimensions: seed.map_or(0, |x| i64::from(x.ndims)),
-    }
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SpecInfo {
-    pub sets: *const u32,
-    pub tid_range: u64,
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub keys: i64,
-    pub aggs: i64,
-    pub sets_count: i64,
-}
-pub fn spec_info(p0: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggSpec>>) -> SpecInfo {
-    let Some(spec) = (unsafe { p0.as_ptr().as_ref() }) else { return SpecInfo::default() };
-    SpecInfo {
-        sets: spec.sets.as_ptr(),
-        tid_range: u64::from(spec.tid_range),
-        tid_lo: spec.tid_lo,
-        tid_hi: spec.tid_hi,
-        keys: i64::from(spec.keys.count()),
-        aggs: i64::from(spec.calls.count()),
-        sets_count: i64::from(spec.sets.count()),
-    }
-}
-pub fn set_tid_range(p0: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggSpec>>, lo: u64, hi: u64) {
-    let spec = unsafe { &mut *p0.as_ptr() };
-    spec.tid_range = true;
-    spec.tid_lo = lo;
-    spec.tid_hi = hi;
-}
-pub fn refuse_cand_info(p0: NodeOpt<'_>) -> RefuseCandInfo {
-    let c = unsafe { &*p0.as_ptr().cast::<Candidate>() };
-    RefuseCandInfo {
-        index_oid: u64::from(c.indexoid),
-        am_oid: u64::from(c.amoid),
-        ordinal: i64::from(c.cube_ordinal),
-        coverage: c.coverage,
-        linked_ratio: c.linked_ratio,
-    }
 }
 pub fn why_desc_natts(p0: NodeOpt<'_>) -> u64 {
     let tuple_attr = inspect::tuple_attr(p0.as_ptr(), 0);

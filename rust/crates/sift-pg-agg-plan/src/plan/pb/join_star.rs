@@ -101,12 +101,11 @@ pub(super) fn write_star_push(
     d: &CSiftStarDim,
     k: i32,
     raw_push: Option<&CSiftStarPush>,
-    out: &mut CSiftStarPush,
-) -> Result<bool, SiftError> {
+) -> Result<Option<(CSiftStarPush, bool)>, SiftError> {
     unsafe {
         let ku = k as usize;
         let Some(typid) = push_type(xd, d, ku)? else {
-            return Ok(false);
+            return Ok(None);
         };
         let is_int = d.shape.kcls[ku] == SSC_INT;
         let mut push = match raw_push {
@@ -139,8 +138,7 @@ pub(super) fn write_star_push(
                 ..Default::default()
             };
         }
-        *out = push;
-        Ok(push.kind != SSP_NONE)
+        Ok(Some((push, push.kind != SSP_NONE)))
     }
 }
 fn series_bound_ok(

@@ -1,12 +1,12 @@
 use super::backend;
 use super::backend::query;
 use super::refuse_why::report_arm;
-use crate::pg::NodeOpt;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ops::{Deref, DerefMut};
 use core::ptr;
 use sift_abi::PgNode;
+use sift_f2_agg::preagg_abi_types::CSiftRefusalCandidate;
 use sift_host::SiftError;
 pub use sift_plan_ir::refusal_tracker::{ArmPrice, ArmTracker, arm_detail, arm_why};
 
@@ -171,12 +171,8 @@ pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftErro
     Ok(())
 }
 
-fn read_cand(cand_ptr: NodeOpt<'_>) -> (u32, u32, i32, f64, f64) {
-    if cand_ptr.is_none() {
-        return (0, 0, -1, -1.0, -1.0);
-    }
-    let a = query::node_fields::refuse_cand_info(cand_ptr);
-    (a.index_oid as u32, a.am_oid as u32, a.ordinal as i32, a.coverage, a.linked_ratio)
+fn read_cand(candidate: Option<&CSiftRefusalCandidate>) -> (u32, u32, i32, f64, f64) {
+    candidate.map_or((0, 0, -1, -1.0, -1.0), |c| (c.indexoid, c.amoid, c.cube_ordinal, c.coverage, c.linked_ratio))
 }
 
 pub fn arm_refused_rs(arm: &str, why: u32, detail: Option<&str>, of_shape: bool, rows: f64) -> Result<(), SiftError> {
@@ -317,7 +313,12 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(super) fn export_arm_cand_priced(arm: &str, c: NodeOpt<'_>, sc: f64, nm: f64) -> Result<(), SiftError> {
+pub(super) fn export_arm_cand_priced(
+    arm: &str,
+    c: Option<&CSiftRefusalCandidate>,
+    sc: f64,
+    nm: f64,
+) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
@@ -328,7 +329,7 @@ pub(super) fn export_arm_cand_priced(arm: &str, c: NodeOpt<'_>, sc: f64, nm: f64
 
 pub(super) fn export_arm_cand_refused(
     arm: &str,
-    c: NodeOpt<'_>,
+    c: Option<&CSiftRefusalCandidate>,
     detail: Option<&str>,
     w: u32,
     os: bool,

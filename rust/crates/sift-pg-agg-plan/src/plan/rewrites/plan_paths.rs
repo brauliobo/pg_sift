@@ -110,9 +110,8 @@ pub fn add_join_path_impl(
     mut extra_total: f64,
     pg_rows: f64,
 ) -> Result<(), SiftError> {
-    let (p, group_exprs, having, child_paths) = (
+    let (p, having, child_paths) = (
         ptr::from_mut(ap),
-        group_exprs_r.as_ptr().cast::<PgNode>(),
         having_r.map_or(ptr::null_mut(), |h| h.as_ptr().cast::<PgNode>()),
         child_paths_r.as_ptr().cast::<PgNode>(),
     );
@@ -144,9 +143,9 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         let floor_g = UnnestStats::new(ap).floor_groups(pg_rows)?;
-        let exprs = PgListRef::from_raw(group_exprs.cast());
-        let sg_est = crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), exprs, input_rows, true)?;
-        let sg_raw = crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), exprs, input_rows, false)?;
+        let exprs = group_exprs_r;
+        let sg_est = crate::plan::pb::price::sets_groups_rs(ap, exprs, input_rows, true)?;
+        let sg_raw = crate::plan::pb::price::sets_groups_rs(ap, exprs, input_rows, false)?;
         let (g_ok, groups, held) = join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
             nkeys: ap.spec.keys.count(),
             nsets: ap.spec.sets.count(),
@@ -196,7 +195,7 @@ pub fn add_join_path_impl(
         if postgres && pg_path.is_null() {
             return Ok(());
         }
-        let rep_g = sift_agg_reported_groups(PgRef::from_raw(p.cast()), PgRef::from_raw((group_exprs).cast()), groups)?;
+        let rep_g = sift_agg_reported_groups(ap, group_exprs_r, groups)?;
         let h_sel = if having.is_null() {
             1.0
         } else {
@@ -457,30 +456,21 @@ pub fn scan_paths_impl(
     extra_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     group_exprs_r: PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), SiftError> {
-    let (root, input_rel, output_rel) = (
-        root_r.as_ptr().cast::<PgNode>(),
-        input_rel_r.as_ptr().cast::<PgNode>(),
-        output_rel_r.as_ptr().cast::<PgNode>(),
-    );
-    let extra = extra_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>());
-    let group_exprs = group_exprs_r.as_ptr().cast::<PgNode>();
     let srcs = crate::ile::keys_src::rel_sources((root_r, input_rel_r))?;
     if srcs.is_empty() {
         crate::plan::pb::refuse::agg_refuse_rs("single", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0)?;
-    } else if !extra.is_null() && root_r.num_ordered_aggs() > 0 {
+    } else if extra_r.is_some() && root_r.num_ordered_aggs() > 0 {
         price_distinct_sorts_impl(Some(root_r), Some(output_rel_r))?;
     }
-    for sp in srcs {
-        let _ = unsafe {
-            sift_agg_source_group_path(
-                PgRef::from_raw((root).cast()),
-                PgRef::from_raw((input_rel).cast()),
-                PgRef::from_raw((output_rel).cast()),
-                PgRef::from_raw(ptr::from_ref(sp).cast()),
-                PgRef::from_raw((extra).cast()),
-                PgRef::from_raw((group_exprs).cast()),
-            )
-        }?;
+    for source in srcs {
+        sift_agg_source_group_path(
+            Some(root_r),
+            Some(input_rel_r),
+            Some(output_rel_r),
+            source,
+            crate::pg::opt_abi(extra_r),
+            group_exprs_r,
+        )?;
     }
     Ok(())
 }

@@ -5,7 +5,8 @@ use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
 use super::{Expr, RelOpt, backend, pg_lappend_ref, pg_list_free, sys_ref};
 use crate::ile::safety::has_any_param_impl;
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::consts::{F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, SELF_ITEM_POINTER_ATTNO};
 use crate::plan::cost::pricing::sift_rs_f6_key_skew;
 use crate::plan::host::pg;
@@ -169,21 +170,17 @@ pub(crate) fn key_skew_or_excess(
     }
 }
 pub fn sets_groups_rs(
-    p: NodeOpt<'_>,
+    plan: &CAggPlan,
     group_exprs: PgListRef<'_, Node>,
     rows: f64,
     use_card: bool,
 ) -> Result<f64, SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    // SAFETY: the plan holds its planner state and relation.
-    let (root, rel) = unsafe { (PgRef::from_raw(api.root.cast()), PgRef::from_raw(api.rel)) };
-    let ix_a = backend::sift_range::index_paths::plan_index(p)?;
-    // SAFETY: the plan holds its index.
-    let ix = unsafe { PgRef::from_raw(ix_a.index) };
-    let lock_k = ix_a.lock_key;
-    let sp = query::node_fields::spec_info(api.spec);
-    let nkeys = sp.keys;
-    let nsets = sp.sets_count as usize;
+    let inputs = plan.inputs();
+    let root = super::host_ref(inputs.planner);
+    let rel = super::host_ref(inputs.base);
+    let ix = super::host_ref(inputs.source_index);
+    let lock_k = plan.spec.lock_k;
+    let nkeys = plan.spec.keys.count();
     let mut total = 0.0f64;
     let est_one = |exprs: PgListRef<'_, Node>| -> Result<f64, SiftError> {
         if use_card {
@@ -192,12 +189,10 @@ pub fn sets_groups_rs(
             pg::estimate_groups(root.as_ptr().cast(), exprs.as_ptr().cast(), rows)
         }
     };
-    if nsets == 0 {
+    if plan.spec.sets.is_empty() {
         total = if nkeys == 0 { 1.0 } else { est_one(group_exprs)? };
     } else {
-        // SAFETY: a spec with sets has one mask for each.
-        let masks = unsafe { crate::guard::opt_slice(sp.sets, nsets) };
-        for &mask in masks {
+        for &mask in plan.spec.sets.iter() {
             if mask == 0 {
                 total += 1.0;
                 continue;
@@ -219,19 +214,12 @@ pub fn sets_groups_rs(
     }
     Ok(if lock_k > 0 { total.min(lock_k as f64) } else { total })
 }
-pub(super) fn reported_groups_rs(
-    p: NodeOpt<'_>,
-    group_exprs: PgListRef<'_, Node>,
-    groups: f64,
-) -> Result<f64, SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    let sp = query::node_fields::spec_info(api.spec);
-    let ix_a = backend::sift_range::index_paths::plan_index(p)?;
-    let lift_rows = ix_a.lift_rows;
-    if lift_rows <= 0.0 || sp.keys == 0 {
+pub fn reported_groups_rs(plan: &CAggPlan, group_exprs: PgListRef<'_, Node>, groups: f64) -> Result<f64, SiftError> {
+    let lift_rows = plan.lift_rows;
+    if lift_rows <= 0.0 || plan.spec.keys.is_empty() {
         return Ok(groups);
     }
-    let lifted = sets_groups_rs(p, group_exprs, lift_rows, true)?;
+    let lifted = sets_groups_rs(plan, group_exprs, lift_rows, true)?;
     Ok(groups.max(lifted.min(groups + SIFT_AGG_LIFT_GROUPS)))
 }
 fn clauses_prune(

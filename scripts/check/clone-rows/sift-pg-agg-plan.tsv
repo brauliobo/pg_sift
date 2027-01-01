@@ -194,7 +194,7 @@
 2	fn	eval_rows_mask
 7	fn	evaluate
 9	fn	execute
-4	fn	export_arm_cand_priced
+7	fn	export_arm_cand_priced
 10	fn	export_explain_begin
 8	fn	export_refusals_begin
 26	fn	expr_has_jsonb_iter
@@ -353,7 +353,6 @@
 4	fn	shallow_query
 6	fn	shell_operation
 3	fn	shell_pointers
-3	fn	sift_agg_arm_candidate_priced
 13	fn	sift_agg_bq_open_uncast
 5	fn	sift_agg_cte_lineage_rewrite
 5	fn	sift_agg_distinct_key_presence
@@ -388,7 +387,6 @@
 2	fn	sift_hybrid_key_of_tid
 6	fn	sift_keymap_hold
 17	fn	sift_rs_ap_plan_lateral_share_alternative
-9	fn	sift_rs_ap_plan_query
 7	fn	sift_rs_par_win_elem_size
 3	fn	sift_rs_par_zone_bound_type
 13	fn	sift_rs_vcal_date_trunc

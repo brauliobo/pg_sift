@@ -11,7 +11,6 @@ use crate::plan::host::client::{list_length, read};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, pg};
 use sift_abi::PgNode;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
@@ -215,8 +214,7 @@ pub(crate) fn factor_sum<'a>(
     // SAFETY: `pr` is a newly copied live `OpExpr`.
     Ok(unsafe { PgRef::from_raw(pr) })
 }
-pub(crate) fn open_source<'a>(source: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let source = unsafe { &*source.as_ptr().cast::<CSiftAggRelSource>() };
+pub(crate) fn open_source(source: &CSiftAggRelSource) -> Result<NodeOpt<'_>, SiftError> {
     // SAFETY: `sift_agg_source_open` returns null or a live relation handle.
     unsafe {
         Ok(PgRef::from_raw(pg_try_call(|| {
@@ -227,38 +225,34 @@ pub(crate) fn open_source<'a>(source: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftEr
 pub(crate) fn compile_path<'a>(
     group: &GroupPlan<'a>,
     members: bool,
-    source: NodeOpt<'a>,
-    relation: NodeOpt<'a>,
-) -> Result<(NodeOpt<'a>, u64), SiftError> {
-    let p_ref = new_plan(group, members)?;
-    let plan = unsafe { &mut *p_ref.as_ptr().cast::<CAggPlan>() };
-    plan.batch_ok = true;
-    plan.numeric_paths = true;
-    if !plan_bind_impl(p_ref, unsafe { &*source.as_ptr().cast() }, relation)? {
-        return Ok((p_ref, 0));
+    source: &CSiftAggRelSource,
+    relation: NodeOpt<'_>,
+) -> Result<Option<(&'a mut CAggPlan, bool)>, SiftError> {
+    let ap = new_plan(group, members)?;
+    ap.batch_ok = true;
+    ap.numeric_paths = true;
+    if !plan_bind_impl(unsafe { PgRef::from_raw(ptr::from_mut(ap).cast()) }, source, relation)? {
+        return Ok(None);
     }
-    let ap = unsafe { &mut *p_ref.as_ptr().cast::<CAggPlan>() };
     let features = inspect::features(ap.ops.cast_mut().cast());
     ap.check_path_avg = unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() }.is_some_and(|ops| !ops.zone.is_null())
         && features.json & (1 << 13) != 0;
     let ok = crate::plan::rewrites::plan::compile_on_impl(ap, tagged(group.extra), group.expressions)?;
-    Ok((p_ref, members_flags(p_ref, ok)?))
+    Ok(Some((ap, ok)))
 }
 pub(crate) fn offer_group(
     group: &GroupPlan<'_>,
-    plan: NodeOpt<'_>,
-    source: NodeOpt<'_>,
+    ap: &mut CAggPlan,
+    source: &CSiftAggRelSource,
     relation: NodeOpt<'_>,
     parallel: bool,
 ) -> Result<(), SiftError> {
-    let ap = unsafe { &mut *plan.as_ptr().cast::<CAggPlan>() };
     let hv_r = group.extra.and_then(crate::plan::host::rewrite::group_having);
     if let Some(out_r) = group.output {
         crate::plan::rewrites::plan::add_group_path_impl(ap, out_r, group.expressions, hv_r)?;
     }
     if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(ap, hv_r)? {
-        let pp = new_plan(group, ap.members)?;
-        let parallel = unsafe { &mut *pp.as_ptr().cast::<CAggPlan>() };
+        let parallel = new_plan(group, ap.members)?;
         parallel.root = ap.root;
         parallel.rel = ap.rel;
         parallel.out = ap.out;
@@ -266,20 +260,18 @@ pub(crate) fn offer_group(
         parallel.numeric_paths = true;
         parallel.no_rewrite = true;
         parallel.par_only = true;
-        if plan_bind_impl(pp, unsafe { &*source.as_ptr().cast() }, relation)? {
-            let pp_ap = unsafe { &mut *pp.as_ptr().cast::<CAggPlan>() };
-            pp_ap.check_path_avg = ap.check_path_avg;
-            if crate::plan::rewrites::plan::compile_on_impl(pp_ap, tagged(group.extra), group.expressions)?
+        if plan_bind_impl(unsafe { PgRef::from_raw(ptr::from_mut(parallel).cast()) }, source, relation)? {
+            parallel.check_path_avg = ap.check_path_avg;
+            if crate::plan::rewrites::plan::compile_on_impl(parallel, tagged(group.extra), group.expressions)?
                 && let Some(out_r) = group.output
             {
-                crate::plan::rewrites::plan::add_group_path_impl(pp_ap, out_r, group.expressions, hv_r)?;
+                crate::plan::rewrites::plan::add_group_path_impl(parallel, out_r, group.expressions, hv_r)?;
             }
         }
     }
     Ok(())
 }
-pub(crate) fn close_source(relation: NodeOpt<'_>, source: NodeOpt<'_>) -> Result<(), SiftError> {
-    let source = unsafe { &*source.as_ptr().cast::<CSiftAggRelSource>() };
+pub(crate) fn close_source(relation: NodeOpt<'_>, source: &CSiftAggRelSource) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
             sift_agg_source_close(relation.as_ptr().cast(), source.is_table, 0);
@@ -290,13 +282,11 @@ pub(crate) fn close_source(relation: NodeOpt<'_>, source: NodeOpt<'_>) -> Result
 pub(crate) fn compile_head<'a>(
     group: &GroupPlan<'a>,
     members: bool,
-    index: NodeOpt<'a>,
-    index_rel: NodeOpt<'a>,
-    schema: NodeOpt<'a>,
-) -> Result<(NodeOpt<'a>, u64), SiftError> {
-    let p_ref = new_plan(group, members)?;
-    let p = p_ref.as_ptr();
-    let plan = unsafe { &mut *p.cast::<CAggPlan>() };
+    index: Option<PgRef<'a, sys::IndexOptInfo>>,
+    index_rel: Option<PgRef<'a, sift_abi::HostRel>>,
+    schema: Option<&CSiftStoreSchema>,
+) -> Result<Option<&'a mut CAggPlan>, SiftError> {
+    let plan = new_plan(group, members)?;
     plan.score_ok = true;
     plan.no_rewrite = true;
     if let Some(schema) = schema {
@@ -304,30 +294,21 @@ pub(crate) fn compile_head<'a>(
         plan.relid = entry.map_or(0, |rte| rte.relid());
         plan.ops = store_ops_for_oid(plan.relid, true)?.cast();
         plan.is_table = true;
-        plan.sch = unsafe { *schema.as_ptr().cast::<CSiftStoreSchema>() };
+        plan.sch = *schema;
     } else {
-        let ix = crate::plan::fields::required::<sys::IndexOptInfo>(index)?;
+        let ix = index.ok_or_else(|| SiftError::invariant("missing aggregate index"))?;
         plan.relid = ix.indexoid();
         plan.index = ix.as_ptr().cast();
-        cols_api::plan_index_rs(p, index_rel.as_ptr())?;
+        cols_api::plan_index_rs(ptr::from_mut(plan).cast(), index_rel.as_ptr().cast())?;
     }
-    let ap = unsafe { &mut *p.cast::<CAggPlan>() };
-    let ok = !ap.ops.is_null()
-        && crate::plan::rewrites::plan::compile_head_impl(ap, tagged(group.extra), group.expressions)?;
-    Ok((p_ref, if ok { members_flags(p_ref, true)? } else { 0 }))
+    let ok = !plan.ops.is_null()
+        && crate::plan::rewrites::plan::compile_head_impl(plan, tagged(group.extra), group.expressions)?;
+    Ok(ok.then_some(plan))
 }
-pub(crate) fn write_spec<'a>(plan: NodeOpt<'a>, spec: NodeOpt<'a>, targets: &mut NodeOpt<'a>) -> Result<(), SiftError> {
-    let plan = unsafe { &*plan.as_ptr().cast::<CAggPlan>() };
-    unsafe { *spec.as_ptr().cast::<CSiftAggSpec>() = plan.spec };
-    *targets = unsafe { PgRef::from_raw(plan.scan_tlist.cast()) };
-    Ok(())
-}
-pub(crate) fn text_qual(p: NodeOpt<'_>, restriction: NodeOpt<'_>, limit: i64) -> Result<bool, SiftError> {
-    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
+pub(crate) fn text_qual(plan: &mut CAggPlan, ri: PgRef<'_, sys::RestrictInfo>, limit: i64) -> Result<bool, SiftError> {
     let txt = plan.text;
     let tqs = plan.text_queries.cast::<PgNode>();
     let rel = plan.inputs().base.ok_or_else(|| SiftError::invariant("missing text relation"))?;
-    let ri = crate::plan::fields::required::<sys::RestrictInfo>(restriction)?;
     if rel.reloptkind().0 != 0 {
         return Ok(false);
     }
@@ -346,13 +327,12 @@ pub(crate) fn text_qual(p: NodeOpt<'_>, restriction: NodeOpt<'_>, limit: i64) ->
             ar = pg::append(ar, nw)?;
         }
     }
-    plan.text_quals = pg::append(plan.text_quals.cast(), restriction.as_ptr())?.cast();
+    plan.text_quals = pg::append(plan.text_quals.cast(), ri.as_ptr().cast())?.cast();
     plan.text = ix;
     plan.text_queries = ar.cast();
     Ok(true)
 }
-pub(crate) fn compile_text(p: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
+pub fn compile_text(plan: &mut CAggPlan) -> Result<bool, SiftError> {
     let text = unsafe { PgRef::<sys::IndexOptInfo>::from_raw(plan.text.cast()) };
     let score = crate::plan::host::inlines::sift_agg_spec_reads_score(ptr::from_ref(&plan.spec).cast());
     if (score && (text.is_none() || list_length(plan.text_queries.cast()) != 1))
@@ -366,8 +346,11 @@ pub(crate) fn compile_text(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-pub(crate) fn score_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, column: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let plan = unsafe { &*plan.as_ptr().cast::<CAggPlan>() };
+pub fn score_column(
+    plan: &CAggPlan,
+    expr: Option<PgRef<'_, sys::Node>>,
+    column: &mut CSiftAggCol,
+) -> Result<bool, SiftError> {
     let mut mx = false;
     let ok = plan.score_ok
         && expr.is_some()
@@ -382,18 +365,19 @@ pub(crate) fn score_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, column: NodeOpt
         }
         && !mx;
     if ok {
-        unsafe { *column.as_ptr().cast::<CSiftAggCol>() = CSiftAggCol { attno: -1, typid: 700, ..Default::default() } };
+        *column = CSiftAggCol { attno: -1, typid: 700, ..Default::default() };
     }
-    Ok(u64::from(ok))
+    Ok(ok)
 }
-fn new_plan<'a>(group: &GroupPlan<'a>, members: bool) -> Result<NodeOpt<'a>, SiftError> {
-    let p = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
-    let plan = unsafe { &mut *p.cast::<CAggPlan>() };
+fn new_plan<'a>(group: &GroupPlan<'a>, members: bool) -> Result<&'a mut CAggPlan, SiftError> {
+    use sift_pg_base::pg::McxtOps;
+    let memory = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    let plan = &mut memory.alloc_zeroed_slice::<CAggPlan>(1)?[0];
     plan.root = group.root.as_ptr().cast();
     plan.rel = group.input.as_ptr().cast();
     plan.out = group.output.as_ptr().cast();
     plan.members = members;
-    Ok(unsafe { PgRef::from_raw(p) })
+    Ok(plan)
 }
 pub(crate) fn can_raise(query: NodeOpt<'_>, aggregate: NodeOpt<'_>, args: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(agg_aggref_raises(aggregate.as_ptr().cast()))) }? != 0

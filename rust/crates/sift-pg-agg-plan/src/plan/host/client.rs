@@ -144,7 +144,6 @@ pub(crate) mod read {
         query_distinct_clause: Query => pg_query_distinct_clause;
         query_sort_clause: Query => pg_query_sort_clause;
         query_cte_list: Query => pg_query_cte_list;
-        query_window_clause: Query => pg_query_window_clause;
         query_rteperminfos: Query => pg_query_rteperminfos;
         query_row_marks: Query => pg_query_row_marks;
         rte_security_quals: RangeTblEntry => pg_rte_security_quals;

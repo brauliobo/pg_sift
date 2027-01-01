@@ -6,7 +6,7 @@ use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{backend, pg_lappend_ref, pg_list_free, sys_ref};
 use crate::pg::planner_node;
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE};
 use crate::plan::cost::model::SiftCardEst;
 use crate::plan::host::pg;
@@ -340,7 +340,7 @@ pub(super) fn rel_paths_rs<'p>(
 pub(super) fn export_card_query(
     cl: PgListRef<'_, Node>,
     ix: PlanIndexOpt<'_>,
-    o: NodeOpt<'_>,
+    o: &mut core::mem::MaybeUninit<super::card::AggCardQuery>,
     ri: u32,
 ) -> Result<(), SiftError> {
     let cq = build_card_query(cl, ri, ix)?;

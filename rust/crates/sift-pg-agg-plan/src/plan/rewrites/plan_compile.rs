@@ -110,7 +110,7 @@ fn compile_distinct_row(ap: &mut CAggPlan, row: PgRef<'_, sys::Node>, g: &mut CS
         if !cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, col)?
             || !crate::plan::pb::rules::agg_kind_takes_rs(SAGG_COUNT_DISTINCT, col.typid)?
             || !{
-                let arg1 = expr_type_mod_coll(unsafe { PgRef::from_raw(e) })?.2;
+                let arg1 = expr_type_mod_coll(crate::pg::opt_abi(planner_node::<sys::Node>(&e)))?.2;
                 unsafe { pg_try_call(|| sift_agg_col_order_ok(col.typid, arg1, false)) }?
             }
         {
@@ -206,9 +206,7 @@ fn distinct_counts_rows(
 fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
     let unfiltered = unfiltered_r.as_ptr().cast::<PgNode>();
     let inputs = ap.inputs();
-    if unsafe {
-        sift_agg_agg_kind_with_constant(PgRef::from_raw(unfiltered.cast()), PgRef::from_raw(ptr::from_mut(g).cast()))?
-    } {
+    if sift_agg_agg_kind_with_constant(unfiltered_r, g)? {
         return Ok(true);
     }
     if !crate::plan::pb::rules::agg_kind_rs(Some(unfiltered_r), &mut g.kind)? {
@@ -337,13 +335,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
             let score = !two
                 && !string_agg
                 && !agg_kind_distinct(g.kind)
-                && sift_agg_score_col(
-                    PgRef::from_raw(ptr::from_mut(ap).cast()),
-                    PgRef::from_raw((arg).cast()),
-                    PgRef::from_raw((&raw mut g.arg).cast()),
-                )
-                .map(u64::from)?
-                    != 0;
+                && sift_agg_score_col(ap, planner_node(&arg), &mut g.arg)?;
             let arg_raises = if let Some(root) = ap.inputs().planner {
                 safety::planned_expression_raises(root, planner_node(&arg))?
             } else {
@@ -501,12 +493,7 @@ pub fn compile_aggs(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>, order: i32) -> R
                 continue;
             };
             if scan_tlist_has(ap.scan_targets(), n_r)? {
-                if t == TAG_GROUPING_FUNC
-                    && !crate::plan::pb::rules_cte::const_grouping_ok_rs(
-                        PgRef::from_raw(ptr::from_mut(ap).cast()),
-                        PgRef::from_raw(n),
-                    )?
-                {
+                if t == TAG_GROUPING_FUNC && !crate::plan::pb::rules_cte::const_grouping_ok_rs(ap, n_r)? {
                     return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, PgRef::from_raw(n.cast())));
                 }
                 continue;
@@ -545,7 +532,7 @@ fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol
             stride_us: trunc_us,
             origin: 0,
             date_source,
-            out_date: expr_type_mod_coll(unsafe { PgRef::from_raw(e) })?.0 == DATEOID,
+            out_date: expr_type_mod_coll(crate::pg::opt_abi(Some(e_r)))?.0 == DATEOID,
             status: 0,
         };
         ap.spec.nbins += 1;
@@ -664,24 +651,14 @@ pub fn compile_sort_key_impl(
     }
     let p_raw = ptr::from_mut(ap).cast::<PgNode>();
     let e = node_ptr(cols_api::plan_json_vars_or_test_rs(p_raw, value as usize as u64, true, false)?);
-    let (score_hit, e_r) = unsafe {
-        (
-            sift_agg_score_col(
-                PgRef::from_raw(p_raw.cast()),
-                PgRef::from_raw((e).cast()),
-                PgRef::from_raw(ptr::from_mut(k).cast()),
-            )
-            .map(u64::from)?,
-            PgRef::from_raw(e.cast()),
-        )
-    };
-    if score_hit != 0 {
+    let e_r = planner_node(&e);
+    if sift_agg_score_col(ap, e_r, k)? {
         return Ok(true);
     }
     let rel = plan_rel_impl(ap)?;
     let no_xseed = ap.seed().is_none();
     let json_col = if no_xseed {
-        crate::plan::qual::jsonb::eval::bind_json_column(5, Some(&rel), unsafe { PgRef::from_raw(e) })?
+        crate::plan::qual::jsonb::eval::bind_json_column(5, Some(&rel), crate::pg::opt_abi(e_r))?
     } else {
         None
     };
@@ -693,7 +670,7 @@ pub fn compile_sort_key_impl(
             || e_r.map_or(Ok(false), |er| compile_bin(ap, er, k))?
             || cols_api::derived_col_rs(ap, e_r, true, k)?
             || cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e, true, k)?
-            || (base_type_oid(expr_type_mod_coll(unsafe { PgRef::from_raw(e) })?.0)? == NUMERICOID
+            || (base_type_oid(expr_type_mod_coll(crate::pg::opt_abi(e_r))?.0)? == NUMERICOID
                 && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, k)?)
     };
     if ok {

@@ -2,7 +2,6 @@ use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use sift_abi::PgNode;
-use sift_pg_agg_abi::agg::CSiftAggCall;
 use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
@@ -191,18 +190,6 @@ pub unsafe fn aggregate_kind(name: NodeOpt<'_>, type_id: u64) -> Result<Aggregat
     let kind = u64::from(k);
     Ok(AggregateKindResult { matched, kind })
 }
-pub fn set_call_kind(call: NodeOpt<'_>, separator: NodeOpt<'_>, kind: u64) -> Result<(), SiftError> {
-    let call = unsafe { &mut *call.as_ptr().cast::<CSiftAggCall>() };
-    call.kind = kind as u32;
-    let sep = if field!(&separator.as_ptr(), Const, constisnull) {
-        ptr::null_mut::<PgNode>()
-    } else {
-        let ap = pg::packed_bytes(field!(&separator.as_ptr(), Const, constvalue) as u64)?;
-        ap.packed.cast()
-    };
-    call.sep = sep.cast();
-    Ok(())
-}
 #[derive(Debug, Default)]
 pub struct TypeFeaturesResult {
     pub class: u64,
@@ -253,7 +240,7 @@ pub fn hashed_column(
     let ix = index.as_ptr();
     let ic = i64::from(safety::index_col_impl(planner_node(&ix.cast()), attno as i16));
     let lf = if ic >= 0 {
-        unsafe { pg_try_call(|| (sift_agg_card_leaf(ix.cast(), (ic as u64) as i32)) as i64 as u64) }? as i64
+        unsafe { pg_try_call(|| sift_agg_card_leaf(index, ic as i32) as i64 as u64) }? as i64
     } else {
         -1
     };

@@ -406,12 +406,9 @@ pub(crate) fn range_index(
     let rt = rt.as_ptr().cast::<PgNode>();
     let rl = rl.as_ptr().cast::<PgNode>();
     let Some(vw) = vw else { return Ok(RangeIndexHit::None) };
+    let index = ix;
     let ix = ix.as_ptr().cast::<PgNode>();
-    let la = if !ix.is_null() && granules > 1.0 {
-        unsafe { sift_agg_lead_heap_att(PgRef::from_raw(ix.cast())) }? as i64
-    } else {
-        0
-    };
+    let la = if !ix.is_null() && granules > 1.0 { sift_agg_lead_heap_att(index)? as i64 } else { 0 };
     if la <= 0 {
         return Ok(RangeIndexHit::None);
     }
@@ -446,8 +443,7 @@ pub(crate) fn range_index(
         {
             continue;
         }
-        let lf = unsafe { pg_try_call(|| (sift_agg_card_leaf(ix.cast(), ((fatt - 1) as u64) as i32)) as i64 as u64) }?
-            as i64;
+        let lf = unsafe { pg_try_call(|| (sift_agg_card_leaf(index, (fatt - 1) as i32)) as i64 as u64) }? as i64;
         if lf < 0 || lf as u64 >= vw_ncols {
             continue;
         }

@@ -21,8 +21,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_planner::{
-    ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div, arith_mul,
-    int_width_max_abs,
+    ArithBound, advice_trunc_unit, arith_add_sub, arith_const_bound, arith_div, arith_mul, int_width_max_abs,
 };
 
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
@@ -613,11 +612,11 @@ pub fn reads_other_score_rs(root: RootOpt<'_>, relid: u32) -> Result<bool, SiftE
     let having = opt_abi(root.parse().and_then(|query| query.having_qual()));
     Ok(other_score_walk(targets, relid, score, max)? || other_score_walk(having, relid, score, max)?)
 }
-pub(super) fn source_group_path_rs<'a>(
+pub fn source_group_path_rs<'a>(
     root: RootOpt<'a>,
     input_rel: RelOpt<'a>,
     output_rel: RelOpt<'a>,
-    source: NodeOpt<'a>,
+    source: &'a sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource,
     extra: NodeOpt<'a>,
     group_exprs: PgListRef<'a, sys::Node>,
 ) -> Result<(), SiftError> {
@@ -627,25 +626,13 @@ pub(super) fn source_group_path_rs<'a>(
     let max_par = gf.max_workers as i32;
     let res = (|| -> Result<(), SiftError> {
         for attempt in 0..2 {
-            let (plan, flags) = group::compile_path(&group, attempt == 0, source, rel)?;
-            if (flags & 1) == 0 {
-                break; // bind failed
-            }
-            let ok = (flags & 2) != 0;
-            let again = agg_members_again(
-                attempt == 0,
-                (flags & 4) != 0,
-                ok,
-                (flags & 8) != 0,
-                (flags & 16) != 0,
-                (flags & 32) != 0,
-                (flags & 64) != 0,
-            );
-            if again {
+            let Some((plan, ok)) = group::compile_path(&group, attempt == 0, source, rel)? else { break };
+            if super::backend::cte_gsets::retry_members(plan, ok)? {
                 continue;
             }
             if ok {
-                group::offer_group(&group, plan, source, rel, max_par > 0 && const_keys_as_written_rs(plan)?)?;
+                let parallel = max_par > 0 && const_keys_as_written_rs(plan)?;
+                group::offer_group(&group, plan, source, rel, parallel)?;
             }
             break;
         }
@@ -658,11 +645,11 @@ pub(super) fn compile_aggregate_rs<'a>(
     root: RootOpt<'a>,
     input: RelOpt<'a>,
     output: RelOpt<'a>,
-    index: NodeOpt<'a>,
-    input_rel: NodeOpt<'a>,
-    table: NodeOpt<'a>,
+    index: Option<PgRef<'a, sys::IndexOptInfo>>,
+    input_rel: Option<PgRef<'a, sift_abi::HostRel>>,
+    table: Option<&crate::plan::abi::rewrite::CSiftStoreSchema>,
     extra: NodeOpt<'a>,
-    spec: NodeOpt<'a>,
+    spec: &mut core::mem::MaybeUninit<CSiftAggSpec>,
     target_list: &mut NodeOpt<'a>,
     expressions: &mut PgListRef<'a, sys::Node>,
 ) -> Result<bool, SiftError> {
@@ -670,30 +657,21 @@ pub(super) fn compile_aggregate_rs<'a>(
     *expressions = group_exprs;
     for attempt in 0..2 {
         let group = group::GroupPlan { root, input, output, extra, expressions: group_exprs };
-        let (plan, flags) = group::compile_head(&group, attempt == 0, index, input_rel, table)?;
-        if (flags & 1) == 0 {
-            return Ok(false);
-        }
-        if attempt == 0
-            && agg_members_again(
-                true,
-                (flags & 4) != 0,
-                true,
-                (flags & 8) != 0,
-                (flags & 16) != 0,
-                (flags & 32) != 0,
-                (flags & 64) != 0,
-            )
-        {
+        let Some(plan) = group::compile_head(&group, attempt == 0, index, input_rel, table)? else { return Ok(false) };
+        if super::backend::cte_gsets::retry_members(plan, true)? {
             continue;
         }
-        group::write_spec(plan, spec, target_list)?;
+        spec.write(plan.spec);
+        *target_list = unsafe { PgRef::from_raw(plan.scan_tlist.cast()) };
         return Ok(true);
     }
     Ok(false)
 }
-pub(super) fn text_qual_rs(p: NodeOpt<'_>, ri: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub fn text_qual_rs(
+    p: &mut crate::plan::abi::rewrite::CAggPlan,
+    ri: PgRef<'_, sys::RestrictInfo>,
+) -> Result<bool, SiftError> {
     let lim = query::text_arms() as i32;
     group::text_qual(p, ri, lim as i64)
 }
-pub(super) use group::{compile_text as compile_text_rs, score_column as export_score_col};
+pub use group::compile_text as compile_text_rs;

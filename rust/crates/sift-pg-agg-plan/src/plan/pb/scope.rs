@@ -1,7 +1,6 @@
 use super::backend::query;
 pub use super::rollup_markers::scope_shape_why_rs;
 use super::{backend, pg_expr_walk};
-use crate::pg::NodeOpt;
 use crate::plan::consts::{F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8};
 use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8};
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
@@ -60,22 +59,15 @@ pub(super) fn scope_out_float_sum_has_nan_rs(
     let _ = scope_float_nan_walk(target.exprs().node(), root, &mut found)?;
     Ok(found)
 }
-pub(crate) fn marker_joins_rs(p: NodeOpt<'_>) -> Result<(), SiftError> {
+pub(crate) fn marker_joins_rs(plan: &mut crate::plan::abi::rewrite::CAggPlan) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let scope_en = (gf.flags & (1 << 3)) != 0;
-    let api = query::node_fields::aggplan_info(p);
-    // SAFETY: `api.rel` is null or a live `RelOptInfo`, and its join clauses are live nodes.
-    unsafe {
-        let Some(rel) = PgRef::<sys::RelOptInfo>::from_raw(api.rel.cast()) else {
-            return Ok(());
-        };
-        for ri in rel.joininfo().of::<sys::RestrictInfo>() {
-            let clause = ri.clause().and_then(|c| PgRef::from_raw(c.as_ptr().cast()));
-            if backend::win_scope::scope_summary::marker_flags(clause)?.0 {
-                let why = sift_rs_f6_marker_join_reason(scope_en, ri.is_pushed_down());
-                backend::win_scope::scope_summary::marker_note(p, Some(why))?;
-            }
+    let Some(rel) = plan.inputs().base else { return Ok(()) };
+    let mut reason = None;
+    for ri in rel.joininfo().of::<sys::RestrictInfo>() {
+        if backend::win_scope::scope_summary::marker_flags(super::opt_abi(ri.clause()))?.0 {
+            reason.get_or_insert_with(|| sift_rs_f6_marker_join_reason(scope_en, ri.is_pushed_down()));
         }
     }
-    Ok(())
+    reason.map_or(Ok(()), |why| backend::win_scope::scope_summary::marker_note(plan, why))
 }

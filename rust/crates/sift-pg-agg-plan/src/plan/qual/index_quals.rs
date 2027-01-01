@@ -258,6 +258,7 @@ fn ql_ext_tail(
                 out[2] = list_len(crate::pg::planner_node(&ap.batch_quals.cast())) as u32 as u64;
                 out[3] = u64::from(list_len(crate::pg::planner_node(&ap.text_quals.cast())) as u32)
                     | (u64::from(ap.spec.tid_range) << 32);
+                let ri = crate::pg::required_node::<sift_pg_sys::pg::RestrictInfo>(&b_p)?;
                 let cl = crate::pg::node_ptr(nodes::restriction(b)[0]);
                 let pc = (nodes::restriction(b)[1] & 1) != 0;
                 let indpred = if !ap.index.is_null() {
@@ -270,17 +271,9 @@ fn ql_ext_tail(
                 }? || (!indpred.is_null() && crate::plan::host::pg::ast_implied(list_make1(cl)?, indpred, 0)? != 0)
                 {
                     out[0] = 1;
-                } else if unsafe {
-                    crate::plan::pb::rollup_markers::marker_take_rs(
-                        PgRef::from_raw(a_p.cast()),
-                        PgRef::from_raw(b_p.cast()),
-                    )
-                }? {
+                } else if crate::plan::pb::rollup_markers::marker_take_rs(ap, ri)? {
                     out[0] = 2;
-                } else if !pc
-                    && (unsafe { sift_agg_tid_qual(PgRef::from_raw(a_p.cast()), PgRef::from_raw(b_p.cast())) }?
-                        || unsafe { sift_agg_text_qual(PgRef::from_raw(a_p.cast()), PgRef::from_raw(b_p.cast())) }?)
-                {
+                } else if !pc && (sift_agg_tid_qual(ap, ri)? || sift_agg_text_qual(ap, ri)?) {
                     out[0] = 3;
                 }
             } else if c == 1 {
@@ -399,9 +392,8 @@ fn ql_ext_tail(
                     }
                 }
                 if ok {
-                    crate::plan::pb::scope::marker_joins_rs(unsafe { PgRef::from_raw(a_p) })?;
-                    ok = unsafe { sift_agg_compile_text(PgRef::from_raw(a_p.cast())) }?
-                        && !(ap.spec.tid_range && !ap.text.is_null());
+                    crate::plan::pb::scope::marker_joins_rs(ap)?;
+                    ok = sift_agg_compile_text(ap)? && !(ap.spec.tid_range && !ap.text.is_null());
                 }
                 out[0] = u64::from(ok);
             }

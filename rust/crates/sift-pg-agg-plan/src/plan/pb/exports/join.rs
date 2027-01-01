@@ -43,12 +43,17 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
 pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut core::ffi::c_char) -> *mut PgNode {
     planner_entry(|| crate::plan::host::pg::timezone(nm.cast())).cast()
 }
-pub unsafe extern "C" fn sift_agg_calendar_step(e: *mut PgNode, ri: u32, c: *mut PgNode, lc: *mut bool) -> i64 {
-    let (step, col, local) = planner_entry(|| qual_fuse::calendar_step_rs(unsafe { PgRef::from_raw(e.cast()) }, ri));
+pub unsafe extern "C" fn sift_agg_calendar_step(
+    e: crate::plan::pb::Expr<'_>,
+    ri: u32,
+    c: *mut *const sys::Var,
+    lc: *mut bool,
+) -> i64 {
+    let (step, col, local) = planner_entry(|| qual_fuse::calendar_step_rs(e, ri));
     if step > 0 {
         unsafe {
-            *c.cast::<*const PgNode>() = col.map_or(core::ptr::null(), |v| v.as_ptr().cast_const().cast());
-            *lc.cast::<bool>() = local;
+            *c = col.as_ptr().cast_const();
+            *lc = local;
         }
     }
     step
@@ -103,7 +108,7 @@ pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
 pub unsafe extern "C" fn sift_agg_range_join_periods(
     r: *mut sift_abi::HostPlannerInfo,
     l: *mut sift_abi::HostRelOptInfo,
-    s: *mut PgNode,
+    s: Option<&CSiftAggSpec>,
     ao: *mut i16,
     cb: crate::plan::pb::range_win::PeriodCost,
     cx: *mut sift_abi::HostMemCtx,
@@ -112,9 +117,7 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
 ) -> bool {
     planner_entry(|| {
         // SAFETY: the C caller passes the planner state, one of its relations, a spec or NULL and a callback.
-        let (root, rel, spec, cx) = unsafe {
-            (PgRef::from_raw(r), PgRef::from_raw(l), s.cast::<CSiftAggSpec>().as_ref(), PgRef::from_raw(cx.cast()))
-        };
+        let (root, rel, spec, cx) = unsafe { (PgRef::from_raw(r), PgRef::from_raw(l), s, PgRef::from_raw(cx.cast())) };
         let Some(spec) = spec else {
             return Ok(false);
         };

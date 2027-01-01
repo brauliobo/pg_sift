@@ -50,7 +50,6 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
         let sets = query.is_some_and(|q| !q.grouping_sets().is_empty());
         let grouped = query.is_some_and(|q| !q.group_clause().is_empty());
         let root = planner_info.as_ptr().cast::<sift_abi::PgNode>();
-        let glen = group_exprs.len() as i32;
 
         let mut bits = planner.zeroed_slice::<i32>(group_exprs.len().max(1))?;
         bits.fill(-1);
@@ -95,8 +94,8 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
                 add_scan_var(ap, out_r)?;
             }
         }
+        let nconst = const_keys_number(&mut bits, ap.spec.keys.count());
         ap.install_keys(bits)?;
-        let nconst = const_keys_number(PgRef::from_raw(ptr::from_mut(ap).cast()), glen);
         let (ok, cg) = compile_keys_finish(
             ap.spec.keys.count(),
             nconst,
@@ -171,9 +170,7 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
         }
         Some(_) => true,
     };
-    Ok(unsafe { sift_agg_const_keys_as_written(PgRef::from_raw(ptr::from_ref(ap).cast_mut().cast())) }
-        .map(u64::from)?
-        != 0
+    Ok(sift_agg_const_keys_as_written(ap)?
         && pg_equal(planner_node(&vn_rewrite_target_opts_impl(Some(target), !ap.no_rewrite)?), exprs.node())?
         && having_ok)
 }
@@ -196,16 +193,9 @@ pub fn compile_head_impl(
         let expr_list = PgListRef::<sys::Node>::from_raw(exprs.cast());
         let having_node = PgRef::from_raw(having.cast());
         ap.begin_compile(expr_list, having_node)?;
-        let mut consts = ptr::null_mut::<PgNode>();
         let ok_aggs = compile_keys(ap, group_exprs)?
-            && sift_agg_const_key_groupings(
-                PgRef::from_raw(ptr::from_mut(ap).cast()),
-                PgRef::from_raw((&raw mut consts).cast()),
-            )
-            .map(u64::from)?
-                != 0
-            && PgRef::from_raw(consts.cast()).map_or(Ok(true), |cr| compile_aggs(ap, cr, 0))?
-            && PgRef::from_raw(exprs.cast()).map_or(Ok(true), |er| compile_aggs(ap, er, tlen + 1))?
+            && sift_agg_const_key_groupings(ap)?
+            && expr_list.node().map_or(Ok(true), |er| compile_aggs(ap, er, tlen + 1))?
             && having_node.map_or(Ok(true), |hr| compile_aggs(ap, hr, tlen + 2))?;
         if !ok_aggs {
             return Ok(agg_refused_at(ap, AGG_REFUSE_OTHER, None));

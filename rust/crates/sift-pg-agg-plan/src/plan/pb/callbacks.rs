@@ -1,7 +1,15 @@
 use super::*;
 use crate::pg::NodeOpt;
+use crate::pg::opt_abi;
+use crate::plan::abi::star::CSiftStarPush;
+use crate::plan::cte::fields::CteRead;
+use crate::plan::ir::emit::{CCteWalk, CScanMemo};
+use sift_abi::HostMemCtx;
 use sift_abi::PgNode;
+use sift_pg_agg_abi::{agg::CSiftAggXDim, plan_star::CSiftStarDim};
+use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as sys;
 pub unsafe extern "C" fn sift_rs_ap_forget_arms(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -27,22 +35,13 @@ pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) 
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_mark_cte(
-    q: *mut PgNode,
-    c: *mut PgNode,
-    r: *mut PgNode,
-    w: *mut PgNode,
+    q: Option<PgRef<'_, sys::Query>>,
+    c: Option<PgRef<'_, sys::CommonTableExpr>>,
+    r: &mut CteRead,
+    w: &mut CCteWalk,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            cte::mark_cte_cb(
-                PgRef::from_raw(q.cast()),
-                PgRef::from_raw(c.cast()),
-                PgRef::from_raw(r.cast()),
-                PgRef::from_raw(w.cast()),
-            )
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || cte::mark_cte_cb(opt_abi(q), opt_abi(c), r, w)) }
 }
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -77,14 +76,14 @@ pub unsafe extern "C" fn sift_rs_ap_agg_price(
     unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe extern "C" fn sift_rs_ap_may_union(
-    a: *const PgNode,
-    b: *const PgNode,
+    a: &CSiftAggFuseArm,
+    b: &CSiftAggFuseArm,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let value = fuse::may_union_rs(&*a.cast(), &*b.cast())?;
+            let value = fuse::may_union_rs(a, b)?;
             *out = value;
             Ok(())
         };
@@ -92,25 +91,23 @@ pub unsafe extern "C" fn sift_rs_ap_may_union(
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_star_fit(
-    x: *const PgNode,
-    d: *const PgNode,
+    x: Option<&CSiftAggXDim>,
+    d: Option<&CSiftStarDim>,
     k: i32,
-    ps: *const sift_pg_sys::pg::PlanState,
-    result: *mut PgNode,
+    ps: Option<&CSiftStarPush>,
+    result: Option<&mut ::core::mem::MaybeUninit<CSiftStarPush>>,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || unsafe {
-        let (Some(xd), Some(dim), Some(res)) = (
-            x.cast::<sift_pg_agg_abi::agg::CSiftAggXDim>().as_ref(),
-            d.cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>().as_ref(),
-            result.cast::<crate::plan::abi::star::CSiftStarPush>().as_mut(),
-        ) else {
+        let (Some(xd), Some(dim), Some(res)) = (x, d, result) else {
             *out = false;
             return Ok(());
         };
-        *out =
-            join_star::write_star_push(xd, dim, k, ps.cast::<crate::plan::abi::star::CSiftStarPush>().as_ref(), res)?;
+        *out = join_star::write_star_push(xd, dim, k, ps)?.is_some_and(|(push, ok)| {
+            res.write(push);
+            ok
+        });
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }
@@ -118,20 +115,20 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
 macro_rules! planner_params {
     ($parse:expr,$sql:expr,$opts:expr,$bound:expr) => {
         cte::PlannerParams {
-            parse: PgRef::from_raw($parse),
+            parse: opt_abi($parse),
             query_string: (!$sql.is_null()).then(|| ::core::ffi::CStr::from_ptr($sql)),
             cursor_options: $opts,
-            bound_params: PgRef::from_raw($bound),
+            bound_params: opt_abi($bound),
             explain_state: None,
         }
     };
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_query(
-    parse: *mut PgNode,
+    parse: Option<PgRef<'_, sys::Query>>,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut PgNode,
-    out: *mut *mut PgNode,
+    bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    out: *mut *mut sys::PlannedStmt,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -147,34 +144,26 @@ pub unsafe extern "C" fn sift_rs_ap_plan_query(
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
-    parse: *mut PgNode,
+    parse: Option<PgRef<'_, sys::Query>>,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut PgNode,
-    ca: *mut PgNode,
-    pcx: *mut PgNode,
-    w: *mut PgNode,
-    pg: *mut PgNode,
+    bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    ca: Option<PgRef<'_, HostMemCtx>>,
+    pcx: *mut *mut HostMemCtx,
+    w: &mut CCteWalk,
+    pg: Option<PgRef<'_, sys::Query>>,
     si: bool,
     iso: bool,
-    out: *mut *mut PgNode,
+    out: *mut *mut sys::PlannedStmt,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             let value = {
                 let pp = planner_params!(parse, query_string, cursor_options, bound_params);
-                let mut pcx_ref = PgRef::from_raw(*pcx.cast::<*mut sift_abi::HostMemCtx>());
-                let res = cte::cte_plan_plain_in_rs(
-                    pp,
-                    PgRef::from_raw(ca.cast()),
-                    &mut pcx_ref,
-                    PgRef::from_raw(w.cast()),
-                    PgRef::from_raw(pg.cast()),
-                    si,
-                    iso,
-                )?;
-                *pcx.cast::<*mut sift_abi::HostMemCtx>() = pcx_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
+                let mut pcx_ref = PgRef::from_raw(*pcx);
+                let res = cte::cte_plan_plain_in_rs(pp, ca, &mut pcx_ref, w, opt_abi(pg), si, iso)?;
+                *pcx = pcx_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
                 res
             };
             *out = value.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
@@ -184,139 +173,139 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
-    parse: *mut PgNode,
+    parse: Option<PgRef<'_, sys::Query>>,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut PgNode,
-    ao: *mut PgNode,
-    w: *mut PgNode,
-    ca: *mut PgNode,
+    bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    ao: Option<PgRef<'_, sys::Query>>,
+    w: &mut CCteWalk,
+    ca: Option<PgRef<'_, HostMemCtx>>,
     cx: *mut sift_abi::HostMemCtx,
-    po: *mut PgNode,
-    pcx: *mut PgNode,
-    bcx: *mut PgNode,
-    pg: *mut PgNode,
-    out: *mut *mut PgNode,
+    po: *mut *mut sys::PlannedStmt,
+    pcx: *mut *mut HostMemCtx,
+    bcx: *mut *mut HostMemCtx,
+    pg: Option<PgRef<'_, sys::Query>>,
+    out: *mut *mut sys::PlannedStmt,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         plan_alternative(
             err.as_mut(),
-            |plan| *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr),
+            |plan| *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
             planner_params!(parse, query_string, cursor_options, bound_params),
             |pp| {
-                let mut po_ref = PgRef::from_raw(*po.cast::<*mut PgNode>());
-                let mut pcx_ref = PgRef::from_raw(*pcx.cast::<*mut sift_abi::HostMemCtx>());
-                let mut bcx_ref = PgRef::from_raw(*bcx.cast::<*mut sift_abi::HostMemCtx>());
+                let mut po_ref = PgRef::from_raw((*po).cast());
+                let mut pcx_ref = PgRef::from_raw(*pcx);
+                let mut bcx_ref = PgRef::from_raw(*bcx);
                 let res = cte_alt::plan_cte_alt_rs(
                     pp,
-                    PgRef::from_raw(ao.cast()),
-                    PgRef::from_raw(w.cast()),
-                    PgRef::from_raw(ca.cast()),
+                    opt_abi(ao),
+                    w,
+                    ca,
                     PgRef::from_raw(cx),
                     &mut po_ref,
                     &mut pcx_ref,
                     &mut bcx_ref,
-                    PgRef::from_raw(pg.cast()),
+                    opt_abi(pg),
                 )?;
-                *po.cast::<*mut PgNode>() = po_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
-                *pcx.cast::<*mut sift_abi::HostMemCtx>() = pcx_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
-                *bcx.cast::<*mut sift_abi::HostMemCtx>() = bcx_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
+                *po = po_ref.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
+                *pcx = pcx_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
+                *bcx = bcx_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
                 Ok(res)
             },
         )
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
-    parse: *mut PgNode,
+    parse: Option<PgRef<'_, sys::Query>>,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut PgNode,
-    op: *const PgNode,
-    w: *mut PgNode,
+    bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    op: Option<PgRef<'_, sys::Query>>,
+    w: &mut CCteWalk,
     md: bool,
     cx: *mut sift_abi::HostMemCtx,
-    pl: *mut PgNode,
-    po: *mut PgNode,
-    pcx: *mut PgNode,
-    out: *mut *mut PgNode,
+    pl: Option<PgRef<'_, sys::PlannedStmt>>,
+    po: *mut *mut sys::PlannedStmt,
+    pcx: *mut *mut HostMemCtx,
+    out: *mut *mut sys::PlannedStmt,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut po_slot = po.cast::<*mut PgNode>().as_ref().map(|&p| PgRef::from_raw(p));
-            let mut pcx_slot = pcx.cast::<*mut sift_abi::HostMemCtx>().as_ref().map(|&p| PgRef::from_raw(p));
+            let mut po_slot = po.as_ref().map(|&p| PgRef::from_raw(p.cast()));
+            let mut pcx_slot = pcx.as_ref().map(|&p| PgRef::from_raw(p));
             let plan = cte_alt::plan_dim_alt_rs(
                 planner_params!(parse, query_string, cursor_options, bound_params),
-                PgRef::from_raw(op.cast()),
-                PgRef::from_raw(w.cast()),
+                opt_abi(op),
+                w,
                 md,
                 PgRef::from_raw(cx),
-                PgRef::from_raw(pl.cast()),
+                opt_abi(pl),
                 po_slot.as_mut(),
                 pcx_slot.as_mut(),
             )?;
-            if let (Some(dst), Some(val)) = (po.cast::<*mut PgNode>().as_mut(), po_slot) {
-                *dst = val.map_or(ptr::null_mut(), PgRef::as_ptr);
+            if let (Some(dst), Some(val)) = (po.as_mut(), po_slot) {
+                *dst = val.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
             }
-            if let (Some(dst), Some(val)) = (pcx.cast::<*mut sift_abi::HostMemCtx>().as_mut(), pcx_slot) {
-                *dst = val.map_or(ptr::null_mut(), PgRef::as_ptr);
+            if let (Some(dst), Some(val)) = (pcx.as_mut(), pcx_slot) {
+                *dst = val.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
             }
-            *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr);
+            *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
-    parse: *mut PgNode,
+    parse: Option<PgRef<'_, sys::Query>>,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut PgNode,
-    lt: *mut PgNode,
+    bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    lt: Option<PgRef<'_, sys::Query>>,
     lcx: *mut sift_abi::HostMemCtx,
-    mm: *mut PgNode,
+    mm: Option<PgRef<'_, CScanMemo>>,
     jo: *const PgNode,
-    ca: *mut PgNode,
-    bt: *mut PgNode,
+    ca: Option<PgRef<'_, HostMemCtx>>,
+    bt: Option<PgRef<'_, sys::PlannedStmt>>,
     bcx: *mut sift_abi::HostMemCtx,
-    pl: *const PgNode,
-    out: *mut *mut PgNode,
+    pl: Option<PgRef<'_, sys::PlannedStmt>>,
+    out: *mut *mut sys::PlannedStmt,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let plan = cte_alt::plan_lateral_share_alt_rs(
                 planner_params!(parse, query_string, cursor_options, bound_params),
-                PgRef::from_raw(lt.cast()),
+                opt_abi(lt),
                 PgRef::from_raw(lcx),
-                PgRef::from_raw(mm.cast()),
+                opt_abi(mm),
                 PgRef::from_raw(jo.cast()),
-                PgRef::from_raw(ca.cast()),
-                PgRef::from_raw(bt.cast()),
+                ca,
+                opt_abi(bt),
                 PgRef::from_raw(bcx.cast()),
-                PgRef::from_raw(pl.cast()),
+                opt_abi(pl),
             )?;
-            *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr);
+            *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
-    parse: *mut PgNode,
+    parse: Option<PgRef<'_, sys::Query>>,
     query_string: *const c_char,
     cursor_options: i32,
-    bound_params: *mut PgNode,
-    ca: *mut PgNode,
-    out: *mut *mut PgNode,
+    bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    ca: Option<PgRef<'_, HostMemCtx>>,
+    out: *mut *mut sys::PlannedStmt,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let plan = cte_alt::plan_union_buckets_alt_rs(
                 planner_params!(parse, query_string, cursor_options, bound_params),
-                PgRef::from_raw(ca.cast()),
+                ca,
             )?;
-            *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr);
+            *out = plan.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
             Ok(())
         })
     }

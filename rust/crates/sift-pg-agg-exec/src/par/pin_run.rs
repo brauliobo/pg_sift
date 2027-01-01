@@ -465,8 +465,9 @@ pub unsafe fn par_quals_of(
             for (idx, cl) in list_iter_ptr::<u8>(sp.vqual.cast()).take(nq as usize).enumerate() {
                 let q = if !quals.is_null() { &mut *quals.add(idx) } else { &mut tmp };
                 let mut v_ptr: *const c_void = ptr::null();
+                let clause = PgRef::from_raw(cl.cast());
                 if c_try(|| {
-                    sift_text_qual_of(cl.cast(), SIFT_AGG_BQ_RELID, q.text.as_mut_ptr().cast(), (&raw mut v_ptr).cast())
+                    sift_text_qual_of(clause, SIFT_AGG_BQ_RELID, q.text.as_mut_ptr().cast(), (&raw mut v_ptr).cast())
                 })? {
                     let vf = node_fields::var(live(v_ptr)?);
                     let vatt = vf[1] as i64 as i16;
@@ -480,7 +481,7 @@ pub unsafe fn par_quals_of(
                         return Ok(false);
                     }
                 } else {
-                    if node_tag(PgRef::from_raw(cl.cast())) != PWT_TAG_OPEXPR {
+                    if node_tag(clause) != PWT_TAG_OPEXPR {
                         return Ok(false);
                     }
                     let of = node_fields::operator(live(cl)?);

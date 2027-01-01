@@ -47,8 +47,8 @@ use crate::plan::bridge::pg::{
     bms_copy, bms_is_subset, bms_make_singleton, copy_object, expr_replace_kids, expr_type_mod_coll, lappend,
     list_concat_copy, list_copy, list_first, list_len, list_make1, list_make2, list_member, list_nth, list_to_vec,
     make_alias, make_ands_explicit, make_ands_implicit, make_from_expr, make_int8_const, make_null_const,
-    make_null_test, make_opclause, make_rtr, make_var, pg_equal, pstrdup_bytes, query_kids, query_replace_kids,
-    rt_fetch, run_pg, tag_of, tlist_add,
+    make_null_test, make_opclause, make_rtr, make_var, pg_equal, pstrdup_bytes, query_replace_kids, rt_fetch, run_pg,
+    tag_of, tlist_add,
 };
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::host::client::read;
@@ -648,7 +648,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
         jrti: u32,
         s: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        let (query, sub) = unsafe { (PgRef::from_raw(q.as_ptr().cast()), PgRef::from_raw(s.as_ptr().cast())) };
+        let (query, sub) = (tagged(q), typed(s));
         let (_, mut ok, any_nn) = lateral_empty_defaults(sub)?;
         if ok
             && any_nn
@@ -695,88 +695,54 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
         eqs: NodeOpt<'pg>,
         rest: NodeOpt<'pg>,
     ) -> Result<(), SiftError> {
-        let (qu, gu) = (q.as_ptr().cast::<c_void>(), g.as_ptr().cast::<c_void>());
-        let mut j = (join_expr.as_ptr()).cast::<c_void>();
-        let query = unsafe { PgRef::from_raw(gu.cast()) };
-        let g0 = nodes::query(query);
-        let g1 = nodes::grouping(query);
-        let g2 = nodes::ordering(query);
-        let (defs, ok, any_nn) = if g1[0] == 0 && g2[2] == 0 && ((g0[0] >> 1) & 1) != 0 {
-            lateral_empty_defaults(query)?
-        } else {
-            (None, false, false)
-        };
-        if j.is_null() {
-            let fl =
-                read::from_list(planner_node(&read::query_jointree(planner_node(&qu.cast())).cast())).cast::<c_void>();
-            let larg = if list_len(planner_node(&fl.cast())) == 2 {
-                list_first(planner_list(&fl.cast())).as_ptr().cast::<c_void>()
+        let outer = required::<sys::Query>(q)?;
+        let inner = required::<sys::Query>(g)?;
+        let scalar = inner.group_clause().is_empty() && inner.limit_count().is_none();
+        let (defs, ok, any_nn) =
+            if scalar && inner.has_aggs() { lateral_empty_defaults(Some(inner))? } else { (None, false, false) };
+        let mut join = join_expr;
+        if join.is_none() {
+            let from = outer.jointree().map(|tree| tree.fromlist()).unwrap_or_default();
+            let left = if from.len() == 2 {
+                from.get(0)
             } else {
-                make_from_expr(
-                    unsafe { PgRef::from_raw(crate::plan::host::pg::delete_last(list_copy(fl.cast())?)?) },
-                    0,
-                )?
-                .as_ptr()
-                .cast()
+                let items = crate::plan::host::pg::delete_last(list_copy(from.as_ptr().cast())?)?;
+                tagged(make_from_expr(unsafe { borrow_node(items) }, 0)?)
             };
-            j = unsafe {
-                make_join_expr(PgRef::from_raw(qu.cast()), 0, PgRef::from_raw(larg.cast()), make_rtr(lrti)?)
-            }?
-            .as_ptr()
-            .cast();
-            set::from_list(required_node(&qu.cast())?, crate::pg::planner_list(&list_make1(j.cast())?));
+            join = make_join_expr(Some(outer), 0, left, make_rtr(lrti)?)?;
+            set::from_list(outer, crate::pg::planner_list(&list_make1(join.as_ptr())?));
         }
-        let j0 = nodes::join(planner_node(&j.cast()));
-        if g1[0] == 0 && g2[2] == 0 && (j0[0] & 0xFFFF_FFFF) != 1 {
-            let jrti = (j0[0] >> 32) as u32;
+        let expr = required::<sys::JoinExpr>(join)?;
+        if scalar && expr.jointype().0 != 1 {
+            let jrti = expr.rtindex() as u32;
             let nulled = bms_make_singleton(jrti as i32)?;
-            set::join_identity(required_node(&j.cast())?, 1, u64::from(jrti));
-            let jrte = rt_fetch(jrti, planner_list(&read::query_rtable(planner_node(&qu.cast())).cast()))
-                .as_ptr()
-                .cast::<c_void>();
-            set::join_type(required_node(&jrte.cast())?, 1);
-            add_nulling_relids_impl(unsafe { PgRef::from_raw(qu.cast()) }, lrti, nulled)?;
-            let jt = read::query_jointree(planner_node(&qu.cast())).cast::<PgNode>();
-            j = (find_join_for_rti(self, unsafe { borrow_node(jt) }, lrti).as_ptr()).cast();
+            set::join_identity(expr, 1, u64::from(jrti));
+            let entry =
+                rt_fetch(jrti, outer.rtable()).ok_or_else(|| SiftError::invariant("missing lateral join entry"))?;
+            set::join_type(entry, 1);
+            add_nulling_relids_impl(q, lrti, nulled)?;
+            join = find_join_for_rti(self, opt_abi(outer.jointree()), lrti);
         }
-        let orig_tl = read::query_target_list(planner_node(&gu.cast())).cast::<c_void>();
-        let orig_len = list_len(planner_node(&orig_tl.cast()));
-        let saved_tl = if ok && any_nn { list_copy(orig_tl.cast())? } else { ptr::null_mut() };
-        let lrte = rt_fetch(lrti, planner_list(&read::query_rtable(planner_node(&qu.cast())).cast()))
-            .as_ptr()
-            .cast::<c_void>();
-        let (query_ref, rte_ref, eq_list, rest_list) = unsafe {
-            (
-                PgRef::from_raw(gu.cast()),
-                live(lrte)?,
-                PgListRef::from_raw(eqs.as_ptr().cast()),
-                PgListRef::from_raw(rest.as_ptr().cast()),
-            )
-        };
-        let on = group_by_ties(query_ref, rte_ref, lrti, eq_list, rest_list, true)?;
-        set::join_quals(required_node(&j.cast())?, make_ands_explicit(on)?);
+        let original = inner.target_list();
+        let orig_len = original.len();
+        let saved_tl = if ok && any_nn { list_copy(original.as_ptr().cast())? } else { ptr::null_mut() };
+        let entry =
+            rt_fetch(lrti, outer.rtable()).ok_or_else(|| SiftError::invariant("missing lateral subquery entry"))?;
+        let on = group_by_ties(Some(inner), entry, lrti, node_list(eqs), node_list(rest), true)?;
+        set::join_quals(required(join)?, make_ands_explicit(on)?);
         if ok && any_nn {
-            let te = list_nth(planner_list(&(read::query_target_list(planner_node(&gu.cast()))).cast()), orig_len)
-                .as_ptr()
-                .cast::<sift_abi::PgList>()
-                .cast::<c_void>();
+            let te = inner.target_list().get(orig_len).as_ptr();
             let pres_key = node_ptr(throwing::var_from_entry(u64::from(lrti), te.cast())?);
             let mut depth = 0i32;
             let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_CTE_SUBQUERIES;
-            let kids = query_kids(unsafe { PgRef::from_raw(qu.cast()) }, true, flags)?;
+            let kids = super::children(outer.node(), true, Some(flags))?;
             let mut nkids = Vec::with_capacity(kids.len());
-            let (defaults, targets, key) = unsafe {
-                (
-                    PgListRef::from_raw(defs.as_ptr().cast()),
-                    PgListRef::from_raw(saved_tl.cast()),
-                    PgRef::from_raw(pres_key.cast()),
-                )
-            };
-            for k in kids {
-                let child = unsafe { PgRef::from_raw(k.cast()) };
-                nkids.push(wrap_lateral_mut(child, lrti, defaults, targets, key, &mut depth)?);
+            let targets = unsafe { PgListRef::from_raw(saved_tl.cast()) };
+            let key = planner_node(&pres_key);
+            for child in kids {
+                nkids.push(wrap_lateral_mut(child, lrti, node_list(defs), targets, key, &mut depth)?);
             }
-            let _ = query_replace_kids(unsafe { PgRef::from_raw(qu.cast()) }, &mut nkids, flags)?;
+            query_replace_kids(q, &mut nkids, flags)?;
         }
         Ok(())
     }

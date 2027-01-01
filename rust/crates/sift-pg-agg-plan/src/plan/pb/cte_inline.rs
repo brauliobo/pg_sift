@@ -22,7 +22,7 @@ fn plain_agg_cte_body(body: Option<PgRef<'_, sys::Query>>) -> bool {
 }
 pub fn cte_inline_ctes_impl(
     q: Option<PgRef<'_, PgNode>>,
-    w: Option<PgRef<'_, PgNode>>,
+    w: &mut crate::plan::ir::emit::CCteWalk,
     scope_only: bool,
     mark_dimensions: bool,
 ) -> Result<(), SiftError> {
@@ -50,8 +50,8 @@ pub fn cte_inline_ctes_impl(
 pub fn mark_cte_impl(
     q: Option<PgRef<'_, PgNode>>,
     cte: Option<PgRef<'_, PgNode>>,
-    read: Option<PgRef<'_, PgNode>>,
-    w: Option<PgRef<'_, PgNode>>,
+    read: &mut crate::plan::cte::fields::CteRead,
+    w: &mut crate::plan::ir::emit::CCteWalk,
 ) -> Result<(), SiftError> {
     let Some(info) = backend::cte_gsets::read_cte(cte, read, w)? else {
         return Ok(());

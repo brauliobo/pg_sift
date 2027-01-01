@@ -39,13 +39,15 @@ pub(super) struct ScopeDeclarations {
     pub items: [*mut ScopeSpec; crate::abi::consts::SIFT_SCOPE_MAX],
 }
 #[repr(C)]
-pub(super) struct MemoRing {
+#[derive(Debug)]
+pub struct MemoRing {
     pub ring: *mut ScopeMemoHeader,
     pub stride: usize,
     pub n: i32,
 }
 #[repr(C)]
-pub(super) struct ScopeMemoHeader {
+#[derive(Debug)]
+pub struct ScopeMemoHeader {
     pub cx: *mut HostMemCtx,
     pub used: u64,
 }
@@ -58,7 +60,7 @@ pub(super) struct TextQual {
     pub len: u32,
     pub needle: sift_pg_core::shred::CSiftLikeNeedle,
 }
-pub(super) use sift_f2_agg::preagg_abi_types::CSiftRefusalCandidate as Candidate;
+
 #[repr(C)]
 pub(super) struct Refusal {
     pub arm: *const c_char,
