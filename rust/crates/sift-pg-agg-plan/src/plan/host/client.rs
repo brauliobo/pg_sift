@@ -308,7 +308,7 @@ fn emit_node<E>(
     }
     visit(v)
 }
-#[inline]
+#[inline(always)]
 fn emit_list<E>(
     list: *mut PgList,
     mutate: bool,
@@ -344,6 +344,7 @@ pub(crate) fn extra_expr_children(node: *const PgNode, ast: u8) -> Option<([*mut
     })
 }
 
+#[inline(always)]
 pub(crate) fn try_visit_expr_children<E>(
     node: *mut PgNode,
     mutate: bool,
