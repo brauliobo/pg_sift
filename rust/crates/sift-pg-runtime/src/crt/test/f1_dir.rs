@@ -1,5 +1,4 @@
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(super) mod prelude {
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::test::CtResult;
@@ -30,10 +29,10 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
     pub(crate) use crate::f1::store::host::try_read_buf;
     pub(crate) use crate::f1::store::host::{
-        FIRST_DATA_BLKNO, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, rel_name_string,
+        FIRST_DATA_BLKNO, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_ROW_EXCLUSIVE_LOCK, rel_name_string,
     };
     pub(crate) use crate::f1::store::ops::{
-        CSiftDirChange, freelist_walk_rs, read_full_directory, sift_dir_free, try_dir_update, try_lock_meta,
+        CSiftDirChange, freelist_walk_rs, read_full_directory, sift_dir_free, try_dir_update,
     };
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
@@ -566,8 +565,7 @@ pub(super) fn run_dir_check(fc: &HostCallInfo) -> CtResult<u64> {
             }
         }
         sift_dir_free(snap);
-        let mb = try_lock_meta(&idx, PG_BUF_SHARE as i32)?;
-        let res = freelist_walk_rs(&idx, mb, |blk, exts| {
+        let res = freelist_walk_rs(&idx, |blk, exts| {
             if set.contains(&blk) {
                 return Err(ct_err(&format!("free list page {blk} is a block of the directory chain")));
             }
@@ -580,7 +578,6 @@ pub(super) fn run_dir_check(fc: &HostCallInfo) -> CtResult<u64> {
             }
             Ok(true)
         });
-        UnlockReleaseBuffer(mb);
         idx.close()?;
         res?;
         Ok(nchain as u64)

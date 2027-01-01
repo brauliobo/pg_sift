@@ -235,20 +235,16 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         108 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             srf_init(fc)?;
-            let (mb, _) = try_read_buf(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_SHARE)?;
-            let res = unsafe {
-                freelist_walk_rs(&idx, mb, |blk, exts| {
-                    for e in exts {
-                        srf_put(
-                            fc,
-                            &[u64::from(blk), u64::from(e.start), u64::from(e.nblocks), u64::from(e.safexid != 0)],
-                            &[false; 4],
-                        )?;
-                    }
-                    Ok(true)
-                })
-            };
-            unsafe { UnlockReleaseBuffer(mb) };
+            let res = freelist_walk_rs(&idx, |blk, exts| {
+                for e in exts {
+                    srf_put(
+                        fc,
+                        &[u64::from(blk), u64::from(e.start), u64::from(e.nblocks), u64::from(e.safexid != 0)],
+                        &[false; 4],
+                    )?;
+                }
+                Ok(true)
+            });
             idx.close()?;
             res.map(|()| Some(0))
         }
