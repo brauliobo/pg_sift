@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if action == 0 {
-            return sift_pg_base::host_result!(sift_cd_pg_stage_peek_route(rel.as_ptr(), st_arg, key_lo));
+            return sift_pg_base::host_result!(sift_cd_pg_stage_peek_route(rel.as_ptr(), st_arg.cast(), key_lo));
         }
         sift_pg_base::pg::pg_try_call(move || {
             if action == 1 {

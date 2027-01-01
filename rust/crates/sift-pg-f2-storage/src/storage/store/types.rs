@@ -325,13 +325,6 @@ pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
         }
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_store_locator(rel: &HostRel, loc: *mut sift_abi::ffi::CRelFileLocator) -> u32 {
-    use sift_pg_base::pg::RelFields;
-    // SAFETY: caller supplies a writable `CRelFileLocator`.
-    unsafe { *loc = rel.locator() };
-    rel.oid()
-}
 pub(crate) fn sift_store_attributes(rel: &HostRel, fields: &mut [CStoreAttField]) {
     let layout = sift_pg_base::sys::pg_layout();
     // SAFETY: `rel` is an open relation; iterate within both `natts` and `fields.len()`.

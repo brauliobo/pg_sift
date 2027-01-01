@@ -36,7 +36,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);
     pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_abi::handles::SiftTxnStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
     pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void);
-    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_pg_table::types::CTxnStage, key_lo: *const u8);
+    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_abi::handles::SiftTxnStage, key_lo: *const u8);
     pub(crate) fn sift_cd_pg_upd_tuple_info(oldt: *mut sift_pg_sys::pg::HeapTupleData, newt: *mut sift_pg_sys::pg::HeapTupleData, new_tid_out: *mut u64, xid_out: *mut u32, cmax_out: *mut u32, is_sub_out: *mut bool);
     pub(crate) fn sift_cd_pg_tmp_open(fd: *mut c_int);
     pub(crate) fn sift_cd_pg_tmp_close(fd: *mut c_int);
