@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::hooks::sift_col_plan_cache_memo;
-use crate::ile::keys_src::sift_agg_source_enter;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, struct_size};
@@ -112,8 +111,4 @@ pub fn foreign_keys(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
 }
 pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
     Ok([(unsafe { pg_try_call(|| try_index_open(a as u32, g0 as i32)) }?.cast::<PgNode>()) as usize as u64, 0, 0, 0])
-}
-pub fn source_enter(a: NodeOpt<'_>, g0: u64, g1: NodeOpt<'_>) -> Result<(), SiftError> {
-    invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut PgNode, a.as_ptr(), u64::from(g0 != 0), g1.as_ptr())?;
-    Ok(())
 }

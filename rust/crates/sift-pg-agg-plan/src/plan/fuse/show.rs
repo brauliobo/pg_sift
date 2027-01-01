@@ -2,8 +2,8 @@ use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggLeaves;
 use crate::plan::bridge::support::{
-    BinaryOperator, SiftHeapVetStats, SiftScopeShow, binary_operator, bind_relation_leaves, const_int_value,
-    err_internal, heap_vet_stats, pg_call, scope_show_fields,
+    BinaryOperator, SiftScopeShow, binary_operator, bind_relation_leaves, const_int_value, err_internal, pg_call,
+    scope_show_fields,
 };
 use crate::plan::cost::scope::sift_rs_scope_repair_reason;
 use crate::plan::fuse::scope::*;
@@ -124,45 +124,41 @@ pub unsafe extern "C" fn sift_agg_scope_show(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_show_scan(
-    stats: *const c_void,
+pub(crate) fn sift_agg_scope_show_scan(
+    stats: &sift_pg_agg_abi::agg::CSiftAggScanStats,
     workers: c_int,
-    serial_because: *const c_char,
+    serial_because: Option<&CStr>,
     unnest: bool,
-    es: *mut sift_abi::PgExplainState,
-) {
-    pg_call(|| {
-        let Some(stats_ref) = (unsafe { PgRef::<SiftHeapVetStats>::from_raw(stats.cast()) }) else {
-            return Ok(());
-        };
-        let es = unsafe { &*es };
-        let si = heap_vet_stats(stats_ref);
-        let (vet_rows, vet_blocks, dead, vet_why, reread, grans, pz, ps) =
-            (si[0], si[1], si[2], crate::pg::node_ptr(si[3]), si[4], si[5], si[6], si[7]);
-        if workers > 0 {
-            es.integer(c"Workers Launched", i64::from(workers))?;
+    es: &sift_abi::PgExplainState,
+) -> Result<(), SiftError> {
+    if workers > 0 {
+        es.integer(c"Workers Launched", i64::from(workers))?;
+    }
+    explain_uint(c"Rows Checked Against Heap", stats.heap_vet_rows, es)?;
+    let wanted = unsafe { sift_explain_wanted(es.as_ptr()) };
+    if stats.heap_vet_rows > 0 && wanted {
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_agg_explain_heap_checks(
+                es.as_ptr(),
+                stats.heap_vet_why.as_ptr(),
+                stats.heap_vet_blocks,
+                stats.heap_rows_dead,
+                e,
+            )
+        })?;
+    }
+    if unnest || stats.heap_reread_rows > 0 {
+        explain_uint(c"Rows Reread From Heap", stats.heap_reread_rows, es)?;
+    }
+    if wanted {
+        explain_uint(c"Granules Scanned", stats.grans, es)?;
+        explain_uint(c"Granules Pruned By Zone Map", stats.grans_pruned_zone, es)?;
+        explain_uint(c"Granules Pruned By Skip Index", stats.grans_pruned_skip, es)?;
+        if let Some(reason) = serial_because {
+            es.text(c"Serial Because", reason)?;
         }
-        explain_uint(c"Rows Checked Against Heap", vet_rows, es)?;
-        let wanted = unsafe { sift_explain_wanted(es.as_ptr()) };
-        if vet_rows > 0 && wanted {
-            planner::call_host(|e| unsafe {
-                planner::sift_pg_plan_agg_explain_heap_checks(es.as_ptr(), vet_why, vet_blocks, dead, e)
-            })?;
-        }
-        if unnest || reread > 0 {
-            explain_uint(c"Rows Reread From Heap", reread, es)?;
-        }
-        if !wanted {
-            return Ok(());
-        }
-        explain_uint(c"Granules Scanned", grans, es)?;
-        explain_uint(c"Granules Pruned By Zone Map", pz, es)?;
-        explain_uint(c"Granules Pruned By Skip Index", ps, es)?;
-        if !serial_because.is_null() {
-            es.text(c"Serial Because", unsafe { CStr::from_ptr(serial_because) })?;
-        }
-        Ok(())
-    });
+    }
+    Ok(())
 }
 /* ---- 3. JSONB Array-Length Qual Shims ---- */
 pub(crate) fn json_length_qual(

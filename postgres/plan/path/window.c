@@ -634,12 +634,6 @@ uint64 sift_pg_plan_read_agg_part_prune_at_start(const void *p0) {
 	const AggPlan *p = p0;
 	return sift_agg_part_prune_at_start(&p->spec);
 }
-uint64 sift_pg_plan_read_heap_vet_rows(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	const SiftAggScanStats *st = p0;
-	memcpy(o, (uint64[8]) {st->heap_vet_rows, st->heap_vet_blocks, st->heap_rows_dead, (uintptr_t) st->heap_vet_why, st->heap_reread_rows, st->grans, st->grans_pruned_zone, st->grans_pruned_skip}, 64);
-	return 1;
-}
 uint64 sift_pg_plan_read_agg_key_bin(const void *p0, const void *p1, int64 i0) {
 	uint64 *o = (uint64 *) p1;
 	const SiftAggBin *b = sift_agg_key_bin(p0, (int) (i0 - 10));

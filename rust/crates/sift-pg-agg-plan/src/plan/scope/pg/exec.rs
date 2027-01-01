@@ -92,10 +92,6 @@ pub fn plan_state(a: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode, *mut PgNo
     let qc = fd_ptr(st, FD_ESTATE_ES_QUERY_CXT);
     Ok((ec, sn, qc, pl))
 }
-pub fn evaluate(a: *mut PgNode, b: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let v = pg::eval_switch(a, b)?;
-    Ok((v.value, v.is_null, v.ty))
-}
 pub fn slot_desc(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut out = ptr::null_mut::<PgNode>();
 
@@ -135,12 +131,6 @@ pub fn delete_context(a: *mut PgNode) -> Result<(), SiftError> {
     pg::delete_context(a)?;
     Ok(())
 }
-pub fn spec_index_qual(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(fd_ptr(a, FD_SIFTAGGSPEC_INDEXQUAL))
-}
-pub fn init_expression(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok((pg::init_expr(a, b)?) as usize as u64)
-}
 pub fn own(a: *mut PgNode, value0: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftError> {
     pg::own(a, value0, value1)?;
     Ok(())
@@ -159,4 +149,24 @@ pub fn runtime_keys(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<(), S
 pub fn custom_rescan(a: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::custom_rescan(a)?;
     Ok(())
+}
+
+#[derive(Debug)]
+pub struct ScopeKey(ptr::NonNull<sift_pg_sys::pg::ExprState>);
+
+impl ScopeKey {
+    pub fn init(
+        key: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+        node: &sift_abi::PgCustomScanState,
+    ) -> Result<Self, SiftError> {
+        let state = pg::init_expr(key.as_ptr().cast(), node.as_ptr().cast())?;
+        ptr::NonNull::new(state.cast())
+            .map(Self)
+            .ok_or_else(|| SiftError::invariant("scope key has no expression state"))
+    }
+
+    pub fn evaluate(&self, context: &sift_abi::PgExprContext) -> Result<(u64, u64, u64), SiftError> {
+        let v = pg::eval_switch(self.0.as_ptr().cast(), context.as_ptr().cast())?;
+        Ok((v.value, v.is_null, v.ty))
+    }
 }

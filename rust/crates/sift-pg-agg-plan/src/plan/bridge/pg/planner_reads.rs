@@ -28,7 +28,7 @@ macro_rules! c_opaque {
     )+ };
 }
 
-c_opaque!(SiftJoinParDsm, SiftHeapVetStats, SiftScopeShow, SiftColSchemaRef);
+c_opaque!(SiftJoinParDsm, SiftScopeShow, SiftColSchemaRef);
 
 unsafe extern "C" {
     static sift_agg_scope: bool;
@@ -55,7 +55,6 @@ unsafe extern "C" {
     fn sift_pg_plan_read_table(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_scope_spec(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_agg_part_prune_at_start(p0: *const PgNode) -> u64;
-    fn sift_pg_plan_read_heap_vet_rows(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_agg_key_bin(p0: *const PgNode, p1: *const PgNode, i0: i64) -> u64;
     fn sift_pg_plan_read_agg_spec_part_oid(p0: *const PgNode, p1: *const PgNode, i0: i64) -> u64;
     pub(crate) fn sift_pg_plan_read_spec_part_info(spec: *const PgNode, k: i32) -> u64;
@@ -260,13 +259,6 @@ pub(crate) fn scope_show_fields(s: PgRef<'_, SiftScopeShow>) -> [u64; 9] {
 }
 pub(crate) fn prunes_partitions_at_start(p: &CAggPlan) -> bool {
     unsafe { sift_pg_plan_read_agg_part_prune_at_start(ptr::from_ref(p).cast()) != 0 }
-}
-pub(crate) fn heap_vet_stats(stats: PgRef<'_, SiftHeapVetStats>) -> [u64; 8] {
-    let mut out = [0u64; 8];
-    unsafe {
-        let _ = sift_pg_plan_read_heap_vet_rows(stats.as_ptr().cast(), out.as_mut_ptr().cast());
-    }
-    out
 }
 pub(crate) fn spec_part_source(p: &CAggPlan, leaf: PgRef<'_, pg_sys::RelOptInfo>, k: usize) -> u64 {
     unsafe { sift_pg_plan_read_agg_spec_part_oid(ptr::from_ref(p).cast(), leaf.as_ptr().cast(), k as i64) }

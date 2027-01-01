@@ -19,8 +19,8 @@ use crate::plan::node::datum::vec_datum_res;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, cost_snapshot, expr_type_mod_coll, guc_snapshot, list_first, list_len, list_nth, p2u,
-    pg_alloc_typed, pg_free, scope_pg_call, u2p,
+    cost_snapshot, expr_type_mod_coll, guc_snapshot, list_first, list_len, list_nth, p2u, pg_alloc_typed, pg_free,
+    scope_pg_call, u2p,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;

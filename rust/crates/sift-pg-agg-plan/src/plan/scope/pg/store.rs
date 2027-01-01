@@ -2,11 +2,15 @@
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, snapshot};
-use crate::plan::scope::scan::CSiftScopeMembers;
 use core::ffi::c_int;
 use core::ptr;
+use core::ptr::NonNull;
+use sift_abi::HostSnap;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggScanStats;
+use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
 
 const SCOPE_METHODS: [u16; 9] = [
     FD_SIFTSCOPEOPS_BUILD_ROUTER,
@@ -222,121 +226,78 @@ pub fn bind_quals(
     invoke::void_ptr_ptr_ptr(zone_method(ops, FD_SIFTZONEOPS_BIND_QUALS), rel, quals, expressions).map(drop)
 }
 
-/// Adds the rows of the table `rel` that pass `quals` to `group`.
-pub fn scan_table(
-    ops: *const PgNode,
-    spec: *mut PgNode,
-    group: *mut PgNode,
-    rel: *mut PgNode,
-    quals: *mut PgNode,
-    snapshot: *mut PgNode,
-    stats: *mut PgNode,
+pub fn scan(
+    source: &CSiftAggScanSrc,
+    group: NonNull<CSiftAggGroup>,
+    snapshot: &HostSnap,
+    stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-        zone_method(ops, FD_SIFTZONEOPS_SCAN_TABLE),
-        spec,
-        group,
-        rel,
-        quals,
-        snapshot,
-        ptr::null_mut(),
-        0,
-        stats,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )
-    .map(drop)
+    let ops = source.ops.cast();
+    let spec = source.spec.cast_mut().cast();
+    let group = group.as_ptr().cast();
+    let heap = source.heap.cast();
+    let snapshot = snapshot.as_ptr().cast();
+    let stats = ptr::from_mut(stats).cast();
+    let none = ptr::null_mut();
+    if source.index.is_null() {
+        invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
+            zone_method(ops, FD_SIFTZONEOPS_SCAN_TABLE),
+            spec,
+            group,
+            heap,
+            source.quals.cast(),
+            snapshot,
+            none,
+            0,
+            stats,
+            none,
+            none,
+            none,
+        )?;
+    } else {
+        invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
+            zone_method(ops, FD_SIFTZONEOPS_SCAN_RUN),
+            spec,
+            group,
+            heap,
+            source.index.cast(),
+            source.keys.cast(),
+            source.nkeys as u64,
+            snapshot,
+            none,
+            0,
+            source.router.cast_mut().cast(),
+            stats,
+            none,
+            none,
+            none,
+        )?;
+    }
+    Ok(())
 }
 
-/// A read of the rows of `heap` that the scan keys of an index find.
-#[derive(Clone, Copy, Debug)]
-pub struct IndexRun {
-    pub spec: *mut PgNode,
-    pub group: *mut PgNode,
-    pub heap: *mut PgNode,
-    pub index: *mut PgNode,
-    pub keys: *mut PgNode,
-    pub nkeys: u64,
-    pub snapshot: *mut PgNode,
-    pub router: *mut PgNode,
-    pub stats: *mut PgNode,
-}
-
-pub fn scan_run(ops: *const PgNode, run: IndexRun) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
-        zone_method(ops, FD_SIFTZONEOPS_SCAN_RUN),
-        run.spec,
-        run.group,
-        run.heap,
-        run.index,
-        run.keys,
-        run.nkeys,
-        run.snapshot,
-        ptr::null_mut(),
-        0,
-        run.router,
-        run.stats,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )
-    .map(drop)
-}
-
-/// Unnests the documents of the rows that `run` reads. A table has no index and no keys.
-pub fn unnest_run(ops: *const PgNode, run: IndexRun) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-        group_method(ops, FD_SIFTSTOREOPS_JSONB, FD_SIFTJSONBOPS_UNNEST_RUN),
-        run.spec,
-        run.group,
-        run.heap,
-        run.index,
-        run.keys,
-        run.nkeys,
-        run.snapshot,
-        run.router,
-        run.stats,
-        ptr::null_mut(),
-    )
-    .map(drop)
-}
-
-/// The members of `keys` in one source: one array and one router for each group.
-#[derive(Debug)]
-pub struct MemberRead<'a> {
-    pub heap: *mut PgNode,
-    pub index: *mut PgNode,
-    pub ord: i32,
-    pub snapshot: *mut PgNode,
-    pub key_type: u32,
-    pub keys: &'a [u64],
-    pub member_type: u32,
-    pub scan_keys: *mut PgNode,
-    pub nscan_keys: c_int,
-    pub memory: *mut PgNode,
-    pub by_key: bool,
-    pub arrays: &'a mut [CSiftScopeMembers],
-    pub routers: &'a mut [u64],
-}
-
-pub fn key_members(ops: *const PgNode, read: MemberRead<'_>) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(
-        group_method(ops, FD_SIFTSTOREOPS_SCOPE, FD_SIFTSCOPEOPS_KEY_MEMBERS),
-        read.heap,
-        read.index,
-        read.ord as u64,
-        read.snapshot,
-        read.key_type.into(),
-        read.keys.as_ptr().cast_mut().cast(),
-        read.keys.len() as u64,
-        read.member_type.into(),
-        read.scan_keys,
-        read.nscan_keys as u64,
-        read.memory,
-        read.by_key.into(),
-        read.arrays.as_mut_ptr().cast(),
-        read.routers.as_mut_ptr().cast(),
-    )
-    .map(drop)
+pub fn unnest_run(
+    source: &CSiftAggScanSrc,
+    group: NonNull<CSiftAggGroup>,
+    snapshot: &HostSnap,
+    stats: &mut CSiftAggScanStats,
+) -> Result<(), SiftError> {
+    // SAFETY: the registered store owns the operations and the running group holds every argument live.
+    let run = unsafe { source.ops.as_ref().and_then(|ops| ops.jsonb.as_ref()) }
+        .and_then(|json| json.unnest_run)
+        .ok_or_else(|| SiftError::invariant("scope source has no unnest operation"))?;
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        run(
+            source.spec.cast(),
+            group.as_ptr().cast(),
+            source.heap,
+            source.index,
+            source.keys,
+            source.nkeys,
+            snapshot.as_ptr(),
+            source.router,
+            ptr::from_mut(stats).cast(),
+            ptr::null_mut(),
+        )
+    })?)
 }

@@ -24,7 +24,7 @@ const UNION_PAGE_BYTES: f64 = 8192.0;
 #[derive(Debug)]
 pub(super) struct UnionSemiProbe {
     rows: Child,
-    key: *mut PgNode,
+    key: exec::ScopeKey,
     plan: UnionProbePlan,
     probe: OpenProbe,
     scope_ix: *mut PgNode,
@@ -122,7 +122,7 @@ impl CustomNode for UnionSemiProbe {
         let plan = UnionProbePlan::from_words(&words.iter().collect::<Vec<_>>()).ok_or_else(missing)?;
         let key = keys.get(0).ok_or_else(missing)?;
         let rows = node.start_outer(flags)?;
-        let key = crate::pg::node_ptr(exec::init_expression(key.as_ptr().cast(), node.as_ptr().cast())?);
+        let key = exec::ScopeKey::init(key, node)?;
         let closed = || SiftError::invariant("a scope of the plan lost an index");
         let probe = open_probe(plan.scope_ix, plan.scope_ord, plan.target_key)?.ok_or_else(closed)?;
         let scope_ix = union_open_scope_ix(plan.scope_ix)?;
@@ -155,7 +155,7 @@ impl CustomNode for UnionSemiProbe {
                 slot.store_columns_of(row)?;
                 expressions.set_scan_row(slot);
             }
-            let (value, is_null, kind) = exec::evaluate(self.key, expressions.as_ptr().cast())?;
+            let (value, is_null, kind) = self.key.evaluate(expressions)?;
             let Some(member) = datum_to_i64(value, kind as u32).filter(|_| is_null == 0) else {
                 continue;
             };

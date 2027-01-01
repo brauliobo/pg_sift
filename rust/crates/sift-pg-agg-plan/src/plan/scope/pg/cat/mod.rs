@@ -199,7 +199,3 @@ pub fn relation_close(a: *mut PgNode) -> Result<(), SiftError> {
     pg::relation_close(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
-pub fn source_enter(a: NodeOpt<'_>, value0: u64, value1: NodeOpt<'_>) -> Result<(), SiftError> {
-    cat_ops::source_enter(a, value0, value1)?;
-    Ok(())
-}
