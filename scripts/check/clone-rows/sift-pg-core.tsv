@@ -1,4 +1,3 @@
-8	block	alloc_page_slot
 1	const	BUDGET_MAINT_MEM
 1	const	SIFT_COL_ARR_NOIMAGE
 1	const	SIFT_ERR_LIMIT
@@ -29,6 +28,7 @@
 6	fn	sift_cc_policy_validate_list
 7	fn	sift_fmix64
 20	fn	sift_like_find_neon
+4	fn	sift_tidbridge_add_rowloc
 4	fn	sift_tidbridge_add_tid
 6	fn	sift_tidbridge_probe_tid
 8	fn	wide_and_count_k
@@ -68,6 +68,7 @@
 1	text	expected hll(...) or kll(...)
 1	text	expected hll(...) or kll(...)
 1	text	expected hll(...) or kll(...)
+1	text	host array capacity overflow
 1	text	k must be a number, as name(k=200)
 1	text	k must be between 64 and 1024
 1	text	lz4 level must be a number between 1 and 12

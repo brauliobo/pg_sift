@@ -58,7 +58,8 @@ fn main() -> io::Result<()> {
 fn compile_c_macros(dir: &Path) -> io::Result<()> {
     println!("cargo:rerun-if-env-changed=SIFT_PG_INCLUDE");
     println!("cargo:rerun-if-changed=tests/macros.c");
-    println!("cargo:rerun-if-changed=../../../postgres/shim.c");
+    println!("cargo:rerun-if-changed=bindings/headers.h");
+    println!("cargo:rerun-if-changed=bindings/datum.inc");
     let include = env::var("SIFT_PG_INCLUDE").map_err(io::Error::other)?;
     let object = dir.join("macros.o");
     let compiler = env::var("CC").unwrap_or_else(|_| "cc".into());

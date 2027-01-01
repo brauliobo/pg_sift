@@ -1,5 +1,4 @@
 9	block	alternative_subplan
-8	block	rcol_in_expr
 1	const	BT_GE
 1	const	BT_GT
 1	const	BT_LE
@@ -25,7 +24,6 @@
 1	const	JENTRY_OFFLENMASK
 1	const	JENTRY_TYPEMASK
 1	const	MAX_STAR_DIMS
-1	const	MAX_STAR_PAY
 1	const	PG_JOIN_ANTI
 1	const	PG_JOIN_FULL
 1	const	PG_JOIN_INNER
@@ -57,17 +55,10 @@
 5	fn	from_u8
 28	fn	from_u8
 8	fn	is_subset
-8	fn	join_for_clauses
-11	fn	own_paths
 17	fn	path_info
-4	fn	path_raises_lookup
 5	fn	path_rels
-10	fn	path_tree_raises_uncached
 6	fn	path_whole_input
-10	fn	query_touches_sift
 5	fn	remove
-10	fn	split_dim_op_args
-7	fn	target_has
 8	fn	var_info
 7	struct	CBlockReq
 9	struct	CCcPolicy

@@ -2,8 +2,6 @@
 1	const	IS_NULL
 1	const	JOIN_INNER
 1	const	O_RDONLY
-1	const	RELOPT_JOINREL
-1	const	RELOPT_OTHER_MEMBER_REL
 1	const	RING_KB
 1	const	SEEK_SET
 1	const	SIFT_AGG_ELSE_BYTES

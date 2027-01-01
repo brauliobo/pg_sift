@@ -14,15 +14,7 @@
 #include "../rust/crates/sift-pg-sys/bindings/pg17_check.h"
 #endif
 
-/* heap_datum_check came with a minor release, and the library must load in servers before it */
-void sift_shim_datum_check(HeapTupleHeader tuple, TupleDesc desc)
-{
-#ifdef VersionedDatumOffsetNumber
-	VALUE(VersionedDatumOffsetNumber, 0xfffc)
-	if (HeapTupleHeaderIsVersionedDatum(tuple))
-		heap_datum_check(tuple, desc);
-#endif
-}
+#include "../rust/crates/sift-pg-sys/bindings/datum.inc"
 
 void sift_shim_count_index_scan(Relation index)
 {

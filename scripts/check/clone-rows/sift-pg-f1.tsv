@@ -76,7 +76,6 @@
 4	fn	bit_is_set
 3	fn	bit_test
 4	fn	bitmap_test
-10	fn	bt_commute
 3	fn	buf_page_info
 10	fn	cache_value
 5	fn	check_prepared_seg_format

@@ -1,5 +1,6 @@
 /* The macros and inline functions of PostgreSQL that src/pg ports, for tests/macros.rs to compare with. What they reach in the server is a stand-in that records its call. */
-#include "../../../../postgres/shim.c"
+#include "../bindings/headers.h"
+#include "../bindings/datum.inc"
 #include "access/multixact.h"
 
 #define C(ret, name, args, value) ret c_##name args; ret c_##name args { return value; }
@@ -13,7 +14,6 @@ Block	   *LocalBufferBlockPointers;
 TransactionId CheckXidAlive;
 bool		bsysscan;
 MemoryContext CurrentMemoryContext;
-volatile sig_atomic_t InterruptPending;
 
 /* only a call below c_caught may raise, and none may count */
 static sigjmp_buf *caught;
@@ -36,8 +36,6 @@ extern const char raised[];
 const char raised[] = "attribute %d";
 extern void c_raise(void);
 void c_raise(void) { elog(ERROR, raised, 7); }
-void ProcessInterrupts(void) { abort(); }
-void pgstat_assoc_relation(Relation rel) { abort(); }
 
 void *palloc0(Size size) { CALL(1, size); return calloc(1, size); }
 Datum nocachegetattr(HeapTuple tuple, int att, TupleDesc desc) { CALL(2, P(tuple), att, P(desc)); return 21; }
