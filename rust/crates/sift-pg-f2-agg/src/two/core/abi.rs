@@ -20,6 +20,7 @@ use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
+use sift_pg_f2_scope::scope::unnest::run::abi::CUnRun;
 pub use sift_pg_f2_scope::shared::CInterval;
 pub use sift_pg_f2_scope::shared::TWO_MAX_KEYS;
 pub use sift_pg_f2_scope::shared::{
@@ -390,10 +391,10 @@ pub struct CTwoUnRun {
     pub nel: c_int,
     pub _pad7: [u8; 24],
     pub st: [CTwoUnStream; 4],
-    pub _pad8: [u8; 2113],
-    pub where_empty: bool,
+    pub _pad8: [u8; 2114],
     pub where_preds: bool,
-    pub _pad9: [u8; 2157],
+    pub where_empty: bool,
+    pub _pad9: [u8; 2156],
     pub eev: *mut sift_abi::handles::SiftAggElemEval,
     pub _pad10: [u8; 28648],
     pub em_pgslot: *const *const c_int,
@@ -405,6 +406,14 @@ pub struct CTwoUnRun {
     pub _pad13: [u8; 5784],
 }
 sift_pg_base::from_zeros!(CTwoUnRun);
+macro_rules! same_offsets {
+    ($($field:ident),+) => {
+        $(const _: () = assert!(core::mem::offset_of!(CTwoUnRun, $field) == core::mem::offset_of!(CUnRun, $field));)+
+    };
+}
+const _: () = assert!(size_of::<CTwoUnRun>() == size_of::<CUnRun>());
+same_offsets!(spec, x, host, stats, vis, star, pipe, ncols, cols, nel, st, where_preds, where_empty);
+same_offsets!(eev, pull, ps, pcol);
 /// The sorted distinct values of one `IN` list, kept for the whole read.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
