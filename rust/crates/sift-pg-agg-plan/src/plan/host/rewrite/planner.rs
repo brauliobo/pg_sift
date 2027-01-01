@@ -346,13 +346,6 @@ pub(crate) fn path_children(node: *const sift_pg_sys::Path) -> [u64; 4] {
     }
 }
 
-pub(crate) fn path_target(node: *const sift_pg_sys::PathTarget) -> [u64; 4] {
-    let p = node.cast();
-    let ex = fd_get(p, FD_PATHTARGET_EXPRS);
-    let w = fd_get(p, FD_PATHTARGET_WIDTH);
-    [ex, w & 0xFFFF_FFFF, 0, 0]
-}
-
 pub(crate) fn partition_key(root: *mut sift_abi::PgNode, index: u64) -> [u64; 4] {
     let key = inspect::part_key(root, index as i64);
     [key.exprs, key.family, key.collation, 0]
