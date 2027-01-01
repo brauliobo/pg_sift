@@ -8,9 +8,10 @@ use crate::dml::datum_io::row_in_rs;
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::seg_layout::TableLayout;
 use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec, tbl_col_format_rs};
-use crate::dml::stor_direct::{cbatch_reset, colw_add, colw_begin, colw_finish, colw_set_preagg};
+use crate::dml::stor_direct::{cbatch_reset, colw_add, colw_begin, colw_finish};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::seg_write::ColSegWriter;
+use crate::seg_write::sift_rs_colw_set_preagg;
 use crate::seg_write::types::sift_colw_full;
 use crate::store::entry::sift_store_new_gen;
 use crate::store::types::CSiftSegEntry;
@@ -215,7 +216,7 @@ impl<'a> Sealer<'a> {
     /// The open segment holds as many rows as it should.
     pub(crate) fn is_full(&self) -> bool {
         // SAFETY: the writer is open and nobody else uses it.
-        self.open.as_ref().is_some_and(|open| unsafe { sift_colw_full(open.writer.as_ptr()) })
+        self.open.as_ref().is_some_and(|open| unsafe { sift_colw_full(&mut *open.writer.as_ptr()) })
     }
     pub(crate) fn begin_superblock(&mut self, rel: &HostRel, sb: u32) -> Result<(), SiftError> {
         self.flush(rel)?;
@@ -269,7 +270,7 @@ impl<'a> Sealer<'a> {
         let mut open = SegmentWriter { target, writer };
         let mut spec = SiftCPaggSpecC::new_zeroed();
         pagg_spec(rel, self.layout().view().schema, &mut spec)?;
-        colw_set_preagg(open.writer(), &spec)?;
+        sift_rs_colw_set_preagg(open.writer(), &spec)?;
         Ok(open)
     }
     /// Writes what is pending and completes the open segment, when there is one.

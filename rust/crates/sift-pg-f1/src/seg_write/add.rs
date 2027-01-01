@@ -40,18 +40,9 @@ fn grow_ncap(ncap: u32, need: u32) -> u32 {
     (ncap * 2).max(1024).max(need)
 }
 #[inline]
-unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
-    unsafe {
-        if bits.is_null() || n == 0 {
-            return false;
-        }
-        let words = (n as usize) / 64;
-        if opt_slice(bits, words).iter().any(|&w| w != 0) {
-            return true;
-        }
-        let rem = (n as usize) % 64;
-        rem != 0 && (opt_slice(bits, words + 1)[words] & ((1u64 << rem) - 1)) != 0
-    }
+fn bits_any(bits: &[u64], n: u32) -> bool {
+    let (words, rem) = (n as usize / 64, n % 64);
+    bits.iter().take(words).any(|&w| w != 0) || rem != 0 && bits.get(words).is_some_and(|w| w & ((1 << rem) - 1) != 0)
 }
 unsafe fn regrow_in<T>(cx: *mut sift_abi::HostMemCtx, ptr_ref: &mut *mut T, count: usize) {
     let bytes = count * size_of::<T>();
@@ -63,7 +54,7 @@ unsafe fn regrow_in<T>(cx: *mut sift_abi::HostMemCtx, ptr_ref: &mut *mut T, coun
         }
     }
 }
-unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) -> Result<(), SiftError> {
+unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: &[u64]) -> Result<(), SiftError> {
     unsafe {
         if a.n + v.n > a.cap {
             a.cap = grow_cap(a.cap, a.n + v.n);
@@ -72,9 +63,8 @@ unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) 
             a.ncap = grow_ncap(a.ncap, a.nn + v.n);
         }
         let vn = v.n as usize;
-        let rks = opt_slice(rowkeys, vn);
         let keys = opt_slice(v.key, vn);
-        for (i, &rk) in rks.iter().enumerate() {
+        for (i, &rk) in rowkeys.iter().enumerate() {
             if (rk & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
                 a.bad = true;
                 return Ok(());
@@ -130,7 +120,8 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
                 if a.ord && inl[c] {
                     a.bad = true;
                 }
-                if bits_any(v.ovf, v.n) || gv.is_some_and(|g| bits_any(g.ovf, g.n)) {
+                let overflowed = |v: &SiftCPaggColC| bits_any(opt_slice(v.ovf, (v.n as usize).div_ceil(64)), v.n);
+                if overflowed(v) || gv.is_some_and(overflowed) {
                     a.bad = true;
                 }
                 if !v.ready || gv.is_some_and(|g| !g.ready) || a.bad || w.rows + u64::from(v.n) >= SIFT_CPOINT_SEG_ROWS
@@ -140,7 +131,7 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
                     continue;
                 }
                 if a.spool {
-                    add_spooled(a, v, rowkeys)?;
+                    add_spooled(a, v, opt_slice(rowkeys, v.n as usize))?;
                     if a.bad {
                         segw_drop_spool(a);
                     }
@@ -248,7 +239,7 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
 }
 fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) -> Result<(), SiftError> {
     unsafe {
-        if w.set.is_null() {
+        if w.set.is_empty() {
             return Ok(());
         }
         let ncols = (*w.schema).ncols();
@@ -257,7 +248,7 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) -> 
         let mut keys: Vec<i64> = Vec::new();
         let mut filter: Vec<bool> = Vec::new();
         let nsb = w.nsb as usize;
-        let sets = opt_slice_mut(w.set, ncols);
+        let sets = &mut w.set[..];
         for (c, (col, a)) in cols.iter().zip(sets.iter_mut()).enumerate() {
             if a.blobs.data.is_null() {
                 continue;
@@ -316,19 +307,18 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) -> 
 unsafe fn add_runs(
     w: &mut ColSegWriter,
     cols: &[SiftCPaggColC],
-    addr: *const u64,
+    addr: Option<&[u64]>,
     unit_bytes: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        if w.run.is_null() {
+        if w.run.is_empty() {
             return Ok(());
         }
-        let ncols = (*w.schema).ncols();
         let pres_pct = f1_limit(c"presence_pct", SIFT_CSET_PRES_PCT).max(0) as usize;
         let mut left = (unit_bytes / 100) * pres_pct;
         let nsb = w.nsb as usize;
         let heads = !w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-        let runs = opt_slice_mut(w.run, ncols);
+        let runs = &mut w.run[..];
         let scols = (*w.schema).cols();
         for ((col, a), sdef) in cols.iter().zip(runs.iter_mut()).zip(scols) {
             if a.blobs.data.is_null() {
@@ -337,7 +327,8 @@ unsafe fn add_runs(
             let offs = opt_slice_mut(a.off, nsb + 2);
             let had = a.blobs.len as usize;
             offs[nsb] = had as u64;
-            if sift_crun_build(sdef, col, addr, heads, (&raw mut a.blobs).cast())? {
+            if sift_crun_build(sdef, col, addr.map_or(ptr::null(), <[u64]>::as_ptr), heads, (&raw mut a.blobs).cast())?
+            {
                 let len = (a.blobs.len as usize) - had;
                 if w.pagg.table && len > left {
                     a.blobs.len = had as i32;
@@ -357,13 +348,13 @@ unsafe fn add_runs(
 }
 fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {
     unsafe {
-        if w.hll.is_null() {
+        if w.hll.is_empty() {
             return Ok(());
         }
         let (ncols, nsb) = ((*w.schema).ncols(), w.nsb as usize);
         let scols = (*w.schema).cols();
         let dicts = opt_slice(w.dict, ncols);
-        let hlls = opt_slice_mut(w.hll, ncols);
+        let hlls = &mut w.hll[..];
         let mut tmp = vec![0u8; SIFT_HLL_MAX_BYTES];
         for (c, (col, a)) in cols.iter().zip(hlls.iter_mut()).enumerate() {
             if a.blobs.data.is_null() {
@@ -443,8 +434,8 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
         let ncols = schema.ncols();
         let scols = schema.cols();
         let inl = opt_slice(w.inl, ncols);
-        let sets = opt_slice(w.set, ncols);
-        let hlls = opt_slice(w.hll, ncols);
+        let sets = &w.set[..];
+        let hlls = &w.hll[..];
         let pts = opt_slice(w.pt, ncols);
         let dictmaps = opt_slice(w.dictmap, ncols);
         let nsb = w.nsb as usize;
@@ -525,7 +516,8 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
         w.anymeaslen |= w.pagg.measlen && (w.ecube.len as usize) > ecubeat;
         add_excepts(w, b, &cols, cubeat, ecubeat)?;
         add_sets(w, &cols, unit_bytes)?;
-        add_runs(w, &cols, b.keys, unit_bytes)?;
+        let addr = (!b.keys.is_null()).then(|| opt_slice(b.keys, b.nrows as usize));
+        add_runs(w, &cols, addr, unit_bytes)?;
         add_hll(w, &cols)?;
         if let Some(kt) = w.kt.as_mut() {
             sift_ktab_add(kt, &cols, b.nrows)?;

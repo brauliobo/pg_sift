@@ -12,11 +12,11 @@ use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, segw_sw_pad8};
 use crate::table::col::dict_ser::{sift_cdict_blocks_extra, sift_cdict_serialize};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::host_result;
 const CDICT_TSIG_MIN_KB: i64 = 1024;
 const CDICT_BLOCKS_BUDGET_DENOM: usize = 33;
@@ -128,18 +128,18 @@ impl DictSpool {
             Ok(())
         }
     }
-    unsafe fn flush(mut self, sw: *mut c_void) -> Result<(), SiftError> {
+    unsafe fn flush(mut self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
         unsafe {
             if !self.file.is_null() {
                 let st = crate::leaf::pg::run(|err| {
-                    crate::leaf::pg::raw::sw_write_file(sw.cast(), self.file, self.total, err)
+                    crate::leaf::pg::raw::sw_write_file(ptr::from_mut(sw).cast(), self.file, self.total, err)
                 });
                 let f = self.file;
                 self.file = ptr::null_mut();
                 sift_host_buffile_close(f);
                 st?;
             } else if !self.mem.is_empty() {
-                sift_r3_sw_write(&mut *sw.cast(), &self.mem)?;
+                sift_r3_sw_write(sw, &self.mem)?;
             }
             Ok(())
         }
@@ -160,7 +160,7 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         let mut offs = vec![0u8; hdr_bytes_len];
         offs[0..4].copy_from_slice(&DICTS_MAGIC.to_ne_bytes());
         offs[4..8].copy_from_slice(&(ncols as u32).to_ne_bytes());
-        segw_sw_pad8(w.sw)?;
+        segw_sw_pad8(&mut *w.sw)?;
         let start_off = sift_sw_tell(w.sw.cast());
         sec.off = start_off;
         let mut plan = DictPlan {
@@ -219,9 +219,9 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         })();
         host_free(one.data);
         loop_res?;
-        sift_r3_sw_write(&mut *w.sw.cast(), &offs)?;
-        spool.flush(w.sw)?;
-        segw_sw_pad8(w.sw)?;
+        sift_r3_sw_write(&mut *w.sw, &offs)?;
+        spool.flush(&mut *w.sw)?;
+        segw_sw_pad8(&mut *w.sw)?;
         segw_write_points(w, sec)?;
         sec.len = sift_sw_tell(w.sw.cast()) - sec.off;
         Ok(())

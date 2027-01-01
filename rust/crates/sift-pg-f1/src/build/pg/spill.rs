@@ -1,3 +1,4 @@
+use crate::abi::bm::SiftColFillC;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, RootDescriptor};
 use crate::bm25::SiftSegEntry;
@@ -662,27 +663,23 @@ pub(crate) fn colb_writer_begin(b: &mut ColBuild, budget: usize) -> Result<*mut 
     b.wcxt = unsafe { mcxt_create(b.cxt.as_ref(), c"sift_col build segment", false)? };
     let gen_id = unsafe { next_gen(b)? };
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-    let mut w = ptr::null_mut();
-    unsafe {
+    let w = unsafe {
         sift_rs_colw_begin(
             b.wt,
             gen_id,
-            b.r.schema,
+            &*b.r.schema,
             b.r.policy.cast(),
             minor,
             sift_pg_base::pg::context(b.wcxt),
             budget,
-            &mut w,
         )
     }?;
     if !b.fill.is_null() {
-        unsafe { sift_rs_colw_set_fill(w, b.fill.cast()) }?;
+        unsafe { sift_rs_colw_set_fill(w, b.fill.cast::<SiftColFillC>().as_mut()) }?;
     }
-    unsafe { sift_colw_set_index_rows(w, b.total_rows) };
-    unsafe { sift_rs_colw_set_preagg(w, b.r.pagg) }?;
-    unsafe {
-        sift_rs_colw_set_keyed(w, b.aim, sift_pg_base::guard::opt_slice(b.r.cut, (b.r.ncut).max(0) as usize), b.r.ncut)
-    }?;
+    sift_colw_set_index_rows(w, b.total_rows);
+    sift_rs_colw_set_preagg(w, unsafe { &*b.r.pagg })?;
+    sift_rs_colw_set_keyed(w, b.aim, unsafe { sift_pg_base::guard::opt_slice(b.r.cut, (b.r.ncut).max(0) as usize) })?;
     Ok(w)
 }
 pub(crate) fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {
@@ -691,7 +688,7 @@ pub(crate) fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {
             colb_segs_room(b, 1)?;
             sift_colb_peak_note();
             let dst = b.segs.add(b.nsegs as usize);
-            sift_rs_colw_finish(b.w, dst)?;
+            sift_rs_colw_finish(&mut *b.w, &mut *dst)?;
             b.nsegs += 1;
             sift_colb_peak_note();
             let _ = crate::pg::mcxt::host_mcxt_delete(b.wcxt);

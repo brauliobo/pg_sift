@@ -389,7 +389,7 @@ unsafe fn cut_rows(
                     w = writers.next_writer(false)?;
                 }
             }
-            sift_r3_ord_colw_add(w, out)?;
+            sift_r3_ord_colw_add(&mut *w, &*out)?;
             if let Some(writers) = writers.as_deref_mut() {
                 w = writers.next_writer(open_after)?;
             }

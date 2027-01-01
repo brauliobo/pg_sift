@@ -12,6 +12,7 @@ use crate::table::col::ktab::SiftCKtab;
 use crate::table::col::point::SiftCPackParC;
 use core::ffi::{c_int, c_void};
 use sift_abi::HostMemCtx;
+use sift_pg_base::abi::engine::CStreamWriter;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub(crate) enum MirrorPrio {
@@ -75,6 +76,7 @@ pub(crate) struct CountAcc {
     pub cap: u32,
     pub bad: bool,
 }
+#[derive(Debug)]
 pub(crate) struct SetAcc {
     pub blobs: StringInfoDataC,
     pub off: *mut u64,
@@ -97,7 +99,7 @@ pub struct ColSegWriter {
     pub(crate) scxt: *mut HostMemCtx,
     pub(crate) dcxt: *mut HostMemCtx,
     pub(crate) pcxt: *mut HostMemCtx,
-    pub(crate) sw: *mut c_void,
+    pub(crate) sw: *mut CStreamWriter,
     pub(crate) dict: *mut *mut SiftCDictC,
     pub(crate) dictmap: *mut *mut u32,
     pub(crate) inl: *mut bool,
@@ -136,14 +138,14 @@ pub struct ColSegWriter {
     pub(crate) first_arg: *mut c_void,
     pub(crate) format: u8,
     pub(crate) setting: u8,
-    pub(crate) set: *mut SetAcc,
+    pub(crate) set: Vec<SetAcc>,
     pub(crate) anysets: bool,
     pub(crate) anypres: bool,
     pub(crate) anyrunl: bool,
-    pub(crate) run: *mut SetAcc,
+    pub(crate) run: Vec<SetAcc>,
     pub(crate) anyruns: bool,
     pub(crate) anyheads: bool,
-    pub(crate) hll: *mut SetAcc,
+    pub(crate) hll: Vec<SetAcc>,
     pub(crate) anyhll: bool,
     pub(crate) kt: *mut SiftCKtab,
     pub(crate) ktab: StringInfoDataC,
@@ -174,8 +176,8 @@ pub struct ColSegWriter {
 pub fn sift_colw_rows(w: &ColSegWriter) -> u64 {
     w.rows
 }
-pub unsafe fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u64) {
-    unsafe { (*w).index_rows = rows };
+pub fn sift_colw_set_index_rows(w: &mut ColSegWriter, rows: u64) {
+    w.index_rows = rows;
 }
 pub unsafe fn sift_colw_bytes(w: &ColSegWriter) -> u64 {
     unsafe { crate::abi::bm::sift_sw_tell(w.sw.cast()) }
@@ -183,20 +185,17 @@ pub unsafe fn sift_colw_bytes(w: &ColSegWriter) -> u64 {
 pub unsafe fn sift_colw_held(w: &mut ColSegWriter) -> usize {
     unsafe { crate::abi::bm::sift_mem_used(&mut w.tracker) }
 }
-pub unsafe fn sift_colw_full(w: *mut ColSegWriter) -> bool {
+pub fn sift_colw_full(w: &mut ColSegWriter) -> bool {
     unsafe {
-        let w = &mut *w;
         let pressure = crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true);
         pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
     }
 }
-pub unsafe fn sift_colw_on_first_unit(w: *mut ColSegWriter, fn_ptr: SiftColFirstUnitFn, arg: *mut c_void) {
-    let w = unsafe { &mut *w };
+pub unsafe fn sift_colw_on_first_unit(w: &mut ColSegWriter, fn_ptr: SiftColFirstUnitFn, arg: *mut c_void) {
     w.first_fn = fn_ptr;
     w.first_arg = arg;
 }
-pub unsafe fn sift_colw_entry_leaves(spec: *const SiftCPaggSpecC, ncols: c_int, ords: &mut c_int) -> c_int {
-    let spec = unsafe { &*spec };
+pub fn sift_colw_entry_leaves(spec: &SiftCPaggSpecC, ncols: c_int, ords: &mut c_int) -> c_int {
     let (mut leaves, mut nords) = (0i32, 0i32);
     for c in 0..(ncols.max(0) as usize) {
         if spec.point_tid[c] || spec.gorder[c] {

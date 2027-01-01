@@ -2,7 +2,7 @@ use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, pg_mem_init_sub, sift_r3_mem_rebase,
 };
 use crate::c::sift_host_pin_heap;
-use crate::common::{invalid_err, zero_si};
+use crate::common::zero_si;
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
 use crate::leaf::helpers::create_context;
@@ -20,25 +20,21 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colw_begin(
+pub unsafe fn sift_rs_colw_begin<'p>(
     wt: *mut c_void,
     seg_gen: u64,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     pol: *const SiftCcPolicyC,
     format: c_int,
-    parent: &HostMemCtx,
+    parent: &'p HostMemCtx,
     budget: usize,
-    out: *mut *mut ColSegWriter,
-) -> Result<(), SiftError> {
+) -> Result<&'p mut ColSegWriter, SiftError> {
     unsafe {
-        if schema.is_null() || out.is_null() {
-            return Err(invalid_err("sift_colw_begin: null argument"));
-        }
         let mcxt = create_context(parent.as_ptr(), c"sift col segment writer", true)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
-            let s = &*schema;
+            let s = schema;
             let ncols = s.ncols();
             let mut tracker = SiftMemTrackerC::default();
             pg_mem_init_sub(&mut tracker, c"col_writer", sift_pg_base::pg::context(mcxt), budget)?;
@@ -52,7 +48,7 @@ pub unsafe fn sift_rs_colw_begin(
             ] {
                 *dst = create_context(mcxt, name, true)?;
             }
-            let sw = pg::sw_begin(wt.cast(), seg_gen)?.cast::<c_void>();
+            let sw = pg::sw_begin(wt.cast(), seg_gen)?.cast();
             let (
                 found,
                 dict,
@@ -157,14 +153,14 @@ pub unsafe fn sift_rs_colw_begin(
                 first_arg: ptr::null_mut(),
                 format: col_write_minor(s, format as u8, true),
                 setting: format as u8,
-                set: ptr::null_mut(),
+                set: Vec::new(),
                 anysets: false,
                 anypres: false,
                 anyrunl: false,
-                run: ptr::null_mut(),
+                run: Vec::new(),
                 anyruns: false,
                 anyheads: false,
-                hll: ptr::null_mut(),
+                hll: Vec::new(),
                 anyhll: false,
                 kt: ptr::null_mut(),
                 ktab: zero_si(),
@@ -196,8 +192,6 @@ pub unsafe fn sift_rs_colw_begin(
             Ok(raw)
         })();
         drop(_old_mcxt);
-        let raw = res?;
-        *out = raw;
-        Ok(())
+        Ok(&mut *res?)
     }
 }

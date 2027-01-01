@@ -1,3 +1,4 @@
+use crate::abi::bm::SiftColFillC;
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
@@ -147,13 +148,13 @@ impl MergeOutRs<'_> {
             )?;
             self.fill = NonNull::new(fill);
             if let Some(f) = self.fill {
-                sift_rs_colw_set_fill(w, f.as_ptr().cast())?;
+                sift_rs_colw_set_fill(w, f.as_ptr().cast::<SiftColFillC>().as_mut())?;
             }
             if let Some(pagg) = self.pagg {
-                sift_rs_colw_set_preagg(w, pagg)?;
+                sift_rs_colw_set_preagg(w, &*pagg)?;
             }
             if self.keyed {
-                sift_rs_colw_set_keyed(w, self.aim_rows, &self.cut[..(self.ncut).max(0) as usize], self.ncut)?;
+                sift_rs_colw_set_keyed(w, self.aim_rows, &self.cut[..(self.ncut).max(0) as usize])?;
                 self.first_ok = false;
                 sift_colw_on_first_unit(w, Some(out_first_cb), ptr::from_mut(self).cast());
             }
@@ -179,9 +180,11 @@ impl MergeOutRs<'_> {
             let fr = {
                 let _old_mcxt = PgMcxtGuard::switch(self.pcx_raw);
                 (|| -> Result<(), SiftError> {
-                    sift_rs_colw_finish(self.writer_ptr(), &mut e)?;
+                    sift_rs_colw_finish(&mut *self.writer_ptr(), &mut e)?;
                     let fill_p = self.fill.map_or(ptr::null_mut(), NonNull::as_ptr);
-                    crate::conn::pg::dispatch::sift_conn_fill_end(fill_p.cast::<crate::abi::bm::SiftColFillC>().as_mut());
+                    crate::conn::pg::dispatch::sift_conn_fill_end(
+                        fill_p.cast::<crate::abi::bm::SiftColFillC>().as_mut(),
+                    );
                     if self.roots {
                         e.flags |= SIFT_SEG_ROOTS;
                     }
@@ -351,7 +354,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 if self.o.w.is_none() {
                     self.o.begin()?;
                 }
-                sift_rs_colw_add(self.o.writer_ptr(), rows)?;
+                sift_rs_colw_add(&mut *self.o.writer_ptr(), &*rows)?;
                 sift_rs_mw_written(&mut *self.win.cast());
                 let _ = self.o.next_writer(false)?;
                 host_result!(sift_cpg_check_interrupts())?;

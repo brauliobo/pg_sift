@@ -321,12 +321,12 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
             0,
         );
         sift_rs_maint_set_unordered(&mut *p.pagg, &*p.schema, nbr + ovr, idx_rows);
-        sift_rs_colw_set_preagg(w, p.pagg)?;
+        sift_rs_colw_set_preagg(w, &*p.pagg)?;
         let use_floor = !p.key_cut && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
         if p.key_cut || use_floor {
             let (c_ptr, c_n, u_rows) =
                 if p.key_cut { (p.cut, p.ncut, sift_colk_unit_rows(p.aim)) } else { (ptr::null(), 0, p.unit_floor) };
-            sift_rs_colw_set_keyed(w, p.aim, sift_pg_base::guard::opt_slice(c_ptr, c_n.max(0) as usize), c_n)?;
+            sift_rs_colw_set_keyed(w, p.aim, sift_pg_base::guard::opt_slice(c_ptr, c_n.max(0) as usize))?;
             let bs = sift_rs_cwbuf_stream_collect(&mut *p.st, &*p.cx)?;
             sift_pg_base::guard::result_out(0i32, |output| {
                 sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, McxtRef::from_raw(p.cx), 0, output)
@@ -336,11 +336,11 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
                 if !sift_rs_cwbuf_stream_next(&mut *p.st, &mut *p.ba)? {
                     break;
                 }
-                sift_rs_colw_add(w, p.ba)?;
+                sift_rs_colw_add(w, &*p.ba)?;
             }
         }
         let rows = sift_colw_rows(&*w);
-        sift_rs_colw_finish(w, p.neu0)?;
+        sift_rs_colw_finish(w, &mut *p.neu0)?;
         (*p.neu0).flags |= p.s_flags & SIFT_SEG_ROOTS;
         Ok((rows, fmt, idx_rows))
     }

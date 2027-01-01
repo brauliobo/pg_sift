@@ -40,6 +40,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
@@ -70,9 +71,9 @@ pub(crate) fn blob_free(b: &mut SiftBlobC) {
     }
 }
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
-    unsafe { segw_sw_pad8(w.sw) }?;
+    unsafe { segw_sw_pad8(&mut *w.sw) }?;
     let off = unsafe { sift_sw_tell(w.sw.cast()) };
-    unsafe { sift_r3_sw_write(&mut *w.sw.cast(), data) }?;
+    unsafe { sift_r3_sw_write(&mut *w.sw, data) }?;
     Ok(off)
 }
 pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
@@ -475,10 +476,10 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
+unsafe fn blob_write(sw: &mut CStreamWriter, b: &SiftBlobC) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     if b.head.len > 0 {
-        unsafe { sift_r3_sw_write(&mut *sw.cast(), crate::guard::opt_slice(b.head.data.cast(), b.head.len as usize)) }?;
+        unsafe { sift_r3_sw_write(sw, crate::guard::opt_slice(b.head.data.cast(), b.head.len as usize)) }?;
     }
     if !b.file.is_null() {
         let st = unsafe { sift_host_buffile_seek(b.file, 0, 0, SEEK_SET, &mut eb) };
@@ -490,12 +491,12 @@ unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
         while left > 0 {
             let n = (left as usize).min(BLOB_COPY);
             unsafe { sift_pg_base::c::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
-            unsafe { sift_r3_sw_write(&mut *sw.cast(), &buf[..n]) }?;
+            unsafe { sift_r3_sw_write(sw, &buf[..n]) }?;
             left -= n as u64;
         }
     }
     if b.tail.len > 0 {
-        unsafe { sift_r3_sw_write(&mut *sw.cast(), crate::guard::opt_slice(b.tail.data.cast(), b.tail.len as usize)) }?;
+        unsafe { sift_r3_sw_write(sw, crate::guard::opt_slice(b.tail.data.cast(), b.tail.len as usize)) }?;
     }
     Ok(())
 }
@@ -589,7 +590,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         }
         for a in opt_slice(w.pt, ncols) {
             if a.nslots > 0 && a.tab.len > 0 {
-                sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(a.tab.data.cast(), a.tab.len as usize))?;
+                sift_r3_sw_write(&mut *w.sw, crate::guard::opt_slice(a.tab.data.cast(), a.tab.len as usize))?;
             }
         }
         for k in 0..(2 * ncols) {
@@ -598,7 +599,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
                 let off = sift_sw_tell(w.sw.cast());
                 let head_hdr = crate::guard::opt_slice(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize);
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);
-                blob_write(w.sw, &o.tab)?;
+                blob_write(&mut *w.sw, &o.tab)?;
             }
         }
         if rooted {

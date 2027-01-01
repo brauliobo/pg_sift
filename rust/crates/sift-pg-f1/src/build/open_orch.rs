@@ -196,14 +196,9 @@ unsafe fn open_writer(
             sift_pg_base::pg::borrow::PgRef::from_raw(env.fill),
         )?;
         sift_colw_set_index_rows(w, env.total_rows);
-        sift_rs_colw_set_preagg(w, env.pagg)?;
+        sift_rs_colw_set_preagg(w, &*env.pagg)?;
         if keyed {
-            sift_rs_colw_set_keyed(
-                w,
-                env.aim,
-                sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize),
-                env.ncut,
-            )?;
+            sift_rs_colw_set_keyed(w, env.aim, sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize))?;
         }
         Ok((w, wcxt))
     }
@@ -216,7 +211,7 @@ unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: &Host
         }
         let idx = *env.nsegs;
         let dst = (*env.segs).add(idx as usize);
-        sift_rs_colw_finish(w, dst)?;
+        sift_rs_colw_finish(&mut *w, &mut *dst)?;
         *env.nsegs = idx + 1;
         if let Some(cb) = env.peak_cb {
             cb();
@@ -278,13 +273,12 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     env.budget,
                     sift_pg_base::pg::borrow::PgRef::from_raw(env.fill),
                 )?;
-                sift_rs_colw_set_preagg(w, env.pagg)?;
+                sift_rs_colw_set_preagg(w, &*env.pagg)?;
                 sift_colw_set_index_rows(w, env.total_rows);
                 sift_rs_colw_set_keyed(
                     w,
                     env.aim,
                     sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize),
-                    env.ncut,
                 )?;
                 sift_rs_colk_streams(
                     stream.as_mut_ptr(),
@@ -317,7 +311,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     None,
                     ptr::null_mut(),
                 )?;
-                sift_rs_colw_finish(w, &raw mut neu)?;
+                sift_rs_colw_finish(w, &mut neu)?;
                 Ok(())
             })();
             drop(_old_mcxt);
@@ -498,7 +492,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         if o.w.is_null() {
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);
             let (w, wcxt) = open_writer(env, sift_pg_base::pg::context(env.cxt), o.wbudget, true, fmt)?;
-            sift_rs_colw_set_arrival(w)?;
+            sift_rs_colw_set_arrival(&mut *w)?;
             o.w = w;
             o.wcxt = wcxt;
         }
@@ -552,7 +546,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         o.pk[i] = ptr::null_mut();
         o.cx[i] = ptr::null_mut();
         o.nrows[i] = 0;
-        if sift_colw_full(o.w) {
+        if sift_colw_full(&mut *o.w) {
             finish_writer(env, o.w, sift_pg_base::pg::context(o.wcxt))?;
             *env.lvl.add((*env.nsegs - 1) as usize) = 0;
             o.w = ptr::null_mut();

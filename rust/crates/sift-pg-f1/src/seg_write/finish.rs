@@ -72,7 +72,7 @@ pub(crate) fn segw_write_mirrored(w: &mut ColSegWriter, prio: MirrorPrio, data: 
     let off = unsafe { sift_sw_tell(w.sw.cast()) };
     segw_mirror(w, prio, off, data);
     if !data.is_empty() {
-        unsafe { sift_r3_sw_write(&mut *w.sw.cast(), data) }?;
+        unsafe { sift_r3_sw_write(&mut *w.sw, data) }?;
     }
     Ok(())
 }
@@ -226,9 +226,8 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     schema_buf.extend_from_slice(&(w.ncut as u32).to_ne_bytes());
     schema_buf.extend_from_slice(&SEG_CUT_MAGIC.to_ne_bytes());
 }
-pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
     unsafe {
-        let (w, entry) = (&mut *w, &mut *entry);
         if w.nsb == 0 {
             return Err(corrupt_err("sift_col: a segment needs at least one unit"));
         }
@@ -397,7 +396,7 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         }
         segw_write_zones(w, &mut h.sections[SIFT_SEC_DICTIDX])?;
         let mut schema_bytes = cschema_serialize_vec(w.schema.as_ref());
-        segw_sw_pad8(w.sw)?;
+        segw_sw_pad8(&mut *w.sw)?;
         if w.ncut > 0 && cut_record_enabled() && !w.arrival {
             segw_put_cut(w, &mut schema_bytes);
         }
@@ -411,19 +410,19 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         let sbdir_bytes = crate::guard::opt_slice(w.sbdir.cast::<u8>(), (w.nsb as usize) * size_of::<SiftColSBRefC>());
         let sbdir_off = segw_put8(w, sbdir_bytes)?;
         segw_mirror(w, MirrorPrio::Head, sbdir_off, sbdir_bytes);
-        segw_sw_pad8(w.sw)?;
+        segw_sw_pad8(&mut *w.sw)?;
         if w.anyver {
             segw_write_vers(w)?;
         }
         h.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w.sw.cast()) - docmap_off;
         let lst_div = f1_limit(c"lst_share_div", LST_SHARE_DIV).max(0) as u64;
         if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= sift_sw_tell(w.sw.cast()) {
-            segw_sw_pad8(w.sw)?;
-            sift_r3_sw_write(&mut *w.sw.cast(), crate::guard::opt_slice(w.lst.cast(), w.lstlen))?;
+            segw_sw_pad8(&mut *w.sw)?;
+            sift_r3_sw_write(&mut *w.sw, crate::guard::opt_slice(w.lst.cast(), w.lstlen))?;
         } else {
             w.lst = ptr::null_mut();
         }
-        let ext = sift_r3_sw_finish(&mut *w.sw.cast())?;
+        let ext = sift_r3_sw_finish(&mut *w.sw)?;
         let (first, npages) =
             pg::run(|err| pg::raw::live_write(w.wt.cast(), w.seg_gen, u64::from(w.sb_hi - w.sb_lo + 1), w.rows, err))?;
         h.live_first = first as u32;

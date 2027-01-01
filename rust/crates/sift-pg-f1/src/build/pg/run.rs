@@ -1,4 +1,5 @@
 use crate::abi::F1SchemaView;
+use crate::abi::bm::SiftColFillC;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ParallelWorker;
 use crate::bm25::SiftSegEntry;
@@ -184,26 +185,25 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
         b.wcxt = unsafe { mcxt_create(b.cxt.as_ref(), c"sift_col build segment", false)? };
         let gen_id = unsafe { next_gen(b)? };
         let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-        unsafe {
+        b.w = unsafe {
             sift_rs_colw_begin(
                 b.wt,
                 gen_id,
-                b.r.schema,
+                &*b.r.schema,
                 b.r.policy.cast(),
                 minor,
                 sift_pg_base::pg::context(b.wcxt),
                 b.budget,
-                &mut b.w,
             )
         }?;
         if !b.fill.is_null() {
-            unsafe { sift_rs_colw_set_fill(b.w, b.fill.cast()) }?;
+            unsafe { sift_rs_colw_set_fill(&mut *b.w, b.fill.cast::<SiftColFillC>().as_mut()) }?;
         }
-        unsafe { sift_colw_set_index_rows(b.w, b.total_rows) };
-        unsafe { sift_rs_colw_set_preagg(b.w, b.r.pagg) }?;
+        unsafe { sift_colw_set_index_rows(&mut *b.w, b.total_rows) };
+        unsafe { sift_rs_colw_set_preagg(&mut *b.w, &*b.r.pagg) }?;
     }
-    unsafe { sift_rs_colw_add(b.w, b.batch) }?;
-    if unsafe { sift_colw_full(b.w) } {
+    unsafe { sift_rs_colw_add(&mut *b.w, &*b.batch) }?;
+    if unsafe { sift_colw_full(&mut *b.w) } {
         end_segment(b)?;
     }
     unsafe { sift_cbatch_reset(b.batch, 0) };
@@ -570,7 +570,9 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         for sb in &mut b.scopes {
             finish_runs(sb)?;
         }
-        sift_pg_base::pg::pg_try_call(|| crate::conn::pg::fill::sift_conn_fill_end(b.fill.cast::<crate::abi::bm::SiftColFillC>().as_mut()))?;
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::conn::pg::fill::sift_conn_fill_end(b.fill.cast::<crate::abi::bm::SiftColFillC>().as_mut())
+        })?;
         for s in 0..b.scopes.len() {
             let rows = segs_sum(opt_slice(b.segs, b.nsegs.max(0) as usize), false);
             let entries = segs_sum(opt_slice(b.scopes[s].segs, b.scopes[s].nsegs.max(0) as usize), false);

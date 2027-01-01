@@ -1,3 +1,4 @@
+use crate::abi::bm::SiftColFillC;
 use crate::bm25::SiftSegEntry;
 use crate::build::ColRangesC;
 use crate::build::open_orch::{
@@ -225,38 +226,31 @@ pub(super) unsafe fn rebuild_buffers(
                         }
                     }
                     let seg_gen = host_out(0u64, |output, err| sift_cpg_store_new_gen(index.as_ptr(), output, err))?;
-                    let mut w = ptr::null_mut();
-                    sift_rs_colw_begin(
+                    let w = sift_rs_colw_begin(
                         wt.as_ptr().cast(),
                         seg_gen,
-                        sc,
+                        &*sc,
                         cr.policy.cast(),
                         fmt,
                         sift_pg_base::pg::context(run),
                         b1,
-                        &mut w,
                     )?;
                     let fl = crate::conn::pg::fill::conn_fill_begin_rs(index, sift_pg_base::pg::context(run), br)?
                         .map_or(ptr::null_mut(), ptr::from_mut);
                     if !fl.is_null() {
-                        sift_rs_colw_set_fill(w, fl.cast())?;
+                        sift_rs_colw_set_fill(w, fl.cast::<SiftColFillC>().as_mut())?;
                     }
                     sift_colw_set_index_rows(w, br);
-                    sift_rs_colw_set_preagg(w, cr.pagg)?;
+                    sift_rs_colw_set_preagg(w, &*cr.pagg)?;
                     if cr.key_cut {
                         let aim = sift_colk_run_rows(index, br, nb as usize);
-                        sift_rs_colw_set_keyed(
-                            w,
-                            aim,
-                            sift_pg_base::guard::opt_slice(cut, ncut.max(0) as usize),
-                            ncut,
-                        )?;
+                        sift_rs_colw_set_keyed(w, aim, sift_pg_base::guard::opt_slice(cut, ncut.max(0) as usize))?;
                         sift_pg_base::guard::result_out(0i32, |output| {
                             sift_rs_colk_write(w, bs, nb, sc, cut, ncut, sift_colk_unit_rows(aim), &*run, 0, output)
                         })?;
                     } else {
                         for &bj in opt_slice(bs, nb.max(0) as usize) {
-                            sift_rs_colw_add(w, bj)?;
+                            sift_rs_colw_add(w, &*bj)?;
                         }
                     }
                     let mut dst = SiftSegEntry::default();

@@ -1,4 +1,5 @@
 use crate::abi::F1SchemaView;
+use crate::abi::bm::SiftColFillC;
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
@@ -347,45 +348,43 @@ pub(crate) fn maint_merge_open_inputs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn begin_colw_gen(
+pub(crate) fn begin_colw_gen<'p>(
     wt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     seg_gen: u64,
     schema: &SiftColSchema,
     policy: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     fmt: c_int,
-    cx: &HostMemCtx,
+    cx: &'p HostMemCtx,
     budget: usize,
     fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
-) -> Result<*mut ColSegWriter, SiftError> {
+) -> Result<&'p mut ColSegWriter, SiftError> {
     unsafe {
-        let mut w = ptr::null_mut();
-        sift_rs_colw_begin(
+                let w = sift_rs_colw_begin(
             wt.map_or(ptr::null_mut(), |r| r.as_ptr()),
             seg_gen,
-            schema,
+            &*schema,
             policy.map_or(ptr::null(), |r| r.as_ptr().cast_const()).cast(),
             fmt,
             cx,
             budget,
-            &mut w,
         )?;
         if let Some(fill) = fill {
-            sift_rs_colw_set_fill(w, fill.as_ptr().cast())?;
+            sift_rs_colw_set_fill(w, fill.as_ptr().cast::<SiftColFillC>().as_mut())?;
         }
         Ok(w)
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn begin_colw_with_fill(
+pub(crate) fn begin_colw_with_fill<'p>(
     index: &HostRel,
     wt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     schema: &SiftColSchema,
     policy: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     fmt: c_int,
-    cx: &HostMemCtx,
+    cx: &'p HostMemCtx,
     budget: usize,
     fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
-) -> Result<*mut ColSegWriter, SiftError> {
+) -> Result<&'p mut ColSegWriter, SiftError> {
     let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index.as_ptr(), output, err) })?;
     begin_colw_gen(wt, seg_gen, schema, policy, fmt, cx, budget, fill)
 }
@@ -443,7 +442,7 @@ pub(crate) fn maint_scope_run_write(
                     )?;
                     sift_colw_set_index_rows(w, spec.idx_rows);
                     sift_rs_colw_set_preagg(w, &pagg)?;
-                    sift_rs_colw_set_keyed(w, spec.aim, &cut[..nc.max(0) as usize], nc)?;
+                    sift_rs_colw_set_keyed(w, spec.aim, &cut[..nc.max(0) as usize])?;
                     let (mut wr, arr) = (0i32, [rb]);
                     sift_rs_colk_write(
                         w,

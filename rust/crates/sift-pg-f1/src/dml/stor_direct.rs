@@ -40,7 +40,7 @@ use crate::seg::zone_prune::leaf_stats as seg_leaf_stats;
 use crate::seg_write::ColSegWriter;
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
-use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
+use crate::seg_write::sift_rs_colw_add;
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
     sift_srcsel_init, srcsel_fill_impl, srcsel_filter_types_impl, srcsel_live_impl, srcsel_ords, srcsel_read_impl,
@@ -137,22 +137,17 @@ stor_fns! {
         call_host(|eb| sift_rs_r3_extension_lock(relation.cast(), eb));
     pub(super) colw_begin(
         format: i64, wt: &sift_abi::HostWriteTarget => ptr::from_ref(wt).cast_mut(), schema: &SiftColSchema,
-        pol: &[crate::table::col::dict_ser::SiftCcPolicyC], parent: &HostMemCtx => parent.as_ptr(), seg_gen: u64,
+        pol: &[crate::table::col::dict_ser::SiftCcPolicyC], parent: &HostMemCtx, seg_gen: u64,
         budget: usize,
     ) -> *mut ColSegWriter => {
         if pol.len() != schema.ncols() {
             return Err(SiftError::invariant("one policy per column required"));
         }
-        let mut out = ptr::null_mut();
-        sift_rs_colw_begin(wt.cast(), seg_gen, schema, pol.as_ptr(), format as c_int,  sift_pg_base::pg::context(parent) , budget, &mut out)?;
-        Ok(out)
+        sift_rs_colw_begin(wt.cast(), seg_gen, schema, pol.as_ptr(), format as c_int, parent, budget).map(ptr::from_mut)
     };
     pub(super) colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> () => sift_rs_colw_add(w, b);
-    pub(super) colw_finish(w: &mut ColSegWriter, entry: &mut CSiftSegEntry => ptr::from_mut(entry).cast()) -> () =>
-        sift_rs_colw_finish(w, entry);
-    pub(super) colw_set_preagg(
-        w: &mut ColSegWriter, spec: &crate::pagg::types::SiftCPaggSpecC => ptr::from_ref(spec),
-    ) -> () => sift_rs_colw_set_preagg(w, spec.cast());
+    pub(super) colw_finish(w: &mut ColSegWriter, entry: &mut CSiftSegEntry) -> () =>
+        sift_rs_colw_finish(w, &mut *ptr::from_mut(entry).cast());
     pub(super) cseg_open(
         relation: &HostRel, entry: &CSiftSegEntry, context: Option<&HostMemCtx>,
     ) -> *mut SiftColSegmentC => {

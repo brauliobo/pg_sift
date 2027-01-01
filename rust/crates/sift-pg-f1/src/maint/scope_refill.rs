@@ -228,7 +228,7 @@ impl ScopeOutRs<'_> {
     fn finish(&mut self) -> Result<(), SiftError> {
         unsafe {
             let mut e = SiftSegEntry::default();
-            sift_rs_colw_finish(self.w.map_or(ptr::null_mut(), NonNull::as_ptr), &mut e)?;
+            sift_rs_colw_finish(&mut *self.w.map_or(ptr::null_mut(), NonNull::as_ptr), &mut e)?;
             e.flags |= SIFT_SEG_SCOPE | if self.roots { SIFT_SEG_ROOTS } else { 0 };
             e.pad = self.scope as u32;
             self.out.push(e);
@@ -270,7 +270,7 @@ impl UnitWriters for ScopeOutRs<'_> {
                 )?;
                 sift_colw_set_index_rows(nw, self.index_rows);
                 sift_rs_colw_set_preagg(nw, &self.pagg)?;
-                sift_rs_colw_set_keyed(nw, self.info.aim_rows, &self.cut[..(self.ncut).max(0) as usize], self.ncut)?;
+                sift_rs_colw_set_keyed(nw, self.info.aim_rows, &self.cut[..(self.ncut).max(0) as usize])?;
                 self.w = NonNull::new(nw);
             }
             Ok(self.w.map_or(ptr::null_mut(), NonNull::as_ptr))
