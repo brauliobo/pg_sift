@@ -244,7 +244,7 @@ jobs:
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci-full' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       CCACHE_MAXSIZE: 500M
     steps:
@@ -274,6 +274,13 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-lint-${{ runner.arch }}-${{ hashFiles('include/**', 'sqlite/**', 'scripts/check/portable.sh') }}
           restore-keys: ccache-lint-${{ runner.arch }}-
+      - name: Cache per-file lint results
+        id: lint-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/pg_sift/lint
+          key: lint-files-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/check/**', 'rust/crates/**/*.rs', 'include/**', 'postgres/**') }}
+          restore-keys: lint-files-${{ runner.os }}-${{ runner.arch }}-
       - run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
           SIFT_PORTABLE_NO_LINK=1 scripts/lint.sh --without-pg-includes
@@ -281,11 +288,18 @@ jobs:
           ccache -s || true
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+          SIFT_LINT_FILE_CACHE: 1
       - uses: ./.github/actions/cache-save
         if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
           prefix: ccache-lint-${{ runner.arch }}-
+      - uses: ./.github/actions/cache-save
+        if: ${{ always() && !cancelled() && steps.lint-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/pg_sift/lint
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
+          prefix: lint-files-${{ runner.os }}-${{ runner.arch }}-
       - name: Cache actionlint
         uses: actions/cache@v5
         with:

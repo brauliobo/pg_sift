@@ -37,10 +37,12 @@ def apply_nice(level=10):
 
 
 def cache_enabled():
-    """Return False under CI or SIFT_LINT_NOCACHE=1."""
-    if os.environ.get("CI"):
+    """Return False under SIFT_LINT_NOCACHE=1, or under CI unless SIFT_LINT_FILE_CACHE=1."""
+    if os.environ.get("SIFT_LINT_NOCACHE", "") in ("1", "true", "yes"):
         return False
-    return os.environ.get("SIFT_LINT_NOCACHE", "") not in ("1", "true", "yes")
+    if os.environ.get("CI") and os.environ.get("SIFT_LINT_FILE_CACHE", "") not in ("1", "true", "yes"):
+        return False
+    return True
 
 
 def cache_dir():
@@ -266,10 +268,11 @@ def selftest():
 
     with tempfile.TemporaryDirectory(prefix="lint-file-cache-selftest-") as td:
         root = Path(td)
-        old_env = {k: os.environ.get(k) for k in ("SIFT_LINT_CACHE", "SIFT_LINT_NOCACHE", "CI")}
+        old_env = {k: os.environ.get(k) for k in ("SIFT_LINT_CACHE", "SIFT_LINT_NOCACHE", "SIFT_LINT_FILE_CACHE", "CI")}
         try:
             os.environ["SIFT_LINT_CACHE"] = str(root / "cache")
             os.environ.pop("SIFT_LINT_NOCACHE", None)
+            os.environ.pop("SIFT_LINT_FILE_CACHE", None)
             os.environ.pop("CI", None)
             tool = root / "tool.py"
             tool.write_text("# v1\n", encoding="utf-8")
@@ -309,6 +312,9 @@ def selftest():
             os.environ.pop("SIFT_LINT_NOCACHE", None)
             os.environ["CI"] = "true"
             assert not cache_enabled()
+            os.environ["SIFT_LINT_FILE_CACHE"] = "1"
+            assert cache_enabled()
+            os.environ.pop("SIFT_LINT_FILE_CACHE", None)
             os.environ.pop("CI", None)
             # Prune removes shards older than 7 days
             stale = root / "cache" / "files" / "old-000000000000-00.pack"
