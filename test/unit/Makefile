@@ -120,7 +120,7 @@ $(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(SIFT_RS_LIB) $(SIFT_RS_S
 HEAVY    = agg/ht/core agg/par/sink_limit \
            agg/star/exec
 
-compile: $(addprefix $(B)/,$(addsuffix .o,$(TESTS) $(BENCHES)))
+compile: $(SHIM) $(SIFT_RS_SHIM) $(addprefix $(B)/,$(addsuffix .o,$(TESTS) $(BENCHES)))
 
 test:
 	@$(MAKE) check-light; rc=$$?; $(MAKE) check-heavy && exit $$rc
