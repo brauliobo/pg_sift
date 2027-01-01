@@ -18,10 +18,19 @@ pub unsafe extern "C" fn sift_agg_fuse_describe(
     tb: bool,
     s: *mut sift_abi::handles::SiftAggSpec,
 ) {
-    planner_entry(|| crate::plan::pb::fuse::fuse_describe_rs(ar.cast(), rl, tb, s.cast()))
+    planner_entry(|| unsafe {
+        crate::plan::pb::fuse::fuse_describe_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(ar.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(rl.cast()),
+            tb,
+            sift_pg_base::pg::borrow::PgRef::from_raw(s.cast()),
+        )
+    })
 }
 pub unsafe fn sift_agg_fuse_gates_fit(c: *mut sift_abi::handles::SiftAggFuseCohort) -> bool {
-    planner_entry(|| crate::plan::pb::fuse::fuse_gates_fit_rs(c.cast()))
+    planner_entry(|| {
+        crate::plan::pb::fuse::fuse_gates_fit_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(c.cast()) })
+    })
 }
 pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     c: *mut sift_abi::handles::SiftAggFuseCohort,
@@ -32,10 +41,18 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     ip: bool,
     nk: *mut i32,
 ) -> *mut sift_pg_sys::pg::ScanKeyData {
-    planner_entry(|| {
-        crate::plan::pb::fuse::fuse_prep_pass_rs(c.cast(), ar.cast(), ps.cast(), cx.cast(), sr.cast(), ip, nk.cast())
+    planner_entry(|| unsafe {
+        let out = crate::plan::pb::fuse::fuse_prep_pass_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(c.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ar.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ps),
+            sift_pg_base::pg::borrow::PgRef::from_raw(cx),
+            sift_pg_base::pg::borrow::PgRef::from_raw(sr.cast()),
+            ip,
+            &mut *nk,
+        )?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
     })
-    .cast()
 }
 pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut core::ffi::c_char) -> *mut sift_abi::PgNode {
     planner_entry(|| crate::plan::host::pg::timezone(nm.cast())).cast()
@@ -46,10 +63,12 @@ pub unsafe extern "C" fn sift_agg_calendar_step(
     c: *mut sift_abi::PgNode,
     lc: *mut bool,
 ) -> i64 {
-    let (step, col, local) = planner_entry(|| crate::plan::pb::qual_fuse::calendar_step_rs(e.cast(), ri));
+    let (step, col, local) = planner_entry(|| {
+        crate::plan::pb::qual_fuse::calendar_step_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()) }, ri)
+    });
     if step > 0 {
         unsafe {
-            *c.cast::<*const sift_abi::PgNode>() = col;
+            *c.cast::<*const sift_abi::PgNode>() = col.map_or(core::ptr::null(), |v| v.as_ptr().cast_const().cast());
             *lc.cast::<bool>() = local;
         }
     }
@@ -62,10 +81,21 @@ pub unsafe extern "C" fn sift_agg_step_runs(
     hd: *mut sift_abi::handles::SiftBatchSel,
     ho: *mut u16,
 ) {
-    planner_entry(|| crate::plan::pb::qual_fuse::step_runs_rs(st.cast(), v.cast(), bs.cast(), hd.cast(), ho.cast()))
+    planner_entry(|| unsafe {
+        crate::plan::pb::qual_fuse::step_runs_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(st.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(v.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(bs.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(hd.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ho),
+        )
+    })
 }
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut core::ffi::c_char {
-    planner_entry(|| Ok(crate::plan::pb::qual_fuse::step_text_rs(us)?.cast_mut()))
+    planner_entry(|| match crate::plan::pb::qual_fuse::step_text_rs(us) {
+        crate::plan::pb::qual_fuse::StepText::Static(s) => Ok(s.as_ptr().cast_mut()),
+        crate::plan::pb::qual_fuse::StepText::Owned(s) => crate::plan::pb::pg_pstrdup(&s),
+    })
 }
 pub unsafe extern "C" fn sift_agg_json_exception_read(
     ty: u32,
@@ -75,12 +105,12 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
     cx: *mut sift_abi::HostMemCtx,
     o: *mut sift_abi::handles::SiftAggJsonValue,
 ) -> u32 {
-    (planner_entry(|| {
-        let (payload, cx_ref) = unsafe {
-            use sift_pg_base::pg::McxtOps as _;
-            (sift_pg_base::guard::opt_slice(pl.cast::<u8>(), ln as usize), sift_pg_base::pg::McxtRef::from_raw(cx))
-        };
-        Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, payload, cx_ref, o.cast())? as u64)
+    (planner_entry(|| unsafe {
+        use sift_pg_base::pg::McxtOps as _;
+        let payload = sift_pg_base::guard::opt_slice(pl.cast::<u8>(), ln as usize);
+        let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
+        let out_ref = sift_pg_base::pg::borrow::PgRef::from_raw(o.cast());
+        Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, payload, cx_ref, out_ref)? as u64)
     })) as u32
 }
 pub unsafe extern "C" fn sift_agg_json_exception_raise(
@@ -301,7 +331,9 @@ pub unsafe fn sift_star_lazy_set_index(
     )
 }
 pub unsafe fn sift_agg_utc_zone(e: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| crate::plan::pb::qual_fuse::utc_zone_rs(e.cast()))
+    planner_entry(|| {
+        crate::plan::pb::qual_fuse::utc_zone_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()) })
+    })
 }
 pub unsafe fn sift_agg_step_open(
     cx: *mut sift_abi::HostMemCtx,
@@ -310,7 +342,20 @@ pub unsafe fn sift_agg_step_open(
     o: *mut sift_abi::handles::SiftAggStep,
     c: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(({ crate::plan::pb::qual_fuse::export_step_open(cx, e.cast(), o.cast(), c.cast(), ri) })? != 0)
+    unsafe {
+        let mut col = None;
+        let ok = crate::plan::pb::qual_fuse::export_step_open(
+            sift_pg_base::pg::borrow::PgRef::from_raw(cx),
+            sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(o.cast()),
+            &mut col,
+            ri,
+        )?;
+        if ok {
+            *c.cast::<*const sift_abi::PgNode>() = col.map_or(core::ptr::null(), |v| v.as_ptr().cast_const().cast());
+        }
+        Ok(ok)
+    }
 }
 pub unsafe fn sift_agg_win_frame(
     wc: *mut sift_pg_sys::pg::WindowClause,

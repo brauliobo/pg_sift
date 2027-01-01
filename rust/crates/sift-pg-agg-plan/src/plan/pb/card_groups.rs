@@ -88,7 +88,10 @@ fn span_groups(
     }
     let span = (hi as f64) - (lo as f64);
     let base_us = if v_type == DATEOID { (span + 1.0) * (USECS_PER_DAY as f64) } else { span };
-    let n = calendar_values_rs(e, base_us * own_quals_sel(root, rel, v_attno)?)?;
+    let n = calendar_values_rs(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()) },
+        base_us * own_quals_sel(root, rel, v_attno)?,
+    )?;
     if n <= 0.0 {
         return Ok(-1.0);
     }
