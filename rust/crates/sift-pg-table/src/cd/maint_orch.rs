@@ -15,9 +15,7 @@ use sift_host::SiftError;
 use sift_pg_base::c::sift_host_free;
 use sift_table_f2::col_delta::chain::McGenTracker;
 
-#[repr(C)]
 struct McNews {
-    vis: *mut c_void,
     sk_ctx: *mut c_void,
     sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
     settled_through: u32,
@@ -183,7 +181,6 @@ pub(super) unsafe fn mc_build_slot_rs(
     unsafe {
         cd_mem_trim(256 * 1024);
         let mut n = McNews {
-            vis,
             sk_ctx,
             sk_fn,
             settled_through: bst,
