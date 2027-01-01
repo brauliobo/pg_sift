@@ -3,12 +3,11 @@ use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
 use super::lat_keys::{keys_query_build, remap_columns_impl};
 use super::safety::{has_any_param_impl, node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
 use super::{leaf, native};
-use crate::ile::pg::{copy_object, expr_type, remap_var, u64_ptr};
+use crate::ile::pg::{copy_object, expr_type, remap_var};
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::star::{
     SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, star_preserves_dim,
 };
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::search::exports::join_key_op;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
@@ -412,9 +411,8 @@ fn class_key(
 }
 /// The key of `rel` in `clause`, compared with columns of `have`.
 fn clause_key(clause: Clause<'_>, rel: &RelSet, have: &RelSet) -> Result<Option<CSiftAggKey>, SiftError> {
-    let (operator, null_safe) = join_key_op(u64_p(clause.as_ptr()))?;
-    // SAFETY: the operator is part of the live clause.
-    let operator = unsafe { PgRef::<Node>::from_raw(u64_ptr(operator)) }.filter(|_| !null_safe);
+    let (operator, null_safe) = join_key_op(clause)?;
+    let operator = operator.filter(|_| !null_safe);
     let Some(operator) = operator.and_then(PgRef::cast::<sys::OpExpr>) else {
         return Ok(None);
     };

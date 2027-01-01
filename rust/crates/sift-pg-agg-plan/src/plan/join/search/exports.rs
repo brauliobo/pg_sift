@@ -35,14 +35,16 @@ pub const fn date_ts_pair(a: u32, b: u32) -> bool {
 pub fn join_key_types_agree(f: u32, d: u32, coll: u32) -> Result<bool, SiftError> {
     common::key_types_agree(&HOST, f, d, coll)
 }
-pub fn join_ec_equates(ec: u64) -> Result<bool, SiftError> {
-    common::ec_equates(&HOST, ec)
+pub fn join_ec_equates(ec: PgRef<'_, EquivalenceClass>) -> Result<bool, SiftError> {
+    common::ec_equates(&HOST, u64_p(ec.as_ptr()))
 }
-pub fn join_std_ec_ops(ec: u64) -> Result<bool, SiftError> {
-    common::std_ec_ops(&HOST, ec)
+pub fn join_std_ec_ops(ec: PgRef<'_, EquivalenceClass>) -> Result<bool, SiftError> {
+    common::std_ec_ops(&HOST, u64_p(ec.as_ptr()))
 }
-pub fn join_key_op(ri: u64) -> Result<(u64, bool), SiftError> {
-    common::join_key_op(&HOST, ri, true)
+pub fn join_key_op(ri: PgRef<'_, sys::RestrictInfo>) -> Result<(Option<PgRef<'_, sys::Node>>, bool), SiftError> {
+    let (op, null_safe) = common::join_key_op(&HOST, u64_p(ri.as_ptr()), true)?;
+    // The operator belongs to the restriction clause.
+    Ok((unsafe { PgRef::from_raw(crate::pg::u64_ptr(op)) }, null_safe))
 }
 pub fn join_dim_rel_readable(root: u64, rel: u64) -> Result<bool, SiftError> {
     let mut l = false;
@@ -264,8 +266,7 @@ pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
     Ok(quals)
 }
 pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
-    let ec: *const u8 = ec.cast();
-    pg_call_ret(false, || join_ec_equates(u64_p(ec)))
+    pg_call_ret(false, || join_ec_equates(unsafe { sift_pg_base::pg::planner::live(ec)? }))
 }
 pub(crate) fn join_rels_have_index(
     root: *mut sift_abi::PgNode,

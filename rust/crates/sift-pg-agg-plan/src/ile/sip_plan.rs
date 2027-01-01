@@ -17,7 +17,6 @@ use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::client::bitmap;
 use crate::plan::host::rewrite::catalog::add_path;
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::search::exports::join_std_ec_ops;
 use crate::plan::pb::read;
 use crate::plan::rewrites::path_build::{collect_params_impl, make_path_impl};
@@ -427,12 +426,11 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
     }
     let live =
         |class: &PgRef<'_, sys::EquivalenceClass>| class.ec_merged().is_none() && class.ec_relids().contains(relid);
-    let standard = |class: PgRef<'_, sys::EquivalenceClass>| join_std_ec_ops(u64_p(class.as_ptr()));
     for class in root.eq_classes().of::<sys::EquivalenceClass>().filter(live) {
         if class.ec_relids().iter().take(2).count() < 2 {
             continue;
         }
-        if !standard(class)? || rinfos_may_raise_impl(raw_list(class.ec_sources()))? {
+        if !join_std_ec_ops(class)? || rinfos_may_raise_impl(raw_list(class.ec_sources()))? {
             return Ok(());
         }
         for member in class.ec_members().of::<sys::EquivalenceMember>().filter(|member| !member.em_is_child()) {
@@ -455,7 +453,7 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
         }
     }
     for class in root.eq_classes().of::<sys::EquivalenceClass>().filter(live) {
-        if class.ec_has_const() || class.ec_has_volatile() || !standard(class)? {
+        if class.ec_has_const() || class.ec_has_volatile() || !join_std_ec_ops(class)? {
             continue;
         }
         let members = || {

@@ -1,4 +1,3 @@
-use sift_pg_base::pg::ast::list_iter_oid;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS};
@@ -25,7 +24,7 @@ use sift_cost::join_plan::{
 };
 use sift_cost::star::cost::STAR_MAX_DIMS;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 fn bms_relmask(bms: PgSet<'_>) -> RelMask {
     let mut w = [0u64; 4];
@@ -239,7 +238,7 @@ pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> 
     Ok(true)
 }
 fn class_equality(
-    ec: PgRef<'_, sys::Node>,
+    ec: PgRef<'_, sys::EquivalenceClass>,
     probe: PgRef<'_, sys::Node>,
     key: PgRef<'_, sys::Node>,
     kexpr: Option<PgRef<'_, sys::Node>>,
@@ -249,9 +248,7 @@ fn class_equality(
         None => pg_var_info(key.as_ptr().cast())?.2,
     };
     let ptype = pg_expr_type(probe.as_ptr().cast())?;
-    let opfs = crate::pg::u64_ptr::<sift_abi::PgList>(join_host::structs::equivalence(ec.as_ptr().cast())?[2]);
-    for i_item in unsafe { list_iter_oid(opfs.cast()) } {
-        let opf = i_item;
+    for opf in ec.ec_opfamilies().iter() {
         if opf < FIRST_NORMAL_OID {
             let eq = join_host::family_member(u64::from(opf), u64::from(ptype), u64::from(ktype), 3)? as u32;
             if eq != 0 && eq < FIRST_NORMAL_OID {
@@ -270,9 +267,8 @@ pub fn equivalence_keys(
     let ir = shape_ir_basic(sh)?;
     let ecs = join_host::structs::planner_relids_ptrs(root)[3];
     unsafe {
-        for ec_ptr in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ecs.cast()) {
-            let ec = u64_p(ec_ptr);
-            let eci = join_host::structs::equivalence(ec_ptr)?;
+        for ec in PgListRef::<sys::EquivalenceClass>::from_raw(ecs.cast()).iter().flatten() {
+            let eci = join_host::structs::equivalence(ec.as_ptr().cast())?;
             if (eci[0] & 7) != 0 || !join_ec_equates(ec)? {
                 continue;
             }
@@ -280,10 +276,8 @@ pub fn equivalence_keys(
             let (mut mems, mut mexprs, mut mkeys) = (Vec::new(), Vec::new(), Vec::new());
             let mut mkexprs = Vec::new();
             let mut best: Option<(usize, i32)> = None;
-            for em in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-                crate::pg::u64_const::<sift_abi::PgList>(eci[1]).cast(),
-            ) {
-                let emi = join_host::structs::member(em)?;
+            for em in ec.ec_members().iter().flatten() {
+                let emi = join_host::structs::member(em.as_ptr().cast())?;
                 if emi[1] != 0 {
                     continue;
                 }
@@ -352,14 +346,8 @@ pub fn equivalence_keys(
                 for k in 0..nk {
                     let d = kdims[k] as usize;
                     let mi = kmems[k] as usize;
-                    let eq = match (
-                        PgRef::from_raw(ec_ptr.cast()),
-                        PgRef::from_raw(mexprs[pi as usize].cast()),
-                        PgRef::from_raw(mkeys[mi].cast()),
-                    ) {
-                        (Some(ecr), Some(pr), Some(kr)) => {
-                            class_equality(ecr, pr, kr, PgRef::from_raw(mkexprs[mi].cast()))?
-                        }
+                    let eq = match (PgRef::from_raw(mexprs[pi as usize].cast()), PgRef::from_raw(mkeys[mi].cast())) {
+                        (Some(pr), Some(kr)) => class_equality(ec, pr, kr, PgRef::from_raw(mkexprs[mi].cast()))?,
                         _ => 0,
                     };
                     if !add_key_expr_mode(
@@ -381,7 +369,7 @@ pub fn equivalence_keys(
 }
 fn place_key(
     sh: &mut CSiftAggJoinShape,
-    ri_r: PgRef<'_, sys::Node>,
+    ri_r: PgRef<'_, sys::RestrictInfo>,
     arg: u64,
     other: u64,
     opno: u32,
@@ -415,7 +403,7 @@ fn place_key(
     }
     add_key_expr_mode(&mut sh.dim[d as usize], probe, key, kexpr, opno, inputcollid, null_safe)
 }
-fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
+fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError> {
     let ri: *mut sift_abi::PgNode = ri_r.as_ptr().cast();
     let op = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
     if pg_node_tag(op)? != 4 {
@@ -468,20 +456,19 @@ fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Node>)
         || place_key(sh, ri_r, cb, ca, TEXT_EQUAL_OP, C_COLLATION_OID, false)?)
 }
 fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
-    let (sh, ri_r) =
-        unsafe { (&mut *p_u64::<CSiftAggJoinShape>(sh_ptr), PgRef::from_raw(crate::pg::node_ptr(ri).cast())) };
-    let (op, null_safe) = join_key_op(ri)?;
-    if op != 0 {
-        let oe = join_host::structs::operator(crate::pg::node_ptr(op))?;
+    let (sh, ri_r) = unsafe {
+        (&mut *p_u64::<CSiftAggJoinShape>(sh_ptr), sift_pg_base::pg::planner::live(crate::pg::node_ptr(ri))?)
+    };
+    let (op, null_safe) = join_key_op(ri_r)?;
+    if let Some(op) = op {
+        let oe = join_host::structs::operator(op.as_ptr().cast())?;
         let opno = oe[0] as u32;
         let coll = (oe[1] >> 32) as u32;
-        if let Some(ri_r) = ri_r {
-            if (!null_safe && place_jsonb_array_key(sh, ri_r)?)
-                || place_key(sh, ri_r, oe[2], oe[3], opno, coll, null_safe)?
-                || place_key(sh, ri_r, oe[3], oe[2], opno, coll, null_safe)?
-            {
-                return Ok(true);
-            }
+        if (!null_safe && place_jsonb_array_key(sh, ri_r)?)
+            || place_key(sh, ri_r, oe[2], oe[3], opno, coll, null_safe)?
+            || place_key(sh, ri_r, oe[3], oe[2], opno, coll, null_safe)?
+        {
+            return Ok(true);
         }
     }
     let ir = shape_ir_basic(sh)?;
