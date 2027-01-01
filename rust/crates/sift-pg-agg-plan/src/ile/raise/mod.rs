@@ -365,7 +365,7 @@ impl<'a> RaiseWalk<'a> {
     }
 
     fn planned_entries_raise(&mut self, root: Root<'a>, query: Query<'a>) -> Found {
-        let entries = query.rtable().of::<sys::RangeTblEntry>().zip(1..);
+        let entries = query.rtable().indexed::<sys::RangeTblEntry>().map(|(slot, entry)| (entry, slot as u32 + 1));
         if root.simple_rel_array_size() <= 0 {
             for (entry, _) in entries {
                 if self.scan_raises(entry)? {

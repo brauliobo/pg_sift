@@ -39,7 +39,7 @@ fn leaves_alike(p: &CAggPlan, part_leaves: PgListRef<'_, sys::Node>) -> Result<b
     let nc0 = ((m0 >> 8) & 0xff) as i32;
     let nkc0 = ((m0 >> 16) & 0xff) as i32;
     let ops0 = store_ops_for_oid(oid0, tbl0)?;
-    for (k, leaf) in part_leaves.of::<sys::RelOptInfo>().enumerate() {
+    for (k, leaf) in part_leaves.indexed::<sys::RelOptInfo>() {
         let mk = spec_part_source(p, leaf, k);
         let oid = (mk >> 32) as u32;
         let tbl = (mk & 1) != 0;
@@ -120,7 +120,7 @@ fn sum_leaves_rs(p: &CAggPlan, kind: c_int, groups: f64) -> Result<(f64, f64, f6
         let (mut min_i, mut max_i, med_i) = (0usize, 0usize, part_leaves.len() / 2);
         let (mut min_l, mut max_l, mut med_l) = (None, None, None);
         let (mut min_t, mut max_t) = (-1.0f64, -1.0f64);
-        for (k, leaf) in part_leaves.of::<sys::RelOptInfo>().enumerate() {
+        for (k, leaf) in part_leaves.indexed::<sys::RelOptInfo>() {
             let t = leaf.tuples().max(0.0);
             leaves[k].tuples = t;
             if k == 0 || t < min_t {
@@ -160,7 +160,8 @@ fn sum_leaves_rs(p: &CAggPlan, kind: c_int, groups: f64) -> Result<(f64, f64, f6
             }
         }
     } else {
-        for (k, (leaf, slot)) in part_leaves.of::<sys::RelOptInfo>().zip(leaves.iter_mut()).enumerate() {
+        for (k, leaf) in part_leaves.indexed::<sys::RelOptInfo>() {
+            let slot = &mut leaves[k];
             price_leaf_one(p, leaf, k as c_int, kind, groups, slot)?;
         }
     }

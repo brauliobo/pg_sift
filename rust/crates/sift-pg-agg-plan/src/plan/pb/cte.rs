@@ -314,7 +314,7 @@ pub(super) fn resolve_values_rtes_rs<'a>(
         }
     }
     let q_node = opt_abi(Some(q));
-    for (idx, rte) in q.rtable().of::<sys::RangeTblEntry>().enumerate() {
+    for (idx, rte) in q.rtable().indexed::<sys::RangeTblEntry>() {
         let is_cand = (rte.rtekind() == sys::RTEKind::RTE_CTE && !rte.self_reference())
             || (rte.rtekind() == sys::RTEKind::RTE_SUBQUERY && rte.subquery().is_some());
         if !is_cand {

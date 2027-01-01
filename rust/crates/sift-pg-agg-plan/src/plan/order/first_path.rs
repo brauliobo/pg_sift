@@ -88,7 +88,7 @@ fn first_keys(
             (att, coll, sortop, nf, eqop);
         k.nkey += 1;
     }
-    for (i, sgc) in sort.of::<SortGroupClause>().enumerate() {
+    for (i, sgc) in sort.indexed::<SortGroupClause>() {
         let sidx = k.nsort as usize;
         if sidx >= max_cols {
             return Ok(None);

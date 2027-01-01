@@ -334,7 +334,7 @@ fn late_argument(expr: PgRef<'_, Node>) -> Result<bool, SiftError> {
         if planner::has_subplans(case.arg())? || planner::has_subplans(case.defresult())? {
             return Ok(true);
         }
-        for (i, arm) in case.args().of::<pg::CaseWhen>().enumerate() {
+        for (i, arm) in case.args().indexed::<pg::CaseWhen>() {
             if (i > 0 && planner::has_subplans(arm.expr())?) || planner::has_subplans(arm.result())? {
                 return Ok(true);
             }
