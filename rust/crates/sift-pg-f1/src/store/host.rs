@@ -345,6 +345,26 @@ pub(crate) fn tbl_refresh_dir_op(rel: &HostRel, st_rel: *mut c_void, full: bool)
         Ok(da.p1)
     }
 }
+pub(super) struct PendingUpdate {
+    pub(super) wal: CSiftXlog,
+    active: bool,
+}
+impl PendingUpdate {
+    pub(super) fn start(index: &HostRel) -> Result<Self, SiftError> {
+        Ok(Self { wal: try_xlog_start(index)?, active: true })
+    }
+    pub(super) fn finish(mut self) -> Result<(), SiftError> {
+        self.active = false;
+        try_xlog_finish(&mut self.wal)
+    }
+}
+impl Drop for PendingUpdate {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = try_xlog_abort(&mut self.wal);
+        }
+    }
+}
 pub(crate) fn try_xlog_start(rel: &HostRel) -> Result<CSiftXlog, SiftError> {
     let mut xs = CSiftXlog::default();
     unsafe { pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut xs), n0: 0).try_call()? };
@@ -465,11 +485,11 @@ pub(crate) fn try_xlog_edit_one(
     flags: i64,
     f: impl FnOnce(&mut PageBytes),
 ) -> Result<(), SiftError> {
-    let mut xs = try_xlog_start(rel)?;
-    let wp = try_xlog_register(&mut xs, buf, flags)?;
+    let mut update = PendingUpdate::start(rel)?;
+    let wp = try_xlog_register(&mut update.wal, buf, flags)?;
     // SAFETY: the record holds one working copy of the page until it finishes.
     f(unsafe { &mut *wp.cast() });
-    try_xlog_finish(&mut xs)
+    update.finish()
 }
 pub(crate) fn try_xlog_edit_two(
     rel: &HostRel,
@@ -477,12 +497,12 @@ pub(crate) fn try_xlog_edit_two(
     b1: i32,
     f: impl FnOnce(&mut PageBytes, Option<&mut PageBytes>),
 ) -> Result<(), SiftError> {
-    let mut xs = try_xlog_start(rel)?;
-    let p0 = try_xlog_register(&mut xs, b0, 0)?;
-    let p1 = if b1 != INVALID_BUFFER { try_xlog_register(&mut xs, b1, 0)? } else { ptr::null_mut() };
+    let mut update = PendingUpdate::start(rel)?;
+    let p0 = try_xlog_register(&mut update.wal, b0, 0)?;
+    let p1 = if b1 != INVALID_BUFFER { try_xlog_register(&mut update.wal, b1, 0)? } else { ptr::null_mut() };
     // SAFETY: the record holds one working copy per registered buffer until it finishes.
     unsafe { f(&mut *p0.cast(), p1.cast::<PageBytes>().as_mut()) };
-    try_xlog_finish(&mut xs)
+    update.finish()
 }
 pub(crate) fn try_check_page_loop_bound(rel: &HostRel, vis: u32, buf: i32, msg: &str) -> Result<(), SiftError> {
     if vis > 4096 {

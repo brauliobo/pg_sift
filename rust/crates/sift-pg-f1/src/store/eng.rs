@@ -1,7 +1,11 @@
+use crate::core::dirpart::{SiftDirPartsC, sift_dirpart_leave, sift_dirpart_open};
 use sift_abi::handles::SiftColSegment;
+use sift_f1_store::dirchain::Chain;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 pub(crate) mod prelude {
     pub(crate) use crate::abi::src::SiftF1SrcC;
     pub(crate) use crate::abi::ws::{SiftColUnitC, SiftF1RelC};
@@ -24,13 +28,13 @@ pub(crate) mod prelude {
     pub(crate) use crate::host::{sift_col_marks_take, sift_reads_pending};
 
     pub(crate) use crate::pagg::reader_preagg::sift_src_preagg_spec;
-    pub(crate) use crate::store::dirchain::{fill_c_chain_outputs, read_directory_chain, sift_dirchain_leaf_cap};
+    pub(crate) use crate::store::dirchain::{read_directory_chain, sift_dirchain_leaf_cap};
     pub(crate) use crate::store::entry::sift_dirchain_parts;
     pub(crate) use crate::store::host::{
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_BUF_SHARE,
         PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, RecoveryInProgress, SIFT_PT_WBUFDATA,
-        STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, current_mcxt, raise_ereport, rel_info, rel_name_string,
-        relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt,
+        STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, current_mcxt, rel_info, rel_name_string, relid_is_sift_table_op,
+        sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt, try_raise_ereport,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::ops::sift_dir_copy;
@@ -44,7 +48,6 @@ pub(crate) mod prelude {
 
     pub(crate) use sift_abi::col::SIFT_COLS_STR;
     pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp};
@@ -161,32 +164,77 @@ pub fn sift_xstamp_inputs(in_segs: &[CSiftSegEntry]) -> SiftXStampC {
     all
 }
 /* ---- 2. Dirpart arrange & parts read (`core/f1/dirpart.h`) ---- */
-pub(crate) unsafe fn dirpart_arrange_rs(
-    index: &sift_abi::HostRel,
-    e: *const c_void,
-    segs: *mut CSiftSegEntry,
-    n: c_int,
-    parts: &mut *mut CSiftDirPart,
-    ng_out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cap = sift_dirchain_leaf_cap();
-    let ng = unsafe { sift_rs_dirpart_arrange(e.cast(), opt_slice_mut(segs.cast(), n.max(0) as usize), n, cap, parts) };
-    if ng < 0 {
-        let rname = rel_name_string(index);
-        let msg =
-            format!("sift index \"{rname}\" has a partition of {} entries, a leaf of its directory holds {cap}", -ng);
-        return raise_ereport(
-            PG_ELEVEL_ERROR,
-            PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-            &msg,
-            None,
-            Some("Merge the segments of the partition first (sift.merge())."),
-            err,
-        );
+fn chain_view(chain: &Chain) -> CSiftDirChain {
+    CSiftDirChain {
+        root: chain.blocks[0],
+        nall: chain.nall,
+        inner: chain.inner.as_ptr().cast_mut(),
+        ninner: chain.inner.len() as u32,
+        leaf: chain.leaves.as_ptr().cast_mut(),
+        nleaves: chain.leaves.len() as u32,
+        blocks: chain.blocks.as_ptr().cast_mut(),
+        nblocks: chain.blocks.len() as i32,
+        maxblocks: chain.blocks.len() as i32,
+        ..Default::default()
     }
-    *ng_out = ng;
-    SiftStatus::Ok
+}
+pub(crate) struct EditParts(pub(super) SiftDirPartsC);
+impl EditParts {
+    pub(super) fn open(old: Option<&Chain>) -> Self {
+        let mut parts = Self(SiftDirPartsC { of: ptr::null_mut(), n: 0, max: 0 });
+        if let Some(chain) = old {
+            // SAFETY: the host copies the partition keys from the full chain during this call.
+            unsafe {
+                sift_dirpart_open(&mut parts.0, ptr::from_ref(&chain_view(chain)).cast(), chain.segs.as_ptr().cast())
+            };
+        }
+        parts
+    }
+    pub(super) fn arrange(
+        &self,
+        index: &sift_abi::HostRel,
+        segs: &mut [CSiftSegEntry],
+    ) -> Result<Option<PgSlice<'_, CSiftDirPart>>, SiftError> {
+        if self.0.n == 0 {
+            return Ok(None);
+        }
+        let cap = sift_dirchain_leaf_cap();
+        let mut parts = ptr::null_mut();
+        // SAFETY: both segment records have the same layout. The host returns one owned allocation.
+        let ng = unsafe {
+            sift_rs_dirpart_arrange(
+                &self.0,
+                opt_slice_mut(segs.as_mut_ptr().cast(), segs.len()),
+                segs.len() as i32,
+                cap,
+                &mut parts,
+            )
+        };
+        if ng < 0 {
+            let rname = rel_name_string(index);
+            let msg = format!(
+                "sift index \"{rname}\" has a partition of {} entries, a leaf of its directory holds {cap}",
+                -ng
+            );
+            try_raise_ereport(
+                PG_ELEVEL_ERROR,
+                PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                &msg,
+                None,
+                Some("Merge the segments of the partition first (sift.merge())."),
+            )?;
+            return Ok(None);
+        }
+        // SAFETY: the arranged parts live in the current context through this edit.
+        let owned = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(parts, ng as usize)) };
+        owned.map(Some).ok_or_else(|| SiftError::oom("directory partitions", "Reduce the number of partitions."))
+    }
+}
+impl Drop for EditParts {
+    fn drop(&mut self) {
+        // SAFETY: this edit owns the table initialized by open and extended by the host callback.
+        unsafe { sift_dirpart_leave(&mut self.0) };
+    }
 }
 pub unsafe extern "C" fn sift_dir_parts_read(
     index: *mut sift_abi::HostRel,
@@ -201,14 +249,13 @@ pub unsafe extern "C" fn sift_dir_parts_read(
             *segs = s.segs_ptr().cast_mut();
             return 0;
         }
-        let mut chain = CSiftDirChain::default();
-        sift_pg_base::pg::frame::pg_result(index, || {
-            let root = *s.chain;
-            let read = read_directory_chain(&*index, root, u64::from(s.version), None)?;
-            (*segs, chain, _) = fill_c_chain_outputs(root, 0, &read)?;
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
+            let read = read_directory_chain(&*index, *s.chain, u64::from(s.version), None)?;
+            let memory = McxtRef::from_raw(ptr::null_mut());
+            *segs = memory.alloc_slice(&read.segs)?.as_mut_ptr();
+            *n = sift_dirchain_parts(&chain_view(&read), parts);
             Ok(())
-        });
-        sift_dirchain_parts(&chain, parts)
+        })
     }
 }
 /* ---- 3. Key-cut order bounds & unit aim (`col/f1/order/bound.h`) ---- */

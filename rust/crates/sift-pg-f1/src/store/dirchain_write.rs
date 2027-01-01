@@ -1,17 +1,17 @@
 use crate::common::limit_err;
 use crate::consts::MAX_GENERIC_XLOG_PAGES;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use crate::guard::opt_slice;
 use crate::store::dirchain::{leaf_cap, root_cap};
 use crate::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
 use crate::store::shims::{sift_f1c_err_no_free_below_try, sift_f1c_write_new_pages_try};
 use crate::store::store::rel_name;
-use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftSegEntry, ChainRef, DirInner};
+use crate::store::types::{CSiftDirPart, CSiftExtent, CSiftSegEntry, ChainRef, DirInner};
 use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::SiftPageType;
+use sift_f1_store::dirchain::Chain;
 use sift_host::SiftError;
 use sift_page::page::{page_init, page_set_used};
 use std::collections::HashMap;
@@ -449,105 +449,83 @@ fn put_top(
     o.put_refs(&inner, 0, inner.len(), 2)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_dirchain_write(
+pub(crate) fn write_directory_chain(
     index: &HostRel,
     metabuf: i32,
     version: u64,
-    old: *const CSiftDirChain,
-    oldsegs: *const CSiftSegEntry,
+    old: Option<&Chain>,
     segs: &[CSiftSegEntry],
     parts: &[CSiftDirPart],
     below: u32,
     below_mode: i32,
-    release: *mut CSiftExtent,
-    nrelease: *mut i32,
-    root_out: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (seg_slice, part_slice) = (segs, parts);
-        let (old_ref, old_leaves, old_inner, old_blocks, old_segs) = if !old.is_null() {
-            let oc = &*old;
-            let (ol, oi, ob) = (
-                opt_slice(oc.leaf, oc.nleaves as usize),
-                opt_slice(oc.inner, oc.ninner as usize),
-                opt_slice(oc.blocks, oc.nblocks.max(0) as usize),
-            );
-            let total_old: usize = ol.iter().map(|r| usize::from(r.n)).sum();
-            let os = opt_slice(oldsegs, total_old);
-            (Some(oc), ol, oi, ob, os)
-        } else {
-            (None, &[][..], &[][..], &[][..], &[][..])
-        };
-        let mut by_gen: Vec<GenPos> =
-            seg_slice.iter().enumerate().map(|(i, s)| GenPos { generation: s.generation, pos: i }).collect();
-        sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |gp| gp.generation);
-        let head = if !part_slice.is_empty() { part_slice[0].first as usize } else { seg_slice.len() };
-        let g = dir_groups(old_leaves, old_segs, seg_slice, &by_gen, head, part_slice);
-        let mut keep_ref = vec![-1i32; g.len()];
-        let mut rewrite_below = below;
-        if old_ref.is_some() {
-            plan_keep(old_leaves, old_segs, seg_slice, &by_gen, &g, rewrite_below, &mut keep_ref);
-        }
-        let mut o = ChainOut::new(index, metabuf, version, below);
-        if below != INVALID_BLOCK_NUMBER {
-            let any_above = old_blocks.iter().any(|&b| b >= below);
-            let need = chain_pages_needed(old_leaves, old_inner, &g, &keep_ref, rewrite_below);
-            let have_below = free_blocks_below_rs(index, metabuf, below, need)?;
-            if (below_mode == BELOW_DEFER && old_ref.is_some() && !any_above) || !have_below {
-                if below_mode == BELOW_DEFER {
-                    *root_out = INVALID_BLOCK_NUMBER;
-                    return Ok(());
-                }
-                if below_mode == BELOW_STRICT {
-                    return Err(no_free_below_err(index, below));
-                }
-                o.fallback = true;
-                rewrite_below = INVALID_BLOCK_NUMBER;
-                keep_ref.fill(-1);
-                if old_ref.is_some() {
-                    plan_keep(old_leaves, old_segs, seg_slice, &by_gen, &g, rewrite_below, &mut keep_ref);
-                }
-            }
-        }
-        let mut kept = vec![false; old_leaves.len()];
-        let mut kept_inner = vec![false; old_inner.len()];
-        let mut i = 0usize;
-        loop {
-            if i >= g.len() {
-                break;
-            }
-            if keep_ref[i] >= 0 {
-                let kr = keep_ref[i] as usize;
-                o.refs.push(old_leaves[kr]);
-                kept[kr] = true;
-                i += 1;
-                continue;
-            }
-            let j = i + keep_ref[i..g.len()].iter().take_while(|&&r| r < 0).count();
-            o.put_leaves(seg_slice, &g, i, j)?;
-            i = j;
-        }
-        let rootblk = put_top(&mut o, seg_slice.len(), old_leaves, old_inner, rewrite_below, &mut kept_inner)?;
-        o.flush()?;
-        if let Some(oc) = old_ref {
-            let push = |blk: u32| {
-                let idx = *nrelease as usize;
-                *release.add(idx) = CSiftExtent { start: blk, nblocks: 1 };
-                *nrelease = (idx + 1) as i32;
-            };
-            push(oc.root);
-            for (k, oi) in old_inner.iter().enumerate() {
-                if !kept_inner[k] {
-                    push(oi.r.blk);
-                }
-            }
-            for (k, ol) in old_leaves.iter().enumerate() {
-                if !kept[k] && (k == 0 || ol.blk != old_leaves[k - 1].blk) {
-                    push(ol.blk);
-                }
-            }
-        }
-        *root_out = rootblk;
-        Ok(())
+    release: &mut Vec<CSiftExtent>,
+) -> Result<u32, SiftError> {
+    let empty = Chain::default();
+    let previous = old.unwrap_or(&empty);
+    let (old_leaves, old_inner, old_segs) = (&previous.leaves, &previous.inner, &previous.segs);
+    let mut by_gen: Vec<GenPos> =
+        segs.iter().enumerate().map(|(i, s)| GenPos { generation: s.generation, pos: i }).collect();
+    sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |gp| gp.generation);
+    let head = if !parts.is_empty() { parts[0].first as usize } else { segs.len() };
+    let g = dir_groups(old_leaves, old_segs, segs, &by_gen, head, parts);
+    let mut keep_ref = vec![-1i32; g.len()];
+    let mut rewrite_below = below;
+    if old.is_some() {
+        plan_keep(old_leaves, old_segs, segs, &by_gen, &g, rewrite_below, &mut keep_ref);
     }
+    let mut o = ChainOut::new(index, metabuf, version, below);
+    if below != INVALID_BLOCK_NUMBER {
+        let any_above = previous.blocks.iter().any(|&b| b >= below);
+        let need = chain_pages_needed(old_leaves, old_inner, &g, &keep_ref, rewrite_below);
+        let have_below = free_blocks_below_rs(index, metabuf, below, need)?;
+        if (below_mode == BELOW_DEFER && old.is_some() && !any_above) || !have_below {
+            if below_mode == BELOW_DEFER {
+                return Ok(INVALID_BLOCK_NUMBER);
+            }
+            if below_mode == BELOW_STRICT {
+                return Err(no_free_below_err(index, below));
+            }
+            o.fallback = true;
+            rewrite_below = INVALID_BLOCK_NUMBER;
+            keep_ref.fill(-1);
+            if old.is_some() {
+                plan_keep(old_leaves, old_segs, segs, &by_gen, &g, rewrite_below, &mut keep_ref);
+            }
+        }
+    }
+    let mut kept = vec![false; old_leaves.len()];
+    let mut kept_inner = vec![false; old_inner.len()];
+    let mut i = 0usize;
+    loop {
+        if i >= g.len() {
+            break;
+        }
+        if keep_ref[i] >= 0 {
+            let kr = keep_ref[i] as usize;
+            o.refs.push(old_leaves[kr]);
+            kept[kr] = true;
+            i += 1;
+            continue;
+        }
+        let j = i + keep_ref[i..g.len()].iter().take_while(|&&r| r < 0).count();
+        o.put_leaves(segs, &g, i, j)?;
+        i = j;
+    }
+    let rootblk = put_top(&mut o, segs.len(), old_leaves, old_inner, rewrite_below, &mut kept_inner)?;
+    o.flush()?;
+    if let Some(chain) = old {
+        let mut push = |blk| release.push(CSiftExtent { start: blk, nblocks: 1 });
+        push(chain.blocks[0]);
+        for (k, oi) in old_inner.iter().enumerate() {
+            if !kept_inner[k] {
+                push(oi.r.blk);
+            }
+        }
+        for (k, ol) in old_leaves.iter().enumerate() {
+            if !kept[k] && (k == 0 || ol.blk != old_leaves[k - 1].blk) {
+                push(ol.blk);
+            }
+        }
+    }
+    Ok(rootblk)
 }

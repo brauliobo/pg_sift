@@ -1,9 +1,8 @@
 use crate::common::{invariant_err, limit_err};
-use crate::guard::opt_slice;
 #[cfg(feature = "testing")]
 use crate::store::shims::{sift_f1c_test_is_bgworker, sift_f1c_test_sigkill};
 use crate::store::store::rel_name;
-use crate::store::types::CSiftSegEntry;
+use crate::store::types::{CSiftF1MetaPage, CSiftSegEntry};
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use sift_abi::HostRel;
@@ -54,43 +53,34 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     fn sift_test_wait(gate: i32);
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f1_check_dir_result(
+pub(crate) fn check_dir_result(
     index: &HostRel,
-    before_magic: u32,
-    before_hwm: u32,
-    before_fl_head: u32,
-    before_next_gen: u64,
-    after_magic: u32,
-    after_hwm: u32,
-    after_fl_head: u32,
-    after_next_gen: u64,
-    segs: *const CSiftSegEntry,
-    nsegs: i32,
-    limit: i32,
+    before: &CSiftF1MetaPage,
+    after: &CSiftF1MetaPage,
+    segs: &[CSiftSegEntry],
+    limit: usize,
     max_fmt: u8,
 ) -> Result<(), sift_host::SiftError> {
-    if after_magic != before_magic
-        || after_hwm != before_hwm
-        || after_fl_head != before_fl_head
-        || after_next_gen < before_next_gen
+    if after.magic != before.magic
+        || after.high_water != before.high_water
+        || after.freelist_head != before.freelist_head
+        || after.next_gen < before.next_gen
     {
         return Err(invariant_err("sift: invalid directory update: allocation state changed"));
     }
-    if nsegs > limit {
+    if segs.len() > limit {
         return Err(limit_err(
             format!("sift index \"{}\" cannot hold more than {limit} segments", rel_name(index)),
             "",
             "Run sift.merge() on the index.",
         ));
     }
-    let slice = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
-    let mut seen = HashSet::with_capacity(slice.len());
-    for s in slice {
+    let mut seen = HashSet::with_capacity(segs.len());
+    for s in segs {
         if s.kind < SiftSegKind::Immutable as u8 || s.kind > SiftSegKind::ValRun as u8 {
             return Err(invariant_err("sift: invalid directory update: invalid segment kind"));
         }
-        if s.generation == 0 || s.generation >= after_next_gen {
+        if s.generation == 0 || s.generation >= after.next_gen {
             return Err(invariant_err("sift: invalid directory update: segment generation was not reserved"));
         }
         if s.format > max_fmt {

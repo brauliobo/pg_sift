@@ -196,12 +196,12 @@ pub(crate) unsafe fn f1c_extend_rs(
         let first = ptr::read_unaligned(meta_ptr(buf_page_info(metabuf).page).add(SIFT_META_OFF_HWM).cast::<u32>());
         let ea = pg_leaf!(StoreWal; p0: rel, n0: 6, n1: first + n).try_run()?;
         let guard = LockedBuf::new(ea.i0 as i32, ptr::null_mut());
-        let mut xs = try_xlog_start(index)?;
-        let mp = try_xlog_register(&mut xs, metabuf, 0)?;
-        let bp = try_xlog_register(&mut xs, guard.buf, GENERIC_XLOG_FULL_IMAGE as i64)?;
+        let mut update = PendingUpdate::start(index)?;
+        let mp = try_xlog_register(&mut update.wal, metabuf, 0)?;
+        let bp = try_xlog_register(&mut update.wal, guard.buf, GENERIC_XLOG_FULL_IMAGE as i64)?;
         ptr::write_unaligned(meta_ptr(mp).add(SIFT_META_OFF_HWM).cast::<u32>(), first + n);
         page_init(page_mut(bp), ptype, generation, 0);
-        try_xlog_finish(&mut xs)?;
+        update.finish()?;
         Ok((first, guard.into_raw().0))
     }
 }

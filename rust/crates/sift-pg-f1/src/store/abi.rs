@@ -229,7 +229,7 @@ pub(crate) fn dir_read_segs_rs(index: &sift_abi::HostRel) -> Result<Directory, S
         drop(b);
         return try_dir_read(index, false, None);
     }
-    unsafe { Directory::flat(d_slice) }
+    Directory::flat(d_slice)
 }
 pub(crate) fn f1c_meta_peek_rs(index: &sift_abi::HostRel) -> Result<(u32, u32, bool), SiftError> {
     let nblks = if !rel_info(index).is_partitioned_index { try_rel_nblocks(index)? } else { 0 };
