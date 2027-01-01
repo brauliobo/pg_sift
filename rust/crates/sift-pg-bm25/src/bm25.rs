@@ -76,12 +76,12 @@ sift_pg_base::host_table! {
 Bm25Host;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_asof_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut sift_abi::HostRelOptInfo,
-    outerrel: *mut sift_abi::HostRelOptInfo,
-    innerrel: *mut sift_abi::HostRelOptInfo,
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    outerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    innerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
     jointype: c_int,
-    extra: *mut sift_pg_base::sys::pg::JoinPathExtraData,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::JoinPathExtraData>>,
 );
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *const sift_pg_base::sys::pg::Path) -> bool;

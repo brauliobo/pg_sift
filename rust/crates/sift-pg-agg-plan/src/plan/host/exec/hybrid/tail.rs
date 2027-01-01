@@ -55,7 +55,7 @@ fn handle_col_view_datum(a: &mut crate::plan::host::operations::ApStarExec) -> R
         ColumnDatum::Binary(bytes) => {
             let copy = pg::alloc(bytes.len() as u64)?;
             // SAFETY: a fresh allocation of precisely the source length.
-            unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy.cast::<u8>(), bytes.len()) };
+            unsafe { sift_pg_base::guard::write_slice(copy.cast(), bytes) };
             crate::pg::p2u(copy)
         }
         ColumnDatum::Float(value) if ty == 700 => sift_pg_base::pg::float4::datum(value) as u64,

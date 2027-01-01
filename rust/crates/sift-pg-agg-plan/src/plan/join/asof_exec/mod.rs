@@ -190,20 +190,20 @@ fn sorted_input(inp: &mut CSiftAggInput, id: &Idiom, oid: u32, is_table: bool) -
     }
 }
 pub fn sift_agg_asof_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut sift_abi::HostRelOptInfo,
-    outerrel: *mut sift_abi::HostRelOptInfo,
-    innerrel: *mut sift_abi::HostRelOptInfo,
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    outerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    innerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     jointype: c_int,
-    extra: *mut sift_pg_sys::pg::JoinPathExtraData,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::JoinPathExtraData>>,
 ) {
-    let extra: *mut sift_abi::PgNode = extra.cast();
+    let extra: *mut sift_abi::PgNode = extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
     pg_call(|| {
         let (r, jr, or, ir, ex) = (
-            root.cast::<c_void>(),
-            joinrel.cast::<c_void>(),
-            outerrel.cast::<c_void>(),
-            innerrel.cast::<c_void>(),
+            root.as_ptr().cast::<c_void>(),
+            joinrel.as_ptr().cast::<c_void>(),
+            outerrel.as_ptr().cast::<c_void>(),
+            innerrel.as_ptr().cast::<c_void>(),
             extra,
         );
         let gucs = pg_cost_gucs()?;
@@ -229,7 +229,7 @@ pub fn sift_agg_asof_paths(
             return Ok(());
         }
         let ir_id = (ir0[0] >> 32) as u32;
-        let planner = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) };
+        let planner = Some(root);
         let entry = join_host::complex::tail::planner_entry(planner, u64::from(ir_id));
         if entry.map_or(0, |r| r.rtekind().0) != 1 {
             return Ok(());

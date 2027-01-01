@@ -160,10 +160,12 @@ pub(crate) fn order_items_impl(
     Ok(true)
 }
 pub fn topk_paths_impl(
-    root: *mut sift_abi::PgNode,
-    input_rel: *mut sift_abi::PgNode,
-    output_rel: *mut sift_abi::PgNode,
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<(), SiftError> {
+    let root = root.as_ptr().cast::<sift_abi::PgNode>();
+    let input_rel = input_rel.as_ptr().cast::<sift_abi::PgNode>();
     let parse = read::planner_parse(root).cast::<c_void>();
     let k = topk_of_impl(PgPtr::new(parse))?;
     let target = nodes::upper_target(root, snapshot::planner_constants().ordered);
@@ -225,14 +227,9 @@ pub fn topk_paths_impl(
             sp.having = !list_nth(cpriv, 2)?.is_null();
             top = (catalog::copy_custom(path)?).cast();
             // SAFETY: copy_custom returns a live path for this planner's ordered relation.
-            let (base, parent, target) = unsafe {
-                (
-                    sift_pg_base::pg::planner::live(top)?,
-                    PgRef::from_raw(output_rel.cast()),
-                    PgRef::from_raw(crate::pg::node_ptr(target).cast()),
-                )
-            };
-            set::path_parent(base, parent, target);
+            let (base, target) =
+                unsafe { (sift_pg_base::pg::planner::live(top)?, PgRef::from_raw(crate::pg::node_ptr(target).cast())) };
+            set::path_parent(base, Some(output_rel), target);
             let rows_in = f64::from_bits(p1[0]);
             let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
             set::path_keys(top.cast(), sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
@@ -244,7 +241,7 @@ pub fn topk_paths_impl(
         }
         sp.free()?;
         if !top.is_null() {
-            let _ = catalog::add_path(output_rel, top.cast())?;
+            let _ = catalog::add_path(output_rel.as_ptr().cast(), top.cast())?;
         }
     }
     Ok(())

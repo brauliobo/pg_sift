@@ -316,7 +316,7 @@ pub(super) fn join_agg_paths(
             if b0 {
                 sift_agg_join_paths(rt, jr, ore, ire, jt, ex);
                 if ire_kind == i64::from(pg_layout().relopt_baserel) && !ire_lat.is_null() && ore_lat.is_null() {
-                    sift_agg_asof_paths(rt, jr, ore, ire, jt, ex);
+                    sift_agg_asof_paths(root, join, outer, inner, jt, extra);
                 }
             }
             if jt == pg_layout().join_unique_inner || jt == pg_layout().join_unique_outer {
