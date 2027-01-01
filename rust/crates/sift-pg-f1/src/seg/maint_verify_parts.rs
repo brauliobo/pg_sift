@@ -1,5 +1,6 @@
 pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
+use crate::pagg::types::ColSlice;
 use crate::seg::dict::cseg_dict;
 use crate::seg::points::{Listing, find_row, lists_addresses, point_count};
 use crate::seg::points_stream::check_point_tids;
@@ -137,19 +138,13 @@ pub(super) unsafe fn verify_point(
         if !col.ready {
             return Err(seg_corrupt(format!("Leaf {c} has a point directory and no keys in the unit {u}.")));
         }
-        if !col.ovf.is_null() && opt_slice(col.ovf, (col.n as usize).div_ceil(64)).iter().any(|&w| w != 0) {
+        let view = ColSlice::from_col(col);
+        if view.ovf.unwrap_or_default().iter().any(|&w| w != 0) {
             return Err(seg_corrupt(format!("Leaf {c} has a point directory and an overflow value in the unit {u}.")));
         }
         if lists_addresses(handle, c)? {
             let nu = col.n as usize;
-            let ok = check_point_tids(
-                handle,
-                c,
-                opt_slice(col.key, nu),
-                opt_slice(col.nulls, nu.div_ceil(64)),
-                &keys[..nu],
-                listed,
-            )?;
+            let ok = check_point_tids(handle, c, view.keys, view.nulls.unwrap_or_default(), &keys[..nu], listed)?;
             if !ok {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."
@@ -159,7 +154,7 @@ pub(super) unsafe fn verify_point(
         }
         let sbref = &handle.units()[u as usize];
         let base = sbref.rank_base as u32;
-        let col_keys = opt_slice(col.key, col.n as usize);
+        let col_keys = view.keys;
         if let Some(g) = grp {
             let nrows = sbref.nrows;
             let g_keys = opt_slice(g.key, nrows as usize);

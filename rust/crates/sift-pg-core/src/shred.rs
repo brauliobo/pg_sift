@@ -111,6 +111,14 @@ impl<'a> SiftLikeNeedle<'a> {
         Some(Self { raw: CSiftLikeNeedle::build(folded, len, fold), bytes: folded })
     }
 
+    /// # Safety
+    /// `(folded, len)` stays readable and unchanged for `'a`. A null pointer gives the empty needle.
+    #[inline]
+    pub unsafe fn from_raw(folded: *const u8, len: u32, fold: bool) -> Self {
+        let bytes = unsafe { opt_slice(folded, len as usize) };
+        Self { raw: CSiftLikeNeedle::build(bytes, bytes.len() as u32, fold), bytes }
+    }
+
     #[inline]
     pub fn as_bytes(&self) -> &'a [u8] {
         self.bytes
@@ -263,8 +271,7 @@ pub(crate) fn like_verify_or_fallback(
 pub unsafe extern "C" fn sift_like_needle_borrow(nd: *mut CSiftLikeNeedle, folded: *const u8, len: u32, fold: bool) {
     unsafe {
         if !nd.is_null() {
-            let bytes = opt_slice(folded, len as usize);
-            ptr::write(nd, CSiftLikeNeedle::build(bytes, bytes.len() as u32, fold));
+            ptr::write(nd, *SiftLikeNeedle::from_raw(folded, len, fold).as_abi());
         }
     }
 }

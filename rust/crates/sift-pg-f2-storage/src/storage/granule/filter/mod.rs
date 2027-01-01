@@ -135,14 +135,11 @@ pub unsafe fn dict_pred_prepare_impl(
                     };
                     let maybe =
                         if utf8_ic { scope_alloc_t::<u64>(nwords64 as usize + 1, true)? } else { ptr::null_mut() };
-                    let nd = SiftLikeNeedle::borrow(
-                        sift_pg_base::guard::opt_slice(
-                            core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
-                            v.len as usize,
-                        ),
+                    let nd = SiftLikeNeedle::from_raw(
+                        core::ptr::with_exposed_provenance(v.v_bits as usize),
+                        v.len,
                         p.op == (SIFT_COL_CMP_ICONTAINS as i32),
-                    )
-                    .unwrap_or_else(SiftLikeNeedle::zero);
+                    );
                     let mb = utf8_ic.then(|| raw_slice_mut(maybe, nwords64 as usize));
                     nd.dict(offsets, data, &mut bits[..nwords64 as usize], mb);
                     if !maybe.is_null() {

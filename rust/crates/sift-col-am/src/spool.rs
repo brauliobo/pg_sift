@@ -180,12 +180,6 @@ pub const fn stream_align_step(used: usize, align: usize, page_payload: usize, d
 }
 
 /// Narrows `u64` entries to `u32` for `sift_sw_write_spool32`.
-pub fn stream_narrow_u64_to_u32(src: &[u64], dst: &mut [u32]) {
-    for (s, d) in src.iter().zip(dst.iter_mut()) {
-        *d = *s as u32;
-    }
-}
-
 pub(crate) const CPU_POPCNT: u32 = 0x0001;
 pub(crate) const CPU_BMI2: u32 = 0x0002;
 pub(crate) const CPU_AVX2: u32 = 0x0008;

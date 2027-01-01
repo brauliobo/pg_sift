@@ -127,7 +127,7 @@ fn extent_vec_add_append_drain() {
     for i in 0..20u32 {
         let e = SiftExtent { start: i * 10, nblocks: 5 };
         // SAFETY: valid pointers.
-        unsafe { v.borrow() }.append(&[e]);
+        unsafe { v.release_list() }.append(&[e]);
     }
     assert_eq!(v.n, 20);
     assert!(v.cap >= 20);
@@ -135,7 +135,7 @@ fn extent_vec_add_append_drain() {
     let mut dst: *mut SiftExtent = ptr::null_mut();
     let mut ndst = 0i32;
     // SAFETY: valid pointers.
-    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().drain(v.borrow()) };
+    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().drain(v.release_list()) };
     assert_eq!(v.n, 0);
     assert_eq!(ndst, 20);
 

@@ -386,21 +386,19 @@ fn sbbf_probe_groups(hashes: &[u64], all: bool, probe: impl Fn(&[u64], u64) -> u
     }
     all
 }
-pub unsafe extern "C" fn sift_sbbf_probe_any(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
+unsafe fn sbbf_probe_hashes(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32, all: bool) -> bool {
     let probe = sbbf_active_ops().probe_word;
     unsafe {
-        sbbf_probe_groups(sift_pg_base::guard::opt_slice(hashes, n as usize), false, |group, mask| {
+        sbbf_probe_groups(opt_slice(hashes, n as usize), all, |group, mask| {
             probe(blocks, nblocks, group.as_ptr(), mask)
         })
     }
 }
+pub unsafe extern "C" fn sift_sbbf_probe_any(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
+    unsafe { sbbf_probe_hashes(blocks, nblocks, hashes, n, false) }
+}
 pub unsafe extern "C" fn sift_sbbf_probe_all(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
-    let probe = sbbf_active_ops().probe_word;
-    unsafe {
-        sbbf_probe_groups(sift_pg_base::guard::opt_slice(hashes, n as usize), true, |group, mask| {
-            probe(blocks, nblocks, group.as_ptr(), mask)
-        })
-    }
+    unsafe { sbbf_probe_hashes(blocks, nblocks, hashes, n, true) }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_nblocks(ndistinct: u32, bits_per_key: u32) -> u32 {

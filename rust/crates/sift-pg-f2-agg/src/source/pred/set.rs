@@ -310,14 +310,10 @@ unsafe fn pred_needle<'a>(
     use sift_pg_core::shred::SiftLikeNeedle;
     unsafe {
         let v = &*p.vals;
-        let bytes = sift_pg_base::guard::opt_slice(v.v.s.cast(), v.len as usize);
-        let build = || SiftLikeNeedle::borrow(bytes, fold).unwrap_or_else(SiftLikeNeedle::zero);
+        let (pat, len) = (v.v.s.cast::<u8>(), v.len);
+        let build = || SiftLikeNeedle::from_raw(pat, len, fold);
         let Some(ps) = ps else { return build() };
-        if !ps.needle_built
-            || ps.needle.as_ptr() != bytes.as_ptr()
-            || ps.needle.len() != bytes.len()
-            || ps.needle.fold != fold
-        {
+        if !ps.needle_built || ps.needle.as_ptr() != pat || ps.needle.len() != len as usize || ps.needle.fold != fold {
             ps.needle = *build().as_abi();
             ps.needle_built = true;
         }

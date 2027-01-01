@@ -246,7 +246,7 @@ pub unsafe fn cd_fo_apply_gran(
                 unsafe {
                     sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());
                     if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                        dst.drain(wide.borrow());
+                        dst.drain(wide.release_list());
                     }
                     if !wide.ext.is_null() {
                         sift_host_free(wide.ext);
@@ -427,7 +427,7 @@ pub unsafe fn cd_fo_commit_edit(
     crate::leaf::cd_note_phase(1);
     unsafe {
         if let Some(mut dst) = ReleaseExtents::from_raw(rel.cast(), nrel) {
-            dst.append(sift_pg_base::guard::opt_slice(fr.cast(), nf.max(0) as usize))
+            dst.append_parts(fr.cast(), nf)
         }
     };
     edit.struct_release = db;

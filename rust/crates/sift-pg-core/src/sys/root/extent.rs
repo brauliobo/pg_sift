@@ -14,7 +14,7 @@ pub struct SiftExtVec {
 impl SiftExtVec {
     /// # Safety
     /// The vector owns its host allocation, with n initialized elements and cap slots.
-    pub unsafe fn borrow(&mut self) -> ReleaseExtents<'_> {
+    pub unsafe fn release_list(&mut self) -> ReleaseExtents<'_> {
         ReleaseExtents { data: &mut self.ext, len: &mut self.n, cap: Some(&mut self.cap) }
     }
 }
@@ -31,6 +31,11 @@ impl<'a> ReleaseExtents<'a> {
     /// Both slots are exclusive for 'a and describe a live host allocation or an empty list.
     pub unsafe fn from_raw(data: *mut *mut SiftExtent, len: *mut i32) -> Option<Self> {
         unsafe { Some(Self { data: data.as_mut()?, len: len.as_mut()?, cap: None }) }
+    }
+    /// # Safety
+    /// `ext` holds `n` initialized extents, or `n` is not positive.
+    pub unsafe fn append_parts(&mut self, ext: *const SiftExtent, n: i32) {
+        self.append(unsafe { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) });
     }
     pub fn append(&mut self, src: &[SiftExtent]) {
         if src.is_empty() {
@@ -59,7 +64,7 @@ impl<'a> ReleaseExtents<'a> {
     }
     pub fn drain(&mut self, src: ReleaseExtents<'_>) {
         let old = *self.len;
-        self.append(unsafe { sift_pg_base::guard::opt_slice(*src.data, (*src.len).max(0) as usize) });
+        unsafe { self.append_parts(*src.data, *src.len) };
         if *self.len > old {
             *src.len = 0;
         }

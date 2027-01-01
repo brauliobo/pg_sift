@@ -413,12 +413,7 @@ impl FBuild<'_> {
                                     pred.op = SPO_LIKE;
                                     pred.kind = SPK_STR;
                                     pred.s.bytes = lit;
-                                    pred.needle = *SiftLikeNeedle::borrow(
-                                        sift_pg_base::guard::opt_slice(lit, pred.s.len as usize),
-                                        false,
-                                    )
-                                    .unwrap_or_else(SiftLikeNeedle::zero)
-                                    .as_abi();
+                                    pred.needle = *SiftLikeNeedle::from_raw(lit, pred.s.len, false).as_abi();
                                     pred.vec = self.fcol_idx(a0_ref)?;
                                     ok = pred.vec >= 0;
                                 }

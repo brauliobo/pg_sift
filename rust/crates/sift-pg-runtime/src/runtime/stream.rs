@@ -9,7 +9,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
-use sift_col_am::spool::{stream_align_step, stream_narrow_u64_to_u32};
+use sift_col_am::spool::stream_align_step;
 
 use crate::abi::consts::{SEEK_SET, SIFT_PAGE_DATA_OFFSET, SIFT_PT_SEGHEADER};
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek};
@@ -274,7 +274,7 @@ fn sw_write_spool32_inner(
     unsafe {
         let sp_ptr = sp as *mut sift_abi::handles::SiftSpool;
         let mut wide = [0u64; 256];
-        let mut narrow = [0u32; 256];
+        let mut narrow = [[0u8; 4]; 256];
         spool_rewind_try(&mut *sp_ptr.cast())?;
         let mut left = sift_spool_len(sp_ptr.cast()) / 8;
         while left > 0 {
@@ -283,9 +283,10 @@ fn sw_write_spool32_inner(
                 &mut *sp_ptr.cast(),
                 sift_pg_base::guard::opt_slice_mut(wide.as_mut_ptr().cast::<u8>(), k * 8),
             )?;
-            stream_narrow_u64_to_u32(&wide[..k], &mut narrow[..k]);
-            let bytes = sift_pg_base::guard::opt_slice(narrow.as_ptr().cast::<u8>(), k * 4);
-            sw_write_try(sw, bytes)?;
+            for (bytes, &word) in narrow.iter_mut().zip(&wide[..k]) {
+                *bytes = (word as u32).to_ne_bytes();
+            }
+            sw_write_try(sw, narrow[..k].as_flattened())?;
             left -= k as u64;
         }
         sift_spool_close(sp_ptr.cast());

@@ -80,26 +80,22 @@ pub fn sift_rs_span_fail_msg(what: Option<&str>, need: usize, have: usize) -> [u
 pub unsafe extern "C" fn sift_fmt_duration(buf: *mut c_char, len: usize, usecs: i64) -> *const c_char {
     let mut s = String::new();
     write_duration(&mut s, usecs);
-    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
-    buf
+    unsafe { write_out(buf, len, &s) }
 }
 pub unsafe extern "C" fn sift_fmt_bytes(buf: *mut c_char, len: usize, bytes: u64) -> *const c_char {
     let mut s = String::new();
     write_bytes(&mut s, bytes);
-    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
-    buf
+    unsafe { write_out(buf, len, &s) }
 }
 pub unsafe extern "C" fn sift_fmt_count(buf: *mut c_char, len: usize, n: u64) -> *const c_char {
     let mut s = String::new();
     write_count(&mut s, n);
-    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
-    buf
+    unsafe { write_out(buf, len, &s) }
 }
 pub unsafe extern "C" fn sift_fmt_ratio(buf: *mut c_char, len: usize, heap_bytes: u64, bytes: u64) -> *const c_char {
     let mut s = String::new();
     let _ = write_ratio(&mut s, heap_bytes, bytes);
-    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
-    buf
+    unsafe { write_out(buf, len, &s) }
 }
 pub unsafe extern "C" fn sift_fmt_size_summary(
     buf: *mut c_char,
@@ -110,8 +106,7 @@ pub unsafe extern "C" fn sift_fmt_size_summary(
 ) -> *const c_char {
     let mut s = String::new();
     write_size_summary(&mut s, bytes, rows, heap_bytes);
-    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
-    buf
+    unsafe { write_out(buf, len, &s) }
 }
 pub extern "C" fn sift_ux_should_emit_build(
     elapsed_us: i64,
@@ -124,37 +119,37 @@ pub extern "C" fn sift_ux_should_emit_build(
 pub extern "C" fn sift_ux_should_emit_timing(elapsed_us: i64) -> bool {
     took_long(elapsed_us, quiet_build_notice())
 }
-fn summary_line(dst: &mut [u8], op: Option<UxOpView<'_>>, format: fn(&UxOpView<'_>, bool) -> String) {
-    let text = op.map(|op| format(&op, quiet_build_notice())).unwrap_or_default();
-    write_cstr_buf(dst, text.as_bytes());
+/// # Safety
+/// `buf` is writable for `len` bytes.
+unsafe fn write_out(buf: *mut c_char, len: usize, text: &str) -> *const c_char {
+    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, text.as_bytes());
+    buf
+}
+/// # Safety
+/// As `write_out`, and `op` is null or a live operation.
+unsafe fn summary_line(
+    buf: *mut c_char,
+    len: usize,
+    op: *const SiftUxOp,
+    format: fn(&UxOpView<'_>, bool) -> String,
+) -> *const c_char {
+    unsafe {
+        let text = op.as_ref().map(|op| format(&op_view(op), quiet_build_notice())).unwrap_or_default();
+        write_out(buf, len, &text)
+    }
 }
 pub unsafe extern "C" fn sift_ux_build_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    unsafe {
-        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_build_line);
-    }
-    buf
+    unsafe { summary_line(buf, len, op, format_build_line) }
 }
 pub unsafe extern "C" fn sift_ux_vacuum_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    unsafe {
-        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_vacuum_line);
-    }
-    buf
+    unsafe { summary_line(buf, len, op, format_vacuum_line) }
 }
 pub unsafe extern "C" fn sift_ux_maintain_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    unsafe {
-        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_maintain_line);
-    }
-    buf
+    unsafe { summary_line(buf, len, op, format_maintain_line) }
 }
 pub unsafe extern "C" fn sift_ux_upgrade_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    unsafe {
-        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_upgrade_line);
-    }
-    buf
+    unsafe { summary_line(buf, len, op, format_upgrade_line) }
 }
 pub unsafe extern "C" fn sift_ux_check_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    unsafe {
-        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_check_line);
-    }
-    buf
+    unsafe { summary_line(buf, len, op, format_check_line) }
 }

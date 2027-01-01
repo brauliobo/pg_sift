@@ -334,9 +334,7 @@ pub fn text_qual_of_rs(
     let tq = query::node_fields::text_qual_info(q);
     unsafe {
         if let Some(slot) = tq.needle.cast::<sift_pg_core::shred::CSiftLikeNeedle>().as_mut() {
-            *slot = *SiftLikeNeedle::borrow(crate::guard::opt_slice(pat, pat_len as usize), false)
-                .unwrap_or_else(SiftLikeNeedle::zero)
-                .as_abi();
+            *slot = *SiftLikeNeedle::from_raw(pat, pat_len, false).as_abi();
         }
     }
     Ok(shape != SIFT_LIKE_OTHER)

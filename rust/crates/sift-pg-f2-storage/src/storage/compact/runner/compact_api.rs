@@ -163,7 +163,7 @@ pub unsafe fn sift_compact_write_slice(
             _guard.mcxt.take();
             if result == SIFT_COMPACT_PAR_DONE {
                 if let Some(wide) = wide.as_mut() {
-                    wide.borrow().append(sift_pg_base::guard::opt_slice(rel_ext, nrel.max(0) as usize));
+                    wide.release_list().append_parts(rel_ext, nrel);
                 }
             }
             Ok(result)

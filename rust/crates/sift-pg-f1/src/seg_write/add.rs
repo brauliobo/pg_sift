@@ -9,6 +9,7 @@ use crate::core::spool::sift_eset_init;
 use crate::core::ver::sift_cver_encode;
 use crate::core::{SiftColBatchC, bit_test, f1_limit};
 use crate::pagg::build::{sift_cpagg_cube, sift_cpagg_excepts, sift_cpagg_leaf_in};
+use crate::pagg::types::ColSlice;
 use crate::seg_write::groups::segw_kg_add;
 use crate::seg_write::points::segw_drop_spool;
 use crate::seg_write::{
@@ -351,18 +352,20 @@ pub(crate) unsafe fn unit_hll(
     dict: Option<&crate::table::col::dict::SiftCDictC>,
 ) -> Option<Vec<u8>> {
     unsafe {
-        let words = (col.n as usize).div_ceil(64);
-        if !col.ready || opt_slice(col.ovf, words).iter().any(|&word| word != 0) {
+        if !col.ready {
             return None;
         }
-        let keys = opt_slice(col.key, col.n as usize);
+        let ColSlice { keys, nulls, ovf } = ColSlice::from_col(col);
+        if ovf.unwrap_or_default().iter().any(|&word| word != 0) {
+            return None;
+        }
         let data = if def.store == SIFT_COLS_STR && !keys.is_empty() {
             let d = dict.filter(|d| !d.off.is_null() && !d.bytes.is_null())?;
             Some((opt_slice(d.off, d.n as usize + 1), opt_slice(d.bytes, d.nbytes)))
         } else {
             None
         };
-        sift_hll_build_buf(def, keys, opt_slice(col.nulls, words), data)
+        sift_hll_build_buf(def, keys, nulls.unwrap_or_default(), data)
     }
 }
 fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {

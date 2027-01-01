@@ -568,8 +568,8 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                 hres.stripped = hres.stripped.max(input.dead.stripped);
             }
             if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                dst.drain(hx.wide.borrow());
-                dst.append(opt_slice(hx.fold_release.cast(), hx.nfold_release.max(0) as usize));
+                dst.drain(hx.wide.release_list());
+                dst.append_parts(hx.fold_release.cast(), hx.nfold_release);
             }
             sift_part_codecs_free(hx.dp.codecs);
             let freed = sift_f2c_mem_cx_allocated(hcx, true);

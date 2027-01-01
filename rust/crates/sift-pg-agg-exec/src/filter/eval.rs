@@ -31,6 +31,13 @@ pub struct CSiftPredStr {
     pub bytes: *const u8,
     pub len: u32,
 }
+impl CSiftPredStr {
+    /// # Safety
+    /// The string stays readable and unchanged for `'a`.
+    unsafe fn as_slice<'a>(self) -> &'a [u8] {
+        unsafe { opt_slice(self.bytes, self.len as usize) }
+    }
+}
 /// C-ABI mirror of `SiftPredValue` (`src/agg/filter/ffi.h`, size 16, align 8).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -126,10 +133,7 @@ fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
                 if xs.len == 0 {
                     return 0;
                 }
-                let (xb, yb) = (
-                    crate::guard::opt_slice(xs.bytes, xs.len as usize),
-                    crate::guard::opt_slice(ys.bytes, ys.len as usize),
-                );
+                let (xb, yb) = (xs.as_slice(), ys.as_slice());
                 match xb.cmp(yb) {
                     Ordering::Less => -1,
                     Ordering::Equal => 0,
@@ -167,7 +171,7 @@ fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
             }
             _ => {
                 let s = v.s;
-                hash_bytes(opt_slice(s.bytes, s.len as usize))
+                hash_bytes(s.as_slice())
             }
         }
     }
@@ -322,8 +326,7 @@ fn eval_dict32_fast(
     }
     let mut lut = [0u8; 4096];
     let mut matches = 0usize;
-    let target =
-        if !is_set && p.s.len > 0 { unsafe { crate::guard::opt_slice(p.s.bytes, p.s.len as usize) } } else { &[] };
+    let target = if !is_set && p.s.len > 0 { unsafe { p.s.as_slice() } } else { &[] };
     for (c, slot) in lut.iter_mut().enumerate().take(dn) {
         let bytes = dict.entry(c);
         let hit = if is_set {
@@ -413,7 +416,7 @@ fn evaluate<'a, E>(
                         return nd.shape_holds(p.like, bytes);
                     }
                     let eq = bytes.len() == p.s.len as usize
-                        && bytes == unsafe { crate::guard::opt_slice(p.s.bytes, bytes.len()) };
+                        && bytes == unsafe { p.s.as_slice() };
                     eq == (p.op == FILTER_SPO_EQ)
                 };
                 for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
