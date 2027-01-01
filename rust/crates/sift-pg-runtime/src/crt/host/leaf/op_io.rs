@@ -432,10 +432,9 @@ pub(crate) unsafe fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: u
         Ok(page_bytes(data, in_off, len))
     }
 }
-/// Prefetches the pages of `ranges`, and counts those that were not in shared buffers.
-pub(crate) unsafe fn sr_read_ranges(sr: &CStreamReader, ranges: &[CSrRange]) -> Result<u64, SiftError> {
+/// Prefetches the pages of `ranges`.
+pub(crate) unsafe fn sr_read_ranges(sr: &CStreamReader, ranges: &[CSrRange]) -> Result<(), SiftError> {
     let payload = SIFT_PAGE_PAYLOAD as u64;
-    let mut reads = 0;
     for r in ranges {
         let first = (r.off / payload) as u32;
         let end = r.off.saturating_add(r.len).div_ceil(payload) as u32;
@@ -444,27 +443,26 @@ pub(crate) unsafe fn sr_read_ranges(sr: &CStreamReader, ranges: &[CSrRange]) -> 
             // SAFETY: the reader is open.
             unsafe {
                 let blk = io_stream::sift_crt_sr_page_block(sr, p, &mut hint);
-                prefetch_block(&*sr.index, blk, &mut reads)?;
+                prefetch_block(&*sr.index, blk)?;
             }
         }
     }
-    Ok(reads)
+    Ok(())
 }
 pub(crate) unsafe fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), SiftError> {
     for &blk in blocks {
         // SAFETY: the reader is open.
-        unsafe { prefetch_block(&*sr.index, blk, &mut 0)? };
+        unsafe { prefetch_block(&*sr.index, blk)? };
     }
     Ok(())
 }
-fn prefetch_block(index: &HostRel, blk: u32, reads: &mut u64) -> Result<(), SiftError> {
+fn prefetch_block(index: &HostRel, blk: u32) -> Result<(), SiftError> {
     let mut buf = 0;
     // SAFETY: the relation is open, and a buffer that it gives is released at once.
     unsafe {
         pg::sift_crt_pg_read_buffer(index.as_ptr(), blk, false, &mut 0, &mut buf)?;
         if buf != INVALID_BUFFER {
             ReleaseBuffer(buf);
-            *reads += 1;
         }
     }
     Ok(())

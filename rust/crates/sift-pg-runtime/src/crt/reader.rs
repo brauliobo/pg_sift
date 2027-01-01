@@ -151,7 +151,7 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
             }
         }
         let timed = sr.ahead.is_some() && !sr.cold;
-        let reads = pg_syms::pgBufferUsage.shared_blks_read as u64;
+        let reads = pg_syms::pgBufferUsage.shared_blks_read;
         let combine_lim = pg_syms::io_combine_limit.max(1) as u32;
         let seq = i64::from(lpage) > sr.miss_page && i64::from(lpage) - sr.miss_page <= 2 && sr.stream.is_null();
         let end = if seq {
@@ -162,16 +162,17 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
         };
         if seq {
             op_io::sr_read_range(sr, lpage, end)?;
+            note_ahead(reads);
         }
         #[cfg(feature = "testing")]
-        let demand_from = pg_syms::pgBufferUsage.shared_blks_read as u64;
+        let demand_from = pg_syms::pgBufferUsage.shared_blks_read;
         let (mut buf, mut us) = (0i32, 0u64);
         pg::sift_crt_pg_read_buffer(sr.index, blk, timed, &mut us, &mut buf)?;
-        let reads_after = pg_syms::pgBufferUsage.shared_blks_read as u64;
+        let reads_after = pg_syms::pgBufferUsage.shared_blks_read;
         if reads_after != reads {
             #[cfg(feature = "testing")]
             {
-                pg_syms::sift_test_sr_demand += reads_after - demand_from;
+                pg_syms::sift_test_sr_demand += reads_after.wrapping_sub(demand_from) as u64;
             }
             sr.miss_page = if seq { i64::from(end) - 1 } else { i64::from(lpage) };
             sr.ra = if seq { end - lpage } else { 0 };
@@ -250,7 +251,7 @@ pub unsafe fn sift_rs_r3_sr_get(
             if in_off + len <= SIFT_PAGE_PAYLOAD {
                 return sr_bytes(sr, lpage, in_off, len).map(<*const u8>::cast);
             }
-            let reads = pg_syms::pgBufferUsage.shared_blks_read as u64;
+            let reads = pg_syms::pgBufferUsage.shared_blks_read;
             let first_n = SIFT_PAGE_PAYLOAD - in_off;
             let p0 = sr_bytes(sr, lpage, in_off, first_n)?;
             lpage += 1;
@@ -259,9 +260,10 @@ pub unsafe fn sift_rs_r3_sr_get(
             dst = dst.add(first_n);
             sr_unlock(sr);
             len -= first_n;
-            let reads_after = pg_syms::pgBufferUsage.shared_blks_read as u64;
+            let reads_after = pg_syms::pgBufferUsage.shared_blks_read;
             if sr.stream.is_null() && (reads != reads_after || last - lpage >= 3) {
                 op_io::sr_copy_stream(sr, sift_pg_base::guard::opt_slice_mut(dst, len), lpage, last, 0)?;
+                note_ahead(reads_after);
                 sr.miss_page = i64::from(last) - 1;
                 sr.ra = 0;
                 return Ok(scratch.cast());
@@ -380,7 +382,10 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
             *out_reads = 0;
             return SiftStatus::Ok;
         }
-        write_out_res(out_reads, err, op_io::sr_read_ranges(&*sr, sift_pg_base::guard::opt_slice(r, n as usize)))
+        let ranges = sift_pg_base::guard::opt_slice(r, n as usize);
+        let before = pg_syms::pgBufferUsage.shared_blks_read;
+        let result = op_io::sr_read_ranges(&*sr, ranges).map(|()| note_ahead(before));
+        write_out_res(out_reads, err, result)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(

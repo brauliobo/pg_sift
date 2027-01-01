@@ -11,14 +11,14 @@ RB=read_bytes; ((PG_MAJOR >= 18)) || RB='reads * op_bytes'
 
 # The eviction heap stays over twice shared_buffers.
 EVICT_ROWS=$(knob SIFT_FIRST_READ_EVICT_ROWS 300000 150000)
-plan 9
+plan 11
 node_init fs 29 "sift.test_create_format1 = on
 autovacuum = off
 max_parallel_workers_per_gather = 0
 shared_buffers = 16MB
 track_io_timing = off"
 node_start fs || bail "start failed"
-sql fs "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null 2>&1 || { skip 9 "pg_sift_test is not built"; finish; exit 0; }
+sql fs "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null 2>&1 || { skip 11 "pg_sift_test is not built"; finish; exit 0; }
 # events inserted in random order, a wide row (the measure columns are not read by the statement), units of 400 rows cut by the key column
 sql fs "CREATE TABLE ev (id int PRIMARY KEY, dim_a_id int NOT NULL, kind_id int NOT NULL, day date NOT NULL, amount numeric(10,2) NOT NULL,
 		m1 float8, m2 float8, m3 float8, m4 float8, m5 float8, m6 float8, m7 float8, m8 float8)" \
@@ -71,6 +71,7 @@ for n in 25 200; do
 	diag "$n keys: blocks=$blocks requests=$req demand=$demand ahead=$ahead"
 	check "$n keys: the rows are those of the normal plan" test "$(rowsum "$r")" == "$(rowsum "$o")"
 	check "$n keys: the statement reads blocks from the OS" test "$blocks" -gt 100
+	check "$n keys: segment reads stay within statement reads" test "$ahead" -gt 0 -a $((demand + ahead)) -le "$blocks"
 	# the units that waited for the device are read as one plan each: what a get waits for is a small part of the blocks (about half of them before the plan)
 	check "$n keys: at most two fifths of the segment's blocks are waited for" test $((demand * 5)) -le $(((demand + ahead) * 2))
 	# the baseline of this table: 489 blocks and 368 requests at 200 keys; the plan reads no block that the statement does not ask for
