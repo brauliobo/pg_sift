@@ -1,5 +1,6 @@
 use crate::cube::abi::Section;
 use crate::cube::common::pg_bytes;
+use crate::cube::views::PartMap;
 use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod exports;
@@ -476,8 +477,13 @@ unsafe fn build_end_emit(
                 crate::cube::pool::sift_scpool_init(&mut mp_pool, sift_pg_base::pg::context(b.run_cx), l1_lim)?;
                 sift_scpool_attach_budget(&mut mp_pool, b.pool_budget);
                 let pids = if b.has_part_ids { b.part_ids } else { ptr::null() };
-                sift_rs_f2a_mpost_finish_source(&mut b.mpost, sp.source.cast(), b.parts, pids, b.nparts, &mut mp_pool)
-                    .map(|sec| em.member_postings.set(sec))?;
+                sift_rs_f2a_mpost_finish_source(
+                    &mut b.mpost,
+                    sp.source.cast::<crate::cube::abi::SiftScopePartSourceC>().as_ref(),
+                    PartMap::from_raw(b.parts, pids, b.nparts),
+                    &mut mp_pool,
+                )
+                .map(|sec| em.member_postings.set(sec))?;
             }
             let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.out_cx);
             let fin_res = sift_rs_f2a_emit_stream_finish(st, em);

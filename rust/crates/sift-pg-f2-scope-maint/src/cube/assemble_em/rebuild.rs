@@ -49,7 +49,7 @@ unsafe fn rebuild_affected_em(
                 status = sift_pg_base::pg::check_interrupts();
                 if status.is_ok() {
                     if !job.part_ids.is_null() {
-                        let pid = sift_scope_part_id_in(job.parts, job.base_order, job.part_ids, job.nparts, g);
+                        let pid = job.part_map().part_id(Some(&job.base_order), g);
                         sift_em_set_part(Some(acc.as_mut()), pid);
                     }
                     let head = src.head(g);

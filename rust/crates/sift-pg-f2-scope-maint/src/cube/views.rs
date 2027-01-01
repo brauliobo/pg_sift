@@ -237,3 +237,77 @@ impl<'a> CubeAccViewMut<'a> {
         }
     }
 }
+
+#[derive(Clone, Copy)]
+pub(crate) struct PartMap<'a> {
+    pub entries: &'a [SiftScopePartMapEntryC],
+    pub owners: Option<&'a [u64]>,
+}
+impl<'a> PartMap<'a> {
+    pub unsafe fn from_raw(parts: *const SiftScopePartMapEntryC, owners: *const u64, n: u32) -> Self {
+        unsafe {
+            Self {
+                entries: opt_slice(parts, n as usize),
+                owners: (!owners.is_null()).then(|| opt_slice(owners, n as usize)),
+            }
+        }
+    }
+    pub fn owner(self, i: usize) -> u64 {
+        self.owners.map_or(0, |ids| ids[i])
+    }
+    pub fn ordered(self) -> Vec<u32> {
+        let mut order: Vec<_> = (0..self.entries.len() as u32).collect();
+        sift_host::sort::sort_unstable_by_key(&mut order, |&i| self.entries[i as usize].base_granule_idx);
+        order
+    }
+    pub fn part_id(self, order: Option<&[u32]>, gidx: u32) -> u64 {
+        let Some(ids) = self.owners else { return 0 };
+        if self.entries.is_empty() {
+            return 0;
+        }
+        crate::cube::abi::sift_f2a_phase_visit_pcontrib(0);
+        let at = |i: usize| order.map_or(i, |o| o[i] as usize);
+        let n = self.entries.len();
+        let pos = sift_host::sort::partition_point_usize(0, n, |i| {
+            let p = &self.entries[at(i)];
+            p.base_granule_idx + p.ngranules <= gidx
+        });
+        if pos == n { 0 } else { ids[at(pos)] }
+    }
+}
+pub(crate) struct PartBuffers<'a> {
+    parts: sift_pg_base::pg::PgBytes<'a>,
+    owners: Option<sift_pg_base::pg::PgBytes<'a>>,
+    n: u32,
+}
+impl<'a> PartBuffers<'a> {
+    pub unsafe fn read(src: &'a crate::cube::abi::SiftScopePartSourceC) -> Result<Self, sift_host::SiftError> {
+        let source = unsafe { src.writer() }?;
+        let n = src.nparts;
+        let room = |size: usize| unsafe { crate::cube::common::pg_bytes(n.max(1) as usize * size + 1) };
+        let mut parts = room(size_of::<SiftScopePartMapEntryC>())?;
+        source.write_parts(&mut parts)?;
+        let owners = if src.has_owners {
+            let mut owners = room(size_of::<u64>())?;
+            source.write_owners(&mut owners)?;
+            Some(owners)
+        } else {
+            None
+        };
+        if parts.as_slice().len() != n as usize * size_of::<SiftScopePartMapEntryC>()
+            || owners.as_ref().is_some_and(|o| o.as_slice().len() != n as usize * size_of::<u64>())
+        {
+            return Err(sift_host::SiftError::invariant("scope part source: inconsistent part count"));
+        }
+        Ok(Self { parts, owners, n })
+    }
+    pub fn view(&self) -> PartMap<'_> {
+        unsafe {
+            PartMap::from_raw(
+                self.parts.as_slice().as_ptr().cast(),
+                self.owners.as_ref().map_or(core::ptr::null(), |o| o.as_slice().as_ptr().cast()),
+                self.n,
+            )
+        }
+    }
+}

@@ -1,15 +1,16 @@
 use crate::cube::abi::Section;
 use crate::cube::abi::SiftScopeMetaC;
 use crate::cube::out::ScopeOut;
+use crate::cube::views::PartBuffers;
+use crate::cube::views::PartMap;
 use crate::f2::cube::abi::{
     SEC_SCOPE_KEY_PART_ROUTE, SEC_SCOPE_PART_CUBES, SEC_SCOPE_PART_DIR, SIFT_SCOPE_KEY_ROUTE_MAGIC,
     SIFT_SCOPE_ROOT_V3_MAGIC, SIFT_SCOPE_ROOT_V3_VER, SIFT_SRV3_NO_GLOBAL_L2, SIFT_SSTREAM_KEY_ROUTE,
     SIFT_SSTREAM_PART_CUBES, ScopeGenerationRunV3C, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopePartitionV3C,
-    ScopeRootV3C, ScopeStreamV3C, SiftScopePartContribEntryC, SiftScopePartMapEntryC, sift_f2a_emit_v3_part_dir_inputs,
-    sift_f2a_scope_stream_range,
+    ScopeRootV3C, ScopeStreamV3C, SiftScopePartContribEntryC, SiftScopePartMapEntryC, sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
-use crate::f2::cube::pfree;
+
 use crate::f2::cube::wire::put_pod;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
@@ -121,69 +122,31 @@ fn build_part_dir_vec(
         for s in streams {
             put_pod(&mut out, s);
         }
-        root.crc32c = sift_v3_part_dir_crc(out.as_ptr().cast::<c_char>(), out.len() as u64);
+        root.crc32c = sift_v3_part_dir_crc(out.as_ptr().cast(), out.len() as u64);
         sift_pg_base::guard::copy_opt(ptr::from_ref(&root).cast::<u8>(), out.as_mut_ptr(), size_of::<ScopeRootV3C>());
         out
     }
 }
-unsafe fn build_part_dir_raw(
-    parts: *const SiftScopePartMapEntryC,
-    owners: *const u64,
-    phys_first: *const u32,
-    nparts: u32,
-    owner_gen: u64,
-    epoch: u64,
-    root_flags: u16,
-    streams: &[ScopeStreamV3C],
-) -> Vec<u8> {
-    unsafe {
-        let p_sl = if nparts == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(parts, nparts as usize) };
-        let o_sl = if nparts == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(owners, nparts as usize) };
-        let pf_opt = if nparts == 0 || phys_first.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(phys_first, nparts as usize))
-        };
-        build_part_dir_vec(p_sl, o_sl, pf_opt, owner_gen, epoch, root_flags, streams)
-    }
-}
 pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     out: &mut dyn ScopeOut,
-    dir: *mut c_void,
+    dir: &mut [crate::cube::abi::SiftScopeSecEntryC],
     nsec: &mut u32,
-    em: *const c_void,
-    hdr: *const c_void,
+    em: &crate::cube::abi::SiftEmitC,
+    hdr: &crate::cube::abi::SiftScopeMetaHeaderC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(3);
-        let (mut parts, mut owners, mut phys_first) = (ptr::null(), ptr::null(), ptr::null());
-        let (mut nparts, mut max_part_gen, mut meta_epoch) = (0u32, 0u64, 0u64);
-        let (mut pcontrib_sec, mut owned_parts) = (Section::EMPTY, ptr::null_mut());
-        let mut owned_owners = ptr::null_mut();
-        sift_f2a_emit_v3_part_dir_inputs(
-            &*em.cast(),
-            &*hdr.cast(),
-            &mut parts,
-            &mut owners,
-            &mut phys_first,
-            &mut nparts,
-            &mut max_part_gen,
-            &mut meta_epoch,
-            &mut pcontrib_sec,
-            &mut owned_parts,
-            &mut owned_owners,
-        )?;
+        crate::cube::abi::sift_f2a_phase_visit_v3(3);
+        let source = em.source.cast::<crate::cube::abi::SiftScopePartSourceC>().as_ref();
+        let owned = source.map(|s| PartBuffers::read(s)).transpose()?;
+        let map =
+            owned.as_ref().map_or_else(|| PartMap::from_raw(em.parts, em.part_owners, hdr.nparts), PartBuffers::view);
+        let phys_first = (source.is_none() && !em.part_phys_first.is_null())
+            .then(|| sift_pg_base::guard::opt_slice(em.part_phys_first, hdr.nparts as usize));
+        let pcontrib_sec = em.part_contrib.get();
         let mut streams = [ScopeStreamV3C::default(); 2];
         let mut nstreams = 0usize;
         if pcontrib_sec.len() > 0 {
-            let pchdr = match pcontrib_hdr(pcontrib_sec) {
-                Ok(hdr) => hdr.unwrap_or_default(),
-                Err(e) => {
-                    pfree(owned_parts);
-                    pfree(owned_owners);
-                    return Err(e);
-                }
-            };
+            let pchdr = pcontrib_hdr(pcontrib_sec)?.unwrap_or_default();
             if pchdr.nentries > 0 {
                 let route_len = size_of::<ScopeKeyPartRouteHdrC>() as u64
                     + u64::from(pchdr.nentries) * (size_of::<ScopeKeyPartEntryC>() as u64);
@@ -204,33 +167,26 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
                 nstreams = 2;
             }
         }
-        let buf = build_part_dir_raw(
-            parts,
-            owners,
+        let buf = build_part_dir_vec(
+            map.entries,
+            map.owners.ok_or_else(|| sift_host::SiftError::invariant("scope part directory: missing owners"))?,
             phys_first,
-            nparts,
-            max_part_gen,
-            meta_epoch,
+            hdr.max_part_gen,
+            hdr.meta_epoch,
             SIFT_SRV3_NO_GLOBAL_L2,
             &streams[..nstreams],
         );
-        pfree(owned_parts);
-        pfree(owned_owners);
+
         let mut s = 0u64;
         crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
             out,
-            dir.cast(),
+            dir.as_mut_ptr(),
             nsec,
             SEC_SCOPE_PART_DIR,
             &mut s,
         )?;
         out.append(&buf)?;
-        crate::f2::cube::emit::sections::sift_emit_end_section(
-            out,
-            sift_pg_base::guard::opt_slice_mut(dir.cast(), (*nsec as usize) + 1),
-            nsec,
-            s,
-        );
+        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir, nsec, s);
         Ok(())
     }
 }

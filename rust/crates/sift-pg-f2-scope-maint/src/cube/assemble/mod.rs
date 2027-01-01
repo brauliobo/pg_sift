@@ -124,7 +124,7 @@ use crate::f2::cube::opt_stream::sift_rs_f2a_opt_writers_seed;
 use crate::f2::cube::pairmap::spm_key_ordinal_res;
 use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_add_bytes, sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish,
-    sift_rs_f2a_pcw_init_budget, sift_scope_parts_base_order,
+    sift_rs_f2a_pcw_init_budget,
 };
 use crate::f2::cube::pool::{
     pool_take, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init_entries, sift_scpool_close,

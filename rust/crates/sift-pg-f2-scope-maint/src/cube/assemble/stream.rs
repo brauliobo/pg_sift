@@ -23,7 +23,6 @@ pub(super) fn refresh_run_stream_assembly(
     cur_cx: &HostMemCtx,
     own_scratch: bool,
     scratch_pool: &mut SiftScopePoolC,
-    base_order: *mut u32,
     skip_opt_seed: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -323,8 +322,6 @@ pub(super) fn refresh_run_stream_assembly(
         if own_scratch {
             sift_scpool_close(scratch_pool);
         }
-        job.base_order = ptr::null_mut();
-        pfree(base_order);
         fin_res
     }
 }

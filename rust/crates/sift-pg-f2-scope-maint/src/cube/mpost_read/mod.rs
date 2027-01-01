@@ -3,14 +3,13 @@ use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP, SIFT_MPOST_PART_COARSE,
     SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftMemberPostBlockC, SiftMemberPostHdrC,
     SiftMemberPostPartC, SiftMpostAccC, SiftMpostLayoutC, SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC,
-    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC, sift_f2a_merge_job_mpost_info, sift_f2a_mpost_call_hit_cb,
-    sift_f2a_mpost_map_gidx, sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read, sift_f2a_refresh_job_mpost_info,
-    sift_f2a_v3_copy_parts,
+    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC, sift_f2a_mpost_map_gidx, sift_f2a_mpost_stat_add,
+    sift_f2a_phase_visit_mpost_read, sift_f2a_v3_copy_parts,
 };
 use crate::f2::cube::mpost::{
-    mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global, sift_mpost_note_coarse,
-    sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close,
-    sift_rs_f2a_mpost_mw_init, sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
+    mw_push_block_inner, sift_mpost_local_to_global, sift_mpost_note_coarse, sift_rs_f2a_mpost_close,
+    sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_init,
+    sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
 };
 use crate::f2::cube::pfree;
 use crate::f2::cube::pool::sift_scpool_init;

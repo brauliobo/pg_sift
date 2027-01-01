@@ -522,9 +522,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             mp_inited = true;
             unsafe { sift_scpool_attach_budget(mp_pool, pb) };
             let mut mpok = false;
-            status = unsafe {
-                sift_rs_f2a_mpost_merge_sources(job.cast::<c_void>(), mp_pool, &mut em.member_postings, &mut mpok)
-            };
+            status = unsafe { sift_rs_f2a_mpost_merge_sources(&*job, mp_pool, &mut em.member_postings, &mut mpok) };
             if status.is_ok() && !mpok {
                 status = Err(crate::err_of(
                     SiftStatus::ErrCorruptOtherData,

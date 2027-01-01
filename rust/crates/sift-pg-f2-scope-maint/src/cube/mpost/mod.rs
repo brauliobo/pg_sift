@@ -1,14 +1,14 @@
 use crate::cube::gran_source::in_context;
 use crate::cube::out::ScopeOut;
+use crate::cube::views::PartMap;
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP, SIFT_MPOST_PART_COARSE,
     SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftEntHomeC, SiftHomeSetC, SiftMemberPostBlockC,
     SiftMemberPostHdrC, SiftMemberPostPartC, SiftMpostAccC, SiftMpostCoarseC, SiftMpostLayoutC, SiftMpostRecC,
     SiftMpostSpanC, SiftMpostWriterC, SiftScopeGranHeadC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSortC, sift_f2a_mpost_build_rdep, sift_f2a_mpost_collect_source_parts, sift_f2a_mpost_write_v2,
-    sift_f2a_phase_visit_mpost, sift_f2a_scope_inline_pool_cap,
+    SiftScopeSortC, sift_f2a_mpost_build_rdep, sift_f2a_mpost_write_v2, sift_f2a_phase_visit_mpost,
+    sift_f2a_scope_inline_pool_cap,
 };
-use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
 use crate::f2::cube::pool::sort::{
     sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close,
     sift_scpool_section, sift_scsort_close, sift_scsort_init,
@@ -264,38 +264,40 @@ pub(crate) unsafe fn sift_mpost_build_layout(
     pl: *mut SiftMpostLayoutC,
 ) {
     unsafe {
-        let plr = {
+        PartMap::from_raw(parts, part_ids, nparts).layout(part_id, &mut *pl);
+    }
+}
+impl PartMap<'_> {
+    pub(crate) unsafe fn layout(self, part_id: u64, plr: &mut SiftMpostLayoutC) {
+        unsafe {
             sift_f2a_phase_visit_mpost(2);
-            *pl = sift_pg_base::zero::FromZeros::new_zeroed();
-            &mut *pl
-        };
-        plr.part_id = part_id;
-        let matches =
-            sift_pg_base::guard::opt_slice(parts, nparts as usize).iter().enumerate().filter_map(|(e, pe)| {
-                let pid =
-                    if part_ids.is_null() { 0 } else { sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e] };
-                (pe.part_gen != 0 && pe.ngranules > 0 && pid == part_id).then_some(pe)
-            });
-        let cnt = matches.clone().count();
-        if cnt == 0 {
-            return;
+            *plr = sift_pg_base::zero::FromZeros::new_zeroed();
+            plr.part_id = part_id;
+            let matches =
+                self.entries.iter().enumerate().filter_map(|(e, pe)| {
+                    (pe.part_gen != 0 && pe.ngranules > 0 && self.owner(e) == part_id).then_some(pe)
+                });
+            let cnt = matches.clone().count();
+            if cnt == 0 {
+                return;
+            }
+            let spans = (palloc(cnt * size_of::<SiftMpostSpanC>(), false)).cast::<SiftMpostSpanC>();
+            plr.spans = spans;
+            let mut local = 0u32;
+            let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
+            for (ns, pe) in matches.enumerate() {
+                spans.add(ns).write(SiftMpostSpanC {
+                    global_base: pe.base_granule_idx,
+                    local_base: local,
+                    ngranules: pe.ngranules,
+                });
+                local += pe.ngranules;
+                hash = hash.wrapping_mul(1_315_423_911) ^ pe.part_gen ^ (u64::from(pe.ngranules) << 32);
+            }
+            plr.nspans = cnt as u32;
+            plr.ngranules = local;
+            plr.gen_hash = hash;
         }
-        let spans = (palloc(cnt * size_of::<SiftMpostSpanC>(), false)).cast::<SiftMpostSpanC>();
-        plr.spans = spans;
-        let mut local = 0u32;
-        let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
-        for (ns, pe) in matches.enumerate() {
-            spans.add(ns).write(SiftMpostSpanC {
-                global_base: pe.base_granule_idx,
-                local_base: local,
-                ngranules: pe.ngranules,
-            });
-            local += pe.ngranules;
-            hash = hash.wrapping_mul(1_315_423_911) ^ pe.part_gen ^ (u64::from(pe.ngranules) << 32);
-        }
-        plr.nspans = cnt as u32;
-        plr.ngranules = local;
-        plr.gen_hash = hash;
     }
 }
 pub unsafe fn sift_mpost_local_to_global(pl: &SiftMpostLayoutC, lg: u32, global_out: &mut u32) -> bool {

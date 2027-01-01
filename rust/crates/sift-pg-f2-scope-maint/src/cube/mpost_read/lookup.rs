@@ -1,16 +1,13 @@
 use super::*;
 use crate::cube::abi::Section;
+use crate::cube::views::PartMap;
 use sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER;
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     old: &SiftScopeMetaC,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
-    sorted_members: *const i64,
-    nmembers: u32,
-    covered: *mut bool,
-    cb: *const c_void,
-    cb_arg: *mut c_void,
+    parts: PartMap<'_>,
+    members: &[i64],
+    covered: Option<&mut [bool]>,
+    mut hit: impl FnMut(i64, u32) -> Result<(), SiftError>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -32,12 +29,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         } else {
             oldr.member_postings.len() - h.data_off
         };
-        let members = if nmembers > 0 && !sorted_members.is_null() {
-            sift_pg_base::guard::opt_slice(sorted_members, nmembers as usize)
-        } else {
-            &[]
-        };
-        let mut stage_cov = vec![false; nparts as usize];
+        let mut stage_cov = vec![false; parts.entries.len()];
         let mut grans: Vec<u32> = Vec::with_capacity(64);
         let mut hits: Vec<(i64, u32)> = Vec::new();
         let mut ok = true;
@@ -93,7 +85,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if (phdrs[pi].flags & SIFT_MPOST_PART_COARSE) != 0 {
                     continue;
                 }
-                sift_mpost_build_layout(phdrs[pi].part_id, parts, part_ids, nparts, &mut layouts[pi]);
+                parts.layout(phdrs[pi].part_id, &mut layouts[pi]);
                 if layouts[pi].ngranules != phdrs[pi].ngranules || layouts[pi].gen_hash != phdrs[pi].part_gen_hash {
                     pfree(layouts[pi].spans.cast::<u8>());
                     layouts[pi].spans = ptr::null_mut();
@@ -101,12 +93,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 part_ok[pi] = true;
                 for (e, sc) in stage_cov.iter_mut().enumerate() {
-                    let pgen = sift_pg_base::guard::opt_slice(parts, nparts as usize)[e].part_gen;
-                    let pid = if !part_ids.is_null() {
-                        sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
-                    } else {
-                        0
-                    };
+                    let pgen = parts.entries[e].part_gen;
+                    let pid = parts.owner(e);
                     if pgen != 0 && pid == phdrs[pi].part_id {
                         *sc = true;
                     }
@@ -185,7 +173,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     nspans: 0,
                     pad1: 0,
                 };
-                sift_mpost_build_layout(p.part_id, parts, part_ids, nparts, &mut pl);
+                parts.layout(p.part_id, &mut pl);
                 if pl.ngranules != p.ngranules || pl.gen_hash != p.part_gen_hash {
                     pfree(pl.spans);
                     continue;
@@ -220,12 +208,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 if ok {
                     for (e, sc) in stage_cov.iter_mut().enumerate() {
-                        let pgen = sift_pg_base::guard::opt_slice(parts, nparts as usize)[e].part_gen;
-                        let pid = if !part_ids.is_null() {
-                            sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
-                        } else {
-                            0
-                        };
+                        let pgen = parts.entries[e].part_gen;
+                        let pid = parts.owner(e);
                         if pgen != 0 && pid == p.part_id {
                             *sc = true;
                         }
@@ -235,15 +219,15 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             }
         }
         if ok {
-            if !covered.is_null() {
+            if let Some(covered) = covered {
                 for (e, &sc) in stage_cov.iter().enumerate() {
                     if sc {
-                        sift_pg_base::guard::opt_slice_mut(covered, nparts as usize)[e] = true;
+                        covered[e] = true;
                     }
                 }
             }
             for &(mem, gidx) in &hits {
-                sift_f2a_mpost_call_hit_cb(cb, cb_arg, mem, gidx)?;
+                hit(mem, gidx)?;
             }
         }
         *ok_out = ok;

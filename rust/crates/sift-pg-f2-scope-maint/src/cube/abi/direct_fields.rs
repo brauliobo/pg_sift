@@ -1,9 +1,4 @@
 use super::{SIFT_L2_REL_OFF, SiftScopeL2RootC};
-use core::ffi::c_void;
-#[inline]
-pub(crate) fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {
-    (crate::f2::cube::refresh::sift_rs_f2a_refresh_mpost_hit as *const u8).cast()
-}
 #[inline]
 pub(crate) fn sift_f2a_l2_month_dir_off(r: &SiftScopeL2RootC) -> u64 {
     let rr = r;

@@ -5,6 +5,7 @@ use crate::cube::ent_month_read::{EmMerge, em_merge_sections, em_read_header};
 use crate::cube::object::{gidx::*, node_at, root_at};
 use crate::cube::out::ScopeOut;
 use crate::cube::route_api::{object::sift_scope_l2_find, rs_out, rs_void};
+use crate::cube::views::PartMap;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::handles::SiftScopeMergeJob;
@@ -300,7 +301,12 @@ unsafe extern "C" fn sift_test_mpost_build(
             for note in sift_pg_base::guard::opt_slice(notes, nnotes as usize) {
                 sift_rs_f2a_mpost_note(&mut acc, note.part_id, note.member, note.granule)?;
             }
-            (*section).set(sift_rs_f2a_mpost_finish_ver(&mut acc, parts, part_ids, nparts, use_v2, &mut *pool)?);
+            (*section).set(sift_rs_f2a_mpost_finish_ver(
+                &mut acc,
+                PartMap::from_raw(parts, part_ids, nparts),
+                use_v2,
+                &mut *pool,
+            )?);
             sift_rs_f2a_mpost_close(&mut acc)
         });
     }
@@ -330,14 +336,13 @@ unsafe extern "C" fn sift_mpost_lookup_parts(
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::lookup::sift_rs_f2a_mpost_lookup_parts(
                 &*old,
-                parts,
-                part_ids,
-                nparts,
-                sorted_members,
-                nmembers,
-                covered,
-                cb,
-                cb_arg,
+                PartMap::from_raw(parts, part_ids, nparts),
+                sift_pg_base::guard::opt_slice(sorted_members, nmembers as usize),
+                (!covered.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(covered, nparts as usize)),
+                |member, gidx| {
+                    let f: unsafe extern "C" fn(*mut c_void, i64, u32) = crate::cast_fn_ptr(cb);
+                    sift_pg_base::pg::pg_try_call(|| f(cb_arg, member, gidx))
+                },
                 &mut *o,
             )
         })
@@ -351,9 +356,9 @@ unsafe extern "C" fn sift_mpost_merge_sources(
     unsafe {
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
-                job.cast(),
+                &*job.cast(),
                 &mut *out_pool,
-                out_sec,
+                &mut *out_sec,
                 &mut *o,
             )
         })
@@ -373,7 +378,7 @@ unsafe extern "C" fn sift_mpost_refresh_merge(
                 &*fresh,
                 &*job,
                 &mut *out_pool,
-                out_sec,
+                &mut *out_sec,
                 &mut *o,
             )
         })

@@ -396,42 +396,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
 }
 pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob<'_>) -> bool {
     unsafe {
-        #[derive(Default)]
-        struct DirtyPartsInfo {
-            parts: *const SiftScopePartMapEntryC,
-            part_ids: *const u64,
-            nparts: u32,
-            dirty_part_ids: *const u64,
-            ndirty_part_ids: u32,
-        }
-        let mut info = DirtyPartsInfo::default();
-        {
-            let DirtyPartsInfo { parts, part_ids, nparts, dirty_part_ids, ndirty_part_ids } = &mut info;
-            sift_f2a_refresh_job_dirty_parts_info(job, parts, part_ids, nparts, dirty_part_ids, ndirty_part_ids);
-        }
-        let DirtyPartsInfo { parts, part_ids, nparts, dirty_part_ids, ndirty_part_ids } = info;
-        if part_ids.is_null() {
-            return true;
-        }
+        let map = job.part_map();
+        let Some(ids) = map.owners else { return true };
         sift_f2a_phase_visit_pcontrib(12);
-        let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
-        let part_ids_s = sift_pg_base::guard::opt_slice(part_ids, nparts as usize);
-        for i in 0..(nparts as usize) {
-            let (pgen, pid) = (parts_s[i].part_gen, part_ids_s[i]);
-            let dirty = if pgen != 0 {
-                sift_u64_in_sorted(
-                    sift_pg_base::guard::opt_slice(dirty_part_ids, ndirty_part_ids as usize),
-                    ndirty_part_ids,
-                    pid,
-                )
-            } else {
-                true
-            };
-            if !dirty {
-                return false;
-            }
-        }
-        true
+        let dirty = sift_pg_base::guard::opt_slice(job.dirty_part_ids, job.ndirty_part_ids as usize);
+        map.entries.iter().zip(ids).all(|(p, id)| p.part_gen == 0 || dirty.binary_search(id).is_ok())
     }
 }
 pub unsafe fn sift_rs_f2a_plan_drops_part_local(

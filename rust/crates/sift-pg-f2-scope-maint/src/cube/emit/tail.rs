@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
         if has_owners {
-            sift_rs_f2a_v3_emit_part_dir(out, dir.as_mut_ptr().cast(), nsec, em.cast(), hdr.cast())?;
+            sift_rs_f2a_v3_emit_part_dir(out, dir, nsec, emr, hr)?;
         }
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, SEC_SCOPE_DICT, &mut s)?;
         if !emr.dict_src.is_null() {

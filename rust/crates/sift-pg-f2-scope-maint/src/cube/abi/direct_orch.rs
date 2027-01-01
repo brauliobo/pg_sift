@@ -5,6 +5,7 @@ use super::{
 use crate::cube::abi::Section;
 use crate::cube::gran_source::GranuleMove;
 use crate::cube::out::OutRef;
+use crate::cube::views::PartMap;
 use crate::f2::cube::wire::WireCursor;
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
@@ -173,13 +174,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
             if let Some(src) = b.spec.source.as_ref().filter(|s| s.has_owners) {
                 src.active_part_id
             } else {
-                crate::f2::cube::part_contrib::sift_scope_part_id_in(
-                    b.parts,
-                    ptr::null(),
-                    b.part_ids,
-                    b.nparts,
-                    base_gidx,
-                )
+                PartMap::from_raw(b.parts, b.part_ids, b.nparts).part_id(None, base_gidx)
             }
         } else {
             0
@@ -267,9 +262,8 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         let mut b = ptr::null_mut();
         crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, job.subset()?, &mut b)?;
         crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, job.old)?;
-        let base_order_s = sift_pg_base::guard::opt_slice(job.base_order, job.nparts as usize);
-        for o in 0..job.nparts as usize {
-            let i = base_order_s[o] as usize;
+        for &idx in &job.base_order {
+            let i = idx as usize;
             let pe = sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize)[i];
             let mut pb = 0u32;
             add_part_owned_at(

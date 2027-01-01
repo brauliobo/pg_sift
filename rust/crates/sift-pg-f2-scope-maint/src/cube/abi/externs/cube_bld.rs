@@ -193,21 +193,3 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         Ok(())
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
-    job_v: &RustRefreshJob<'_>,
-    parts: *mut *const SiftScopePartMapEntryC,
-    part_ids: *mut *const u64,
-    nparts: &mut u32,
-    dirty_part_ids: *mut *const u64,
-    ndirty_part_ids: &mut u32,
-) {
-    unsafe {
-        let j = job_v;
-        *parts = j.parts.cast_const();
-        *part_ids = j.part_ids.cast_const();
-        *nparts = j.nparts;
-        *dirty_part_ids = j.dirty_part_ids.cast_const();
-        *ndirty_part_ids = j.ndirty_part_ids;
-    }
-}

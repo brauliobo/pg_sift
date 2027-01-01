@@ -1,12 +1,13 @@
 use crate::cube::abi::SiftScopeRowHitsC;
 use crate::cube::object::node_at;
+use crate::cube::views::PartMap;
 use crate::f2::cube::abi::{
     RustRefreshJob, SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET,
     SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshSpecInfoC, SiftScopeDirtyC,
     SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePairMapC,
     SiftScopePartMapEntryC, SiftScopePartSwapC, sift_f2a_phase_visit_refresh, sift_f2a_refresh_compact_rebuild,
-    sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost, sift_f2a_refresh_set_dirty_out,
-    sift_f2a_refresh_spec_info_raw, sift_f2a_rjob_flush_stats,
+    sift_f2a_refresh_rebuild_cost, sift_f2a_refresh_set_dirty_out, sift_f2a_refresh_spec_info_raw,
+    sift_f2a_rjob_flush_stats,
 };
 use crate::f2::cube::assemble::{sift_rs_f2a_plan_drops_ex, sift_rs_f2a_refresh_run};
 use crate::f2::cube::assemble_em::sift_rs_f2a_refresh_job_changed;
@@ -18,10 +19,9 @@ use crate::f2::cube::object::{
     sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_node_hits_any, sift_rs_f2a_scope_node_refs,
 };
 use crate::f2::cube::pairmap::{PairSubset, spm_key_of_res, spm_next_res, spm_owners_res};
-use crate::f2::cube::part_contrib::{sift_scope_parts_base_order, sift_u64_sort_dedup};
+use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
 use crate::f2::cube::row_delta::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows};
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -83,24 +83,6 @@ struct MemberKey {
     member: i64,
     k: u32,
 }
-struct MpostHitCtx {
-    all: *const MemberKey,
-    nall: usize,
-    pairs: Vec<u64>,
-}
-pub unsafe extern "C" fn sift_rs_f2a_refresh_mpost_hit(arg: *mut c_void, member: i64, gidx: u32) {
-    unsafe {
-        let c = {
-            sift_f2a_phase_visit_refresh(2);
-            &mut *arg.cast::<MpostHitCtx>()
-        };
-        let slice = sift_pg_base::guard::opt_slice(c.all, c.nall);
-        let j = slice.partition_point(|mk| mk.member < member);
-        for mk in slice[j..].iter().take_while(|mk| mk.member == member) {
-            c.pairs.push((u64::from(gidx) << 32) | u64::from(mk.k));
-        }
-    }
-}
 fn hits_add(hits: &mut [Vec<u32>], last: &mut [u32], k: usize, g: u32) {
     if last[k] == g + 1 {
         return;
@@ -110,9 +92,7 @@ fn hits_add(hits: &mut [Vec<u32>], last: &mut [u32], k: usize, g: u32) {
 }
 unsafe fn granules_hit(
     old: &SiftScopeMetaC,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
+    parts: PartMap<'_>,
     dirty: &[SiftScopeDirtyC],
     ndirty: u32,
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -143,7 +123,8 @@ unsafe fn granules_hit(
                 }
             }
         }
-        let mut ctx = MpostHitCtx { all: all.as_ptr(), nall: all.len(), pairs: Vec::new() };
+        let mut pairs = Vec::new();
+        let nparts = parts.entries.len();
         let mut covered = vec![false; (nparts as usize).max(1)];
         let mut has_covered = false;
         if !all.is_empty() && oldr.member_postings.len() > 0 && nparts > 0 {
@@ -152,13 +133,16 @@ unsafe fn granules_hit(
             sift_rs_f2a_mpost_lookup_parts(
                 old,
                 parts,
-                part_ids,
-                nparts,
-                members.as_ptr(),
-                members.len() as u32,
-                covered.as_mut_ptr(),
-                sift_f2a_refresh_mpost_hit_cb(),
-                ptr::from_mut(&mut ctx).cast(),
+                &members,
+                Some(&mut covered),
+                |member, gidx| {
+                    sift_f2a_phase_visit_refresh(2);
+                    let j = all.partition_point(|mk| mk.member < member);
+                    for mk in all[j..].iter().take_while(|mk| mk.member == member) {
+                        pairs.push((u64::from(gidx) << 32) | u64::from(mk.k));
+                    }
+                    Ok(())
+                },
                 &mut ok,
             )?;
             if !ok {
@@ -167,17 +151,15 @@ unsafe fn granules_hit(
                     "corrupt scope object: malformed member postings section",
                 ));
             }
-            ctx.pairs.sort_unstable();
+            pairs.sort_unstable();
         }
         let mut runs = if coded && ndirty > 0 { vec![SiftEntHomeC::default(); GRANULE_ROW_CAP] } else { Vec::new() };
-        let order = if !all.is_empty() { sift_scope_parts_base_order(parts, nparts) } else { ptr::null_mut() };
-        let mut pairs_rest = ctx.pairs.as_slice();
+        let mut pairs_rest = pairs.as_slice();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if !all.is_empty() {
-            let order_s = sift_pg_base::guard::opt_slice(order, nparts as usize);
-            for o in 0..(nparts as usize) {
-                let e = (order_s[o]) as usize;
-                let pe = &sift_pg_base::guard::opt_slice(parts, nparts as usize)[e];
+            for idx in parts.ordered() {
+                let e = idx as usize;
+                let pe = &parts.entries[e];
                 let (base, ng) = (pe.base_granule_idx, pe.ngranules);
                 let take = pairs_rest.iter().take_while(|&&pair| ((pair >> 32) as u32) < base).count();
                 for &pair in &pairs_rest[..take] {
@@ -243,7 +225,7 @@ unsafe fn granules_hit(
                 hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
             }
         }
-        pfree(order);
+
         status
     }
 }

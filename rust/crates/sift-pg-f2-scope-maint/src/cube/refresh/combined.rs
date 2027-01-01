@@ -1,6 +1,7 @@
 use super::dirty::{keys_touched, pass_list, prepare_part_swap};
 use super::*;
 use crate::cube::object::root_at;
+use crate::cube::views::PartMap;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn plan_combined_key(
@@ -341,9 +342,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         let mut hits: Vec<Vec<u32>> = vec![Vec::new(); (ndirty as usize).max(1)];
         let mut status = granules_hit(
             old,
-            job.parts,
-            job.part_ids,
-            oldr.hdr.nparts,
+            PartMap::from_raw(job.parts, job.part_ids, oldr.hdr.nparts),
             dirty,
             ndirty,
             src,

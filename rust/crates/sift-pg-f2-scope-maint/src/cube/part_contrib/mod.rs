@@ -5,11 +5,11 @@ use crate::f2::cube::abi::{
     KeyAccC, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DUAL_EXCL,
     SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftKeyExclC, SiftPartContribWriterC, SiftScopeCubeAccC,
     SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
-    SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeShapeC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
+    SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC,
+    SiftScopeShapeC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
     sift_f2a_merge_job_pcontrib_info, sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_create,
-    sift_f2a_phase_visit_pcontrib, sift_f2a_refresh_job_dirty_parts_info, sift_f2a_sbld_ensure_excl,
-    sift_f2a_sbld_pcontrib_set_ready, sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
+    sift_f2a_phase_visit_pcontrib, sift_f2a_sbld_ensure_excl, sift_f2a_sbld_pcontrib_set_ready,
+    sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -73,59 +73,6 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
         }
         *out = mr.part_owner.get().read(u64::from(i) * 8)?;
         Ok(())
-    }
-}
-pub unsafe fn sift_scope_parts_base_order(parts: *const SiftScopePartMapEntryC, nparts: u32) -> *mut u32 {
-    unsafe {
-        let n = nparts as usize;
-        let order = palloc(n.max(1) * size_of::<u32>(), false).cast::<u32>();
-        if n > 0 {
-            let s = sift_pg_base::guard::opt_slice_mut(order, n);
-            for (i, slot) in s.iter_mut().enumerate() {
-                *slot = i as u32;
-            }
-            let ps = sift_pg_base::guard::opt_slice(parts, n);
-            sift_host::sort::sort_unstable_by_key(&mut s[..], |&idx| ps[idx as usize].base_granule_idx);
-        }
-        order
-    }
-}
-pub unsafe fn sift_scope_part_id_in(
-    parts: *const SiftScopePartMapEntryC,
-    order: *const u32,
-    owners: *const u64,
-    nparts: u32,
-    gidx: u32,
-) -> u64 {
-    unsafe {
-        if owners.is_null() || nparts == 0 {
-            return 0;
-        }
-        sift_f2a_phase_visit_pcontrib(0);
-        let (mut lo, mut span) = (0u32, nparts);
-        while span > 0 {
-            let half = span >> 1;
-            let mid = lo + half;
-            let idx = if !order.is_null() {
-                sift_pg_base::guard::opt_slice(order, nparts as usize)[mid as usize]
-            } else {
-                mid
-            };
-            let p = &sift_pg_base::guard::opt_slice(parts, nparts as usize)[idx as usize];
-            if p.base_granule_idx + p.ngranules <= gidx {
-                lo = mid + 1;
-                span -= half + 1;
-            } else {
-                span = half;
-            }
-        }
-        if lo < nparts {
-            let idx =
-                if !order.is_null() { sift_pg_base::guard::opt_slice(order, nparts as usize)[lo as usize] } else { lo };
-            sift_pg_base::guard::opt_slice(owners, nparts as usize)[idx as usize]
-        } else {
-            0
-        }
     }
 }
 pub unsafe fn sift_rs_f2a_scope_granule_part_id(

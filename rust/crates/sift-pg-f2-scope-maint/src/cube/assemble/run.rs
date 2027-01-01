@@ -28,8 +28,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 "scope refresh: the null filter of the spec is not the object's",
             ));
         }
-        let base_order = sift_scope_parts_base_order(job.parts, job.nparts);
-        job.base_order = base_order;
+        job.base_order = job.part_map().ordered();
 
         let mut live_granules = 0u64;
         for pe in sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize) {
@@ -132,8 +131,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            job.base_order = ptr::null_mut();
-            pfree(base_order);
             return st;
         }
         let mut fresh: SiftScopeMetaC = FromZeros::new_zeroed();
@@ -143,8 +140,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            job.base_order = ptr::null_mut();
-            pfree(base_order);
             return opened.and_then(|_| {
                 Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: the rebuilt nodes do not open"))
             });
@@ -306,8 +301,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            job.base_order = ptr::null_mut();
-            pfree(base_order);
             return Ok(());
         }
         super::stream::refresh_run_stream_assembly(
@@ -330,7 +323,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             sift_pg_base::pg::context(cur_cx),
             own_scratch,
             &mut scratch_pool,
-            base_order,
             old_bloated,
         )
     }

@@ -35,7 +35,7 @@ use crate::f2::cube::evict_l1::sift_rs_f2a_sbld_l1_push_rows;
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_wants};
 use crate::f2::cube::mpost::{sift_rs_f2a_mpost_note_granule, sift_rs_f2a_mpost_note_rows};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_range_hits, spm_key_ordinal_res, spm_next_res, spm_owners_res};
-use crate::f2::cube::part_contrib::{sift_rs_f2a_sbld_part_switch, sift_scope_part_id_in};
+use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_part_switch;
 use crate::f2::cube::route::{sift_rs_f2a_homes_fit, sift_rs_f2a_homes_keep_part, sift_rs_f2a_homes_runs};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
 use crate::f2::cube::{palloc_in, pfree};

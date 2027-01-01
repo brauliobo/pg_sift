@@ -37,7 +37,7 @@ use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_rs_f2a_opt_writers
 use crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_pck2_collect_node_ents;
 use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_add_bytes, sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish,
-    sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_scope_part_id_in, sift_u64_in_sorted,
+    sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_u64_in_sorted,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
 use crate::f2::cube::pool::{pool_take, sift_scpool_close, sift_scpool_section};
@@ -298,7 +298,7 @@ unsafe fn em_mark_affected_granules(
                     let g = r.global_granule_idx;
                     if g < snap.all_lo && bit_test(&live_bits, g) {
                         if !snap.part_ids.is_null() && snap.ndirty_part_ids > 0 {
-                            let pid = sift_scope_part_id_in(snap.parts, snap.base_order, snap.part_ids, snap.nparts, g);
+                            let pid = snap.part_map().part_id(Some(&snap.base_order), g);
                             if pid != 0
                                 && !sift_u64_in_sorted(
                                     sift_pg_base::guard::opt_slice(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::views::PartMap;
 fn live_rows(sp: &SiftBuildSpecSnapC, h: &SiftScopeGranHeadC, out: &mut u32) -> Result<(), sift_host::SiftError> {
     if (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == 0 {
         *out = h.nrows - h.nabsorbed;
@@ -44,7 +45,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             if has_write_owners {
                 active_part_id
             } else {
-                sift_scope_part_id_in(b.parts, ptr::null(), b.part_ids, b.nparts, gidx)
+                PartMap::from_raw(b.parts, b.part_ids, b.nparts).part_id(None, gidx)
             }
         } else {
             0

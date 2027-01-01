@@ -1,7 +1,5 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-use crate::cube::abi::Section;
 use crate::cube::abi::*;
-use core::ptr;
 use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 #[inline]
 pub unsafe fn sift_f2a_call_keep_part(
@@ -142,44 +140,6 @@ pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
     }
 }
-pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
-    em_v: &SiftEmitC,
-    hdr_v: &SiftScopeMetaHeaderC,
-    parts_out: *mut *const SiftScopePartMapEntryC,
-    owners_out: *mut *const u64,
-    phys_first_out: *mut *const u32,
-    nparts_out: &mut u32,
-    max_part_gen_out: &mut u64,
-    meta_epoch_out: &mut u64,
-    pcontrib_sec_out: &mut Section<'_>,
-    owned_parts_out: *mut *mut SiftScopePartMapEntryC,
-    owned_owners_out: *mut *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let em = &*em_v;
-        let hdr = &*hdr_v;
-        *owned_parts_out = ptr::null_mut();
-        *owned_owners_out = ptr::null_mut();
-        *nparts_out = hdr.nparts;
-        *max_part_gen_out = hdr.max_part_gen;
-        *meta_epoch_out = hdr.meta_epoch;
-        *pcontrib_sec_out = em.part_contrib.get().unbound();
-        if !em.source.is_null() {
-            let (parts, owners) = super::build::collect_parts(&*em.source.cast::<SiftScopePartSourceC>())?;
-            *parts_out = parts.cast_const();
-            *owners_out = owners.cast_const();
-            *phys_first_out = ptr::null();
-            *owned_parts_out = parts;
-            *owned_owners_out = owners;
-            return Ok(());
-        }
-        *parts_out = em.parts;
-        *owners_out = em.part_owners;
-        *phys_first_out = em.part_phys_first;
-        Ok(())
-    }
-}
-#[inline]
 pub unsafe fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host::SiftError> {
     if i >= n {
         return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: entry index out of range"));

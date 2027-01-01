@@ -1,6 +1,7 @@
 use super::*;
 use crate::cube::object::part_at;
 use crate::cube::pairmap::for_each_owner_key;
+use crate::cube::views::PartMap;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
@@ -77,9 +78,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if status.is_ok() {
             status = granules_hit(
                 old,
-                parts,
-                part_ids,
-                np,
+                PartMap::from_raw(parts, part_ids, np),
                 dirty,
                 ndirty,
                 src,

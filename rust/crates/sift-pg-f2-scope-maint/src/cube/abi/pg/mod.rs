@@ -1,3 +1,4 @@
+use crate::cube::views::PartMap;
 pub(crate) mod cube;
 pub(crate) mod cube_reads;
 use crate::cube::abi::{
@@ -414,7 +415,7 @@ pub struct RustRefreshJob<'a> {
     pub parts: *mut SiftScopePartMapEntryC,
     pub part_ids: *mut u64,
     pub part_phys_first: *mut u32,
-    pub base_order: *mut u32,
+    pub base_order: Vec<u32>,
     pub nparts: u32,
     pub total_granules: u32,
     pub max_part_gen: u64,
@@ -600,6 +601,9 @@ impl<'a> RustRefreshJob<'a> {
             granules_after_key_expand: 0,
             em_repair_rows: 0,
         }
+    }
+    pub(crate) unsafe fn part_map(&self) -> PartMap<'_> {
+        unsafe { PartMap::from_raw(self.parts, self.part_ids, self.nparts) }
     }
     pub(crate) fn subset(&self) -> Result<&SiftScopePairMapC, sift_host::SiftError> {
         self.sub.as_deref().ok_or_else(|| sift_host::SiftError::invariant("scope refresh: missing key subset"))

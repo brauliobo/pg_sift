@@ -1,6 +1,8 @@
 use super::*;
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
+use crate::cube::views::PartBuffers;
+use crate::cube::views::PartMap;
 use sift_pg_f2_storage::host::record_bytes;
 fn encode_member_grans(
     dst: &mut Vec<u8>,
@@ -223,29 +225,22 @@ impl PartBuildState {
         Ok(())
     }
 }
-pub(crate) unsafe fn collect_pids_vec(parts: &[SiftScopePartMapEntryC], part_ids: *const u64, nparts: u32) -> Vec<u64> {
-    unsafe {
-        sift_f2a_phase_visit_mpost(8);
-        let mut ids = Vec::with_capacity(nparts as usize);
-        for (e, pe) in parts.iter().enumerate() {
-            if pe.part_gen != 0 && pe.ngranules > 0 {
-                let pid =
-                    if !part_ids.is_null() { sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e] } else { 0 };
-                ids.push(pid);
-            }
-        }
-        if ids.len() > 1 {
-            let u = sift_u64_sort_dedup(ids.as_mut_ptr(), ids.len() as u32);
-            ids.truncate(u as usize);
-        }
-        ids
-    }
+fn collect_pids_vec(parts: PartMap<'_>) -> Vec<u64> {
+    sift_f2a_phase_visit_mpost(8);
+    let mut ids: Vec<_> = parts
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.part_gen != 0 && p.ngranules > 0)
+        .map(|(i, _)| parts.owner(i))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
-    a: *mut SiftMpostAccC,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
+    a: &mut SiftMpostAccC,
+    parts: PartMap<'_>,
     use_v2: bool,
     out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
@@ -254,10 +249,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
             sift_f2a_phase_visit_mpost(6);
             &mut *a
         };
-        if !ar.active || nparts == 0 {
+        if !ar.active || parts.entries.is_empty() {
             return Ok(Section::EMPTY);
         }
-        let live_pids = collect_pids_vec(sift_pg_base::guard::opt_slice(parts, nparts as usize), part_ids, nparts);
+        let live_pids = collect_pids_vec(parts);
         if live_pids.is_empty() {
             return Ok(Section::EMPTY);
         }
@@ -276,7 +271,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for &pid in &live_pids {
             let mut pl = SiftMpostLayoutC::default();
-            sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut pl);
+            parts.layout(pid, &mut pl);
             let coarse = find_coarse(ar, pid);
             let mut ps = PartBuildState::new(
                 w,
@@ -371,37 +366,25 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         close_res.map(|()| out)
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_finish(
+pub(crate) unsafe fn sift_rs_f2a_mpost_finish(
     a: &mut SiftMpostAccC,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
+    parts: PartMap<'_>,
     out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let v2 = sift_f2a_mpost_write_v2();
-        sift_rs_f2a_mpost_finish_ver(a, parts, part_ids, nparts, v2, out_pool)
+        sift_rs_f2a_mpost_finish_ver(a, parts, v2, out_pool)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     a: &mut SiftMpostAccC,
-    src: *const u8,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
+    src: Option<&crate::cube::abi::SiftScopePartSourceC>,
+    parts: PartMap<'_>,
     out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
-        let (mut sparts, mut sowners, mut snparts) = (ptr::null_mut(), ptr::null_mut(), 0u32);
-        let mut has_src = false;
-        sift_f2a_mpost_collect_source_parts(src.cast(), &mut sparts, &mut sowners, &mut snparts, &mut has_src)?;
-        if !has_src {
-            return sift_rs_f2a_mpost_finish(a, parts, part_ids, nparts, out_pool);
-        }
-        let st = sift_rs_f2a_mpost_finish(a, sparts, sowners, snparts, out_pool);
-        pfree(sowners);
-        pfree(sparts);
-        st
+        let owned = src.filter(|s| s.nparts > 0).map(|s| PartBuffers::read(s)).transpose()?;
+        sift_rs_f2a_mpost_finish(a, owned.as_ref().map_or(parts, PartBuffers::view), out_pool)
     }
 }
 pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCursor<'_>, is_v2: bool) -> bool {
