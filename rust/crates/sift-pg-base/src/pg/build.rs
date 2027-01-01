@@ -4,7 +4,7 @@
 use core::{marker::PhantomData, ops::Deref, ptr, ptr::NonNull};
 use sift_abi::{HostMemCtx, HostRel, HostSlot, PgTupleDesc};
 use sift_host::SiftError;
-use sift_pg_sys::pg::{self, NodeTag, TupleTableSlotOps};
+use sift_pg_sys::pg::{self, NodeTag, TupleTableSlot, TupleTableSlotOps};
 
 use super::borrow::{PgCell, PgCells, PgSet};
 use super::{McxtOps, McxtRef, PgError, guard, owned::in_destructor};

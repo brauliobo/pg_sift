@@ -77,15 +77,19 @@ pub struct EntMonthInfo {
     pub has_live_changes: bool,
 }
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-pub fn sift_f2_scope_build_slot_groups(sp: &CScopeSpec, slot_grp: &mut [i32], grp_rep: &mut [i32]) -> i32 {
+pub fn sift_f2_scope_build_slot_groups(
+    sp: &CScopeSpec,
+    slot_grp: &mut [i32],
+    grp_rep: &mut [i32],
+) -> Result<i32, sift_host::SiftError> {
     let info = SpecView::new(sp).spec_info(None);
     let mut ng = 0i32;
     for i in 0..info.nmap_active {
         let mut found = -1i32;
-        for &rep in &grp_rep[..ng as usize] {
-            let eq = info.nmap_groups == 0 || unsafe { pg_scope_map_slot_lists_equal(sp, i, rep) };
+        for (at, &rep) in grp_rep[..ng as usize].iter().enumerate() {
+            let eq = info.nmap_groups == 0 || unsafe { pg_scope_map_slot_lists_equal(sp, i, rep) }?;
             if eq {
-                found = grp_rep[..ng as usize].iter().position(|&r| r == rep).unwrap_or(0) as i32;
+                found = at as i32;
                 break;
             }
         }
@@ -96,7 +100,7 @@ pub fn sift_f2_scope_build_slot_groups(sp: &CScopeSpec, slot_grp: &mut [i32], gr
         }
         slot_grp[i as usize] = found;
     }
-    ng
+    Ok(ng)
 }
 pub fn sift_f2_scope_ent_dim_view<'a>(sp: &CScopeSpec, ec: &'a SiftScopeCubeAccC) -> Option<&'a SiftScopeDimC> {
     let info = SpecView::new(sp).spec_info(None);
@@ -762,7 +766,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         let has_dist = spec_v.agg_descs().iter().any(|ad| ad.kind == SAGG_COUNT_DISTINCT);
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
-        let ngroups = sift_f2_scope_build_slot_groups(sp_ref, &mut slot_grp, &mut grp_rep) as usize;
+        let ngroups = sift_f2_scope_build_slot_groups(sp_ref, &mut slot_grp, &mut grp_rep)? as usize;
         let mut grp_dist = [0u64; SIFT_SCOPE_LAYOUT_MEAS];
         let mut inex = false;
         if has_dist

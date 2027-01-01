@@ -2,7 +2,7 @@
 use super::*;
 use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run, group_next_run};
 use crate::plan::host::scope::summary;
-use crate::plan::node::misc::sift_agg_exec_reset;
+use crate::plan::node::misc::exec_reset_res;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
@@ -597,7 +597,7 @@ impl ScopeScan {
             // SAFETY: the run was the only user of its memory.
             unsafe { host_mcxt_delete(run.memory) }?;
         }
-        self.sources.iter().try_for_each(|source| sift_agg_exec_reset(source.plan.scan.as_ptr().cast()))
+        self.sources.iter().try_for_each(|source| exec_reset_res(Some(unsafe { source.plan.scan.as_ref() })))
     }
 
     /// The next row of the join.

@@ -742,8 +742,9 @@ pub(crate) fn join_push_paths_impl(
     for swap in 0..2 {
         let (fi, di) = if swap == 0 { (a, b) } else { (b, a) };
         let fact = join_host::structs::planner_relation(r.cast(), u64::from(fi))?[0];
-        let dim = join_host::structs::planner_relation(r.cast(), u64::from(di))?[0];
-        if fact.is_null() || dim.is_null() {
+        let Some(dim_rel) = root.rel(di as u32) else { continue };
+        let dim = dim_rel.as_ptr().cast::<sift_abi::PgNode>();
+        if fact.is_null() {
             continue;
         }
         let mut j = PushJoin {
@@ -787,7 +788,7 @@ pub(crate) fn join_push_paths_impl(
             let dcoll = pg_var_info(j.dim_var)?.5;
             let key =
                 CSiftAggKey { expr: j.dim_var.cast_const().cast(), opno: j.opno, collid: dcoll, null_safe: false };
-            crate::ile::unique_key::rel_unique_on_impl(dim, &[key])?
+            crate::ile::unique_key::rel_unique_on_impl(dim_rel, &[key])?
         };
         if !dim_ok {
             continue;

@@ -13,6 +13,8 @@ use core::ptr;
 use sift_abi::{PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
+use sift_pg_base::abi::agg_types::CSiftAggPart;
+use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 
@@ -65,14 +67,14 @@ pub fn compile_facts(
         plan.scan_top = *ptr::from_ref(spec).cast();
         plan.scan_spec = plan.scan_top;
         if let Some(columns) = columns {
-            let is_table = true;
-            spec.nparts = 1;
-            spec.part_is_table = (&raw const is_table).cast_mut();
-            spec.part_ncols = plan.fact.max_attr().into();
-            spec.part_attno = columns.cast_mut();
-            let spec = ptr::from_ref(spec);
-            plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(spec, 0))?.cast();
-            plan.scan_spec.nparts = 0;
+            let part = [CSiftAggPart { relid: plan.spec.relid, is_table: true }];
+            let mut mapped = *spec;
+            mapped.parts = CountedArray::from_slice(&part)?;
+            let atts = sift_pg_base::guard::opt_slice(columns, plan.fact.max_attr() as usize);
+            mapped.part_atts = CountedArray::from_slice(atts)?;
+            plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(&raw const mapped, 0))?.cast();
+            plan.scan_spec.parts = CountedArray::default();
+            plan.scan_spec.part_atts = CountedArray::default();
         }
     }
     Ok(true)

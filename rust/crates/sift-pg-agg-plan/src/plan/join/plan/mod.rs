@@ -657,5 +657,5 @@ pub fn unique_on_keys(root: *mut sift_abi::PgNode, d: &CSiftAggJoinDim) -> Resul
         }
     }
     let brel = join_host::base_rel(root, u64::from(d.key_relid))?;
-    crate::ile::unique_key::rel_unique_on_impl(brel, &keys[..nk])
+    crate::ile::unique_key::rel_unique_on_impl(unsafe { sift_pg_base::pg::planner::live(brel)? }, &keys[..nk])
 }

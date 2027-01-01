@@ -1,12 +1,11 @@
 use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
-use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggLeaves;
 use crate::plan::bridge::support::pg_call;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
     SiftHeapVetStats, SiftScopeShow, bind_relation_leaves, const_int_value, err_internal, heap_vet_stats,
-    scope_show_fields, strip_relabel_node,
+    scope_show_fields,
 };
 use crate::plan::cost::scope::sift_rs_scope_repair_reason;
 use crate::plan::fuse::scope::*;
@@ -14,11 +13,11 @@ use crate::plan::qual::normalize::sift_rs_json_len_int4_const;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT2OID, INT4OID, INT8OID, TEXTOID};
+use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT2OID, INT4OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_sys::pg as pg_sys;
 use sift_pg_base::pg::exprs;
+use sift_pg_sys::pg as pg_sys;
 use sift_pg_sys::pg::Const;
 /* ---- 2. Scope Dim-Set & EXPLAIN Show ---- */
 pub extern "C" fn sift_agg_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> *const c_char {

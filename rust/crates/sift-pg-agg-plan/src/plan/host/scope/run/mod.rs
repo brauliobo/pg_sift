@@ -6,8 +6,6 @@ use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::mem;
-use sift_pg_base::abi::agg_types::{CSiftAggPart, CSiftAggSpec};
-use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::guard;
 use sift_pg_base::pg::pg_try_call;
 fn hash_enter<T>(tab: *mut sift_abi::PgNode, key: *const sift_abi::PgNode) -> Result<(*mut T, bool), SiftError> {

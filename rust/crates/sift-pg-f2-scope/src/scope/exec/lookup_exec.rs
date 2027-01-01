@@ -26,10 +26,10 @@ impl LookupAccum {
         key: Datum,
         grain: u32,
         inexact: &mut bool,
-    ) -> Option<Self> {
+    ) -> Result<Option<Self>, sift_host::SiftError> {
         if pg_scope_ext_lookup_ptr(ext).is_none() {
             *inexact = true;
-            return None;
+            return Ok(None);
         }
         let budget = pg_scope_work_mem_half();
         let ngd = info.ngroup_dims.max(0) as usize;
@@ -42,7 +42,7 @@ impl LookupAccum {
             + 32;
         if (ht_cap / 2) * (entry_sz + 2 * size_of::<u32>()) > budget {
             *inexact = true;
-            return None;
+            return Ok(None);
         }
         let spec_v = SpecView::new(sp);
         let aggs_desc = spec_v.agg_descs();
@@ -55,9 +55,9 @@ impl LookupAccum {
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         if info.map_each {
-            sift_f2_scope_build_slot_groups(sp, &mut slot_grp, &mut grp_rep);
+            sift_f2_scope_build_slot_groups(sp, &mut slot_grp, &mut grp_rep)?;
         }
-        Some(Self {
+        Ok(Some(Self {
             key,
             grain,
             slot_grp,
@@ -78,7 +78,7 @@ impl LookupAccum {
             map_gen: 0,
             aggs_desc,
             lookup_specs,
-        })
+        }))
     }
     fn next_map_gen(&mut self) -> u32 {
         self.map_gen = self.map_gen.wrapping_add(1);
@@ -427,7 +427,7 @@ pub fn sift_rs_scope_lookup_emit(
 ) -> Result<(), sift_host::SiftError> {
     let info = SpecView::new(sp_ref).spec_info(Some(sc));
     let mut inex = false;
-    let Some(mut acc) = LookupAccum::new(sp_ref, &info, ext_ref, key, grain, &mut inex) else {
+    let Some(mut acc) = LookupAccum::new(sp_ref, &info, ext_ref, key, grain, &mut inex)? else {
         *inexact = inex;
         return Ok(());
     };
@@ -492,7 +492,7 @@ pub(crate) fn sift_rs_scope_lookup_read_member(
     let grain = read.time_grain;
     let info = SpecView::new(sp_ref).spec_info(Some(sc));
     let mut inex = false;
-    let Some(mut acc) = LookupAccum::new(sp_ref, &info, ext_ref, kdatum, grain, &mut inex) else {
+    let Some(mut acc) = LookupAccum::new(sp_ref, &info, ext_ref, kdatum, grain, &mut inex)? else {
         read.inexact = inex;
         return Ok(false);
     };

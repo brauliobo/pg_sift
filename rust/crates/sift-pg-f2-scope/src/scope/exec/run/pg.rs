@@ -104,9 +104,13 @@ pub unsafe fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
     }
 }
 
-pub unsafe fn const_lists_equal(l: &PgList, i: i32, j: i32) -> bool {
-    let lp = ptr::from_ref(l).cast_mut().cast();
-    unsafe { leaf::custom_scan::ConstantListsEqual::new(list_nth(lp, i).cast(), list_nth(lp, j).cast()).query().equal }
+pub unsafe fn const_lists_equal(l: &PgList, i: i32, j: i32) -> Result<bool, SiftError> {
+    use sift_pg_base::pg::{borrow::PgListRef, exprs};
+    // SAFETY: the caller passes a list of lists of constants.
+    let values = |n| unsafe {
+        PgListRef::<sift_pg_sys::pg::Node>::from_raw(list_nth(ptr::from_ref(l).cast_mut().cast(), n).cast())
+    };
+    exprs::same_values(values(i), values(j))
 }
 
 pub unsafe fn tlist_varattno(tlist: &PgList, idx: i32) -> i32 {

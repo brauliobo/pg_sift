@@ -648,7 +648,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         }
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
-        sift_f2_scope_build_slot_groups(sp_ref, &mut slot_grp, &mut grp_rep);
+        sift_f2_scope_build_slot_groups(sp_ref, &mut slot_grp, &mut grp_rep)?;
         let aggs_desc = read_aggs_desc(sp_ref);
         let mut buckets: Vec<MapDimBucket> = Vec::with_capacity(ht_cap / 2);
         let mut ht = vec![0u32; ht_cap];

@@ -9,7 +9,6 @@ use sift_abi::ffi::CSiftColDef;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::{CSiftJsonbOps, CSiftStoreSchema};
 use sift_pg_agg_exec::unnest::leaf::CSiftColSchema;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::guard;
 use sift_pg_col::am::index_options::CSiftColRel;
@@ -33,7 +32,7 @@ pub fn column_path(column: &CSiftColDef) -> &str {
 
 fn columns_of<'p>(schema: *const CSiftColSchema) -> &'p [CSiftColDef] {
     // SAFETY: a store keeps the schema of a relation while the relation is planned.
-    unsafe { schema.as_ref().map_or(&[], |schema| opt_slice(schema.cols, schema.ncols.max(0) as usize)) }
+    unsafe { schema.as_ref().map_or(&[], CSiftColSchema::cols) }
 }
 
 impl<'p> ScopePlan<'p> {

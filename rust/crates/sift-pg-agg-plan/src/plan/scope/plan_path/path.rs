@@ -213,9 +213,10 @@ pub fn scope_exprs(p: &ScopePlan<'_>) -> Result<u64, SiftError> {
         l = lappend(l, (p.member_cover_expr) as usize as u64)?;
     }
     if p.spec.scan {
-        let mut lp: *mut sift_abi::PgNode = u2p(l);
-        crate::plan::rewrites::path_build::spec_collect_params_impl(&p.scan_spec, &mut lp)?;
-        l = (lp) as usize as u64;
+        crate::plan::rewrites::path_build::spec_collect_params_impl(&p.scan_spec, &mut |param| {
+            l = lappend(l, param.as_ptr() as u64)?;
+            Ok(())
+        })?;
     }
     Ok(l)
 }

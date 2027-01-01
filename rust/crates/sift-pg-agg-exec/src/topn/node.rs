@@ -364,7 +364,12 @@ impl CustomNode for TopNState {
         Ok(())
     }
 
-    fn explain(&mut self, _node: &PgCustomScanState, out: &PgExplainState) -> Result<(), PgError> {
+    fn explain(
+        &mut self,
+        _node: &PgCustomScanState,
+        _ancestors: Option<&List>,
+        out: &PgExplainState,
+    ) -> Result<(), PgError> {
         // SAFETY: `spec` is owned by this state.
         explain_node(unsafe { self.spec.as_ref() }, self.run.as_ref(), out)
     }

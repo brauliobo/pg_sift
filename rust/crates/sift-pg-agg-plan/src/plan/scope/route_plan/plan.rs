@@ -374,7 +374,7 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
     if (guc_snapshot()?.0 & 1) == 0
         || !plan.spec.route.is_null()
         || plan.spec.ext.is_null()
-        || plan.spec.nparts != 0
+        || !plan.spec.parts.is_empty()
         || (!plan.is_table && plan.index.is_null())
         || (fl & 64) == 0
     {
