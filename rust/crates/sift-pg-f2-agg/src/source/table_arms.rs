@@ -226,9 +226,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
     unsafe {
         let agg_scan = &mut *s.cast::<CAggScan<'_>>();
         let store = call_eb(|eb| sift_f2as_pg_store_open(rel.as_ptr(), eb))?;
-        if store.is_null() {
-            return Ok(());
-        }
+        let store_ref = store.as_ref().ok_or_else(|| SiftError::invariant("aggregate scan requires a table store"))?;
         let q = quals;
         if q.recheck {
             return call_eb(|eb| {
@@ -243,8 +241,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
             });
         }
         let o = &mut *alloc_typed::<CSiftStoreScanOpts>(1, true)?;
-        let store_ref = &*store;
-        bind_table_rows(&mut *s.cast(), store_ref, rel, snap, star)?;
+        bind_table_rows(agg_scan, store_ref, rel, snap, star)?;
         agg_scan.leaves = sift_f2_agg_scan_leaves(agg_scan, McxtRef::from_raw(agg_scan.cx_ptr()))?;
         let spec = agg_scan.spec;
         let stats = agg_scan.stats_ptr();
@@ -293,8 +290,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         agg_scan.preagg = preagg.cast::<sift_abi::handles::SiftAggPreagg>().as_ref();
         o.gran_sink = if !preagg.is_null() { sift_f2as_pg_preagg_try_granule_fn().cast_mut() } else { ptr::null_mut() };
         o.gran_arg = preagg;
-        agg_scan.store_scan =
-            call_eb(|eb| sift_f2as_pg_store_scan_open(o, eb))?.cast::<sift_abi::handles::SiftStoreScan>().as_ref();
+        let opened = call_eb(|eb| sift_f2as_pg_store_scan_open(o, eb))?.cast::<sift_abi::handles::SiftStoreScan>();
+        agg_scan.store_scan = Some(opened.as_ref().ok_or_else(|| SiftError::invariant("table scan did not open"))?);
         agg_scan.unsatisfiable = !q.possible;
         Ok(())
     }

@@ -15,12 +15,12 @@ use core::ptr;
 use sift_f2_agg::agg_topn::clause_groups_all_true;
 use sift_f2_agg::scan::fill_engine::{SAGG_STAGE_GROUP_FILTER, col_is_elided};
 use sift_host::SiftError;
+use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggXDim,
 };
 use sift_pg_agg_exec::compat::execution_kernels::pipe_gate::sift_agg_gate_reads;
 use sift_pg_agg_exec::filter_eval::{CSiftClause, CSiftPred};
-use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause;
 use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
@@ -251,15 +251,15 @@ unsafe extern "C" fn raise_late_row_cb(arg: *const c_void, k: c_int) {
         pg_global::result(|| raise_row_impl(&mut *lr.s, k as usize, lr.views, lr.tid, lr.off + lr.i));
     }
 }
-unsafe fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, v: &CSiftVec, i: c_int) -> c_int {
+unsafe fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, addr: usize, i: c_int) -> c_int {
     unsafe {
         for (k, c) in sr.cols.iter().enumerate() {
-            if ptr::addr_of!(c.vec) == v {
+            if ptr::addr_of!(c.vec).addr() == addr {
                 return if col_raises_impl(sr, rr, k as c_int, i) { k as c_int } else { -1 };
             }
         }
         for dv in &*sr.derived {
-            if ptr::addr_of!(dv.out_vec) == v {
+            if ptr::addr_of!(dv.out_vec).addr() == addr {
                 return derived_raising(sr, rr, dv, i);
             }
         }
@@ -268,7 +268,7 @@ unsafe fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, v: &CSiftVec, i: c_int
 }
 unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int {
     unsafe {
-        let mut k = if dvr.src.is_null() { -1 } else { vec_raising(sr, rr, &*dvr.src, i) };
+        let mut k = vec_raising(sr, rr, dvr.src.addr(), i);
         if k < 0
             && let Some(pref) = dvr.prefix.as_ref()
         {
@@ -279,7 +279,7 @@ unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived,
             if k >= 0 {
                 break;
             }
-            k = vec_raising(sr, rr, &*cv, i);
+            k = vec_raising(sr, rr, cv.addr(), i);
         }
         if !dvr.pg.is_null() {
             let nin = ptr::read_unaligned(dvr.pg.add(64).cast::<c_int>());
@@ -287,7 +287,7 @@ unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived,
                 if k >= 0 {
                     break;
                 }
-                k = vec_raising(sr, rr, &*pv, i);
+                k = vec_raising(sr, rr, pv.addr(), i);
             }
         }
         k
@@ -297,7 +297,7 @@ unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived,
 unsafe fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_int {
     unsafe {
         match usize::try_from(slot).ok().and_then(|slot| sr.fact.get(slot)) {
-            Some(&vector) => vec_raising(sr, rr, &*vector, i),
+            Some(&vector) => vec_raising(sr, rr, vector.addr(), i),
             None => -1,
         }
     }

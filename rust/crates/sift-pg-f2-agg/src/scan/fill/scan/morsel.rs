@@ -117,7 +117,8 @@ pub(crate) unsafe fn open_scan<'a>(args: ScanArgs<'a>) -> Result<&'a mut CAggSca
         let mut ib = leaf::custom_scan::IndexBeginscan::new(nkeys, heap.as_ptr(), index, snap);
         pg_try(|eb| ib.call(eb))?;
         sr.scan = ib.arg0.cast::<sift_abi::HostIndexScan>().as_ref();
-        pg_try(|eb| leaf::preaggregate::index_rescan(opt_ptr(sr.scan).cast(), keys, nkeys, eb))?;
+        let opened = sr.index_scan()?;
+        pg_try(|eb| leaf::preaggregate::index_rescan(opened.as_ptr().cast(), keys, nkeys, eb))?;
         let state = scan_state(sr.index_scan()?);
         state.sink_dict.set(sift_f2_agg_dict_leaves(sr)?);
         state.sink_deferred.set(true);
@@ -260,11 +261,14 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
             s.group = totals.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
             s.stats = core::ptr::NonNull::new(stats);
             s.router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
-            if index.is_null() {
-                sift_r3_rs_agg_scan_table_run(
+            let heap = heap.as_ref().ok_or_else(|| SiftError::invariant("aggregate scan requires a heap"))?;
+            if let Some(index) = index.as_ref() {
+                scan_run(
                     s,
-                    &*heap,
-                    &*quals.cast(),
+                    heap,
+                    index,
+                    keys.cast(),
+                    nkeys,
                     snap.as_ref(),
                     ptr::null(),
                     0,
@@ -273,12 +277,14 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
                     chunk_arg,
                 )
             } else {
-                scan_run(
+                let quals = quals
+                    .cast::<crate::preagg::core::abi::CSiftStoreQuals>()
+                    .as_ref()
+                    .ok_or_else(|| SiftError::invariant("table scan requires store quals"))?;
+                sift_r3_rs_agg_scan_table_run(
                     s,
-                    &*heap,
-                    &*index,
-                    keys.cast(),
-                    nkeys,
+                    heap,
+                    quals,
                     snap.as_ref(),
                     ptr::null(),
                     0,

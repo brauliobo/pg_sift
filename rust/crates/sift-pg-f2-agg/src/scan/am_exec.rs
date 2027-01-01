@@ -417,7 +417,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             }
             let mut has_mask = false;
             if !state.row_mask.get().is_null() {
-                let pgen = (&*state.part.get()).part_gen;
+                let pgen = pin.as_ref().desc.part_gen;
                 let nrows = opt_slice(gdir, (g as usize) + 1).last().map_or(0, |d| c_int::from(d.nrows));
                 let empty = call_eb(|eb| {
                     sift_f2as_pg_row_mask_empty(state.row_mask.get().cast(), pgen, g, nrows, &mut has_mask, eb)

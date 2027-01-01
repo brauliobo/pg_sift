@@ -223,10 +223,7 @@ unsafe extern "C" fn part_offer_cb(
                         return Ok(());
                     }
                 }
-                if sr.visible_part == 0 {
-                    return Ok(());
-                }
-                let dr = &*d;
+                let Some(dr) = part.filter(|_| visible) else { return Ok(()) };
                 if countable && sr.count_only {
                     sift_agg_group_add_rows(opt_ptr(sr.group).cast(), dr.nrows);
                     (&mut *sr.stats_ptr()).rows += dr.nrows;
@@ -255,10 +252,10 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
             let res = (|| -> Result<(), SiftError> {
                 let s = arg.cast::<CAggScan<'_>>();
                 let sr = &mut *s;
+                let Some(dr) = d.as_ref() else { return Ok(()) };
                 if !sr.minmax_only || sr.visible_part != d.addr() || !part_whole(sr) {
                     return Ok(());
                 }
-                let dr = &*d;
                 let zones = opt_slice(zone, sr.cols.len());
                 let cx = sr.cx_ptr();
                 for (col, z) in sr.cols.iter_mut().zip(zones) {
@@ -460,13 +457,14 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     let mut handled = false;
     unsafe {
         pg_global::call(|eb| {
-            let (sr, dr) = (&*arg.cast::<CAggScan<'_>>(), &*d);
+            let sr = &*arg.cast::<CAggScan<'_>>();
+            let (Some(dr), Some(group)) = (d.as_ref(), sr.group) else { return SiftStatus::Ok };
             if !sr.is_table && ((sr.shortcuts & SC_DICT) == 0 || !sr.visible_generation(dr.part_gen)) {
                 return SiftStatus::Ok;
             }
             let cols = &*sr.cols;
             let nc = cols.len();
-            if nc > SC_DICT_COLS {
+            if nc > SC_DICT_COLS || dicts.is_null() {
                 return SiftStatus::Ok;
             }
             let mut src = [CSiftDictSrc { r#gen: 0, n: 0, off: ptr::null(), bytes: ptr::null() }; SC_DICT_COLS];
@@ -481,7 +479,9 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
                 }
             }
             for (ci, s_i) in cols.iter().zip(&src[..nc]) {
-                if let Err(e) = sift_rs_group_dist_dict_part(&mut *opt_ptr(sr.group).cast(), ci.attno, s_i) {
+                if let Err(e) =
+                    sift_rs_group_dist_dict_part(&mut *ptr::from_ref(group).cast_mut().cast(), ci.attno, s_i)
+                {
                     return crate::guard::write_error(eb, &e);
                 }
             }
