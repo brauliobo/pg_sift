@@ -27,13 +27,13 @@ pub struct F2CdFbCtx {
 
 pg_call!(create_rel(
     in_locator: *const sift_abi::ffi::CRelFileLocator,
-    in_persistence: i8,
+    in_persistence: core::ffi::c_char,
     in_compat: u64
 ) -> CreateRel { xmin: u32, oldest: u32 } => sift_table_pg_create_rel);
 pg_call!(init_table_meta(
     in_relation: *mut sift_abi::HostRel,
     in_locator: *const sift_abi::ffi::CRelFileLocator,
-    in_persistence: i8,
+    in_persistence: core::ffi::c_char,
     in_compat: u64
 ) => sift_table_pg_init_table_meta);
 pg_call!(rel_blocks(
