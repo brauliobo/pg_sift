@@ -78,13 +78,13 @@ pub unsafe fn sift_flip7_jsonb_present_mask(index: &sift_abi::HostRel, which: c_
     }
 }
 
-pub unsafe fn sift_flip7_jsonb_shred_ensure(
-    cx: McxtRef<'_>,
-    spec: &CSiftShredSpec,
+pub unsafe fn sift_flip7_jsonb_shred_ensure<'a>(
+    cx: McxtRef<'a>,
+    spec: &'a CSiftShredSpec,
     keep_payloads: bool,
-) -> Result<crate::shred::abi::OwnedShred, SiftError> {
+) -> Result<crate::shred::abi::OwnedShred<'a>, SiftError> {
     unsafe {
-        let mut owner = cx.switch(|| CSiftShred::create(spec, None, true))?;
+        let mut owner = cx.switch(|| CSiftShred::create(Some(spec), None, true))?;
         let sh = owner.in_place();
         if sh.spec().groups.iter().skip(1).any(|grp| grp.kind == SIFT_SHRED_MAP) {
             let (sh_mcxt, sh_ptr) = (sh.context().as_ptr(), ptr::from_mut(sh));
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_shred_create(
     // SAFETY: C caller guarantees `spec` outlives the shredder and `limits` is null or readable.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = CSiftShred::create(spec, limits.as_ref(), cached)?.into_raw();
+            *out = CSiftShred::create(spec.as_ref(), limits.as_ref(), cached)?.into_raw();
             Ok(())
         })
     }
@@ -226,16 +226,23 @@ pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {
     unsafe { pg_global::result(|| sh.as_ref().map_or(Ok(()), CSiftShred::finish)) };
 }
 
-pub unsafe fn col_shred_create_for_try(
-    mcxt: *mut HostMemCtx,
-    desc: *const sift_abi::PgTupleDesc,
+unsafe fn col_shred_create_for_try<'a>(
+    mcxt: McxtRef<'a>,
+    desc: &sift_abi::PgTupleDesc,
     natts: c_int,
-    paths: *const c_char,
-) -> Result<*mut SiftColShredAdapter, SiftError> {
+    paths: &CStr,
+) -> Result<Option<&'a mut SiftColShredAdapter>, SiftError> {
     let mut bad_key = [0; 256];
     // SAFETY: caller guarantees `mcxt`, `desc`, and `paths` are valid; `bad_key` is NUL-terminated on null return.
     unsafe {
-        let a = sift_rs_col_shred_create_for(mcxt, desc.cast(), natts, paths, bad_key.as_mut_ptr(), 256)?;
+        let a = sift_rs_col_shred_create_for(
+            mcxt.as_ptr(),
+            ptr::from_ref(desc).cast(),
+            natts,
+            paths.as_ptr(),
+            bad_key.as_mut_ptr(),
+            256,
+        )?;
         if a.is_null() {
             let bk = core::ffi::CStr::from_ptr(bad_key.as_ptr()).to_string_lossy();
             let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
@@ -244,26 +251,29 @@ pub unsafe fn col_shred_create_for_try(
             let hint = c"A path starts with the name of an indexed jsonb column.";
             sift_pg_base::host_result!(sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), hint.as_ptr(),))?;
         }
-        Ok(a)
+        Ok(a.as_mut())
     }
 }
 
-pub unsafe fn col_shred_create_try(
-    mcxt: *mut HostMemCtx,
+pub unsafe fn col_shred_create_try<'a>(
+    mcxt: McxtRef<'a>,
     index: &sift_abi::HostRel,
     present: u32,
-) -> Result<*mut SiftColShredAdapter, SiftError> {
+) -> Result<Option<&'a mut SiftColShredAdapter>, SiftError> {
     // SAFETY: caller guarantees `mcxt` is valid; `index` is a valid open `Relation`.
     unsafe {
         let (mut desc, mut natts) = (ptr::null(), 0);
         let paths = sift_rs_col_shred_index_paths(index.as_ptr().cast(), &mut desc, &mut natts);
         if paths.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let dup = cm_pstrdup(paths)?;
-        let a = col_shred_create_for_try(mcxt, desc, natts, dup)?;
-        if let Some(a) = a.as_mut() {
-            sift_rs_col_shred_add_present(a, present);
+        if dup.is_null() || desc.is_null() {
+            return Err(SiftError::invariant("missing shred paths or descriptor"));
+        }
+        let mut a = col_shred_create_for_try(mcxt, &*desc, natts, CStr::from_ptr(dup))?;
+        if let Some(adapter) = a.as_deref_mut() {
+            sift_rs_col_shred_add_present(adapter, present);
         }
         Ok(a)
     }
@@ -278,7 +288,9 @@ pub unsafe extern "C" fn sift_col_shred_create_for(
     // SAFETY: C caller guarantees `mcxt`, `desc`, and `paths` are valid.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = col_shred_create_for_try(mcxt, desc, natts, paths)?;
+            let paths = if paths.is_null() { c"" } else { CStr::from_ptr(paths) };
+            *out = col_shred_create_for_try(McxtRef::from_raw(mcxt), &*desc, natts, paths)?
+                .map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
         })
     }

@@ -197,15 +197,15 @@ pub struct ShredColView<'a> {
 
 /// RAII owner of a [`CSiftShred`] allocated inside its own `MemoryContext`.
 #[derive(Debug)]
-pub struct OwnedShred(NonNull<CSiftShred>);
+pub struct OwnedShred<'a>(NonNull<CSiftShred>, core::marker::PhantomData<&'a CSiftShredSpec>);
 
-impl OwnedShred {
-    /// # Safety
-    /// The caller gives back a pointer from into_raw exactly once, or null.
-    pub(super) unsafe fn from_raw(sh: *mut CSiftShred) -> Option<Self> {
-        NonNull::new(sh).map(Self)
+pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
+    if let Some(ptr) = NonNull::new(sh) {
+        drop(OwnedShred(ptr, core::marker::PhantomData));
     }
+}
 
+impl OwnedShred<'_> {
     /// # Safety
     /// Do not move or swap the record. Its own context holds its storage.
     pub(crate) unsafe fn in_place(&mut self) -> &mut CSiftShred {
@@ -218,7 +218,7 @@ impl OwnedShred {
     }
 }
 
-impl Deref for OwnedShred {
+impl Deref for OwnedShred<'_> {
     type Target = CSiftShred;
     #[inline]
     fn deref(&self) -> &CSiftShred {
@@ -227,7 +227,7 @@ impl Deref for OwnedShred {
     }
 }
 
-impl Drop for OwnedShred {
+impl Drop for OwnedShred<'_> {
     fn drop(&mut self) {
         // SAFETY: move the owner out before deletion frees the shredder and its child context.
         drop(unsafe { (&raw const (*self.0.as_ptr()).mcxt).read() });
@@ -441,22 +441,22 @@ impl CSiftShredDoc {
 impl CSiftShred {
     /// # Safety
     /// `spec` must be non-null and remain valid and immutable for the lifetime of the shredder.
-    pub unsafe fn create(
-        spec: *const CSiftShredSpec,
+    pub unsafe fn create<'a>(
+        spec: Option<&'a CSiftShredSpec>,
         limits: Option<&CSiftShredLimits>,
         cached: bool,
-    ) -> Result<OwnedShred, SiftError> {
-        if spec.is_null() {
-            return Err(SiftError::invalid("null shred spec"));
-        }
+    ) -> Result<OwnedShred<'a>, SiftError> {
+        let sp = spec.ok_or_else(|| SiftError::invalid("null shred spec"))?;
         let cx = ShredContext::create(None, cached)?;
         let raw = cx.alloc::<Self>(1, true)?;
         // SAFETY: initialize the only non-zeroable field before borrowing the record.
         unsafe { (&raw mut (*raw).mcxt).write(cx) };
-        let mut owner = OwnedShred(NonNull::new(raw).ok_or_else(|| SiftError::invariant("null shredder allocation"))?);
+        let mut owner = OwnedShred(
+            NonNull::new(raw).ok_or_else(|| SiftError::invariant("null shredder allocation"))?,
+            core::marker::PhantomData,
+        );
         let sh = unsafe { owner.in_place() };
-        let sp = unsafe { &*spec };
-        sh.spec = spec;
+        sh.spec = sp;
         sh.limits.max_elems = limits
             .and_then(|l| (l.max_elems != 0).then_some(l.max_elems))
             .unwrap_or_else(|| shred_limit_u32(0, SIFT_SHRED_DEFAULT_ELEMS));

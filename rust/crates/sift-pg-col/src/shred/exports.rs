@@ -14,10 +14,7 @@ pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
     }
 }
 
-pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
-    // SAFETY: C caller transfers ownership of `sh` (or passes null).
-    unsafe { super::abi::OwnedShred::from_raw(sh) };
-}
+pub use super::abi::sift_shred_free;
 
 pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {
     // SAFETY: C caller guarantees `sh` is a valid live `CSiftShred`.
@@ -83,7 +80,7 @@ pub unsafe extern "C" fn sift_shred_create(
     cached: bool,
 ) -> *mut CSiftShred {
     // SAFETY: embedded C caller guarantees `spec` outlives the shredder and `limits` is null or readable.
-    unsafe { CSiftShred::create(spec, limits.as_ref(), cached) }.map_or(ptr::null_mut(), |sh| sh.into_raw())
+    unsafe { CSiftShred::create(spec.as_ref(), limits.as_ref(), cached) }.map_or(ptr::null_mut(), |sh| sh.into_raw())
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]

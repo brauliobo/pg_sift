@@ -596,7 +596,7 @@ pub(super) fn shred_count(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, Sift
             let sh = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt);
                 let spec = sift_shred_spec_parse(stxt_p);
-                CSiftShred::create(spec, None, false)?.into_raw()
+                CSiftShred::create(spec.as_ref(), None, false)?.into_raw()
             };
             if extra.is_null() {
                 let b = Box::into_raw(Box::new(CountCacheRs { spec: stxt.to_owned(), sh }));

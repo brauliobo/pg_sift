@@ -63,8 +63,8 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         r.name = palloc_cur_res(slots, true)?;
         r.ret = palloc_cur_res(slots, true)?;
         let paths_unresolved = crate::am::tramps::sift_col_paths_unresolved(index);
-        let shred_out = crate::shred::host::col_shred_create_try(mcxt.as_ptr(), index, present)?;
-        r.shred = shred_out.cast();
+        let shred_out = crate::shred::host::col_shred_create_try(mcxt, index, present)?;
+        r.shred = shred_out.map_or(ptr::null_mut(), |a| ptr::from_mut(a).cast());
         let (_, arrlen_mode) = cm_opt_str_raw(index, 27);
         let mut n = 0i32;
         for a in 1..=natts {

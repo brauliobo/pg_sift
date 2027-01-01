@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_test_shred(
     unsafe {
         let spec = parse_spec(spec_text)?;
         let lim = CSiftShredLimits { max_elems, max_bytes, max_keys: 0 };
-        let mut owner = CSiftShred::create(spec, Some(&lim), false)?;
+        let mut owner = CSiftShred::create(spec.as_ref(), Some(&lim), false)?;
         let sh = owner.in_place();
         let mut rsi = ptr::null_mut();
         host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
@@ -181,7 +181,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = parse_spec(spec_text)?;
-        let mut owner = CSiftShred::create(spec, None, false)?;
+        let mut owner = CSiftShred::create(spec.as_ref(), None, false)?;
         let sh = owner.in_place();
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         sh.enable_jsonb_payloads();
@@ -226,7 +226,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
             }
         };
         let spec = parse_spec(spec_text)?;
-        let mut owner = CSiftShred::create(spec, None, false)?;
+        let mut owner = CSiftShred::create(spec.as_ref(), None, false)?;
         let sh = owner.in_place();
         let cur = sift_cpg_mcxt_current();
         let rc = CSiftShredRecheck::create(&*cur, &*spec)?;
@@ -267,7 +267,7 @@ where
 {
     unsafe {
         let spec = parse_spec(spec_text)?;
-        let mut owner = CSiftShred::create(spec, None, false)?;
+        let mut owner = CSiftShred::create(spec.as_ref(), None, false)?;
         let sh = owner.in_place();
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         f(sh, rsi.cast())
