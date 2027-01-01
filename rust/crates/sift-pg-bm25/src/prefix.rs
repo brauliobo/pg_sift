@@ -5,9 +5,7 @@ use super::seg_abi::{
     CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_SB_PAGES,
     SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_sr_release, seg_sr_unlock, sift_field_term, sift_key_block,
 };
-use super::segment::{
-    seg_block_field_dl_rs, seg_corrupt_err, seg_docs_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
-};
+use super::segment::{field_block, seg_corrupt_err, seg_docs_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs};
 use crate::SiftTermInfo;
 use crate::bitmap_api::{cur_next, cur_seek};
 use crate::c::{
@@ -21,7 +19,6 @@ use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -283,32 +280,24 @@ fn union_dl(u: &mut UnionCtx<'_>, gid: u32, n: usize) -> Result<(), SiftError> {
         for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
             let blk = sift_key_block(group[0]);
             let mut present = OffsetMask::default();
-            let mut row = ptr::null();
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-            seg_page_rs(u.seg, &dc, page, present.as_mut_ptr(), &raw mut row)?;
+            let mut row = seg_page_rs(u.seg, &dc, page, Some(&mut present))?;
             if u.field > 0 {
-                let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
                 let pg = page % SIFT_BLK_PAGES;
-                seg_block_field_dl_rs(
-                    u.seg,
-                    &dc,
-                    page / SIFT_BLK_PAGES,
-                    1u32 << pg,
-                    (u.field - 1) as usize,
-                    rows.as_mut_ptr(),
-                )?;
-                row = rows[pg];
+                row = field_block(u.seg, &dc, page / SIFT_BLK_PAGES, 1u32 << pg, (u.field - 1) as usize)?[pg];
             }
             for &key in group {
                 let off = (key & 0xFFFF) as i32 - 1;
-                if row.is_null()
-                    || off < 0
-                    || (off as usize) >= SIFT_OFFMASK_WORDS * 64
+                let Some(row) = row else {
+                    return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
+                };
+                if off < 0
+                    || (off as usize) >= row.len()
                     || ((present[(off as usize) / 64] >> ((off as usize) % 64)) & 1) == 0
                 {
                     return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
                 }
-                u.dl[j] = *row.add(off as usize);
+                u.dl[j] = row[off as usize];
                 j += 1;
             }
         }

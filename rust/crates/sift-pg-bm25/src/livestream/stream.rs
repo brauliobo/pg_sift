@@ -32,7 +32,6 @@ use crate::seg_abi::{
 use crate::segment::{field_block, seg_docs_next_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 use core::ffi::c_int;
 
-use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_host::SiftError;
@@ -341,8 +340,7 @@ pub(crate) unsafe fn stream_segment(
                         continue;
                     }
                     let mut live = OffsetMask::default();
-                    let mut row = ptr::null();
-                    seg_page_rs(&mut *seg, &ch, p, live.as_mut_ptr(), &raw mut row)?;
+                    let row = seg_page_rs(&mut *seg, &ch, p, Some(&mut live))?.map(<[u16]>::as_ptr);
                     if ch.dirty {
                         seg_page_live_rs(&mut *seg, &ch, p, &mut live)?;
                     }
@@ -362,7 +360,7 @@ pub(crate) unsafe fn stream_segment(
                                     &mut fdl_vec[n * nf..(n + 1) * nf],
                                 );
                             }
-                            dl[n] = *row.add(o);
+                            dl[n] = *row.expect("page row").add(o);
                             n += 1;
                             if n == 1024 {
                                 flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;

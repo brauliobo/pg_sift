@@ -13,8 +13,7 @@ use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::liveness::seg_page_mask_live_rs;
 use crate::rank_abi::BlockMask;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
-use crate::segment::{seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs};
-use crate::guard::opt_slice;
+use crate::segment::{field_block, seg_block_dl_rs, seg_nfields_rs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -140,27 +139,19 @@ pub(crate) unsafe fn deadkeys_tighten_bound(
             return Ok(0);
         }
         let mut r = SiftBm25 { k1: bm.k1, b: bm.b, avgdl: seg.header().avgdl_ref, c0: 0.0, c1: 0.0 };
-        let mut dl: [*const u16; SIFT_BLK_PAGES] = [ptr::null(); SIFT_BLK_PAGES];
         let nf = if field != 0 { seg_nfields_rs(seg)? } else { 0 };
-        if field != 0 && nf >= c_int::from(field) {
+        let dl = if field != 0 && nf >= c_int::from(field) {
             r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
-            seg_block_field_dl_rs(
-                seg,
-                dc_ref,
-                b as usize,
-                live_pages,
-                (c_int::from(field) - 1) as usize,
-                dl.as_mut_ptr(),
-            )?;
+            field_block(seg, dc_ref, b as usize, live_pages, (c_int::from(field) - 1) as usize)?
         } else {
-            seg_block_dl_rs(seg, dc_ref, b as usize, live_pages, dl.as_mut_ptr())?;
-        }
+            seg_block_dl_rs(seg, dc_ref, b as usize, live_pages)?
+        };
         if r.avgdl <= 0.0 {
             r.avgdl = 1.0;
         }
         let (mut max_q, mut rank) = (0u8, 0u32);
-        for (pg, &dl_pg) in dl.iter().enumerate() {
-            let drow = if !dl_pg.is_null() { opt_slice(dl_pg, zero.len()) } else { &zero };
+        for (pg, row) in dl.iter().enumerate() {
+            let drow = row.unwrap_or(&zero);
             max_q = sift_bm25_row_max_bound(&r, &tm[pg], &tmc[pg], tf, drow, max_q, cur_bound, &mut rank);
             if max_q >= cur_bound {
                 return Ok(cur_bound);

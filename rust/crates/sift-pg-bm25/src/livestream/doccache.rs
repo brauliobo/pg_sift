@@ -146,10 +146,10 @@ impl DocSet {
             }
             seg_note_stream_docs(ch.ndocs);
             ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
-            let dm = &*indexed_rs(seg, &ch)?;
-            let bits = dl_code_bits(dm.dlcode);
+            let dm = core::ptr::from_mut(indexed_rs(seg, &ch)?);
+            let bits = dl_code_bits((*dm).dlcode);
             let mut slots = <CSBDocSlots as FromZeros>::new_zeroed();
-            let total = sbdocs_layout(dm, bits, &mut slots);
+            let total = sbdocs_layout(&*dm, bits, &mut slots);
             let dllen = ((total as usize) * bits) / 8;
             let deadlen = if ch.dirty { (total as usize).div_ceil(8) } else { 0 };
             let size = size_of::<CSBDocs>() + dllen + deadlen;
@@ -163,11 +163,11 @@ impl DocSet {
                 pg_alloc_res(self.entries.as_ref(), size, false, false)?
             };
             let dl = raw.add(1).cast::<u8>();
-            sift_pg_base::guard::copy_opt(dm.row0, dl, dllen);
+            sift_pg_base::guard::copy_opt((*dm).row0, dl, dllen);
             let dead = dl.add(dllen);
             sift_pg_base::zero::zero_slice(dead, deadlen);
             let dead = opt_slice_mut(dead, deadlen);
-            let dead = if ch.dirty && sbdocs_mark_dead(seg, dm, sb, &slots, dead)? {
+            let dead = if ch.dirty && sbdocs_mark_dead(seg, &mut *dm, sb, &slots, dead)? {
                 PostingSlice::bind(dead)
             } else {
                 PostingSlice::default()
@@ -176,7 +176,7 @@ impl DocSet {
                 generation,
                 collision: *bucket,
                 sb,
-                code: dm.dlcode,
+                code: (*dm).dlcode,
                 dl: PostingSlice::bind(opt_slice(dl, dllen)),
                 dead,
                 slots,

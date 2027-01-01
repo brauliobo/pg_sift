@@ -133,7 +133,7 @@ pub(crate) unsafe fn scan_dead_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        let dm = &mut *docmap_rs(seg)?;
+        let dm = core::ptr::from_mut(docmap_rs(seg)?);
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift dead postings", false)?;
         let termcx = match mcxt_create(cx.as_ref(), c"sift dead postings term", false) {
             Ok(t) => t,
@@ -160,8 +160,8 @@ pub(crate) unsafe fn scan_dead_rs(
             let mut dirty_page = u32::MAX;
             let mut dirty = [0u8; BLCKSZ];
             let sb_lo = seg.header().sb_lo;
-            for i in 0..i64::from(dm.nsb) {
-                let sb = docref_rs(seg, dm, i as u32)?.sb;
+            for i in 0..i64::from((*dm).nsb) {
+                let sb = docref_rs(seg, &mut *dm, i as u32)?.sb;
                 let byte = (sb - sb_lo) / 8;
                 let base = (byte / (BLCKSZ as u32)) * (BLCKSZ as u32);
                 if base != dirty_page {
@@ -177,15 +177,15 @@ pub(crate) unsafe fn scan_dead_rs(
                     ds.groups.clear();
                     window_bytes = 0;
                 }
-                load_sb_rs(seg, dm, i)?;
-                let rows = live_rows_for(seg, sb, &dm.pagemask)?;
+                load_sb_rs(seg, &mut *dm, i)?;
+                let rows = live_rows_for(seg, sb, &(*dm).pagemask)?;
                 let nw = (rows.w / 8) as usize;
-                let np = dm.np as usize;
+                let np = (*dm).np as usize;
                 let mut buf = vec![0u64; np * nw];
                 let r_u64 = rows.off.cast::<u64>();
                 for k in 0..np {
                     for wd in 0..SIFT_OFFMASK_WORDS {
-                        let om = *dm.om.add(k * SIFT_OFFMASK_WORDS + wd);
+                        let om = *(*dm).om.add(k * SIFT_OFFMASK_WORDS + wd);
                         if wd >= nw {
                             if om != 0 {
                                 return Err(seg_corrupt_err(seg, c"The live rows of SB are narrower than its docs."));
@@ -284,8 +284,7 @@ pub(crate) unsafe fn bulkdelete(
                             continue;
                         }
                         let mut present = OffsetMask::default();
-                        let mut dl = ptr::null();
-                        seg_page_rs(s, &dc, p, present.as_mut_ptr(), &raw mut dl)?;
+                        let dl = seg_page_rs(s, &dc, p, Some(&mut present))?.map(<[u16]>::as_ptr);
                         let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
                         let nw = (rows.w / 8) as usize;
                         for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
@@ -297,7 +296,7 @@ pub(crate) unsafe fn bulkdelete(
                                     CItemPointerData::new(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), (o + 1) as u16);
                                 if is_dead(&mut tid)? {
                                     dead.push(first + (k as u64) * u64::from(rows.w) * 8 + (o as u64));
-                                    sums.dl += u64::from(*dl.add(o));
+                                    sums.dl += u64::from(*dl.expect("page row").add(o));
                                     for f in 0..(nfields as usize) {
                                         sums.fdl[f] +=
                                             u64::from(sift_seg_doc_field_dl(s, &dc, p as i32, o as i32, f as i32));
@@ -314,14 +313,14 @@ pub(crate) unsafe fn bulkdelete(
                         delete_bits2(s, dc.sb, &dead, &mut sums)?;
                     }
                 } else {
-                    let dm = docmap_rs(s)?;
+                    let dm = core::ptr::from_mut(docmap_rs(s)?);
                     for p in 0..SIFT_SB_PAGES {
                         if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
                             continue;
                         }
                         let mut present = OffsetMask::default();
                         let mut live = OffsetMask::default();
-                        seg_page_rs(s, &dc, p, present.as_mut_ptr(), ptr::null_mut())?;
+                        seg_page_rs(s, &dc, p, Some(&mut present))?;
                         seg_page_live_rs(s, &dc, p, &mut live)?;
                         let mut r = dc.rank_base + u64::from((*(*dm).ix).before[p]);
                         for wd in 0..SIFT_OFFMASK_WORDS {

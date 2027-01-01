@@ -72,7 +72,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let dirty_flag = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         let l = seg_live_of(&*seg);
         let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
-        let dm = &mut *unwrap_or_raise(docmap_rs(&mut *seg));
+        let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(&mut *seg)));
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false);
         unwrap_or_raise(seg_live2_dirty(&l, &h, opt_slice_mut(dirty, dbytes)));
@@ -81,29 +81,29 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let l2 = &mut *unwrap_or_raise(live2_rs(&mut *seg));
         l2.rok = false;
         let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
-        for i in 0..i64::from(dm.nsb) {
-            let r = unwrap_or_raise(docref_rs(&mut *seg, dm, i as u32));
+        for i in 0..i64::from((*dm).nsb) {
+            let r = unwrap_or_raise(docref_rs(&mut *seg, &mut *dm, i as u32));
             let sb = r.sb;
             let idx = (sb - seg_hdr.sb_lo) as usize;
-            unwrap_or_raise(load_sb_rs(&mut *seg, dm, i).and_then(|()| index_sb_rs(&mut *seg, dm)));
+            unwrap_or_raise(load_sb_rs(&mut *seg, &mut *dm, i).and_then(|()| index_sb_rs(&mut *seg, &mut *dm)));
             l2.rok = false;
             let Some(rows) = unwrap_or_raise(live2_rows_rs(&mut *seg, sb)).filter(|g| {
-                let n = dm.pagemask.len();
-                g.pages[..n] == dm.pagemask && g.pages[n..].iter().all(|&w| w == 0)
+                let n = (*dm).pagemask.len();
+                g.pages[..n] == (*dm).pagemask && g.pages[n..].iter().all(|&w| w == 0)
             }) else {
                 walk_corrupt_fmt(&*seg, format_args!("The live rows of SB {sb} are not those of its pages."));
             };
             let rw = rows.w as usize;
-            rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + (dm.np as u64) * u64::from(rows.w);
-            let rows_off = opt_slice(rows.off, (dm.np as usize) * rw);
+            rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + ((*dm).np as u64) * u64::from(rows.w);
+            let rows_off = opt_slice(rows.off, ((*dm).np as usize) * rw);
             let (mut sbdead, mut k) = (0u64, 0usize);
             for p in 0..SIFT_SB_PAGES {
-                let ix = &*dm.ix;
+                let ix = &*(*dm).ix;
                 if ix.rows[p].is_null() {
                     continue;
                 }
-                let om = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
-                let dl = unwrap_or_raise(dl_row_rs(dm, p));
+                let om = (*dm).om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
+                let dl = unwrap_or_raise(dl_row_rs(&mut *dm, p));
                 let live_row = &rows_off[k * rw..(k + 1) * rw];
                 if let Err(bad_wd) = verify_live2_page(&*om.cast(), live_row, dl, &mut sbdead, &mut dead_dl) {
                     walk_corrupt_fmt(

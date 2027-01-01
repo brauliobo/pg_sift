@@ -16,8 +16,7 @@ use crate::seg_abi::{
 };
 use crate::seg_abi::{GroupPages, OffsetMask};
 use crate::segment::{
-    docmap_rs, docref_rs, index_sb_rs, load_sb_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs,
-    seg_nfields_rs,
+    docmap_rs, docref_rs, field_block, index_sb_rs, load_sb_rs, seg_block_dl_rs, seg_docs_next_rs, seg_nfields_rs,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -79,7 +78,7 @@ unsafe fn sb_dirty_blocks_res(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) 
 impl DirtyBlocks for DirtyScan<'_> {
     fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
         unsafe {
-            let dm = docmap_rs(self.seg)?;
+            let dm = core::ptr::from_mut(docmap_rs(self.seg)?);
             docref_rs(self.seg, &mut *dm, i as u32)
         }
         .map(|r| r.sb)
@@ -91,7 +90,7 @@ impl DirtyBlocks for DirtyScan<'_> {
 
     fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
         unsafe {
-            let dm = docmap_rs(self.seg)?;
+            let dm = core::ptr::from_mut(docmap_rs(self.seg)?);
             sb_dirty_blocks_res(self.seg, &mut *dm, i)
         }
     }
@@ -177,18 +176,15 @@ impl LiveBoundsHost for BoundScan<'_> {
 
     fn load_block_dl(&mut self, blk: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
         unsafe {
-            if field >= 0 {
-                seg_block_field_dl_rs(
-                    self.seg,
-                    &self.dc,
-                    blk as usize,
-                    live_pages,
-                    field as usize,
-                    self.dl.as_mut_ptr(),
-                )
+            let rows = if field >= 0 {
+                field_block(self.seg, &self.dc, blk as usize, live_pages, field as usize)?
             } else {
-                seg_block_dl_rs(self.seg, &self.dc, blk as usize, live_pages, self.dl.as_mut_ptr())
+                seg_block_dl_rs(self.seg, &self.dc, blk as usize, live_pages)?
+            };
+            for (dst, row) in self.dl.iter_mut().zip(rows) {
+                *dst = row.map_or(ptr::null(), <[u16]>::as_ptr);
             }
+            Ok(())
         }
     }
 
@@ -220,7 +216,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSi
         let Some(bh) = pg_live2_bounds_header(&live, &h)?.filter(|bh| bh.ndead != h.ndead) else {
             return Ok(());
         };
-        let nsb = i64::from((*docmap_rs(seg)?).nsb);
+        let nsb = i64::from(docmap_rs(seg)?.nsb);
         let sb_lo = seg.header().sb_lo;
         (*live2_rs(seg)?).rok = false;
         let dirty = collect_dirty_sbs(&mut DirtyScan { seg, live, h }, nsb, sb_lo, u64::from(h.nsb).div_ceil(8))?;

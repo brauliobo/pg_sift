@@ -200,15 +200,15 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_mask(seg, dc.sb, page, mask);
         }
-        let dm = &mut *indexed_rs(seg, dc)?;
-        let bits = live_sb_bits(seg, dm, dc)?.cast::<u64>();
-        let ix = &*dm.ix;
+        let dm = core::ptr::from_mut(indexed_rs(seg, dc)?);
+        let bits = live_sb_bits(seg, &mut *dm, dc)?.cast::<u64>();
+        let ix = &*(*dm).ix;
         let nw = if !ix.rows[page].is_null() { (ix.rowlen[page] as usize).div_ceil(64) } else { 0 };
         let expand = (*sift_kern.load(Ordering::Acquire)).expand;
         let left = expand(
             mask.as_mut_ptr(),
             mask.as_ptr(),
-            dm.om.add(usize::from(ix.maskidx[page]) * SIFT_OFFMASK_WORDS),
+            (*dm).om.add(usize::from(ix.maskidx[page]) * SIFT_OFFMASK_WORDS),
             bits,
             ((dc.rank_base % 8) as u32) + ix.before[page],
             nw as i32,
@@ -252,11 +252,17 @@ pub(crate) unsafe fn seg_live_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result
         if !seg_docs_rs(seg, sb, &mut dc)? {
             return Ok(None);
         }
-        let dm = &mut *loaded_rs(seg, &dc)?;
-        let off = live_sb_offsets(seg, dm, &dc)?;
-        let mut legacy =
-            SiftGrp { gid: sb, w: (dm.nwmax * 8) as u32, pages: GroupPages::default(), off: off.cast(), base: 0, n: 0 };
-        legacy.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
+        let dm = core::ptr::from_mut(loaded_rs(seg, &dc)?);
+        let off = live_sb_offsets(seg, &mut *dm, &dc)?;
+        let mut legacy = SiftGrp {
+            gid: sb,
+            w: ((*dm).nwmax * 8) as u32,
+            pages: GroupPages::default(),
+            off: off.cast(),
+            base: 0,
+            n: 0,
+        };
+        legacy.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&(*dm).pagemask);
         Ok(Some(legacy))
     }
 }
@@ -273,7 +279,7 @@ pub(crate) unsafe fn seg_live_count_rs(
         if !seg_docs_rs(seg, g.gid, &mut dc)? {
             return Ok(0);
         }
-        let dm = &mut *loaded_rs(seg, &dc)?;
+        let dm = core::ptr::from_mut(loaded_rs(seg, &dc)?);
         let (mut sel, mut same) = (0u32, true);
         for (wd, &pw) in pages[..SIFT_PAGEMASK_WORDS].iter().enumerate() {
             sel += pc64(pw);
@@ -281,16 +287,16 @@ pub(crate) unsafe fn seg_live_count_rs(
                 same = false;
             }
         }
-        if same && (dm.live_om_ok || (sel as i64) * 12 >= i64::from(dm.np) * i64::from(dm.nwmax)) {
+        if same && ((*dm).live_om_ok || (sel as i64) * 12 >= i64::from((*dm).np) * i64::from((*dm).nwmax)) {
             let mut rows = SiftGrp {
                 gid: dc.sb,
-                w: (dm.nwmax * 8) as u32,
+                w: ((*dm).nwmax * 8) as u32,
                 pages: GroupPages::default(),
-                off: live_sb_offsets(seg, dm, &dc)?.cast(),
+                off: live_sb_offsets(seg, &mut *dm, &dc)?.cast(),
                 base: 0,
                 n: 0,
             };
-            rows.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
+            rows.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&(*dm).pagemask);
             return Ok(u64::from(crate::chunk::sift_grp_and_count(g, &rows) as u32));
         }
         sum_grp_page_masks(g, pages, |page, mask| seg_page_mask_live_rs(seg, &dc, page, mask))
@@ -303,7 +309,7 @@ pub(crate) unsafe fn seg_page_live_rs(
     live: &mut OffsetMask,
 ) -> Result<(), SiftError> {
     unsafe {
-        if seg_page_rs(seg, dc, page, live.as_mut_ptr(), ptr::null_mut())? && dc.dirty {
+        if seg_page_rs(seg, dc, page, Some(live))?.is_some() && dc.dirty {
             seg_page_mask_live_rs(seg, dc, page, live)?;
         }
     }
@@ -372,9 +378,9 @@ pub(super) unsafe fn delete_ranks(seg: &mut CSiftSegment, sb: u32, dead: &[u64])
         crate::dispatch::host_try(|| {
             crate::bm25::sift_live_clear(&*ptr::from_ref(&l).cast(), sb - seg.header().sb_lo, dead)
         })?;
-        let dm = &mut *docmap_rs(seg)?;
-        dm.live_ok = false;
-        dm.live_om_ok = false;
+        let dm = core::ptr::from_mut(docmap_rs(seg)?);
+        (*dm).live_ok = false;
+        (*dm).live_om_ok = false;
         note_sb_dirty(seg, sb);
     }
     Ok(())

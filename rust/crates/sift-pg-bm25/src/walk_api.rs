@@ -123,11 +123,13 @@ pub(super) struct Walk {
 fn walk_docs(w: &mut Walk) {
     unsafe {
         let seg = w.seg;
-        let dm = &mut *unwrap_or_raise(docmap_rs(&mut *seg));
+        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
         let st = &mut *w.st;
         let mut sum = 0u64;
         for i in 0..i64::from(dm.nsb) {
-            unwrap_or_raise(load_sb_rs(&mut *seg, dm, i).and_then(|()| index_sb_rs(&mut *seg, dm)));
+            let dm_ptr = core::ptr::from_mut(dm);
+            unwrap_or_raise(load_sb_rs(&mut *seg, &mut *dm_ptr, i).and_then(|()| index_sb_rs(&mut *seg, &mut *dm_ptr)));
+            let dm = &mut *dm_ptr;
             st.parts.docmap_presence += dm.reclen;
             for p in 0..SIFT_SB_PAGES {
                 let ix = &*dm.ix;
@@ -235,7 +237,10 @@ unsafe fn walk_term(
                 s
             };
             if info_ref.slot != expected {
-                walk_corrupt_fmt(&*seg, format_args!("Term \"{tstr}\" has slot {}, expected {expected}.", info_ref.slot));
+                walk_corrupt_fmt(
+                    &*seg,
+                    format_args!("Term \"{tstr}\" has slot {}, expected {expected}.", info_ref.slot),
+                );
             }
         }
         let c = if w.verify {
@@ -452,9 +457,12 @@ pub unsafe fn sift_seg_walk(
         }
         let st_ref = &mut *st_out;
         if st_ref.nterms != hdr.nterms {
-            walk_corrupt_fmt(&*seg, format_args!("Dictionary holds {} terms, the header {}.", st_ref.nterms, hdr.nterms));
+            walk_corrupt_fmt(
+                &*seg,
+                format_args!("Dictionary holds {} terms, the header {}.", st_ref.nterms, hdr.nterms),
+            );
         }
-        let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));
+        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
         walk_finalize_parts(
             &mut st_ref.parts,
             s[SIFT_SEC_DOCMAP].off,

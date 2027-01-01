@@ -30,7 +30,6 @@ use crate::segment::{
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_driver::{FieldDlHost, compute_dead_field_sums, verify_segment_fields};
 use sift_host::SiftError;
@@ -82,7 +81,7 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
     }
 
     fn page_present(&mut self, p: i32, out: &mut OffsetMask) -> Result<bool, SiftError> {
-        unsafe { seg_page_rs(self.seg, &self.dc, p as usize, out.as_mut_ptr(), ptr::null_mut()) }
+        unsafe { Ok(seg_page_rs(self.seg, &self.dc, p as usize, Some(out))?.is_some()) }
     }
 
     fn page_live(&mut self, p: i32, out: &mut OffsetMask) -> Result<(), SiftError> {
@@ -100,7 +99,7 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
 
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
         let dm = unsafe { indexed_rs(self.seg, &self.dc)? };
-        Ok(unsafe { doc_rank_local(&self.dc, &*dm, p, off) })
+        Ok(unsafe { doc_rank_local(&self.dc, dm, p, off) })
     }
 
     fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError> {
@@ -180,8 +179,8 @@ unsafe fn add_legacy_term(
             if !has || dc.sb != g.gid {
                 return Err(SiftError::invariant(format!("sift: a posting lies in SB {}, which has no docs", g.gid)));
             }
-            let dm = indexed_rs(seg, &dc)?;
-            let ix = &*(&*dm).ix;
+            let dm = core::ptr::from_mut(indexed_rs(seg, &dc)?);
+            let ix = &*(*dm).ix;
             for (key, tf) in lf.tids[..k as usize].iter().zip(&lf.tf[..k as usize]) {
                 // Both kernels initialized the first k entries of this group.
                 let (key, tf_v) = (*key.as_ptr(), *tf.as_ptr());
@@ -251,8 +250,9 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
 }
 pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
     unsafe {
-        let dm = &*unwrap_or_raise(docmap_rs(seg));
+        let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(seg)));
         let hdr = seg.header();
+        let dm = &*dm;
         let ft = dm.ft;
         if ft.is_null() || (field as u32) >= (&*ft).nfields {
             return hdr.avgdl_ref;
@@ -284,7 +284,7 @@ pub(crate) unsafe fn legacy_row<'a>(
     nf: usize,
 ) -> &'a [u16] {
     let dm = unwrap_or_raise(unsafe { indexed_rs(seg, dc) });
-    let base = unsafe { doc_rank_local(dc, &*dm, page, off) } as usize * nf;
+    let base = unsafe { doc_rank_local(dc, dm, page, off) } as usize * nf;
     &legacy[base..base + nf]
 }
 pub(crate) unsafe fn sift_seg_doc_fields(
@@ -312,10 +312,11 @@ pub(crate) unsafe fn sift_seg_verify_fields(seg: &mut CSiftSegment) {
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current().as_ref());
         let mut stored = [0u64; SIFT_MAX_FIELDS];
         unwrap_or_raise(seg_field_sums_rs(seg, &mut stored));
-        let dm = &*unwrap_or_raise(docmap_rs(seg));
+        let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(seg)));
         let (lo, hi) = (seg.header().sb_lo, seg.header().sb_hi);
         let mut fctx = FdlCtx::new(seg, nf);
-        let res = verify_segment_fields(&mut fctx, nf_u, lo, hi, &want, &stored[..nf_u], &(&*dm.ft).ndocs_nz[..nf_u]);
+        let res =
+            verify_segment_fields(&mut fctx, nf_u, lo, hi, &want, &stored[..nf_u], &(&*(*dm).ft).ndocs_nz[..nf_u]);
         pg_pfree(want.as_ptr().cast_mut());
         unwrap_or_raise(res);
     }

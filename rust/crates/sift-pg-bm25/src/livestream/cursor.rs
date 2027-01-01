@@ -114,7 +114,8 @@ impl CSiftSegCursor<'_> {
                     c.page += 1;
                 }
                 if (c.page as usize) < SIFT_SB_PAGES {
-                    seg_page_rs(seg, &c.ch, c.page as usize, c.live.as_mut_ptr(), &raw mut c.row)?;
+                    c.row = seg_page_rs(seg, &c.ch, c.page as usize, Some(&mut c.live))?
+                        .map_or(ptr::null(), <[u16]>::as_ptr);
                     if c.ch.dirty {
                         seg_page_live_rs(seg, &c.ch, c.page as usize, &mut c.live)?;
                     }

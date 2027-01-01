@@ -14,7 +14,6 @@ use crate::seg_abi::{
 use crate::seg_abi::{seg_live_of, seg_live2_header};
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -142,11 +141,11 @@ pub(crate) unsafe fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<
                 && seg_docs_rs(s, sift_block_sb(blk), &mut dc)?
                 && ((dc.pagemask[page / 64] >> (page % 64)) & 1) != 0
             {
-                seg_page_rs(s, &dc, page, present.as_mut_ptr(), ptr::null_mut())?;
+                seg_page_rs(s, &dc, page, Some(&mut present))?;
                 seg_page_live_rs(s, &dc, page, &mut live)?;
                 let uoff = off as usize;
                 if ((live[uoff / 64] >> (uoff % 64)) & 1) != 0 {
-                    let dm = &*docmap_rs(s)?;
+                    let dm = docmap_rs(s)?;
                     let mut rank = dc.rank_base + u64::from((*dm.ix).before[page]);
                     for &pw in present.iter().take(uoff / 64) {
                         rank += u64::from(pc64(pw));

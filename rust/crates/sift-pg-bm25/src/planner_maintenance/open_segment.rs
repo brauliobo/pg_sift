@@ -149,7 +149,7 @@ impl<'cx> TextSegment<'cx> {
     pub(crate) fn present_rows(&mut self, docs: &CSiftDocChunk, page: usize) -> Result<Option<OffsetMask>, SiftError> {
         let mut rows = OffsetMask::default();
         // SAFETY: as in `live_rows`.
-        let found = unsafe { seg_page_rs(self.seg.as_mut(), docs, page, rows.as_mut_ptr(), ptr::null_mut()) }?;
+        let found = unsafe { seg_page_rs(self.seg.as_mut(), docs, page, Some(&mut rows)) }?.is_some();
         Ok(found.then_some(rows))
     }
 

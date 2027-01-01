@@ -18,9 +18,7 @@ use crate::seg_abi::{
     SIFT_AT_LE, SIFT_AT_LT, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_ATTR_RAW, SIFT_BLK_PAGES, SIFT_KERN_PAD, seg_sr_release,
 };
 use crate::seg_abi::{OffsetMask, PageMask};
-use crate::segment::{
-    attr_ncols, block_attr, seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs, sift_seg_attr_page_mask,
-};
+use crate::segment::{attr_ncols, block_attr, field_block, seg_block_dl_rs, seg_nfields_rs, sift_seg_attr_page_mask};
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
@@ -317,12 +315,11 @@ pub(crate) unsafe fn score_block_rs(
             }
             return Ok(0);
         }
-        seg_block_dl_rs(seg, dc, b, want, wk.dl.as_mut_ptr())?;
+        for (dst, row) in wk.dl.iter_mut().zip(seg_block_dl_rs(seg, dc, b, want)?) {
+            *dst = row.map_or(wk.zero.as_ptr(), <[u16]>::as_ptr);
+        }
         let mut any = false;
         for pg in 0..SIFT_BLK_PAGES {
-            if wk.dl[pg].is_null() {
-                wk.dl[pg] = wk.zero.as_ptr();
-            }
             let mut cand_pg = ((want >> pg) & 1) != 0;
             if dc.dirty && cand_pg {
                 cand_pg = seg_page_mask_live_rs(seg, dc, b * SIFT_BLK_PAGES + pg, &mut wk.res[pg])? != 0;
@@ -348,12 +345,9 @@ pub(crate) unsafe fn score_block_rs(
                     wk.lknorm[f] = wk.knorm.as_ptr();
                     continue;
                 }
-                let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
-                seg_block_field_dl_rs(seg, dc, b, want, f, rows.as_mut_ptr())?;
-                for rp in &mut rows {
-                    if rp.is_null() {
-                        *rp = wk.zero.as_ptr();
-                    }
+                let mut rows = [wk.zero.as_ptr(); SIFT_BLK_PAGES];
+                for (dst, row) in rows.iter_mut().zip(field_block(seg, dc, b, want, f)?) {
+                    *dst = row.map_or(wk.zero.as_ptr(), <[u16]>::as_ptr);
                 }
                 if let Some(fk_arr) = wk.fknorm[f].as_mut() {
                     let fk = fk_arr.0.as_mut_ptr();

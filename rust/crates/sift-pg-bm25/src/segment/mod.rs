@@ -61,8 +61,8 @@ pub(crate) use attrs::{attr_excludes, attr_ncols, block_attr};
 pub(crate) use docmap::note_sb_dirty;
 pub(crate) use docmap::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 pub(crate) use rows::{
-    dl_row_rs, field_block, indexed_rs, loaded_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs,
-    seg_docs_rs, seg_field_sums_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
+    dl_row_rs, field_block, indexed_rs, loaded_rs, seg_block_dl_rs, seg_docs_next_rs, seg_docs_rs, seg_field_sums_rs,
+    seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
 };
 pub(super) const ATTR_POINT_READS: c_int = 16;
 pub(super) const ATTR_POINT_MIN: usize = 8192;
@@ -74,8 +74,13 @@ pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) 
         Ok(()) => SiftError::corrupt_index(msg.to_string_lossy()),
     }
 }
-pub(super) unsafe fn seg_read_rs(seg: &mut CSiftSegment, off: u64, len: usize, dst: *mut u8) -> Result<(), SiftError> {
-    unsafe { seg_sr_read(&mut seg.sr, off, crate::guard::opt_slice_mut(dst, len)) }
+pub(super) unsafe fn seg_read_rs(
+    seg: &mut CSiftSegment,
+    off: u64,
+    _len: usize,
+    dst: &mut [u8],
+) -> Result<(), SiftError> {
+    seg_sr_read(&mut seg.sr, off, dst)
 }
 pub(super) unsafe fn window_grow(
     mcxt: Option<&sift_abi::HostMemCtx>,

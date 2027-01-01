@@ -33,12 +33,12 @@ unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: us
                 && !segcache_has(&seg.sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
         {
             dm.areads += 1;
-            seg_read_rs(seg, off + pos as u64, stride, (&raw mut dm.atmp).cast())?;
+            seg_read_rs(seg, off + pos as u64, stride, crate::guard::opt_slice_mut((&raw mut dm.atmp).cast(), stride))?;
             return Ok((&raw const dm.atmp).cast());
         }
         let Cached { hit, obj: dir, handle } = segcache_get(seg, SIFT_SEGCACHE_ATTRDIR, off, bytes)?;
         if !hit {
-            seg_read_rs(seg, off, bytes, dir.cast())?;
+            seg_read_rs(seg, off, bytes, crate::guard::opt_slice_mut(dir.cast(), bytes))?;
             if let Some(pin) = handle {
                 pin.ready();
             }
@@ -73,7 +73,7 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
             let cap = (a.len as usize).max(4096);
             window_grow(seg.context(), &mut dm.arec[col], &mut dm.arecap[col], cap, 1, SIFT_KERN_PAD)?;
         }
-        seg_read_rs(seg, a.off, a.len as usize, dm.arec[col].cast())?;
+        seg_read_rs(seg, a.off, a.len as usize, crate::guard::opt_slice_mut(dm.arec[col], a.len as usize))?;
         sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
         let h = ptr::read_unaligned(dm.arec[col].cast::<CSiftAttrColHdr>());
         dm.ahdr[col] = h;
@@ -209,29 +209,34 @@ pub(crate) unsafe fn attr_ncols(seg: &mut CSiftSegment) -> Result<c_int, SiftErr
     if seg.fmt < SIFT_SEGFMT_ATTR {
         return Ok(0);
     }
-    unsafe { Ok((*docmap_rs(seg)?).ncols as i32) }
+    unsafe { Ok(docmap_rs(seg)?.ncols as i32) }
 }
 pub(crate) unsafe fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSiftAttrTest]) -> Result<bool, SiftError> {
     unsafe {
         if s.fmt < SIFT_SEGFMT_ATTR {
             return Ok(false);
         }
-        let dm = &mut *docmap_rs(s)?;
-        let i = sb_search_rs(s, dm, sb)?;
-        if i == i64::from(dm.nsb) || docref_rs(s, dm, i as u32)?.sb != sb {
+        let dm = core::ptr::from_mut(docmap_rs(s)?);
+        let i = sb_search_rs(s, &mut *dm, sb)?;
+        if i == i64::from((*dm).nsb) || docref_rs(s, &mut *dm, i as u32)?.sb != sb {
             return Ok(false);
         }
         for t in tests {
-            if t.col < 0 || (t.col as u32) >= dm.ncols {
+            if t.col < 0 || (t.col as u32) >= (*dm).ncols {
                 continue;
             }
-            let h = if dm.azones {
-                let p = attr_dir_ref(s, dm, i, t.col as usize)?;
+            let h = if (*dm).azones {
+                let p = attr_dir_ref(s, &mut *dm, i, t.col as usize)?;
                 ptr::read_unaligned(p.add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>())
             } else {
-                let a = attr_ref(s, dm, i, t.col as usize)?;
+                let a = attr_ref(s, &mut *dm, i, t.col as usize)?;
                 let mut hdr = CSiftAttrColHdr::default();
-                seg_read_rs(s, a.off, size_of::<CSiftAttrColHdr>(), (&raw mut hdr).cast())?;
+                seg_read_rs(
+                    s,
+                    a.off,
+                    size_of::<CSiftAttrColHdr>(),
+                    crate::guard::opt_slice_mut((&raw mut hdr).cast(), size_of::<CSiftAttrColHdr>()),
+                )?;
                 hdr
             };
             if (h.flags & (SIFT_ATTR_NOROWS | SIFT_ATTR_NOUNK)) == SIFT_ATTR_NOUNK {
@@ -259,17 +264,17 @@ pub(crate) unsafe fn block_attr(
     ab: &mut CSiftAttrBlock,
 ) -> Result<(), SiftError> {
     unsafe {
-        let dm = &mut *indexed_rs(s, dc)?;
-        let h = attr_load(s, dm, col as usize)?;
+        let dm = core::ptr::from_mut(indexed_rs(s, dc)?);
+        let h = attr_load(s, &mut *dm, col as usize)?;
         ab.base = h.base;
         ab.unk = h.unk;
         ab.width = c_int::from(h.width);
         ab.norows = (h.flags & SIFT_ATTR_NOROWS) != 0;
-        let ix = &*dm.ix;
+        let ix = &*(*dm).ix;
         for pg in 0..SIFT_BLK_PAGES {
             let page = (block as usize) * SIFT_BLK_PAGES + pg;
             ab.row[pg] = if !ab.norows && ((want >> pg) & 1) != 0 && !ix.rows[page].is_null() {
-                dm.arec[col as usize].add(*dm.arow[col as usize].add(page) as usize)
+                (*dm).arec[col as usize].add(*(*dm).arow[col as usize].add(page) as usize)
             } else {
                 ptr::null()
             };
