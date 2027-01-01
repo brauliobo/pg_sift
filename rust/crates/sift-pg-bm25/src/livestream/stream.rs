@@ -39,12 +39,12 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) unsafe fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, SiftError> {
     unsafe {
-        let cxt = &*mcxt_create(Some(parent), c"sift stream work", true)?;
+        let cxt = mcxt_create(Some(parent), c"sift stream work", true)?;
         let res = (|| {
-            let raw = alloc_typed::<StreamWork<'_>>(Some(cxt), 1, false, false)?;
+            let raw = alloc_typed::<StreamWork<'_>>(Some(cxt), 1, false, false)?.as_mut_ptr().cast::<StreamWork<'_>>();
             raw.write(StreamWork {
                 cxt,
-                tcxt: &*mcxt_create(Some(cxt), c"sift stream term", false)?,
+                tcxt: mcxt_create(Some(cxt), c"sift stream term", false)?,
                 next: None,
                 tids: &mut [],
                 gtf: &mut [],
@@ -74,9 +74,15 @@ unsafe fn grow<'a, T: Copy>(
         let old = core::mem::take(values);
         let len = old.len();
         let p = if len == 0 {
-            alloc_typed::<T>(Some(cx), cap, false, huge)?
+            alloc_typed::<T>(Some(cx), cap, false, huge)?.as_mut_ptr().cast::<T>()
         } else {
-            repalloc_res(old.as_mut_ptr(), sift_pg_base::pg::checked_array_bytes::<T>(cap)?, huge)?
+            repalloc_res(
+                opt_slice_mut(old.as_mut_ptr().cast(), size_of_val(old)),
+                sift_pg_base::pg::checked_array_bytes::<T>(cap)?,
+                huge,
+            )?
+            .as_mut_ptr()
+            .cast()
         };
         opt_slice_mut(p.add(len).cast::<MaybeUninit<T>>(), cap - len).fill(MaybeUninit::new(init));
         *values = opt_slice_mut(p, cap);
@@ -240,7 +246,7 @@ unsafe fn stream_term(
         let mut live = *info;
         let haspos = (live.flags & SIFT_TERM_POS) != 0;
         let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-        let mut pr = haspos.then(|| &mut *sift_post_pos_reader(pc.cast(), sw.tcxt.as_ptr()));
+        let mut pr = haspos.then(|| &mut *sift_post_pos_reader(core::ptr::from_mut(pc).cast(), sw.tcxt.as_ptr()));
         s.field = if sink.field_posting_dl() && sift_field_term(tbytes[0], s.nf.max(0) as usize) {
             c_int::from(tbytes[0] - SIFT_FIELD_BASE)
         } else {
@@ -298,7 +304,7 @@ pub(crate) unsafe fn open_pool(
 ) -> Result<RefCell<Readers<'_>>, SiftError> {
     unsafe {
         let dcxt = mcxt_create(Some(cx), c"sift doc cache", true)?;
-        let docs = DocSet::new(&*dcxt, budget, true)?;
+        let docs = DocSet::new(dcxt, budget, true)?;
         Ok(RefCell::new(Readers { cxt: cx, docs, free: None, made: 0, want: depth }))
     }
 }
@@ -310,7 +316,7 @@ pub(crate) unsafe fn stream_segment(
     let seg = core::ptr::from_mut(segment);
     unsafe {
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift stream", false)?;
-        let _old_mcxt = crate::dispatch::switch_context(cxt.as_ref());
+        let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
         let res = (|| -> Result<(), SiftError> {
             let mut s = <CStream as FromZeros>::new_zeroed();
             s.seg = seg;
@@ -319,7 +325,7 @@ pub(crate) unsafe fn stream_segment(
             let mut spare = Spare::default();
             s.nf = sift_seg_index_nfields(&mut *seg);
             if s.nf > 0 && (*seg).fmt < SIFT_SEGFMT_FIELDDL {
-                s.legacy = sift_seg_legacy_field_dl(&mut *seg, s.nf, cxt.as_ref());
+                s.legacy = sift_seg_legacy_field_dl(&mut *seg, s.nf, Some(cxt));
             }
             let sw = work_new_rs(&*cxt)?;
             /* Stream live docs */
@@ -340,7 +346,9 @@ pub(crate) unsafe fn stream_segment(
                         continue;
                     }
                     let mut live = OffsetMask::default();
-                    let row = seg_page_rs(&mut *seg, &ch, p, Some(&mut live))?.map(<[u16]>::as_ptr);
+                    let row = seg_page_rs(&mut *seg, &ch, p, Some(&mut live))?
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing document lengths for present page"))?
+                        .as_ptr();
                     if ch.dirty {
                         seg_page_live_rs(&mut *seg, &ch, p, &mut live)?;
                     }
@@ -360,7 +368,7 @@ pub(crate) unsafe fn stream_segment(
                                     &mut fdl_vec[n * nf..(n + 1) * nf],
                                 );
                             }
-                            dl[n] = *row.expect("page row").add(o);
+                            dl[n] = *row.add(o);
                             n += 1;
                             if n == 1024 {
                                 flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;
@@ -382,7 +390,7 @@ pub(crate) unsafe fn stream_segment(
             Ok(())
         })();
         drop(_old_mcxt);
-        pg_mcxt_delete(cxt.as_ref());
+        pg_mcxt_delete(Some(cxt));
         res
     }
 }

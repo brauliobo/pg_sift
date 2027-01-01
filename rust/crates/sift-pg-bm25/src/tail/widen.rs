@@ -45,7 +45,7 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
     unsafe {
         let n = &*l.node;
         let tlen = n.textlen.max(0) as usize;
-        let raw_k = pg_alloc_res::<u8>(p.mcxt.as_ref(), tlen + 4, false, false)?;
+        let raw_k = pg_alloc_res(p.mcxt.as_ref(), tlen + 4, false, false)?.as_mut_ptr().cast::<u8>();
         let kslice = opt_slice_mut(raw_k, tlen + 4);
         let len = wide_key_prefix(n, kslice);
         sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), kslice[len..].as_mut_ptr(), tlen);
@@ -54,7 +54,7 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
             l.wide = raw_k.cast();
             l.widelen = l.wide_keylen;
         } else {
-            let raw_w = pg_alloc_res::<u8>(p.mcxt.as_ref(), 2, false, false)?;
+            let raw_w = pg_alloc_res(p.mcxt.as_ref(), 2, false, false)?.as_mut_ptr().cast::<u8>();
             let wsl = opt_slice_mut(raw_w, 2);
             wsl[0] = 0xFF;
             wsl[1] = 0;
@@ -170,14 +170,14 @@ unsafe fn union_seg(
     l: &mut CEvalLeaf,
     s: usize,
     min_bound: c_int,
-    left_out: *mut u8,
+    left_out: &mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, l, s)?;
         if sb_lo > sb_hi {
             opt_slice_mut(l.nterms, s + 1)[s] = 0;
             opt_slice_mut(l.terms, s + 1)[s] = ptr::null_mut();
-            sift_pg_base::guard::write_opt(left_out, 0);
+            *left_out = 0;
             return Ok(());
         }
         let seg = p.segments.get_mut(s);
@@ -191,7 +191,7 @@ unsafe fn union_seg(
                 rf.avgdl_ref[usize::from(l.field - 1)] = fref;
             }
         }
-        let t_ptr = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?;
+        let t_ptr = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
         let t = &mut *t_ptr;
         let (blob, pinned) = crate::wmemo_prefix_api::prefix_union(
             seg,
@@ -206,10 +206,7 @@ unsafe fn union_seg(
             &mut t.info,
             left_out,
         )?;
-        t.bind_blob(
-            if blob.is_null() { None } else { Some(opt_slice(blob, t.info.post_len as usize)) },
-            pinned,
-        );
+        t.bind_blob(blob, pinned);
         t.term = l.wide;
         t.len = l.widelen;
         opt_slice_mut(l.nterms, s + 1)[s] = c_int::from(t.info.df > 0);
@@ -224,7 +221,7 @@ pub(crate) unsafe fn tail_widen_leaf_rs(p: &mut CSiftPlan, l: &mut CEvalLeaf) ->
         for s in 0..p.segments.len() {
             check_interrupts_err()?;
             leaf_release(l, s);
-            union_seg(p, l, s, 0, ptr::null_mut())?;
+            union_seg(p, l, s, 0, &mut 0)?;
         }
     }
     Ok(())
@@ -334,7 +331,7 @@ pub(super) unsafe fn widen_seg(
             eval_tail_stat(TAIL_STAT_DIRECT);
         } else {
             leaf_release(lf, s);
-            union_seg(p, lf, s, bound, &raw mut left_out)?;
+            union_seg(p, lf, s, bound, &mut left_out)?;
             eval_tail_stat(TAIL_STAT_UNIONED);
         }
         let nt = opt_slice(lf.nterms, s + 1)[s] as usize;

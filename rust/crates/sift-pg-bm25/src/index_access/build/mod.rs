@@ -180,16 +180,15 @@ pub(crate) fn build_begin<'a>(
     unsafe {
         let parent_cx = bm25a_mcxt_current();
         let cxt = super::create_child_mcxt(sift_pg_base::pg::context(parent_cx), c"sift build", false)?;
-        let res = McxtRef::from_raw(cxt).switch(|| {
+        let res = cxt.switch(|| {
             let cfg = index_analyzer_config(index)?;
-            let scancxt = super::create_child_mcxt(sift_pg_base::pg::context(cxt), c"sift build scan", false)?;
-            let tmpcxt = super::create_child_mcxt(sift_pg_base::pg::context(scancxt), c"sift build tuple", false)?;
-            let streamcxt =
-                super::create_child_mcxt(sift_pg_base::pg::context(scancxt), c"sift build document run", false)?;
+            let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
+            let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
+            let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
             let positions = info.positions && !cfg.keyword;
             let key_space = bm25a_build_key_space(index);
             let analyzer = build_analyzer(cfg, positions, scan_budget)?;
-            let keys = KeyColumns::open(index, McxtRef::from_raw(scancxt))?;
+            let keys = KeyColumns::open(index, scancxt)?;
             let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
             let attr_layout = build_attr_layout(index, &mut attr_types)?;
             let inv = crate::host::guarded(|| {
@@ -262,7 +261,7 @@ pub(crate) fn build_begin<'a>(
             })
         });
         if res.is_err() {
-            bm25a_mcxt_delete(cxt.as_ref());
+            bm25a_mcxt_delete(Some(cxt));
         }
         res
     }
@@ -399,7 +398,10 @@ pub(crate) fn build_scan(
 ) -> Result<f64, SiftError> {
     unsafe {
         let mut reltuples = 0.0f64;
-        let shared = bs.shared.filter(|_| use_parallel).map_or(ptr::null_mut(), BuildShare::as_ptr);
+        let shared = bs
+            .shared
+            .filter(|_| use_parallel)
+            .map_or(ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast::<core::ffi::c_void>());
         (host_result!(bm25a_build_table_scan_try(
             heap.as_ptr(),
             bs.index.as_ptr(),
@@ -458,7 +460,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         crate::planner_maintenance::exports_plan::mem_clear();
         check_heap(heap)?;
         if total_budget < minimum {
-            let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(index));
+            let rname = bm25a_rel_name(index);
             return Err(PgError::new(
                 INSUFFICIENT_RESOURCES,
                 format!("maintenance_work_mem is too low to build sift index \"{rname}\""),
@@ -522,7 +524,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         let res = build_cxt.switch(|| {
             let mut unique_cxt = ptr::null_mut();
             if unique && parallel.is_none() {
-                unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
+                unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?.as_ptr();
                 // SAFETY: the keys are checked before the context is deleted.
                 bs.uniq = Some(UniqueBuilder::begin(heap, index, McxtRef::from_raw(unique_cxt), reserve)?);
             }
@@ -606,7 +608,7 @@ pub unsafe extern "C-unwind" fn sift_ambuild(
     pg_call(unsafe { index.cast::<HostRel>().as_ref() }, || unsafe {
         let info = &*info.cast();
         let (ht, it) = ambuild_impl(&*heap.cast(), &*index.cast(), info)?;
-        bm25a_build_result_alloc_try(ht, it)
+        bm25a_build_result_alloc_try(McxtRef::from_raw(ptr::null_mut()), ht, it).map(core::ptr::from_mut)
     })
     .cast()
 }

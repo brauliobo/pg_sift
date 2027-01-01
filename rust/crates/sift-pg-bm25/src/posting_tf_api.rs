@@ -91,7 +91,9 @@ pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
 }
 unsafe fn uniform_bounds(c: &mut CSiftPostingCursor, gids: Option<&[u32]>, lo: u32, count: usize) {
     unsafe {
-        let raw = host_alloc_arr_checked::<CGroupBounds>(c.mcxt.as_ref(), count, false, true);
+        let raw = host_alloc_arr_checked::<CGroupBounds>(c.mcxt.as_ref(), count, false, true)
+            .as_mut_ptr()
+            .cast::<CGroupBounds>();
         let bounds = opt_slice_mut(raw, count);
         fill_uniform_bounds(bounds, gids, lo, c.info.max_bound);
         c.bounds = PostingSlice::bind(bounds);
@@ -150,6 +152,8 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
                 bounds
             } else {
                 host_alloc_arr_checked::<CGroupBounds>(c.mcxt.as_ref(), c.ng as usize, false, true)
+                    .as_mut_ptr()
+                    .cast::<CGroupBounds>()
             };
             let bounds = opt_slice_mut(bounds, c.ng as usize);
             pg_post_phase(3);

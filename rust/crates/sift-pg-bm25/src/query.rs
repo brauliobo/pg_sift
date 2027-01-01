@@ -101,7 +101,7 @@ pub(crate) fn c_node_to_rust(n: Option<&SiftQNode>) -> Result<QNode, SiftError> 
     Ok(out)
 }
 unsafe fn alloc_c_slice<'a, T>(n: usize, zero: bool) -> Result<&'a mut [T], SiftError> {
-    let p = unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), zero)? }.cast::<T>();
+    let p = unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), zero)?.as_mut_ptr() }.cast::<T>();
     Ok(unsafe { core::slice::from_raw_parts_mut(p, n) })
 }
 fn query_lim_from_ptr(lim: Option<&SiftBm25Limits>) -> sift_bm25::query::QueryLimits {
@@ -114,18 +114,22 @@ unsafe fn rust_node_to_c<'a>(
     compiled_res: &mut Vec<(Vec<u8>, Option<&'a HostRegex>)>,
 ) -> Result<&'a mut SiftQNode, SiftError> {
     unsafe {
-        let raw = &mut *host_alloc_checked(None, core::mem::size_of::<SiftQNode>(), true)?.cast::<SiftQNode>();
+        let raw =
+            &mut *host_alloc_checked(None, core::mem::size_of::<SiftQNode>(), true)?.as_mut_ptr().cast::<SiftQNode>();
         let text_ptr = if !n.text.is_empty()
             || matches!(
                 n.kind,
                 QKind::Term | QKind::Prefix | QKind::Wildcard | QKind::Regex | QKind::Fuzzy | QKind::Phrase
             ) {
-            if n.terms.is_empty() { host_pnstrdup(&n.text)? } else { ptr::null_mut() }
+            if n.terms.is_empty() { host_pnstrdup(&n.text)?.as_mut_ptr() } else { ptr::null_mut() }
         } else {
             ptr::null_mut()
         };
-        let fieldname_ptr =
-            if let Some(ref fname) = n.fieldname { host_pnstrdup(fname.as_bytes())? } else { ptr::null_mut() };
+        let fieldname_ptr = if let Some(ref fname) = n.fieldname {
+            host_pnstrdup(fname.as_bytes())?.as_mut_ptr()
+        } else {
+            ptr::null_mut()
+        };
         let mut terms_ptr = ptr::null_mut();
         let mut termlens_ptr = ptr::null_mut();
         let mut offs_ptr = ptr::null_mut();
@@ -134,7 +138,7 @@ unsafe fn rust_node_to_c<'a>(
             let terms = alloc_c_slice::<*mut c_char>(nt, false)?;
             let lens = alloc_c_slice::<c_int>(nt, false)?;
             for (i, t) in n.terms.iter().enumerate() {
-                terms[i] = host_pnstrdup(t)?;
+                terms[i] = host_pnstrdup(t)?.as_mut_ptr();
                 lens[i] = t.len() as i32;
             }
             terms_ptr = terms.as_mut_ptr();
@@ -173,7 +177,7 @@ unsafe fn rust_node_to_c<'a>(
             if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
                 re_ptr = compiled_res[pos].1.map_or(ptr::null_mut(), |re| core::ptr::from_ref(re).cast_mut().cast());
             } else {
-                re_ptr = compile_regex(&n.text, n.loc as i32)?.map_or(ptr::null_mut(), |re| re.cast());
+                re_ptr = compile_regex(&n.text, n.loc as i32)?.map_or(ptr::null_mut(), |re| re.as_ptr().cast());
             }
         }
         *raw = SiftQNode {
@@ -207,7 +211,8 @@ unsafe fn rust_query_to_c<'a>(
     compiled_res: &mut Vec<(Vec<u8>, Option<&HostRegex>)>,
 ) -> Result<&'a mut SiftQuery, SiftError> {
     unsafe {
-        let cq = &mut *host_alloc_checked(None, core::mem::size_of::<SiftQuery>(), true)?.cast::<SiftQuery>();
+        let cq =
+            &mut *host_alloc_checked(None, core::mem::size_of::<SiftQuery>(), true)?.as_mut_ptr().cast::<SiftQuery>();
         let root = rust_node_to_c(&q.root, q.analyzed, utf8, compiled_res)?;
         *cq = SiftQuery {
             root: core::ptr::from_mut(root),
@@ -231,13 +236,13 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
         let Some(re) = (unsafe { compile_regex(pat, loc as i32)? }) else { return Ok(false) };
-        self.compiled_res.push((pat.to_vec(), Some(unsafe { &*re })));
+        self.compiled_res.push((pat.to_vec(), Some(re)));
         Ok(true)
     }
 }
 /// The memory context that owns queries allocated by the parse helpers.
 pub unsafe fn sift_query_context<'a>() -> &'a HostMemCtx {
-    unsafe { crate::host::pg_mcxt_current().as_ref() }.expect("current memory context")
+    unsafe { &*crate::host::pg_mcxt_current() }
 }
 pub fn sift_rs_query_parse<'a>(
     cx: &'a HostMemCtx,
@@ -248,7 +253,7 @@ pub fn sift_rs_query_parse<'a>(
     let q = parse_query_bytes_with_limits(src, 0, lim.to_query_limits(), utf8)?;
     let mut res = Vec::new();
     let query = unsafe { rust_query_to_c(&q, utf8, &mut res)? };
-    Ok(unsafe { crate::host::in_context(cx, core::ptr::from_mut(query)) })
+    Ok(unsafe { crate::host::in_context(cx, query) })
 }
 pub fn sift_rs_query_parse_any<'a>(
     cx: &'a HostMemCtx,
@@ -267,7 +272,10 @@ pub fn sift_rs_query_parse_any<'a>(
         total_bytes = total_bytes.saturating_add(bytes.len() as u64);
         if total_bytes > qlim.query_any_bytes as u64 {
             return Err(SiftError::limit("sift query array is too long", "Search fewer terms or split the query.")
-                .with_detail(format!("The queries have {total_bytes} bytes, the maximum is {}.", qlim.query_any_bytes)));
+                .with_detail(format!(
+                    "The queries have {total_bytes} bytes, the maximum is {}.",
+                    qlim.query_any_bytes
+                )));
         }
         let q = parse_query_bytes_with_limits(bytes, total_leaves, qlim, utf8)?;
         total_leaves = q.nleaves;
@@ -294,7 +302,7 @@ pub fn sift_rs_query_parse_any<'a>(
     let combined = Query { root, nleaves: total_leaves, analyzed: false, needs_recheck: false };
     let mut res = Vec::new();
     let query = unsafe { rust_query_to_c(&combined, utf8, &mut res)? };
-    Ok(unsafe { crate::host::in_context(cx, core::ptr::from_mut(query)) })
+    Ok(unsafe { crate::host::in_context(cx, query) })
 }
 pub fn sift_rs_query_analyze<'a>(
     cx: &'a HostMemCtx,
@@ -311,7 +319,7 @@ pub fn sift_rs_query_analyze<'a>(
     let mut hooks = FfiAnalyzeHooks { an, compiled_res: Vec::new() };
     let analyzed = analyze_query_with_hooks(&rust_raw, &an.inner, &lim.to_query_limits(), &mut hooks)?;
     let query = unsafe { rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)? };
-    Ok(unsafe { crate::host::in_context(cx, core::ptr::from_mut(query)) })
+    Ok(unsafe { crate::host::in_context(cx, query) })
 }
 pub fn sift_rs_query_weigh(
     raw: &mut SiftQuery,

@@ -49,7 +49,7 @@ impl<'cx> Live<'cx> {
         for entry in inputs {
             let mut seg = TextSegment::open(index, entry, cx, true)?;
             // SAFETY: the ring lives in the context of the segment.
-            unsafe { seg.read_through(ring.cast()) };
+            unsafe { seg.read_through(sift_pg_base::pg::borrow::PgRef::from_raw(ring.cast())) };
             let (docs, length) = seg.live_totals()?;
             if docs > 0 {
                 live.segs.push(seg);
@@ -61,7 +61,7 @@ impl<'cx> Live<'cx> {
     }
 
     fn readers(&mut self) -> Vec<&mut CSiftSegment> {
-        self.segs.iter_mut().map(|seg| unsafe { &mut *seg.as_ptr() }).collect()
+        self.segs.iter_mut().map(|seg| seg.segment()).collect()
     }
 
     fn release(&mut self) {
@@ -80,9 +80,9 @@ fn merge_runs(
         let mut runs = Vec::with_capacity(inputs.len());
         for entry in inputs {
             let run = in_context(c"sift segment dump", false, |seg_cx| {
-                let seg = TextSegment::open(index, entry, seg_cx, true)?;
+                let mut seg = TextSegment::open(index, entry, seg_cx, true)?;
                 // SAFETY: the segment is open, and the run is made in the context of the merge.
-                cx.switch(|| pg_try(|| unsafe { sift_run_from_segment(&mut *seg.as_ptr(), cx) }))
+                cx.switch(|| pg_try(|| unsafe { sift_run_from_segment(seg.segment(), cx) }))
             })?;
             if let Some(run) = run {
                 runs.push(run);

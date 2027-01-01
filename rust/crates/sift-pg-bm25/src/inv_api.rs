@@ -134,10 +134,10 @@ unsafe fn with_temp_mcxt<T>(
     // SAFETY: creates a temporary child memory context, switches to it, runs `body`, and restores/deletes it.
     unsafe {
         let cx = mcxt_create(parent, name, false)?;
-        let _old_mcxt = crate::dispatch::switch_context(cx.as_ref());
-        let res = body(&*cx);
+        let _old_mcxt = crate::dispatch::switch_context(Some(cx));
+        let res = body(cx);
         drop(_old_mcxt);
-        pg_mcxt_delete(cx.as_ref());
+        pg_mcxt_delete(Some(cx));
         res
     }
 }

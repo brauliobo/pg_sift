@@ -9,7 +9,9 @@ use crate::seg_abi::CSiftSegment;
 #[cfg(feature = "host-pg")]
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::PageMask;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+#[cfg(not(feature = "host-pg"))]
+use core::ffi::c_void;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -66,16 +68,16 @@ unsafe extern "C" {
     fn embed_sr_prefetch_multi(ranges: *const EvalMultiRange<'_>, n: c_int) -> u64;
 }
 #[inline]
-pub(crate) unsafe fn eval_dir_read(index: &HostRel) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn eval_dir_read(index: &HostRel) -> Result<&mut SiftDirSnapshot, SiftError> {
     unsafe {
         host_try(|| {
             #[cfg(feature = "host-pg")]
             {
-                crate::bm25::sift_dir_read(index.as_ptr()).cast()
+                &mut *crate::bm25::sift_dir_read(index.as_ptr()).cast()
             }
             #[cfg(not(feature = "host-pg"))]
             {
-                embed_dir_read(index.as_ptr())
+                &mut *embed_dir_read(index.as_ptr()).cast()
             }
         })
     }
@@ -128,7 +130,7 @@ pub(crate) unsafe fn eval_state_open_dir<'a>(
     dir: Option<&SiftDirSnapshot>,
 ) -> Result<&'a mut CSiftIndexState, SiftError> {
     unsafe {
-        let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?;
+        let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftIndexState>();
         let _mcxt = crate::dispatch::switch_context(mcxt);
         let dir_ptr = host_try(|| {
             #[cfg(feature = "host-pg")]
@@ -149,7 +151,7 @@ pub(crate) unsafe fn eval_state_open_dir<'a>(
             .try_call()?;
         let analyzer = core::ptr::NonNull::from(analyzer_in(RsAnalyzer::open(cfg)?, mcxt));
         let nsegs = crate::dispatch::live::pg_dir_segs(&*dir_ptr.cast()).len().max(1);
-        let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
+        let priv_segs = alloc_typed::<*mut CSiftSegment>(mcxt, nsegs, true, false)?.as_mut_ptr().cast();
         s.write(CSiftIndexState {
             index: index.as_ptr(),
             mcxt: crate::host::pg_mcxt_current(),

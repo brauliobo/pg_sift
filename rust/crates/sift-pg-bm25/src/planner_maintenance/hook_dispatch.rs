@@ -15,7 +15,8 @@ use crate::planner_maintenance::pg_syms::{
     deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr,
     get_typlenbyvalalign, lappend, list_member, pg_try,
 };
-use crate::planner_maintenance::plan::ast::opt_node_ptr;
+use sift_pg_base::pg::borrow::PgRefOpt;
+
 use crate::planner_maintenance::plan::ast::{PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, plan_live};
 use crate::planner_maintenance::plan::bm25_scans_only;
 use crate::text_index::TextIndex;
@@ -105,7 +106,11 @@ pub(super) fn buffer_options(index: &TextIndex) -> Result<BufferOptions, SiftErr
         let inf = host::wbuf_options(index);
         let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
-            pos = !unwrap_or_raise(config_of_options(inf.options.cast(), None)).keyword;
+            pos = !unwrap_or_raise(config_of_options(
+                inf.options.cast::<sift_abi::handles::SiftOptions>().as_ref(),
+                None,
+            ))
+            .keyword;
         }
         BufferOptions { narrow: inf.narrow, positions: pos, fields: inf.fields }
     })
@@ -276,7 +281,10 @@ pub(super) fn add_target(path: PlanNode<'_>, expr: PlanNode<'_>) -> Result<(), S
 pub(super) fn rewrite_returning(plan: PlanNode<'_>) -> Result<(), SiftError> {
     let plan_p = plan.as_ptr().cast();
     let mut out = ptr::null_mut();
-    for rl in unsafe { PlanList::from_raw(host::node_info(plan_p).lists.cast()) }.iter().map(opt_node_ptr) {
+    for rl in unsafe { PlanList::from_raw(host::node_info(plan_p).lists.cast()) }
+        .iter()
+        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+    {
         let m = host::mutate_returning(plan_p, rl)?;
         out = pg_try(|| unsafe { lappend(out, m) })?;
     }
@@ -322,7 +330,7 @@ pub(super) fn group_keys<'a>(
     }
     let gexprs = pg_try(|| unsafe {
         let mut gexprs = ptr::null_mut();
-        for sgc in PlanList::from_raw(info.group.cast()).iter().map(opt_node_ptr) {
+        for sgc in PlanList::from_raw(info.group.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let ge = get_sortgroupclause_expr(sgc.cast(), info.targets);
             if ge.is_null() {
                 return None;
@@ -387,7 +395,7 @@ pub(super) fn sample(
             crate::bm25::sift_memtrack_note(core::ptr::from_ref(tracker).cast_mut().cast(), local);
         }
         host::build_peak(
-            shared.map_or(core::ptr::null_mut(), |s| s.as_ptr()),
+            shared.map_or(core::ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast()),
             local as u64,
             (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64,
             slot,

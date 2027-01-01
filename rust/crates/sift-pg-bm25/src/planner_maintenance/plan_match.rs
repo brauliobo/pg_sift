@@ -6,13 +6,14 @@ use crate::planner_maintenance::plan::ast::{
     NT_SAOP, NT_VAR, PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, PlanStmt, SIFT_PRIV_GROUP, SIFT_PRIV_K,
     SIFT_PRIV_KEYOPS, SIFT_PRIV_LATE, SIFT_PRIV_MODE, SIFT_PRIV_TIES, TEXTOID, bms_is_member, bms_singleton_member,
     catalog_oids, idx_info, list_append, list_concat, make_bool_const, make_int4_const, make_int8_const,
-    make_oid_const, node_equal, node_inspect, opt_node_ptr, plan_live, planner_globals, root_info, strip_relabel,
+    make_oid_const, node_equal, node_inspect, plan_live, planner_globals, root_info, strip_relabel,
 };
 use crate::planner_maintenance::planner;
 use core::cell::Cell;
 use core::ptr;
 use sift_bm25::planner_rules::{tie_hybrid_k, tie_limit_rows, tie_ranked_scan_ok};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::sys::pg_layout;
 const SELF_ITEM_POINTER_ATTR: i64 = -1;
 const SIFT_HYBP_DIR: usize = 0;
@@ -30,13 +31,13 @@ fn key_column_is(
 ) -> Result<bool, SiftError> {
     let e = strip_relabel(expr)?;
     if attno != 0 {
-        let vi = node_inspect(opt_node_ptr(e));
+        let vi = node_inspect(e.as_ptr().cast::<sift_abi::PgNode>());
         return Ok(vi.tag == NT_VAR && vi.kind as u32 == relid && vi.level == 0 && vi.number as i32 == attno);
     }
-    node_equal(opt_node_ptr(e), opt_node_ptr(strip_relabel(keyexpr)?).cast())
+    node_equal(e.as_ptr().cast::<sift_abi::PgNode>(), strip_relabel(keyexpr)?.as_ptr().cast())
 }
 fn sections_elements<'a>(expr: Option<PlanNode<'a>>) -> Result<PlanList<'a>, SiftError> {
-    let fi = node_inspect(opt_node_ptr(expr));
+    let fi = node_inspect(expr.as_ptr().cast::<sift_abi::PgNode>());
     if fi.tag != NT_FUNCEXPR {
         return Ok(PlanList::NIL);
     }
@@ -112,7 +113,7 @@ pub fn match_clause<'a>(clause: PlanNode<'a>, index: PlanIndex<'a>) -> Result<Op
     }
     let args = unsafe { PlanList::from_raw(ci.child.cast()) };
     if indexed {
-        let a3 = node_inspect(opt_node_ptr(args.get(2)));
+        let a3 = node_inspect(args.get(2).as_ptr().cast::<sift_abi::PgNode>());
         if a3.tag != NT_CONST || !planner::serves(idx.oid, a3.value)? {
             return Ok(None);
         }
@@ -163,7 +164,7 @@ fn match_or_clause<'a>(clause: PlanNode<'a>, index: PlanIndex<'a>) -> Result<Opt
         };
         let arg = strip_relabel(Some(q))?;
         let ty = planner::expr_type(arg)? as u32;
-        let arg = opt_node_ptr(arg);
+        let arg = arg.as_ptr().cast::<sift_abi::PgNode>();
         if ty != TEXTOID {
             return Ok(None);
         }
@@ -227,7 +228,7 @@ pub(crate) fn is_score_expr(expr: Option<PlanNode<'_>>, relid: u32) -> Result<Op
         return Ok(None);
     }
     let args = unsafe { PlanList::from_raw(fi.child.cast()) };
-    let arg = opt_node_ptr(strip_relabel(args.get(0))?);
+    let arg = strip_relabel(args.get(0))?.as_ptr().cast::<sift_abi::PgNode>();
     let vi = node_inspect(arg);
     if vi.tag != NT_VAR || vi.kind as u32 != relid || vi.level != 0 || vi.number != SELF_ITEM_POINTER_ATTR {
         return Ok(None);
@@ -250,7 +251,7 @@ pub(crate) fn reads_score_of(node: Option<PlanNode<'_>>, relid: u32) -> Result<b
     Ok(!score_walker_collect(node, relid, PlanList::NIL)?.is_empty())
 }
 fn score_operand(mut arg: Option<PlanNode<'_>>, relid: u32) -> Result<bool, SiftError> {
-    let fi = node_inspect(opt_node_ptr(arg));
+    let fi = node_inspect(arg.as_ptr().cast::<sift_abi::PgNode>());
     if fi.tag == NT_FUNCEXPR && fi.float_cast {
         // SAFETY: first argument of the cast function is a live expression node.
         arg = unsafe { PlanList::from_raw(fi.child.cast()) }.get(0);
@@ -258,7 +259,7 @@ fn score_operand(mut arg: Option<PlanNode<'_>>, relid: u32) -> Result<bool, Sift
     Ok(is_score_expr(arg, relid)? == Some(false))
 }
 fn score_cutoff(clause: Option<PlanNode<'_>>, relid: u32) -> Result<Option<bool>, SiftError> {
-    let ci = node_inspect(opt_node_ptr(clause));
+    let ci = node_inspect(clause.as_ptr().cast::<sift_abi::PgNode>());
     if ci.tag != NT_OPEXPR {
         return Ok(None);
     }
@@ -410,7 +411,10 @@ pub(crate) fn joined_limit(
             continue;
         }
         let mut inner = true;
-        for join in unsafe { PlanList::from_raw(rinfo.joins.cast()) }.iter().map(opt_node_ptr) {
+        for join in unsafe { PlanList::from_raw(rinfo.joins.cast()) }
+            .iter()
+            .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+        {
             let sj = host::join_info(join);
             inner &= !bms_is_member(x, sj.min_left)? && !bms_is_member(x, sj.min_right)?;
         }
@@ -536,7 +540,7 @@ fn rows_below<'a>(mut plan: Option<PlanNode<'a>>) -> Result<Option<PlanNode<'a>>
     Ok(plan)
 }
 fn private_int(cs_priv: PlanList<'_>, field: i64) -> Result<i64, SiftError> {
-    let ci = node_inspect(opt_node_ptr(cs_priv.get(field as usize)));
+    let ci = node_inspect(cs_priv.get(field as usize).as_ptr().cast::<sift_abi::PgNode>());
     Ok(if ci.oid as u32 == INT8OID { ci.value as i64 } else { i64::from(ci.value as i32) })
 }
 fn ranked_scan<'a>(plan: Option<PlanNode<'a>>) -> Result<Option<PlanNode<'a>>, SiftError> {
@@ -559,7 +563,7 @@ fn ranked_scan<'a>(plan: Option<PlanNode<'a>>) -> Result<Option<PlanNode<'a>>, S
     Ok(ok.then_some(plan))
 }
 fn tie_scan(plan: Option<PlanNode<'_>>, rows: i64) -> Result<(), SiftError> {
-    let pi = node_inspect(opt_node_ptr(plan));
+    let pi = node_inspect(plan.as_ptr().cast::<sift_abi::PgNode>());
     if pi.tag == NT_CUSTOMSCAN && pi.kind == 3 {
         let private = unsafe { PlanList::from_raw(pi.extra.cast()) };
         let Some(ints) = private.get(0).and_then(|node| node.cells::<i32>()) else { return Ok(()) };
@@ -630,7 +634,7 @@ pub(crate) fn tie_node(stmt: PlanStmt<'_>, plan: PlanNode<'_>) -> Result<(), Sif
     };
     // SAFETY: `pi.child` is null or the live child plan of `Limit`.
     let below = rows_below(unsafe { PlanNode::from_raw(pi.child.cast()) })?;
-    let bi = node_inspect(opt_node_ptr(below));
+    let bi = node_inspect(below.as_ptr().cast::<sift_abi::PgNode>());
     if bi.tag == NT_INCREMENTALSORT {
         // SAFETY: `bi.child` is null or the live child plan of `IncrementalSort`.
         tie_scan(rows_below(unsafe { PlanNode::from_raw(bi.child.cast()) })?, rows)?;

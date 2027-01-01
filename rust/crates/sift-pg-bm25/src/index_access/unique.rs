@@ -214,10 +214,10 @@ fn scan_candidates(
     let term = unique_term(key);
     let hash = term_hash(&term);
     let mut meta = Bm25aDirMeta::default();
-    let dir = bm25a_unique_dir_read_try(p.index(), layout, &mut meta)?;
+    let dir = bm25a_unique_dir_read_try(cx, p.index(), layout, &mut meta)?;
     let mut segcx = child_context(cx, c"sift unique key probe")?;
     // SAFETY: `dir` was returned by `bm25a_unique_dir_read_try` in `cx`.
-    let entries = unsafe { crate::dispatch::live::pg_dir_segs(&*dir.cast()) };
+    let entries = unsafe { crate::dispatch::live::pg_dir_segs(dir) };
     let nsegs = (meta.nsegs.max(0) as usize).min(entries.len());
     let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
     if seen.is_some_and(|s| s.version != meta.version) {
@@ -505,18 +505,18 @@ impl<'a> UniqueBuilder<'a> {
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
 impl Prober {
     /// Makes the prober that the inserts of a statement share, which `cx` owns.
-    pub(crate) fn begin(
+    pub(crate) fn begin<'p>(
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel,
-        cx: McxtRef<'_>,
-    ) -> Result<*mut Self, SiftError> {
+        cx: McxtRef<'p>,
+    ) -> Result<&'p mut Self, SiftError> {
         cx.switch(|| {
             let parent = unsafe { sift_pg_base::pg::context(cx.as_ptr()) };
             let segcx = super::create_child_mcxt(parent, c"sift unique segments", true)?;
-            let prober = Self::open(heap, index, unsafe { segcx.as_ref() })?;
+            let prober = Self::open(heap, index, Some(segcx))?;
             let cleanup = super::create_child_mcxt(parent, c"sift unique probe cleanup", false)?;
             // SAFETY: the context is new, and goes before the ones that the prober uses.
-            Ok(unsafe { sift_pg_base::pg::mcxt::pg_own_box(cleanup, prober) }?.0)
+            Ok(unsafe { &mut *sift_pg_base::pg::mcxt::pg_own_box(cleanup.as_ptr(), prober)?.0 })
         })
     }
 

@@ -65,7 +65,7 @@ unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
 pub(super) unsafe fn post_positions_rs(
     c: &mut CSiftPostingCursor,
     rank: u32,
-    out: *mut SiftPosBuf,
+    out: &mut SiftPosBuf,
 ) -> Result<(), SiftError> {
     // SAFETY: `c` is a valid posting cursor and `out` is a valid `SiftPosBuf`.
     unsafe {
@@ -93,13 +93,15 @@ pub(super) unsafe fn post_positions_rs(
 }
 
 pub unsafe extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {
-    unwrap_or_raise(unsafe { post_positions_rs(&mut *c.cast::<CSiftPostingCursor>(), rank, out) });
+    unwrap_or_raise(unsafe { post_positions_rs(&mut *c.cast::<CSiftPostingCursor>(), rank, &mut *out) });
 }
 
 pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *mut HostMemCtx) -> *mut CSiftPosReader {
     // SAFETY: allocates `CSiftPosReader` in `mcxt` and registers drop callback for `RsPosReader`.
     unsafe {
-        let r_ptr = unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt.as_ref(), 1, true, false));
+        let r_ptr = unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt.as_ref(), 1, true, false))
+            .as_mut_ptr()
+            .cast::<CSiftPosReader>();
         let r = &mut *r_ptr;
         let cursor = &*c.cast::<CSiftPostingCursor>();
         r.c = c.cast();

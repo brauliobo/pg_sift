@@ -214,12 +214,12 @@ pub unsafe fn sift_rs_r3_io_init_write(
         io_ref.spool = Some(crate::runs::entry::run_open_write(run_ref)?);
         let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
         io_ref.cap = cap as i32;
-        io_ref.buf = pg_alloc_res(None, cap, true, false)?;
+        io_ref.buf = pg_alloc_res(None, cap, true, false)?.as_mut_ptr().cast();
         if pg_lz4_supported() {
             let hdr: [u32; 2] = [RUN_LZ4_MAGIC, io_ref.cap as u32];
             io_ref.lz4 = true;
             let bound = pg_lz4_bound(io_ref.cap).max(1) as usize;
-            io_ref.cbuf = pg_alloc_res(None, bound, true, false)?;
+            io_ref.cbuf = pg_alloc_res(None, bound, true, false)?.as_mut_ptr().cast();
             io_write_rs(io_ref, crate::guard::opt_slice(hdr.as_ptr().cast(), size_of::<[u32; 2]>()))?;
         }
     }

@@ -1,14 +1,14 @@
 use crate::bm25::{sift_mem_allocset_create, sift_sr_release};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
-use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_plan_bind_shared};
+use crate::eval_api::sift_iter_begin;
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::{guarded_call, requests};
 use crate::liveness::seg_page_live_rs;
 use crate::planner_maintenance::pg_syms::{
     MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry,
-    palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
+    pfree, pg_detoast_datum_packed, table_slot_create,
 };
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
@@ -71,50 +71,50 @@ struct RsKeyedPage {
     keyinclude: *const c_int,
     keytype: *const u32,
 }
-pub(crate) unsafe fn csc_bind_queries_inner(
+pub(crate) unsafe fn csc_bind_queries_inner<'a>(
     pg_handles: &ScanHandles,
-    st: *mut CSiftIndexState,
+    st: &'a mut CSiftIndexState,
     mode: c_int,
-    shared: *const c_void,
-) -> *mut CSiftPlan {
+    shared: Option<&crate::eval_abi::CSharedBind>,
+) -> Option<&'a mut CSiftPlan> {
     unsafe {
         let init = requests::ScanAction::run_checked(|r| {
             r.action = 1;
             r.index = -1;
-            r.scan = pg_handles.as_ptr().cast();
-            r.state = st.cast();
+            r.scan = pg_handles.0.as_ptr().cast();
+            r.state = ptr::from_mut(st).cast();
         });
         let n = init.count.max(0) as usize;
-        let qs = palloc(n.max(1) * core::mem::size_of::<*mut CSiftQuery>()).cast::<*mut CSiftQuery>();
+        let qs = crate::pg::server::MemoryContextAlloc(
+            crate::pg::externs::CurrentMemoryContext,
+            n.max(1) * core::mem::size_of::<*mut CSiftQuery>(),
+        )
+        .cast::<*mut CSiftQuery>();
         let qs_sl = opt_slice_mut(qs, n);
         for (i, q_slot) in qs_sl.iter_mut().enumerate() {
             let ev = requests::ScanAction::run_checked(|r| {
                 r.action = 1;
                 r.index = i as i64;
-                r.scan = pg_handles.as_ptr().cast();
+                r.scan = pg_handles.0.as_ptr().cast();
             });
             if ev.is_null {
-                return ptr::null_mut();
+                return None;
             }
             let d = ev.value;
             let q = if !ev.is_array {
                 let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize));
-                (*st).query(pos_text_slice(&*t.cast()))
+                st.query(pos_text_slice(&*t.cast()))
             } else {
                 let texts = query_array(d);
                 if texts.is_empty() {
-                    return ptr::null_mut();
+                    return None;
                 }
-                (*st).query_any(texts)
+                st.query_any(texts)
             };
             *q_slot = ptr::from_mut(q).cast();
         }
         let fl = if mode == SIFT_MODE_RANKED { SIFT_BIND_SCORE } else { 0 };
-        if !shared.is_null() {
-            sift_plan_bind_shared(st, qs, n as c_int, fl, shared)
-        } else {
-            sift_plan_bind(st, qs, n as c_int, fl)
-        }
+        Some(crate::host::unwrap_or_raise(crate::eval::bind_plan(st, opt_slice(qs.cast(), n), fl, shared, None)))
     }
 }
 /// # Safety
@@ -197,7 +197,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let h = pg_handles.as_ptr();
+            let h = pg_handles.0.as_ptr();
             if op == 0 {
                 if !(*h).kcx.is_null() {
                     let old_kcx = (*h).kcx;
@@ -208,11 +208,15 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 let _old_mcxt = crate::dispatch::switch_context((*h).kcx.as_ref());
                 let a = requests::KeyAction::run_checked(|r| {
                     r.action = 0;
-                    r.scan = pg_handles.as_ptr().cast();
+                    r.scan = pg_handles.0.as_ptr().cast();
                 });
                 (*h).kfilter = ptr::null_mut();
                 (*h).ktie_in = ptr::null_mut();
-                let kc_ptr = palloc0(core::mem::size_of::<RsKeyedPage>()).cast::<RsKeyedPage>();
+                let kc_ptr = crate::pg::server::MemoryContextAllocZero(
+                    crate::pg::externs::CurrentMemoryContext,
+                    core::mem::size_of::<RsKeyedPage>(),
+                )
+                .cast::<RsKeyedPage>();
                 let kc = &mut *kc_ptr;
                 kc.blk = INVALID_BLOCK_NUMBER;
                 kc.kkey = a.slot.cast();
@@ -221,8 +225,16 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 kc.keytype = a.output.cast();
                 if (*h).kincluded {
                     let nk = (*h).nkeys.max(0) as usize;
-                    kc.attrs = palloc0(nk * core::mem::size_of::<CSiftAttrBlock>()).cast();
-                    kc.rows = palloc(nk * KEYED_ROW_BYTES).cast();
+                    kc.attrs = crate::pg::server::MemoryContextAllocZero(
+                        crate::pg::externs::CurrentMemoryContext,
+                        nk * core::mem::size_of::<CSiftAttrBlock>(),
+                    )
+                    .cast();
+                    kc.rows = crate::pg::server::MemoryContextAlloc(
+                        crate::pg::externs::CurrentMemoryContext,
+                        nk * KEYED_ROW_BYTES,
+                    )
+                    .cast();
                 }
                 (*h).kcache_rs = kc_ptr.cast();
                 (*h).it = sift_iter_begin((*h).plan);
@@ -253,7 +265,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                         requests::KeyAction::run_checked(|r| {
                             r.action = 1;
                             r.index = i as i64;
-                            r.scan = pg_handles.as_ptr().cast();
+                            r.scan = pg_handles.0.as_ptr().cast();
                         });
                     }
                 }
@@ -265,7 +277,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 kc.rows = ptr::null_mut();
             } else if op == 15 {
                 let mut tid = CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16);
-                *out_bool = bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid);
+                *out_bool = bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid);
             }
         })
     }
@@ -273,7 +285,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
 /// # Safety
 /// `node` and `estate` must be live PostgreSQL custom scan and executor state pointers.
 pub(crate) unsafe fn fb_begin_rs(
-    node: *mut sift_abi::PgNode,
+    node: &sift_abi::PgNode,
     estate: &sift_abi::PgExecutorState,
     eflags: c_int,
 ) -> Result<(usize, bool, ScanHandles), SiftError> {
@@ -285,7 +297,7 @@ pub(crate) unsafe fn fb_begin_rs(
             });
             let a = requests::FallbackInit::run_checked(|r| {
                 r.action = 0;
-                r.scan = node.cast();
+                r.scan = node.as_ptr().cast();
                 r.heap_slot = estate.as_ptr().cast();
             });
             let (h, heap, ttable, qcxt, snap, min_ops) =
@@ -308,7 +320,8 @@ pub(crate) unsafe fn fb_begin_rs(
             (a.count.max(0) as usize, a.valid, h.cast::<CScanHead>())
         })
     }?;
-    let handles = ScanHandles::new(raw)?;
+    let handles =
+        ScanHandles(core::ptr::NonNull::new(raw).ok_or_else(|| SiftError::invariant("scan returned no handles"))?);
     Ok((nclause, need_max, handles))
 }
 pub(super) unsafe fn query_array<'a>(datum: u64) -> &'a [&'a [u8]] {

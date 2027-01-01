@@ -67,9 +67,9 @@ unsafe fn expand_row_rs(dm: &mut CDocMap, page: usize) -> Result<(), SiftError> 
     unsafe {
         if (dm.xslots as usize) > dm.xcap {
             let need = (dm.xslots as usize).max(4096);
-            let mut raw = dm.xdl.cast::<u8>();
-            window_grow(dm.mcxt.as_ref(), &mut raw, &mut dm.xcap, need, size_of::<u16>(), 0)?;
-            dm.xdl = raw.cast();
+            let old = crate::guard::opt_slice_mut(dm.xdl.cast(), dm.xcap);
+            dm.xdl = window_grow::<u16>(dm.mcxt.as_ref(), old, need, 0)?.as_mut_ptr().cast();
+            dm.xcap = need;
         }
         let ix = &*dm.ix;
         let n = ix.rowlen[page] as usize;
@@ -173,9 +173,9 @@ unsafe fn field_rows_rs<'a>(seg: &'a mut CSiftSegment, dm: &mut CDocMap, f: usiz
         let need = (dm.xslots as usize) + 16;
         if need > dm.fxcap[f] {
             let cap = need.max(4096);
-            let mut raw = dm.fxdl[f].cast::<u8>();
-            window_grow(seg.context(), &mut raw, &mut dm.fxcap[f], cap, size_of::<u16>(), 0)?;
-            dm.fxdl[f] = raw.cast();
+            let old = crate::guard::opt_slice_mut(dm.fxdl[f].cast(), dm.fxcap[f]);
+            dm.fxdl[f] = window_grow::<u16>(seg.context(), old, cap, 0)?.as_mut_ptr().cast();
+            dm.fxcap[f] = cap;
         }
         let (ft, mut fref) = (&*dm.ft, CSiftFieldDlRef::default());
         let ref_off = ft.fdir_off
@@ -206,7 +206,9 @@ unsafe fn field_rows_rs<'a>(seg: &'a mut CSiftSegment, dm: &mut CDocMap, f: usiz
             let fneed = (fref.len as usize) + 32;
             if fneed > dm.freccap {
                 let cap = fneed.max(4096);
-                window_grow(seg.context(), &mut dm.frec, &mut dm.freccap, cap, 1, 0)?;
+                let old = crate::guard::opt_slice_mut(dm.frec.cast(), dm.freccap);
+                dm.frec = window_grow::<u8>(seg.context(), old, cap, 0)?.as_mut_ptr().cast();
+                dm.freccap = cap;
             }
             seg_read_rs(seg, fref.off, fref.len as usize, crate::guard::opt_slice_mut(dm.frec, fref.len as usize))?;
             crate::guard::opt_slice_mut(dm.frec.add(fref.len as usize), 32).fill(0);

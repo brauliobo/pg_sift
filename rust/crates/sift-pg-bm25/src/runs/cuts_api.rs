@@ -63,8 +63,8 @@ pub unsafe fn sift_runs_cuts(
     unsafe {
         let res = host_in_temp_mcxt(c"sift run cuts", false, |cxt| -> Result<c_int, SiftError> {
             let nr = runs.len();
-            let ios = alloc_typed::<InputIo<'_>>(Some(cxt), nr, true, false)?;
-            let wins = pg_alloc_res::<u8>(Some(cxt), nr * 2048, true, false)?;
+            let ios = alloc_typed::<InputIo<'_>>(Some(cxt), nr, true, false)?.as_mut_ptr().cast::<InputIo<'_>>();
+            let wins = pg_alloc_res(Some(cxt), nr * 2048, true, false)?.as_mut_ptr().cast::<u8>();
             let pool = RunSpool::local(2 * BLCKSZ)?;
             let offsets = RunSpool::shared(runs[0].files, name)?;
             #[cfg(feature = "testing")]

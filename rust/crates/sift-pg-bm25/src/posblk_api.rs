@@ -21,9 +21,9 @@ pub(crate) unsafe fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
         let nb = unwrap_or_raise(if out.v.is_null() {
             pg_alloc_res(out.mcxt.as_ref(), bytes, false, false)
         } else {
-            repalloc_res(out.v, bytes, false)
+            repalloc_res(crate::guard::opt_slice_mut(out.v.cast(), out.cap as usize * size_of::<u32>()), bytes, false)
         });
-        out.v = nb;
+        out.v = nb.as_mut_ptr().cast();
         out.cap = cap;
     }
 }
@@ -34,9 +34,9 @@ unsafe fn posbytes_grow(b: &mut SiftPosBytes, need: usize) -> Result<(), SiftErr
         }
         let want = if b.cap > usize::MAX / 2 { usize::MAX } else { need.max(1024).max(b.cap * 2) };
         b.data = if b.data.is_null() {
-            pg_alloc_res(b.mcxt.as_ref(), want, false, true)?
+            pg_alloc_res(b.mcxt.as_ref(), want, false, true)?.as_mut_ptr().cast()
         } else {
-            repalloc_res(b.data, want, true)?
+            repalloc_res(crate::guard::opt_slice_mut(b.data.cast(), b.cap), want, true)?.as_mut_ptr().cast()
         };
         b.cap = want;
         Ok(())
@@ -152,7 +152,7 @@ pub(crate) unsafe fn posblk_stream(
         let file = &mut *core::ptr::from_mut(src).cast::<HostBufFile>();
         call_host(|eb| sift_host_buffile_seek(core::ptr::from_mut(file), 0, 0, SEEK_SET, eb))?;
         if len <= 1024 * 1024 {
-            let raw = pg_alloc_res::<u8>(None, len.max(1), false, false)?;
+            let raw = pg_alloc_res(None, len.max(1), false, false)?.as_mut_ptr().cast::<u8>();
             if len > 0
                 && let Err(e) = call_host(|eb| sift_host_buffile_read_exact(core::ptr::from_mut(file), raw, len, eb))
             {

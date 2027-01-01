@@ -26,12 +26,14 @@ pub(crate) unsafe fn rank_post_block_tf(
     unsafe {
         sift_post_block_tf(pc, rank, cnt, crate::guard::opt_slice_mut(dst.as_mut_ptr().cast(), dst.len()));
         if pg_block_tf_check_on() {
-            let all = crate::host::pg_alloc_res::<u8>(
+            let all = crate::host::pg_alloc_res(
                 pg_mcxt_current().as_ref(),
                 (total_n as usize) + SIFT_KERN_PAD,
                 false,
                 false,
-            )?;
+            )?
+            .as_mut_ptr()
+            .cast::<u8>();
             pg_post_stats_push();
             sift_post_group_tf(pc, all);
             pg_post_stats_pop();

@@ -38,15 +38,22 @@ unsafe fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8
             let (ks, ns, cs) =
                 ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
             if gc.cap == 0 {
-                gc.keys = pg_alloc_res(None, ks, false, false)?;
-                gc.nulls = pg_alloc_res(None, ns, false, false)?;
-                gc.counts = pg_alloc_res(None, cs, false, false)?;
+                gc.keys = pg_alloc_res(None, ks, false, false)?.as_mut_ptr().cast();
+                gc.nulls = pg_alloc_res(None, ns, false, false)?.as_mut_ptr().cast();
+                gc.counts = pg_alloc_res(None, cs, false, false)?.as_mut_ptr().cast();
             } else {
-                gc.keys = repalloc_res(gc.keys, ks, false)?;
-                gc.nulls = repalloc_res(gc.nulls, ns, false)?;
-                gc.counts = repalloc_res(gc.counts, cs, false)?;
+                gc.keys =
+                    repalloc_res(opt_slice_mut(gc.keys.cast(), gc.cap as usize * nk * size_of::<i64>()), ks, false)?
+                        .as_mut_ptr()
+                        .cast();
+                gc.nulls =
+                    repalloc_res(opt_slice_mut(gc.nulls.cast(), gc.cap as usize), ns, false)?.as_mut_ptr().cast();
+                gc.counts =
+                    repalloc_res(opt_slice_mut(gc.counts.cast(), gc.cap as usize * size_of::<i64>()), cs, false)?
+                        .as_mut_ptr()
+                        .cast();
             }
-            let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?;
+            let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?.as_mut_ptr().cast::<u32>();
             let slots_sl = opt_slice_mut(slots, new_htcap as usize);
             let ng = gc.ngroups as usize;
             let keys_sl = opt_slice(gc.keys, ng * nk);
@@ -228,12 +235,8 @@ unsafe fn count_group_grouped(
                         cur_block = b;
                     }
                     for at in attrs_sl {
-                        let ab = if has_dc && at.col < seg_ncols {
-                            &raw const attr_blk[at.col as usize]
-                        } else {
-                            ptr::null()
-                        };
-                        sift_seg_attr_page_mask(ab, pg as i32, at, mask.as_mut_ptr(), unknown.as_mut_ptr());
+                        let ab = (has_dc && at.col < seg_ncols).then(|| &attr_blk[at.col as usize]);
+                        sift_seg_attr_page_mask(ab, pg as i32, at, &mut mask, Some(&mut unknown));
                     }
                     if mask.iter().any(|&v| v != 0) {
                         if !has_dc || !all_gcols {
@@ -313,7 +316,7 @@ pub(crate) unsafe fn count_grouped(
                 sb: u32::MAX,
                 allvis: PageMask::default(),
             };
-            let it_ptr = iter_begin_rs(core::ptr::from_mut(plan), false)?;
+            let it_ptr = iter_begin_rs(plan, false)?;
             let it = &mut *it_ptr;
             let (mut sb, mut total) = (0u32, 0i64);
             let res = (|| -> Result<(), SiftError> {

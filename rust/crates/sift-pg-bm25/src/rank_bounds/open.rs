@@ -29,10 +29,13 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
 
         let mut rs =
             RankSeg { s, last: -1, has_live_bounds: rank_has_live_bounds(p.segments.get_mut(s)), ..RankSeg::default() };
-        rs.cs.leafpc = alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?;
-        rs.cs.leafor = alloc_typed::<*mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?;
+        rs.cs.leafpc = alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?
+            .as_mut_ptr()
+            .cast::<*mut *mut c_void>();
+        rs.cs.leafor =
+            alloc_typed::<*mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?.as_mut_ptr().cast::<*mut c_void>();
         let ic = if p.nphr > 0 && !opt_slice(p.segheap, ns)[s] {
-            let ic_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?;
+            let ic_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<CIterCurs>();
             *ic_p = CIterCurs { leafpc: rs.cs.leafpc, pos: r.phrpos };
             ic_p.cast_const()
         } else {
@@ -46,18 +49,21 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         let leaves = opt_slice(p.leaves, nl);
         if !ic.is_null() && p.rescore {
             let mut cs2 = CSegCurs {
-                leafpc: alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?,
+                leafpc: alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?
+                    .as_mut_ptr()
+                    .cast::<*mut *mut c_void>(),
                 ..rs.cs.take_cursors()
             };
-            let ic2_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?;
+            let ic2_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<CIterCurs>();
             *ic2_p = CIterCurs { leafpc: cs2.leafpc, pos: r.phrpos };
             rs.phrase_score = vec![Default::default(); p.nphr as usize];
             rs.phrase_group = vec![None; p.nphr as usize];
             for (i, ph) in opt_slice(p.phr, p.nphr.max(0) as usize).iter().enumerate() {
                 let lf0 = *ph.leaf as usize;
                 if leaves[lf0].optional == i as i32 {
-                    let phrase = seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt.as_ref())?;
-                    rs.phrase_score[i] = crate::cursor_ops::CursorLink::bind(phrase.as_mut());
+                    let mut phrase =
+                        seg_cursor_rs(p, s, ph.node.as_ref(), Some(&mut cs2), ic2_p.as_ref(), mcxt.as_ref())?;
+                    rs.phrase_score[i] = crate::cursor_ops::CursorLink::bind(phrase.as_mut().map(|c| c.write()));
                 }
             }
             rs.cs.restore_cursors(cs2);
@@ -140,7 +146,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         if !p.filter.is_null() || !p.bridge.is_null() {
             let h = p.segments.get(s).header();
             let seg_sbs = if h.sb_hi >= h.sb_lo { u64::from(h.sb_hi) - u64::from(h.sb_lo) + 1 } else { 0 };
-            let cand = cand_sb_count_rs(p.filter, p.bridge, h.sb_lo, h.sb_hi);
+            let cand = cand_sb_count_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
             if cand == 0 {
                 rs.inverted = true;
             } else {
@@ -319,15 +325,14 @@ pub(crate) unsafe fn rank_widen_rs(r: &mut Ranker, theta: f32) -> Result<(), Sif
 /// Begins a search that ends with the context of its plan, or earlier through `rank_end`.
 ///
 /// # Safety
-/// `plan` is live for as long as the search, and `verify` accepts `arg`.
+/// The plan and the verifier stay live through the search.
 pub(crate) unsafe fn rank_begin(
-    plan: *mut CSiftPlan,
+    p: &mut CSiftPlan,
     k: i64,
-    verify: crate::rank_abi::VerifyFn,
-    arg: *mut c_void,
+    verify: crate::count::Verifier,
 ) -> Result<ContextBox<Ranker>, SiftError> {
     unsafe {
-        let p = &mut *plan;
+        let plan = core::ptr::from_mut(p);
         let tmpcx = mcxt_create(p.mcxt.as_ref(), c"sift candidate", false)?;
         let mut wk = RankWork::new_boxed();
         for f in 0..(p.nfields as usize) {
@@ -341,8 +346,7 @@ pub(crate) unsafe fn rank_begin(
             Ranker {
                 plan,
                 verify,
-                arg,
-                tmpcx,
+                tmpcx: tmpcx.as_ptr(),
                 seg: Vec::new(),
                 units: None,
                 windowed: false,

@@ -1,3 +1,4 @@
+use super::scan_exec::ScanSlot;
 use crate::SiftAnalyzerConfig;
 use crate::analyze::RsAnalyzer;
 use crate::analyze_api::sift_analyzer_create;
@@ -37,20 +38,22 @@ use crate::seg_abi::{CItemPointerData, CSiftAttrTest, SIFT_AT_IN, SIFT_AT_NOT_IN
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostSlot, PgList, SiftErrBuf};
+use sift_abi::{PgList, SiftErrBuf};
+use sift_bm25::score_fallback::FbClauseBucket;
 use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_base::sys::pg_layout;
-pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: *mut sift_abi::PgNode) {
-    let _ = unsafe {
+pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNode) -> Result<(), SiftError> {
+    unsafe {
         guarded_call(|| {
             let a = requests::InspectScan::run_checked(|r| {
-                r.scan = pg_handles.as_ptr().cast();
-                r.node = node.cast();
+                r.scan = pg_handles.0.as_ptr().cast();
+                r.node = node.as_ptr().cast();
             });
             let (cxt, tmpcx, idx, heap, cps, heap_opened) = (a.context, a.temporary, a.index, a.heap, a.slot, a.flag);
             #[cfg(feature = "testing")]
@@ -69,15 +72,15 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: *mut sift_abi::
             }
             MemoryContextDelete(tmpcx.cast());
             MemoryContextDelete(cxt.cast());
-            pfree(pg_handles.as_ptr().cast());
+            pfree(pg_handles.0.as_ptr().cast());
         })
-    };
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_explain_rs(
-    node: *mut sift_abi::PgNode,
+    node: &sift_abi::PgNode,
     pg_handles: &ScanHandles,
-    ancestors: *mut c_void,
+    ancestors: Option<PgRef<'_, PgList>>,
     es: &sift_abi::PgExplainState,
     mode: c_int,
     k: i64,
@@ -95,9 +98,9 @@ pub(crate) unsafe fn cscan_explain_rs(
     unsafe {
         let a = guarded_call(|| {
             requests::ExplainScan::run_checked(|r| {
-                r.node = node.cast();
-                r.scan = pg_handles.as_ptr().cast();
-                r.state = ancestors.cast();
+                r.node = node.as_ptr().cast();
+                r.scan = pg_handles.0.as_ptr().cast();
+                r.state = ancestors.as_ptr().cast();
                 r.explain = es.as_ptr().cast();
                 r.kind = i64::from(mode);
             })
@@ -193,7 +196,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
         crate::host::guarded(|| {
             let a = requests::SemiInfo::run_checked(|r| {
                 r.index = i64::from(semi_idx);
-                r.scan = pg_handles.as_ptr().cast();
+                r.scan = pg_handles.0.as_ptr().cast();
             });
             let mut eb = SiftErrBuf::zero();
             let (roid, col, att) = (a.relid as u32, a.column as c_int, a.attribute as i16);
@@ -268,7 +271,7 @@ pub(crate) unsafe fn fb_bind_clause_rs<'a>(
         guarded_call(|| {
             let a = requests::BindClause::run_checked(|r| {
                 r.action = i64::from(idx);
-                r.scan = pg_handles.as_ptr().cast();
+                r.scan = pg_handles.0.as_ptr().cast();
             });
             if a.valid {
                 return None;
@@ -301,7 +304,7 @@ pub(crate) unsafe fn fb_bind_clause_rs<'a>(
             requests::BindClause::run_checked(|r| {
                 r.action = -2;
                 r.index = i64::from(idx);
-                r.scan = pg_handles.as_ptr().cast();
+                r.scan = pg_handles.0.as_ptr().cast();
                 r.clause = an.cast();
                 r.data = q.cast();
             });
@@ -311,6 +314,29 @@ pub(crate) unsafe fn fb_bind_clause_rs<'a>(
     }
 }
 #[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn fb_clause_doc(
+    pg_handles: &ScanHandles,
+    idx: usize,
+) -> Result<Option<&mut crate::query_match::RsDoc>, SiftError> {
+    unsafe {
+        guarded_call(|| {
+            let a = requests::FallbackScan::run_checked(|r| {
+                r.action = 3;
+                r.count = idx as i64;
+                r.scan = pg_handles.0.as_ptr().cast();
+            });
+            if a.matched {
+                Some(McxtRef::from_raw(a.slot.cast()).switch(|| {
+                    let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
+                    let bytes = pos_text_slice(&*t.cast());
+                    sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), bytes)
+                }))
+            } else {
+                None
+            }
+        })
+    }
+}
 pub(crate) unsafe fn fb_scan_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
@@ -318,7 +344,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
     keep: bool,
     score: f32,
     max_score: f32,
-) -> Result<(bool, *mut c_void), SiftError> {
+) -> Result<(bool, ScanSlot<'_>), SiftError> {
     if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
         let a = requests::FallbackScan {
             action: i64::from(op),
@@ -326,32 +352,18 @@ pub(crate) unsafe fn fb_scan_op_rs(
             score: score.into(),
             max_score: max_score.into(),
             valid: keep,
-            scan: pg_handles.as_ptr().cast(),
+            scan: pg_handles.0.as_ptr().cast(),
             ..Default::default()
         };
         let a = unsafe { a.invoke() }?;
-        return Ok((a.matched, a.slot.cast()));
+        return Ok((a.matched, unsafe { PgRef::from_raw(a.slot.cast()) }));
     }
     unsafe {
         guarded_call(|| {
-            let (ok, mut out): (bool, *mut c_void) = (false, ptr::null_mut());
-            if op == 3 {
-                let a = requests::FallbackScan::run_checked(|r| {
-                    r.action = 3;
-                    r.count = i64::from(idx);
-                    r.scan = pg_handles.as_ptr().cast();
-                });
-                if a.matched {
-                    out = McxtRef::from_raw(a.slot.cast()).switch(|| {
-                        let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
-                        let bytes = pos_text_slice(&*t.cast());
-                        core::ptr::from_mut(sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), bytes)).cast()
-                    });
-                }
-            } else if op == 5 || op == 7 || op == 8 {
+            if op == 5 || op == 7 || op == 8 {
                 let a = requests::FallbackScan::run_checked(|r| {
                     r.action = i64::from(op);
-                    r.scan = pg_handles.as_ptr().cast();
+                    r.scan = pg_handles.0.as_ptr().cast();
                 });
                 let (rows, cxt, rowslot) = (a.slot, a.context, a.data);
                 if op == 5 {
@@ -366,26 +378,23 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     if op == 8 {
                         ExecDropSingleTupleTableSlot(rowslot.cast());
                         MemoryContextDelete(cxt.cast());
-                        pfree(pg_handles.as_ptr().cast());
+                        pfree(pg_handles.0.as_ptr().cast());
                     }
                 }
             }
-            (ok, out)
+            (false, None)
         })
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn fb_plan_build_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    clauses: *mut PgList,
-    order: *const c_int,
-    bucket: *const u8,
-    n: c_int,
-    out_plan: &mut *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn fb_plan_build_rs<'a>(
+    root: &'a sift_abi::HostPlannerInfo,
+    rel: &sift_abi::HostRelOptInfo,
+    best: PgRef<'_, sift_pg_sys::pg::CustomPath>,
+    tlist: Option<PgRef<'_, PgList>>,
+    clauses: Option<PgRef<'_, PgList>>,
+    classified: &[(usize, FbClauseBucket)],
+) -> Result<Option<PgRef<'a, sift_pg_sys::pg::Plan>>, SiftError> {
     unsafe {
         guarded_call(|| {
             let (mut sec, mut pln, mut cuts, mut ds, mut qs, mut any_l, mut ixs) = (
@@ -397,22 +406,21 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-            let count = n.max(0) as usize;
-            for (&b, &index) in opt_slice(bucket, count).iter().zip(opt_slice(order, count)) {
-                if b == 0 {
+            for &(index, b) in classified {
+                if b == FbClauseBucket::Skip {
                     continue;
                 }
                 let a = requests::InspectClause::run_checked(|r| {
-                    r.index = i64::from(index);
-                    r.relation = rel.cast();
-                    r.clauses = clauses.cast();
+                    r.index = index as i64;
+                    r.relation = rel.as_ptr().cast();
+                    r.clauses = clauses.as_ptr().cast();
                 });
                 let cl = a.document;
-                if b == 3 {
+                if b == FbClauseBucket::Cut {
                     cuts = lappend(cuts, cl);
                     continue;
                 }
-                if b == 1 {
+                if b == FbClauseBucket::Secure {
                     sec = lappend(sec, cl);
                 } else {
                     pln = lappend(pln, cl);
@@ -436,10 +444,10 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 }
             }
             let fin = requests::ScoreReferences::run_checked(|r| {
-                r.root = root.cast();
-                r.relation = rel.cast();
-                r.target = best.cast();
-                r.expressions = tlist.cast();
+                r.root = root.as_ptr().cast();
+                r.relation = rel.as_ptr().cast();
+                r.target = best.as_ptr().cast();
+                r.expressions = tlist.as_ptr().cast();
                 r.refs = sec.cast();
                 r.output = pln.cast();
                 r.node = cuts.cast();
@@ -462,10 +470,10 @@ pub(crate) unsafe fn fb_plan_build_rs(
             }
             let mk = crate::host::unwrap_or_raise(
                 requests::MakeScan {
-                    root: root.cast(),
-                    relation: rel.cast(),
-                    target: best.cast(),
-                    clauses: tlist.cast(),
+                    root: root.as_ptr().cast(),
+                    relation: rel.as_ptr().cast(),
+                    target: best.as_ptr().cast(),
+                    clauses: tlist.as_ptr().cast(),
                     expressions: stl.cast(),
                     scan: any_l.cast(),
                     output: ixs.cast(),
@@ -477,7 +485,7 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 exprs = crate::pg::server::lappend(exprs, p);
             }
             sift_pg_base::sys::pg_set_cscan_custom_exprs(mk.root.cast(), exprs.cast());
-            *out_plan = mk.root.cast();
+            PgRef::from_raw(mk.root.cast())
         })
     }
 }
@@ -487,21 +495,21 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
     off: u16,
     need_recheck: bool,
     pass_out: &mut bool,
-    slot_out: &mut *mut HostSlot,
+    slot_out: &mut ScanSlot<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let h = pg_handles.as_ptr();
+            let h = pg_handles.0.as_ptr();
             let mut tid = CItemPointerData::new(blk, off);
             *pass_out = false;
-            *slot_out = ptr::null_mut();
+            *slot_out = None;
             if sift_vis_fetch((*h).vis_ptr.cast(), (&raw mut tid).cast(), (*h).heapslot) {
                 let mut ok = true;
                 if need_recheck {
                     ok = McxtRef::from_raw((*h).tmpcx).switch(|| {
                         let dcall = requests::ScanAction::run_checked(|r| {
                             r.action = 6;
-                            r.scan = pg_handles.as_ptr().cast();
+                            r.scan = pg_handles.0.as_ptr().cast();
                         });
                         !dcall.state.is_null() && sift_plan_recheck((*h).plan, dcall.state.cast())
                     });
@@ -510,10 +518,10 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
                 if ok {
                     let q = requests::ScanExpression::run_checked(|r| {
                         r.action = 0;
-                        r.scan = pg_handles.as_ptr().cast();
+                        r.scan = pg_handles.0.as_ptr().cast();
                     });
                     *pass_out = q.matched;
-                    *slot_out = q.result.cast();
+                    *slot_out = PgRef::from_raw(q.result.cast());
                 }
             }
         })
@@ -528,30 +536,30 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
     max_score: f32,
     late: bool,
     kept_out: &mut bool,
-    slot_out: &mut *mut HostSlot,
+    slot_out: &mut ScanSlot<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             let mut tid = CItemPointerData::new(blk, off);
             *kept_out = false;
-            *slot_out = ptr::null_mut();
-            if bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid) {
+            *slot_out = None;
+            if bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) {
                 let q = requests::ScanExpression::run_checked(|r| {
                     r.action = 1;
-                    r.scan = pg_handles.as_ptr().cast();
+                    r.scan = pg_handles.0.as_ptr().cast();
                     r.score = score.into();
                     r.max_score = max_score.into();
                     r.valid = late;
                 });
                 *kept_out = q.matched;
-                *slot_out = q.result.cast();
+                *slot_out = PgRef::from_raw(q.result.cast());
             }
         })
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_verify_leaf_rs(
-    pg_handles: &ScanHandles,
+pub(crate) unsafe fn cscan_verify_leaf_rs<'a>(
+    pg_handles: &'a ScanHandles,
     blk_io: &mut u32,
     off_io: &mut u16,
     wd: bool,
@@ -560,10 +568,10 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
     vm_sb_io: &mut u32,
     allvis: &mut PageMask,
     _kept_only: bool,
-) -> Result<(bool, *mut c_void), SiftError> {
+) -> Result<(bool, Option<PgRef<'a, sift_abi::handles::Varlena>>), SiftError> {
     unsafe {
         guarded_call(|| {
-            let h = pg_handles.as_ptr();
+            let h = pg_handles.0.as_ptr();
             let blk = *blk_io;
             let mut tid = CItemPointerData::new(blk, *off_io);
             let mut doc = ptr::null_mut();
@@ -583,19 +591,19 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
                     crate::host::unwrap_or_raise(eval_vis_sb_mask(&mut *(*h).vis_ptr.cast(), sb, allvis));
                 }
                 (((allvis[pg / 64] >> (pg % 64)) & 1) != 0)
-                    || bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid)
-            } else if !bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid) {
+                    || bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid)
+            } else if !bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) {
                 false
             } else if !(*h).quals.is_null() && !late {
                 let q = requests::ScanExpression::run_checked(|r| {
                     r.valid = isc;
                     r.action = 2;
-                    r.scan = pg_handles.as_ptr().cast();
+                    r.scan = pg_handles.0.as_ptr().cast();
                 });
                 if q.matched && wd {
                     doc = requests::ScanAction::run_checked(|r| {
                         r.action = 6;
-                        r.scan = pg_handles.as_ptr().cast();
+                        r.scan = pg_handles.0.as_ptr().cast();
                     })
                     .state;
                 }
@@ -603,7 +611,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             } else if wd {
                 doc = requests::ScanAction::run_checked(|r| {
                     r.action = 6;
-                    r.scan = pg_handles.as_ptr().cast();
+                    r.scan = pg_handles.0.as_ptr().cast();
                 })
                 .state;
                 !doc.is_null()
@@ -612,7 +620,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             };
             *blk_io = tid.block();
             *off_io = tid.ip_posid;
-            (ok, doc.cast())
+            (ok, PgRef::from_raw(doc.cast()))
         })
     }
 }
@@ -620,21 +628,21 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
     pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
-) -> Result<*mut HostSlot, SiftError> {
+) -> Result<ScanSlot<'_>, SiftError> {
     unsafe {
         let q = requests::ScanExpression {
             action: 3,
-            scan: pg_handles.as_ptr().cast(),
+            scan: pg_handles.0.as_ptr().cast(),
             score: score.into(),
             max_score: max_score.into(),
             ..Default::default()
         };
-        Ok(q.invoke()?.result.cast())
+        Ok(PgRef::from_raw(q.invoke()?.result.cast()))
     }
 }
 pub(crate) unsafe fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) -> Option<&'a [CSiftAttrTest]> {
     unsafe {
-        let h = pg_handles.as_ptr();
+        let h = pg_handles.0.as_ptr();
         let base = (*h).nattr_base;
         let src_sl = opt_slice((*h).attr_ptr.cast::<CSiftAttrTest>(), (*h).nattr as usize);
         let at_sl = unwrap_or_raise(cx.alloc_slice(src_sl));
@@ -645,7 +653,7 @@ pub(crate) unsafe fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) 
                 let ev = requests::ScanAction::run_checked(|r| {
                     r.action = 2;
                     r.index = i as i64;
-                    r.scan = pg_handles.as_ptr().cast();
+                    r.scan = pg_handles.0.as_ptr().cast();
                 });
                 if ev.is_null {
                     let isn = ev.is_array;

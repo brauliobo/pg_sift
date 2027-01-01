@@ -1,8 +1,7 @@
 use crate::planner_maintenance::plan::ast::{
     NT_OPEXPR, PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT,
     SIFT_MODE_RANKED, SIFT_PRIV_GATE, SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, make_float8_const,
-    make_int4_const, make_int8_const, make_oid_const, node_inspect, opt_node_ptr, plan_live, planner_globals,
-    root_info,
+    make_int4_const, make_int8_const, make_oid_const, node_inspect, plan_live, planner_globals, root_info,
 };
 use crate::planner_maintenance::plan::attr::{FilterEst, filter_estimate};
 use crate::planner_maintenance::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
@@ -14,6 +13,7 @@ use sift_bm25::planner_cost::{
 };
 use sift_bm25::planner_math::compute_bm25_index_work;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::sys::pg_layout;
 const PG_BLCKSZ_F64: f64 = sift_abi::pg::BLCKSZ as f64;
 const UNKNOWN_QUERY_SEL: f64 = 0.1;
@@ -125,15 +125,19 @@ pub(crate) fn query_estimate(
 fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
     let mut queries = ptr::null_mut();
-    for item in unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(opt_node_ptr) {
+    for item in
+        unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+    {
         let ic = crate::planner_maintenance::plan::ast::index_clause_info(item);
-        for q in unsafe { PlanList::from_raw(ic.quals.cast()) }.iter().map(opt_node_ptr) {
+        for q in
+            unsafe { PlanList::from_raw(ic.quals.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+        {
             let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag != NT_OPEXPR {
                 return Ok(PlanList::NIL);
             }
-            queries = list_append(queries, opt_node_ptr(unsafe { PlanList::from_raw(ci.child.cast()) }.get(1)))?;
+            queries = list_append(queries, unsafe { PlanList::from_raw(ci.child.cast()) }.get(1).as_ptr().cast())?;
         }
     }
     // SAFETY: `queries` is NIL or a live list built in the planner context.
@@ -372,13 +376,13 @@ fn scan_path<'a>(
     let g = planner_globals();
     let ri = host::rel_stats(rel.as_ptr().cast());
     let all_baserels = root_info(root.as_ptr().cast()).baserels;
-    let filter_psafe = !push || node_inspect(opt_node_ptr(filter)).parallel_safe;
+    let filter_psafe = !push || node_inspect(filter.as_ptr().cast::<sift_abi::PgNode>()).parallel_safe;
     let psafe = g.parallel_scan
         && ri.parallel
         && filter_psafe
         && !(mode == SIFT_MODE_RANKED && (is_partition(rel)? || !bms_is_singleton(all_baserels)?));
     let cpaths = if mode == SIFT_MODE_RANKED && push {
-        list_append(ptr::null_mut(), opt_node_ptr(filter))?
+        list_append(ptr::null_mut(), filter.as_ptr().cast())?
     } else {
         ptr::null_mut()
     };
@@ -402,7 +406,12 @@ pub(crate) fn cheaper(a: PlanNode<'_>, b: Option<PlanNode<'_>>) -> Result<bool, 
     let g = planner_globals();
     let cost_of = |p: PlanNode<'_>| -> Result<f64, SiftError> {
         let pi = node_inspect(p.as_ptr().cast());
-        let k_c = node_inspect(opt_node_ptr(unsafe { PlanList::from_raw(pi.detail.cast()) }.get(SIFT_PRIV_K as usize)));
+        let k_c = node_inspect(
+            unsafe { PlanList::from_raw(pi.detail.cast()) }
+                .get(SIFT_PRIV_K as usize)
+                .as_ptr()
+                .cast::<sift_abi::PgNode>(),
+        );
         let hinted = (k_c.value as i64) > 0;
         Ok(if hinted && pi.number == 0 { pi.startup + pi.rows * g.cpu_tuple_cost } else { pi.total })
     };
@@ -435,7 +444,7 @@ pub(super) fn add_scan_paths<'a>(
     let g = planner_globals();
     let rel_tuples = host::rel_stats(rel.as_ptr().cast()).tuples;
     let fits = shared_hits.min(rel_tuples.max(1.0)) * SIFT_PAR_HIT_SIZE <= f64::from(g.work_mem) * 512.0;
-    let filter_psafe = !push || node_inspect(opt_node_ptr(filter)).parallel_safe;
+    let filter_psafe = !push || node_inspect(filter.as_ptr().cast::<sift_abi::PgNode>()).parallel_safe;
     let nworkers = if parallel && fits && filter_psafe { scan_workers(rel, cand, &est.sc, mode, k)? } else { 0 };
     if nworkers > 0 {
         let pcp = scan_path(paths, est, push, nworkers)?;
@@ -528,9 +537,12 @@ pub(super) fn unknown_query_path<'a>(
     let priv_l = node_inspect(cp.as_ptr().cast()).detail;
     host::attach_child(
         cp.as_ptr().cast(),
-        opt_node_ptr(filter),
-        opt_node_ptr(unsafe { PlanList::from_raw(priv_l.cast()) }.get(SIFT_PRIV_GATE as usize)),
-        opt_node_ptr(unsafe { PlanList::from_raw(priv_l.cast()) }.get(SIFT_PRIV_GATE_TO as usize)),
+        filter.as_ptr().cast::<sift_abi::PgNode>(),
+        unsafe { PlanList::from_raw(priv_l.cast()) }.get(SIFT_PRIV_GATE as usize).as_ptr().cast::<sift_abi::PgNode>(),
+        unsafe { PlanList::from_raw(priv_l.cast()) }
+            .get(SIFT_PRIV_GATE_TO as usize)
+            .as_ptr()
+            .cast::<sift_abi::PgNode>(),
         from,
         to,
     )?;

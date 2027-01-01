@@ -60,17 +60,19 @@ pub(crate) unsafe fn posctx_group(c: &mut CPosCtx, leaf: c_int, pc: RankPosting,
 pub(crate) unsafe fn posctx_create(p_ref: &mut CSiftPlan) -> &mut CPosCtx {
     unsafe {
         let (mcxt, n) = (p_ref.mcxt.as_ref(), p_ref.nleaves.max(1) as usize);
-        let c_ptr = host_alloc_arr_checked::<CPosCtx>(mcxt, 1, true, false);
+        let c_ptr = host_alloc_arr_checked::<CPosCtx>(mcxt, 1, true, false).as_mut_ptr().cast::<CPosCtx>();
         let c = &mut *c_ptr;
         c.plan = p_ref;
         c.mcxt = p_ref.mcxt;
-        c.pc = host_alloc_arr_checked::<Option<RankPosting>>(mcxt, n, true, false);
-        c.g = host_alloc_arr_checked::<*const SiftGrp>(mcxt, n, true, false);
-        c.wpage = host_alloc_arr_checked::<c_int>(mcxt, n, true, false);
-        c.widx = host_alloc_arr_checked::<u32>(mcxt, n, true, false);
-        c.wrank = host_alloc_arr_checked::<u32>(mcxt, n, true, false);
-        c.pb = host_alloc_arr_checked::<SiftPosBuf>(mcxt, n, true, false);
-        c.stamp = host_alloc_arr_checked::<u64>(mcxt, n, true, false);
+        c.pc = host_alloc_arr_checked::<Option<RankPosting>>(mcxt, n, true, false)
+            .as_mut_ptr()
+            .cast::<Option<RankPosting>>();
+        c.g = host_alloc_arr_checked::<*const SiftGrp>(mcxt, n, true, false).as_mut_ptr().cast::<*const SiftGrp>();
+        c.wpage = host_alloc_arr_checked::<c_int>(mcxt, n, true, false).as_mut_ptr().cast::<c_int>();
+        c.widx = host_alloc_arr_checked::<u32>(mcxt, n, true, false).as_mut_ptr().cast::<u32>();
+        c.wrank = host_alloc_arr_checked::<u32>(mcxt, n, true, false).as_mut_ptr().cast::<u32>();
+        c.pb = host_alloc_arr_checked::<SiftPosBuf>(mcxt, n, true, false).as_mut_ptr().cast::<SiftPosBuf>();
+        c.stamp = host_alloc_arr_checked::<u64>(mcxt, n, true, false).as_mut_ptr().cast::<u64>();
         for pb in opt_slice_mut(c.pb, n) {
             pb.mcxt = p_ref.mcxt;
         }
@@ -99,18 +101,8 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
                     let wpage = opt_slice_mut(c.wpage, n);
                     let widx = opt_slice_mut(c.widx, n);
                     let wrank = opt_slice_mut(c.wrank, n);
-                    let rank = sift_rs_posctx_rank(
-                        g.pages.as_ptr(),
-                        g.off,
-                        g.w,
-                        g.base,
-                        c.page,
-                        c.off,
-                        &raw mut wpage[idx],
-                        &raw mut widx[idx],
-                        &raw mut wrank[idx],
-                    );
-                    post_positions_rs(posting.write(), rank, &raw mut pbs[idx])?;
+                    let rank = sift_rs_posctx_rank(g, c.page, c.off, &mut wpage[idx], &mut widx[idx], &mut wrank[idx]);
+                    post_positions_rs(posting.write(), rank, &mut pbs[idx])?;
                     stamps[idx] = c.doc;
                 }
                 let pb = &pbs[idx];
@@ -212,21 +204,21 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
         }
     })
 }
-pub(crate) unsafe fn phrase_cursor(
+pub(crate) unsafe fn phrase_cursor<'a>(
     p: &CSiftPlan,
     s: c_int,
     ph: c_int,
-    kid: *mut SiftCur,
-    ic: *const CIterCurs,
-    cx: Option<&HostMemCtx>,
-) -> *mut SiftCur {
+    kid: Option<crate::cursor_ops::PostingCursorRef<'a>>,
+    ic: Option<&CIterCurs>,
+    cx: Option<&'a HostMemCtx>,
+) -> Option<crate::cursor_ops::PostingCursorRef<'a>> {
     unsafe {
-        let p = p;
+        let kid = kid?;
         let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)[(s * p.nphr + ph) as usize];
-        if kid.is_null() || ic.is_null() || !phok {
-            return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude { ptr::null_mut() } else { kid };
-        }
-        let pc_ptr = host_alloc_arr_checked::<PhraseCur>(cx, 1, true, false);
+        let Some(ic) = ic.filter(|_| phok) else {
+            return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude { None } else { Some(kid) };
+        };
+        let pc_ptr = host_alloc_arr_checked::<PhraseCur>(cx, 1, true, false).as_mut_ptr().cast::<PhraseCur>();
         let pc = &mut *pc_ptr;
         let mut buf = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -237,10 +229,10 @@ pub(crate) unsafe fn phrase_cursor(
         pc.c.buf = crate::cursor_ops::CursorScratch::bind(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
         pc.c.ub1 = 255;
         pc.c.u.op.kids = crate::cursor_ops::CursorSlots::bind(core::slice::from_mut(&mut pc.kid));
-        pc.c.u.op.kids.push(core::cell::Cell::from_mut(&mut *kid));
+        pc.c.u.op.kids.push(kid.0);
         pc.ic = ic;
         pc.ph = ph;
-        &raw mut pc.c
+        Some(crate::cursor_ops::PostingCursorRef(core::cell::Cell::from_mut(&mut pc.c)))
     }
 }
 #[inline]
@@ -257,7 +249,11 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, &*l.node.cast::<SiftQNode>());
             if tf > 0 {
-                let w = leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize)).expect("weighed leaf").w;
+                let w = crate::host::unwrap_or_raise(
+                    leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize))
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing weight for matching term")),
+                )
+                .w;
                 return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
             }
             return 0.0;
@@ -312,7 +308,7 @@ pub(crate) fn doc_pass(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: O
     }
     true
 }
-pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: &mut f32) -> bool {
+pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: &mut f32) -> bool {
     unsafe {
         let bytes = pos_text_slice(&*doc);
         let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);

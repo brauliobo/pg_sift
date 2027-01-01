@@ -82,20 +82,20 @@ pub unsafe fn run_new(
     worker: c_int,
     id: c_int,
     nfields: c_int,
-) -> *mut CSiftRun {
+) -> &mut CSiftRun {
     unsafe {
         let total = size_of::<CSiftRun>();
-        let run_ptr = unwrap_or_raise(pg_alloc_res::<CSiftRun>(mcxt, total, true, false));
+        let run_ptr = unwrap_or_raise(pg_alloc_res(mcxt, total, true, false)).as_mut_ptr().cast::<CSiftRun>();
         let run = &mut *run_ptr;
         run.nfields = nfields;
         run.resident_limit = usize::MAX;
         run.files = files;
         run.worker = worker;
         run.id = id;
-        run_ptr
+        run
     }
 }
-pub unsafe fn run_new_home(mcxt: Option<&HostMemCtx>, home: &mut CRunHome, fields: c_int) -> *mut CSiftRun {
+pub unsafe fn run_new_home<'a>(mcxt: Option<&'a HostMemCtx>, home: &mut CRunHome, fields: c_int) -> &'a mut CSiftRun {
     unsafe {
         let id = home.nfiles;
         home.nfiles += 1;
@@ -153,7 +153,7 @@ pub unsafe fn sift_merge_to_run<'cx>(
     unsafe {
         let out = &mut *run_new_home(pg_mcxt_current().as_ref(), home, runs[0].nfields);
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift run merge", true)?;
-        let _old_mcxt = crate::dispatch::switch_context(cxt.as_ref());
+        let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
         let res = (|| -> Result<(), SiftError> {
             let mut io = super::CRunIO::default();
             sift_rs_r3_io_init_write(&mut io, out, budget)?;
@@ -195,7 +195,7 @@ pub unsafe fn sift_merge_to_run<'cx>(
             Ok(())
         })();
         drop(_old_mcxt);
-        pg_mcxt_delete(cxt.as_ref());
+        pg_mcxt_delete(Some(cxt));
         res?;
         Ok(out)
     }

@@ -60,12 +60,12 @@ impl RunSpool {
     }
 
     /// Gives the spool to a consumer that closes it.
-    pub(crate) fn into_raw(self) -> *mut SiftSpool {
-        core::mem::ManuallyDrop::new(self).0.as_ptr()
+    pub(crate) unsafe fn into_spool<'a>(self) -> &'a mut SiftSpool {
+        unsafe { &mut *core::mem::ManuallyDrop::new(self).0.as_ptr() }
     }
 
-    pub(crate) fn as_ptr(&self) -> *mut SiftSpool {
-        self.0.as_ptr()
+    pub(crate) fn spool(&self) -> &SiftSpool {
+        unsafe { self.0.as_ref() }
     }
 
     pub(crate) unsafe fn shared(files: RunFiles, name: &CStr) -> Result<Self, SiftError> {
@@ -142,7 +142,7 @@ impl RunSpool {
     }
 
     pub(crate) fn export(self) -> Result<CSiftSpoolRef, SiftError> {
-        let spool = self.into_raw();
+        let spool = unsafe { self.into_spool() };
         unsafe { host_try(|| SpoolOwner::from_raw(spool).export()) }
     }
 }

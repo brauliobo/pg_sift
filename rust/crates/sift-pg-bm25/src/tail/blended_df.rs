@@ -5,21 +5,24 @@ use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::liveness::{seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release};
 use core::cmp::Ordering;
-use core::ffi::c_int;
+
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
-pub(crate) unsafe fn tail_wbuf_terms_rs(l: &CEvalLeaf, out: *mut *mut CLeafTerm) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn tail_wbuf_terms_rs(
+    l: &CEvalLeaf,
+    out: &mut [core::mem::MaybeUninit<&mut CLeafTerm>],
+) -> Result<usize, SiftError> {
     unsafe {
         let Some(tab) = l.wbuf_terms().filter(|tab| !tab.is_empty()) else {
             return Ok(0);
         };
         for (idx, e) in tab.values().enumerate() {
-            let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?;
+            let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
             let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
-            let raw_s = pg_alloc_res::<u8>(None, tlen + 1, false, false)?;
+            let raw_s = pg_alloc_res(None, tlen + 1, false, false)?.as_mut_ptr().cast::<u8>();
             sift_pg_base::guard::copy_opt(e.term.as_ptr(), raw_s, tlen);
             *raw_s.add(tlen) = 0;
             let lt = &mut *raw_t;
@@ -27,9 +30,9 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(l: &CEvalLeaf, out: *mut *mut CLeafTerm)
             lt.len = tlen as i32;
             lt.info.df = e.df;
             lt.info.ldf = e.df;
-            *out.add(idx) = lt;
+            out[idx].write(lt);
         }
-        Ok(tab.len() as i32)
+        Ok(tab.len())
     }
 }
 struct TopItem {
@@ -224,8 +227,9 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                             present.push(i);
                             cur_info[i] = ts.info;
                             if (cur_info[i].flags & SIFT_TERM_INLINE) != 0 && cur_info[i].pos_len > 0 {
-                                let pbuf =
-                                    pg_alloc_res::<u8>(p.mcxt.as_ref(), cur_info[i].pos_len as usize, false, false)?;
+                                let pbuf = pg_alloc_res(p.mcxt.as_ref(), cur_info[i].pos_len as usize, false, false)?
+                                    .as_mut_ptr()
+                                    .cast::<u8>();
                                 sift_pg_base::guard::copy_opt(
                                     cur_info[i].inline_pos,
                                     pbuf,
@@ -279,9 +283,12 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             let items: Vec<TopItem> = heap_top.into_vec();
             tt.n = items.len() as i32;
             for (idx, item) in items.into_iter().enumerate() {
-                let raw_t = pg_alloc_res::<u8>(p.mcxt.as_ref(), item.term.len().max(1), false, false)?;
+                let raw_t =
+                    pg_alloc_res(p.mcxt.as_ref(), item.term.len().max(1), false, false)?.as_mut_ptr().cast::<u8>();
                 sift_pg_base::guard::copy_opt(item.term.as_ptr(), raw_t, item.term.len());
-                let raw_i = alloc_typed::<SiftTermInfo>(p.mcxt.as_ref(), ns.max(1), false, false)?;
+                let raw_i = alloc_typed::<SiftTermInfo>(p.mcxt.as_ref(), ns.max(1), false, false)?
+                    .as_mut_ptr()
+                    .cast::<SiftTermInfo>();
                 sift_pg_base::guard::copy_opt(item.info.as_ptr(), raw_i, ns);
                 *tt.t.add(idx) = CTopTerm {
                     term: raw_t.cast(),
@@ -307,10 +314,10 @@ pub(crate) unsafe fn tail_weigh_top_rs(
     unsafe {
         tt.e = eval_max_expansions().clamp(1, WIDE_MAX_MAX);
         tt.n = 0;
-        tt.t = alloc_typed::<CTopTerm>(None, tt.e as usize, true, false)?;
+        tt.t = alloc_typed::<CTopTerm>(None, tt.e as usize, true, false)?.as_mut_ptr().cast::<CTopTerm>();
         let ns = p.segments.len().max(1);
-        l.tail_mb = pg_alloc_res(p.mcxt.as_ref(), ns, true, false)?;
-        l.all_mb = pg_alloc_res(p.mcxt.as_ref(), ns, true, false)?;
+        l.tail_mb = pg_alloc_res(p.mcxt.as_ref(), ns, true, false)?.as_mut_ptr().cast();
+        l.all_mb = pg_alloc_res(p.mcxt.as_ref(), ns, true, false)?.as_mut_ptr().cast();
         tail_wide_blended_df_rs(p, l, Some(tt), nterms)
     }
 }
@@ -335,7 +342,7 @@ pub(crate) unsafe fn tail_top_install_rs(
                 *l.terms.add(s) = ptr::null_mut();
                 continue;
             }
-            let dst = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), n, true, false)?;
+            let dst = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), n, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
             *l.terms.add(s) = dst;
             let mut idx = 0usize;
             for it in items.iter() {
@@ -343,7 +350,8 @@ pub(crate) unsafe fn tail_top_install_rs(
                 if inf.ldf == 0 {
                     continue;
                 }
-                let tbuf = pg_alloc_res::<u8>(p.mcxt.as_ref(), (it.len as usize).max(1), false, false)?;
+                let tbuf =
+                    pg_alloc_res(p.mcxt.as_ref(), (it.len as usize).max(1), false, false)?.as_mut_ptr().cast::<u8>();
                 sift_pg_base::guard::copy_opt(it.term.cast::<u8>(), tbuf, it.len.max(0) as usize);
                 let slot = &mut *dst.add(idx);
                 slot.term = tbuf.cast();

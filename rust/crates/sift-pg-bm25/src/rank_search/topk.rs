@@ -231,8 +231,8 @@ unsafe fn rank_candidate(
         p.stats.candidates += 1;
         r.verification.segment.set(seg);
         let verify_res = crate::count::in_scratch(r.tmpcx.as_ref(), || {
-            crate::count::verify_candidate(r.verify, r.arg, &mut tid, heap, |doc| {
-                rank_doc_pass_score(&*r.plan, &*doc.cast::<sift_abi::handles::Varlena>(), &mut score)
+            crate::count::verify_candidate(r.verify, &mut tid, heap, |doc| {
+                rank_doc_pass_score(&*r.plan, doc, &mut score)
             })
         });
         r.verification.segment.set(-1);
@@ -510,7 +510,7 @@ pub(super) unsafe fn rank_zero_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
         if !p.score_root.is_null() && sift_kern_topk_theta(&raw const stg.tk) > 0.0 {
             return Ok(());
         }
-        let it = iter_begin_rs(r.plan, !p.score_root.is_null())?;
+        let it = iter_begin_rs(&mut *r.plan, !p.score_root.is_null())?;
         let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
         let res = (|| -> Result<(), SiftError> {
             while iter_next_rs(&mut *it, &mut pm)? {

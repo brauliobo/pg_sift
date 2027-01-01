@@ -81,7 +81,10 @@ unsafe fn with_readers<T>(
 ) -> Result<T, SiftError> {
     unsafe {
         let ns = segs.len();
-        let rd = opt_slice_mut(alloc_typed::<CRunReader<'_>>(None, ns, true, false)?, ns);
+        let rd = opt_slice_mut(
+            alloc_typed::<CRunReader<'_>>(None, ns, true, false)?.as_mut_ptr().cast::<CRunReader<'_>>(),
+            ns,
+        );
         let mut readers = None;
         if terms {
             let mut plan = CSegReadPlan::default();
@@ -209,13 +212,13 @@ pub unsafe fn sift_segs_write(
     unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), c"sift segment write", true);
         let result = (|| {
-            let sw = sift_segs_write_docs(segs, budget, wt, seg_gen, score, &*cxt)?;
+            let sw = sift_segs_write_docs(segs, budget, wt, seg_gen, score, cxt)?;
             sift_segw_spool(sw, sift_merge_term_bytes(merge_writer_bytes(budget)));
             sift_segs_write_range(segs, budget, None, None, sw)?;
             sift_segw_finish(sw, entry);
             Ok(())
         })();
-        pg_mcxt_delete(cxt.as_ref());
+        pg_mcxt_delete(Some(cxt));
         result
     }
 }
@@ -284,7 +287,8 @@ pub unsafe fn sift_run_from_segment<'cx>(
         let mut ds = DumpState { io: FromZeros::new_zeroed(), prev: 0, ndocs, nf, run: &mut *run_ptr };
         ds.io.spool = Some(unwrap_or_raise(run_open_write(ds.run)));
         ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as i32;
-        let buf_raw = unwrap_or_raise(pg_alloc_res::<u8>(Some(mcxt), ds.io.cap as usize, true, false));
+        let buf_raw =
+            unwrap_or_raise(pg_alloc_res(Some(mcxt), ds.io.cap as usize, true, false)).as_mut_ptr().cast::<u8>();
         ds.io.buf = buf_raw;
         ds.run.ndocs = ndocs;
         let seg_flags = (&*seg).entry.flags;

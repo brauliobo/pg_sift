@@ -92,10 +92,12 @@ fn ensure_memo_init() {
         unsafe {
             static KIND: crate::caches_api::CacheRegistration = crate::caches_api::CacheRegistration::new(
                 c"bm25_analyze_ts",
-                ts_slots_oldest,
-                ts_slots_evict_one,
-                None,
-                Some(ts_slots_bytes),
+                crate::caches_api::CacheCallbacks {
+                    oldest: ts_slots_oldest,
+                    evict_one: ts_slots_evict_one,
+                    evict_all: None,
+                    bytes: Some(ts_slots_bytes),
+                },
             );
             bm25a_ts_register_hooks(ts_memo_invalidate);
             KIND.register();

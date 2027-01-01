@@ -67,16 +67,16 @@ pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
 #[cfg(not(feature = "host-embed"))]
-fn text_of(
-    index: &HostRel,
-    values: &[u64],
-    isnull: &[bool],
-    cx: McxtRef<'_>,
-) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
+fn text_of<'a>(
+    index: &'a HostRel,
+    values: &'a [u64],
+    isnull: &'a [bool],
+    cx: McxtRef<'a>,
+) -> Result<Option<Document<'a>>, SiftError> {
     // SAFETY: `index` is open, `values`/`isnull` cover its key columns, and `cx` is live.
     unsafe {
         let row = KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values, isnull);
-        Ok(row.document(cx)?.map_or(ptr::null_mut(), Document::as_ptr))
+        Ok(row.document(cx)?)
     }
 }
 #[cfg(not(feature = "host-embed"))]
@@ -88,6 +88,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
 ) -> *mut sift_abi::handles::Varlena {
     pg_call(unsafe { index.as_ref() }, || unsafe {
         text_of(&*index, opt_slice(values, INDEX_MAX_KEYS), opt_slice(isnull, INDEX_MAX_KEYS), McxtRef::from_raw(cx))
+            .map(|doc| doc.map_or(ptr::null_mut(), |d| d.text.as_ptr()))
     })
 }
 #[cfg(not(feature = "host-embed"))]
@@ -103,6 +104,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
         let mut isnull = [false; INDEX_MAX_KEYS];
         bm25a_doc_slot_values_try(&*heap, &*info, &*slot, &*estate, &mut values, &mut isnull)?;
         text_of(&*index, &values, &isnull, McxtRef::from_raw(ptr::null_mut()))
+            .map(|doc| doc.map_or(ptr::null_mut(), |d| d.text.as_ptr()))
     })
 }
 #[cfg(not(feature = "host-embed"))]

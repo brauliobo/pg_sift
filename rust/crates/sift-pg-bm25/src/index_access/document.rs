@@ -55,12 +55,12 @@ pub(crate) struct IndexedValue<'r> {
 /// The text that the index holds for a row.
 #[derive(Clone, Copy)]
 pub(crate) struct Document<'c> {
-    text: &'c Varlena,
+    pub(crate) text: &'c Varlena,
     context: McxtRef<'c>,
 }
 
-fn function(fill: impl FnOnce(*mut FmgrInfo)) -> UnsafeCell<FmgrInfo> {
-    let info = UnsafeCell::new(FmgrInfo {
+fn function(fill: impl FnOnce(&mut FmgrInfo)) -> UnsafeCell<FmgrInfo> {
+    let mut info = UnsafeCell::new(FmgrInfo {
         fn_addr: None,
         fn_oid: pg::InvalidOid,
         fn_nargs: 0,
@@ -71,7 +71,7 @@ fn function(fill: impl FnOnce(*mut FmgrInfo)) -> UnsafeCell<FmgrInfo> {
         fn_mcxt: ptr::null_mut(),
         fn_expr: ptr::null_mut(),
     });
-    fill(info.get());
+    fill(info.get_mut());
     info
 }
 
@@ -214,13 +214,16 @@ impl<'r> BuildRow<'r> {
         }
         let text = cx.switch(|| match self.only_key() {
             // SAFETY: the guard catches what the conversion raises.
-            Some(key) => guard(|| unsafe { key.text() }),
+            Some(key) => guard(|| unsafe { key.text(cx) }),
             None => self.joined(cx),
         })?;
-        Ok(Some(Document { text: unsafe { &*text.cast() }, context: cx }))
+        Ok(Some(Document { text, context: cx }))
     }
 
-    fn joined(self, cx: McxtRef<'_>) -> Result<*mut varlena, PgError> {
+    fn joined<'c>(self, cx: McxtRef<'c>) -> Result<&'c Varlena, PgError>
+    where
+        'r: 'c,
+    {
         let limit = bm25a_max_alloc_size() - bm25a_varhdrsz();
         let mut texts = [ptr::null_mut::<varlena>(); INDEX_MAX_KEYS];
         // SAFETY: every text is a detoasted value, and the new chunk has room for all of them.
@@ -228,7 +231,7 @@ impl<'r> BuildRow<'r> {
             let mut length = self.values.len().saturating_sub(1);
             for (text, key) in texts.iter_mut().zip(self.keys()) {
                 if let Some(key) = key {
-                    *text = key.text();
+                    *text = key.text(cx).as_ptr().cast();
                     length += pg::VARSIZE_ANY_EXHDR(text.cast());
                 }
             }
@@ -254,7 +257,7 @@ impl<'r> BuildRow<'r> {
                     pg::pfree(text.cast());
                 }
             }
-            Ok(document)
+            Ok(&*document.cast())
         })?;
         joined.map_err(|length| self.too_long(length, limit))
     }
@@ -316,16 +319,19 @@ impl<'r> IndexedValue<'r> {
     ///
     /// # Safety
     /// Can raise an error.
-    unsafe fn text(self) -> *mut varlena {
+    unsafe fn text<'c>(self, _cx: McxtRef<'c>) -> &'c Varlena
+    where
+        'r: 'c,
+    {
         // SAFETY: `row` promised a value of the column, whose output function returns a new string.
         unsafe {
             let Some(output) = &self.column.output else {
-                return pg::pg_detoast_datum_packed(pg::DatumGetPointer(self.value));
+                return &*pg::pg_detoast_datum_packed(pg::DatumGetPointer(self.value)).cast();
             };
             let string = pg::OutputFunctionCall(output.get(), self.value);
             let text = pg::cstring_to_text(string);
             pg::pfree(string.cast());
-            text
+            &*text.cast()
         }
     }
 
@@ -360,9 +366,5 @@ impl<'c> Document<'c> {
 
     pub(crate) fn context(self) -> McxtRef<'c> {
         self.context
-    }
-
-    pub(crate) fn as_ptr(self) -> *mut Varlena {
-        self.text.as_ptr()
     }
 }

@@ -38,8 +38,8 @@ pub(super) fn verify_live(w: &mut Walk) {
                 format_args!("Liveness header lists {} SBs in {} pages, expected {nsb}.", lh.nsb, h.live_npages),
             );
         }
-        let d_raw = host_alloc_arr_checked::<u8>(None, dlen, false, false);
-        let l_raw = host_alloc_arr_checked::<u8>(None, llen, false, false);
+        let d_raw = host_alloc_arr_checked::<u8>(None, dlen, false, false).as_mut_ptr().cast::<u8>();
+        let l_raw = host_alloc_arr_checked::<u8>(None, llen, false, false).as_mut_ptr().cast::<u8>();
         let d_bytes = opt_slice_mut(d_raw, dlen);
         crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, d_bytes));
         let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
@@ -74,7 +74,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
         let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(&mut *seg)));
         let dbytes = (h.nsb as usize).div_ceil(8);
-        let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false);
+        let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false).as_mut_ptr().cast::<u8>();
         unwrap_or_raise(seg_live2_dirty(&l, &h, opt_slice_mut(dirty, dbytes)));
         let dirty_sl = opt_slice(dirty, dbytes);
         let anydirty = dirty_sl.iter().any(|&b| b != 0);
@@ -142,7 +142,9 @@ pub(super) fn verify_live2(w: &mut Walk) {
             let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
                 + (size_of::<CSiftLive2BoundsHdr>() as u64);
             let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
-            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(None, n as usize, false, false);
+            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(None, n as usize, false, false)
+                .as_mut_ptr()
+                .cast::<SiftLive2BoundEntry>();
             let bytes = opt_slice_mut(entries.cast::<u8>(), (n as usize) * size_of::<SiftLive2BoundEntry>());
             crate::host::unwrap_or_raise(seg_live_copy(&l, off, bytes));
             if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
@@ -177,7 +179,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
         let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
         if h.tbl_ndead == h.ndead {
             let nslots = h.nslots as usize;
-            let have = host_alloc_arr_checked::<u32>(None, nslots, false, false);
+            let have = host_alloc_arr_checked::<u32>(None, nslots, false, false).as_mut_ptr().cast::<u32>();
 
             if w.nslots != h.nslots {
                 walk_corrupt_fmt(

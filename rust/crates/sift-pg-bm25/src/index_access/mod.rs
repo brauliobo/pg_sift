@@ -62,15 +62,11 @@ pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) use crate::host::check_stack_err as check_stack_depth;
-pub(crate) fn create_sub_mcxt(name: &'static core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
-    let parent = unsafe { sift_pg_base::pg::context(crate::index_access::host::system::bm25a_mcxt_current()) };
-    create_child_mcxt(parent, name, tracked)
-}
-fn create_child_mcxt(
-    parent: &HostMemCtx,
+fn create_child_mcxt<'a>(
+    parent: &'a HostMemCtx,
     name: &'static core::ffi::CStr,
     tracked: bool,
-) -> Result<*mut HostMemCtx, SiftError> {
+) -> Result<&'a HostMemCtx, SiftError> {
     unsafe { host_a::bm25a_mcxt_create_try(parent, name, tracked) }
 }
 pub(crate) fn child_context<'p>(
@@ -88,7 +84,7 @@ fn new_context<'p>(
     // SAFETY: `parent` is valid for `'p`, and the new context belongs to this owner.
     unsafe {
         let cx = create_child_mcxt(sift_pg_base::pg::context(parent.as_ptr()), name, tracked)?;
-        PgMemCtx::from_owned(cx)
+        PgMemCtx::from_owned(cx.as_ptr())
     }
     .ok_or_else(|| SiftError::invariant("no memory context"))
 }

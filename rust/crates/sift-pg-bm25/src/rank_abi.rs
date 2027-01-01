@@ -183,8 +183,7 @@ impl Ranker {
 #[derive(Debug)]
 pub struct Ranker {
     pub plan: *mut CSiftPlan,
-    pub verify: VerifyFn,
-    pub arg: *mut c_void,
+    pub(crate) verify: crate::count::Verifier,
     pub tmpcx: *mut sift_abi::HostMemCtx,
     pub(crate) seg: Vec<RankSeg>,
     /// The units of the search, the best first, once something asked for them.

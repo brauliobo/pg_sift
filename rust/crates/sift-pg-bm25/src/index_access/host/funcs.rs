@@ -17,14 +17,14 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 /// The query of `text`, in the current context.
-pub(crate) fn bm25a_query_parse_analyze_try(
+pub(crate) unsafe fn bm25a_query_parse_analyze_try<'a>(
     text: &[u8],
     analyzer: &mut RsAnalyzer,
-) -> Result<*mut SiftQuery, SiftError> {
+) -> Result<&'a SiftQuery, SiftError> {
     // SAFETY: the parser reads the text, and the query it returns is the one that is analyzed.
     guarded_call(|| unsafe {
         let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
-        crate::query_api::sift_query_analyze(raw, analyzer)
+        &*crate::query_api::sift_query_analyze(raw, analyzer)
     })
 }
 pub(crate) fn bm25a_query_deparse_try(q: &SiftQuery) -> Result<Vec<u8>, SiftError> {

@@ -1,5 +1,5 @@
 use crate::c::sift_host_alloc;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
@@ -171,14 +171,12 @@ pub(crate) fn write_c_array(dst: &mut [c_char], src: &[u8]) {
         *d = b as c_char;
     }
 }
-pub(crate) unsafe fn c_str_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() { &[] } else { unsafe { CStr::from_ptr(p) }.to_bytes() }
-}
+pub(crate) use sift_pg_base::guard::opt_cstr_bytes as c_str_bytes;
 pub(crate) unsafe fn host_alloc_checked(
     cx: Option<&HostMemCtx>,
     bytes: usize,
     zero: bool,
-) -> Result<*mut u8, SiftError> {
+) -> Result<&mut [core::mem::MaybeUninit<u8>], SiftError> {
     let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(crate::host::context_ptr(cx), ptr::null_mut(), req, 8, zero, &mut eb) };
@@ -186,14 +184,14 @@ pub(crate) unsafe fn host_alloc_checked(
         let st = if eb.status == 0 { SiftStatus::ErrOom } else { SiftStatus::from_u32(eb.status) };
         return Err(sift_pg_base::guard::err_from_buf(st, &eb));
     }
-    Ok(ptr)
+    Ok(unsafe { crate::guard::opt_slice_mut(ptr.cast(), req) })
 }
-pub(crate) fn host_pnstrdup(bytes: &[u8]) -> Result<*mut c_char, SiftError> {
+pub(crate) unsafe fn host_pnstrdup<'a>(bytes: &[u8]) -> Result<&'a mut [c_char], SiftError> {
     unsafe {
         let dst = host_alloc_checked(None, bytes.len() + 1, false)?;
-        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
-        *dst.add(bytes.len()) = 0;
-        Ok(dst.cast::<c_char>())
+        dst[..bytes.len()].write_copy_of_slice(bytes);
+        dst[bytes.len()].write(0);
+        Ok(crate::guard::opt_slice_mut(dst.as_mut_ptr().cast(), dst.len()))
     }
 }
 pub use super::bmw128::rebind_bmw128_simd as rebind_bm25_simd;

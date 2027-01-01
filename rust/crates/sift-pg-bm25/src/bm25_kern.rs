@@ -148,7 +148,7 @@ pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
 };
 #[inline(always)]
 pub(crate) fn ld64(p: &[u8]) -> u64 {
-    u64::from_le_bytes(p[..8].try_into().unwrap())
+    u64::from_le_bytes(p.as_chunks::<8>().0[0])
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]

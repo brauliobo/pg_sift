@@ -186,5 +186,5 @@ bm25_exports! {
     pub unsafe extern "C" fn sift_finish_plan(stmt: *mut sift_pg_base::sys::pg::PlannedStmt, scans: bool) => void(ptr::null_mut(), plan::finish_plan(plan_live(stmt)?, scans));
     pub unsafe extern "C" fn sift_bm25_stats_snap(index: *mut sift_abi::HostRel, snap: *const SiftDirSnapshot, st: *mut CSiftIndexStats) => void(index, { *st = stats(TextIndex::from_rel(&*index), &IndexDirectory::copy_of(&*snap.cast()))?; Ok(()) });
     pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut CSiftIndexStats) => void(index, { let index = TextIndex::from_rel(&*index); *st = stats(index, &IndexDirectory::read(index)?)?; Ok(()) });
-    pub unsafe extern "C" fn sift_bm25_check(ck: *mut sift_abi::handles::SiftCheck, indexoid: u32, heapallindexed: bool) => void(ptr::null_mut(), { verify_index(ck.cast(), indexoid, heapallindexed) });
+    pub unsafe extern "C" fn sift_bm25_check(ck: *mut sift_abi::handles::SiftCheck, indexoid: u32, heapallindexed: bool) => void(ptr::null_mut(), { verify_index(ck.as_ref(), indexoid, heapallindexed) });
 }

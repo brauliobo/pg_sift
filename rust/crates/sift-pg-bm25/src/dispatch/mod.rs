@@ -268,7 +268,7 @@ pub(crate) fn float_shortest(f: f32) -> String {
     unsafe { unwrap_or_raise(crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.as_mut_ptr().cast() }.try_run()) };
     String::from_utf8_lossy(CStr::from_bytes_until_nul(&buf).map_or(&[], CStr::to_bytes)).into_owned()
 }
-unsafe fn compile_one_regex(pat: &[u8], loc: c_int) -> Result<(*mut c_void, bool), sift_host::SiftError> {
+unsafe fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex, bool), sift_host::SiftError> {
     let mut rmsg = [0u8; 128];
     let c = unsafe {
         pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
@@ -280,11 +280,14 @@ unsafe fn compile_one_regex(pat: &[u8], loc: c_int) -> Result<(*mut c_void, bool
             "sift query: invalid regular expression: {rstr} at position {loc}"
         )));
     }
-    Ok((c.p1, c.b1))
+    Ok((unsafe { &*c.p1.cast() }, c.b1))
 }
-pub(crate) unsafe fn compile_regex(slice: &[u8], loc: c_int) -> Result<Option<*mut HostRegex>, sift_host::SiftError> {
+pub(crate) unsafe fn compile_regex<'a>(
+    slice: &[u8],
+    loc: c_int,
+) -> Result<Option<&'a HostRegex>, sift_host::SiftError> {
     let (raw_re, backref) = unsafe { compile_one_regex(slice, loc)? };
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re).try_run()) };
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re.as_ptr()).try_run()) };
     if backref {
         return Err(sift_host::SiftError::syntax(format!(
             "sift query: back-references are not supported in a regular expression at position {loc}"
@@ -303,25 +306,25 @@ pub(crate) unsafe fn compile_regex(slice: &[u8], loc: c_int) -> Result<Option<*m
     anchored.extend_from_slice(&slice[opt..]);
     anchored.extend_from_slice(b")$");
     let (re, _) = unsafe { compile_one_regex(&anchored, loc)? };
-    let pc = match unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).try_run() } {
+    let pc = match unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re.as_ptr()).try_run() } {
         Ok(pc) => pc,
         Err(e) => {
-            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).try_run()) };
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr()).try_run()) };
             return Err(e);
         }
     };
     if pc.b0 {
         unsafe { pg_pfree(pc.p1) };
         if (pc.i2 as usize) > SIFT_MAX_TERM_BYTES {
-            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).try_run()) };
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr()).try_run()) };
             return Ok(None);
         }
     }
-    if let Err(e) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re).try_run() } {
-        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).try_run()) };
+    if let Err(e) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re.as_ptr()).try_run() } {
+        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr()).try_run()) };
         return Err(e);
     }
-    Ok(Some(re.cast()))
+    Ok(Some(re))
 }
 pub(crate) unsafe fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Result<bool, sift_host::SiftError> {
     let Some(re) = re else { return Ok(false) };

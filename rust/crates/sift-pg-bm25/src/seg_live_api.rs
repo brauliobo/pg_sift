@@ -44,18 +44,18 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
         }
     })
 }
-pub(crate) unsafe fn seg_live_cursor_new_rs(
+pub(crate) unsafe fn seg_live_cursor_new_rs<'a>(
     seg: &mut CSiftSegment,
-    cx: Option<&sift_abi::HostMemCtx>,
-) -> Result<*mut SiftCur, sift_host::SiftError> {
+    cx: Option<&'a sift_abi::HostMemCtx>,
+) -> Result<&'a mut SiftCur, sift_host::SiftError> {
     unsafe {
         let (lc, buf) = alloc_cur_pair::<LiveCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
         let lc = &mut *lc;
         lc.c.seek = Some(live_seek);
-        lc.c.buf = crate::cursor_ops::CursorScratch::bind(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
+        lc.c.buf = crate::cursor_ops::CursorScratch::bind(buf);
         lc.c.ub1 = 255;
         lc.c.u.op.est = seg.header().ndocs;
         lc.seg = seg;
-        Ok(&raw mut lc.c)
+        Ok(&mut lc.c)
     }
 }

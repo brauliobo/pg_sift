@@ -44,7 +44,7 @@ pub(crate) unsafe fn field_term_in<'a>(
     let term = field_term(field, word);
     // SAFETY: the allocation holds the whole term.
     unsafe {
-        let copy = pg_alloc_res::<u8>(cx, term.len(), false, false)?;
+        let copy = pg_alloc_res(cx, term.len(), false, false)?.as_mut_ptr().cast::<u8>();
         crate::guard::write_slice(copy, &term);
         Ok(crate::guard::opt_slice_mut(copy, term.len()))
     }
@@ -69,13 +69,13 @@ pub(crate) unsafe fn eval_post_bounds_span(
     unsafe {
         let tcxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift conj sb", false)?;
         let mut pc = term
-            .open_resident(tcxt.as_ref())
-            .unwrap_or_else(|| RankPosting::bind(&mut *seg_post_open_local(seg, &term.info, tcxt.as_ref())));
+            .open_resident(Some(tcxt))
+            .unwrap_or_else(|| RankPosting::bind(&mut *seg_post_open_local(seg, &term.info, Some(tcxt))));
         let span = post_bounds(pc.write()).map(|gb| match &*gb {
             [] => (1, 0),
             bounds => (bounds[0].gid, bounds[bounds.len() - 1].gid),
         });
-        pg_mcxt_delete(tcxt.as_ref());
+        pg_mcxt_delete(Some(tcxt));
         seg_sr_release(&mut seg.sr);
         Ok(span)
     }
@@ -100,12 +100,12 @@ pub(crate) unsafe fn eval_op_cursor<'a>(
     unsafe {
         let (raw, buf) = alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
         let cur = &mut *raw;
-        cur.buf = CursorScratch::bind(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
+        cur.buf = CursorScratch::bind(buf);
         let heap = matches!(op, Op::Or) && kids.len() > SIFT_OR_HEAP_MIN as usize;
         init_op(cur, kids, op);
         if heap {
             let slots = alloc_typed(cx, kids.len(), false, false)?;
-            cur.u.op.heap = CursorSlots::bind(crate::guard::opt_slice_mut(slots, kids.len()));
+            cur.u.op.heap = CursorSlots::bind(slots);
         }
         if let Some(cs) = cs {
             cs.track(cur);
@@ -116,15 +116,12 @@ pub(crate) unsafe fn eval_op_cursor<'a>(
 pub(crate) unsafe fn eval_andnot_cursor<'a>(
     cs: Option<&mut CSegCurs>,
     cx: Option<&'a HostMemCtx>,
-    keep: &'a mut SiftCur,
-    exclude: &'a mut SiftCur,
+    keep: PostingCursorRef<'a>,
+    exclude: PostingCursorRef<'a>,
 ) -> Result<PostingCursorRef<'a>, SiftError> {
     unsafe {
         let kids = alloc_typed::<[PostingCursorRef<'a>; 2]>(cx, 1, false, false)?;
-        kids.write([
-            PostingCursorRef(core::cell::Cell::from_mut(keep)),
-            PostingCursorRef(core::cell::Cell::from_mut(exclude)),
-        ]);
-        eval_op_cursor(cs, cx, Op::AndNot, &mut *kids)
+        let kids = kids[0].write([keep, exclude]);
+        eval_op_cursor(cs, cx, Op::AndNot, kids)
     }
 }

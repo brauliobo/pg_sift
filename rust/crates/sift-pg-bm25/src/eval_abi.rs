@@ -88,7 +88,11 @@ impl CLeafTerm {
         cx: Option<&sift_abi::HostMemCtx>,
     ) -> Option<crate::posting_api::RankPosting> {
         self.blob.map(|ptr| unsafe {
-            let pc = crate::posting_api::sift_post_open_blob(&self.info, ptr.as_ptr(), cx);
+            let pc = crate::posting_api::sift_post_open_blob(
+                &self.info,
+                crate::guard::opt_slice(ptr.as_ptr(), crate::posting_api::blob_len_checked(&self.info)),
+                cx,
+            );
             crate::posting_api::RankPosting::bind(&mut *pc)
         })
     }
@@ -264,8 +268,10 @@ impl PlanSegments {
             let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
             let n = entries.len().max(1);
             let cx = st.mcxt.as_ref();
-            let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?;
-            let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?;
+            let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?
+                .as_mut_ptr()
+                .cast::<PlanSegmentSlot>();
+            let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?.as_mut_ptr().cast::<i32>();
             let mut len = 0;
             let mut nw = 0;
             for (i, entry) in entries.iter().enumerate() {

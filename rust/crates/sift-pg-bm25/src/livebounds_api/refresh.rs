@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSi
                     _ => -1,
                 };
                 let avgdl = if field >= 0 { sift_seg_field_avgdl_ref(seg, field) } else { seg.header().avgdl_ref };
-                let pc = &mut *seg_post_open_local(seg, info, termcx.as_ref());
+                let pc = &mut *seg_post_open_local(seg, info, Some(termcx));
                 let mut scan = BoundScan {
                     seg,
                     gb: post_bounds(pc),
@@ -253,12 +253,12 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSi
                 };
                 let result = tighten_term_bounds(&mut scan, &dirty, info.post_off, info.df, field, &mut heap);
                 seg_sr_release(&mut seg.sr);
-                pg_mcxt_reset(termcx.as_ref());
+                pg_mcxt_reset(Some(termcx));
                 result?;
                 check_interrupts_err()?;
                 Ok(true)
             });
-            pg_mcxt_delete(termcx.as_ref());
+            pg_mcxt_delete(Some(termcx));
             result?;
         }
         let entries: Vec<_> = heap

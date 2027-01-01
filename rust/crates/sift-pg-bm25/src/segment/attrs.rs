@@ -15,17 +15,22 @@ use crate::seg_abi::{
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
+
 use sift_abi::sorted::set_meets_i64;
 use sift_host::SiftError;
-unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize) -> Result<*const u8, SiftError> {
+unsafe fn attr_dir_ref<'a>(
+    seg: &mut CSiftSegment,
+    dm: &'a mut CDocMap,
+    i: i64,
+    col: usize,
+) -> Result<&'a [u8], SiftError> {
     let stride = if dm.azones { size_of::<CSiftAttrDirEntry>() } else { size_of::<CSiftAttrRef>() };
     let bytes = (dm.nsb as usize) * (dm.ncols as usize) * stride;
     let pos = ((i as usize) * (dm.ncols as usize) + col) * stride;
     let off = dm.dir_off + u64::from(dm.nsb) * (size_of::<CSiftDocSBRef>() as u64);
     unsafe {
         if !dm.adir.is_null() {
-            return Ok(dm.adir.add(pos));
+            return Ok(opt_slice(dm.adir.add(pos), stride));
         }
         if seg.uncached
             || (bytes > ATTR_POINT_MIN
@@ -34,7 +39,7 @@ unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: us
         {
             dm.areads += 1;
             seg_read_rs(seg, off + pos as u64, stride, crate::guard::opt_slice_mut((&raw mut dm.atmp).cast(), stride))?;
-            return Ok((&raw const dm.atmp).cast());
+            return Ok(opt_slice((&raw const dm.atmp).cast(), stride));
         }
         let Cached { hit, obj: dir, handle } = segcache_get(seg, SIFT_SEGCACHE_ATTRDIR, off, bytes)?;
         if !hit {
@@ -44,13 +49,13 @@ unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: us
             }
         }
         dm.adir = dir.cast();
-        Ok(dm.adir.add(pos))
+        Ok(opt_slice(dm.adir.add(pos), stride))
     }
 }
 unsafe fn attr_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize) -> Result<CSiftAttrRef, SiftError> {
     unsafe {
         let p = attr_dir_ref(seg, dm, i, col)?;
-        let a = ptr::read_unaligned(p.cast::<CSiftAttrRef>());
+        let a = ptr::read_unaligned(p.as_ptr().cast::<CSiftAttrRef>());
         if a.off < dm.recs_end
             || (a.len as usize) < size_of::<CSiftAttrColHdr>()
             || (a.off & 3) != 0
@@ -71,7 +76,9 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
         let a = attr_ref(seg, dm, i, col)?;
         if (a.len as usize) > dm.arecap[col] {
             let cap = (a.len as usize).max(4096);
-            window_grow(seg.context(), &mut dm.arec[col], &mut dm.arecap[col], cap, 1, SIFT_KERN_PAD)?;
+            let old = crate::guard::opt_slice_mut(dm.arec[col].cast(), dm.arecap[col]);
+            dm.arec[col] = window_grow::<u8>(seg.context(), old, cap, SIFT_KERN_PAD)?.as_mut_ptr().cast();
+            dm.arecap[col] = cap;
         }
         seg_read_rs(seg, a.off, a.len as usize, crate::guard::opt_slice_mut(dm.arec[col], a.len as usize))?;
         sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
@@ -82,7 +89,8 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
                 return Err(seg_corrupt_err(seg, c"INCLUDE record has invalid width."));
             }
             if dm.arow[col].is_null() {
-                dm.arow[col] = alloc_typed::<u32>(seg.context(), SIFT_SB_PAGES, false, false)?;
+                dm.arow[col] =
+                    alloc_typed::<u32>(seg.context(), SIFT_SB_PAGES, false, false)?.as_mut_ptr().cast::<u32>();
             }
             let ix = &*dm.ix;
             let mut off = size_of::<CSiftAttrColHdr>() as u64;
@@ -167,41 +175,38 @@ pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8,
     }
 }
 /* ---- Direct infallible exports ---- */
-pub unsafe fn sift_seg_attr_page_mask(
-    ab: *const CSiftAttrBlock,
+pub fn sift_seg_attr_page_mask(
+    ab: Option<&CSiftAttrBlock>,
     pg: c_int,
-    test: *const CSiftAttrTest,
-    mask: *mut u64,
-    unknown: *mut u64,
+    test: &CSiftAttrTest,
+    mask: &mut OffsetMask,
+    mut unknown: Option<&mut OffsetMask>,
 ) {
-    unsafe {
-        let pg = pg as usize;
-        let unknown = unknown.cast::<OffsetMask>().as_mut();
-        let Some(a) = ab.as_ref().filter(|a| !a.row[pg].is_null()) else {
-            if let Some(unknown) = unknown {
-                for (word, &bits) in unknown.iter_mut().zip(opt_slice(mask, SIFT_OFFMASK_WORDS)) {
-                    *word |= bits;
-                }
+    let pg = pg as usize;
+
+    let Some(a) = ab.filter(|a| !a.row[pg].is_null()) else {
+        if let Some(unknown) = unknown {
+            for (word, &bits) in unknown.iter_mut().zip(mask.iter()) {
+                *word |= bits;
             }
-            return;
-        };
-        let test = &*test;
-        let mut unknown = unknown;
-        for (k, word) in crate::guard::opt_slice_mut(mask, SIFT_OFFMASK_WORDS).iter_mut().enumerate() {
-            let mut bits = *word;
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                let (state, value) = attr_block_get(a, pg, (k * 64 + bit) as i32);
-                if state == SIFT_AV_UNKNOWN
-                    && let Some(ref mut unknown) = unknown
-                {
-                    unknown[k] |= 1u64 << bit;
-                }
-                if !attr_test_pass(test, state, value) {
-                    *word &= !(1u64 << bit);
-                }
-                bits &= bits - 1;
+        }
+        return;
+    };
+
+    for (k, word) in mask.iter_mut().enumerate() {
+        let mut bits = *word;
+        while bits != 0 {
+            let bit = bits.trailing_zeros() as usize;
+            let (state, value) = attr_block_get(a, pg, (k * 64 + bit) as i32);
+            if state == SIFT_AV_UNKNOWN
+                && let Some(ref mut unknown) = unknown
+            {
+                unknown[k] |= 1u64 << bit;
             }
+            if !attr_test_pass(test, state, value) {
+                *word &= !(1u64 << bit);
+            }
+            bits &= bits - 1;
         }
     }
 }
@@ -227,7 +232,7 @@ pub(crate) unsafe fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSift
             }
             let h = if (*dm).azones {
                 let p = attr_dir_ref(s, &mut *dm, i, t.col as usize)?;
-                ptr::read_unaligned(p.add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>())
+                ptr::read_unaligned(p.as_ptr().add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>())
             } else {
                 let a = attr_ref(s, &mut *dm, i, t.col as usize)?;
                 let mut hdr = CSiftAttrColHdr::default();

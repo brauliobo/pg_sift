@@ -46,7 +46,7 @@ use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 use crate::posting_tf_api::sift_post_group_tf;
 use crate::seg_abi::CItemPointerData;
 use crate::text_index::TextIndex;
-use sift_bm25::planner_maintenance_write_buffer_records::RsWbufHint;
+
 pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
 use sift_pg_base::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_NO};
@@ -83,7 +83,7 @@ pub(super) fn rotate_lane(index: &TextIndex, sealed: &mut SiftSegEntry, format: 
 }
 pub(super) fn open_lane(
     index: &TextIndex,
-    options: *mut c_void,
+    tail: &mut [u32; SIFT_LANES],
     block: u64,
     size: u64,
     format: u64,
@@ -101,19 +101,23 @@ pub(super) fn open_lane(
             &mut g,
             &mut h,
             &mut rf,
-            options.cast(),
+            tail.as_mut_ptr().cast(),
         );
         OpenLane { generation: g, header: u64::from(h), format: u64::from(rf) }
     })
 }
-pub(super) fn lock_tail(index: &TextIndex, entry: *mut c_void, generation: u64) -> Result<LockTail, SiftError> {
+pub(super) fn lock_tail(
+    index: &TextIndex,
+    entry: &mut [u32; SIFT_LANES],
+    generation: u64,
+) -> Result<LockTail, SiftError> {
     pg_try(|| unsafe {
         let mut lane: c_int = 0;
         LockTail {
             buffer: i64::from(sift_lane_lock_tail(
                 index.as_ptr(),
                 generation,
-                entry.cast(),
+                entry.as_mut_ptr().cast(),
                 SIFT_LANES as c_int,
                 &mut lane,
             )),
@@ -125,16 +129,21 @@ pg_function!(end_edit(index: &TextIndex, edit: *mut c_void) -> () => sift_page_e
 #[allow(clippy::too_many_arguments)]
 pub(super) fn link_lane(
     index: &TextIndex,
-    arg: *mut c_void,
+    fill: super::wbuf::Fill<'_, '_>,
     generation: u64,
     header: u64,
     size: u64,
     block: u64,
     lane: i64,
     buffer: i64,
-    staged: bool,
+
     mut crossed: bool,
 ) -> Result<LinkLane, SiftError> {
+    use super::wbuf::Fill;
+    let (callback, arg) = match fill {
+        Fill::Piece(p) => (bm25_wbuf_fill_piece_cb as *const u8, ptr::from_mut(p).cast()),
+        Fill::Stage(s) => (bm25_wbuf_fill_stage_cb as *const u8, ptr::from_mut(s).cast()),
+    };
     pg_try(|| unsafe {
         LinkLane {
             buffer: i64::from(sift_lane_link(
@@ -145,11 +154,7 @@ pub(super) fn link_lane(
                 buffer as i32,
                 size as usize,
                 block as u32,
-                if staged {
-                    (bm25_wbuf_fill_stage_cb as *const u8).cast()
-                } else {
-                    (bm25_wbuf_fill_piece_cb as *const u8).cast()
-                },
+                callback.cast(),
                 arg,
                 &mut crossed,
             )),
@@ -211,22 +216,26 @@ unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     if indexed {
         // SAFETY: `call` holds a valid `IndexInfo` and open index.
         pg_try(|| unsafe {
-            host::set_insert_cache(call.info, crate::host::ffi_input(&raw const OOS_SENTINEL));
+            host::set_insert_cache(call.info, (&raw const OOS_SENTINEL).cast_mut().cast());
             sift_quarantine_stopped(call.index.as_ptr(), SIFT_SKIP_WRITE);
         })?;
     }
     Ok(!indexed)
 }
-unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<*mut c_void, SiftError> {
+unsafe fn begin_inserts<'a>(
+    call: &InsertCall<'_>,
+    info: &host::InsertInfo,
+) -> Result<PgOwned<'a, InsertState>, SiftError> {
     // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
     unsafe {
         let mut config = index_analyzer_config(call.index)?;
-        let hint_ptr = host::wbuf_cache(call.index, core::mem::size_of::<RsWbufHint>() as u64)?;
+        let cache = host::wbuf_cache(call.index)?;
         let wide = pg_try(|| {
-            let hint = &mut *hint_ptr.cast::<RsWbufHint>();
+            let mut hint = cache.get();
             if !hint.has_bm25_64bit {
                 hint.bm25_64bit = sift_store_meta_has_flag(call.index, SIFT_META_BM25_64BIT);
                 hint.has_bm25_64bit = true;
+                cache.set(hint);
             }
             hint.bm25_64bit
         })?;
@@ -245,7 +254,7 @@ unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Resul
             lengths: [0; _],
         })?;
         host::set_insert_cache(call.info, state.as_opaque());
-        Ok(state.as_opaque())
+        Ok(state)
     }
 }
 /// The state of the inserts, or whether the row may be skipped.
@@ -259,14 +268,14 @@ pub(super) unsafe fn insert_state<'a>(
     unsafe {
         let (info, stopped) = pg_try(|| {
             let info = host::insert_info(call.index.as_ptr(), call.info);
-            let stopped = info.cache == crate::host::ffi_input(&raw const OOS_SENTINEL);
+            let stopped = info.cache == (&raw const OOS_SENTINEL).cast_mut().cast();
             (info, stopped || sift_index_quarantined(call.index.as_ptr()))
         })?;
         if stopped {
             return skip_insert(call).map(Err);
         }
-        let state = if info.cache.is_null() { begin_inserts(call, &info)? } else { info.cache };
-        Ok(Ok((PgOwned::from_opaque(state)?, info)))
+        let state = if info.cache.is_null() { begin_inserts(call, &info)? } else { PgOwned::from_opaque(info.cache)? };
+        Ok(Ok((state, info)))
     }
 }
 /// Analyzes the document of a row and checks its unique key.
@@ -317,7 +326,8 @@ pub(super) unsafe fn prepare_insert<'s>(
     let lengths = &mut lengths[..usize::from(state.fields)];
     field_lengths(document.terms, lengths);
     let unique = checked.map_or(Ok(true), is_unique)?;
-    let stage = !info.speculating || pg_try(|| host::heap_committed(heap.as_ptr(), crate::host::ffi_input(tid)))?;
+    let stage = !info.speculating
+        || pg_try(|| host::heap_committed(heap.as_ptr(), core::ptr::from_ref(tid).cast_mut().cast()))?;
     state.stmt_docs += 1;
     Ok(Prepared::Write(Insertion {
         document,
@@ -374,7 +384,11 @@ pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, Sif
             if len > 0 {
                 sift_pg_base::guard::opt_slice_mut(blob_raw.cast::<u8>(), len).copy_from_slice(bytes);
             }
-            let pc = sift_post_open_blob(&info, blob_raw.cast(), mcxt.as_ref());
+            let pc = sift_post_open_blob(
+                &info,
+                crate::guard::opt_slice(blob_raw.cast(), crate::posting_api::blob_len_checked(&info)),
+                mcxt.as_ref(),
+            );
             let cur = sift_post_cursor(pc);
             let tf = tf_raw.cast::<u8>();
             let (mut posts, mut tfsum, mut grps) = (0u64, 0u64, 0u64);

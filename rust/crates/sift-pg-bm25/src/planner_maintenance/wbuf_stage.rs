@@ -83,10 +83,9 @@ fn flush_stage_slot(index: &TextIndex, s: &mut WbufStageSlot) -> Result<bool, Si
             });
         }
         let lim = limit_pages(index)?;
-        // SAFETY: `staged = true` matches `StageFill` expected by `fill_stage_cb`.
-        crossed = unsafe {
-            tail.link(index, core::ptr::from_mut(&mut f).cast(), &hint, hdr_size(hint.format), lim, true, crossed)
-        }?;
+
+        crossed =
+            unsafe { tail.link(index, super::wbuf::Fill::Stage(&mut f), &hint, hdr_size(hint.format), lim, crossed) }?;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(f.ndocs), u64::from(f.sum_dl))?;
         stage_clear(&mut s.page)?;
     }

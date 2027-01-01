@@ -82,30 +82,17 @@ pub(super) unsafe fn seg_read_rs(
 ) -> Result<(), SiftError> {
     seg_sr_read(&mut seg.sr, off, dst)
 }
-pub(super) unsafe fn window_grow(
-    mcxt: Option<&sift_abi::HostMemCtx>,
-    buf: &mut *mut u8,
-    cap: &mut usize,
+pub(super) unsafe fn window_grow<'a, T>(
+    mcxt: Option<&'a sift_abi::HostMemCtx>,
+    old: &mut [core::mem::MaybeUninit<T>],
     need: usize,
-    elem_size: usize,
     pad: usize,
-) -> Result<(), SiftError> {
-    let bytes = need.saturating_mul(elem_size).saturating_add(pad);
-    unsafe {
-        let nb = alloc_aligned::<u8>(mcxt, bytes, SIFT_SIMD_ALIGN, false)?;
-        if !(*buf).is_null() {
-            pg_pfree(*buf);
-        }
-        *buf = nb;
-        *cap = need;
+) -> Result<&'a mut [core::mem::MaybeUninit<T>], SiftError> {
+    let new = unsafe { alloc_aligned::<T>(mcxt, need.saturating_add(pad), SIFT_SIMD_ALIGN, false)? };
+    if !old.is_empty() {
+        unsafe { pg_pfree(old.as_mut_ptr()) };
     }
-    Ok(())
-}
-unsafe fn drop_ptr<T>(p: &mut *mut T) {
-    if !(*p).is_null() {
-        unsafe { pg_pfree(*p) };
-        *p = ptr::null_mut();
-    }
+    Ok(new)
 }
 pub fn sift_seg_init() {}
 pub unsafe fn sift_seg_release_sb(seg: &mut CSiftSegment) {
@@ -113,24 +100,24 @@ pub unsafe fn sift_seg_release_sb(seg: &mut CSiftSegment) {
         let seg = &mut *seg;
         if !seg.docmap.is_null() {
             let dm = &mut *seg.docmap;
-            drop_ptr(&mut dm.ix);
-            drop_ptr(&mut dm.rec);
-            drop_ptr(&mut dm.om);
-            drop_ptr(&mut dm.live_om);
-            drop_ptr(&mut dm.xdl);
-            drop_ptr(&mut dm.live_bits);
-            drop_ptr(&mut dm.frec);
+            crate::guard::free_opt(core::mem::take(&mut dm.ix));
+            crate::guard::free_opt(core::mem::take(&mut dm.rec));
+            crate::guard::free_opt(core::mem::take(&mut dm.om));
+            crate::guard::free_opt(core::mem::take(&mut dm.live_om));
+            crate::guard::free_opt(core::mem::take(&mut dm.xdl));
+            crate::guard::free_opt(core::mem::take(&mut dm.live_bits));
+            crate::guard::free_opt(core::mem::take(&mut dm.frec));
             dm.reccap = 0;
             dm.live_cap = 0;
             dm.xcap = 0;
             dm.freccap = 0;
             for f in 0..SIFT_MAX_FIELDS {
-                drop_ptr(&mut dm.fxdl[f]);
+                crate::guard::free_opt(core::mem::take(&mut dm.fxdl[f]));
                 dm.fxcap[f] = 0;
                 dm.fxsb[f] = -1;
             }
             for c in 0..SIFT_ATTR_MAXCOLS {
-                drop_ptr(&mut dm.arec[c]);
+                crate::guard::free_opt(core::mem::take(&mut dm.arec[c]));
                 dm.arecap[c] = 0;
                 dm.acur[c] = -1;
             }
@@ -141,7 +128,7 @@ pub unsafe fn sift_seg_release_sb(seg: &mut CSiftSegment) {
         }
         if !seg.l2.is_null() {
             let l2 = &mut *seg.l2;
-            drop_ptr(&mut l2.rbuf);
+            crate::guard::free_opt(core::mem::take(&mut l2.rbuf));
             l2.rcap = 0;
             l2.rok = false;
         }
@@ -166,7 +153,7 @@ pub(crate) unsafe fn open_segment<'cx>(
     unsafe {
         let _old_mcxt = crate::dispatch::switch_context(Some(mcxt));
         let mcxt = Some(mcxt);
-        let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?;
+        let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftSegment>();
         let seg = &mut *raw;
         let ent = *entry;
         seg.index = index.as_ptr();

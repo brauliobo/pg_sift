@@ -68,12 +68,12 @@ fn guarded_visit(
 impl SegDict {
     /// # Safety
     /// `sr` must be open and live as long as `mcxt`, which owns the returned dictionary.
-    pub(crate) unsafe fn open(
+    pub(crate) unsafe fn open<'a>(
         sr: &mut CSiftStreamReader,
         hdr: &CSiftSegHeaderData,
         format: DictFormat,
-        mcxt: Option<&HostMemCtx>,
-    ) -> Result<*mut Self, SiftError> {
+        mcxt: Option<&'a HostMemCtx>,
+    ) -> Result<&'a mut Self, SiftError> {
         // SAFETY: the caller keeps `sr` open for the life of the dictionary.
         let mut stream = unsafe { StreamRef::new(sr) };
         let (dict, idx, end) = (&hdr.sections[SIFT_SEC_DICT], &hdr.sections[SIFT_SEC_DICTIDX], stream.len());
@@ -192,7 +192,7 @@ impl SegDict {
         let len = self.state.fst_len as usize;
         // SAFETY: `mcxt` owns this dictionary, and the fresh zeroed allocation holds `len` bytes.
         let image = unsafe {
-            let data = pg_alloc_res::<u8>(self.mcxt.as_ref(), len.max(1), true, true)?;
+            let data = pg_alloc_res(self.mcxt.as_ref(), len.max(1), true, true)?.as_mut_ptr().cast::<u8>();
             sift_pg_base::guard::opt_slice_mut(data, len)
         };
         self.stream.read(self.state.fst_off, image)?;

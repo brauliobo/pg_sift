@@ -115,10 +115,6 @@ impl BuildShare {
         state.ok_or_else(|| SiftError::invariant("a parallel build has no shared state"))
     }
 
-    pub(crate) fn as_ptr(&self) -> *mut c_void {
-        self.state.get().cast()
-    }
-
     pub(crate) fn info(&self) -> Result<Bm25aSharedInfo, SiftError> {
         let mut info = Bm25aSharedInfo::default();
         SharedInfo { shared: self, info: &mut info }.run()?;

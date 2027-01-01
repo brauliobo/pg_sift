@@ -43,50 +43,35 @@ fn bridge_first_sb(br: &CSiftTidBridge, sb: u32) -> u32 {
     let sbs = unsafe { opt_slice(br.sbs, br.nsbs as usize) };
     lower_bound_u32(sbs.len(), sb, |i| sbs[i].sb) as u32
 }
-pub(crate) unsafe fn cand_sb_count_rs(f: *const CSiftFilter, br: *const CSiftTidBridge, sb_lo: u32, sb_hi: u32) -> u64 {
+pub(crate) fn cand_sb_count_rs(f: Option<&CSiftFilter>, br: Option<&CSiftTidBridge>, sb_lo: u32, sb_hi: u32) -> u64 {
     if sb_lo > sb_hi {
         return 0;
     }
     let mut n = u64::MAX;
-    unsafe {
-        if !f.is_null() {
-            let fr = &*f;
-            let lo = filter_first_sb(fr, sb_lo);
-            let hi = if sb_hi == u32::MAX { fr.nsb } else { filter_first_sb(fr, sb_hi + 1) };
-            n = n.min((hi - lo).max(0) as u64);
-        }
-        if !br.is_null() {
-            let b = &*br;
-            let lo = bridge_first_sb(b, sb_lo);
-            let hi = if sb_hi == u32::MAX { b.nsbs } else { bridge_first_sb(b, sb_hi + 1) };
-            n = n.min(u64::from(hi.saturating_sub(lo)));
-        }
+    if let Some(fr) = f {
+        let lo = filter_first_sb(fr, sb_lo);
+        let hi = if sb_hi == u32::MAX { fr.nsb } else { filter_first_sb(fr, sb_hi + 1) };
+        n = n.min((hi - lo).max(0) as u64);
+    }
+    if let Some(b) = br {
+        let lo = bridge_first_sb(b, sb_lo);
+        let hi = if sb_hi == u32::MAX { b.nsbs } else { bridge_first_sb(b, sb_hi + 1) };
+        n = n.min(u64::from(hi.saturating_sub(lo)));
     }
     if n == u64::MAX { 0 } else { n }
 }
-pub(crate) unsafe fn cand_iter_init_rs(
-    f: *const CSiftFilter,
-    br: *const CSiftTidBridge,
+pub(crate) fn cand_iter_init_rs(
+    f: Option<&CSiftFilter>,
+    br: Option<&CSiftTidBridge>,
     sb_lo: u32,
     sb_hi: u32,
 ) -> CandIter {
-    unsafe {
-        let mut it = CandIter {
-            flt: f,
-            br,
-            fi: if !f.is_null() { filter_first_sb(&*f, sb_lo) } else { 0 },
-            bi: if !br.is_null() { bridge_first_sb(&*br, sb_lo) } else { 0 },
-            sb_hi: if sb_lo > sb_hi { 0 } else { sb_hi },
-        };
-        if sb_lo > sb_hi {
-            if !f.is_null() {
-                it.fi = (&*f).nsb;
-            }
-            if !br.is_null() {
-                it.bi = (&*br).nsbs;
-            }
-        }
-        it
+    CandIter {
+        flt: f.map_or(core::ptr::null(), core::ptr::from_ref),
+        br: br.map_or(core::ptr::null(), core::ptr::from_ref),
+        fi: f.map_or(0, |f| if sb_lo > sb_hi { f.nsb } else { filter_first_sb(f, sb_lo) }),
+        bi: br.map_or(0, |b| if sb_lo > sb_hi { b.nsbs } else { bridge_first_sb(b, sb_lo) }),
+        sb_hi: if sb_lo > sb_hi { 0 } else { sb_hi },
     }
 }
 pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
@@ -353,7 +338,7 @@ pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftE
             }
             if r.seg[s].inverted {
                 let h = p.segments.get(s).header();
-                let mut ci = cand_iter_init_rs(p.filter, p.bridge, h.sb_lo, h.sb_hi);
+                let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
                 let mut steps = 0u32;
                 loop {
                     let gid = cand_iter_next_rs(&mut ci);

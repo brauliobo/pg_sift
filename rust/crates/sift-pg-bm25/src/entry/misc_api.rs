@@ -79,10 +79,12 @@ pub(crate) unsafe fn sift_estimate_cached_src(
             if limit > 0 && crate::bm25::sift_cache_room(key.len() + 2048) {
                 static KIND: CacheRegistration = CacheRegistration::new(
                     c"bm25_estimate",
-                    sift_rs_est_cache_oldest,
-                    sift_rs_est_cache_evict_one,
-                    Some(sift_rs_est_cache_evict_all),
-                    Some(sift_rs_est_cache_bytes),
+                    crate::caches_api::CacheCallbacks {
+                        oldest: sift_rs_est_cache_oldest,
+                        evict_one: sift_rs_est_cache_evict_one,
+                        evict_all: Some(sift_rs_est_cache_evict_all),
+                        bytes: Some(sift_rs_est_cache_bytes),
+                    },
                 );
                 KIND.register();
                 sift_rs_est_cache_store(key, est, limit, pg_cache_tick(), pg_cache_stress());
@@ -126,7 +128,7 @@ pub unsafe fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfi
     let derived = (columns > 1 && named == 0).then_some(&derived[..]);
     derived.map_or(Ok(()), validate_fields)?;
     // SAFETY: as above.
-    unsafe { config_of_options(options.cast(), derived) }
+    unsafe { config_of_options(options.cast::<sift_abi::handles::SiftOptions>().as_ref(), derived) }
 }
 /* =========================================================================
  * 6. AmScan query field scoping (`bm25/amscan.c`)

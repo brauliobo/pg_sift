@@ -64,7 +64,7 @@ fn fmt_ufile(buf: &mut [u8; 40], s: c_int, p: c_int) -> &CStr {
 }
 pub(crate) fn build_forget_file_rs(index: &HostRel) {
     unsafe {
-        if let Some(loc) = crate::dispatch::live::pg_rel_locator(index).as_ref() {
+        if let Some(loc) = crate::dispatch::live::relation_locator(index) {
             crate::entry::cache_api::sift_segcache_drop_file(loc);
             crate::prefix_cache::sift_prefix_drop_file(loc);
             crate::deadkeys::sift_deadkeys_drop_file(loc);
@@ -118,7 +118,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs<'a>(
             for _ in 0..pt.nruns {
                 let mut m = <CBuildRun as sift_pg_base::zero::FromZeros>::new_zeroed();
                 spool.read(opt_slice_mut((&raw mut m).cast(), size_of::<CBuildRun>()))?;
-                let r = pg_alloc_res::<CSiftRun>(Some(cxt), size_of::<CSiftRun>(), true, false)?;
+                let r = pg_alloc_res(Some(cxt), size_of::<CSiftRun>(), true, false)?.as_mut_ptr().cast::<CSiftRun>();
                 *r = CSiftRun {
                     spool: None,
                     files: sh.files(),

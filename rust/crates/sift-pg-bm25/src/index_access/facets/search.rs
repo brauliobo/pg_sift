@@ -53,7 +53,7 @@ impl<'a> IndexState<'a> {
     pub(super) fn plan(&mut self, query: &[u8]) -> Result<SearchPlan<'_>, SiftError> {
         let plan = guard(|| unsafe {
             let parsed = core::ptr::from_mut(self.state.query(query)).cast();
-            bind_plan(self.state, &[parsed], 0, None, None)
+            bind_plan(self.state, &[&*parsed], 0, None, None)
         })??;
         Ok(SearchPlan { plan })
     }
@@ -111,9 +111,7 @@ impl SearchPlan<'_> {
                         if !needs_doc {
                             return Ok(rows.fetch(key)?.is_some());
                         }
-                        Ok(rows
-                            .document(key)?
-                            .is_some_and(|doc| crate::phrase_api::doc_pass(plan, &*doc.as_ptr(), None)))
+                        Ok(rows.document(key)?.is_some_and(|doc| crate::phrase_api::doc_pass(plan, doc.text, None)))
                     },
                     |block, mask| match &mut readable {
                         Some(reader) => reader.add_page(block, mask, emit),

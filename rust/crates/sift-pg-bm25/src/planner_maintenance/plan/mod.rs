@@ -2,6 +2,7 @@
 //! and post-planning plan walks (migrated from `bm25_plan.c` and `bm25_plan_post.c`).
 
 use self::ast::operands;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub mod ast;
 pub mod attr;
 pub mod build;
@@ -24,7 +25,7 @@ use crate::planner_maintenance::plan::ast::{
     NT_PROJECTIONPATH, NT_SORTPATH, NT_SUBQUERYSCAN, NT_TARGETENTRY, PgRef, PlanIndex, PlanList, PlanNode, PlanRel,
     PlanRoot, PlanStmt, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED, SIFT_PRIV_MODE, SIFT_PUSHDOWN_FORCE, bms_is_singleton,
     bms_is_subset, catalog_oids, list_append, list_concat_unique, list_delete_ptr, node_equal, node_inspect,
-    opt_node_ptr, planner_globals, root_info, strip_relabel,
+    planner_globals, root_info, strip_relabel,
 };
 use crate::planner_maintenance::plan::attr::{filter_bitmap_path, scan_attr_tests, scan_include_col, scan_semi_tests};
 use crate::planner_maintenance::plan::path::{
@@ -348,7 +349,7 @@ pub(crate) fn set_rel_pathlist<'a>(
     if let Some(best_p) = best
         && only_best
     {
-        host::replace_paths(rel_p, best_p.as_ptr().cast(), opt_node_ptr(best_keyed), opt_node_ptr(best_partial))?;
+        host::replace_paths(rel_p, best_p.as_ptr().cast(), best_keyed.as_ptr().cast(), best_partial.as_ptr().cast())?;
     } else if only_best {
         planner::publish_fallback(root, rel)?;
     }
@@ -368,7 +369,7 @@ fn plain_count(expr: PlanNode<'_>) -> Result<bool, SiftError> {
     if !ai.count_any || unsafe { PlanList::from_raw(ai.child.cast()) }.len() != 1 {
         return Ok(false);
     }
-    let te = node_inspect(opt_node_ptr(unsafe { PlanList::from_raw(ai.child.cast()) }.get(0)));
+    let te = node_inspect(unsafe { PlanList::from_raw(ai.child.cast()) }.get(0).as_ptr().cast::<sift_abi::PgNode>());
     let ce = node_inspect(te.child);
     Ok(ce.tag == NT_CONST && !ce.is_null)
 }
@@ -383,7 +384,7 @@ fn count_match_groups<'a>(
     cand.group_exprs = PlanList::NIL;
     let nt_all = target_exprs.len();
     if group_exprs.is_empty() {
-        for e in target_exprs.iter().map(opt_node_ptr) {
+        for e in target_exprs.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             // SAFETY: each element of `target_exprs` is a live expression node.
             let Some(e_ref) = (unsafe { PlanNode::from_raw(e.cast()) }) else {
                 return Ok(false);
@@ -402,7 +403,11 @@ fn count_match_groups<'a>(
         let (col, ty) = scan_include_col(ii, ge)?;
         gcols.push(col);
         gtype.push(ty);
-        let att = if col >= 0 { node_inspect(opt_node_ptr(strip_relabel(ge)?)).number as i16 } else { 0 };
+        let att = if col >= 0 {
+            node_inspect(strip_relabel(ge)?.as_ptr().cast::<sift_abi::PgNode>()).number as i16
+        } else {
+            0
+        };
         gatt.push(att);
     }
     let mut tcols = Vec::with_capacity(nt_all);
@@ -489,8 +494,13 @@ fn sorted_gather_of_ranked(path: PlanNode<'_>) -> Result<bool, SiftError> {
     if si.tag != NT_CUSTOMPATH || si.kind != 1 || !si.parallel_aware {
         return Ok(false);
     }
-    let mode = node_inspect(opt_node_ptr(unsafe { PlanList::from_raw(si.detail.cast()) }.get(SIFT_PRIV_MODE as usize)))
-        .value as i32;
+    let mode = node_inspect(
+        unsafe { PlanList::from_raw(si.detail.cast()) }
+            .get(SIFT_PRIV_MODE as usize)
+            .as_ptr()
+            .cast::<sift_abi::PgNode>(),
+    )
+    .value as i32;
     Ok(mode == SIFT_MODE_RANKED)
 }
 
@@ -538,14 +548,18 @@ fn bitmap_serves(plan: PlanNode<'_>, match_expr: PlanNode<'_>) -> Result<bool, S
         }
     } else if pi.tag == NT_BITMAPINDEXSCAN {
         let args = unsafe { PlanList::from_raw(node_inspect(match_expr.as_ptr().cast()).child.cast()) };
-        let ma0 = opt_node_ptr(args.get(0));
-        let ma1 = opt_node_ptr(args.get(1));
-        let ma2 = node_inspect(opt_node_ptr(args.get(2))).value;
-        for q in unsafe { PlanList::from_raw(pi.child.cast()) }.iter().map(opt_node_ptr) {
+        let ma0 = args.get(0).as_ptr().cast::<sift_abi::PgNode>();
+        let ma1 = args.get(1).as_ptr().cast::<sift_abi::PgNode>();
+        let ma2 = node_inspect(args.get(2).as_ptr().cast::<sift_abi::PgNode>()).value;
+        for q in
+            unsafe { PlanList::from_raw(pi.child.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+        {
             let qi = node_inspect(q);
             if qi.tag == NT_OPEXPR && qi.oid as u32 == cat.match_op {
                 let (q0, q1) = operands(unsafe { PlanList::from_raw(qi.child.cast()) });
-                if node_equal(opt_node_ptr(q0), ma0.cast())? && node_equal(opt_node_ptr(q1), ma1.cast())? {
+                if node_equal(q0.as_ptr().cast::<sift_abi::PgNode>(), ma0.cast())?
+                    && node_equal(q1.as_ptr().cast::<sift_abi::PgNode>(), ma1.cast())?
+                {
                     return Ok(planner::serves(pi.oid, ma2)?);
                 }
             }
@@ -561,10 +575,12 @@ fn bitmap_recheck(plan: PlanNode<'_>) -> Result<(), SiftError> {
     }
     let cat = catalog_oids()?;
     let mut served = Vec::new();
-    for q in unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(opt_node_ptr) {
+    for q in unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+    {
         let qi = node_inspect(q);
         if qi.tag == NT_FUNCEXPR && qi.oid as u32 == cat.match_idx_func {
-            let a3 = node_inspect(opt_node_ptr(unsafe { PlanList::from_raw(qi.child.cast()) }.get(2)));
+            let a3 =
+                node_inspect(unsafe { PlanList::from_raw(qi.child.cast()) }.get(2).as_ptr().cast::<sift_abi::PgNode>());
             // SAFETY: `pi.child` and `q` are live plan/expression nodes.
             if a3.tag == NT_CONST
                 && let (Some(child_ref), Some(q_ref)) =
@@ -582,7 +598,9 @@ fn bitmap_recheck(plan: PlanNode<'_>) -> Result<(), SiftError> {
 }
 
 fn has_score_column(mt: PlanNode<'_>) -> Result<bool, SiftError> {
-    for node in unsafe { PlanList::from_raw(host::modify_targets(mt.as_ptr().cast()).cast()) }.iter().map(opt_node_ptr)
+    for node in unsafe { PlanList::from_raw(host::modify_targets(mt.as_ptr().cast()).cast()) }
+        .iter()
+        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
     {
         let te = node_inspect(node);
         if te.tag == NT_TARGETENTRY && te.junk && !te.detail.is_null() {

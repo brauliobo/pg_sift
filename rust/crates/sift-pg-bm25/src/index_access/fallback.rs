@@ -1,3 +1,5 @@
+use super::scan_exec::ScanSlot;
+use super::scan_recheck::fb_clause_doc;
 use crate::entry::score_fallback::{
     RsFbClause, fb_clause_count_rs, fb_clause_new_rs, fb_clause_score_rs, fb_clause_weigh_rs,
 };
@@ -10,13 +12,13 @@ use crate::index_access::scan_exec::ScanHandles;
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs};
 use crate::index_access::{check_interrupts, pg_call};
-use crate::query_match::RsDoc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_select_key_index};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::sys::pg::{CustomPath, Plan};
 const LIMIT_TERM_BYTES: c_int = 8;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -25,7 +27,7 @@ enum FallbackOp {
     BeginPass1 = 0,
     NextPass1 = 1,
     EndPass1 = 2,
-    ClauseDoc = 3,
+
     NextKept = 4,
     RescanKept = 5,
     StampCuts = 6,
@@ -43,18 +45,15 @@ struct FbScanState<'a> {
     max_score: f32,
 }
 impl FbScanState<'_> {
-    fn op(&self, op: FallbackOp, idx: usize, keep: bool, score: f32) -> Result<(bool, *mut c_void), SiftError> {
+    fn op(&self, op: FallbackOp, idx: usize, keep: bool, score: f32) -> Result<(bool, ScanSlot<'_>), SiftError> {
         // SAFETY: `self` owns live `pg_handles` until `end` consumes `self`.
         unsafe { fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score) }
     }
     fn count_row(&mut self) -> Result<(), SiftError> {
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
-            if let (_, doc_ptr) = self.op(FallbackOp::ClauseDoc, i, false, 0.0)?
-                && !doc_ptr.is_null()
-            {
-                // SAFETY: `FallbackOp::ClauseDoc` returns a live `RsDoc` for the current row.
-                unsafe { fb_clause_count_rs(&mut self.clauses[i], &mut *doc_ptr.cast::<RsDoc>(), lim)? };
+            if let Some(doc) = unsafe { fb_clause_doc(&self.pg_handles, i)? } {
+                fb_clause_count_rs(&mut self.clauses[i], doc, lim)?;
             }
         }
         Ok(())
@@ -63,11 +62,8 @@ impl FbScanState<'_> {
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         let mut total = 0.0f32;
         for i in 0..self.nclause {
-            if let (_, doc_ptr) = self.op(FallbackOp::ClauseDoc, i, false, 0.0)?
-                && !doc_ptr.is_null()
-            {
-                // SAFETY: `FallbackOp::ClauseDoc` returns a live `RsDoc` for the current row.
-                total += unsafe { fb_clause_score_rs(&self.clauses[i], &mut *doc_ptr.cast::<RsDoc>(), lim)? };
+            if let Some(doc) = unsafe { fb_clause_doc(&self.pg_handles, i)? } {
+                total += fb_clause_score_rs(&self.clauses[i], doc, lim)?;
             }
         }
         Ok(total)
@@ -119,7 +115,7 @@ impl FbScanState<'_> {
         }
         Ok(())
     }
-    fn next_slot(&mut self) -> Result<*mut c_void, SiftError> {
+    fn next_slot(&mut self) -> Result<ScanSlot<'_>, SiftError> {
         if !self.started {
             self.prepare(true)?;
         }
@@ -134,19 +130,19 @@ impl FbScanState<'_> {
                 return Ok(slot);
             }
         }
-        Ok(ptr::null_mut())
+        Ok(None)
     }
-    fn epq_next(&mut self) -> Result<*mut sift_abi::HostSlot, SiftError> {
+    fn epq_next(&mut self) -> Result<ScanSlot<'_>, SiftError> {
         // SAFETY: `self.pg_handles` is live.
         let fetched = unsafe { bm25a_cscan_epq_fetch_try(&self.pg_handles) }?;
         if !fetched {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         if !self.started {
             self.prepare(self.need_max)?;
         }
         if self.empty {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         self.op(FallbackOp::EpqFill, 0, false, 0.0)?;
         let score = self.row_score()?;
@@ -169,16 +165,13 @@ impl FbScanState<'_> {
         Ok(())
     }
 }
-fn run_fb_slot(fb: &mut FbScanState<'_>, epq: bool) -> *mut c_void {
-    pg_call(None, || if epq { fb.epq_next().map(<*mut sift_abi::HostSlot>::cast) } else { fb.next_slot() })
-}
 unsafe extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
-    run_fb_slot(unsafe { &mut *arg.cast::<FbScanState<'_>>() }, false)
+    pg_call(None, || unsafe { Ok((*arg.cast::<FbScanState<'_>>()).next_slot()?.as_ptr().cast()) })
 }
 unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
-    run_fb_slot(unsafe { &mut *arg.cast::<FbScanState<'_>>() }, true)
+    pg_call(None, || unsafe { Ok((*arg.cast::<FbScanState<'_>>()).epq_next()?.as_ptr().cast()) })
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
 pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
@@ -191,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     sift_pg_base::ffi_guard!(err, {
         // SAFETY: the caller supplies live PostgreSQL pointers and a writable `rs_slot`.
         unsafe {
-            let (nclause, need_max, pg_handles) = fb_begin_rs(node.cast(), &*estate, eflags)?;
+            let (nclause, need_max, pg_handles) = fb_begin_rs(&*node.cast(), &*estate, eflags)?;
             let fb = Box::new(FbScanState {
                 pg_handles,
                 nclause,
@@ -216,7 +209,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
         // SAFETY: `rs_ptr` was created by `sift_rs_bm25a_fb_begin`; drop the borrow before
         // `bm25a_cscan_exec_leaf_try` re-enters via the trampolines, and `node` / `slot_out` are valid.
         unsafe {
-            let handles = (*rs_ptr.cast::<FbScanState<'_>>()).pg_handles.as_ptr();
+            let handles = (*rs_ptr.cast::<FbScanState<'_>>()).pg_handles.0.as_ptr();
             let mut epq_active = false;
             *slot_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 bm25a_cscan_exec_leaf_try(
@@ -285,23 +278,16 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
             rscore.resize(nu, false);
         };
         let classified = fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);
-        let order: Vec<c_int> = classified.iter().map(|&(idx, _)| idx as c_int).collect();
-        let bucket: Vec<u8> = classified.iter().map(|&(_, b)| b as u8).collect();
-        let mut plan = ptr::null_mut();
-        // SAFETY: planner pointers and `plan_out` are valid; `order` and `bucket` have length `nu`.
         unsafe {
-            fb_plan_build_rs(
-                root,
-                rel,
-                best.cast(),
-                tlist.cast(),
-                clauses.cast(),
-                order.as_ptr(),
-                bucket.as_ptr(),
-                nu as c_int,
-                &mut plan,
-            )?;
-            *plan_out = plan.cast();
+            *plan_out = fb_plan_build_rs(
+                &*root,
+                &*rel,
+                sift_pg_base::pg::planner::live(best)?,
+                PgRef::from_raw(tlist),
+                PgRef::from_raw(clauses),
+                &classified,
+            )?
+            .as_ptr();
         }
         Ok(())
     })

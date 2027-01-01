@@ -31,10 +31,6 @@ enum Hits {
     InOrder { spool: RunSpool, remaining: u64 },
     Failed,
 }
-#[inline]
-unsafe fn memory_context_alloc_aligned(context: McxtRef<'_>, size: usize, alignto: usize, flags: c_int) -> *mut u8 {
-    unsafe { crate::pg::server::MemoryContextAllocAligned(context.as_ptr(), size, alignto, flags) }
-}
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
 #[inline]
@@ -43,8 +39,11 @@ unsafe fn pg_cache_free(buf: SegmentBytes) {
 }
 use crate::caches_api::CacheRegistration;
 #[inline]
-unsafe fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> *mut c_void {
-    unsafe { memory_context_alloc_aligned(cx, size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM).cast() }
+unsafe fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> Option<SegmentBytes> {
+    let raw = unsafe {
+        crate::pg::server::MemoryContextAllocAligned(cx.as_ptr(), size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)
+    };
+    Some(SegmentBytes(NonNull::slice_from_raw_parts(NonNull::new(raw)?.cast(), size)))
 }
 #[inline]
 unsafe fn pg_semi_snapshot_ok(snap: &sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
@@ -199,8 +198,15 @@ pub(crate) unsafe fn sift_semi_cache_put(
         let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot);
         let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(&set.vis, snapshot);
         let need = quals.len() + 1 + size_of_val(set) + xbytes;
-        static KIND: CacheRegistration =
-            CacheRegistration::new(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
+        static KIND: CacheRegistration = CacheRegistration::new(
+            c"bm25_semi_sets",
+            crate::caches_api::CacheCallbacks {
+                oldest: semi_oldest_cb,
+                evict_one: semi_evict_cb,
+                evict_all: None,
+                bytes: None,
+            },
+        );
         KIND.register();
         if !crate::bm25::sift_cache_room(need + 1024)
             || SETS
@@ -279,17 +285,23 @@ pub unsafe extern "C" fn sift_segcache_get(
             let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
             if scx.is_null() {
                 scx = crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast();
-                static KIND: CacheRegistration =
-                    CacheRegistration::new(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
+                static KIND: CacheRegistration = CacheRegistration::new(
+                    c"bm25_segcache",
+                    crate::caches_api::CacheCallbacks {
+                        oldest: seg_oldest_cb,
+                        evict_one: seg_evict_cb,
+                        evict_all: None,
+                        bytes: None,
+                    },
+                );
                 KIND.register();
                 SEGCACHE_CX.store(scx, Ordering::Relaxed);
             }
-            let key = seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size);
+            let key = seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size);
             let mut pinned = SEGMENTS.with(|cache| cache.borrow_mut().lookup_pin(&key, pg_cache_tick()));
             if pinned.is_none() && crate::bm25::sift_cache_room(size) {
                 let fresh = pg_cache_alloc_aligned_no_oom(&*scx.cast::<sift_abi::HostMemCtx>(), size, SIFT_SIMD_ALIGN);
-                if let Some(raw) = NonNull::new(fresh) {
-                    let bytes = SegmentBytes(NonNull::slice_from_raw_parts(raw.cast(), size));
+                if let Some(bytes) = fresh {
                     let new = SEGMENTS.with(|cache| cache.borrow_mut().insert_pin(key, bytes, pg_cache_tick()));
                     if crate::bm25::sift_cache_commit() {
                         pinned = Some(new);
@@ -308,7 +320,8 @@ pub unsafe extern "C" fn sift_segcache_get(
             }
         }
         pg_misc_stat_inc(2);
-        let raw = unwrap_or_raise(alloc_aligned::<u8>(mcxt.as_ref(), size, SIFT_SIMD_ALIGN, false));
+        let raw =
+            unwrap_or_raise(alloc_aligned::<u8>(mcxt.as_ref(), size, SIFT_SIMD_ALIGN, false)).as_mut_ptr().cast::<u8>();
         *obj = raw.cast();
         false
     }
@@ -317,7 +330,9 @@ pub unsafe extern "C" fn sift_segcache_get(
 pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     unsafe {
         let sr = &*sr;
-        SEGMENTS.with(|cache| cache.borrow().has(&seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size)))
+        SEGMENTS.with(|cache| {
+            cache.borrow().has(&seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size))
+        })
     }
 }
 pub unsafe fn sift_segcache_drop_file(loc: &CRelFileLocator) {

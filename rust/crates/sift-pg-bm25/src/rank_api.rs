@@ -19,10 +19,10 @@ pub unsafe extern "C" fn sift_rank_begin(
 ) -> *mut RankHandle {
     unsafe {
         unwrap_or_raise((|| -> Result<_, SiftError> {
-            let rank = rank_begin(plan, k, verify, arg)?;
+            let rank = rank_begin(&mut *plan, k, crate::count::Verifier { callback: verify, arg })?;
             let verification = rank.verification.clone();
             own_box((*plan).mcxt.as_ref(), RankHandle { search: Some(rank), verification })
-        })())
+        })()) as *mut RankHandle
     }
 }
 #[unsafe(no_mangle)]

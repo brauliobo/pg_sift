@@ -163,7 +163,9 @@ pub(crate) unsafe fn build_home_init_rs<'a>(
             r.budget = resident_budget as u64;
             r.worker = i64::from(worker);
             r.context = cxt.as_ptr().cast();
-            r.fileset = shared.map_or(ptr::null_mut(), BuildShare::as_ptr).cast();
+            r.fileset = shared
+                .map_or(ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast::<core::ffi::c_void>())
+                .cast();
         });
         if shared.is_none() {
             let fs = a.shared;

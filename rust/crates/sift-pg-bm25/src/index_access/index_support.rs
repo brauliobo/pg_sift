@@ -14,15 +14,14 @@ use crate::planner_maintenance::pg_syms::{
     set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init,
     tuplestore_putvalues,
 };
-use crate::planner_maintenance::plan::ast::{
-    PlanList, PlanNode, PlanQuery, PlanRoot, node_inspect, opt_node_ptr, plan_live,
-};
+use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanQuery, PlanRoot, node_inspect, plan_live};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::handles::DsmSegment;
 use sift_abi::{HostRel, HostWriteTarget, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{LockMode, McxtRef, OpenRel, PgError, RelFields};
 use sift_pg_sys::pg::getTypeOutputInfo;
 pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<sift_pg_sys::pg::FmgrInfo, SiftError> {
@@ -34,8 +33,11 @@ pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<sift_
         fi.assume_init()
     })
 }
-pub(crate) unsafe fn outfn_call_rs(finfo: &mut sift_pg_sys::pg::FmgrInfo, val: u64) -> Result<*mut c_char, SiftError> {
-    guarded_call(|| unsafe { OutputFunctionCall(ptr::from_mut(finfo).cast(), val as usize) })
+pub(crate) unsafe fn outfn_call_rs(
+    finfo: &mut sift_pg_sys::pg::FmgrInfo,
+    val: u64,
+) -> Result<&core::ffi::CStr, SiftError> {
+    guarded_call(|| unsafe { core::ffi::CStr::from_ptr(OutputFunctionCall(ptr::from_mut(finfo).cast(), val as usize)) })
 }
 /// Tells if one of the indexes answers queries of `analyzer`.
 fn serves_any(indexes: &[u32], analyzer: u32) -> Result<bool, SiftError> {
@@ -52,7 +54,7 @@ pub(crate) fn match_selectivity_rs(
             r.capacity = oids.len() as i64;
             r.root = root.as_ptr().cast();
             r.relation = stats.rel.as_ptr().cast();
-            r.indexes = opt_node_ptr(stats.expr).cast();
+            r.indexes = stats.expr.as_ptr().cast::<sift_abi::PgNode>().cast();
             r.output = oids.as_mut_ptr().cast();
         })
     }?;
@@ -115,7 +117,7 @@ pub(super) struct RangeQueue {
 pub(super) unsafe fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> Result<RangeQueue, SiftError> {
     unsafe {
         let args = requests::AttachQueue::run_ok(|r| {
-            r.shared = shared.as_ptr().cast();
+            r.shared = core::ptr::from_ref(shared).cast_mut().cast();
             match endpoint {
                 QueueEndpoint::Receiver { context, worker } => {
                     r.action = 0;
@@ -201,7 +203,8 @@ pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32
     let out = guarded_call(|| unsafe {
         let a = requests::Simplify::run_checked(|r| r.request = req.as_ptr().cast());
         let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
-        let cnst = crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true);
+        let cnst =
+            crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true).as_ptr();
         let new_args = lappend(list_copy(args.cast()), cnst.cast());
         makeFuncExpr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0)
     })?;
@@ -222,7 +225,7 @@ pub(crate) fn keyed_indexes_rs(
     expr: Option<PlanNode<'_>>,
     oids_out: &mut [u32],
 ) -> Result<usize, SiftError> {
-    let expr_p = opt_node_ptr(expr);
+    let expr_p = expr.as_ptr().cast::<sift_abi::PgNode>();
     // SAFETY: `root` and `expr` are live nodes of the query being planned.
     let relation = guarded_call(|| unsafe {
         requests::KeyedRelation::run_checked(|r| {
@@ -372,7 +375,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs<'a>(
                 r.heap = heap.as_ptr().cast();
                 r.index = index.as_ptr().cast();
                 r.leader = ldr.cast();
-                r.layout = crate::host::ffi_input(lay);
+                r.layout = core::ptr::from_ref(lay).cast_mut().cast();
                 r.budget = scan_budget as u64;
                 r.concurrent = f21;
                 r.leader_participates = concurrent;

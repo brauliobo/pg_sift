@@ -357,7 +357,7 @@ fn union_emit(u: &mut UnionCtx<'_>, gid: u32) -> Result<(), SiftError> {
         let writer = match &mut u.writer {
             Some(writer) => writer,
             slot @ None => {
-                let mut writer = crate::postw_api::CSiftPostingWriter::begin(ptr::null_mut(), u.rf, u.cx)?;
+                let mut writer = crate::postw_api::CSiftPostingWriter::begin(None, u.rf, u.cx)?;
                 writer.field(u.field - 1);
                 slot.insert(writer)
             }
@@ -496,7 +496,7 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn build_union(
+pub(crate) unsafe fn build_union<'a>(
     seg: &mut CSiftSegment,
     m: &TermMatcher,
     rf: &CSiftScoreRef,
@@ -504,15 +504,15 @@ pub(crate) unsafe fn build_union(
     min_bound: c_int,
     sb_lo: u32,
     sb_hi: u32,
-    mcxt: Option<&sift_abi::HostMemCtx>,
+    mcxt: Option<&'a sift_abi::HostMemCtx>,
     info: &mut SiftTermInfo,
-) -> Result<(*const u8, u8, u64), SiftError> {
+) -> Result<(Option<&'a [u8]>, u8, u64), SiftError> {
     unsafe {
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)?;
-        let tcxt = match mcxt_create(cx.as_ref(), c"sift prefix term", false) {
+        let tcxt = match mcxt_create(Some(cx), c"sift prefix term", false) {
             Ok(t) => t,
             Err(e) => {
-                pg_mcxt_delete(cx.as_ref());
+                pg_mcxt_delete(Some(cx));
                 return Err(e);
             }
         };
@@ -520,7 +520,7 @@ pub(crate) unsafe fn build_union(
         let nfields = match seg_nfields_rs(seg) {
             Ok(v) => v,
             Err(e) => {
-                pg_mcxt_delete(cx.as_ref());
+                pg_mcxt_delete(Some(cx));
                 return Err(e);
             }
         };
@@ -534,8 +534,8 @@ pub(crate) unsafe fn build_union(
             scoring,
             min_bound: min_bound.clamp(0, 255) as u8,
             left_out: 0,
-            cx: &*cx,
-            tcxt: &*tcxt,
+            cx: cx,
+            tcxt: tcxt,
             sb: BTreeMap::new(),
             total: 0,
             writer: None,
@@ -577,7 +577,7 @@ pub(crate) unsafe fn build_union(
             }
             let blob = match &mut u.writer {
                 Some(writer) => writer.end_term_mem(info, mcxt)?,
-                None => ptr::null(),
+                None => None,
             };
             info.ldf = info.df;
             info.slot = -1;
@@ -585,7 +585,7 @@ pub(crate) unsafe fn build_union(
         })();
         spill_close_all(&mut u.parts);
         drop(u);
-        pg_mcxt_delete(cx.as_ref());
+        pg_mcxt_delete(Some(cx));
         res
     }
 }

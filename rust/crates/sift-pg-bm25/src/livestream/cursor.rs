@@ -67,11 +67,12 @@ pub(crate) unsafe fn open_cursor<'a>(
     unsafe {
         let seg = core::ptr::from_mut(seg);
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift cursor", true)?;
-        let _old_mcxt = crate::dispatch::switch_context(cxt.as_ref());
+        let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
         let res = (|| -> Result<&mut CSiftSegCursor<'_>, SiftError> {
-            let raw = alloc_typed::<CSiftSegCursor<'_>>(cxt.as_ref(), 1, true, false)?;
+            let raw =
+                alloc_typed::<CSiftSegCursor<'_>>(Some(cxt), 1, true, false)?.as_mut_ptr().cast::<CSiftSegCursor<'_>>();
             let c = &mut *raw;
-            c.cxt = cxt;
+            c.cxt = cxt.as_ptr();
             c.pool = pool;
             c.s.seg = seg;
             c.s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
@@ -80,13 +81,13 @@ pub(crate) unsafe fn open_cursor<'a>(
             c.wd = SIFT_OFFMASK_WORDS as i32;
             c.next_sb = (*seg).header().sb_lo;
             if pool.is_some() {
-                c.dit = own_box(cxt.as_ref(), (*seg).dict_mut().iter(lo)?)?;
+                c.dit = own_box(Some(cxt), (*seg).dict_mut().iter(lo)?)?;
             }
             Ok(c)
         })();
         drop(_old_mcxt);
         if res.is_err() {
-            pg_mcxt_delete(cxt.as_ref());
+            pg_mcxt_delete(Some(cxt));
         }
         res
     }

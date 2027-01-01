@@ -108,7 +108,7 @@ pub struct CSiftSegmentWriter<'cx> {
 impl<'cx> CSiftSegmentWriter<'cx> {
     unsafe fn allocate(mcxt: Option<&'cx sift_abi::HostMemCtx>) -> Result<&'cx mut Self, SiftError> {
         unsafe {
-            let raw = crate::host::alloc_typed::<Self>(mcxt, 1, true, false)?;
+            let raw = crate::host::alloc_typed::<Self>(mcxt, 1, true, false)?.as_mut_ptr().cast::<Self>();
             (&raw mut (*raw).postings_writer).write(None);
             (&raw mut (*raw).dictionary).write(None);
             Ok(&mut *raw)

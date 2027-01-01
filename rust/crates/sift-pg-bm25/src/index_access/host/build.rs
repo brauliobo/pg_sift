@@ -62,13 +62,13 @@ pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
 pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: &HostWriteTarget) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt.as_ptr()) })
 }
-pub(crate) fn bm25a_build_result_alloc_try(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `IndexBuildResult` is `{ double heap_tuples; double index_tuples; }`.
-    guarded_call(|| unsafe {
-        let p = crate::pg::server::MemoryContextAllocZero(crate::pg::mcxt_current(), 16).cast::<[f64; 2]>();
-        p.write([heap_tuples, index_tuples]);
-        p.cast()
-    })
+pub(crate) fn bm25a_build_result_alloc_try(
+    cx: crate::pg::McxtRef<'_>,
+    heap_tuples: f64,
+    index_tuples: f64,
+) -> Result<&mut [f64; 2], SiftError> {
+    use crate::pg::McxtOps;
+    Ok(cx.alloc([heap_tuples, index_tuples])?)
 }
 pub(crate) fn bm25a_build_merge_limits(
     budget: usize,

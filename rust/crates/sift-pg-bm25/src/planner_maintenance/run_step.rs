@@ -122,17 +122,15 @@ pub(super) fn run_step<F: FnMut(&HostWriteTarget) -> Result<(), SiftError>>(
     mut step: F,
 ) -> Result<i32, SiftError> {
     // SAFETY: the function takes this closure.
-    unsafe { run_step_callback(index, propagate, call_step::<F>, (&raw mut step).cast()) }
+    unsafe { run_step_callback(index, propagate, Step { callback: call_step::<F>, arg: (&raw mut step).cast() }) }
 }
 
 /// # Safety
-/// `callback` must accept `arg`.
-pub(super) unsafe fn run_step_callback(
-    index: &HostRel,
-    propagate: bool,
-    callback: StepFn,
-    arg: *mut c_void,
-) -> Result<i32, SiftError> {
+pub(super) struct Step {
+    pub callback: StepFn,
+    pub arg: *mut c_void,
+}
+pub(super) unsafe fn run_step_callback(index: &HostRel, propagate: bool, step: Step) -> Result<i32, SiftError> {
     let mut error = ptr::null_mut();
     // SAFETY: the index is open.
     let writer = guard(|| unsafe {
@@ -140,7 +138,7 @@ pub(super) unsafe fn run_step_callback(
         sift_wt_begin(index.as_ptr(), SIFT_WRITE_SHARED)
     })?;
     // SAFETY: the caller's.
-    unsafe { host_status!(bm25_pg_run_subxact, index, writer, callback, arg, &raw mut error) }?;
+    unsafe { host_status!(bm25_pg_run_subxact, index, writer, step.callback, step.arg, &raw mut error) }?;
     let Some(error) = NonNull::new(error).map(StepError) else { return Ok(SIFT_STEP_DONE) };
     // SAFETY: the step has ended, and the error is live.
     let rethrow = guard(|| unsafe {

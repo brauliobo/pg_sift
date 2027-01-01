@@ -132,7 +132,7 @@ impl PostwHost for PostingHost<'_> {
     }
 
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
-        let spool = self.output.spool.opened(slot)?.as_ptr();
+        let spool = self.output.spool.opened(slot)?.spool().as_ptr();
         crate::host::call_host(|eb| unsafe {
             pg_leaf!(crate::dispatch::Bm25Spool; i0: 0, p0: self.output.sw, p1: spool).with_status(eb).0
         })?;
@@ -152,7 +152,9 @@ impl PostwHost for PostingHost<'_> {
         // Pool addresses escape to PostgreSQL spools and stay stable until all slots close.
         unsafe {
             let _context = crate::dispatch::switch_context(self.output.mcxt.as_ref());
-            let pool = alloc_typed::<CSiftSpoolPool>(self.output.mcxt.as_ref(), 1, true, false)?;
+            let pool = alloc_typed::<CSiftSpoolPool>(self.output.mcxt.as_ref(), 1, true, false)?
+                .as_mut_ptr()
+                .cast::<CSiftSpoolPool>();
             (*pool).budget = pool_budget;
             let mut sp = TermSpool::default();
             (sp.pool, sp.keys) = (pool, Some(KeySpool::open(keys_budget)?));
@@ -348,23 +350,23 @@ impl CSiftPostingWriter {
         Ok(meta_to_c(&meta, inline))
     }
 
-    pub(crate) unsafe fn end_term_mem(
+    pub(crate) unsafe fn end_term_mem<'a>(
         &mut self,
         info: &mut SiftTermInfo,
-        mcxt: Option<&HostMemCtx>,
-    ) -> Result<*const u8, SiftError> {
+        mcxt: Option<&'a HostMemCtx>,
+    ) -> Result<Option<&'a [u8]>, SiftError> {
         let mut host = self.output.host();
         let (meta, has_blob) = self.driver.end_term_mem_prep(&mut host)?;
-        let mut blob = ptr::null();
+        let mut blob = None;
         if has_blob {
             let len = meta.post_len as usize;
             unsafe {
                 let size = len + SIFT_KERN_PAD;
-                let dst = alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false)?;
+                let dst = alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false)?.as_mut_ptr().cast::<u8>();
                 let (data, pad) = opt_slice_mut(dst, size).split_at_mut(len);
                 data.copy_from_slice(&self.driver.out[..len]);
                 pad.fill(0);
-                blob = dst;
+                blob = Some(&*data);
             }
         }
         let inline = (!has_blob && meta.flags & SIFT_TERM_POS != 0)
@@ -377,12 +379,16 @@ impl CSiftPostingWriter {
 
 impl CSiftPostingWriter {
     pub(crate) unsafe fn begin(
-        sw: *mut CStreamWriter,
+        sw: Option<&mut CStreamWriter>,
         score: &CSiftScoreRef,
         mcxt: &HostMemCtx,
     ) -> Result<ContextBox<Self>, SiftError> {
-        let driver = PostwDriver::new(!sw.is_null(), score.k1, score.b, score.avgdl, score.avgdl_ref, grouped_min_df());
-        let output = PostingWriterOutput { sw, mcxt: mcxt.as_ptr(), ..PostingWriterOutput::default() };
+        let driver = PostwDriver::new(sw.is_some(), score.k1, score.b, score.avgdl, score.avgdl_ref, grouped_min_df());
+        let output = PostingWriterOutput {
+            sw: sw.map_or(ptr::null_mut(), ptr::from_mut),
+            mcxt: mcxt.as_ptr(),
+            ..PostingWriterOutput::default()
+        };
         unsafe { ContextBox::new(Some(mcxt), Self { driver, output }) }
     }
 }
@@ -413,9 +419,9 @@ pub unsafe extern "C" fn sift_fuzz_postw_encode(req: *const FuzzPostwReq) -> *co
         use crate::host::unwrap_or_raise;
         use sift_pg_base::guard::opt_slice;
         let r = &*req;
-        let mut w = unwrap_or_raise(CSiftPostingWriter::begin(ptr::null_mut(), &*r.ref_p, &*r.mcxt));
+        let mut w = unwrap_or_raise(CSiftPostingWriter::begin(None, &*r.ref_p, &*r.mcxt));
         let positions = (!r.pos.is_null()).then(|| (opt_slice(r.pos, r.pos_bytes), opt_slice(r.poslen, r.n)));
         unwrap_or_raise(w.add(opt_slice(r.keys, r.n), opt_slice(r.tf, r.n), opt_slice(r.dl, r.n), positions));
-        unwrap_or_raise(w.end_term_mem(&mut *r.info, r.mcxt.as_ref()))
+        unwrap_or_raise(w.end_term_mem(&mut *r.info, r.mcxt.as_ref())).map_or(ptr::null(), <[u8]>::as_ptr)
     }
 }

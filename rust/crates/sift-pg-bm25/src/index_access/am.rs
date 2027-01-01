@@ -81,10 +81,10 @@ fn in_work_context<T>(body: impl FnOnce(McxtRef<'_>) -> Result<T, PgError>) -> R
     })
 }
 
-enum Search {
+enum Search<'a> {
     Nothing,
     Everything,
-    Queries(Vec<*mut SiftQuery>),
+    Queries(Vec<&'a SiftQuery>),
 }
 
 fn search(scan: &mut IndexScan<'_>, bitmap: &mut TidBitmap<'_>, work: McxtRef<'_>) -> Result<i64, PgError> {
@@ -123,7 +123,7 @@ impl<'a> SearchState<'a> {
         }
     }
 
-    fn compile(&mut self, keys: &[ScanKeyData], columns: bool) -> Result<Search, PgError> {
+    fn compile(&mut self, keys: &[ScanKeyData], columns: bool) -> Result<Search<'a>, PgError> {
         let mut queries = Vec::with_capacity(keys.len());
         for key in keys {
             if key.sk_strategy != SIFT_STRATEGY_MATCH {
@@ -135,7 +135,7 @@ impl<'a> SearchState<'a> {
             let Some(query) = self.compile_key(key, columns)? else {
                 return Ok(Search::Everything);
             };
-            queries.push(core::ptr::from_mut(query));
+            queries.push(unsafe { &*core::ptr::from_ref(query) });
         }
         Ok(Search::Queries(queries))
     }
@@ -151,7 +151,7 @@ impl<'a> SearchState<'a> {
 
     fn add_matches(
         &mut self,
-        mut queries: Vec<*mut SiftQuery>,
+        mut queries: Vec<&'a SiftQuery>,
         recheck: bool,
         bitmap: &mut TidBitmap<'_>,
     ) -> Result<i64, PgError> {

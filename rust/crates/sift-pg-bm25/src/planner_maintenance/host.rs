@@ -68,20 +68,20 @@ record!(WbufOptions, options: *mut c_void, narrow: bool, positions: bool, fields
 leaf!(wbuf_options(index: &HostRel) -> WbufOptions);
 record!(WbufLimit, limit: u64, unique: bool);
 leaf!(wbuf_limit(index: &HostRel) -> WbufLimit);
-pub(crate) fn wbuf_cache(index: &HostRel, size: u64) -> Result<*mut c_void, SiftError> {
+pub(crate) fn wbuf_cache(index: &HostRel) -> Result<&core::cell::Cell<super::wbuf::WbufHint>, SiftError> {
     // SAFETY: `index` is a live `Relation`; `rd_amcache` and `rd_indexcxt` offsets come from `pg_layout`.
     unsafe {
         let index = index.as_ptr();
         let slot = index.byte_add(sys::pg_layout().relation_cache).cast::<*mut u8>();
         let cur = slot.read();
         if !cur.is_null() {
-            return Ok(cur.cast());
+            return Ok(&*cur.cast());
         }
         pg::pg_try_call(|| {
             let cx = sys::pg_relation_indexcxt(index.cast());
-            let alloc = pg::server::MemoryContextAllocZero(cx, size as usize);
+            let alloc = pg::server::MemoryContextAllocZero(cx, size_of::<super::wbuf::WbufHint>());
             slot.write(alloc);
-            alloc.cast()
+            &*alloc.cast()
         })
     }
 }
@@ -194,7 +194,7 @@ pub(super) fn set_private<C: sift_pg_base::pg::borrow::PgCell>(
         unsafe { (*list.as_ptr()).elements.add(index).write(C::cell(value)) };
     }
 }
-pub(crate) fn make_set(set: &[i64]) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn make_set<'a>(set: &[i64]) -> Result<super::plan::ast::PlanNode<'a>, SiftError> {
     unsafe extern "C" {
         fn bm25_make_bytea_try(p: *const u8, n: usize, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     }
@@ -209,9 +209,10 @@ pub(crate) fn make_set(set: &[i64]) -> Result<*mut PgNode, SiftError> {
     };
     // SAFETY: `datum` is a valid bytea datum when `!set.is_empty()`; `makeConst` runs inside `pg_try_call`.
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::makeConst(sift_abi::pg::BYTEAOID, -1, 0, -1, datum, set.is_empty(), false).cast()
-        })
+        let node = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::makeConst(sift_abi::pg::BYTEAOID, -1, 0, -1, datum, set.is_empty(), false)
+        })?;
+        sift_pg_base::pg::planner::live(node)
     }
 }
 record!(Catalog, am: u32, match_op: u32, match_func: u32, match_idx_func: u32, score_func: u32, max_score_func: u32);

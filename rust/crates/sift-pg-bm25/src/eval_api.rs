@@ -26,7 +26,7 @@ use crate::dispatch::io::pg_dir_version;
 /* ---- Eval public C-ABI entrypoints ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatchIter {
-    unsafe { unwrap_or_raise(iter_begin_rs(plan, false)) }
+    unsafe { unwrap_or_raise(iter_begin_rs(&mut *plan, false)) as *mut CSiftMatchIter }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSiftPageMatch) -> bool {
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_plan_bind(
     unsafe {
         unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
             &mut *st_in,
-            opt_slice(queries, nqueries.max(0) as usize),
+            opt_slice(queries.cast(), nqueries.max(0) as usize),
             flags,
             None,
             None,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_plan_bind(
 }
 pub unsafe fn sift_plan_bind_bridge<'a>(
     state: &'a mut CSiftIndexState,
-    queries: &[*mut CSiftQuery],
+    queries: &[&CSiftQuery],
     flags: c_int,
     bridge: Option<&CSiftTidBridge>,
 ) -> Result<&'a mut CSiftPlan, sift_host::SiftError> {
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     unsafe {
         unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
             &mut *st_in,
-            opt_slice(queries, nqueries.max(0) as usize),
+            opt_slice(queries.cast(), nqueries.max(0) as usize),
             flags,
             shared.cast::<CSharedBind>().as_ref(),
             None,
@@ -119,8 +119,8 @@ pub unsafe fn sift_index_dir_export<'a>(
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], sift_host::SiftError> {
     unsafe {
         let dir = crate::eval_abi::eval_dir_read(index)?;
-        let result = sift_dir_export(&*dir.cast(), context);
-        crate::host::pg_pfree(dir);
+        let result = sift_dir_export(dir, context);
+        crate::host::pg_pfree(dir.as_ptr());
         result
     }
 }
@@ -255,7 +255,9 @@ pub(crate) unsafe fn sift_eval_estimate_src(
     unsafe {
         host_in_temp_mcxt(c"sift estimate", false, |cx| {
             let st = sift_state_open(index.as_ptr(), cx.as_ptr());
-            let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), sources.len(), false, false);
+            let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), sources.len(), false, false)
+                .as_mut_ptr()
+                .cast::<*mut CSiftQuery>();
             for (slot, src) in opt_slice_mut(q, sources.len()).iter_mut().zip(sources) {
                 *slot = match src {
                     QuerySource::Any(texts) => ptr::from_mut((*st).query_any(texts)).cast(),

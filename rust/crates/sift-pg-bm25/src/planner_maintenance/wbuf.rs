@@ -42,8 +42,8 @@ pub(super) struct WbufHint {
     pub(super) format: u16,
     pub(super) hdr: u32,
     pub(super) tail: [u32; SIFT_LANES],
-    has_bm25_64bit: bool,
-    bm25_64bit: bool,
+    pub(super) has_bm25_64bit: bool,
+    pub(super) bm25_64bit: bool,
 }
 const _: () = assert!(size_of::<WbufHint>() == 56);
 #[repr(C, align(8))]
@@ -149,15 +149,15 @@ pub(crate) fn wbuf_rotate(index: &TextIndex) -> Result<u64, SiftError> {
     stamp_sealed(index, seg_gen, &sealed)
 }
 pub(super) fn read_hint(index: &TextIndex) -> Result<WbufHint, SiftError> {
-    let raw = host::wbuf_cache(index, size_of::<WbufHint>() as u64)?;
-    // SAFETY: `wbuf_cache` returns a live zero-initialized `WbufHint` in `rd_amcache`.
-    Ok(unsafe { *raw.cast::<WbufHint>() })
+    Ok(host::wbuf_cache(index)?.get())
 }
 pub(super) fn write_hint(index: &TextIndex, hint: WbufHint) -> Result<(), SiftError> {
-    let raw = host::wbuf_cache(index, size_of::<WbufHint>() as u64)?;
-    // SAFETY: `wbuf_cache` returns a writable `WbufHint` in `rd_amcache` on the backend thread.
-    unsafe { *raw.cast::<WbufHint>() = hint };
+    host::wbuf_cache(index)?.set(hint);
     Ok(())
+}
+pub(super) enum Fill<'a, 'b> {
+    Piece(&'a mut PieceFill<'b>),
+    Stage(&'a mut StageFill<'b>),
 }
 pub(super) struct LockedTail {
     buf: i32,
@@ -184,23 +184,22 @@ impl LockedTail {
     pub(super) unsafe fn link(
         &mut self,
         index: &TextIndex,
-        arg: *mut core::ffi::c_void,
+        fill: Fill<'_, '_>,
         h: &WbufHint,
         hs: usize,
         lim: u32,
-        staged: bool,
+
         crossed: bool,
     ) -> Result<bool, SiftError> {
         let lr = write_buffer::link_lane(
             index,
-            arg,
+            fill,
             h.seg_gen,
             u64::from(h.hdr),
             hs as u64,
             u64::from(lim),
             i64::from(self.lane),
             i64::from(self.buf),
-            staged,
             crossed,
         )?;
         self.buf = lr.buffer as i32;
@@ -226,18 +225,13 @@ pub(super) fn lock_open_tail(index: &TextIndex, h: &mut WbufHint) -> Result<Lock
             // SAFETY: the caller holds the index open.
             let cfg = unsafe { index_analyzer_config(index) }?;
             let fmt = new_format(index)?;
-            let r = write_buffer::open_lane(
-                index,
-                h.tail.as_mut_ptr().cast(),
-                u64::from(cfg.hash),
-                hdr_size(fmt) as u64,
-                u64::from(fmt),
-            )?;
+            let r =
+                write_buffer::open_lane(index, &mut h.tail, u64::from(cfg.hash), hdr_size(fmt) as u64, u64::from(fmt))?;
             h.seg_gen = r.generation;
             h.hdr = r.header as u32;
             h.format = r.format as u16;
         }
-        let r = write_buffer::lock_tail(index, h.tail.as_mut_ptr().cast(), h.seg_gen)?;
+        let r = write_buffer::lock_tail(index, &mut h.tail, h.seg_gen)?;
         if r.buffer != 0 {
             return Ok(LockedTail { buf: r.buffer as i32, lane: r.lane as i32, released: false });
         }
@@ -485,8 +479,8 @@ fn write_doc(
                     );
                 });
             }
-            // SAFETY: `staged = false` matches `PieceFill` expected by `fill_piece_cb`.
-            crossed = unsafe { tail.link(index, core::ptr::from_mut(&mut pa).cast(), h, hs, lim, false, crossed) }?;
+
+            crossed = unsafe { tail.link(index, Fill::Piece(&mut pa), h, hs, lim, crossed) }?;
             if place {
                 first = false;
                 i += n_u;

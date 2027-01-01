@@ -9,7 +9,8 @@ use crate::planner_maintenance::pg_syms::{
     CopyErrorData, GetTransactionSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
     makeTargetEntry, makeVar, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
-use crate::planner_maintenance::plan::ast::opt_node_ptr;
+use sift_pg_base::pg::borrow::PgRefOpt;
+
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanQuery, PlanRel, PlanRoot, plan_live};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::{self, NonNull};
@@ -35,7 +36,11 @@ fn append_score_target_entries(
     let mut tlen = tl.len() as i16;
     let mut tl = tl.as_ptr().cast();
     let mut added = false;
-    for (i, e) in unsafe { PlanList::from_raw(found.cast()) }.iter().map(opt_node_ptr).enumerate() {
+    for (i, e) in unsafe { PlanList::from_raw(found.cast()) }
+        .iter()
+        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+        .enumerate()
+    {
         added = true;
         tlen += 1;
         let ps = if named {
@@ -68,7 +73,7 @@ unsafe fn run_upper_arms_rs(
             if st == group_agg {
                 let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
             }
-            sift_agg_upper_paths(r, st as u32, in_rel, out_rel, opt_node_ptr(ex).cast());
+            sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex.as_ptr().cast());
             sift_agg_live_paths(r, st, in_rel, out_rel, ex, false);
         }
         if st == group_agg {
@@ -104,7 +109,11 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
 ) -> *mut sift_abi::PgNode {
     unsafe {
         let mut seen = *seen_slot;
-        let idx = match PlanList::from_raw(seen.cast()).iter().map(opt_node_ptr).position(|s| equal(s, node.cast())) {
+        let idx = match PlanList::from_raw(seen.cast())
+            .iter()
+            .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+            .position(|s| equal(s, node.cast()))
+        {
             Some(i) => i,
             None => {
                 let nseen = PlanList::from_raw(seen.cast()).len();
@@ -114,7 +123,7 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
             }
         };
         let want = format!("sift_returning_score_{idx}");
-        for te in PlanList::from_raw(tlist.cast()).iter().map(opt_node_ptr) {
+        for te in PlanList::from_raw(tlist.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let ti = host::node_info(te);
             if ti.junk && opt_cstr_bytes(ti.detail.cast()) == want.as_bytes() {
                 return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
@@ -158,16 +167,21 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 || cmd == i64::from(pg_layout().cmd_merge)
                 || q.rowmarks)
         {
-            for rte in unsafe { PlanList::from_raw(q.rtable.cast()) }.iter().map(opt_node_ptr) {
+            for rte in unsafe { PlanList::from_raw(q.rtable.cast()) }
+                .iter()
+                .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+            {
                 pg_try(|| {
                     let subq = host::score_subquery(rte);
                     if subq.found {
-                        let c0 = make_const(INT8OID, -1, 0, 8, 0, false, true);
+                        let c0 = make_const(INT8OID, -1, 0, 8, 0, false, true).as_ptr();
                         host::set_offset(subq.query, c0);
                     }
                 })?;
             }
-            for cte in unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(opt_node_ptr) {
+            for cte in
+                unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+            {
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
@@ -201,7 +215,9 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         };
         // SAFETY: `parse` is the live query passed by PostgreSQL.
         add_ret(unsafe { plan_live(parse)? })?;
-        for cte in unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(opt_node_ptr) {
+        for cte in
+            unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+        {
             let cq = host::cte_query(cte);
             // SAFETY: each CTE query lives with `parse`.
             if let Some(cq) = unsafe { PlanQuery::from_raw(cq.cast()) } {

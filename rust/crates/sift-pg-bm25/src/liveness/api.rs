@@ -93,7 +93,7 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo)
             return Ok(t.ldf > 0);
         }
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift term live", true)?;
-        let pc = seg_post_open(s, &*info, cx.as_ref(), false);
+        let pc = seg_post_open(s, &*info, Some(cx), false);
         let cur = crate::posting_api::sift_post_cursor(pc);
         let res = (|| -> Result<bool, SiftError> {
             loop {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo)
             }
         })();
         seg_sr_release(&mut s.sr);
-        pg_mcxt_delete(cx.as_ref());
+        pg_mcxt_delete(Some(cx));
         res
     }
 }

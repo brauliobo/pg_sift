@@ -31,14 +31,15 @@ pub(crate) struct CacheRegistration {
     registered: AtomicBool,
     kind: SyncCacheKind,
 }
+pub(crate) struct CacheCallbacks {
+    pub oldest: unsafe extern "C" fn(*mut c_void) -> u64,
+    pub evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
+    pub evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
+}
 impl CacheRegistration {
-    pub(crate) const fn new(
-        name: &'static core::ffi::CStr,
-        oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-        evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-        evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-        bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    ) -> Self {
+    pub(crate) const fn new(name: &'static core::ffi::CStr, callbacks: CacheCallbacks) -> Self {
+        let CacheCallbacks { oldest, evict_one, evict_all, bytes } = callbacks;
         Self {
             registered: AtomicBool::new(false),
             kind: SyncCacheKind(CCacheKind {
@@ -68,10 +69,12 @@ fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
         pg_cache_lock();
         static KIND: CacheRegistration = CacheRegistration::new(
             c"bm25_dead_docs",
-            sift_rs_deadkeys_oldest,
-            sift_rs_deadkeys_evict_one,
-            Some(sift_rs_deadkeys_evict_all),
-            Some(sift_rs_deadkeys_bytes),
+            crate::caches_api::CacheCallbacks {
+                oldest: sift_rs_deadkeys_oldest,
+                evict_one: sift_rs_deadkeys_evict_one,
+                evict_all: Some(sift_rs_deadkeys_evict_all),
+                bytes: Some(sift_rs_deadkeys_bytes),
+            },
         );
         KIND.register();
         f(limit, pg_cache_tick(), pg_cache_stress());

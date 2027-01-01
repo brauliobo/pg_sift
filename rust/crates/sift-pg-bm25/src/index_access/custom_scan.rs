@@ -1,3 +1,4 @@
+use super::scan_exec::ScanSlot;
 use crate::consts::{SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_SEMI_MAX_SET};
 use crate::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
 use crate::index_access::host::build::{
@@ -5,7 +6,7 @@ use crate::index_access::host::build::{
     bm25a_cscan_count_slot_try, bm25a_cscan_count_tuples, bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try,
     bm25a_cscan_fill_slot_try, bm25a_cscan_rescan_leaf,
 };
-use crate::index_access::keyed_scan::{KeyedRoundCtx, KeyedRow, KeyedState, keyed_close, keyed_next, keyed_search};
+use crate::index_access::keyed_scan::{KeyedRow, KeyedState, keyed_close, keyed_next, keyed_search};
 pub(crate) use crate::index_access::safe_requests::limit;
 use crate::index_access::scan_exec::{
     ScanHandles, cscan_count_rs, cscan_dsm_op_rs, cscan_epq_eval_doc_rs, cscan_iter_next_rs, cscan_keyed_op_rs,
@@ -26,6 +27,7 @@ use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::planner_rules::{CScanTotals, cscan_accum_totals, cscan_in_gate, cscan_limit_hint, cscan_start_plan};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, PgOwned};
 const COL_MAX_SCORE: c_int = 2;
 const LIMIT_CSCAN_HINT: c_int = 6;
@@ -74,8 +76,7 @@ impl CScanState {
             (self.empty, self.need_heap, self.max_score, 0.0f64);
         let (mode, k, ties, nkeys) = (self.info.mode, self.k, self.info.ties, self.info.nkeys);
         let need_max = with_verify && self.need_max();
-        let (cb, arg) =
-            if with_verify { (Some(scan_verify_cb as _), ptr::from_mut(self).cast()) } else { (None, ptr::null_mut()) };
+        let verify = unsafe { PgRef::from_raw(ptr::from_mut(self)) }.filter(|_| with_verify);
         let handles = active(&self.pg_handles)?;
         let mut stats = Bm25aScanStats::default();
         // SAFETY: `handles` is live until `end` takes `self.pg_handles`.
@@ -88,8 +89,7 @@ impl CScanState {
                 ties,
                 nkeys,
                 need_max,
-                cb,
-                arg,
+                verify,
                 &mut empty,
                 &mut need_heap,
                 &mut max_score,
@@ -110,38 +110,23 @@ impl CScanState {
     pub(crate) fn keyed_op(
         &self,
         op: KeyedScanOp,
-        round_cx: Option<KeyedRoundCtx>,
+        round_cx: Option<&sift_abi::HostMemCtx>,
         pa: Option<KeyedRow>,
         pb: Option<KeyedRow>,
         tid: &mut u64,
         score: &mut f32,
         mask: Option<&OffsetMask>,
         held: usize,
-    ) -> Result<(*mut c_void, c_int, bool), SiftError> {
+    ) -> Result<(Option<KeyedRow>, c_int, bool), SiftError> {
         let handles = active(&self.pg_handles)?;
-        let rcx = round_cx.map_or(ptr::null_mut(), KeyedRoundCtx::as_ptr);
-        let mut out = (ptr::null_mut(), 0, false);
-        // SAFETY: `handles`, `rcx`, `a`, `b` belong to this scan's active keyed round.
+        let mut out = (None, 0, false);
         unsafe {
             let (p, n, flag) = (&mut out.0, &mut out.1, &mut out.2);
-            cscan_keyed_op_rs(
-                op as c_int,
-                handles,
-                <*mut sift_abi::HostMemCtx>::as_ref(rcx),
-                pa,
-                pb,
-                tid,
-                score,
-                mask,
-                held,
-                p,
-                n,
-                flag,
-            )?
+            cscan_keyed_op_rs(op as c_int, handles, round_cx, pa, pb, tid, score, mask, held, p, n, flag)?
         };
         Ok(out)
     }
-    pub(crate) fn fill_slot(&self, score: f32) -> Result<*mut c_void, SiftError> {
+    pub(crate) fn fill_slot(&self, score: f32) -> Result<ScanSlot<'_>, SiftError> {
         let handles = active(&self.pg_handles)?;
         // SAFETY: `handles` is live.
         unsafe { bm25a_cscan_fill_slot_try(handles, score, self.max_score) }
@@ -206,7 +191,7 @@ fn page_sure(pm: &CSiftPageMatch, off: u16) -> bool {
     let (w, b) = (idx / 64, idx % 64);
     w < SIFT_OFFMASK_WORDS && ((pm.sure[w] >> b) & 1) != 0
 }
-unsafe extern "C" fn scan_verify_cb(
+pub(super) unsafe extern "C" fn scan_verify_cb(
     arg: *mut c_void,
     tid_ptr: *const c_void,
     want_doc: bool,
@@ -231,7 +216,7 @@ unsafe extern "C" fn scan_verify_cb(
             &mut (*ss).allvis,
             false,
         ));
-        sift_pg_base::guard::write_opt(doc_out, doc);
+        sift_pg_base::guard::write_opt(doc_out, doc.as_ptr().cast());
         if ok {
             *tid = CItemPointerData::new(blk, off);
         }
@@ -336,7 +321,7 @@ fn next_tid(ss: &mut CScanState) -> Result<Option<(u32, u16)>, SiftError> {
         }
     }
 }
-pub(crate) fn next_row(ss: &mut CScanState) -> Result<Option<(u64, *mut c_void)>, SiftError> {
+pub(crate) fn next_row(ss: &mut CScanState) -> Result<Option<(u64, ScanSlot<'_>)>, SiftError> {
     while let Some((blk, off)) = next_tid(ss)? {
         if !ss.need_heap {
             return Ok(Some((pack_tid(blk, off), ss.fill_slot(0.0)?)));
@@ -344,16 +329,16 @@ pub(crate) fn next_row(ss: &mut CScanState) -> Result<Option<(u64, *mut c_void)>
         let handles = active(&ss.pg_handles)?;
         let need_recheck = ss.pm.recheck && !page_sure(&ss.pm, off);
         let mut pass = false;
-        let mut slot = ptr::null_mut();
+        let mut slot = None;
         // SAFETY: `handles` is live.
         unsafe { cscan_unordered_fetch_rs(handles, blk, off, need_recheck, &mut pass, &mut slot) }?;
         if pass {
-            return Ok(Some((pack_tid(blk, off), slot.cast())));
+            return Ok(Some((pack_tid(blk, off), slot)));
         }
     }
     Ok(None)
 }
-fn ranked_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
+fn ranked_next(ss: &mut CScanState) -> Result<ScanSlot<'_>, SiftError> {
     let handles = active(&ss.pg_handles)?;
     // SAFETY: `handles` is live with an active ranker.
     unsafe {
@@ -371,20 +356,20 @@ fn ranked_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
                 &mut ok,
             )?;
             if !ok {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             ss.nread += 1;
-            let (mut kept, mut slot) = (false, ptr::null_mut());
+            let (mut kept, mut slot) = (false, None);
             cscan_rank_check_hit_rs(handles, blk, off, score, ss.max_score, ss.late, &mut kept, &mut slot)?;
             if kept {
                 ss.nkept += 1;
-                return Ok(slot.cast());
+                return Ok(slot);
             }
             cscan_rank_reopen_rs(handles);
         }
     }
 }
-fn count_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
+fn count_next(ss: &mut CScanState) -> Result<ScanSlot<'_>, SiftError> {
     let handles = active(&ss.pg_handles)?;
     // SAFETY: `handles` is live.
     unsafe {
@@ -397,7 +382,7 @@ fn count_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
             }
             if ss.gpos >= ss.gcounts.ngroups {
                 ss.done = true;
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             let idx = ss.gpos;
             ss.gpos += 1;
@@ -410,9 +395,9 @@ fn count_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
         bm25a_cscan_count_slot_try(handles, false, &ss.gcounts, 0, n)
     }
 }
-fn scan_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
+fn scan_next_impl(ss: &mut CScanState) -> Result<ScanSlot<'_>, SiftError> {
     if ss.done {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if !ss.started {
         start_scan(ss)?;
@@ -421,28 +406,28 @@ fn scan_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
         return count_next(ss);
     }
     if ss.empty {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
+    let handles = ScanHandles(active(&ss.pg_handles)?.0);
     let slot = if ss.info.mode == SIFT_MODE_RANKED {
         if ss.info.nkeys > 0 { keyed_next(ss)? } else { ranked_next(ss)? }
     } else {
         match next_row(ss)? {
             Some((_k, s)) => s,
-            None => ptr::null_mut(),
+            None => None,
         }
     };
-    if !slot.is_null() {
-        let handles = active(&ss.pg_handles)?;
+    if slot.is_some() {
         // SAFETY: `handles` is live.
-        unsafe { bm25a_cscan_count_tuples(handles, 1) }?;
+        unsafe { bm25a_cscan_count_tuples(&handles, 1) }?;
     }
     Ok(slot)
 }
-fn epq_next_impl(ss: &mut CScanState) -> Result<*mut sift_abi::HostSlot, SiftError> {
+fn epq_next_impl(ss: &mut CScanState) -> Result<ScanSlot<'_>, SiftError> {
     let handles = active(&ss.pg_handles)?;
     // SAFETY: `handles` is live.
     if !unsafe { bm25a_cscan_epq_fetch_try(handles) }? {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if !ss.started {
         if ss.need_max() {
@@ -453,7 +438,7 @@ fn epq_next_impl(ss: &mut CScanState) -> Result<*mut sift_abi::HostSlot, SiftErr
         }
     }
     if ss.empty {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let (mut score, mut ok) = (0.0f32, false);
     let handles = active(&ss.pg_handles)?;
@@ -461,7 +446,7 @@ fn epq_next_impl(ss: &mut CScanState) -> Result<*mut sift_abi::HostSlot, SiftErr
     unsafe {
         cscan_epq_eval_doc_rs(handles, &mut score, &mut ok)?;
         if !ok {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         cscan_epq_finish_rs(handles, score, ss.max_score)
     }
@@ -475,13 +460,11 @@ fn with_state<R>(
 }
 unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
-    pg_call(None, || unsafe { with_state(PgOwned::from_opaque(arg)?, scan_next_impl) })
+    pg_call(None, || unsafe { with_state(PgOwned::from_opaque(arg)?, |ss| Ok(scan_next_impl(ss)?.as_ptr().cast())) })
 }
 unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
-    pg_call(None, || unsafe {
-        with_state(PgOwned::from_opaque(arg)?, epq_next_impl).map(<*mut sift_abi::HostSlot>::cast)
-    })
+    pg_call(None, || unsafe { with_state(PgOwned::from_opaque(arg)?, |ss| Ok(epq_next_impl(ss)?.as_ptr().cast())) })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     node: *mut sift_abi::PgNode,
@@ -551,7 +534,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
         // re-enters via the trampolines, and `node` / `slot_out` are valid.
         unsafe {
             let (indexoid, handles) = with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
-                Ok((ss.info.indexoid, active(&ss.pg_handles)?.as_ptr()))
+                Ok((ss.info.indexoid, active(&ss.pg_handles)?.0.as_ptr()))
             })?;
             let mut epq_active = false;
             *slot_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -584,7 +567,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
             with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
                 let close_res = ss.close_scan();
                 if let Some(handles) = ss.pg_handles.take() {
-                    cscan_end_rs(handles, node);
+                    cscan_end_rs(handles, &*node)?;
                 }
                 close_res
             })
@@ -619,9 +602,9 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
             with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
                 let nattr_disp = if ss.semi_done { ss.nattr_total } else { ss.nattr_total + ss.info.nsemi * 4 };
                 cscan_explain_rs(
-                    node,
+                    &*node,
                     active(&ss.pg_handles)?,
-                    ancestors.cast(),
+                    PgRef::from_raw(ancestors),
                     &*es,
                     ss.info.mode,
                     ss.k,
@@ -655,7 +638,15 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
             with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
                 ss.parallel |= op >= 1;
                 let mut sz = 0usize;
-                cscan_dsm_op_rs(op, node, active(&ss.pg_handles)?, pcxt_or_toc, coord, ss.info.mode, &mut sz)?;
+                cscan_dsm_op_rs(
+                    op,
+                    &*node,
+                    active(&ss.pg_handles)?,
+                    PgRef::from_raw(pcxt_or_toc.cast()),
+                    PgRef::from_raw(coord.cast()),
+                    ss.info.mode,
+                    &mut sz,
+                )?;
                 sift_pg_base::guard::write_opt(size_out, sz);
                 Ok(())
             })

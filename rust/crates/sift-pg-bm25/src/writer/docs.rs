@@ -188,5 +188,7 @@ pub(super) unsafe fn zero_slots<T: sift_pg_base::zero::FromZeros>(
     mcxt: Option<&sift_abi::HostMemCtx>,
     count: usize,
 ) -> Result<&mut [T], SiftError> {
-    unsafe { Ok(sift_pg_base::guard::opt_slice_mut(alloc_typed(mcxt, count, true, false)?, count)) }
+    unsafe {
+        Ok(sift_pg_base::guard::opt_slice_mut(alloc_typed::<T>(mcxt, count, true, false)?.as_mut_ptr().cast(), count))
+    }
 }

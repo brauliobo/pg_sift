@@ -107,11 +107,11 @@ impl DocSet {
         let used = align8(n * size_of::<*mut CSBDocs>());
         let (share, buckets) = unsafe {
             if shared && budget <= DOCSET_MAX_RESERVE {
-                let p = pg_alloc_res::<u8>(Some(mcxt), budget.max(used), false, false)?;
+                let p = pg_alloc_res(Some(mcxt), budget.max(used), false, false)?.as_mut_ptr().cast::<u8>();
                 sift_pg_base::zero::zero_slice(p, used);
                 (p, p.cast())
             } else {
-                (ptr::null_mut(), alloc_typed(Some(mcxt), n, true, false)?)
+                (ptr::null_mut(), alloc_typed::<*mut CSBDocs>(Some(mcxt), n, true, false)?.as_mut_ptr().cast())
             }
         };
         Ok(Self { used, budget, shared, entries: mcxt.as_ptr(), share, buckets, nbuckets: n })
@@ -160,7 +160,7 @@ impl DocSet {
                 if !cache {
                     spare.release();
                 }
-                pg_alloc_res(self.entries.as_ref(), size, false, false)?
+                pg_alloc_res(self.entries.as_ref(), size, false, false)?.as_mut_ptr().cast()
             };
             let dl = raw.add(1).cast::<u8>();
             sift_pg_base::guard::copy_opt((*dm).row0, dl, dllen);

@@ -35,7 +35,12 @@ pub(super) unsafe fn call_val<T>(
 pub fn sift_wbuf_init() {}
 /* ---- Wbuf PG callback adapters ---- */
 pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
-    unsafe { wbuf_open::init_open_table_raw(ptr_dsm.cast(), bytes) };
+    unsafe {
+        wbuf_open::init_open_table(
+            crate::guard::opt_slice_mut(ptr_dsm.cast(), bytes * sift_bm25::wbuf_open_table::WBUF_OPEN_SLOTS),
+            bytes,
+        )
+    };
 }
 /* ---- Maint & Step C-ABI exports + callbacks ---- */
 #[unsafe(no_mangle)]
@@ -68,14 +73,14 @@ bm25_exports! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 => val(index, 0, wbuf::wbuf_seal_vacuum(TextIndex::from_rel(&*index)));
     pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(&InsertCall { index: TextIndex::from_rel(&*index.cast()), heap: &*heap.cast(), values: crate::guard::opt_slice(values.cast(), (*info).ii_NumIndexAttrs as usize), nulls: crate::guard::opt_slice(nulls, (*info).ii_NumIndexAttrs as usize), tid: &*row.cast(), info: info.cast(), check: check_unique.0 as c_int }));
     pub unsafe extern "C" fn sift_wbuf_has_docs(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry) -> bool => val(index, false, wread::wbuf_has_docs(TextIndex::from_rel(&*index), &*entry));
-    pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(TextIndex::from_rel(&*index), &*entry, DeadRows(cb, cbstate), stats.cast()) });
+    pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(TextIndex::from_rel(&*index), &*entry, DeadRows(cb, cbstate), stats.cast::<sift_abi::handles::SiftAggScanStats>().as_mut()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool => val(index, false, step::claim(&*index, seg_gen, wait));
     #[unsafe(no_mangle)] pub unsafe extern "C" fn promote_next(index: *mut sift_abi::HostRel, propagate: bool, busy: *mut u64) -> c_int => val(index, 0, { let mut b = 0u64; let rc = step::promote_next(TextIndex::from_rel(&*index), propagate, &mut b)?; if !busy.is_null() && b != 0 { *busy = b; } Ok(rc) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn merge_locked(index: *mut sift_abi::HostRel, force: bool) -> c_int => val(index, 0, step::merge_locked(TextIndex::from_rel(&*index), force));
     #[unsafe(no_mangle)] pub unsafe extern "C" fn merge_next(index: *mut sift_abi::HostRel, force: bool, goal: c_int, propagate: bool, busy: *mut u64) -> c_int => val(index, 0, { let mut b = 0u64; let rc = step::merge_next(TextIndex::from_rel(&*index), force, goal, propagate, &mut b)?; if !busy.is_null() && b != 0 { *busy = b; } Ok(rc) });
     pub(crate) unsafe extern "C" fn bm25_promote_step_cb(oid: u32, start: i64, _last: bool) -> c_int => val(ptr::null_mut(), 0, { maint::worker_step(oid, start, maint::Job::Promote) });
     pub(crate) unsafe extern "C" fn bm25_merge_step_cb(oid: u32, start: i64, _last: bool) -> c_int => val(ptr::null_mut(), 0, { maint::worker_step(oid, start, maint::Job::Merge) });
-    #[unsafe(no_mangle)] unsafe extern "C" fn bm25_run_step(index: *mut sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(index, 0, run_step_callback(&*index, propagate, callback, arg));
+    #[unsafe(no_mangle)] unsafe extern "C" fn bm25_run_step(index: *mut sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(index, 0, run_step_callback(&*index, propagate, super::run_step::Step { callback, arg }));
 }
 bm25_exports! {
     pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(cp: *mut c_void, _np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), wbuf::fill_piece_cb(&mut *cp.cast::<PageBytes>(), &*arg.cast()));

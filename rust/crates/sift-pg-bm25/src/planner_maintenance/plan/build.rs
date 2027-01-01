@@ -1,4 +1,3 @@
-use crate::planner_maintenance::plan::ast::opt_node_ptr;
 use crate::planner_maintenance::plan::ast::{
     PlanList, PlanNode, PlanRel, PlanRoot, SIFT_MODE_RANKED, SIFT_NPRIV, SIFT_PRIV_K, SIFT_PRIV_MODE, copy_object,
     idx_info, list_append, list_copy_head, node_inspect, plan_live,
@@ -11,6 +10,7 @@ use crate::planner_maintenance::{host, planner, planner_costs};
 use core::ptr;
 use sift_bm25::planner_rules::plan_use_limit_params;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 /* ---- CustomScan Plan builders (`bm25_plan_path.c` lines 660-805) ---- */
 pub(crate) fn score_outputs<'a>(
     root: PlanRoot<'a>,
@@ -34,15 +34,15 @@ pub(crate) fn plan_scan<'a>(
     let root_p = root.as_ptr().cast();
     let bpi = node_inspect(best.as_ptr().cast());
     let bpriv = unsafe { PlanList::from_raw(bpi.detail.cast()) };
-    let idx_oid = node_inspect(opt_node_ptr(bpriv.get(0))).value as u32;
+    let idx_oid = node_inspect(bpriv.get(0).as_ptr().cast::<sift_abi::PgNode>()).value as u32;
     let ri = host::rel_info(rel);
     let relid = ri.relid;
     let Some(ii) = ri.indexes.iter().flatten().find(|&index| idx_info(index).oid as u32 == idx_oid) else {
         return Err(SiftError::invariant(format!("sift: index {idx_oid} is not an index of the planned relation")));
     };
-    let keys = opt_node_ptr(bpriv.get((SIFT_NPRIV + 1) as usize));
-    let mode = node_inspect(opt_node_ptr(bpriv.get(SIFT_PRIV_MODE as usize))).value as i32;
-    let k = node_inspect(opt_node_ptr(bpriv.get(SIFT_PRIV_K as usize))).value as i64;
+    let keys = bpriv.get((SIFT_NPRIV + 1) as usize).as_ptr().cast::<sift_abi::PgNode>();
+    let mode = node_inspect(bpriv.get(SIFT_PRIV_MODE as usize).as_ptr().cast::<sift_abi::PgNode>()).value as i32;
+    let k = node_inspect(bpriv.get(SIFT_PRIV_K as usize).as_ptr().cast::<sift_abi::PgNode>()).value as i64;
     let ranked = mode == SIFT_MODE_RANKED;
     let mut residual = ptr::null_mut();
     let mut cuts = ptr::null_mut();
@@ -74,12 +74,13 @@ pub(crate) fn plan_scan<'a>(
     let use_lp = plan_use_limit_params(cuts_from_above(cuts_l, relid)?, k, mode, !bpi.child.is_null(), !qpk.is_null());
     let lp = if use_lp { param_limits(root)? } else { PlanList::NIL };
     let mut cexprs = ptr::null_mut();
-    cexprs = list_append(cexprs, copy_object(opt_node_ptr(bpriv.get(SIFT_NPRIV as usize)))?)?;
+    cexprs = list_append(cexprs, copy_object(bpriv.get(SIFT_NPRIV as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
     cexprs = list_append(cexprs, res_exprs.as_ptr().cast())?;
     cexprs = list_append(cexprs, lp.as_ptr().cast())?;
     cexprs = list_append(cexprs, copy_object(keys)?)?;
     cexprs = list_append(cexprs, cut_exprs.as_ptr().cast())?;
-    cexprs = list_append(cexprs, copy_object(opt_node_ptr(bpriv.get((SIFT_NPRIV + 2) as usize)))?)?;
+    cexprs =
+        list_append(cexprs, copy_object(bpriv.get((SIFT_NPRIV + 2) as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
     if rel_secured(root, rel)? {
         cexprs = list_append(cexprs, ptr::null_mut())?;
     }
@@ -112,16 +113,17 @@ pub(crate) fn plan_count<'a>(
 ) -> Result<PlanNode<'a>, SiftError> {
     let bpi = node_inspect(best.as_ptr().cast());
     let bpriv = unsafe { PlanList::from_raw(bpi.detail.cast()) };
-    let idx_oid = node_inspect(opt_node_ptr(bpriv.get(0))).value as u32;
+    let idx_oid = node_inspect(bpriv.get(0).as_ptr().cast::<sift_abi::PgNode>()).value as u32;
     let mut cpriv = list_copy_head(bpriv.as_ptr().cast(), SIFT_NPRIV as usize)?;
-    cpriv = list_append(cpriv, copy_object(opt_node_ptr(bpriv.get((SIFT_NPRIV + 3) as usize)))?)?;
-    cpriv = list_append(cpriv, copy_object(opt_node_ptr(bpriv.get((SIFT_NPRIV + 4) as usize)))?)?;
+    cpriv = list_append(cpriv, copy_object(bpriv.get((SIFT_NPRIV + 3) as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
+    cpriv = list_append(cpriv, copy_object(bpriv.get((SIFT_NPRIV + 4) as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
     let mut cexprs = ptr::null_mut();
-    cexprs = list_append(cexprs, copy_object(opt_node_ptr(bpriv.get(SIFT_NPRIV as usize)))?)?;
+    cexprs = list_append(cexprs, copy_object(bpriv.get(SIFT_NPRIV as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
     for _ in 0..4 {
         cexprs = list_append(cexprs, ptr::null_mut())?;
     }
-    cexprs = list_append(cexprs, copy_object(opt_node_ptr(bpriv.get((SIFT_NPRIV + 2) as usize)))?)?;
+    cexprs =
+        list_append(cexprs, copy_object(bpriv.get((SIFT_NPRIV + 2) as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
     let tl = tlist.as_ptr().cast();
     let cs = host::custom_scan(
         root.as_ptr().cast(),

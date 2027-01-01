@@ -390,7 +390,11 @@ unsafe extern "C" fn check_row(
 ///
 /// # Safety
 /// `check` must be null or the running check of `sift.check`.
-pub(super) unsafe fn verify_index(check: *mut c_void, oid: u32, heap: bool) -> Result<(), SiftError> {
+pub(super) unsafe fn verify_index(
+    check: Option<&sift_abi::handles::SiftCheck>,
+    oid: u32,
+    heap: bool,
+) -> Result<(), SiftError> {
     // SAFETY: the functions take no other pointers than names.
     pg_try(|| unsafe {
         sift_inspect_expect(bm25a_rel_must_exist(oid), c"sift".as_ptr(), ptr::null());
@@ -401,7 +405,9 @@ pub(super) unsafe fn verify_index(check: *mut c_void, oid: u32, heap: bool) -> R
     pg_try(|| unsafe { sift_check_maintain(oid) })?;
     let mut seen: Option<VerifyCtx> = None;
     // SAFETY: the caller's; the index is open and the state lives as long as the call.
-    unsafe { host::verify(check, &index, (&raw mut seen).cast(), heap) }
+    unsafe {
+        host::verify(check.map_or(ptr::null_mut(), |ck| ck.as_ptr().cast()), &index, (&raw mut seen).cast(), heap)
+    }
 }
 
 /// Takes the totals out of the first sealed write buffer, as an older version left it.

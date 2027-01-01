@@ -23,9 +23,9 @@ use crate::text_index::TextIndex;
 use crate::walk_api::{CSiftSegStats, SiftWalkVisitFn, sift_seg_walk};
 #[cfg(feature = "testing")]
 use core::ffi::c_int;
-use core::ffi::c_void;
+
 use core::marker::PhantomData;
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::sys::pg::BufferAccessStrategyData;
@@ -50,27 +50,30 @@ impl<'cx> TextSegment<'cx> {
         Ok(Self { seg, home: PhantomData })
     }
 
-    pub(crate) const fn as_ptr(&self) -> *mut CSiftSegment {
-        self.seg.as_ptr()
+    pub(crate) fn segment(&mut self) -> &mut CSiftSegment {
+        unsafe { self.seg.as_mut() }
     }
 
     pub(crate) const fn entry(&self) -> &SiftSegEntry {
         // SAFETY: the segment lives as long as this owner.
-        unsafe { &(*self.as_ptr()).entry }
+        unsafe { &(*self.seg.as_ptr()).entry }
     }
 
     pub(crate) const fn header(&self) -> &CSiftSegHeaderData {
         // SAFETY: as above; an open segment has its header.
-        unsafe { (*self.as_ptr()).header() }
+        unsafe { (*self.seg.as_ptr()).header() }
     }
 
     /// Reads the pages through `strategy`.
     ///
     /// # Safety
     /// `strategy` must be null or live as long as the segment.
-    pub(crate) const unsafe fn read_through(&mut self, strategy: *mut BufferAccessStrategyData) {
+    pub(crate) unsafe fn read_through(
+        &mut self,
+        strategy: Option<sift_pg_base::pg::borrow::PgRef<'_, BufferAccessStrategyData>>,
+    ) {
         // SAFETY: this owner has the only reference.
-        unsafe { (*self.as_ptr()).sr.bas = strategy.cast() }
+        unsafe { (*self.seg.as_ptr()).sr.bas = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(strategy).cast() }
     }
 
     /// Gives back buffers and pages that the segment holds. It can be read again.
@@ -134,7 +137,7 @@ impl<'cx> TextSegment<'cx> {
     pub(crate) fn read(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, SiftError> {
         let mut bytes = vec![0; length];
         // SAFETY: as in `release`; the buffer has `length` bytes.
-        unsafe { seg_sr_read(&mut (*self.as_ptr()).sr, offset, &mut bytes) }?;
+        unsafe { seg_sr_read(&mut (*self.seg.as_ptr()).sr, offset, &mut bytes) }?;
         Ok(bytes)
     }
 
@@ -185,23 +188,23 @@ impl<'cx> TextSegment<'cx> {
     /// Measures the segment; `verify` checks everything that it reads.
     pub(crate) fn measure(&mut self, score: &CSiftScoreRef, verify: bool) -> Result<CSiftSegStats, SiftError> {
         // SAFETY: nothing is called for the terms.
-        unsafe { self.walk(score, verify, None, ptr::null_mut()) }
+        unsafe { self.walk(score, verify, None, &mut ()) }
     }
 
     /// As [`Self::measure`], and shows the postings of each term to `visit`.
     ///
     /// # Safety
     /// `visit` must accept `state`.
-    pub(crate) unsafe fn walk(
+    pub(crate) unsafe fn walk<T>(
         &mut self,
         score: &CSiftScoreRef,
         verify: bool,
         visit: SiftWalkVisitFn,
-        state: *mut c_void,
+        state: &mut T,
     ) -> Result<CSiftSegStats, SiftError> {
         let mut stats = CSiftSegStats::new_zeroed();
         // SAFETY: as in `release`, and the caller's.
-        pg_try(|| unsafe { sift_seg_walk(self.as_ptr(), score, verify, &mut stats, visit, state) })?;
+        pg_try(|| unsafe { sift_seg_walk(self.segment(), score, verify, &mut stats, visit, state) })?;
         Ok(stats)
     }
 
@@ -211,7 +214,7 @@ impl<'cx> TextSegment<'cx> {
         sink: &mut dyn crate::livestream::SegmentSink,
     ) -> Result<(), SiftError> {
         // SAFETY: this open segment remains exclusively borrowed throughout the scan.
-        pg_try(|| unsafe { stream_segment(&mut *self.as_ptr(), budget, sink) })?
+        pg_try(|| unsafe { stream_segment(&mut *self.seg.as_ptr(), budget, sink) })?
     }
 }
 

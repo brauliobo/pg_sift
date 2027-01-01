@@ -136,15 +136,7 @@ unsafe extern "C" {
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
 #[inline]
-pub(crate) fn palloc(size: usize) -> *mut u8 {
-    unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
-}
-#[inline]
-pub(crate) unsafe fn palloc0(size: usize) -> *mut c_void {
-    unsafe { crate::pg::server::MemoryContextAllocZero(crate::pg::externs::CurrentMemoryContext, size).cast() }
-}
-#[inline]
-pub(crate) fn make_const(
+pub(crate) fn make_const<'a>(
     consttype: u32,
     consttypmod: i32,
     constcollid: u32,
@@ -152,9 +144,9 @@ pub(crate) fn make_const(
     constvalue: usize,
     constisnull: bool,
     constbyval: bool,
-) -> *mut sift_abi::PgNode {
+) -> &'a sift_abi::PgNode {
     unsafe {
-        crate::pg::server::makeConst(
+        &*crate::pg::server::makeConst(
             consttype,
             consttypmod,
             constcollid,

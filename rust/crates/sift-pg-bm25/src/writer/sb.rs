@@ -102,7 +102,7 @@ pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter<'_>, need: u32) ->
 }
 pub(super) unsafe fn postw_open(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     let cx = w.mcxt.ok_or_else(|| SiftError::invariant("sift: missing segment writer context"))?;
-    let mut writer = unsafe { CSiftPostingWriter::begin(w.sw, &w.rf, cx) }?;
+    let mut writer = unsafe { CSiftPostingWriter::begin(w.sw.as_mut(), &w.rf, cx) }?;
     writer.configure(w.spool_bytes, SegFormat(w.fmt));
     w.postings_writer = Some(writer);
     Ok(())

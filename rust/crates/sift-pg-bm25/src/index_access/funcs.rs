@@ -66,10 +66,10 @@ impl DetoastedText<'_> {
     /// The text datum and its context must live for the borrow.
     unsafe fn from_datum(d: u64) -> Result<Self, SiftError> {
         let text = unsafe { bm25a_datum_detoast_text_try(d) }?;
-        if text.addr() == d as usize {
-            Ok(Self::Borrowed(unsafe { &*text }))
+        if text.as_ptr().addr() == d as usize {
+            Ok(Self::Borrowed(text))
         } else {
-            unsafe { PgBox::from_raw(text) }
+            unsafe { PgBox::from_raw(text.as_ptr()) }
                 .map(Self::Copy)
                 .ok_or_else(|| SiftError::invariant("missing detoasted text"))
         }
@@ -114,8 +114,7 @@ unsafe fn with_match_cache<R>(
                 hl: None,
                 outfn: None,
             })?;
-            let child = super::create_child_mcxt(parent, c"sift match", false)?;
-            let mcxt = unsafe { McxtRef::from_raw(child) };
+            let mcxt = super::create_child_mcxt(parent, c"sift match", false)?;
             let slot = parent.boxed(MatchSlot { mcxt, state, query: None })?.leak();
             info.fn_extra = ptr::from_mut(slot).cast();
             slot
@@ -130,9 +129,9 @@ unsafe fn with_match_cache<R>(
             unsafe { bm25a_mcxt_reset(Some(slot.mcxt)) };
             let query = slot.mcxt.switch(|| {
                 c.analyzer = RsAnalyzer::open(analyzer_config(index)?)?;
-                bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer)
+                unsafe { bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer) }
             })?;
-            let query = unsafe { &*query };
+
             c.qtext.clear();
             c.qtext.extend_from_slice(q_bytes);
             c.index = index;
@@ -186,7 +185,7 @@ fn has_regex_node(node: Option<&SiftQNode>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
+fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
     if args.is_null(0) {
         return Ok(None);
@@ -195,12 +194,12 @@ fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftE
     let mut analyzer = RsAnalyzer::open(analyzer_config(idx)?)?;
     // SAFETY: argument 0 of `sift_parse_query` is a non-null text Datum.
     let q_text = unsafe { DetoastedText::from_datum(args.value::<i64>(0) as u64) }?;
-    let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
+    let q = unsafe { bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)? };
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
-    let dep = bm25a_query_deparse_try(unsafe { &*q })?;
-    bm25a_cstring_to_text_try(&dep).map(Some)
+    let dep = bm25a_query_deparse_try(q)?;
+    bm25a_cstring_to_text_try(&dep, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
 }
-fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
+fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
     if args.is_null(0) {
         return Ok(None);
@@ -233,16 +232,14 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftE
         let idx_oid = args.value::<u32>(2);
         let cfg = analyzer_config(idx_oid)?;
         if cfg.nfields == 0 {
-            let rname_p = bm25a_rel_oid_name_try(idx_oid)?;
-            // SAFETY: `get_rel_name` returns null or a palloc'd NUL-terminated C string.
-            let rname = unsafe { sift_pg_base::guard::opt_cstr(rname_p) }.unwrap_or("");
+            let rname = unsafe { bm25a_rel_oid_name_try(idx_oid)? }.unwrap_or("");
             return Err(PgError::new(INVALID_PARAMETER_VALUE, format!("index \"{rname}\" has no fields"))
                 .hint("Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body).")
                 .into());
         }
-        bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
+        unsafe { bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)? };
     }
-    bm25a_cstring_to_text_try(&dep_bytes).map(Some)
+    bm25a_cstring_to_text_try(&dep_bytes, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
 }
 fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
     let args = fcinfo.args();
@@ -269,14 +266,14 @@ fn match_any_impl(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
                 None => c.outfn.insert(type_outfn_setup_rs(args.arg_type(0)?, parent)?),
             };
             let cstr = outfn_call_rs(outfn, args.value::<i64>(0) as u64)?;
-            let res = bm25a_query_match_doc_try(query, &mut c.analyzer, sift_pg_base::cstr::cstr_bytes(cstr));
-            bm25a_pfree(cstr);
+            let res = bm25a_query_match_doc_try(query, &mut c.analyzer, cstr.to_bytes());
+            bm25a_pfree(cstr.as_ptr().cast_mut());
             c.analyzer.reset();
             res
         })
     }
 }
-fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
+fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
     if args.is_null(0) || args.is_null(1) {
         return Ok(None);
@@ -315,7 +312,7 @@ fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftErr
             c.analyzer.reset();
             Ok(rendered)
         })?;
-        bm25a_cstring_to_text_try(&rendered).map(Some)
+        bm25a_cstring_to_text_try(&rendered, McxtRef::from_raw(ptr::null_mut())).map(Some)
     }
 }
 struct QuietSubxactCtx<'a> {
@@ -412,7 +409,7 @@ macro_rules! text_entry {
                     let result = $body(&*fcinfo)?;
                     *is_null_out = result.is_none();
                     if let Some(text) = result {
-                        *out_text = text;
+                        *out_text = text.as_ptr();
                     }
                 }
                 Ok(())

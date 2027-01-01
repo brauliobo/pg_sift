@@ -170,14 +170,8 @@ unsafe fn iter_merge(
                     }
                 }
                 for at in attrs_sl {
-                    let ab = if at.col < ncols { &raw const attr[at.col as usize] } else { ptr::null() };
-                    sift_seg_attr_page_mask(
-                        ab,
-                        (page % SIFT_BLK_PAGES) as i32,
-                        at,
-                        mask.as_mut_ptr(),
-                        unknown.as_mut_ptr(),
-                    );
+                    let ab = (at.col < ncols).then(|| &attr[at.col as usize]);
+                    sift_seg_attr_page_mask(ab, (page % SIFT_BLK_PAGES) as i32, at, &mut mask, Some(&mut unknown));
                 }
                 if pos {
                     for (k, mw) in mask.iter_mut().enumerate() {
@@ -336,32 +330,40 @@ fn iter_next_page(it: &CSiftMatchIter) -> usize {
     }
     SIFT_SB_PAGES
 }
-pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*mut CSiftMatchIter, SiftError> {
+pub(crate) unsafe fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result<&'cx mut CSiftMatchIter, SiftError> {
     unsafe {
-        let p = &mut *plan;
         crate::tail::widen(p, f32::NEG_INFINITY)?;
         let cx = p.mcxt.as_ref();
-        let raw = alloc_typed::<CSiftMatchIter>(cx, 1, true, false)?;
+        let raw = alloc_typed::<CSiftMatchIter>(cx, 1, true, false)?.as_mut_ptr().cast::<CSiftMatchIter>();
         let it = &mut *raw;
-        it.plan = plan;
+        it.plan = p;
         it.zero = zero;
         let ns = p.segments.len().max(1);
         let nsegs = p.segments.len();
-        it.root = alloc_typed::<*mut c_void>(cx, ns, true, false)?;
-        it.grp = alloc_typed::<*const SiftGrp>(cx, ns, true, false)?;
-        it.om = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?.cast();
+        it.root = alloc_typed::<*mut c_void>(cx, ns, true, false)?.as_mut_ptr().cast::<*mut c_void>();
+        it.grp = alloc_typed::<*const SiftGrp>(cx, ns, true, false)?.as_mut_ptr().cast::<*const SiftGrp>();
+        it.om = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?
+            .as_mut_ptr()
+            .cast::<u64>()
+            .cast();
         if p.nattrs > 0 {
-            it.aom = alloc_typed::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, false, false)?.cast();
+            it.aom = alloc_typed::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, false, false)?
+                .as_mut_ptr()
+                .cast::<u64>()
+                .cast();
         }
         it.page = SIFT_SB_PAGES as i32;
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
             it.pos = crate::phrase_api::posctx_create(p);
-            it.curs = alloc_typed::<CIterCurs>(cx, ns, true, false)?;
+            it.curs = alloc_typed::<CIterCurs>(cx, ns, true, false)?.as_mut_ptr().cast::<CIterCurs>();
         }
         if p.heap {
-            it.som = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?.cast();
-            it.sure = alloc_typed::<*mut c_void>(cx, ns, true, false)?;
+            it.som = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?
+                .as_mut_ptr()
+                .cast::<u64>()
+                .cast();
+            it.sure = alloc_typed::<*mut c_void>(cx, ns, true, false)?.as_mut_ptr().cast::<*mut c_void>();
         }
         crate::eval::prefetch_blobs(p)?;
         let root_sl = opt_slice_mut(it.root, nsegs);
@@ -369,27 +371,34 @@ pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*
         for s in 0..nsegs {
             let ic = if !it.curs.is_null() {
                 let c_ref = &mut opt_slice_mut(it.curs, nsegs)[s];
-                c_ref.leafpc = alloc_typed::<*mut *mut c_void>(cx, p.nleaves.max(1) as usize, true, false)?;
+                c_ref.leafpc = alloc_typed::<*mut *mut c_void>(cx, p.nleaves.max(1) as usize, true, false)?
+                    .as_mut_ptr()
+                    .cast::<*mut *mut c_void>();
                 c_ref.pos = it.pos;
                 c_ref as *const CIterCurs
             } else {
                 ptr::null()
             };
-            let mut rc = seg_cursor_rs(p, s, p.root, ptr::null_mut(), ic, cx)?;
-            if !rc.is_null() && zero {
-                let scored = seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx)?;
-                if !scored.is_null() {
-                    rc = eval_andnot_cursor(None, cx, &mut *rc, &mut *scored)?.0.as_ptr();
-                }
+            let mut rc = seg_cursor_rs(p, s, p.root.as_ref(), None, ic.as_ref(), cx)?;
+            if zero
+                && let Some(keep) = rc
+                && let Some(scored) = seg_cursor_rs(p, s, p.score_root.as_ref(), None, None, cx)?
+            {
+                rc = Some(eval_andnot_cursor(None, cx, keep, scored)?);
             }
-            root_sl[s] = rc.cast();
-            if !it.sure.is_null() && !p.sure.is_null() && opt_slice(p.segheap, nsegs)[s] {
-                opt_slice_mut(it.sure, nsegs)[s] =
-                    seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx)?.cast();
+            if let Some(cur) = rc {
+                root_sl[s] = cur.0.as_ptr().cast();
+            }
+            if !it.sure.is_null()
+                && !p.sure.is_null()
+                && opt_slice(p.segheap, nsegs)[s]
+                && let Some(cur) = seg_cursor_rs(p, s, p.sure.as_ref(), None, None, cx)?
+            {
+                opt_slice_mut(it.sure, nsegs)[s] = cur.0.as_ptr().cast();
             }
             seg_sr_release(&mut p.segments.get_mut(s).sr);
         }
-        Ok(raw)
+        Ok(it)
     }
 }
 pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {

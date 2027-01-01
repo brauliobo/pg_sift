@@ -207,7 +207,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
             seg_ub_d,
             sb_lo: 0,
             sb_hi: u32::MAX,
-            cand: cand_iter_init_rs(core::ptr::null(), core::ptr::null(), 1, 0),
+            cand: cand_iter_init_rs(None, None, 1, 0),
         }
     }
 }
@@ -392,12 +392,12 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                     r.seg[s].stream = Some(make_stream(p, &r.seg[s], r.mode));
                 }
                 let dead = r.seg[s].stream.as_ref().is_some_and(|st| st.dead);
-                let ncand = cand_sb_count_rs(p.filter, p.bridge, h.sb_lo, h.sb_hi);
+                let ncand = cand_sb_count_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
                 if ncand == 0 || dead {
                     continue;
                 }
                 let stride = ncand / (SEED_CONJ_SAMPLES as u64) + 1;
-                let mut ci = cand_iter_init_rs(p.filter, p.bridge, h.sb_lo, h.sb_hi);
+                let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
                 let mut idx = 0u64;
                 loop {
                     let gid = cand_iter_next_rs(&mut ci);
@@ -567,7 +567,7 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
         st.below = 0.0;
         if r.seg[s].inverted {
             let h = p.segments.get(s).header();
-            st.cand = cand_iter_init_rs(p.filter, p.bridge, sb_lo.max(h.sb_lo), sb_hi.min(h.sb_hi));
+            st.cand = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), sb_lo.max(h.sb_lo), sb_hi.min(h.sb_hi));
         } else {
             let terms = &r.seg[s].term;
             for c in &mut st.cur {

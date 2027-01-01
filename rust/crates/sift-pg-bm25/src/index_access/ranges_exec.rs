@@ -51,13 +51,13 @@ fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> &CStr {
     fmt_cstr_buf(buf, format_args!("sift-range-{g}-{r}-{k}"))
 }
 #[inline]
-pub(crate) unsafe fn mcxt_enter_small(
+pub(crate) unsafe fn mcxt_enter_small<'a>(
     name: &'static core::ffi::CStr,
-) -> Result<(*mut c_void, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
+) -> Result<(&'a sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     unsafe {
         let cx = crate::host::mcxt_create(pg_mcxt_current().as_ref(), name, true)?;
-        let guard = crate::dispatch::switch_context(cx.as_ref());
-        Ok((cx.cast(), guard))
+        let guard = crate::dispatch::switch_context(Some(cx));
+        Ok((cx, guard))
     }
 }
 pub(crate) use crate::query_api::check_r3 as check_st;
@@ -91,9 +91,8 @@ impl RangeSink for RefCell<RangeSend> {
         Ok(())
     }
 }
-#[sift_pg_base::pg::pg_entry(entry = rsend_bytes_entry, abi = "C")]
-unsafe fn rsend_bytes(arg: *mut c_void, data: *const c_void, len: usize) -> Result<(), SiftError> {
-    unsafe { (&*arg.cast::<RefCell<RangeSend>>()).write_bytes(opt_slice(data.cast(), len)) }
+unsafe extern "C" fn rsend_bytes_entry(arg: *mut c_void, data: *const c_void, len: usize) {
+    super::pg_call(None, || unsafe { (&*arg.cast::<RefCell<RangeSend>>()).write_bytes(opt_slice(data.cast(), len)) })
 }
 unsafe fn rclose_ent(sh: &BuildShare, g: c_int, i: c_int, ent: RunSpool) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -127,14 +126,14 @@ unsafe fn rwrite_terms(
             let off_sp = RunSpool::open(sh.files(), fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref)?;
             let nruns = rinfo.nruns as usize;
             let nb = nruns * size_of::<u64>();
-            let st_raw = alloc_typed::<u64>(None, nruns, false, false)?;
+            let st_raw = alloc_typed::<u64>(None, nruns, false, false)?.as_mut_ptr().cast::<u64>();
             let mut rs = Vec::with_capacity(nruns);
             off_sp.seek((i as u64) * (nb as u64))?;
             off_sp.read(crate::guard::opt_slice_mut(st_raw.cast(), nb))?;
             drop(off_sp);
             sh.test_step(TestStep::StartBytes { range: i, bytes: nb as u64 })?;
             for k in 0..nruns {
-                let rr = host_alloc_zero_checked::<CSiftRun>(None);
+                let rr = host_alloc_zero_checked::<CSiftRun>(None).as_mut_ptr().cast::<CSiftRun>();
                 let file = sh.run(k)?;
                 let run = &mut *rr;
                 run.files = sh.files();
@@ -175,7 +174,7 @@ pub(crate) fn ranges_write_one_rs(
                 let files = sh.files();
                 let mut post = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, i, 'p'))?;
                 let ent = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, i, 'e'))?;
-                let rw = sift_segw_begin_range(post.begin_stream()?, &ent, &*ref_p.cast(), &*cx.cast(), f21)?;
+                let rw = sift_segw_begin_range(post.begin_stream()?, &ent, &*ref_p.cast(), cx, f21)?;
                 sift_segw_spool(rw, sift_merge_term_bytes(budget));
                 rwrite_terms(sh, idx, i, rw, budget)?;
                 let files = RangeFiles {
@@ -187,7 +186,7 @@ pub(crate) fn ranges_write_one_rs(
                 unwrap_or_raise(sh.finish_range(i, files));
                 pg_mem_sample();
                 drop(old);
-                pg_mcxt_delete(cx.cast::<sift_abi::HostMemCtx>().as_ref());
+                pg_mcxt_delete(Some(cx));
             })
         })
         .flatten()
@@ -232,7 +231,7 @@ pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftE
                 fst.finish(|chunk| crate::seg_abi::seg_sw_write(stream, chunk))?;
                 unwrap_or_raise(sh.set_dictionary(out.export()?, est));
                 drop(old);
-                pg_mcxt_delete(cx.cast::<sift_abi::HostMemCtx>().as_ref());
+                pg_mcxt_delete(Some(cx));
                 unwrap_or_raise(sh.finish_dictionary());
             })
         })
@@ -250,14 +249,14 @@ pub(crate) fn ranges_stream_worker_rs(sh: &BuildShare, idx: &HostRel, seg: &DsmS
                 for i in (rinfo.worker_num..rinfo.nranges).step_by(rinfo.writers.max(1) as usize) {
                     let (cx, old) = mcxt_enter_small(c"sift resident range")?;
                     let stream = sift_sw_begin_emit(Some(rsend_bytes_entry), ptr::from_ref(&snd).cast_mut().cast());
-                    let rw = sift_segw_begin_range(&mut *stream, &snd, &*ref_p.cast(), &*cx.cast(), f21)?;
+                    let rw = sift_segw_begin_range(&mut *stream, &snd, &*ref_p.cast(), cx, f21)?;
                     rwrite_terms(sh, idx, i, rw, rinfo.writer_mem)?;
                     snd.write_bytes(&[0])?;
                     if snd.borrow().used > 0 {
                         rsend_flush(&mut snd.borrow_mut())?;
                     }
                     drop(old);
-                    pg_mcxt_delete(cx.cast::<sift_abi::HostMemCtx>().as_ref());
+                    pg_mcxt_delete(Some(cx));
                 }
                 snd.into_inner().mq.detach()?;
                 unwrap_or_raise(sh.finish_stream());
@@ -395,7 +394,11 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 unwrap_or_raise(sh.publish_ranges(ncuts, writers, false));
             }
             let BuildStorage { budget, npart, .. } = sh.storage();
-            let cx = unwrap_or_raise(crate::index_access::create_sub_mcxt(c"sift segment write", true));
+            let cx = unwrap_or_raise(super::create_child_mcxt(
+                crate::pg::context(pg_mcxt_current()),
+                c"sift segment write",
+                true,
+            ));
             #[cfg(feature = "testing")]
             let nruns = rs.len() as c_int;
             let sw =
@@ -470,7 +473,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             }
             let mut nm = [0u8; 48];
             unwrap_or_raise(sh.files().delete(fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref));
-            pg_mcxt_delete(cx.as_ref());
+            pg_mcxt_delete(Some(cx));
         })
     }
 }

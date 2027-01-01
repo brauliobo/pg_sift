@@ -184,12 +184,12 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
     unsafe {
         let segcx = mcxt_create(pg_mcxt_current().as_ref(), c"sift merge dead check", true)?;
         let live = (|| {
-            let seg = open_segment(index, entry, &*segcx, false)?;
+            let seg = open_segment(index, entry, segcx, false)?;
             let counted = live_docs(seg);
             sift_seg_close(seg);
             counted
         })();
-        pg_mcxt_delete(segcx.as_ref());
+        pg_mcxt_delete(Some(segcx));
         Ok(live? * 100 <= entry.ndocs * ((100 - pct) as u64))
     }
 }

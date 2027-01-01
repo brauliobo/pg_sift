@@ -313,7 +313,11 @@ unsafe fn walk_term(
             }
             let first_b = *term.cast::<u8>();
             let field_term = w.verify && nf > 0 && first_b >= SIFT_FIELD_BASE && first_b < SIFT_FIELD_BASE + (nf as u8);
-            let bdl = if field_term { host_alloc_arr_checked::<u16>(None, k as usize, false, false) } else { w.gdl };
+            let bdl = if field_term {
+                host_alloc_arr_checked::<u16>(None, k as usize, false, false).as_mut_ptr().cast::<u16>()
+            } else {
+                w.gdl
+            };
             let avgdl = if field_term {
                 sift_seg_field_avgdl_ref(&mut *seg, c_int::from(first_b - SIFT_FIELD_BASE))
             } else {
@@ -398,18 +402,18 @@ unsafe fn walk_term(
         Ok(true)
     }
 }
-pub unsafe fn sift_seg_walk(
-    seg: *mut CSiftSegment,
-    ref_p: *const CSiftScoreRef,
+pub unsafe fn sift_seg_walk<T>(
+    seg: &mut CSiftSegment,
+    ref_p: &CSiftScoreRef,
     verify: bool,
-    st_out: *mut CSiftSegStats,
+    st_out: &mut CSiftSegStats,
     visit: SiftWalkVisitFn,
-    arg: *mut c_void,
+    arg: &mut T,
 ) {
     unsafe {
         let st_ref = &mut *st_out;
         *st_ref = sift_pg_base::zero::FromZeros::new_zeroed();
-        let hdr = (*seg).header();
+        let hdr = *seg.header();
         let seg_index = (*seg).index();
         let seg_fmt = (&*seg).fmt;
         let mut ref_s = *ref_p;
@@ -425,12 +429,16 @@ pub unsafe fn sift_seg_walk(
             stops,
             st: st_out,
             visit,
-            arg,
+            arg: core::ptr::from_mut(arg).cast(),
             ndocs: 0,
-            tcxt,
-            tids: host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false),
-            gtf: host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false),
-            gdl: host_alloc_arr_checked::<u16>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false),
+            tcxt: tcxt.as_ptr(),
+            tids: host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false)
+                .as_mut_ptr()
+                .cast::<u64>(),
+            gtf: host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false)
+                .as_mut_ptr()
+                .cast::<u8>(),
+            gdl: host_alloc_arr_checked::<u16>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false).as_mut_ptr().cast::<u16>(),
             prev: [0u8; SIFT_MAX_TERM_BYTES],
             prevlen: -1,
             nslots: 0,
@@ -477,6 +485,6 @@ pub unsafe fn sift_seg_walk(
         if verify && seg_fmt >= SIFT_SEGFMT_LIVEROWS {
             verify_dead2(&mut w);
         }
-        pg_mcxt_delete(tcxt.as_ref());
+        pg_mcxt_delete(Some(tcxt));
     }
 }

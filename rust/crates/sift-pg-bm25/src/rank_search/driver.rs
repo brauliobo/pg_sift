@@ -155,7 +155,7 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
             (*r.plan).stats.candidates += 1;
             r.verification.segment.set(c.seg);
             let vres = crate::count::in_scratch(r.tmpcx.as_ref(), || {
-                crate::count::verify_candidate(r.verify, r.arg, &mut tid, false, |_| true)
+                crate::count::verify_candidate(r.verify, &mut tid, false, |_| true)
             });
             r.verification.segment.set(-1);
             if !vres? {

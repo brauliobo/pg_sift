@@ -59,7 +59,7 @@ impl CSiftPar {
         let share = unsafe { self.sh.cast::<SearchShare>().as_ref() }?;
         let (behind, planned) = (self.sh.cast::<SearchShare>().wrapping_add(1).cast::<Slot>(), share.board.planned());
         // SAFETY: `sift_par_init` wrote a slot for each planned participant behind the share, and the caller vouches for the area.
-        let (slots, area) = unsafe { (opt_slice(behind, planned as usize), Area::new(self.area)) };
+        let (slots, area) = unsafe { (opt_slice(behind, planned as usize), Area(self.area.as_ref())) };
         Some(Searcher { share, slots, area, slot: None })
     }
 }

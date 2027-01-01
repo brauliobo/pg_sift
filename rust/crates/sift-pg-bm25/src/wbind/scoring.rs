@@ -31,7 +31,13 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                 } else {
                     let mut nterms = 0u64;
                     let df = tail_weigh_top_rs(p, l, &mut tt, Some(&mut nterms))?;
-                    crate::wmemo_prefix_api::sift_wide_memo_store(p, l, df, l.all_mb, nterms);
+                    crate::wmemo_prefix_api::sift_wide_memo_store(
+                        p,
+                        l,
+                        df,
+                        opt_slice(l.all_mb, p.segments.len()),
+                        nterms,
+                    );
                     df
                 }
             }
@@ -41,7 +47,9 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let seg_n = lv.total_seg_terms();
             let wb_n = l.wbuf_terms().map_or(0, std::collections::HashMap::len);
             let total = (seg_n + wb_n).max(1);
-            all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?;
+            all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?
+                .as_mut_ptr()
+                .cast::<*mut CLeafTerm>();
             let mut idx = 0usize;
             for (&nt_raw, &ts) in lv.nterms.iter().zip(lv.terms.iter()) {
                 let nt = nt_raw.max(0) as usize;
@@ -50,7 +58,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                     idx += 1;
                 }
             }
-            idx += tail_wbuf_terms_rs(l, all_ptr.add(idx))? as usize;
+            idx += tail_wbuf_terms_rs(l, crate::guard::opt_slice_mut(all_ptr.add(idx).cast(), total - idx))?;
             n_all = idx;
             let all_slice = opt_slice_mut(all_ptr, n_all);
             sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| leaf_term_bytes(&*a).cmp(leaf_term_bytes(&*b)));
@@ -65,7 +73,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
         };
         let w = sift_kern_term_weight((*l.node).boost, sift_kern_idf(p.stats.ndocs, df_blend), p.bm.k1);
         if !l.wide.is_null() {
-            let t = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?;
+            let t = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
             (*t).term = l.wide;
             (*t).len = l.widelen;
             (*t).w = w;
@@ -81,7 +89,8 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                     }
                 }
             }
-            l.uniq = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), 1, false, false)?;
+            l.uniq =
+                alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<*mut CLeafTerm>();
             *l.uniq = t;
             l.nuniq = 1;
             return Ok(());
@@ -186,7 +195,7 @@ pub(crate) unsafe fn export_bind<'a>(
                 total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
             }
         }
-        let raw = crate::host::pg_alloc_res::<u8>(Some(context), total, false, pv.is_some())?;
+        let raw = crate::host::pg_alloc_res(Some(context), total, false, pv.is_some())?.as_mut_ptr().cast::<u8>();
         let bytes = opt_slice_mut(raw.cast::<core::mem::MaybeUninit<u8>>(), total);
         let mut at = bytes.as_mut_ptr().cast::<u8>();
         sift_pg_base::guard::copy_opt((&raw const h).cast(), at, size_of::<CSharedBind>());

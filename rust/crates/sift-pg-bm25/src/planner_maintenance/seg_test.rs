@@ -71,7 +71,7 @@ pub(super) fn postings(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
         each_segment(index, dir, |entry, seg| {
             let mut put = PutPostings { rows, seg_gen: entry.seg_gen, result: Ok(()) };
             // SAFETY: the function takes this state.
-            unsafe { seg.walk(&score, false, Some(put_postings), (&raw mut put).cast()) }?;
+            unsafe { seg.walk(&score, false, Some(put_postings), &mut put) }?;
             put.result
         })
     })

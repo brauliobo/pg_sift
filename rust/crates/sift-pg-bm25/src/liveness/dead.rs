@@ -135,16 +135,16 @@ pub(crate) unsafe fn scan_dead_rs(
         let l = seg_live_of(seg);
         let dm = core::ptr::from_mut(docmap_rs(seg)?);
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift dead postings", false)?;
-        let termcx = match mcxt_create(cx.as_ref(), c"sift dead postings term", false) {
+        let termcx = match mcxt_create(Some(cx), c"sift dead postings term", false) {
             Ok(t) => t,
             Err(e) => {
-                pg_mcxt_delete(cx.as_ref());
+                pg_mcxt_delete(Some(cx));
                 return Err(e);
             }
         };
         let budget = seg_maint_budget() / 2;
         let mut ds = DeadScanCtx {
-            termcx: &*termcx,
+            termcx: termcx,
             groups: Vec::new(),
             prev_counts: Vec::new(),
             next_counts: Vec::new(),
@@ -206,7 +206,7 @@ pub(crate) unsafe fn scan_dead_rs(
             seg_sr_release(&mut seg.sr);
             Ok(())
         })();
-        pg_mcxt_delete(cx.as_ref());
+        pg_mcxt_delete(Some(cx));
         res
     }
 }
@@ -284,7 +284,11 @@ pub(crate) unsafe fn bulkdelete(
                             continue;
                         }
                         let mut present = OffsetMask::default();
-                        let dl = seg_page_rs(s, &dc, p, Some(&mut present))?.map(<[u16]>::as_ptr);
+                        let dl = seg_page_rs(s, &dc, p, Some(&mut present))?
+                            .ok_or_else(|| {
+                                sift_host::SiftError::invariant("missing document lengths for present page")
+                            })?
+                            .as_ptr();
                         let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
                         let nw = (rows.w / 8) as usize;
                         for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
@@ -296,7 +300,7 @@ pub(crate) unsafe fn bulkdelete(
                                     CItemPointerData::new(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), (o + 1) as u16);
                                 if is_dead(&mut tid)? {
                                     dead.push(first + (k as u64) * u64::from(rows.w) * 8 + (o as u64));
-                                    sums.dl += u64::from(*dl.expect("page row").add(o));
+                                    sums.dl += u64::from(*dl.add(o));
                                     for f in 0..(nfields as usize) {
                                         sums.fdl[f] +=
                                             u64::from(sift_seg_doc_field_dl(s, &dc, p as i32, o as i32, f as i32));

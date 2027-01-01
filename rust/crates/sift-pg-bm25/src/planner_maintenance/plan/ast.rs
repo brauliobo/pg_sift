@@ -16,10 +16,6 @@ pub(crate) type PlanStmt<'a> = PgRef<'a, sift_pg_sys::pg::PlannedStmt>;
 pub(crate) type PlanQuery<'a> = PgRef<'a, sift_pg_sys::pg::Query>;
 pub(crate) type PlanSet<'a> = PgSet<'a>;
 
-#[inline(always)]
-pub(crate) fn opt_node_ptr(n: Option<PlanNode<'_>>) -> *mut sift_abi::PgNode {
-    sift_pg_base::pg::borrow::PgRefOpt::as_ptr(n).cast()
-}
 /* ---- Normalized PG NodeTag discriminants ---- */
 /* ---- CustomScan / CustomPath private slot indices ---- */
 pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
@@ -47,16 +43,12 @@ pg_function!(bms_is_subset(a: *mut sift_abi::PgBitmapset, b: *mut sift_abi::PgBi
 pg_function!(bms_add_member(a: *mut sift_abi::PgBitmapset, x: i32) -> *mut sift_abi::PgBitmapset => pg::bms_add_member(a, x));
 pg_function!(bms_is_singleton(a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_membership(a) == pg_layout().bms_singleton);
 pg_function!(bms_singleton_member(a: *mut sift_abi::PgBitmapset) -> i32 => pg::bms_singleton_member(a));
-pg_function!(safe make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::make_const(INT8OID, -1, 0, 8, v as usize, false, true));
-pg_function!(safe make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::make_const(INT4OID, -1, 0, 4, v as usize, false, true));
-pg_function!(safe make_oid_const(v: u32) -> *mut sift_abi::PgNode => pg::make_const(OIDOID, -1, 0, 4, v as usize, false, true));
-pg_function!(safe make_bool_const(v: bool) -> *mut sift_abi::PgNode => pg::make_const(BOOLOID, -1, 0, 1, usize::from(v), false, true));
+pg_function!(safe make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::make_const(INT8OID, -1, 0, 8, v as usize, false, true).as_ptr());
+pg_function!(safe make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::make_const(INT4OID, -1, 0, 4, v as usize, false, true).as_ptr());
+pg_function!(safe make_oid_const(v: u32) -> *mut sift_abi::PgNode => pg::make_const(OIDOID, -1, 0, 4, v as usize, false, true).as_ptr());
+pg_function!(safe make_bool_const(v: bool) -> *mut sift_abi::PgNode => pg::make_const(BOOLOID, -1, 0, 1, usize::from(v), false, true).as_ptr());
 pg_function!(safe make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
-    pg::make_const(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true));
-#[inline]
-pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode, SiftError> {
-    host::make_set(set)
-}
+    pg::make_const(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true).as_ptr());
 #[inline]
 pub(crate) fn strip_relabel(node: Option<PlanNode<'_>>) -> Result<Option<PlanNode<'_>>, SiftError> {
     let Some(node) = node else { return Ok(None) };

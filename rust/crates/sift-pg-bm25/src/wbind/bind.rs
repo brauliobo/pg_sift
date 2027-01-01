@@ -28,7 +28,9 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
         p.wbuf_fdocs = h.wbuf_fdocs;
         p.wbuf_fsum = h.wbuf_fsum;
         p.nmhit = h.nmhit;
-        p.mhit = alloc_typed::<CWbufHit>(p.mcxt.as_ref(), h.nmhit.max(1) as usize, false, true)?;
+        p.mhit = alloc_typed::<CWbufHit>(p.mcxt.as_ref(), h.nmhit.max(1) as usize, false, true)?
+            .as_mut_ptr()
+            .cast::<CWbufHit>();
         for slot in opt_slice_mut(p.mhit, h.nmhit.max(0) as usize) {
             let sh = ptr::read_unaligned(at.cast::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());

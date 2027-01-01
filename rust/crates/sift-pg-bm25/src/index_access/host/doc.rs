@@ -1,7 +1,6 @@
 use crate::index_access::host::system::Bm25aDirMeta;
 use crate::index_access::requests;
 use crate::index_access::requests::Request;
-use core::ffi::c_void;
 use sift_abi::{HostRel, HostSlot, PgExecutorState};
 use sift_host::SiftError;
 #[inline]
@@ -31,11 +30,12 @@ pub(crate) unsafe fn bm25a_doc_slot_values_try(
     Ok(())
 }
 /* ---- Unique leaves ---- */
-pub(crate) fn bm25a_unique_dir_read_try(
+pub(crate) fn bm25a_unique_dir_read_try<'a>(
+    _cx: crate::pg::McxtRef<'a>,
     index: &HostRel,
     layout: u32,
     meta_out: &mut Bm25aDirMeta,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<&'a sift_abi::handles::SiftDirSnapshot, SiftError> {
     let request = requests::Directory {
         flags: u64::from(layout),
         index: index.as_ptr().cast(),
@@ -44,5 +44,5 @@ pub(crate) fn bm25a_unique_dir_read_try(
     };
     // SAFETY: `index` is open and `meta_out` is a writable `Bm25aDirMeta`.
     let a = unsafe { request.invoke() }?;
-    Ok(a.directory)
+    Ok(unsafe { &*a.directory.cast() })
 }

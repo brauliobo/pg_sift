@@ -8,12 +8,13 @@ use crate::planner_maintenance::pg_syms::{
     pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable, sift_attr_datum, tlist_member,
 };
 use crate::planner_maintenance::plan::ast::{
-    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, node_inspect, opt_node_ptr,
+    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, node_inspect,
 };
 use core::ffi::c_int;
 use core::ptr;
 pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{LockMode, OpenRel, PgError, SqlState};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_sys::pg::{GetDefaultOpClass, get_tablespace_page_costs};
@@ -34,7 +35,7 @@ pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftErr
 }
 pg_function!(element_type(oid: u64) -> u64 => u64::from(get_element_type(oid as u32)));
 pg_function!(attr_value(oid: u64, datum: u64) -> i64 => sift_attr_datum(oid as u32, datum as usize));
-pg_function!(volatile<'a>(node: Option<PlanNode<'a>>) -> bool => contain_volatile_functions(opt_node_ptr(node)));
+pg_function!(volatile<'a>(node: Option<PlanNode<'a>>) -> bool => contain_volatile_functions(node.as_ptr().cast::<sift_abi::PgNode>()));
 pg_function!(family_member(family: u64, lhs: u64, rhs: u64, strategy: i64) -> u64 =>
     u64::from(get_opfamily_member(family as u32, lhs as u32, rhs as u32, strategy as i16)));
 pg_function!(commutator(oid: u64) -> u64 => u64::from(get_commutator(oid as u32)));
@@ -44,21 +45,21 @@ pg_function!(op_strategy(oid: u64, family: u64) -> i64 =>
     i64::from(get_op_opfamily_strategy(oid as u32, family as u32)));
 pg_function!(selectivity<'a>(root: PlanRoot<'a>, clauses: PlanList<'a>, relid: u64) -> f64 =>
     clauselist_selectivity(root.as_ptr().cast(), clauses.as_ptr().cast(), relid as c_int, pg_layout().join_inner, ptr::null_mut()));
-pg_function!(array_length<'a>(root: PlanRoot<'a>, expr: Option<PlanNode<'a>>) -> f64 => estimate_array_length(root.as_ptr().cast(), opt_node_ptr(expr)));
+pg_function!(array_length<'a>(root: PlanRoot<'a>, expr: Option<PlanNode<'a>>) -> f64 => estimate_array_length(root.as_ptr().cast(), expr.as_ptr().cast()));
 pg_function!(promotable<'a>(clause: PlanNode<'a>, rel: PlanRel<'a>) -> bool =>
     restriction_is_securely_promotable(clause.as_ptr().cast(), rel.as_ptr().cast()));
 pg_function!(safe serves(index: u64, oid: u64) -> bool =>
     crate::index_access::funcs::sift_index_serves(index as u32, oid as u32));
-pg_function!(has_vars<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = opt_node_ptr(node); contain_var_clause(p) || contain_volatile_functions(p) });
-pg_function!(expr_type<'a>(node: Option<PlanNode<'a>>) -> u64 => u64::from(exprType(opt_node_ptr(node))));
-pg_function!(leaked_vars<'a>(node: Option<PlanNode<'a>>) -> bool => contain_leaked_vars(opt_node_ptr(node)));
-pg_function!(unsafe_clause<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = opt_node_ptr(node); contain_var_clause(p) || contain_volatile_functions(p) || contain_subplans(p) });
-pg_function!(varnos<'a>(root: PlanRoot<'a>, node: Option<PlanNode<'a>>) -> PlanSet<'a> => PlanSet::from_raw(pull_varnos(root.as_ptr().cast(), opt_node_ptr(node)).cast()));
-pg_function!(volatile_or_subplan<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = opt_node_ptr(node); contain_volatile_functions(p) || contain_subplans(p) });
+pg_function!(has_vars<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = node.as_ptr().cast::<sift_abi::PgNode>(); contain_var_clause(p) || contain_volatile_functions(p) });
+pg_function!(expr_type<'a>(node: Option<PlanNode<'a>>) -> u64 => u64::from(exprType(node.as_ptr().cast::<sift_abi::PgNode>())));
+pg_function!(leaked_vars<'a>(node: Option<PlanNode<'a>>) -> bool => contain_leaked_vars(node.as_ptr().cast::<sift_abi::PgNode>()));
+pg_function!(unsafe_clause<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = node.as_ptr().cast::<sift_abi::PgNode>(); contain_var_clause(p) || contain_volatile_functions(p) || contain_subplans(p) });
+pg_function!(varnos<'a>(root: PlanRoot<'a>, node: Option<PlanNode<'a>>) -> PlanSet<'a> => PlanSet::from_raw(pull_varnos(root.as_ptr().cast(), node.as_ptr().cast()).cast()));
+pg_function!(volatile_or_subplan<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = node.as_ptr().cast::<sift_abi::PgNode>(); contain_volatile_functions(p) || contain_subplans(p) });
 pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -> Result<EstimateSrc, SiftError> {
     let mut sources = Vec::with_capacity(queries.len());
     for raw in queries.iter() {
-        let arg = opt_node_ptr(super::plan::ast::strip_relabel(raw)?);
+        let arg = super::plan::ast::strip_relabel(raw)?.as_ptr().cast::<sift_abi::PgNode>();
         let ni = node_inspect(arg);
         if ni.tag != NT_CONST || ni.is_null {
             return Ok(EstimateSrc::default());
@@ -96,7 +97,7 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
     })
 }
 pub(super) fn any_array(queries: PlanList<'_>) -> Result<bool, SiftError> {
-    for q in queries.iter().map(opt_node_ptr) {
+    for q in queries.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         if pg_try(|| unsafe { get_element_type(exprType(q)) })? != 0 {
             return Ok(true);
         }

@@ -226,14 +226,17 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
             c"maintenance_work_mem",
         ));
         let cur = pg_mcxt_current();
-        let dl_ptr = host_alloc_arr_checked::<u16>(mcxt, ndocs * (nf as usize), true, true);
+        let dl_ptr = host_alloc_arr_checked::<u16>(mcxt, ndocs * (nf as usize), true, true).as_mut_ptr().cast::<u16>();
         let cx = host_mcxt_create_checked(cur.as_ref(), c"sift legacy field lengths", false);
-        let tids_ptr = host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false);
-        let tf_ptr = host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false);
+        let tids_ptr =
+            host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false).as_mut_ptr().cast::<u64>();
+        let tf_ptr = host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false)
+            .as_mut_ptr()
+            .cast::<u8>();
         let mut lf = LegacyFields {
             nf: nf as usize,
             dl: opt_slice_mut(dl_ptr, ndocs * nf as usize),
-            cx: &*cx,
+            cx: cx,
             tids: opt_slice_mut(tids_ptr.cast(), SIFT_GRP_MAXTIDS),
             tf: opt_slice_mut(tf_ptr.cast(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD),
         };
@@ -242,7 +245,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         unwrap_or_raise(
             dict.scan(Some(&[SIFT_FIELD_BASE]), Some(&[hi]), |term, info| add_legacy_term(seg, &mut lf, term, info)),
         );
-        pg_mcxt_delete(cx.as_ref());
+        pg_mcxt_delete(Some(cx));
         pg_pfree(tids_ptr);
         pg_pfree(tf_ptr);
         PostingSlice::bind(lf.dl)

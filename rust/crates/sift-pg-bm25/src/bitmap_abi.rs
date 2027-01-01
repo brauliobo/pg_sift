@@ -179,7 +179,7 @@ pub(crate) const fn tid_gid(t: u64) -> u32 {
 }
 #[inline]
 pub(crate) fn ld32(p: &[u8]) -> u32 {
-    u32::from_le_bytes(p[..4].try_into().unwrap())
+    u32::from_le_bytes(p.as_chunks::<4>().0[0])
 }
 #[inline]
 pub(crate) fn get_varint_padded(p: &[u8]) -> Result<(u64, usize), &'static CStr> {

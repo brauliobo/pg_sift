@@ -396,7 +396,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                     let nf = doc.field_dl.len();
                     let nt = touched.len();
                     let sz = size_of::<CWbufTfs>() + nf * size_of::<u16>() + nt * (size_of::<i32>() + 1);
-                    let r = pg_alloc_res::<CWbufTfs>(p.mcxt.as_ref(), sz, false, false)?;
+                    let r = pg_alloc_res(p.mcxt.as_ref(), sz, false, false)?.as_mut_ptr().cast::<CWbufTfs>();
                     let leaf_dst = r.add(1).cast::<i32>();
                     let fdl_dst = leaf_dst.add(nt).cast::<u16>();
                     let tf_dst = fdl_dst.add(nf).cast::<u8>();
@@ -458,7 +458,8 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
             hits.truncate(k);
         }
         if !hits.is_empty() {
-            let raw_h = alloc_typed::<CWbufHit>(p.mcxt.as_ref(), hits.len(), false, true)?;
+            let raw_h =
+                alloc_typed::<CWbufHit>(p.mcxt.as_ref(), hits.len(), false, true)?.as_mut_ptr().cast::<CWbufHit>();
             sift_pg_base::guard::write_slice(raw_h, hits.as_ref());
             p.mhit = raw_h;
             p.nmhit = hits.len() as i64;

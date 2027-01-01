@@ -192,7 +192,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers<'a>(
     unsafe {
         let nr = runs.len();
         let nruns = nr as i32;
-        let rd = alloc_typed::<CRunReader<'_>>(None, nr.max(1), true, false)?;
+        let rd = alloc_typed::<CRunReader<'_>>(None, nr.max(1), true, false)?.as_mut_ptr().cast::<CRunReader<'_>>();
         let rd = crate::guard::opt_slice_mut(rd, nr);
         let mut layout = None;
         let mut compressed: *mut u8 = ptr::null_mut();
@@ -218,16 +218,20 @@ pub unsafe fn sift_rs_r3_runs_open_readers<'a>(
                     }
                     r.io.lz4 = true;
                     r.io.cap = frame as i32;
-                    r.io.buf = pg_alloc_res(None, frame as usize, true, false)?;
+                    r.io.buf = pg_alloc_res(None, frame as usize, true, false)?.as_mut_ptr().cast();
                     if frame > frame_max {
                         frame_max = frame;
                         let bound = pg_lz4_bound(frame_max as i32).max(1) as usize;
                         compressed = if compressed.is_null() {
-                            pg_alloc_res(None, bound, true, false)?
+                            pg_alloc_res(None, bound, true, false)?.as_mut_ptr().cast()
                         } else {
-                            let grown = repalloc_res(compressed, bound, false)?;
-                            grown.add(scratch_len).write_bytes(0, bound - scratch_len);
-                            grown
+                            let grown = repalloc_res(
+                                crate::guard::opt_slice_mut(compressed.cast(), scratch_len),
+                                bound,
+                                false,
+                            )?;
+                            grown[scratch_len..].fill(core::mem::MaybeUninit::new(0));
+                            grown.as_mut_ptr().cast()
                         };
                         scratch_len = bound;
                     }
@@ -239,7 +243,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers<'a>(
             }
             if !used_lz4 {
                 r.io.cap = reader_buf(budget, nruns);
-                r.io.buf = pg_alloc_res(None, r.io.cap as usize, true, false)?;
+                r.io.buf = pg_alloc_res(None, r.io.cap as usize, true, false)?.as_mut_ptr().cast();
             }
             r.dleft = io_get_varint_rs(&mut r.io)?;
             r.haspos = io_get_varint_rs(&mut r.io)? != 0;

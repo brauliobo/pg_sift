@@ -5,7 +5,7 @@ use crate::index_access::host::system::{bm25a_work_mem_kb, check_budget};
 use crate::seg_abi::OffsetMask;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
-use core::ptr;
+
 use sift_abi::HostMemCtx;
 use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
@@ -13,20 +13,7 @@ use sift_host::SiftError;
 pub(crate) type KeyedState = sift_bm25::index_access_keyed_scan_records::KeyedState<KeyedEntry>;
 /// Opaque handle to a kept sort-key row allocated in the current keyed round's memory context.
 #[derive(Copy, Clone)]
-pub(crate) struct KeyedRow(*mut c_void);
-impl KeyedRow {
-    pub(crate) const fn as_ptr(self) -> *mut c_void {
-        self.0
-    }
-}
-/// Opaque handle to the current keyed round's memory context.
-#[derive(Copy, Clone)]
-pub(crate) struct KeyedRoundCtx(*mut HostMemCtx);
-impl KeyedRoundCtx {
-    pub(crate) const fn as_ptr(self) -> *mut HostMemCtx {
-        self.0
-    }
-}
+pub(crate) struct KeyedRow(pub(super) core::ptr::NonNull<c_void>);
 #[derive(Copy, Clone)]
 pub(crate) struct KeyedEntry {
     pub row: KeyedRow,
@@ -58,7 +45,7 @@ pub(crate) fn keyed_close(ss: &mut CScanState) -> Result<(), SiftError> {
 }
 struct PgKeyedHost<'a> {
     ss: &'a mut CScanState,
-    round_cx: KeyedRoundCtx,
+    round_cx: &'a HostMemCtx,
     had_ties: bool,
 }
 impl PgKeyedHost<'_> {
@@ -71,7 +58,7 @@ impl PgKeyedHost<'_> {
         score: &mut f32,
         mask: Option<&OffsetMask>,
         held: usize,
-    ) -> Result<(*mut c_void, c_int, bool), SiftError> {
+    ) -> Result<(Option<KeyedRow>, c_int, bool), SiftError> {
         self.ss.keyed_op(op, Some(self.round_cx), a, b, tid, score, mask, held)
     }
     fn op_put_tid(&mut self, op: KeyedScanOp, tid: u64, score: f32) -> Result<(), SiftError> {
@@ -116,7 +103,7 @@ impl KeyedHost for PgKeyedHost<'_> {
     fn keep_candidate(&mut self, held: usize) -> Result<Self::Row, SiftError> {
         let (mut t, mut sc) = (0u64, 0.0f32);
         let (p, _, _) = self.op(KeyedScanOp::Keep, None, None, &mut t, &mut sc, None, held)?;
-        Ok(KeyedRow(p))
+        p.ok_or_else(|| SiftError::invariant("missing kept sort key"))
     }
     fn release(&mut self, row: Self::Row) -> Result<(), SiftError> {
         let (mut t, mut sc) = (0u64, 0.0f32);
@@ -172,7 +159,13 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     let (mut tid, mut sc) = (0u64, 0.0f32);
     let (round_cx, _, _) = ss.keyed_op(KeyedScanOp::InitRound, None, None, None, &mut tid, &mut sc, None, kheld)?;
     let (res, had_ties) = {
-        let mut host = PgKeyedHost { ss, round_cx: KeyedRoundCtx(round_cx.cast()), had_ties: false };
+        let mut host = PgKeyedHost {
+            ss,
+            round_cx: unsafe {
+                round_cx.ok_or_else(|| SiftError::invariant("missing keyed round context"))?.0.cast().as_ref()
+            },
+            had_ties: false,
+        };
         let r = keyed_round(&mut host, kheld)?;
         (r, host.had_ties)
     };
@@ -217,7 +210,7 @@ fn keyed_hit(ss: &mut CScanState) -> Result<Option<(u64, f32)>, SiftError> {
     ss.keyed.kpos += 1;
     Ok(Some((r.tid, r.score)))
 }
-pub(crate) fn keyed_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
+pub(crate) fn keyed_next(ss: &mut CScanState) -> Result<super::scan_exec::ScanSlot<'_>, SiftError> {
     loop {
         while let Some((tid, score)) = keyed_hit(ss)? {
             let (mut t, mut sc) = (tid, score);
@@ -227,7 +220,7 @@ pub(crate) fn keyed_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> 
             }
         }
         if ss.keyed.kcomplete {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let emitted = (ss.keyed.krows.len() as i64) + (ss.keyed.knties as i64);
         let next_k = bm25a_cscan_rank_next_k(ss.keyed.kheld);

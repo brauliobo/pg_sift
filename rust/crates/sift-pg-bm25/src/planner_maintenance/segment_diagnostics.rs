@@ -347,10 +347,11 @@ fn search_listed(
         let state = crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None)?;
         let found = (|| {
             let query = ptr::from_mut(state.query(&args.query)).cast();
-            let plan = bind_plan(state, &[query], SIFT_BIND_SCORE, None, None)?;
+            let plan = bind_plan(state, &[&*query], SIFT_BIND_SCORE, None, None)?;
             sift_plan_set_tidbridge(plan, bridge.cast::<CSiftTidBridge>().as_ref());
             let listed = ptr::from_ref(&keys).cast_mut().cast();
-            let mut rank = rank_begin(plan, args.limit, Some(row_is_listed), listed)?;
+            let mut rank =
+                rank_begin(plan, args.limit, crate::count::Verifier { callback: Some(row_is_listed), arg: listed })?;
             let ranked = put_ranked(&mut rank, args.limit, rows);
             rank_end(rank);
             ranked

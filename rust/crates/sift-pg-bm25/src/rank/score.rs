@@ -299,7 +299,7 @@ pub(crate) unsafe fn score_block_rs(
                     if let Some(ref c) = codes_opt {
                         (kern.attr_mask)(wk.res[pg].as_mut_ptr(), ab.row[pg], ab.width, ab.nslots[pg], c);
                     } else {
-                        sift_seg_attr_page_mask(&raw const ab, pg as i32, at, wk.res[pg].as_mut_ptr(), ptr::null_mut());
+                        sift_seg_attr_page_mask(Some(&ab), pg as i32, at, &mut wk.res[pg], None);
                     }
                 }
                 want_a = res_pages(&wk.res);

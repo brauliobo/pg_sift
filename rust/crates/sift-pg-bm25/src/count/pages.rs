@@ -16,7 +16,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
-use super::{VerifyFn, in_scratch, verify_candidate};
+use super::{Verifier, in_scratch, verify_candidate};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -31,16 +31,16 @@ pub(super) struct CountCtx {
     pub(super) allvis: PageMask,
 }
 impl CountCtx {
-    pub(super) unsafe fn open(
+    pub(super) unsafe fn open<'a>(
         name: &'static core::ffi::CStr,
         plan: &mut CSiftPlan,
         vis: &mut sift_pg_base::abi::engine::CSiftVis,
-    ) -> Result<(Self, *mut crate::eval_abi::CSiftMatchIter), SiftError> {
+    ) -> Result<(Self, &'a mut crate::eval_abi::CSiftMatchIter), SiftError> {
         let tmpcx = unsafe { mcxt_create(pg_mcxt_current().as_ref(), name, false)? };
-        let it = match unsafe { iter_begin_rs(core::ptr::from_mut(plan), false) } {
+        let it = match unsafe { iter_begin_rs(plan, false) } {
             Ok(it) => it,
             Err(e) => {
-                unsafe { pg_mcxt_delete(tmpcx.as_ref()) };
+                unsafe { pg_mcxt_delete(Some(tmpcx)) };
                 return Err(e);
             }
         };
@@ -48,7 +48,7 @@ impl CountCtx {
             Self {
                 plan: core::ptr::from_mut(plan),
                 vis: core::ptr::from_mut(vis).cast(),
-                tmpcx,
+                tmpcx: tmpcx.as_ptr(),
                 sb: u32::MAX,
                 allvis: PageMask::default(),
             },
@@ -254,7 +254,7 @@ unsafe fn count_visible_rs(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
     next: NextRangeFn,
-    next_arg: *mut c_void,
+    next_arg: &crate::parallel::CSiftPar,
 ) -> Result<i64, SiftError> {
     unsafe {
         eval_count_gate()?;
@@ -268,11 +268,11 @@ unsafe fn count_visible_rs(
         let mut df_n = if next.is_some() { -1 } else { count_by_df(plan)? };
         let mut delta = df_n >= 0;
         loop {
-            let it_ptr = iter_begin_rs(core::ptr::from_mut(plan), false)?;
+            let it_ptr = iter_begin_rs(plan, false)?;
             let it = &mut *it_ptr;
             let mut n = if delta { df_n } else { 0 };
             if next.is_some() {
-                sift_iter_ranges(it_ptr, next, next_arg);
+                sift_iter_ranges(it, next, ptr::from_ref(next_arg).cast_mut().cast());
             }
             let mut sb = 0u32;
             let nsegs = (&*plan).segments.len();
@@ -332,10 +332,9 @@ pub(crate) unsafe fn pages_from(
 pub(crate) unsafe fn count_ranges(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
-    verify: VerifyFn,
-    arg: *mut c_void,
+    verify: Verifier,
     next: NextRangeFn,
-    next_arg: *mut c_void,
+    next_arg: &crate::parallel::CSiftPar,
 ) -> Result<i64, SiftError> {
     unsafe {
         let p = &*plan;
@@ -347,11 +346,11 @@ pub(crate) unsafe fn count_ranges(
                 vis,
                 |it| {
                     if next.is_some() {
-                        sift_iter_ranges(it, next, next_arg)
+                        sift_iter_ranges(it, next, ptr::from_ref(next_arg).cast_mut().cast())
                     }
                 },
                 |plan, tid, needs_doc| {
-                    verify_candidate(verify, arg, tid, needs_doc, |doc| crate::phrase_api::doc_pass(plan, &*doc, None))
+                    verify_candidate(verify, tid, needs_doc, |doc| crate::phrase_api::doc_pass(plan, doc, None))
                 },
                 |_, _| Ok(true),
             )

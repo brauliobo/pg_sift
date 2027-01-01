@@ -43,10 +43,12 @@ pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
 /// # Safety
 /// `options` must be the options of a text index.
 pub(crate) unsafe fn config_of_options(
-    options: *const c_void,
+    options: Option<&sift_abi::handles::SiftOptions>,
     fields: Option<&[u8]>,
 ) -> Result<SiftAnalyzerConfig, SiftError> {
-    let opts = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: options.cast_mut()).try_run()? };
+    let opts = unsafe {
+        pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: options.map_or(core::ptr::null_mut(), sift_abi::handles::SiftOptions::as_ptr)).try_run()?
+    };
     let (stemmer, own_fields) = unsafe { (c_str_bytes(opts.p1.cast()), c_str_bytes(opts.p2.cast())) };
     let mut config = SiftAnalyzerConfig::new(opts.b0, opts.b1);
     config.set_stemmer(stemmer);
@@ -77,7 +79,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_options(
     config: *mut SiftAnalyzerConfig,
 ) {
     // SAFETY: the caller passes the options of an index and a place for the result.
-    unsafe { config.write(unwrap_or_raise(config_of_options(options.cast(), None))) };
+    unsafe { config.write(unwrap_or_raise(config_of_options(options.as_ref(), None))) };
 }
 
 unsafe extern "C" fn drop_analyzer(analyzer: *mut c_void) {
@@ -94,7 +96,7 @@ pub(crate) fn analyzer_in<'a>(analyzer: RsAnalyzer, context: Option<&'a sift_abi
     // SAFETY: the context owns the value from here on.
     unsafe {
         rs_register_drop(crate::host::context_ptr(context), analyzer.cast(), drop_analyzer);
-        crate::host::in_context(context.expect("analyzer context"), analyzer)
+        &mut *analyzer
     }
 }
 

@@ -29,30 +29,30 @@ pub(super) use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget, segcache
 
 pub(crate) use crate::seg_abi::seg_live_of;
 #[inline]
-pub(crate) unsafe fn seg_post_open(
+pub(crate) unsafe fn seg_post_open<'a>(
     seg: &mut CSiftSegment,
     info: &SiftTermInfo,
-    mcxt: Option<&sift_abi::HostMemCtx>,
+    mcxt: Option<&'a sift_abi::HostMemCtx>,
     stream: bool,
-) -> *mut CSiftPostingCursor {
+) -> &'a mut CSiftPostingCursor {
     unsafe {
         if stream {
-            crate::posting_api::sift_post_open_stream(&raw mut seg.sr, info, mcxt)
+            crate::posting_api::sift_post_open_stream(&mut seg.sr, info, mcxt)
         } else {
             seg_post_open_local(seg, info, mcxt)
         }
     }
 }
-pub(crate) unsafe fn seg_post_open_local(
+pub(crate) unsafe fn seg_post_open_local<'a>(
     seg: &mut CSiftSegment,
     info: &SiftTermInfo,
-    mcxt: Option<&sift_abi::HostMemCtx>,
-) -> *mut CSiftPostingCursor {
+    mcxt: Option<&'a sift_abi::HostMemCtx>,
+) -> &'a mut CSiftPostingCursor {
     unsafe {
         if seg.uncached {
-            sift_post_open_uncached(&raw mut seg.sr, info, mcxt)
+            sift_post_open_uncached(&mut seg.sr, info, mcxt)
         } else {
-            sift_post_open(&raw mut seg.sr, info, crate::host::context_ptr(mcxt))
+            &mut *sift_post_open(&mut seg.sr, info, crate::host::context_ptr(mcxt))
         }
     }
 }
@@ -64,7 +64,8 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
             return false;
         }
         let mcxt = crate::host::context_ptr(seg_ref.context());
-        let l2 = &mut *unwrap_or_raise(live2_rs(&mut *seg));
+        let owner = core::ptr::from_mut(unwrap_or_raise(live2_rs(seg)));
+        let l2 = &mut *owner;
         if !l2.bounds_loaded {
             let l = seg_live_of(&*seg);
             let (bounds, n) = unwrap_or_raise(pg_live2_bounds_read(&l, &l2.h, mcxt));
