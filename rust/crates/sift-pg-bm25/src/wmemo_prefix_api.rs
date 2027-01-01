@@ -1,8 +1,8 @@
 //! Direct C-ABI entrypoints for wide-leaf memo and prefix union cache
 use crate::SiftTermInfo;
 use crate::caches_api::{
-    CacheRegistration, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock,
-    pg_rel_locator, seg_sr_release,
+    pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock, pg_rel_locator,
+    seg_sr_release,
 };
 use crate::consts::SIFT_PREFIX_KEY_MAX;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
@@ -114,16 +114,13 @@ pub(crate) unsafe fn sift_wide_memo_store(p: &mut CSiftPlan, l: &CEvalLeaf, df_b
     unsafe {
         with_memo_name(p, l, |name| {
             pg_cache_lock();
-            static KIND: CacheRegistration = CacheRegistration::new(
+            crate::caches_api::register_cache!(
                 c"bm25_wide_memo",
-                crate::caches_api::CacheCallbacks {
-                    oldest: sift_rs_wmemo_oldest,
-                    evict_one: sift_rs_wmemo_evict_one,
-                    evict_all: Some(sift_rs_wmemo_evict_all),
-                    bytes: Some(sift_rs_wmemo_bytes),
-                },
+                sift_rs_wmemo_oldest,
+                sift_rs_wmemo_evict_one,
+                Some(sift_rs_wmemo_evict_all),
+                Some(sift_rs_wmemo_bytes),
             );
-            KIND.register();
             sift_rs_wmemo_store(
                 name,
                 df_blend,
@@ -291,16 +288,13 @@ pub(crate) unsafe fn prefix_union<'a>(
             let live_ndocs = seg_live_ndocs(seg)?;
             let seg_ref = &*seg;
             pg_cache_lock();
-            static KIND: CacheRegistration = CacheRegistration::new(
+            crate::caches_api::register_cache!(
                 c"bm25_prefix",
-                crate::caches_api::CacheCallbacks {
-                    oldest: sift_rs_prefix_oldest,
-                    evict_one: sift_rs_prefix_evict_one,
-                    evict_all: Some(sift_rs_prefix_evict_all),
-                    bytes: Some(sift_rs_prefix_bytes),
-                },
+                sift_rs_prefix_oldest,
+                sift_rs_prefix_evict_one,
+                Some(sift_rs_prefix_evict_all),
+                Some(sift_rs_prefix_bytes),
             );
-            KIND.register();
             sift_rs_prefix_cache_put(
                 &*pg_rel_locator(seg_ref.index()),
                 seg_ref.entry.seg_gen,

@@ -400,7 +400,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                 let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
                 let mut idx = 0u64;
                 loop {
-                    let gid = cand_iter_next_rs(&mut ci);
+                    let gid = cand_iter_next_rs(&mut ci, p);
                     if gid == u32::MAX {
                         break;
                     }
@@ -600,7 +600,7 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
                     return Ok(None);
                 }
                 let gid = if inv {
-                    cand_iter_next_rs(&mut st.cand)
+                    cand_iter_next_rs(&mut st.cand, p)
                 } else if !st.req.is_empty() {
                     stream_aligned_gid(&mut st, &r.seg[s].term, p.nleaves, theta)
                 } else {

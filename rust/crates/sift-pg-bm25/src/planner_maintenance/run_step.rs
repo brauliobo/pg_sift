@@ -122,15 +122,21 @@ pub(super) fn run_step<F: FnMut(&HostWriteTarget) -> Result<(), SiftError>>(
     mut step: F,
 ) -> Result<i32, SiftError> {
     // SAFETY: the function takes this closure.
-    unsafe { run_step_callback(index, propagate, Step { callback: call_step::<F>, arg: (&raw mut step).cast() }) }
+    unsafe {
+        run_step_callback(index, propagate, MaintenanceStep { callback: call_step::<F>, arg: (&raw mut step).cast() })
+    }
 }
 
 /// # Safety
-pub(super) struct Step {
+pub(super) struct MaintenanceStep {
     pub callback: StepFn,
     pub arg: *mut c_void,
 }
-pub(super) unsafe fn run_step_callback(index: &HostRel, propagate: bool, step: Step) -> Result<i32, SiftError> {
+pub(super) unsafe fn run_step_callback(
+    index: &HostRel,
+    propagate: bool,
+    step: MaintenanceStep,
+) -> Result<i32, SiftError> {
     let mut error = ptr::null_mut();
     // SAFETY: the index is open.
     let writer = guard(|| unsafe {

@@ -1,7 +1,7 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, block_sel_slices, bm25_simd_io,
-    max_merge_slices, prune_gt_slices, select_gt_slices, select_gt_tail, tf_decode_slot, ub_accum_slot,
+    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, bm25_simd_io, kernel_pages,
+    prune_gt_slices, select_gt_tail, tf_decode_slot, ub_accum_slot,
 };
 use super::bm25_kern_avx2::{attr_mask_avx2, expand_pdep_avx2};
 use crate::seg_abi::OffsetMask;
@@ -26,14 +26,21 @@ bm25_simd_io! {
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-fn chunks2_avx512(pages: &[OffsetMask], p: usize) -> u64 {
+fn chunks2_avx512(pages: &[OffsetMask], p: usize) -> impl Iterator<Item = (usize, usize)> + use<> {
     let a = load512_u64(&pages[p]);
-    let nz = u64::from(_mm512_test_epi16_mask(a, a));
-    if p + 1 == pages.len() {
-        return nz;
+    let mut nz = u64::from(_mm512_test_epi16_mask(a, a));
+    if let Some(next) = pages.get(p + 1) {
+        let b = load512_u64(next);
+        nz |= u64::from(_mm512_test_epi16_mask(b, b)) << 32;
     }
-    let b = load512_u64(&pages[p + 1]);
-    nz | (u64::from(_mm512_test_epi16_mask(b, b)) << 32)
+    core::iter::from_fn(move || {
+        if nz == 0 {
+            return None;
+        }
+        let bit = nz.trailing_zeros() as usize;
+        nz &= nz - 1;
+        Some((p + (bit >> 5), bit & 31))
+    })
 }
 #[inline(never)]
 #[target_feature(
@@ -49,21 +56,11 @@ unsafe extern "C" fn bm25_sel_avx512(
     w: f32,
 ) -> c_int {
     let np = npages.max(0) as usize;
-    let (sc_pages, kn_pages, m_pages, c_pages) = unsafe {
-        block_sel_slices(
-            opt_slice_mut(scores, np * SIFT_KERN_SLOTS),
-            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
-            opt_slice(cand, np * SIFT_OFFMASK_WORDS),
-            opt_slice(knorm, np * SIFT_KERN_SLOTS),
-        )
-    };
+    let (sc_pages, kn_pages, m_pages, c_pages) = unsafe { kernel_pages!(select scores, knorm, mask, cand, np) };
     let (vw, one) = (_mm512_set1_ps(w), _mm512_set1_ps(1.0));
     let mut r = 0usize;
     for p0 in (0..m_pages.len()).step_by(2) {
-        let mut nz = chunks2_avx512(m_pages, p0);
-        while nz != 0 {
-            let bit = nz.trailing_zeros() as usize;
-            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+        for (p, ch) in chunks2_avx512(m_pages, p0) {
             let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
             let active = k & ((c_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16);
             if active != 0 {
@@ -84,7 +81,6 @@ unsafe extern "C" fn bm25_sel_avx512(
                 mask_store512_f32(sc_b, active, _mm512_maskz_add_ps(active, cur, contrib));
             }
             r += k.count_ones() as usize;
-            nz &= nz - 1;
         }
     }
     r as i32
@@ -101,15 +97,11 @@ unsafe extern "C" fn prune_gt_avx512(cand: *mut u64, scores: *const f32, npages:
     let th = _mm512_set1_ps(thr);
     let mut n = 0i32;
     for p0 in (0..c_pages.len()).step_by(2) {
-        let mut nz = chunks2_avx512(c_pages, p0);
-        while nz != 0 {
-            let bit = nz.trailing_zeros() as usize;
-            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+        for (p, ch) in chunks2_avx512(c_pages, p0) {
             let k = (c_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
             let g = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, load512_f32(&sc_pages[p].as_chunks::<16>().0[ch]), th);
             c_pages[p][ch >> 2] ^= u64::from(k ^ g) << ((ch & 3) * 16);
             n += g.count_ones() as i32;
-            nz &= nz - 1;
         }
     }
     n
@@ -136,15 +128,11 @@ unsafe extern "C" fn knorm_avx512(
         )
     };
     for p0 in (0..m_pages.len()).step_by(2) {
-        let mut nz = chunks2_avx512(m_pages, p0);
-        while nz != 0 {
-            let bit = nz.trailing_zeros() as usize;
-            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+        for (p, ch) in chunks2_avx512(m_pages, p0) {
             let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
             let d = unsafe { _mm256_maskz_loadu_epi16(k, dl_ptrs[p].add(ch * 16).cast()) };
             let f = _mm512_cvtepi32_ps(_mm512_cvtepu16_epi32(d));
             mask_store512_f32(&mut kn_pages[p].as_chunks_mut::<16>().0[ch], k, _mm512_add_ps(c0, _mm512_mul_ps(c1, f)));
-            nz &= nz - 1;
         }
     }
 }
@@ -154,23 +142,13 @@ unsafe extern "C" fn knorm_avx512(
 )]
 unsafe extern "C" fn max_merge_avx512(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     let np = npages.max(0) as usize;
-    let (sc_pages, oth_pages, m_pages) = unsafe {
-        max_merge_slices(
-            opt_slice_mut(scores, np * SIFT_KERN_SLOTS),
-            opt_slice(other, np * SIFT_KERN_SLOTS),
-            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
-        )
-    };
+    let (sc_pages, oth_pages, m_pages) = unsafe { kernel_pages!(merge scores, other, mask, np) };
     for p0 in (0..m_pages.len()).step_by(2) {
-        let mut nz = chunks2_avx512(m_pages, p0);
-        while nz != 0 {
-            let bit = nz.trailing_zeros() as usize;
-            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+        for (p, ch) in chunks2_avx512(m_pages, p0) {
             let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
             let sc_b = &mut sc_pages[p].as_chunks_mut::<16>().0[ch];
             let cur = load512_f32(sc_b);
             mask_store512_f32(sc_b, k, _mm512_max_ps(cur, load512_f32(&oth_pages[p].as_chunks::<16>().0[ch])));
-            nz &= nz - 1;
         }
     }
 }
@@ -193,23 +171,12 @@ unsafe extern "C" fn select_gt_avx512(
     theta: f32,
 ) -> c_int {
     let np = npages.max(0) as usize;
-    let slots = np * SIFT_KERN_SLOTS;
-    let (slot, vals, sc_pages, m_pages) = unsafe {
-        select_gt_slices(
-            opt_slice_mut(slot, slots),
-            opt_slice_mut(vals, slots),
-            opt_slice(scores, slots),
-            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
-        )
-    };
+    let (slot, vals, sc_pages, m_pages) = unsafe { kernel_pages!(above slot, vals, scores, mask, np) };
     let th = _mm512_set1_ps(theta);
     let iota = _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
     let mut n = 0usize;
     for p0 in (0..m_pages.len()).step_by(2) {
-        let mut nz = chunks2_avx512(m_pages, p0);
-        while nz != 0 {
-            let bit = nz.trailing_zeros() as usize;
-            let (p, ch) = (p0 + (bit >> 5), bit & 31);
+        for (p, ch) in chunks2_avx512(m_pages, p0) {
             let k = (m_pages[p][ch >> 2] >> ((ch & 3) * 16)) as u16;
             let sc_b = &sc_pages[p].as_chunks::<16>().0[ch];
             let v = load512_f32(sc_b);
@@ -227,7 +194,6 @@ unsafe extern "C" fn select_gt_avx512(
                     select_gt_tail(slot, vals, &mut n, s, sc_b, u32::from(g));
                 }
             }
-            nz &= nz - 1;
         }
     }
     n as i32

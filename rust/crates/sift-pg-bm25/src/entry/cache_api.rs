@@ -37,7 +37,6 @@ use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
 unsafe fn pg_cache_free(buf: SegmentBytes) {
     unsafe { crate::bm25::sift_cache_free(buf.0.as_ptr().cast()) }
 }
-use crate::caches_api::CacheRegistration;
 #[inline]
 unsafe fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> Option<SegmentBytes> {
     let raw = unsafe {
@@ -69,7 +68,7 @@ sift_pg_base::pg_backend_local! {
 unsafe fn pg_semi_vis_copy(snap: &sift_abi::HostSnap, cx: McxtRef<'_>, xbytes: usize) -> SiftSnapVisKey {
     unsafe {
         let xids = unwrap_or_raise(cx.alloc_zeroed_slice::<u32>(xbytes / size_of::<u32>()));
-        crate::bm25::sift_snap_vis_copy(snap, xids)
+        crate::bm25::sift_snap_vis_copy(snap, xids.as_mut_ptr())
     }
 }
 #[inline]
@@ -198,16 +197,7 @@ pub(crate) unsafe fn sift_semi_cache_put(
         let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot);
         let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(&set.vis, snapshot);
         let need = quals.len() + 1 + size_of_val(set) + xbytes;
-        static KIND: CacheRegistration = CacheRegistration::new(
-            c"bm25_semi_sets",
-            crate::caches_api::CacheCallbacks {
-                oldest: semi_oldest_cb,
-                evict_one: semi_evict_cb,
-                evict_all: None,
-                bytes: None,
-            },
-        );
-        KIND.register();
+        crate::caches_api::register_cache!(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
         if !crate::bm25::sift_cache_room(need + 1024)
             || SETS
                 .with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
@@ -285,16 +275,7 @@ pub unsafe extern "C" fn sift_segcache_get(
             let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
             if scx.is_null() {
                 scx = crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast();
-                static KIND: CacheRegistration = CacheRegistration::new(
-                    c"bm25_segcache",
-                    crate::caches_api::CacheCallbacks {
-                        oldest: seg_oldest_cb,
-                        evict_one: seg_evict_cb,
-                        evict_all: None,
-                        bytes: None,
-                    },
-                );
-                KIND.register();
+                crate::caches_api::register_cache!(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
                 SEGCACHE_CX.store(scx, Ordering::Relaxed);
             }
             let key = seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size);

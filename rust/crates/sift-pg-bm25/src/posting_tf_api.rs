@@ -37,18 +37,16 @@ pub fn sift_post_bmw128_ub(
     let raw = &c_ref.resident.bmw[blo as usize * 4..][..cnt as usize * 4];
     let mut buf = [sift_bm25::posting::SiftBmw128::default(); 64];
     let mut best = 0.0f32;
-    let mut i = 0usize;
-    while i < cnt as usize {
-        let n = (cnt as usize - i).min(64);
-        for j in 0..n {
-            let b = &raw[(i + j) * 4..][..4];
-            buf[j] = sift_bm25::posting::SiftBmw128::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    for block in raw.chunks(buf.len() * 4) {
+        let records = block.as_chunks::<4>().0;
+        let n = records.len();
+        for (slot, &bytes) in buf.iter_mut().zip(records) {
+            *slot = sift_bm25::posting::SiftBmw128::from_le_bytes(bytes);
         }
         let s = sift_post_bmw128_ub_scan(&buf[..n], k1_1mb, k1_b_inv, w_scale);
         if s > best {
             best = s;
         }
-        i += n;
     }
     if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
 }

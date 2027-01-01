@@ -65,8 +65,9 @@ impl PostingSlice<u8> {
 }
 impl PostingSlice<[u8; 24]> {
     unsafe fn take(bytes: &mut &[u8], n: usize) -> Result<Self, Damage> {
-        let raw = unsafe { PostingSlice::<u8>::take(bytes, n * 24)? };
-        Ok(unsafe { Self::bind(core::slice::from_raw_parts(raw.as_ptr().cast(), n)) })
+        let (head, tail) = bytes.split_at_checked(n * 24).ok_or(Dictionary)?;
+        *bytes = tail;
+        Ok(unsafe { Self::bind(head.as_chunks::<24>().0) })
     }
 }
 

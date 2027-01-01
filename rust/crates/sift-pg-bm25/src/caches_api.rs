@@ -60,6 +60,17 @@ impl CacheRegistration {
         }
     }
 }
+macro_rules! register_cache {
+    ($name:expr, $oldest:expr, $evict_one:expr, $evict_all:expr, $bytes:expr $(,)?) => {{
+        use $crate::caches_api::{CacheCallbacks, CacheRegistration};
+        static KIND: CacheRegistration = CacheRegistration::new(
+            $name,
+            CacheCallbacks { oldest: $oldest, evict_one: $evict_one, evict_all: $evict_all, bytes: $bytes },
+        );
+        KIND.register();
+    }};
+}
+pub(crate) use register_cache;
 fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
     unsafe {
         let limit = pg_cache_limit_bytes();
@@ -67,16 +78,13 @@ fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
             return;
         }
         pg_cache_lock();
-        static KIND: CacheRegistration = CacheRegistration::new(
+        crate::caches_api::register_cache!(
             c"bm25_dead_docs",
-            crate::caches_api::CacheCallbacks {
-                oldest: sift_rs_deadkeys_oldest,
-                evict_one: sift_rs_deadkeys_evict_one,
-                evict_all: Some(sift_rs_deadkeys_evict_all),
-                bytes: Some(sift_rs_deadkeys_bytes),
-            },
+            sift_rs_deadkeys_oldest,
+            sift_rs_deadkeys_evict_one,
+            Some(sift_rs_deadkeys_evict_all),
+            Some(sift_rs_deadkeys_bytes),
         );
-        KIND.register();
         f(limit, pg_cache_tick(), pg_cache_stress());
         pg_cache_unlock();
     }

@@ -100,9 +100,9 @@ pub(crate) fn c_node_to_rust(n: Option<&SiftQNode>) -> Result<QNode, SiftError> 
     }
     Ok(out)
 }
-unsafe fn alloc_c_slice<'a, T>(n: usize, zero: bool) -> Result<&'a mut [T], SiftError> {
-    let p = unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), zero)?.as_mut_ptr() }.cast::<T>();
-    Ok(unsafe { core::slice::from_raw_parts_mut(p, n) })
+unsafe fn alloc_c_slice<'a, T>(n: usize) -> Result<&'a mut [T], SiftError> {
+    let p = unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), true)?.as_mut_ptr() }.cast::<T>();
+    Ok(unsafe { crate::guard::opt_slice_mut(p, n) })
 }
 fn query_lim_from_ptr(lim: Option<&SiftBm25Limits>) -> sift_bm25::query::QueryLimits {
     lim.copied().unwrap_or_default().to_query_limits()
@@ -111,7 +111,7 @@ unsafe fn rust_node_to_c<'a>(
     n: &QNode,
     analyzed: bool,
     utf8: bool,
-    compiled_res: &mut Vec<(Vec<u8>, Option<&'a HostRegex>)>,
+    compiled_res: &mut Vec<(Vec<u8>, &'a HostRegex)>,
 ) -> Result<&'a mut SiftQNode, SiftError> {
     unsafe {
         let raw =
@@ -135,8 +135,8 @@ unsafe fn rust_node_to_c<'a>(
         let mut offs_ptr = ptr::null_mut();
         if !n.terms.is_empty() {
             let nt = n.terms.len();
-            let terms = alloc_c_slice::<*mut c_char>(nt, false)?;
-            let lens = alloc_c_slice::<c_int>(nt, false)?;
+            let terms = alloc_c_slice::<*mut c_char>(nt)?;
+            let lens = alloc_c_slice::<c_int>(nt)?;
             for (i, t) in n.terms.iter().enumerate() {
                 terms[i] = host_pnstrdup(t)?.as_mut_ptr();
                 lens[i] = t.len() as i32;
@@ -144,7 +144,7 @@ unsafe fn rust_node_to_c<'a>(
             terms_ptr = terms.as_mut_ptr();
             termlens_ptr = lens.as_mut_ptr();
             if let Some(ref offs) = n.offs {
-                let out = alloc_c_slice::<c_int>(nt, false)?;
+                let out = alloc_c_slice::<c_int>(nt)?;
                 for (i, &o) in offs.iter().take(nt).enumerate() {
                     out[i] = o as i32;
                 }
@@ -154,7 +154,7 @@ unsafe fn rust_node_to_c<'a>(
         let mut child_ptr = ptr::null_mut();
         if !n.children.is_empty() {
             check_stack_err()?;
-            let kids = alloc_c_slice::<*mut SiftQNode>(n.children.len(), false)?;
+            let kids = alloc_c_slice::<*mut SiftQNode>(n.children.len())?;
             for (i, ch) in n.children.iter().enumerate() {
                 kids[i] = core::ptr::from_mut(rust_node_to_c(ch, analyzed, utf8, compiled_res)?);
             }
@@ -168,14 +168,14 @@ unsafe fn rust_node_to_c<'a>(
             let tw = code_points(&n.text[hl..], utf8);
             headlen = hl as i32;
             ntail = tw.len() as i32;
-            let tail = alloc_c_slice::<u32>(tw.len() + 1, true)?;
+            let tail = alloc_c_slice::<u32>(tw.len() + 1)?;
             tail[..tw.len()].copy_from_slice(&tw);
             tail_ptr = tail.as_mut_ptr();
         }
         let mut re_ptr = ptr::null_mut();
         if analyzed && n.kind == QKind::Regex {
             if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
-                re_ptr = compiled_res[pos].1.map_or(ptr::null_mut(), |re| core::ptr::from_ref(re).cast_mut().cast());
+                re_ptr = compiled_res[pos].1.as_ptr().cast();
             } else {
                 re_ptr = compile_regex(&n.text, n.loc as i32)?.map_or(ptr::null_mut(), |re| re.as_ptr().cast());
             }
@@ -208,7 +208,7 @@ unsafe fn rust_node_to_c<'a>(
 unsafe fn rust_query_to_c<'a>(
     q: &Query,
     utf8: bool,
-    compiled_res: &mut Vec<(Vec<u8>, Option<&HostRegex>)>,
+    compiled_res: &mut Vec<(Vec<u8>, &HostRegex)>,
 ) -> Result<&'a mut SiftQuery, SiftError> {
     unsafe {
         let cq =
@@ -225,7 +225,7 @@ unsafe fn rust_query_to_c<'a>(
 }
 struct FfiAnalyzeHooks<'a> {
     an: &'a RsAnalyzer,
-    compiled_res: Vec<(Vec<u8>, Option<&'a HostRegex>)>,
+    compiled_res: Vec<(Vec<u8>, &'a HostRegex)>,
 }
 impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     fn tokenize(&mut self, _a: &Analyzer, text: &[u8]) -> Result<Vec<Token>, SiftError> {
@@ -236,7 +236,7 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
         let Some(re) = (unsafe { compile_regex(pat, loc as i32)? }) else { return Ok(false) };
-        self.compiled_res.push((pat.to_vec(), Some(re)));
+        self.compiled_res.push((pat.to_vec(), re));
         Ok(true)
     }
 }

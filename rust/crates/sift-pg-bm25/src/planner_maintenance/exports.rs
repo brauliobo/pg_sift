@@ -80,7 +80,7 @@ bm25_exports! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn merge_next(index: *mut sift_abi::HostRel, force: bool, goal: c_int, propagate: bool, busy: *mut u64) -> c_int => val(index, 0, { let mut b = 0u64; let rc = step::merge_next(TextIndex::from_rel(&*index), force, goal, propagate, &mut b)?; if !busy.is_null() && b != 0 { *busy = b; } Ok(rc) });
     pub(crate) unsafe extern "C" fn bm25_promote_step_cb(oid: u32, start: i64, _last: bool) -> c_int => val(ptr::null_mut(), 0, { maint::worker_step(oid, start, maint::Job::Promote) });
     pub(crate) unsafe extern "C" fn bm25_merge_step_cb(oid: u32, start: i64, _last: bool) -> c_int => val(ptr::null_mut(), 0, { maint::worker_step(oid, start, maint::Job::Merge) });
-    #[unsafe(no_mangle)] unsafe extern "C" fn bm25_run_step(index: *mut sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(index, 0, run_step_callback(&*index, propagate, super::run_step::Step { callback, arg }));
+    #[unsafe(no_mangle)] unsafe extern "C" fn bm25_run_step(index: *mut sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(index, 0, run_step_callback(&*index, propagate, super::run_step::MaintenanceStep { callback, arg }));
 }
 bm25_exports! {
     pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(cp: *mut c_void, _np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), wbuf::fill_piece_cb(&mut *cp.cast::<PageBytes>(), &*arg.cast()));

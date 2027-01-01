@@ -33,7 +33,6 @@ fn locator_key(loc: &CRelFileLocator) -> [u8; 12] {
     }
     key
 }
-use crate::caches_api::CacheRegistration;
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, pg_rel_locator};
 fn build_estimate_key(index: &HostRel, sources: &[QuerySource<'_>]) -> Option<Vec<u8>> {
     let mut buf = Vec::with_capacity(128);
@@ -77,16 +76,13 @@ pub(crate) unsafe fn sift_estimate_cached_src(
         if let Some(key) = &key {
             let limit = pg_cache_limit_bytes();
             if limit > 0 && crate::bm25::sift_cache_room(key.len() + 2048) {
-                static KIND: CacheRegistration = CacheRegistration::new(
+                crate::caches_api::register_cache!(
                     c"bm25_estimate",
-                    crate::caches_api::CacheCallbacks {
-                        oldest: sift_rs_est_cache_oldest,
-                        evict_one: sift_rs_est_cache_evict_one,
-                        evict_all: Some(sift_rs_est_cache_evict_all),
-                        bytes: Some(sift_rs_est_cache_bytes),
-                    },
+                    sift_rs_est_cache_oldest,
+                    sift_rs_est_cache_evict_one,
+                    Some(sift_rs_est_cache_evict_all),
+                    Some(sift_rs_est_cache_bytes),
                 );
-                KIND.register();
                 sift_rs_est_cache_store(key, est, limit, pg_cache_tick(), pg_cache_stress());
             }
         }

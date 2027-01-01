@@ -1,7 +1,7 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::bm25_kern::{
     SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_sel_scalar_rs,
-    bm25_simd_io, expand_scalar_rs, for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_scalar_rs,
+    bm25_simd_io, expand_scalar_rs, for_each_knorm_byte, kernel_pages, prune_gt_slices, select_gt_scalar_rs,
     tf_decode_scalar_rs, ub_accum_slot,
 };
 use crate::seg_abi::OffsetMask;
@@ -80,13 +80,7 @@ unsafe extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c
 #[target_feature(enable = "neon")]
 unsafe extern "C" fn max_merge_neon(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     let np = npages.max(0) as usize;
-    let (sc_pages, oth_pages, m_pages) = unsafe {
-        max_merge_slices(
-            opt_slice_mut(scores, np * SIFT_KERN_SLOTS),
-            opt_slice(other, np * SIFT_KERN_SLOTS),
-            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
-        )
-    };
+    let (sc_pages, oth_pages, m_pages) = unsafe { kernel_pages!(merge scores, other, mask, np) };
     for ((sc_pg, oth_pg), m_pg) in sc_pages.iter_mut().zip(oth_pages).zip(m_pages) {
         let (sc_b, oth_b) = (sc_pg.as_chunks_mut::<8>().0, oth_pg.as_chunks::<8>().0);
         let mut nz = bytes_nz_neon(m_pg);
@@ -112,10 +106,10 @@ unsafe extern "C" fn knorm_neon(
 ) {
     unsafe {
         let np = npages.max(0) as usize;
-        let rows = opt_slice(dl, np);
+        let (scores, masks, rows) = kernel_pages!(norm knorm, mask, dl, np);
         for_each_knorm_byte(
-            opt_slice_mut(knorm, np * SIFT_KERN_SLOTS),
-            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+            scores,
+            masks,
             &*bm,
             |page, len| opt_slice(rows[page], len),
             |pm| bytes_nz_neon(pm),

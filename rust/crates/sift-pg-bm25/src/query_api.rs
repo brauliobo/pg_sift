@@ -187,10 +187,7 @@ pub fn sift_query_leaf_match(leaf: &SiftQNode, term: &[u8]) -> bool {
     crate::host::unwrap_or_raise(crate::query_match::leaf_match_inner(leaf, term, is_utf8()))
 }
 pub fn sift_doc_open<'a>(a: Option<&RsAnalyzer>, text: &[u8]) -> &'a mut RsDoc {
-    let Some(an) = a else {
-        crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_doc_open: null analyzer"));
-    };
-    let doc = crate::host::unwrap_or_raise(crate::query_match::RsDoc::open(an, text));
+    let doc = crate::host::unwrap_or_raise(crate::query_match::sift_rs_doc_open(a, text));
     let d = Box::into_raw(Box::new(doc));
     unsafe {
         let cx = pg_mcxt_current();

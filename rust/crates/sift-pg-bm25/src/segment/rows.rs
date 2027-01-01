@@ -219,15 +219,11 @@ unsafe fn field_rows_rs<'a>(seg: &'a mut CSiftSegment, dm: &mut CDocMap, f: usiz
                 }
                 let rlen = ix.rowlen[p] as usize;
                 let dst = crate::guard::opt_slice_mut(dm.fxdl[f].add(ix.xoff[p] as usize), rlen);
-                if fref.dlcode == 0 {
-                    dst.copy_from_slice(crate::guard::opt_slice(row.cast::<u16>(), rlen));
-                } else {
-                    expand_dl_scalar(
-                        dst,
-                        crate::guard::opt_slice(row, dl_row_bytes(c_int::from(fref.dlcode), rlen)),
-                        c_int::from(fref.dlcode),
-                    );
-                }
+                expand_dl_scalar(
+                    dst,
+                    crate::guard::opt_slice(row, dl_row_bytes(c_int::from(fref.dlcode), rlen)),
+                    c_int::from(fref.dlcode),
+                );
                 row = row.add(dl_row_bytes(c_int::from(fref.dlcode), rlen));
             }
         }

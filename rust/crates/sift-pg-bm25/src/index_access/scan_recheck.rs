@@ -644,7 +644,7 @@ pub(crate) unsafe fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) 
     unsafe {
         let h = pg_handles.0.as_ptr();
         let base = (*h).nattr_base;
-        let src_sl = opt_slice((*h).attr_ptr.cast::<CSiftAttrTest>(), (*h).nattr as usize);
+        let src_sl = opt_slice((*h).attr_ptr, (*h).nattr as usize);
         let at_sl = unwrap_or_raise(cx.alloc_slice(src_sl));
         let mut m = 0usize;
         for (i, &orig) in src_sl.iter().enumerate() {

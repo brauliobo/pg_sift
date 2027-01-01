@@ -59,7 +59,7 @@ pub(crate) struct Document<'c> {
     context: McxtRef<'c>,
 }
 
-fn function(fill: impl FnOnce(&mut FmgrInfo)) -> UnsafeCell<FmgrInfo> {
+pub(super) fn function(fill: impl FnOnce(&mut FmgrInfo)) -> UnsafeCell<FmgrInfo> {
     let mut info = UnsafeCell::new(FmgrInfo {
         fn_addr: None,
         fn_oid: pg::InvalidOid,

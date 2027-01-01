@@ -150,21 +150,27 @@ pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
 pub(crate) fn ld64(p: &[u8]) -> u64 {
     u64::from_le_bytes(p.as_chunks::<8>().0[0])
 }
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-#[inline(always)]
-pub(crate) fn block_sel_slices<'a>(
-    scores: &'a mut [f32],
-    mask: &'a [u64],
-    cand: &'a [u64],
-    knorm: &'a [f32],
-) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask], &'a [OffsetMask]) {
-    (
-        scores.as_chunks_mut::<SIFT_KERN_SLOTS>().0,
-        knorm.as_chunks::<SIFT_KERN_SLOTS>().0,
-        mask.as_chunks::<SIFT_OFFMASK_WORDS>().0,
-        cand.as_chunks::<SIFT_OFFMASK_WORDS>().0,
-    )
+#[cfg(not(feature = "simd-none"))]
+macro_rules! kernel_pages {
+    (scores $scores:expr, $np:expr) => { opt_slice($scores, $np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0 };
+    (output $scores:expr, $np:expr) => { opt_slice_mut($scores, $np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0 };
+    (mask $mask:expr, $np:expr) => { opt_slice($mask, $np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0 };
+    (merge $scores:expr, $other:expr, $mask:expr, $np:expr) => {
+        (kernel_pages!(output $scores, $np), kernel_pages!(scores $other, $np), kernel_pages!(mask $mask, $np))
+    };
+    (select $scores:expr, $knorm:expr, $mask:expr, $cand:expr, $np:expr) => {
+        (kernel_pages!(output $scores, $np), kernel_pages!(scores $knorm, $np), kernel_pages!(mask $mask, $np), kernel_pages!(mask $cand, $np))
+    };
+    (above $slot:expr, $vals:expr, $scores:expr, $mask:expr, $np:expr) => {{
+        let slots = $np * SIFT_KERN_SLOTS;
+        (opt_slice_mut($slot, slots), opt_slice_mut($vals, slots), kernel_pages!(scores $scores, $np), kernel_pages!(mask $mask, $np))
+    }};
+    (norm $knorm:expr, $mask:expr, $dl:expr, $np:expr) => {
+        (kernel_pages!(output $knorm, $np), kernel_pages!(mask $mask, $np), opt_slice($dl, $np))
+    };
 }
+#[cfg(not(feature = "simd-none"))]
+pub(crate) use kernel_pages;
 #[cfg(not(feature = "simd-none"))]
 macro_rules! bm25_simd_io {
     (
@@ -205,29 +211,6 @@ pub(crate) fn prune_gt_slices<'a>(
 ) -> (&'a mut [OffsetMask], &'a [[f32; SIFT_KERN_SLOTS]]) {
     (cand.as_chunks_mut::<SIFT_OFFMASK_WORDS>().0, scores.as_chunks::<SIFT_KERN_SLOTS>().0)
 }
-#[cfg(not(feature = "simd-none"))]
-#[inline(always)]
-pub(crate) fn max_merge_slices<'a>(
-    scores: &'a mut [f32],
-    other: &'a [f32],
-    mask: &'a [u64],
-) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask]) {
-    (
-        scores.as_chunks_mut::<SIFT_KERN_SLOTS>().0,
-        other.as_chunks::<SIFT_KERN_SLOTS>().0,
-        mask.as_chunks::<SIFT_OFFMASK_WORDS>().0,
-    )
-}
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-#[inline(always)]
-pub(crate) fn select_gt_slices<'a>(
-    slot: &'a mut [u16],
-    vals: &'a mut [f32],
-    scores: &'a [f32],
-    mask: &'a [u64],
-) -> (&'a mut [u16], &'a mut [f32], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask]) {
-    (slot, vals, scores.as_chunks::<SIFT_KERN_SLOTS>().0, mask.as_chunks::<SIFT_OFFMASK_WORDS>().0)
-}
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) fn select_gt_tail(slot: &mut [u16], vals: &mut [f32], n: &mut usize, s: usize, sc_b: &[f32], mut m: u32) {
@@ -242,16 +225,14 @@ pub(crate) fn select_gt_tail(slot: &mut [u16], vals: &mut [f32], n: &mut usize, 
 #[cfg(not(feature = "simd-none"))]
 #[inline(always)]
 pub(crate) fn for_each_knorm_byte<'a>(
-    knorm: &'a mut [f32],
-    mask: &'a [u64],
+    kn_pages: &mut [[f32; SIFT_KERN_SLOTS]],
+    m_pages: &[OffsetMask],
     bm: &SiftBm25,
     mut row_at: impl FnMut(usize, usize) -> &'a [u16],
     mut bytes_nz: impl FnMut(&OffsetMask) -> u64,
     mut on_byte: impl FnMut(&mut [f32; 8], &[u16], usize, u32, f32, f32),
 ) {
     let (c0, c1) = (bm.c0, bm.c1);
-    let kn_pages = knorm.as_chunks_mut::<SIFT_KERN_SLOTS>().0;
-    let m_pages = mask.as_chunks::<SIFT_OFFMASK_WORDS>().0;
     for (page, (kp, pm)) in kn_pages.iter_mut().zip(m_pages).enumerate() {
         let mut nz = bytes_nz(pm);
         if nz == 0 {

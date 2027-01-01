@@ -26,11 +26,9 @@ use sift_pg_base::pg::{LockMode, McxtRef, OpenRel, PgError, RelFields};
 use sift_pg_sys::pg::getTypeOutputInfo;
 pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<sift_pg_sys::pg::FmgrInfo, SiftError> {
     guarded_call(|| unsafe {
-        let mut fi = core::mem::MaybeUninit::<sift_pg_sys::pg::FmgrInfo>::zeroed();
         let (mut of, mut iv) = (0u32, false);
         getTypeOutputInfo(typid, &mut of, &mut iv);
-        fmgr_info_cxt(of, fi.as_mut_ptr().cast(), mcxt.as_ptr().cast());
-        fi.assume_init()
+        super::document::function(|fi| fmgr_info_cxt(of, ptr::from_mut(fi).cast(), mcxt.as_ptr().cast())).into_inner()
     })
 }
 pub(crate) unsafe fn outfn_call_rs(

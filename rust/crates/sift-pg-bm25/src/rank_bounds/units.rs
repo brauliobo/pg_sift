@@ -67,17 +67,15 @@ pub(crate) fn cand_iter_init_rs(
     sb_hi: u32,
 ) -> CandIter {
     CandIter {
-        flt: f.map_or(core::ptr::null(), core::ptr::from_ref),
-        br: br.map_or(core::ptr::null(), core::ptr::from_ref),
         fi: f.map_or(0, |f| if sb_lo > sb_hi { f.nsb } else { filter_first_sb(f, sb_lo) }),
         bi: br.map_or(0, |b| if sb_lo > sb_hi { b.nsbs } else { bridge_first_sb(b, sb_lo) }),
         sb_hi: if sb_lo > sb_hi { 0 } else { sb_hi },
     }
 }
-pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
+pub(crate) fn cand_iter_next_rs(it: &mut CandIter, plan: &CSiftPlan) -> u32 {
     unsafe {
-        if !it.flt.is_null() && !it.br.is_null() {
-            let (f, b) = (&*it.flt, &*it.br);
+        let (filter, bridge) = (plan.filter.as_ref(), plan.bridge.as_ref());
+        if let (Some(f), Some(b)) = (filter, bridge) {
             let fsbs = opt_slice(f.sb, f.nsb.max(0) as usize);
             let bsbs = opt_slice(b.sbs, b.nsbs as usize);
             while (it.fi as usize) < fsbs.len() && (it.bi as usize) < bsbs.len() {
@@ -110,15 +108,15 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
             }
             u32::MAX
         };
-        if !it.flt.is_null() {
-            let (f, mut idx) = (&*it.flt, it.fi as usize);
+        if let Some(f) = filter {
+            let mut idx = it.fi as usize;
             let fsbs = opt_slice(f.sb, f.nsb.max(0) as usize);
             let sb = next_single(&mut idx, fsbs.len(), it.sb_hi, &|i| fsbs[i].sb);
             it.fi = idx as i64;
             return sb;
         }
-        if !it.br.is_null() {
-            let (b, mut idx) = (&*it.br, it.bi as usize);
+        if let Some(b) = bridge {
+            let mut idx = it.bi as usize;
             let bsbs = opt_slice(b.sbs, b.nsbs as usize);
             let sb = next_single(&mut idx, bsbs.len(), it.sb_hi, &|i| bsbs[i].sb);
             it.bi = idx as u32;
@@ -341,7 +339,7 @@ pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftE
                 let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
                 let mut steps = 0u32;
                 loop {
-                    let gid = cand_iter_next_rs(&mut ci);
+                    let gid = cand_iter_next_rs(&mut ci, p);
                     if gid == u32::MAX {
                         break;
                     }

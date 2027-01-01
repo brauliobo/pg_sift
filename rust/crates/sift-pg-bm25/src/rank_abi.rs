@@ -1,4 +1,4 @@
-use super::eval_abi::{CSegCurs, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB};
+use super::eval_abi::{CSegCurs, CSiftFilterSB, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB};
 use super::kernels::{SiftHit, SiftTopK};
 use super::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS};
 pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
@@ -17,8 +17,6 @@ pub(crate) type BlockMask = [OffsetMask; SIFT_BLK_PAGES];
 pub use sift_bm25::posting::tf::CGroupBounds as CSiftGroupBounds;
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CandIter {
-    pub flt: *const CSiftFilter,
-    pub br: *const CSiftTidBridge,
     pub fi: i64,
     pub bi: u32,
     pub sb_hi: u32,

@@ -62,7 +62,7 @@ pub(crate) struct CScanHead {
     pub par_ptr: *mut CSiftPar,
     pub bitmap: *mut c_void,
     pub quals: *mut sift_abi::PgList,
-    pub attr_ptr: *mut c_void,
+    pub attr_ptr: *mut crate::seg_abi::CSiftAttrTest,
     pub vcb: Option<
         unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut sift_abi::handles::Varlena) -> bool,
     >,
@@ -164,7 +164,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                     let tests = if (*h).has_attr_param {
                         super::scan_recheck::param_attrs(pg_handles, McxtRef::from_raw((*h).cxt))
                     } else {
-                        Some(crate::guard::opt_slice((*h).attr_ptr.cast(), (*h).nattr as usize))
+                        Some(crate::guard::opt_slice((*h).attr_ptr, (*h).nattr as usize))
                     };
                     match tests {
                         Some(tests) => sift_plan_set_attrs(&mut *(*h).plan, tests),
@@ -593,11 +593,12 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                 Ok(())
             });
         }
+        let [key, data] = [pa, pb].map(|row| row.map_or(ptr::null_mut(), |row| row.0.as_ptr()));
         let mut a = requests::KeyAction {
             scan: pg_handles.0.as_ptr().cast(),
             slot: round_cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-            key: pa.map_or(ptr::null_mut(), |row| row.0.as_ptr().cast()),
-            data: pb.map_or(ptr::null_mut(), |row| row.0.as_ptr().cast()),
+            key: key.cast(),
+            data: data.cast(),
             output: mask.map_or(ptr::null_mut(), |m| (m.as_ptr()).cast_mut().cast()),
             ..Default::default()
         };
