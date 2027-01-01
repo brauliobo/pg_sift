@@ -328,9 +328,11 @@ impl CacheKind {
     }
 }
 unsafe fn make_unkept_cx<'a>(name: &'static core::ffi::CStr, cb: HostCallback) -> Result<McxtRef<'a>, SiftError> {
-    let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx() }, name)?;
-    unsafe { cx.on_reset(cb, ptr::null_mut()) }?;
-    Ok(cx)
+    unsafe {
+        let cx = crate::leaf::alloc_mcxt(sift_f2_pg_top_xact_cx()?, name)?;
+        cx.on_reset(cb, ptr::null_mut())?;
+        Ok(cx)
+    }
 }
 fn cache_relation(rel: &HostRel) -> (RelFileLocator, u32) {
     (crate::leaf::rel_locator(rel), rel_info(rel).relhash)
@@ -340,7 +342,7 @@ pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), Sift
     unsafe {
         let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
         cx.on_reset(cb, ptr::null_mut())?;
-        sift_cache_adopt_in_raw(cx.as_ptr(), sift_f2_pg_top_xact_cx().as_ptr().cast());
+        sift_cache_adopt_in_raw(cx.as_ptr(), sift_f2_pg_top_xact_cx()?.as_ptr().cast());
         Ok(())
     }
 }
@@ -475,7 +477,7 @@ pub(crate) unsafe fn cc_pd_load_try(
                     blk = next;
                 }
                 probe.probe.seal(reverse);
-                sift_f2_pg_point(c"sift-pend-del-loaded");
+                sift_f2_pg_point(c"sift-pend-del-loaded")?;
                 log.probe = Some(probe);
                 stable = true;
             } else {
@@ -510,7 +512,7 @@ pub(crate) unsafe fn cc_pd_load_try(
                     sift_f2_pg_blk_read_try(rel, last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
                     stamp = stamp_of_page(&*page.cast(), last_blk);
                     sift_f2_pg_buf_unlock_release(buf);
-                    sift_f2_pg_point(c"sift-pend-del-loaded");
+                    sift_f2_pg_point(c"sift-pend-del-loaded")?;
                     is_stable = sift_pend_del_stamp(rel, e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
                     if is_stable || tr == 4 {
                         log.n = n;
@@ -540,7 +542,11 @@ pub(crate) unsafe fn cc_pd_load_try(
         }
     }
 }
-pub(crate) fn cc_cd_watch_matches(l: &ColDeltaLogRs, e: &CSiftPartitionEntry, t: &CSiftPartTailView) -> bool {
+pub(crate) fn cc_cd_watch_matches(
+    l: &ColDeltaLogRs,
+    e: &CSiftPartitionEntry,
+    t: &CSiftPartTailView,
+) -> Result<bool, SiftError> {
     let a = &t.col_delta;
     let m = watch_matches(
         &l.watch,
@@ -553,9 +559,9 @@ pub(crate) fn cc_cd_watch_matches(l: &ColDeltaLogRs, e: &CSiftPartitionEntry, t:
         },
     );
     if m {
-        sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
+        sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG)?;
     }
-    m
+    Ok(m)
 }
 unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c_char, from: u32) -> bool {
     unsafe {

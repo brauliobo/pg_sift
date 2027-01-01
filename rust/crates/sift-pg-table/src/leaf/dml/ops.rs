@@ -233,7 +233,7 @@ pub unsafe fn dml_tuple_update_try(
                 }
             }
             if res == TM_OK {
-                sift_f2_pg_gate(SIFT_F2_GATE_LOCKED_FETCH);
+                sift_f2_pg_gate(SIFT_F2_GATE_LOCKED_FETCH)?;
                 let stored = sift_rs_tbl_f2_store_locked_row(rel, store_ref, &mut loc, &old)?;
                 if !stored {
                     sift_f2_gbuf_unhold(&*loc.gb.cast());

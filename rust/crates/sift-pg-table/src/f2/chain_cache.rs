@@ -301,7 +301,7 @@ pub(crate) unsafe fn with_delta_log(
             if found.tail_seq == tail_seq
                 && found.appends == appends
                 && !info.recovery
-                && cc_cd_watch_matches(&*found.log.cast(), entry, tv)
+                && cc_cd_watch_matches(&*found.log.cast(), entry, tv)?
             {
                 if !is_uncached {
                     touch_key(&key);

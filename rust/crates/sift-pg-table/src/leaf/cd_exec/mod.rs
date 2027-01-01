@@ -303,8 +303,8 @@ pub unsafe fn cdp_chain_dir_try(
     }
 }
 /* ---- 2. Scan cache / attach (`cd_scan.rs`) ---- */
-pub fn cds_gate_scan_view() {
-    sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW);
+pub fn cds_gate_scan_view() -> Result<(), SiftError> {
+    sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW)
 }
 impl CParViewHolder {
     pub fn set(

@@ -287,10 +287,10 @@ pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
         unsafe { sift_cache_commit() };
     }
 }
-pub unsafe fn cd_foreign_visit_hooks() {
+pub fn cd_foreign_visit_hooks() -> Result<(), SiftError> {
     crate::leaf::cache::bump_chain_cache_pages();
-    sift_f2_pg_point(c"sift-col-delta-foreign-visit");
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), sift_pg_base::pg::check_interrupts) };
+    sift_f2_pg_point(c"sift-col-delta-foreign-visit")?;
+    sift_pg_base::pg::check_interrupts()
 }
 pub fn cd_corrupt_chain(rel: &sift_abi::HostRel, part_id: u64) -> ! {
     cd_corrupt_raise(rel, &format!("the column delta chain of partition {part_id} cannot be read."))

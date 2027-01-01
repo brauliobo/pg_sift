@@ -54,7 +54,7 @@ pub unsafe fn lrow_state_and_res_try(
 ) -> Result<(u64, c_int), sift_host::SiftError> {
     let rs = unsafe { row_state_at_inner(rel, tid, initial) }?;
     let result = sift_row_state_result(&rs, cid, tmfd, tid);
-    sift_f2_pg_point(c"sift-lock-row-read");
+    sift_f2_pg_point(c"sift-lock-row-read")?;
     Ok((rs.part_id, result))
 }
 pub unsafe fn lrow_part_count_try(rel: &sift_abi::HostRel, out: &mut u32) -> Result<(), sift_host::SiftError> {
@@ -176,8 +176,8 @@ pub fn t1_spin_backoff(spins: &mut u32) -> Result<(), sift_host::SiftError> {
 pub const fn t1_spec_range_key(lo: u64) -> u64 {
     lo | 0xFFFF
 }
-pub fn t1_point_prepare_rows() {
-    sift_f2_pg_point(c"sift-rowlock-prepare-rows");
+pub fn t1_point_prepare_rows() -> Result<(), SiftError> {
+    sift_f2_pg_point(c"sift-rowlock-prepare-rows")
 }
 /* ---- Escalation helpers ---- */
 pub fn log_warning(text: String) {

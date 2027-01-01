@@ -134,7 +134,7 @@ impl Pages<'_> {
         }
         // SAFETY: as above.
         unsafe {
-            sift_f2_pg_point(c"sift-table-blob-buffered");
+            sift_f2_pg_point(c"sift-table-blob-buffered")?;
             sift_bulk_end(self.writer.as_mut_ptr().cast())?;
             if self.run.is_null() { Ok(()) } else { sift_bulk_run_end(self.run.cast()) }
         }

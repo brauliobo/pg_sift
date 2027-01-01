@@ -40,8 +40,7 @@ unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
     sift_rs_touched_cx_gone();
 }
 unsafe fn touched_host_txn_cx() -> Result<McxtRef<'static>, SiftError> {
-    let cx = sift_rowlock_txn_cx()
-        .ok_or_else(|| SiftError::oom("out of memory for the row locks of the transaction", String::new()))?;
+    let cx = sift_rowlock_txn_cx()?;
     if !ptr::eq(TOUCHED_CB_CX.get(), cx) {
         unsafe { cx.on_reset(touched_cx_gone_cb, ptr::null_mut()) }?;
         TOUCHED_CB_CX.set(cx);

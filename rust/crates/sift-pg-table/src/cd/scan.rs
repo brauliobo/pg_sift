@@ -161,11 +161,12 @@ pub fn sift_col_delta_scan_reset(ds: Option<&mut SiftColDeltaScanRs>) {
     }
 }
 pub unsafe fn sift_col_delta_scan_set_view(ds: *mut SiftColDeltaScanRs, view: *const c_void) -> *const c_void {
-    if !ds.is_null() {
-        let s = unsafe { &mut *ds };
-        if s.view != view {
+    unsafe {
+        if let Some(s) = ds.as_mut()
+            && s.view != view
+        {
             s.view = view;
-            cds_gate_scan_view();
+            sift_pg_base::pg::frame::global::result(cds_gate_scan_view);
         }
     }
     view

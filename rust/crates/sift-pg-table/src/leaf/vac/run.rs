@@ -66,7 +66,7 @@ fn sift_rs_f2_vacuum_entry(
 }
 
 fn visit(phase: c_int) -> Result<(), PgError> {
-    guard(|| sift_f2_pg_phase_visit_tbl(phase))
+    sift_f2_pg_phase_visit_tbl(phase).map_err(Into::into)
 }
 
 /// What this backend told the maintenance scheduler and its caches. Taken back however the VACUUM ends.
@@ -592,7 +592,7 @@ impl F2VacFullHost for Vacuum<'_> {
             min_mxid: self.run.goal.oldest_mxact,
             ..rel.stats()
         })?;
-        guard(|| sift_f2_pg_gate(GATE_CHECKPOINT))
+        sift_f2_pg_gate(GATE_CHECKPOINT).map_err(Into::into)
     }
 
     fn vac_say_deferred(&mut self) -> Result<(), PgError> {

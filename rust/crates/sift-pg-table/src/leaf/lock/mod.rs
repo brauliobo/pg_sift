@@ -127,17 +127,15 @@ pub unsafe fn sift_tbl_f2_locks_init() {
         sift_subxact_callback(Some(sift_tbl_rowlock_subxact_cb), ptr::null_mut());
     }
 }
-pub fn sift_rowlock_txn_cx() -> Option<McxtRef<'static>> {
-    let mut cx = ESC_TXN_CX.get();
-    if cx.is_none() {
-        // SAFETY: the transaction callback forgets the context when the transaction ends.
-        cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx() }, c"sift f2 row locks of the transaction").ok();
-        if let Some(new) = cx {
-            unsafe { sift_cache_charge(new.as_ptr().cast()) };
-            ESC_TXN_CX.set(cx);
-        }
+pub fn sift_rowlock_txn_cx() -> Result<McxtRef<'static>, SiftError> {
+    if let Some(cx) = ESC_TXN_CX.get() {
+        return Ok(cx);
     }
-    cx
+    // SAFETY: the transaction callback forgets the context when the transaction ends.
+    let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx()? }, c"sift f2 row locks of the transaction")?;
+    unsafe { sift_cache_charge(cx.as_ptr().cast()) };
+    ESC_TXN_CX.set(Some(cx));
+    Ok(cx)
 }
 #[inline]
 pub const fn xid_fxid_at(next: u64, xid: u32) -> u64 {
@@ -209,15 +207,15 @@ pub fn lock_2pc_probe(
     let lm = sift_rs_lock_2pc_mode(mode);
     Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd)? { TM_BEING_MODIFIED } else { TM_OK })
 }
-pub unsafe fn wait_staged(rel: &HostRel, tid: u64, snap: &sift_abi::HostSnap) -> bool {
+pub fn wait_staged(rel: &HostRel, tid: u64, snap: &sift_abi::HostSnap) -> Result<bool, SiftError> {
     let mut xmin = 0u32;
     let mut token = 0u32;
-    sift_f2_pg_point(c"sift-staged-unwritten");
+    sift_f2_pg_point(c"sift-staged-unwritten")?;
     if sift_tbl_rowlock_probe_staged(rel, tid, &mut xmin, &mut token) != SIFT_SPEC_ACTIVE {
-        return false;
+        return Ok(false);
     }
     crate::leaf::snap_set_dirty(snap, xmin, 0, token);
-    true
+    Ok(true)
 }
 pub unsafe fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
     let info = slot_inspect(slot);

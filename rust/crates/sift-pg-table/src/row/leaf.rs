@@ -173,7 +173,7 @@ struct LockedRowCtxRs<'a> {
 unsafe fn check_locked(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, r: &mut LockedRowCtxRs<'_>) -> Result<(), SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
-        crate::leaf::sift_f2_pg_gate(SIFT_F2_GATE_ROW_STATE);
+        crate::leaf::sift_f2_pg_gate(SIFT_F2_GATE_ROW_STATE)?;
         r.verdict = CColDeltaVerdict { result: TM_OK, ..Default::default() };
         if r.raised {
             let mut rs = crate::row::state::SiftRowStateC::default();

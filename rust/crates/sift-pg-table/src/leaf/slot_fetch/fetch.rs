@@ -97,7 +97,7 @@ fn ft_new<'a>(
     }));
     let mut ceb = SiftErrBuf::default();
     let st = unsafe {
-        crate::leaf::sift_f2_pg_point(c"sift-fetch-shell-new");
+        crate::leaf::sift_f2_pg_point(c"sift-fetch-shell-new")?;
         sift_host_mcxt_register_cb(par_p, ft_drop_cb, rs.cast(), &mut ceb)
     };
     if st != SiftStatus::Ok {
@@ -293,7 +293,7 @@ fn ft_attempt(
             }
         }
         if row >= 0 {
-            sift_f2_pg_point(c"sift-fetch-located");
+            sift_f2_pg_point(c"sift-fetch-located")?;
             if !row_vis_res(&mut f.vis.borrow_mut(), &*f.gb, row as u16, RowDeletes::Entry(&f.entry, 0))? {
                 if locked
                     || entry_current_inner(&*rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)?
@@ -513,12 +513,8 @@ pub(crate) unsafe fn with_tx_fetch<T>(
             if !stale.is_null() {
                 unsafe { ft_index_end(stale.read()) };
             }
-            let cx = crate::leaf::alloc_mcxt(
-                unsafe { &*sift_f2_pg_top_xact_cx().as_ptr().cast() },
-                c"sift f2 transaction fetch",
-            )?;
-            let shell =
-                ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, false)?.as_ptr();
+            let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx()? }, c"sift f2 transaction fetch")?;
+            let shell = ft_new(rel, cx, false)?.as_ptr();
             sift_xact_touch();
             let first = FT_TX.with(|cell| {
                 let mut tx = cell.borrow_mut();

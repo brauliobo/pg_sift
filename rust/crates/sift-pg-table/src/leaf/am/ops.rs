@@ -39,7 +39,7 @@ pub unsafe fn am_index_build_try(
                 let ts = crate::f2::pg::transaction_snapshot()?;
                 reg_snap = crate::f2::pg::register_snapshot(ts)?;
             }
-            sift_f2_pg_point(c"sift-tbl-index-build-snapshot");
+            sift_f2_pg_point(c"sift-tbl-index-build-snapshot")?;
             let sc_io = crate::f2::pg::begin_table_scan(tr, reg_snap, if conc { 0 } else { 2 }, true, allow_sync)?;
             sc = sc_io.scan.cast();
             owned_any = sc_io.owned;

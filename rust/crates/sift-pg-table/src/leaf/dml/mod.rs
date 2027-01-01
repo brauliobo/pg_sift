@@ -222,7 +222,7 @@ unsafe fn bi_bulk_insert_try(
                     b.elem.cast()
                 ))?;
                 pg_mcxt_reset(b.batch_cx);
-                sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT);
+                sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT)?;
                 crate::leaf::check_interrupts()?;
             }
             Ok(())

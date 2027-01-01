@@ -194,7 +194,7 @@ pub unsafe fn filter_page_visit_try(
 }
 unsafe fn check_visibility(v: &mut CSiftTblVis, tid: u64, l: &CSiftF2Loc) -> Result<bool, SiftError> {
     unsafe {
-        sift_f2_pg_point(c"sift-fetch-located");
+        sift_f2_pg_point(c"sift-fetch-located")?;
         let res = if snap_type_of(&*v.snap) == SNAPSHOT_DIRTY {
             match dirty_ins_res(v, &*l.gb.cast(), l.row, &l.entry, tid) {
                 Ok(true) => dirty_dead_res(v, &*l.gb.cast(), l.row, &l.entry, l.captured_version, tid).map(|d| !d),
@@ -204,7 +204,7 @@ unsafe fn check_visibility(v: &mut CSiftTblVis, tid: u64, l: &CSiftF2Loc) -> Res
         } else {
             row_vis_res(v, &*l.gb.cast(), l.row, RowDeletes::Entry(&l.entry, l.captured_version))
         };
-        sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE);
+        sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE)?;
         res
     }
 }
@@ -252,7 +252,7 @@ pub unsafe fn locate_visible_res<'r>(
 
         if !found {
             if stype == SNAPSHOT_DIRTY {
-                if sift_tbl_f2_wait_staged(rel, tid, snap) {
+                if sift_tbl_f2_wait_staged(rel, tid, snap)? {
                     *waiting = true;
                     return Ok(true);
                 }

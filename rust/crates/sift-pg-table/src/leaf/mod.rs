@@ -289,23 +289,22 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
 };
 pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]
-pub fn sift_f2_pg_point(name: &core::ffi::CStr) {
-    let _ = crate::f2::pg::point(name.as_ptr());
+pub fn sift_f2_pg_point(name: &core::ffi::CStr) -> Result<(), SiftError> {
+    crate::f2::pg::point(name.as_ptr())
 }
 #[inline]
-pub fn sift_f2_pg_gate(phase: c_int) {
-    let _ = crate::f2::pg::gate(phase);
+pub fn sift_f2_pg_gate(phase: c_int) -> Result<(), SiftError> {
+    crate::f2::pg::gate(phase)
 }
 #[inline]
-pub fn sift_f2_pg_phase_visit_tbl(which: c_int) {
-    let _ = crate::f2::pg::phase_visit_tbl(which);
+pub fn sift_f2_pg_phase_visit_tbl(which: c_int) -> Result<(), SiftError> {
+    crate::f2::pg::phase_visit_tbl(which)
 }
 #[inline]
 /// # Safety
 /// The context is not used past the transaction.
-pub unsafe fn sift_f2_pg_top_xact_cx<'a>() -> McxtRef<'a> {
-    let cx = crate::f2::pg::top_xact_cx().unwrap_or(core::ptr::null_mut());
-    unsafe { McxtRef::from_raw(cx) }
+pub unsafe fn sift_f2_pg_top_xact_cx<'a>() -> Result<McxtRef<'a>, SiftError> {
+    Ok(unsafe { McxtRef::from_raw(crate::f2::pg::top_xact_cx()?) })
 }
 enum Serializable<'a> {
     Needed(&'a sift_abi::HostSnap),

@@ -130,7 +130,7 @@ pub(crate) unsafe fn pend_dead_res(
     tid: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_f2_pg_phase_visit_tbl(0);
+        sift_f2_pg_phase_visit_tbl(0)?;
         if snap_type_of(&*v.snap) == SNAPSHOT_ANY {
             return Ok(false);
         }
@@ -140,7 +140,7 @@ pub(crate) unsafe fn pend_dead_res(
         {
             return Ok(true);
         }
-        sift_f2_pg_gate(SIFT_F2_GATE_POINT_DELETE);
+        sift_f2_pg_gate(SIFT_F2_GATE_POINT_DELETE)?;
         let epoch = if snap_curcid_of(&*v.snap) == v.pd_cid { v.pd_epoch } else { 0 };
         with_pending_log(&*v.rel, e, ver, epoch, |log| {
             Ok(find_pending_delete(log, tid, |xmax, cmax| chg_vis(v, xmax, cmax, false))?.is_some())

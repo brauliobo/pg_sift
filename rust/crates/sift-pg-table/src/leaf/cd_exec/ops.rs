@@ -205,7 +205,7 @@ pub unsafe fn cds_point_read_try(
     ver: u64,
 ) -> Result<Option<(StructReadGuard, CSiftPartitionEntry, CSiftPartTailView)>, SiftError> {
     unsafe {
-        sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH);
+        sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH)?;
         let guard = StructReadGuard::begin(rel)?;
         let snap_ty = crate::leaf::snap_type_of(&*v.snap);
         let (loc, rfl) = (crate::leaf::file_locator(rel), crate::leaf::rel_flags(rel));
@@ -293,7 +293,7 @@ pub unsafe fn sift_col_delta_writers_of(
             if tv.has_col_delta {
                 let anchor = &*ptr::from_ref(&tv.col_delta).cast::<CSiftColDeltaAnchor>();
                 if !col_delta_log_fits(&*rel, &e, anchor)? {
-                    sift_f2_pg_gate(SIFT_F2_GATE_CD_WRITERS);
+                    sift_f2_pg_gate(SIFT_F2_GATE_CD_WRITERS)?;
                     w = sift_col_delta_foreign_writers(rel, &e, anchor, &t, ops, app);
                 } else {
                     with_delta_log(&*rel, &e, &tv, app, |lg| {

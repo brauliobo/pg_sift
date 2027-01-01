@@ -302,7 +302,7 @@ fn cdf_release_and_gate(cd: &mut CSiftColDeltaStage, ord: &[c_int], lo: c_int) -
     unsafe {
         sift_rs_cdf_release_run(cd, &ord[lo as usize..])?;
         crate::leaf::cd_note_phase(0);
-        sift_pg_base::pg::pg_try_call(|| sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA))
+        sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA)
     }
 }
 #[derive(Debug)]
@@ -377,7 +377,7 @@ pub unsafe fn cdf_flush_part_try(
             {
                 let mut done = false;
                 let share_res = (|| -> Result<(), SiftError> {
-                    sift_pg_base::pg::pg_try_call(|| sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN))?;
+                    sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN)?;
                     let _lock = PartLock::Change.of(rel, pid).hold(LockMode::SHARE)?;
                     if b.nentries > 0 {
                         stable = cdf_run_stable(rel, &e, cd, ord, lo, &mut locked, &mut *pr)?;

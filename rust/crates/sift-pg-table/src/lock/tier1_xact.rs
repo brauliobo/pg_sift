@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         if event == XACT_EVENT_PRE_PREPARE {
             {
                 sift_esc_pre_prepare();
-                sift_r3_t1_point_prepare_rows();
+                sift_pg_base::pg::frame::global::result(sift_r3_t1_point_prepare_rows);
                 let n = sift_touched_count();
                 for i in 0..n {
                     let t = sift_touched_at(i);

@@ -302,7 +302,7 @@ pub(super) fn sc_complete(s: &mut ScanStateRs) -> Result<(), SiftError> {
     Ok(())
 }
 pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftError> {
-    crate::leaf::sift_f2_pg_point(c"sift-f2-scan-read");
+    crate::leaf::sift_f2_pg_point(c"sift-f2-scan-read")?;
     unsafe {
         let w = s.window.as_ref().ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
         let n = (w.n as usize).saturating_sub(1);

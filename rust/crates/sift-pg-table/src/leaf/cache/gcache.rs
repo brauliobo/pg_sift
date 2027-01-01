@@ -15,8 +15,8 @@ pub(crate) unsafe fn cc_cd_create_try(
     t: &CSiftPartTailView,
 ) -> Result<LoadedDelta, SiftError> {
     unsafe {
-        sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
-        sift_f2_pg_point(c"sift-col-delta-log-load");
+        sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG)?;
+        sift_f2_pg_point(c"sift-col-delta-log-load")?;
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
         })?;
@@ -159,7 +159,7 @@ fn lru_first_entry() -> Option<(GKey, u64)> {
 unsafe extern "C" fn f2_gc_idle_cb(ent: *mut c_void, idle: bool) {
     unsafe {
         let key = (*ent.cast::<CF2GcEntry>()).key;
-        crate::f2::gcache::sift_rs_gc_granule_idle(&key, idle);
+        sift_pg_base::pg::frame::global::result(|| crate::f2::gcache::sift_rs_gc_granule_idle(&key, idle));
     }
 }
 pub(crate) fn gc_g_victim() -> Option<GKey> {
@@ -221,12 +221,13 @@ pub(crate) unsafe fn gc_g_load_lazy_try<'a>(
     )?;
     unsafe { PgRef::from_raw(gb.cast()) }.ok_or_else(|| SiftError::invariant("missing lazy granule"))
 }
-pub(crate) unsafe fn gc_g_track_uncached(buffer: PgRef<'_, CSiftF2GranuleBuf>) {
+pub(crate) unsafe fn gc_g_track_uncached(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), SiftError> {
     let gb = buffer.as_ptr();
     unsafe {
-        sift_cache_adopt_in_raw((*gb).cx.cast(), sift_f2_pg_top_xact_cx().as_ptr().cast());
+        sift_cache_adopt_in_raw((*gb).cx.cast(), sift_f2_pg_top_xact_cx()?.as_ptr().cast());
         sift_f2_gbuf_track_xact(&*gb.cast());
     }
+    Ok(())
 }
 pub(crate) unsafe fn gc_g_adopt_and_attach_try<'a>(
     k: GKey,

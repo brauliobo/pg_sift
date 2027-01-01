@@ -24,6 +24,7 @@ sql cl "CREATE EXTENSION pg_sift" "CREATE EXTENSION injection_points" \
 	"UPDATE s SET v = v + 1 WHERE k <= 100" "UPDATE s SET v = v + 1 WHERE k <= 10" >/dev/null || bail "setup failed"
 
 sess_open cl rd
+sess_say rd "SET sift.backend_cache_kb = '4MB';"
 sess_say rd "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM p; \\echo snap"
 said rd snap
 sql cl "UPDATE p SET v = v + 1 WHERE k = 1000" "UPDATE p SET v = v + 1 WHERE k = 10" >/dev/null || bail "the updates failed"

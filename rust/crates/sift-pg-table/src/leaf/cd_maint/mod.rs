@@ -307,7 +307,7 @@ pub unsafe fn cdf_stage_rs(
     crate::leaf::cd_visit_id(19);
     let mut cd_p = txn.host_stage.cast::<CSiftColDeltaStage>();
     if cd_p.is_null() {
-        let top = unsafe { sift_f2_pg_top_xact_cx() };
+        let top = unsafe { sift_f2_pg_top_xact_cx()? };
         cd_p = ptr::from_mut(top.zeroed::<CSiftColDeltaStage>()?.leak());
         txn.host_stage = cd_p.cast();
         txn.host_event = Some(sift_col_delta_stage_event);
@@ -378,7 +378,7 @@ pub unsafe fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, a
             sift_col_delta_stage_coalesce(stage)?;
         }
     }
-    let top = unsafe { &*sift_f2_pg_top_xact_cx().as_ptr().cast() };
+    let top = unsafe { sift_f2_pg_top_xact_cx()? };
     let sc = crate::leaf::alloc_mcxt(top, c"sift column delta flush")?;
     let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.as_ptr().cast()) };
     unsafe { (*stage).flushing = true };

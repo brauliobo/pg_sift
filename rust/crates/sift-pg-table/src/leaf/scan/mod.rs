@@ -249,9 +249,8 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
 }
 pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
-    let cx = unsafe {
-        alloc_exact_mcxt(&*crate::leaf::sift_f2_pg_top_xact_cx().as_ptr().cast(), c"sift table parallel scan units")
-    }?;
+    let top = unsafe { crate::leaf::sift_f2_pg_top_xact_cx()? };
+    let cx = unsafe { alloc_exact_mcxt(top, c"sift table parallel scan units") }?;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let res = (|| -> Result<ParImage, SiftError> {
         let store = store_open_impl(rel)?;
@@ -282,7 +281,6 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     let bytes = im.bytes;
     let rid = crate::leaf::rel_id(rel);
     let subid = sift_pg_base::pg::xact::current_subxact();
-    let top = unsafe { crate::leaf::sift_f2_pg_top_xact_cx() };
     let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(top.as_ptr().cast()) };
     sift_xact_touch();
     if !SC_PAR_HOOKED.get() {
@@ -394,7 +392,7 @@ pub(crate) unsafe fn sc_page_try(
                 crate::host::tid_scan_open_res(crate::types::TidScanContext { store: &*s.store, rel: &*s.rel, cx })?;
             let patch_cx = crate::leaf::alloc_mcxt(owner.mcxt(), c"sift f2 page patches")?.as_ptr();
             sift_col_delta_scan_set_view(s.delta.cast(), (*tid_scan).view.cast());
-            crate::leaf::sift_f2_pg_gate(sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW);
+            crate::leaf::sift_f2_pg_gate(sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW)?;
             empty.insert(Box::new(SiftTblF2PageRs {
                 rows: sift_table_am::page_sample::PageRowBuffer::new(),
                 rel: s.rel,

@@ -119,7 +119,7 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
         let (mut primary, mut tx_xmin, mut tick) = (false, 0u32, 0u64);
         cd_foreign_env(None, &mut loc, &mut primary, &mut tx_xmin, &mut tick);
         sift_rs_foreign_visit_page_recs(page, from_used, vc.part_gen, vc.granule, tx_xmin);
-        cd_foreign_visit_hooks();
+        sift_pg_base::pg::frame::global::result(cd_foreign_visit_hooks);
     }
     true
 }
