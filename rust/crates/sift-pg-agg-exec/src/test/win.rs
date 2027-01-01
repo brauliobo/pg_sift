@@ -401,6 +401,19 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         spec.limit = limit;
         let mut emit_ctx = Box::new(WinEmitCtx { rsi: rsi.cast(), funcs, failed: false });
         let cx = pg_cur_mcxt()?;
+        let (datum, is_null, _) = fc_arg(fcinfo, 0)?;
+        if !is_null {
+            use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
+            let parent = McxtRef::from_raw(cx);
+            let child = PgMemCtx::small(parent, c"window datum copy test")?;
+            parent.switch(|| -> TestResult<()> {
+                crate::leaf::sift_r3_datum_copy_in(child.mcxt().as_ptr(), datum, false, -1)?;
+                if pg_cur_mcxt()? != cx {
+                    return Err(sift_host::SiftError::invariant("window datum copy changed the caller memory context"));
+                }
+                Ok(())
+            })?;
+        }
         let max_bytes = (pg_work_mem_kb()?.max(64) as u64) * 1024;
         let w_ptr = sift_rs_window_create(
             cx,
